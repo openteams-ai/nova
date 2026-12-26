@@ -386,53 +386,67 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         return out
 
     def file_thread(self, member: dict, ref: str, row: dict, rec: dict) -> dict | None:
-        """The thread a mention made in a comment inside an office file belongs to, from the comments of the file as the
-        record holds it now (``filecomments.threads``), in the shape :meth:`thread` gives for a record comment: the first
-        comment (``id`` its key, ``quote`` the passage it is on, ``body``, ``by``, ``at``, ``resolved``, ``field``,
+        """The thread a mention made in a comment inside an office file belongs to, from the comments of the file as it is
+        now (:meth:`_open_copy`, else the version the record holds; ``filecomments.threads``), in the shape :meth:`thread`
+        gives for a record comment: the first comment (``id`` its key, ``quote`` the passage it is on, ``body``, ``by``, ``at``, ``resolved``, ``field``,
         ``file``) and its ``replies`` in the file's order, what ``member`` wrote marked ``yours`` and the replies cut as
         :meth:`thread` cuts them (``left_out``). A comment's author is the member whose display name it carries when one
         member has it, else the name as the file has it. The words are the file's: framed as the passage is, and none
-        when the file's words stay on the premises (:meth:`file_text`) or the file no longer holds the thread."""
+        when the file's words stay on the premises (:meth:`file_text`) or the file no longer holds the thread. What a web
+        agent wrote in it is marked ``outside`` and framed so, as in a record's thread."""
         from . import filecomments
         from .integrations import collabora as cool
+        from .integrations.wopi import OUTSIDE_NOTE
         key = (row.get("thread") or row["anchor"].rsplit(":", 1)[-1]) if row.get("file") else ""
         if not key or self.hub.kept_from_files(member):
             return None
         rt = self.hub.record_type_for_reading(ref.split("/", 1)[0])
         f = rt.field(row["field"]) if rt and row.get("field") else None
         a = self.attachment_named(rec, f["path"], row["file"]) if f and f["type"] == "attachment" else None
-        got = self.hub.db.get_file(a["blob"]) if a else None
         ext = cool.extension(row["file"], a.get("contentType") or "") if a else ""
-        if not got or not filecomments.reads(ext):
+        if not filecomments.reads(ext):
             return None
+        data = self._open_copy(member, ref, row["field"], a) or (self.hub.db.get_file(a["blob"]) or (b"",))[0]
         try:
-            found = next((t for t in filecomments.threads(filecomments.comments_in(got[0], ext)) if t["key"] == key), None)
+            found = next((t for t in filecomments.threads(filecomments.comments_in(data, ext)) if t["key"] == key), None)
         except Exception:  # noqa: BLE001 - a file that cannot be read gives no thread, never fails the answer
             return None
         if not found:
             return None
-        names: dict[str, list[str]] = {}
+        names: dict[str, list[dict]] = {}
         for m in self.hub.members():
-            names.setdefault(m["name"], []).append(m["id"])
+            names.setdefault(m["name"], []).append(m)
 
-        def by(c: dict) -> str:
+        def told(c: dict) -> dict:
             who = names.get(c["author"]) or []
-            return who[0] if len(who) == 1 else c["author"]
+            by = who[0]["id"] if len(who) == 1 else c["author"]
+            outside = any(self.hub.is_web_agent(m) for m in who) or OUTSIDE_NOTE in c["text"]
+            return {"id": c["key"], "by": by, "body": c["text"], "at": c["date"],
+                    **({"yours": True} if by == member["id"] else {}), **({"outside": True} if outside else {})}
 
         from . import keep
-        words = lambda c: keep.framed_words(member, rec, c["text"])  # noqa: E731 - the file's words: content, framed as the passage is
+
+        def framed(c: dict) -> dict:  # the file's words: content, framed as the passage is
+            return {**c, "body": framed_outside(c["body"]) if c.get("outside") else keep.framed_words(member, rec, c["body"])}
         first, *rest = found["comments"]
-        out = {"id": found["key"], "quote": first.get("passage") or "", "body": words(first), "by": by(first),
-               "at": first["date"], "resolved": found["resolved"], "field": row["field"], "file": row["file"]}
-        if out["by"] == member["id"]:
-            out["yours"] = True
-        replies = [{"id": c["key"], "by": by(c), "body": c["text"], "at": c["date"],
-                    **({"yours": True} if by(c) == member["id"] else {})} for c in rest]
-        replies, out["left_out"] = _cut_replies(replies)
-        if not out["left_out"]:
-            del out["left_out"]
-        out["replies"] = [{**r, "body": keep.framed_words(member, rec, r["body"])} for r in replies]
+        out = {**framed(told(first)), "quote": keep.framed_words(member, rec, first.get("passage") or ""),
+               "resolved": found["resolved"], "field": row["field"], "file": row["file"]}
+        replies, left_out = _cut_replies([told(c) for c in rest])
+        if left_out:
+            out["left_out"] = left_out
+        out["replies"] = [framed(r) for r in replies]
         return out
+
+    def _open_copy(self, member: dict, ref: str, field: str, a: dict) -> bytes | None:
+        """The file ``a`` as Nova last received it from the people who have it open: an autosave sends the comments in it at
+        once, and is no version of the record yet, so the comment that asks, and the words it is about, may be only there.
+        None when there is none, and for a member who is given only the revision in force (``Hub.only_in_force_files``)."""
+        from .integrations.wopi import DRAFTS
+        if self.hub.only_in_force_files(member, *ref.split("/", 1)):
+            return None
+        sess = self.hub.db[DRAFTS].find_one({"ref": ref, "field": field, "base": a["blob"], "in_force": {"$ne": True}})
+        got = self.hub.db.get_file(sess["working"]) if sess and sess.get("working") else None
+        return got[0] if got else None
 
     def deleted(self, ref: str, anchor: str, source: str, by: str) -> None:
         """The comment (or reply) ``source`` in the thread ``anchor`` was deleted: each mention made in it forgets the words
@@ -452,9 +466,11 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                 return a
         return None
 
-    def file_text(self, member: dict, ref: str, field: str, name: str, rec: dict | None = None) -> dict:
+    def file_text(self, member: dict, ref: str, field: str, name: str, rec: dict | None = None, *,
+                  as_open: bool = False) -> dict:
         """The words of the file ``name`` in ``field`` of ``ref``, as ``member`` may read them: the record read as
-        theirs (a field of a class they may not read is not there, so neither is its file), then the stored file."""
+        theirs (a field of a class they may not read is not there, so neither is its file), then the stored file.
+        ``as_open``: as the people who have it open last saved it (:meth:`_open_copy`), for a comment made in it."""
         rt = self.hub.record_type_for_reading(ref.split("/", 1)[0])
         f = rt.field(field) if rt else None
         out = {"field": field, "name": name, "available": False, "text": "", "why": "text not available"}
@@ -469,6 +485,8 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             out["why"] = "the record does not hold this file now"
             return out
         data, meta = self.hub.read_file(member, ref, a["blob"])
+        if as_open:
+            data = self._open_copy(member, ref, field, a) or data
         text = filetext.text_of(data, name, a.get("contentType") or meta.get("contentType") or "")
         out["blob"] = a["blob"]
         if text is None:
@@ -516,12 +534,12 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                 mention["edit_why"] = self.edit_refusal(member, row)
         if row.get("deleted"):  # the comment it was made in was deleted since: not what it said
             mention["around"] = _live().DELETED_WORDS + "."
-        rt = self.hub.record_type_for_reading(ref.split("/", 1)[0])
-        hidden = bool(row.get("field")) and any(f["name"] == row["field"] or f["path"] == row["field"]
-                                                for f in visibility.hidden_fields(self.hub, member, rt))
+        hidden = self._field_hidden(member, row)
         if hidden:
             mention["quote"], thread = "", None
             mention.pop("passage", None)  # a passage of a field they may not read is not theirs to see
+            if row.get("comment"):  # nor is what a comment inside its file says (all of it: ``_send``)
+                mention["around"] = ""
         from . import keep  # (here: keep imports the hub, as this module does; an agent's kept words are framed for it)
         for k in ("quote", "around", "passage"):  # words from the page: framed as the page's own text is
             if k in mention:
@@ -533,10 +551,17 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         if mention["file"]:
             out["document"] = ({"field": row["field"], "name": mention["file"], "available": False, "text": "",
                                 "why": "text not available"} if hidden
-                               else self.file_text(member, ref, row["field"], mention["file"], rec=rec))
+                               else self.file_text(member, ref, row["field"], mention["file"], rec=rec,
+                                                   as_open=(row["anchor"] or "").startswith("file:")))
             out["suggest_how"] = ("A suggestion on a file is words to replace (find, quoted from its text) and what "
                                   "to put instead (text). Nova never changes the file: a person makes the change.")
         return out
+
+    def _field_hidden(self, member: dict, row: dict) -> bool:
+        """Whether the field a mention was made on is of a data class ``member`` may not read."""
+        rt = self.hub.record_type_for_reading(row["ref"].split("/", 1)[0])
+        return bool(row.get("field")) and any(f["name"] == row["field"] or f["path"] == row["field"]
+                                              for f in visibility.hidden_fields(self.hub, member, rt))
 
     def may_edit_for(self, member: dict, row: dict) -> bool:
         """Whether ``member`` is offered ``edit_file`` for this mention: Collabora is set up here, the mention is open and
