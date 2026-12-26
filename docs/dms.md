@@ -458,6 +458,18 @@ A workflow that has an agent fill a big package, such as one of 350 fields, hand
   document and cut at `cap`, so that what is written next agrees with what is written already.
 - **The context provider `dms-next-to-fill`**, for a run whose record is a document package or a kind of one, shows that chunk to a
   step: whether one was found, the package and document, the form as words, the tags, the digest and the number of fields left.
+- **A table that is a list can take more rows.** `lib/word_rows.py` finds such a table in a Word document by its shape, with nothing
+  marked in the file: a row of column headings and, under it, rows whose every cell is one fill-in field and nothing else (a cell that is
+  empty or only counts the rows, `1` or `Task 1`, may be among them). A row with words of its own (`Total`) ends the list, so new rows go
+  above it, and a form of labels and answers is no list. The chunk names those of its tables that can take more (`tables`: the tag of the
+  first field in the table's last row, the headings, the rows it has and how many more), and `fill_document` takes `rows`,
+  `[{table, cells, from}]`, in the same version as the values. A new row is a copy of the row above it: its height, borders and type, a count
+  gone on by one, and fields of its own, tagged `<tag>.row3` and titled `<title> (row 3)`. So they are in the digest, the fill-in form, the score and
+  the limits like any other, and are held to the definition of the field above them. An empty cell, and one in a column a person answers, is
+  marked `{REQUIRES INPUT}`. A table grows once, to 20 rows in all, or to as many as a definition of one of its fields says (Limit: `6 rows`,
+  alone or after its other limit, `40 characters; 6 rows`). Rows with merged cells, a repeated heading, a table or a picture inside, or an
+  unsettled tracked change are not copied. `package_fields.sort_rows` parts the rows given into those that can go in and those that are wrong,
+  with why, and writes nothing. Workbooks do not grow.
 - **`mark` is a set of tags** as well as a yes or no, in `fill_file` and `fill_document` (Word and Excel). With a set, only the fields it
   names are marked `{REQUIRES INPUT}` in red; with yes, every field still unfilled is, as before. A step that answers some of a chunk's
   fields can then mark just the ones it left empty.
