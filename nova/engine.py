@@ -5668,6 +5668,13 @@ class Engine:
         wf, _ = self.hub.workflow(run["workflow_id"], run["version"])
         return run, wf, wf.step(item["step_id"])
 
+    def _read_at(self, item: dict):
+        """``step_of`` for reading an item. What is at no step (a notice about the run as a whole, the item of a run whose steps
+        have items of their own) is read as a step of its own title that asks for nothing."""
+        run = self.run(item["run_id"])
+        wf, _ = self.hub.workflow(run["workflow_id"], run["version"])
+        return run, wf, wf.step(item["step_id"]) if item["step_id"] else wfmod.Step(id="", title=item["title"], kind=item["kind"])
+
     def fields_for(self, step, run: dict | None = None, member: dict | None = None, item: dict | None = None) -> list[dict]:
         """The answer a task asks for: its own fields, else its block's outputs, else its skill's. A task with
         ``outcomes`` asks first which way it ended (``outcome``). A field's ``default`` may be one placeholder read
@@ -5837,7 +5844,7 @@ class Engine:
         item = self.item(item_id)
         if acting.is_model(member) and acting.hides_item(self.hub, member, item):
             raise Denied(acting.HIDDEN)  # before anything of it is read, or said in a refusal
-        run, wf, step = self.step_of(item)
+        run, wf, step = self._read_at(item)
         hub = self.hub
         if run["record"] and kept_by_reach(hub, member, run["record"]):
             # work about a record in a scope the member is not in (a step, a notice, a hold: its words copy the
@@ -6357,7 +6364,7 @@ class Engine:
         from .hub import Denied
         hub = self.hub
         item = self.item(item_id)
-        run, wf, step = self.step_of(item)
+        run, wf, step = self._read_at(item)
         if member.get("kind") == "agent" or not visibility.may_see_item(hub, member, item, run):
             raise Denied("this item is not yours to open")
         doc = pad.get(hub, item_id)
