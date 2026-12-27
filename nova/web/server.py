@@ -323,6 +323,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         self.policy_routes(R)
         self.access_routes(R)
         self.definition_routes(R)
+        hooks.open_editor(self.hub)
         self.office_routes(R)
         self.mcp_routes(R)
         self.analytics_routes(R)
@@ -1338,11 +1339,14 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                        key=lambda t: t.plural.lower())
         fmts = "".join(f'<option value="{e(k)}"{" selected" if k == self.hub.office_format() else ""}>{e(v)}</option>'
                        for k, v in self.hub.OFFICE_FORMATS.items())
-        from ..integrations import collabora as _cool
         ticked = self.hub.blank_kinds()
         blanks = "".join(f'<label class="radio multi"><input type="checkbox" class="opt-input" name="blank_kinds" value="{e(k)}"'
                          f'{" checked" if k in ticked else ""}> <span>{e(lbl)} (.{e(k)})</span></label>'
-                         for k, lbl in _cool.BLANK_KINDS.items())
+                         for k, (lbl, _) in hooks.blank_kinds(self.hub.pack).items())
+        blanks = (f'<fieldset class="choices options"><legend>Blank files offered</legend>{blanks}</fieldset>'
+                  f'<small class="help">What a person may start a new document from, instead of attaching a file: only the kinds '
+                  f'a field accepts are offered there. A file of any kind is always taken by name, or attached already completed.'
+                  f'</small><input type="hidden" name="_blank_kinds" value="1">') if blanks else ""   # (nothing here makes one)
         chosen = p.get("shortcuts") or []
         chip = lambda v, words: (f'<label class="radio multi"><input type="checkbox" class="opt-input" name="shortcuts" '
                                  f'value="{e(v)}"{" checked" if v in chosen else ""}> <span>{e(words)}</span></label>')
@@ -1381,10 +1385,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 f'<h2>Office files</h2><div class="field"><label>Exports are made as<select name="office_format" '
                 f'aria-describedby="h-office">{fmts}</select></label><small class="help" id="h-office">an exported '
                 f'record and an exported list are made as Word and Excel or as OpenDocument; a file already made stays as it is</small>'
-                f'</div><fieldset class="choices options"><legend>Blank files offered</legend>{blanks}</fieldset>'
-                f'<small class="help">What a person may start a new document from, instead of attaching a file: only the kinds '
-                f'a field accepts are offered there. A file of any kind is always taken by name, or attached already completed.'
-                f'</small><input type="hidden" name="_blank_kinds" value="1">'
+                f'</div>{blanks}'
                 f'<h2>Advanced search</h2><div class="field"><label>Longest one search may take, in seconds<input '
                 f'type="number" name="search_seconds" min="1" max="{self.hub.SEARCH_SECONDS_MAX}" '
                 f'value="{e(str((kept or {}).get("search_seconds") or self.hub.search_ms() // 1000))}" '
@@ -4399,8 +4400,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 + '</form>')
 
     def _actions(self):
-        from ..engine import CORE_ACTIONS
-        return set(CORE_ACTIONS) | set(self.hub.pack.actions if self.hub.pack else {}) | self.hub.own_action_keys()
+        from ..engine import core_actions
+        return core_actions(self.hub.pack) | set(self.hub.pack.actions if self.hub.pack else {}) | self.hub.own_action_keys()
 
     def _action_catalog(self) -> list[dict]:
         """Every action a step may name, for the editor: ``{id, title, source, params, open}``. ``source`` says where it comes

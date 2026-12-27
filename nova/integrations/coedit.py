@@ -122,11 +122,6 @@ CONTROL_WAITS = (0.5, 2.0)  # how long a hit waits to hear which control it is i
 UNDOS_AT_ONCE = 16       # steps a fill's take-back undoes between two looks at the fields
 FIELDS = "commandvalues command=.uno:ExtractDocumentStructure?filter:string=contentcontrol"
 
-PLAN_EXAMPLE = ('{"steps": [{"op": "replace", "find": "words as written", "with": "new words"}, '
-                '{"op": "insert", "after": "words as written", "text": "added words"}, '
-                '{"op": "comment", "on": "words as written", "text": "why"}, '
-                '{"op": "add_row", "after": "first cell of a row", "cells": ["first cell", "second cell"]}, '
-                '{"op": "set", "cell": "B2", "value": "99", "sheet": "Sheet name", "why": "reason"}]}')
 OPS = {"replace": ("find", "with"), "insert": ("after", "text"), "comment": ("on", "text"), "add_row": ("after", "cells"),
        "set": ("cell", "value")}
 OPTIONAL = {"set": {"sheet", "why"}}     # what else a step may carry

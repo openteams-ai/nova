@@ -174,9 +174,9 @@ EDITOR_CSS = on_tokens(EDITOR_CSS)   # sizes and widths on the page's tokens, li
 
 class OfficePages:
     def office_routes(self, R):
-        self.collabora = cool.Collabora.from_env()
-        self.wopi = Wopi(self.hub, self.collabora) if self.collabora else None
-        self.hub.wopi = self.wopi  # a mentioned agent edits through it (``Mentions``, ``integrations.coedit``)
+        host = self.hub.editor
+        self.wopi = host if isinstance(host, Wopi) else None  # what the built-in ``EDITING`` entry opened (nova/hooks.py), none of a module's
+        self.collabora = self.wopi.cool if self.wopi else None
         R("GET", r"/static/office.js", self.office_js, auth=False)
         # the record's own ``office`` segment is a built-in route (``hooks.BUILTIN_ROUTES``), asked after the core's: ``office_record``
 

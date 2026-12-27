@@ -389,17 +389,8 @@ def start_job_loop(hub, workers: int = 3, interval: float = 5.0, delay: float = 
     return threads
 
 
-def _office_host(hub: Hub) -> None:
-    """The office host, as the web server has it (``web/office_pages.py``), for agents run outside the server: without it, an
-    answer to a comment inside a file goes to the record's page. Only where the same ``NOVA_COLLABORA_URL`` is set."""
-    from .integrations.collabora import Collabora
-    from .integrations.wopi import Wopi
-    collabora = Collabora.from_env()
-    if collabora:
-        hub.wopi = Wopi(hub, collabora)
-
-
 def cmd_agents_run(args):
+    from . import hooks
     from .agents.runner import AgentRunner, HttpClient, LocalClient, Refused, run_all_local
     from .models import ModelGateway
 
@@ -421,7 +412,7 @@ def cmd_agents_run(args):
             runner.run_forever(args.interval)
         return
     hub = build_hub(args)
-    _office_host(hub)
+    hooks.open_editor(hub)  # as the web server does: without it an answer to a comment inside a file goes to the record's page
     if args.agent:
         runner = AgentRunner(LocalClient(hub, args.agent), hub.models, log)
         try:

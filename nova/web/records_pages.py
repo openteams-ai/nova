@@ -22,7 +22,6 @@ from ..natural import natural_key
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, NotFound
 from .. import clock, decimals
-from ..integrations.collabora import blank_words
 from ..records import fold
 from .outline import CONTROLS, Tree, adder, counted, nodes_of_rows, outline_html
 
@@ -1590,21 +1589,22 @@ class RecordPages:
     def _new_files_html(self, rt, me, kept: dict | None) -> str:
         """A file box for each of them; a form shown again after a refusal asks for its files again (a browser
         never fills a file box in). A single office field also offers a blank file to start from: one drop-down of the
-        blank kinds on offer (``blank_kinds_for``) and "Attach a completed file", which shows the file box; the first
+        blank kinds on offer (``_blanks_for``) and "Attach a completed file", which shows the file box; the first
         blank kind is the choice unless the form was refused with another."""
         out = []
         for f in self._new_files(rt, me):
             name = f["path"].removesuffix(".*")
             helps = ([f["help"]] if f.get("help") else []) + [f"at most {self.hub.MAX_FILE // (1024 * 1024)} MB"] + (
                 ["choose the file again"] if (kept or {}).get("_files") else [])
-            blanks = [] if f["path"].endswith(".*") else self.blank_kinds_for(f)
+            blanks = [] if f["path"].endswith(".*") else self._blanks_for(f)
             if not blanks:
                 out.append(self._file_box(f, name, helps))
                 continue
             cid, ids = self._control_id(name, True)
             chosen = ((kept or {}).get("_blank") or {}).get(name, blanks[0][0])
-            opts = "".join(f'<option value="{e(k)}"{" selected" if k == chosen else ""}>Blank {e(blank_words(k))} (.{e(k)})</option>'
-                           for k, _ in blanks)
+            words = hooks.blank_kinds(self.hub.pack)
+            opts = "".join(f'<option value="{e(k)}"{" selected" if k == chosen else ""}>Blank {e(words.get(k, (lbl, lbl))[1])} (.{e(k)})</option>'
+                           for k, lbl in blanks)
             opts += f'<option value="{ATTACH}"{" selected" if chosen == ATTACH else ""}>Attach a completed file</option>'
             out.append(
                 f'<div class="field" data-attach><label>{self._label_words(f)}<select name="_blank_{e(name)}" data-attach-choice>'
@@ -1613,6 +1613,11 @@ class RecordPages:
                 f'<input type="file" name="{e(name)}"{ids} data-max-bytes="{self.hub.MAX_FILE}"></label></div>'
                 f'<small id="{cid}-help" class="help">{" · ".join(e(h) for h in helps)}</small></div>')
         return "".join(out)
+
+    def _blanks_for(self, f: dict) -> list[tuple[str, str]]:
+        """The blank files a field may be started from now, as (extension, label): none where nothing edits office files here
+        (``EDITING``, nova/hooks.py)."""
+        return hooks.ask(hooks.editing(self.hub.pack), "offered", [], self, f, kind=list)
 
     def _graph_panels(self, me, rt, rec, ref: str) -> str:
         """For each graph (``graph``; fields sharing the same words are one, as a lot's parts and what it was split
@@ -2690,10 +2695,10 @@ class RecordPages:
                 if kind and kind != ATTACH:
                     if sent:
                         raise Invalid(f"{fld['label']}: choose one, a blank file or a file attached")
-                    if kind not in dict(self.blank_kinds_for(fld)) or fld["path"].endswith(".*"):
+                    if kind not in dict(self._blanks_for(fld)) or fld["path"].endswith(".*"):
                         raise Invalid(f"{fld['label']}: pick one of the blank files offered, or attach a completed file")
                     title = self.hub.title({"resourceType": rtype, **data})
-                    att = self.make_blank(me, rtype, kind, title if title and title != rtype else "")
+                    att = hooks.editing(self.hub.pack)["make_blank"](self, me, rtype, kind, title if title and title != rtype else "")
                     data[key] = att
                     blank = blank or (fld["name"], att["blob"])
                 elif sent:
@@ -2715,7 +2720,7 @@ class RecordPages:
             raise Rendered(409 if isinstance(exc, Conflict) else 422,
                            self.page_record_new({**req, "query": {}}, rtype, kept=kept, error=exc)) from None
         if blank:  # started from a blank file: open it in the editor
-            raise self._redirect(f"/records/{rtype}/{rec['id']}/office/{blank[0]}/{blank[1]}")
+            raise self._redirect(hooks.editing(self.hub.pack)["page"](rtype, rec["id"], *blank))
         owner = self.hub.owner_of(rec)
         if owner:  # added to its owner: back to the owner, at the section it was added to
             raise self._redirect(f"{self.record_href(owner)}#part-{rtype}")
@@ -3895,8 +3900,7 @@ class RecordPages:
                       + f'<label>File (up to {self.hub.MAX_FILE // (1024 * 1024)} MB) '
                         f'<input type="file" name="file" required data-max-bytes="{self.hub.MAX_FILE}"></label>'
                         f'<button>Attach</button></form>')
-            if hasattr(self, "office_new_html"):  # a blank office document, when Collabora is set up
-                attach += self.office_new_html(rt, rec, files)
+            attach += hooks.ask(hooks.editing(self.hub.pack), "new_html", "", self, rt, rec, files, kind=str)  # a blank office file
 
         # what belongs to it: what is part of it, what is under it, what points at it, what it started
         belongs: list[str] = []

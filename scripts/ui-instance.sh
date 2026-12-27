@@ -48,16 +48,17 @@ EOF2
   serve)
     exec "$PY" -m nova.cli serve --dev --host 127.0.0.1 --port "$port" --wopi-host "$host" --tick-interval 0 ;;
   agents)
-    # The office host is wired as `nova agents run` has it (`_office_host`, from NOVA_COLLABORA_URL, exported above), so an agent
+    # The office host is wired as `nova agents run` has it (`hooks.open_editor`, from NOVA_COLLABORA_URL, exported above), so an agent
     # can join an open file in Collabora; the serve process answers its WOPI calls. NOVA_UI_MODEL=real runs the agents on
     # their configured models (a local Ollama, say) instead of the stand-ins.
     "$PY" - <<'EOF'
 import argparse, os
-from nova.cli import build_hub, _office_host
+from nova import hooks
+from nova.cli import build_hub
 from nova.agents.runner import run_all_local
 from nova.models import ModelGateway
 hub = build_hub(argparse.Namespace(state=None))
-_office_host(hub)
+hooks.open_editor(hub)
 gateway = hub.models if os.environ.get("NOVA_UI_MODEL") == "real" else ModelGateway(hub, scripted=True)
 print("agent work done:", run_all_local(hub, gateway, log=print))
 EOF

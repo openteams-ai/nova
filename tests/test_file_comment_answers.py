@@ -41,13 +41,13 @@ def staged(hub, ext):
     hub._live = Live(hub)
     w = Wopi(hub, cool.Collabora(H.CODE_URL, f"http://{H.BRIDGE}:{H.free_port()}"))
     w.reply_seconds = 90.0
-    hub.wopi = w
+    hub.editor = w
     host = H.WopiHost(w, ref)
     try:
         yield w, ref
     finally:
         host.stop()
-        del hub.wopi
+        del hub.editor
 
 
 def opened(w, ref):

@@ -36,10 +36,10 @@ def _agent_comments(hub, ref):
 @pytest.fixture
 def ready(wopi_docs):
     hub, ref, blob, w = wopi_docs
-    hub.wopi = w
+    hub.editor = w
     hub.authz.write([("scheme:documents", "editor", f"member:{AGENT}")])
     yield hub, ref, blob, w
-    del hub.wopi
+    del hub.editor
 
 
 # ------------------------------------------------------------------------------------------ add_reply

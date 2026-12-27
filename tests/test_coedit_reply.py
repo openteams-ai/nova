@@ -231,10 +231,10 @@ def ready(docs, mock_cool):
     hub, ref, blob = docs
     hub.authz.write([("scheme:documents", "editor", member_ref(AGENT))])
     w = Wopi(hub, cool.Collabora(mock_cool, "http://hub.test"))
-    hub.wopi = w
+    hub.editor = w
     w.reply_transport = Seats(w)
     yield hub, ref, blob, w
-    del hub.wopi
+    del hub.editor
 
 
 def thread_by(who: str) -> bytes:
@@ -347,7 +347,7 @@ def test_a_live_reply_is_seen_in_a_persons_open_view_threaded_under_its_parent(h
     gen = stage_file(hub, "docx")
     hub, w, ref, _ = next(gen)
     try:
-        hub.wopi = w
+        hub.editor = w
         w.reply_seconds = 90.0
         data = words_of(hub, ref)
         rows = filecomments.comments_in(data, "docx")
@@ -374,7 +374,7 @@ def test_a_live_reply_is_seen_in_a_persons_open_view_threaded_under_its_parent(h
         last = versions_of(hub, ref)[-1]
         assert last["actor"] == AGENT and last.get("commented") is True
     finally:
-        del hub.wopi
+        del hub.editor
         gen.close()
 
 
@@ -439,7 +439,7 @@ def test_a_reply_after_unsaved_typing_is_saved_with_the_words_and_names_who_wrot
     gen = stage_file(hub, "docx")
     hub, w, ref, _ = next(gen)
     try:
-        hub.wopi = w
+        hub.editor = w
         w.reply_seconds = 90.0
         parent = filecomments.comments_in(words_of(hub, ref), "docx")[0]["key"]
         row = file_mention(hub, ref, "Threads.docx", parent, "rana")
@@ -462,7 +462,7 @@ def test_a_reply_after_unsaved_typing_is_saved_with_the_words_and_names_who_wrot
         assert "rana" in hub.revision_authors(ref) and "jo" not in hub.revision_authors(ref)
         assert not (w.db.find_one({"ref": ref}).get("coedit") or {})
     finally:
-        del hub.wopi
+        del hub.editor
         gen.close()
 
 
@@ -473,7 +473,7 @@ def test_a_reply_in_review_keeps_no_typed_words(hub):
     gen = stage_file(hub, "docx")
     hub, w, ref, _ = next(gen)
     try:
-        hub.wopi = w
+        hub.editor = w
         w.reply_seconds = 90.0
         parent = filecomments.comments_in(words_of(hub, ref), "docx")[0]["key"]
         row = file_mention(hub, ref, "Threads.docx", parent, "amara")
@@ -489,7 +489,7 @@ def test_a_reply_in_review_keeps_no_typed_words(hub):
         finally:
             person.leave()
     finally:
-        del hub.wopi
+        del hub.editor
         gen.close()
 
 
@@ -527,7 +527,7 @@ def test_a_comment_saved_by_collabora_that_picks_the_agent_is_answered_in_the_fi
     gen = stage_file(hub, "docx")
     hub, w, ref, _ = next(gen)
     try:
-        hub.wopi = w
+        hub.editor = w
         link = f"{w.cool.wopi_base}/team/{AGENT}"       # what Action_Mention gives a picked name: a link to the member's page
         sock = view(w, hub, ref, "rana")
         sid = w.db.find_one({"ref": ref})["_id"]
@@ -568,5 +568,5 @@ def test_a_comment_saved_by_collabora_that_picks_the_agent_is_answered_in_the_fi
         finally:
             again.leave()
     finally:
-        del hub.wopi
+        del hub.editor
         gen.close()

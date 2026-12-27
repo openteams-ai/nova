@@ -1409,7 +1409,9 @@ active person who may edit this draft, the document must be a draft and not the 
 active and no web agent. The move is never held up or undone: the action only gives the agent the work, which it does
 after the move, as for a mention (it reads the file, writes an edit plan, Nova checks it and makes it, and the record gets
 the agent's comment in Nova's own words saying what changed or why not). What cannot be asked at all is written on the
-record as the workflow's own note and on the track (`coedit.refused`). One is asked for a step of a run.
+record as the workflow's own note and on the track (`coedit.refused`). One is asked for a step of a run. The action is
+offered only where something edits office files (`EDITING`, `docs/overlays.md`); without it, a workflow already in force goes
+on, and the record says that no edit was made.
 
 #### record.comment: a note on the record's comment thread
 

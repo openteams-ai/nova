@@ -55,7 +55,7 @@ def ed(stage):
     """The stage of ``test_coedit`` with Collabora set up on the hub and the workflow in force. The stage's own mention is
     closed: only the step's work is the agent's."""
     hub, w, host, ref, row = stage
-    hub.wopi = w
+    hub.editor = w
     hub.db.mentions.set(row["id"], {"answered": True})
     hub.db.items.set(row["item"], {"status": "done"})
     yield hub, w, ref
@@ -141,9 +141,9 @@ def test_the_move_is_made_before_the_agent_works_and_a_failed_edit_never_undoes_
     install(hub)
     run = move(hub, ref)
     assert run["status"] == "completed" and run["steps"]["asked--to"]["state"] == "done"    # the move stands
-    del hub.wopi                                                                  # then Collabora is not set up where it works
+    del hub.editor                                                                  # then Collabora is not set up where it works
     work(hub, [plan(replace())])
-    hub.wopi = w
+    hub.editor = w
     assert len(versions(hub, ref)) == 1 and "<w:del" not in docx_parts(hub, ref)["word/document.xml"]
     [(_, words)] = [c for c in said(hub, ref) if c[0] == AGENT]
     assert words == "I did not change the document: documents are not edited here: Collabora is not set up"

@@ -42,7 +42,7 @@ or presentation's comment that is no one offered, or more than one: no words, no
 
 from __future__ import annotations
 
-from . import filetext, markup, visibility
+from . import filetext, hooks, markup, visibility
 from . import sources as srcs
 from . import ids as newid
 
@@ -390,28 +390,25 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
 
     def file_thread(self, member: dict, ref: str, row: dict, rec: dict) -> dict | None:
         """The thread a mention made in a comment inside an office file belongs to, from the comments of the file as it is
-        now (:meth:`_open_copy`, else the version the record holds; ``filecomments.threads``), in the shape :meth:`thread`
+        now (:meth:`_open_copy`, else the version the record holds; ``threads`` of ``EDITING``, nova/hooks.py), in the shape :meth:`thread`
         gives for a record comment: the first comment (``id`` its key, ``quote`` the passage it is on, ``body``, ``by``, ``at``, ``resolved``, ``field``,
         ``file``) and its ``replies`` in the file's order, what ``member`` wrote marked ``yours`` and the replies cut as
         :meth:`thread` cuts them (``left_out``). A comment's author is the member whose display name it carries when one
         member has it, else the name as the file has it. The words are the file's: framed as the passage is, and none
         when the file's words stay on the premises (:meth:`file_text`) or the file no longer holds the thread. What a web
         agent wrote in it is marked ``outside`` and framed so, as in a record's thread."""
-        from . import filecomments
-        from .integrations import collabora as cool
-        from .integrations.wopi import OUTSIDE_NOTE
+        threads = hooks.editing(self.hub.pack).get("threads")
         key = (row.get("thread") or row["anchor"].rsplit(":", 1)[-1]) if row.get("file") else ""
-        if not key or self.hub.kept_from_files(member):
+        if not key or not threads or self.hub.kept_from_files(member):
             return None
         rt = self.hub.record_type_for_reading(ref.split("/", 1)[0])
         f = rt.field(row["field"]) if rt and row.get("field") else None
         a = self.attachment_named(rec, f["path"], row["file"]) if f and f["type"] == "attachment" else None
-        ext = cool.extension(row["file"], a.get("contentType") or "") if a else ""
-        if not filecomments.reads(ext):
+        if not a:
             return None
         data = self._open_copy(member, ref, row["field"], a) or (self.hub.db.get_file(a["blob"]) or (b"",))[0]
         try:
-            found = next((t for t in filecomments.threads(filecomments.comments_in(data, ext)) if t["key"] == key), None)
+            found = next((t for t in threads(data, row["file"], a.get("contentType") or "") if t["key"] == key), None)
         except Exception:  # noqa: BLE001 - a file that cannot be read gives no thread, never fails the answer
             return None
         if not found:
@@ -423,7 +420,7 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         def told(c: dict) -> dict:
             who = names.get(c["author"]) or []
             by = who[0]["id"] if len(who) == 1 else c["author"]
-            outside = any(self.hub.is_web_agent(m) for m in who) or OUTSIDE_NOTE in c["text"]
+            outside = any(self.hub.is_web_agent(m) for m in who) or web_access.FILE_REPLY_NOTE in c["text"]
             return {"id": c["key"], "by": by, "body": c["text"], "at": c["date"],
                     **({"yours": True} if by == member["id"] else {}), **({"outside": True} if outside else {})}
 
@@ -444,10 +441,9 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         """The file ``a`` as Nova last received it from the people who have it open: an autosave sends the comments in it at
         once, and is no version of the record yet, so the comment that asks, and the words it is about, may be only there.
         None when there is none, and for a member who is given only the revision in force (``Hub.only_in_force_files``)."""
-        from .integrations.wopi import DRAFTS
         if self.hub.only_in_force_files(member, *ref.split("/", 1)):
             return None
-        sess = self.hub.db[DRAFTS].find_one({"ref": ref, "field": field, "base": a["blob"], "in_force": {"$ne": True}})
+        sess = self.hub.db.office_drafts.find_one({"ref": ref, "field": field, "base": a["blob"], "in_force": {"$ne": True}})
         got = self.hub.db.get_file(sess["working"]) if sess and sess.get("working") else None
         return got[0] if got else None
 
@@ -571,20 +567,23 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                                               for f in visibility.hidden_fields(self.hub, member, rt))
 
     def may_edit_for(self, member: dict, row: dict) -> bool:
-        """Whether ``member`` is offered ``edit_file`` for this mention: Collabora is set up here, the mention is open and
-        for an agent that is not a web agent, and the comment's writer may edit this draft (``Coedit.offer``)."""
+        """Whether ``member`` is offered ``edit_file`` for this mention: files are edited here, the mention is open and
+        for an agent that is not a web agent, and the comment's writer may edit this draft (``refusal`` of ``EDITING``)."""
         return not self.edit_refusal(member, row)
 
     def edit_refusal(self, member: dict, row: dict) -> str:
         """``""`` when ``member`` may be offered ``edit_file`` for this mention, else why not in words (quietly: nothing is
         joined, opened or put on the track)."""
-        wopi = getattr(self.hub, "wopi", None)
-        if wopi is None:
-            return "documents are not edited here: Collabora is not set up"
+        editing = self._editing()
+        if not editing:
+            return hooks.not_edited(self.hub.pack)
         if member.get("kind") != "agent" or row.get("answered") or row.get("declined") or row.get("edited"):
             return "this was answered, put aside or edited for already, or is not for an agent"
-        from .integrations.coedit import Coedit
-        return Coedit(wopi).offer(row["id"])
+        return editing["refusal"](self.hub, row["id"])
+
+    def _editing(self) -> dict:
+        """What edits files here (``EDITING``, nova/hooks.py), empty where nothing does or it is not set up in this process."""
+        return hooks.editing(self.hub.pack) if self.hub.editor is not None else hooks.NO_EDITING
 
     def reply(self, member: dict, mid: str, body: str = "", *, suggest: dict | None = None) -> dict:
         """The mentioned member answers where they were mentioned: in its thread, or (mentioned in the record's text
@@ -727,13 +726,11 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         return out
 
     def _edit_file(self, member: dict, row: dict, args: dict, tracked, refuse) -> dict:
-        """``edit_file``: the agent's plan, checked by ``coedit.check_plan`` (a plan that does not fit comes back in words,
-        ``plan_problems``, for the model to correct) and made by ``Coedit.edit`` as the comment's assignment. What comes
+        """``edit_file``: the agent's plan, checked by what edits files here (``EDITING``: ``check_plan``; a plan that does not fit
+        comes back in words, ``plan_problems``, for the model to correct) and made by its ``edit`` as the comment's assignment. What comes
         back, as the other tools' answer plus ``edit``: ``{report, done}``, the words the agent answers the thread with
         (every step, applied or not and why; or why the edit was refused). An edit is made once for a mention."""
-        from .integrations import coedit as ce
-        hub, mid = self.hub, row["id"]
-        wopi = getattr(hub, "wopi", None)
+        hub, mid, editing = self.hub, row["id"], self._editing()
         if row.get("step") and args.get("steps") is None:  # a step's agent that may not edit asks only why: the refusal is told
             why = self.edit_refusal(member, row) or "no edit plan was made"
             hub.track.append(member, "coedit.refused", row["ref"], run_id=row.get("run"),
@@ -741,24 +738,23 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             self.db.mentions.set(mid, {"edited": True})
             text = f"I did not change the document: {why}"
             return {"body": text, "error": True, "refused": True, "spent": True, "edit": {"done": False, "report": text}}
-        if wopi is None:
-            return refuse("documents are not edited here: Collabora is not set up")
+        if not editing:
+            return refuse(hooks.not_edited(hub.pack))
         try:
-            steps = ce.check_plan(args)
+            steps = editing["check_plan"](args)
         except Invalid as exc:
             tracked({"status": "plan refused", "reason": str(exc)[:300]})
-            return {"body": "the plan has problems: " + str(exc) + ". Send the whole plan again, corrected, as in " + ce.PLAN_EXAMPLE + ".", "error": True,
+            return {"body": "the plan has problems: " + str(exc) + ". Send the whole plan again, corrected, as in " + srcs.EDIT_EXAMPLE + ".", "error": True,
                     "plan_problems": str(exc)}
         if self.db.mentions.find_one_and_update({"_id": mid, "answered": False, "declined": {"$ne": True},
                                                  "edited": {"$ne": True}}, {"$set": {"edited": True}}) is None:
             return refuse("this mention was edited for already, or is closed: one edit is made for a mention", spent=True)
-        try:
-            result = ce.Coedit(wopi).edit(mid, {"steps": steps})
-        except ce.EditRefused as exc:
-            text = f"I did not change the document: {exc}"
-            tracked({"status": "refused", "reason": str(exc)[:300]})
+        result = editing["edit"](hub, mid, steps)
+        if "refused" in result:
+            text = f"I did not change the document: {result['refused']}"
+            tracked({"status": "refused", "reason": result["refused"][:300]})
             return {"body": text, "error": True, "refused": True, "spent": True, "edit": {"done": False, "report": text}}
-        report = ce.report_words(steps, result)
+        report = result["report"]
         tracked({"status": "ok" if result["saved"] else "not saved", "applied": result["applied"], "steps": len(steps)})
         return {"body": report, "error": False, "spent": True, "edit": {"done": bool(result["saved"]), "report": report}}
 
@@ -813,12 +809,12 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
     def _reply(self, member: dict, row: dict, body: str, suggest: dict | None) -> dict:
         from .live import live_of
         live, ref, anchor, body = live_of(self.hub), row["ref"], row["anchor"], str(body or "")
-        wopi = getattr(self.hub, "wopi", None)
-        if (anchor.startswith("file:") and row.get("comment") and suggest is None and body.strip() and wopi is not None):
+        editing = self._editing()
+        if anchor.startswith("file:") and row.get("comment") and suggest is None and body.strip() and editing:
             # asked in a comment inside the file: the answer is a reply in that comment's own thread, in the file (at once
-            # when nobody has it open, else held until the sitting ends: ``Wopi.reply_in_file``). A web agent the pack lets
-            # comment too: ``Wopi._replying`` is the one way its reply is let through, and only its reply
-            got = wopi.reply_in_file(member, row, body)
+            # when nobody has it open, else held until the sitting ends: ``reply`` of ``EDITING``). A web agent the pack lets
+            # comment too: ``Hub.web_file_reply`` is the one way its reply is let through, and only its reply
+            got = editing["reply"](self.hub, member, row, body)
             if got["where"] != "record":
                 with self.db:
                     self.answered(member, ref, anchor, only=row["id"])

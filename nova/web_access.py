@@ -103,6 +103,8 @@ MENTION_ACTIONS = frozenset({"comment.added", "comment.replied", "mention.answer
 # the events of the one write a web agent may make in a file: its reply in the thread of a comment that mentions it
 # (``Hub.web_file_reply``: only while ``Wopi._replying`` holds, on that record and that file)
 FILE_REPLY_ACTIONS = frozenset({"file.added", "record.updated", "file.commented", "follow.told"})
+# written under such a reply in the file, and what marks it as an agent's outside words when the thread is read again
+FILE_REPLY_NOTE = "(Written by an agent that reads the web: check it before you rely on it.)"
 MAX_COMMENT = 5000     # characters of one answer in a thread (the comment cap)
 # the relations that let a member change something in Nova: a web agent holds none of them
 WRITE_RELATIONS = frozenset({"writer", "editor", "creator", "deleter", "mover", "policy_owner", "member_admin", "break_glass",

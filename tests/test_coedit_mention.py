@@ -24,18 +24,18 @@ from test_coedit import AGENT, DOCX, NEW, OLD, PERSON, TEXT, asked, add_row, doc
 def ed(stage):
     """The stage of ``test_coedit`` with Collabora set up on the hub, as the web server does."""
     hub, w, host, ref, row = stage
-    hub.wopi = w
+    hub.editor = w
     yield hub, w, ref, row
-    del hub.wopi
+    del hub.editor
 
 
 @pytest.fixture
 def ed_grid(stage_grid):
     """The same, on a document with a table of tasks."""
     hub, w, host, ref, row = stage_grid
-    hub.wopi = w
+    hub.editor = w
     yield hub, w, ref, row
-    del hub.wopi
+    del hub.editor
 
 
 def file_mention(hub, row):
@@ -130,12 +130,12 @@ def test_the_tool_is_not_offered_for_a_document_in_force_a_readers_comment_or_a_
 
 def test_no_collabora_set_up_means_the_tool_is_not_offered(ed):
     hub, w, ref, row = ed
-    del hub.wopi
+    del hub.editor
     try:
         assert tools_offered(hub, row) == ["mention_search", "mention_read"]
         assert not hub.db.mentions.get(row["id"]).get("edited")
     finally:
-        hub.wopi = w
+        hub.editor = w
 
 
 def test_a_bad_plan_goes_back_once_in_words_and_the_second_makes_the_agent_say_it_could_not(ed):

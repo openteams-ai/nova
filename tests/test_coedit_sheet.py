@@ -338,7 +338,7 @@ def test_a_workbook_is_offered_for_an_edit_like_a_document_and_another_kind_of_f
 
 def test_a_mention_on_a_workbook_is_answered_with_set_steps_through_edit_file(stage_book):
     hub, w, host, ref, row = stage_book
-    hub.wopi = w
+    hub.editor = w
     hub.db.mentions.set(row["id"], {"file": "Budget.xlsx", "field": "file"})
     seen = []
     run(hub, [plan({"op": "set", "cell": "B2", "value": "99", "sheet": "Budget", "why": "The quote came in higher."})], seen)
@@ -350,4 +350,4 @@ def test_a_mention_on_a_workbook_is_answered_with_set_steps_through_edit_file(st
     from nova.sources import EDIT_SCHEMA
     item = EDIT_SCHEMA["properties"]["steps"]["items"]
     assert "set" in item["properties"]["op"]["enum"] and {"cell", "value", "sheet", "why"} <= set(item["properties"])
-    del hub.wopi
+    del hub.editor

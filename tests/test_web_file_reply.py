@@ -22,11 +22,11 @@ from test_office_agent_reply import REPLY, _agent_comments, _mention, _released
 def web(wopi_docs):
     """The agent reads documents and the web, holds no write, and the pack lets it answer a mention."""
     hub, ref, blob, w = wopi_docs
-    hub.wopi = w
+    hub.editor = w
     hub.pack.internet = {**(hub.pack.internet or {}), "agents": [AGENT], "comments": [AGENT]}
     assert hub.is_web_agent(M(hub, AGENT)) and hub.web_comments(M(hub, AGENT))
     yield hub, ref, blob, w
-    del hub.wopi
+    del hub.editor
 
 
 def _in_file(hub, ref):
@@ -178,7 +178,7 @@ def test_agents_run_from_the_command_line_answer_in_the_file_too(web, monkeypatc
     from nova.agents import runner
     hub, ref, blob, w = web
     row, _ = _mention(hub, ref, w, blob)
-    hub.wopi = None
+    hub.editor = None
     got = {}
     monkeypatch.setenv("NOVA_COLLABORA_URL", w.cool.url)
     monkeypatch.setattr(cli, "build_hub", lambda args: hub)

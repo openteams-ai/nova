@@ -126,6 +126,7 @@ class Pack:
     pages: dict = field(default_factory=dict)      # PAGES: "<module>.<name>" -> {"title", "exists", "may", "show", "act", "list_of"}: a page of the module's own
     routes: dict = field(default_factory=dict)     # ROUTES: "<module>.<name>" -> {"kind": "own" | "pass" | "record", ...}: an address the module answers (nova/hooks.py)
     viewers: dict = field(default_factory=dict)    # VIEWERS: "<module>.<name>" -> {"extensions", "embed", ...}: how the module shows a kind of file in a record's page
+    editing: dict = field(default_factory=dict)    # EDITING: "<module>.<name>" -> {"host", "edit", ...}: the one entry that edits office files here
     selfchecks: dict = field(default_factory=dict)  # SELFCHECKS: check name -> fn(ctx): a check the module adds to ``nova selfcheck``
     env: dict = field(default_factory=dict)        # ENV: "NOVA_..." -> words: an environment variable the module reads, listed in ``nova --help``
     # the same two tables as pack.py DECLARES them, read from the bytes that are hashed without running them: for the
@@ -325,8 +326,8 @@ class Pack:
 
     def knows_action(self, name: str) -> bool:
         """Whether a workflow step may name this action: a core action, a part's, or an own action in force."""
-        from .engine import CORE_ACTIONS
-        if name in CORE_ACTIONS or name in self.actions:
+        from .engine import core_actions
+        if name in core_actions(self) or name in self.actions:
             return True
         return name.startswith("own.") and bool(self.actions_fn) and name in self.actions_fn()
 
@@ -388,8 +389,8 @@ class Pack:
 
     def known_actions(self) -> str:
         """Every action a step may name, in a list for a message: the core's, the parts' and the own ones in force."""
-        from .engine import CORE_ACTIONS
-        return ", ".join(sorted({*CORE_ACTIONS, *self.actions, *(self.actions_fn() if self.actions_fn else ())}))
+        from .engine import core_actions
+        return ", ".join(sorted({*core_actions(self), *self.actions, *(self.actions_fn() if self.actions_fn else ())}))
 
     def check_workflow(self, wf) -> list[str]:
         """Pack-level checks of a parsed workflow (groups, skills, actions, schemes exist)."""
@@ -1337,6 +1338,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         owner = pack_id if kind != "organization" else None
         pack.routes = hooks.read_routes(getattr(mod, "ROUTES", {}), owner, where, TOP_SEGMENTS)
         pack.viewers = hooks.read_viewers(getattr(mod, "VIEWERS", {}), owner, where)
+        pack.editing = hooks.read_editing(getattr(mod, "EDITING", {}), owner, where)
         pack.selfchecks = hooks.read_selfchecks(getattr(mod, "SELFCHECKS", {}), where)
         pack.env = hooks.read_env(getattr(mod, "ENV", {}), where)
         pack.outside = dict(getattr(mod, "OUTSIDE", {}))
@@ -2105,7 +2107,7 @@ def too_old(m: Pack, versions: dict) -> list[str]:
 # the code tables a part's pack.py brings (ACTIONS, PROVIDERS, STANDINS, GUARDS, CHECKS, UPGRADES), merged into the
 # organization's: a module's upgrades are run as the organization's own are (``Hub.run_pack_upgrades``), under ids of their own
 CODE_TABLES = ("actions", "providers", "standins", "guards", "checks", "writes", "ticks", "outside", "unread", "panels", "pages",
-               "upgrades", "routes", "viewers", "selfchecks", "env")
+               "upgrades", "routes", "viewers", "editing", "selfchecks", "env")
 READ_TABLES = ("outside_read", "unread_read", "action_params")  # declared in a pack.py and read, not run: never what is dispatched
 
 

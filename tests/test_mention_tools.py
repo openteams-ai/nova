@@ -907,7 +907,7 @@ def test_an_agent_mentioned_in_a_comment_inside_the_file_saved_through_wopi_read
     """The whole way: a comment inside the file, saved through the WOPI host, tells the agent; the agent searches and
     reads the file (the answer sits past the first 6000 characters the notice carries) and answers from what it read."""
     hub, ref, blob, w = wopi_docs
-    hub.wopi = w   # the answer is written into the file through the WOPI host
+    hub.editor = w   # the answer is written into the file through the WOPI host
     _kept(w, hub, ref, blob, "rana", _long_odt_with_comment(AGENT, "where is the gate code kept?"))
     [row] = _notices(hub, AGENT)
     assert row["field"] == "file" and row["file"] == "Visitors.odt" and row["anchor"].startswith("file:file:")
@@ -922,7 +922,7 @@ def test_an_agent_mentioned_in_a_comment_inside_the_file_saved_through_wopi_read
     try:
         assert run(hub, reader(["gate code red binder"], []), mention) >= 1
     finally:
-        del hub.wopi
+        del hub.editor
     assert asked_with and [r["tool"] for r in asked_with[0]["read"]] == ["mention_search"]
     row = hub.db.mentions.get(row["id"])
     assert row["answered"] and row["tool_calls"] == 1

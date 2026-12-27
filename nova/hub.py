@@ -3673,13 +3673,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     BLANK_DEFAULTS = {"word": ("docx", "xlsx", "pptx"), "opendocument": ("odt", "ods", "odp")}
 
     def blank_kinds(self) -> list[str]:
-        """The kinds of blank file this organization offers (extensions, in the order of ``collabora.BLANK_KINDS``): its
-        ``blank_kinds`` setting, else what its ``office_format`` gives (Word and Excel, or OpenDocument)."""
-        from .integrations import collabora
-        got = self.organization.get("blank_kinds")
-        if isinstance(got, list) and got and all(k in collabora.BLANK_KINDS for k in got):
-            return [k for k in collabora.BLANK_KINDS if k in got]
-        return list(self.BLANK_DEFAULTS[self.office_format()])
+        """The kinds of blank file this organization offers (extensions, in the order of those that can be made here,
+        ``hooks.blank_kinds``: none where nothing edits office files): its ``blank_kinds`` setting, else what its
+        ``office_format`` gives (Word and Excel, or OpenDocument)."""
+        kinds, got = hooks.blank_kinds(self.pack), self.organization.get("blank_kinds")
+        if isinstance(got, list) and got and all(k in kinds for k in got):
+            return [k for k in kinds if k in got]
+        return [k for k in self.BLANK_DEFAULTS[self.office_format()] if k in kinds] or list(kinds)
 
     # the longest the database may work on one advanced search, in seconds: what an organization that set none has, and the most
     SEARCH_SECONDS, SEARCH_SECONDS_MAX = 2, 30
@@ -3755,16 +3755,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if k == "office_format" and v not in self.OFFICE_FORMATS:
                 raise Invalid(f"office_format: one of {', '.join(self.OFFICE_FORMATS)}")
             if k == "blank_kinds":
-                from .integrations import collabora
+                kinds = hooks.blank_kinds(self.pack)
+                if not kinds:
+                    raise Invalid("blank_kinds: nothing here makes blank files")
                 v = [str(x).strip().lower().lstrip(".") for x in (v if isinstance(v, (list, tuple)) else [v] if v else [])]
                 if not v:
                     raise Invalid("blank_kinds: tick at least one kind of blank file")
-                bad = [x for x in v if x not in collabora.BLANK_KINDS]
+                bad = [x for x in v if x not in kinds]
                 if bad:
-                    raise Invalid(f"blank_kinds: Nova makes {', '.join(collabora.BLANK_KINDS)}, not {', '.join(bad)}")
+                    raise Invalid(f"blank_kinds: Nova makes {', '.join(kinds)}, not {', '.join(bad)}")
                 if len(set(v)) != len(v):
                     raise Invalid("blank_kinds: each kind once")
-                v = [x for x in collabora.BLANK_KINDS if x in v]
+                v = [x for x in kinds if x in v]
             if k == "search_seconds":  # empty: the default again
                 if v and not (v.isascii() and v.isdigit() and 1 <= int(v) <= self.SEARCH_SECONDS_MAX):
                     raise Invalid(f"search_seconds: a whole number from 1 to {self.SEARCH_SECONDS_MAX}")
@@ -4519,8 +4521,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def web_file_reply(self, actor: dict, action: str, subject: str) -> bool:
         """Whether this event is the write of this web agent's own reply into the thread of a comment inside a file, which the
-        office host is making right now (``Wopi._replying`` says which record and which file, for the thread it runs in, after
-        checking that a person's comment there mentions the agent). Only that write's events, on that record and that file;
+        office host is making right now (``mentions_now.file_reply`` says which record and which file, for the thread it runs
+        in; the host, ``reply`` of ``EDITING`` in nova/hooks.py, sets it after checking that a person's comment there mentions
+        the agent). Only that write's events, on that record and that file;
         False for anything else, and for what cannot be read: it fails closed."""
         try:
             now = getattr(self.mentions_now, "file_reply", None)
@@ -6918,7 +6921,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     # ------------------------------------------------------------------ files (attachments), in GridFS
     MAX_FILE = 25 * 1024 * 1024
-    office_commit = None  # set by the WOPI host: ``(member, ref)`` saves what an editor has kept but not made a version (the built-in viewer's ``commit``)
+    editor = editor_of = None  # what edits office files here, and the ``EDITING`` entry that built it (``hooks.open_editor``)
+    office_commit = None  # set by the office host: ``(member, ref)`` saves what an editor has kept but not made a version (the built-in viewer's ``commit``)
 
     _CTYPE = re.compile(r"[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*")
 

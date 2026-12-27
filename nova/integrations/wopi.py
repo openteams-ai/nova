@@ -104,7 +104,7 @@ COMMENTED_BY = "Comments added in Collabora Online by "
 REPLIED_BY = "Replied in a comment in the file, in Collabora Online, by "
 REPLIES = "office_replies"
 NO_THREADS = "replies are written into Word and text documents only"  # (Collabora writes no reply in a sheet or a slide)
-OUTSIDE_NOTE = "(Written by an agent that reads the web: check it before you rely on it.)"
+OUTSIDE_NOTE = web_access.FILE_REPLY_NOTE
 COMMENTS_ONLY = ("In review, only comments are kept. Undo the change to the text, or return the document to its author "
                  "to change it.")
 COMMENTS_UNREAD = ("In review, only comments are kept, and the words of this file could not be read to check that none "

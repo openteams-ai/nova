@@ -900,6 +900,12 @@ MENTION_EDIT_TOOL = {"name": "edit_file",
                                     "held and why. Use it only when the comment asks for a change; make the whole change "
                                     "in one plan. You can use it once: Nova answers in the thread with what was changed.",
                      "schema": EDIT_SCHEMA}
+# a plan as it is shown to an agent whose plan did not fit
+EDIT_EXAMPLE = ('{"steps": [{"op": "replace", "find": "words as written", "with": "new words"}, '
+                '{"op": "insert", "after": "words as written", "text": "added words"}, '
+                '{"op": "comment", "on": "words as written", "text": "why"}, '
+                '{"op": "add_row", "after": "first cell of a row", "cells": ["first cell", "second cell"]}, '
+                '{"op": "set", "cell": "B2", "value": "99", "sheet": "Sheet name", "why": "reason"}]}')
 MENTION_CALLS = 20        # calls to them for one mention (the hub counts them, atomically, on the mention)
 
 

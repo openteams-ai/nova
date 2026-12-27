@@ -20,7 +20,7 @@ import re
 import threading
 
 from . import acting
-from . import definitions, ids, remarks
+from . import definitions, hooks, ids, remarks
 from . import defaults, expr, schema
 from . import reach as reachmod
 from . import type_changes
@@ -201,6 +201,7 @@ class CatalogMixin:
         self._request_forgets()
         if hasattr(self, "restrictions"):
             self.restrictions.reset()
+        hooks.editor_follows(self)
 
     def _request_forgets(self) -> None:
         """A definition changed in this very request: it reads the database, and works out what its reader reaches, from

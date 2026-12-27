@@ -132,7 +132,7 @@ class TypePreview:
         files = ""
         for f in self._new_files(rt, None, preview=True):
             asked.add(f["name"])
-            blank = not f["path"].endswith(".*") and self.blank_kinds_for(f)
+            blank = not f["path"].endswith(".*") and self._blanks_for(f)
             files += self._input(field(f, "form", f"at most {self.hub.MAX_FILE // (1024 * 1024)} MB",
                                        "or started from a blank file" if blank else ""), None, None)
         of = self._owner_field(rt)

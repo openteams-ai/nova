@@ -39,6 +39,7 @@ from . import clock
 from . import ids as newid
 from . import expr
 from . import frames
+from . import hooks
 from . import reach as reachmod
 from . import schema
 from . import visibility
@@ -401,43 +402,45 @@ def _edit_mover(engine, run, step) -> dict | None:
 
 
 def act_agent_edit(engine, run, step, params, actor):
-    """agent_edit: the agent edits the run's record's file when the edge is taken, as tracked changes in Collabora
-    (``nova/integrations/coedit.py``), for the person whose move entered the state. Params: ``agent`` (a member id),
-    ``instructions`` (what it is asked to change), ``field`` (the attachment field, when the record holds more than one
-    office file).
+    """agent_edit: the agent edits the run's record's file when the edge is taken, as tracked changes, for the person whose
+    move entered the state. What edits files here (``EDITING``, ``nova/hooks.py``) says which file it is and makes the edit. Params:
+    ``agent`` (a member id), ``instructions`` (what it is asked to change), ``field`` (the attachment field, when the record
+    holds more than one office file).
 
     The move is never held up or undone by it: this only gives the agent the work (the same notice and row an @mention
     gives, ``Mentions.assign_step``) and returns; the agent reads the file, writes an edit plan, and Nova checks and makes
-    it after the move, where every rule of ``Coedit.allow`` is asked of the mover then (an active person who may edit this
+    it after the move, where every rule of the edit is asked of the mover then (an active person who may edit this
     draft; the document is a draft, not the revision in force; the agent is active and no web agent). What cannot be asked
-    at all (no such agent, a web agent, no person's move, no unique file) never raises: it is written on the record as
-    the workflow's own note and put on the track as ``coedit.refused``, and the output says ``queued`` false and why.
+    at all (nothing here edits files, no such agent, a web agent, no person's move, no unique file) never raises: it is
+    written on the record as the workflow's own note and put on the track as ``coedit.refused``, and the output says ``queued`` false and why.
     Returns ``{"queued": bool, "why": str, "mention": id}``."""
-    from .hub import HubError
-    from .integrations import coedit as ce
+    from .hub import Denied, HubError
     from .mentions import mentions_of
     hub = engine.hub
+    editing = hooks.editing(hub.pack)
     ref = str(run.get("record") or "")
     aid = str(params.get("agent") or "").removeprefix("member:")
     what = str(params.get("instructions") or "").strip()
     agent = hub.db.members.get(aid) if aid else None
     name = (agent or {}).get("name") or aid or "the agent"
     try:
+        if not editing:
+            raise Denied(hooks.not_edited(hub.pack))
         if "/" not in ref:
-            raise ce.EditRefused("the run has no record whose file could be edited")
+            raise Denied("the run has no record whose file could be edited")
         if agent is None:
-            raise ce.EditRefused(f"there is no member {aid!r}")
+            raise Denied(f"there is no member {aid!r}")
         if not what:
-            raise ce.EditRefused("there are no instructions to follow")
+            raise Denied("there are no instructions to follow")
         mover = _edit_mover(engine, run, step)
         if mover is None:
-            raise ce.EditRefused("no active person's move entered this state, so there is no one the edit is for")
+            raise Denied("no active person's move entered this state, so there is no one the edit is for")
         rec = hub.records.read(*ref.split("/", 1))
         if rec is None:
-            raise ce.EditRefused(f"there is no {ref}")
+            raise Denied(f"there is no {ref}")
         field = str(params.get("field") or "")
         row = {"field": field, "file": ""}
-        fld, att = ce.file_of(hub, row, rec, ref.split("/", 1)[0])
+        fld, att = editing["file_of"](hub, row, rec, ref.split("/", 1)[0])
         cause = (engine._via or (None, None))[1]
         made = mentions_of(hub).assign_step(mover, ref, agent, what, step={"run": run["id"], "id": step.id,
                                                                        "workflow": run["workflow_id"]},
@@ -761,6 +764,11 @@ CORE_ACTIONS = {
     "workflow.start": act_workflow_start,
     "context.set": act_context_set,
 }
+
+
+def core_actions(pack) -> set[str]:
+    """The core actions a step may name in this organization: ``agent_edit`` only where something edits files (``EDITING``)."""
+    return set(CORE_ACTIONS) - (set() if hooks.editing(pack) else {"agent_edit"})
 
 
 def _p(name, label, type="string", required=False, help="", **more):
