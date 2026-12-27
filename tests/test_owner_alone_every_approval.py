@@ -124,8 +124,14 @@ def access_list(hub, who):
             lambda: hub.policy_pending("access", row["key"]) is None, "policy.approved")
 
 
+def sign_in_groups(hub, who):
+    row = hub.propose_sign_in_groups(M(hub, who), {"ops": ["workshop-director"]})
+    return (lambda actor, **kw: hub.approve_policy(actor, "sign_in", row["key"], row["version"], **kw),
+            lambda: hub.sign_in_map() == {"ops": ["workshop-director"]}, "policy.approved")
+
+
 CONTROLS = [groups, switch_off, profile, mcp_access, record_type, view, skill, workflow, block, own_action, together, retirement,
-            setting, access_list]
+            setting, access_list, sign_in_groups]
 
 
 # ------------------------------------------------------------------------------------------------ the one story
@@ -328,7 +334,7 @@ def test_every_way_to_approve_alone_is_walked_here():
                      "approve_together", "approve_workflow", "approve_access",
                      "install_connector", "install_module", "upgrade_connector", "upgrade_module", "upgrade_pack",
                      "waiting_approvals", "leave_out_waiting"}
-    assert set(policy.KINDS) == {"setting", "hosted", "internet", "overlay", "access", "frames"}
+    assert set(policy.KINDS) == {"setting", "hosted", "internet", "overlay", "access", "frames", "sign_in"}
     approves = {n for n, _ in inspect.getmembers(Hub, callable) if re.match(r"approve(_|$)", n)}
     plain = approves - named
     assert plain == {"approve_module_code", "approve_connector_code"}, plain   # reviews: one signature of the two, never both
