@@ -1792,7 +1792,12 @@ def main(argv=None):
     p.add_argument("--owner", help="a person of the seed (member id, or name), a policy owner and member admin, to link "
                                    "a Tapas name to; every other member's Tapas name is cleared and every token and "
                                    "sign-in the seed carried is ended. Without it they all stay as they were")
-    p.add_argument("--tapas-name", help="the Tapas name --owner links (default NOVA_TAPAS_OWNER)")
+    p.add_argument("--new-owner", action="store_true",
+                   help="make whoever has the Tapas name the owner, as a member of their own, in place of --owner: the seed's "
+                        "people are switched off and keep their names on what they did, their open work and the records "
+                        "they keep go to the owner, and every token and sign-in the seed carried is ended")
+    p.add_argument("--tapas-name", help="the Tapas name --owner links, or --new-owner makes a member (default "
+                                        "NOVA_TAPAS_OWNER)")
     p.set_defaults(fn=cmd_seed_load)
     p = sd_.add_parser("check", help="show that a seed is whole (digest, files, counts, the track's chain); needs no "
                                      "database")

@@ -3660,8 +3660,9 @@ class Engine:
     def cancel_refusal(self, actor: dict, run: dict) -> str | None:
         """Why ``actor`` may not cancel ``run``, in words, or None. A policy owner may; else whoever started it,
         until a step for one of the workflow's ``cancel_by`` roles is claimed: from then on only someone holding
-        one of the roles whose step was claimed (a renewal a manager took up is the manager's to cancel)."""
-        if self.hub.is_policy_owner(actor):
+        one of the roles whose step was claimed (a renewal a manager took up is the manager's to cancel). The installer
+        (a seed being loaded, ``nova/seed_owner.py``) may: it is Nova's own code, never a request."""
+        if actor.get("kind") == "installer" or self.hub.is_policy_owner(actor):
             return None
         try:
             wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
@@ -5610,8 +5611,9 @@ class Engine:
         and approvals of an agent's held work move to someone who may approve it. ``only``: a test of one row, for
         the work to release (a member removed from a scope releases the work about its records). ``give``: a piece of
         work (its item id) to the named person who takes it (``Hub.switch_off_work``: checked), told and following the
-        record; what it does not name goes back to its role. ``off``: the member is being switched off, which the
-        track and History say so."""
+        record; what it does not name goes back to its role. One person's own work, which no role takes, is named only as a
+        seed's people are switched off (``nova/seed_owner.py``): ``switch_off_work`` offers it to nobody. ``off``: the member
+        is being switched off, which the track and History say so."""
         hub = self.hub
         who = hub.db.members.find_one({"_id": mid}, fields=["name"])
         name = who["name"] if who else mid
@@ -5622,7 +5624,7 @@ class Engine:
             if only is not None and not only(row):
                 continue
             to = (give or {}).get(row["id"])
-            if to and to != "queue" and row.get("role"):  # to the person chosen for it
+            if to and to != "queue":  # to the person chosen for it
                 run = self.run(row["run_id"])
                 wf, _ = hub.workflow(run["workflow_id"], run["version"])
                 step = wf.step(row["step_id"])

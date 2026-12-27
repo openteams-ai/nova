@@ -28,7 +28,10 @@ only ever Nova's own.
 
 The people keep the Tapas names they had. Only where a load names an owner (``--owner``) does that change: the owner's
 Tapas name on this host is linked to that member, who must be a policy owner and a member admin, every other member's
-Tapas name is cleared, and every credential and access request the seed carried is ended (``link_owner``).
+Tapas name is cleared, and every credential and access request the seed carried is ended (``link_owner``). Or a load makes
+the owner a member of their own (``--new-owner``, ``nova/seed_owner.py``): the seed's people are switched off, with their
+names on whatever they did, and their open work and the records they keep go to the owner; a seed that has the owner as a
+member of their own already is loaded as it is.
 """
 
 from __future__ import annotations
@@ -49,6 +52,7 @@ from . import connectors
 from . import definitions
 from . import overlay_store
 from . import pack as packmod
+from . import seed_owner
 from .contract import CORE_CONTRACT
 from .hub import Hub
 from .integrations import tapas
@@ -635,22 +639,28 @@ def convert(src: Path, dest: Path) -> dict:
     return manifest
 
 
-def _owner_asked(args) -> tuple[str, str]:
-    """The member ``--owner`` names and the Tapas name to link to them, or two empty strings when no owner is named.
-    The name is ``--tapas-name``, else ``NOVA_TAPAS_OWNER``. Refused here, before anything is written."""
-    who = getattr(args, "owner", None)
-    if who is None:
+def _owner_asked(args) -> tuple[str | None, str]:
+    """The member ``--owner`` names (None with ``--new-owner``: a member of their own) and the owner's Tapas name, or two
+    empty strings when neither is asked. The name is ``--tapas-name``, else ``NOVA_TAPAS_OWNER``. Refused here, before anything
+    is written."""
+    who, new = getattr(args, "owner", None), bool(getattr(args, "new_owner", False))
+    if new and who is not None:
+        raise SystemExit("--owner and --new-owner do not go together: the owner is one of the seed's people, or a member of "
+                         "their own")
+    if who is None and not new:
         if getattr(args, "tapas_name", None):
-            raise SystemExit("--tapas-name is for --owner: name the member it is linked to")
+            raise SystemExit("--tapas-name is for --owner (name the member it is linked to) or --new-owner")
         return "", ""
     name = (getattr(args, "tapas_name", None) or tapas.owner_name()).strip()
     if not name:
-        raise SystemExit("an owner is named for this seed and no Tapas name to link to them: set NOVA_TAPAS_OWNER (or "
+        raise SystemExit("a new owner is asked for this seed and no Tapas name to know them by: set NOVA_TAPAS_OWNER (or "
+                         "give --tapas-name)" if new else
+                         "an owner is named for this seed and no Tapas name to link to them: set NOVA_TAPAS_OWNER (or "
                          "give --tapas-name)")
     if not tapas.is_name(name):
         raise SystemExit(f"{name!r} is not a Tapas name (lower-case letters, digits and dashes): "
                          "it would sign no one in")
-    return who.strip(), name
+    return None if new else who.strip(), name
 
 
 def owner_member(hub, said: str) -> dict:
@@ -669,14 +679,9 @@ def owner_member(hub, said: str) -> dict:
         raise SystemExit(f"{member['name']} (member {member['id']}) is not a person, so cannot be the owner")
     if member["status"] != "active":
         raise SystemExit(f"{member['name']} (member {member['id']}) is switched off, so cannot be the owner")
-
-    def lacks(mid: str) -> list[str]:
-        who = hub.member(mid)
-        return [words for relation, words in (("policy_owner", "a policy owner"), ("member_admin", "a member admin"))
-                if not hub.can(who, relation, "organization:main")]
-    missing = lacks(member["id"])
+    missing = seed_owner.lacks(hub, member["id"])
     if missing:
-        able = sorted(m["id"] for m in hub.members("person") if m["status"] == "active" and not lacks(m["id"]))
+        able = sorted(m["id"] for m in hub.members("person") if m["status"] == "active" and not seed_owner.lacks(hub, m["id"]))
         raise SystemExit(f"{member['name']} (member {member['id']}) is not {' or '.join(missing)}, so cannot be the "
                          f"owner: the owner is both. " + (f"In this seed: {', '.join(able)}." if able else
                          "No one in this seed is: give someone those groups where it was saved, and save it again."))
@@ -733,7 +738,8 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bo
     """Load a seed (already read) into this database, which must be empty; seal its track, record where it came from,
     anchor it, open the hub (the upgrades Nova runs as it opens run) and verify. Returns the verified result. A load
     that fails anywhere after writing began, a track that does not verify included, leaves the database empty again.
-    With ``args.owner``, a Tapas name is linked to that member first (``link_owner``)."""
+    With ``args.owner``, a Tapas name is linked to that member first (``link_owner``); with ``args.new_owner``, the owner is
+    made a member of their own (``seed_owner.make_owner``)."""
     owner, tapas_name = _owner_asked(args)
     sd = cli.state_dir(args)
     with source(src) as seed:
@@ -793,7 +799,8 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bo
             if not use_own:
                 _keep_named(store, secret, cli._anchor_store(sd), where)
         hub = cli.build_hub(args)  # the upgrades Nova runs as it opens (names, a pack's UPGRADES, sweeps) run now
-        linked = link_owner(hub, owner, tapas_name) if getattr(args, "owner", None) is not None else ""
+        linked = (seed_owner.make_owner(hub, tapas_name, _end_carried) if owner is None else
+                  link_owner(hub, owner, tapas_name) if getattr(args, "owner", None) is not None else "")
         hub.track.anchor()
         v = hub.verify()
         if stale:

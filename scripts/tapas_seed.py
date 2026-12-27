@@ -10,7 +10,8 @@ NOVA_BACKUP_S3_ENDPOINT, _REGION, _PATH_STYLE, _KEY_ID and _SECRET settings. rcl
 never on a command line, and nothing here prints one.
 
 The seed is loaded by ``nova seed load`` (--sha256 NOVA_SEED_SHA256, when set, so that only that seed is loaded; and
---owner NOVA_SEED_OWNER, when set, which links NOVA_TAPAS_OWNER to that member, so it needs both). It runs on the overlay
+--owner NOVA_SEED_OWNER, when set, which links NOVA_TAPAS_OWNER to that member, so it needs both; or --new-owner, when
+NOVA_SEED_NEW_OWNER is 1, which makes NOVA_TAPAS_OWNER a member of their own). It runs on the overlay
 the seed carries; only a seed that carries none is run on the one NOVA_OVERLAY names (``nova seed load`` reads it
 itself), so a setting left in place never takes the seed's own overlay away. A seed whose overlay holds code is loaded
 only with NOVA_SEED_SHA256 set. A load that fails leaves the database empty, so
@@ -41,6 +42,21 @@ PASSED_ON = ("PATH", "HOME", "TMPDIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "RCL
 
 class Refused(Exception):
     """The words the start stops with."""
+
+
+def owner_asked(environ) -> list[str]:
+    """What ``nova seed load`` is told of the owner, by the settings, or Refused in words where they make no sense."""
+    member, new = environ.get("NOVA_SEED_OWNER", ""), environ.get("NOVA_SEED_NEW_OWNER", "").strip()
+    if new not in ("", "0", "1"):
+        raise Refused("NOVA_SEED_NEW_OWNER is 1 (the owner is a member of their own) or 0")
+    asked = [name for name, on in (("NOVA_SEED_OWNER", member), ("NOVA_SEED_NEW_OWNER", new == "1")) if on]
+    if len(asked) == 2:
+        raise Refused("NOVA_SEED_OWNER and NOVA_SEED_NEW_OWNER are both set: the owner is one of the seed's people, or a "
+                      "member of their own, so set one of them")
+    if asked and not environ.get("NOVA_TAPAS_OWNER", "").strip():
+        raise Refused(f"{asked[0]} is set and NOVA_TAPAS_OWNER is not: there is no Tapas name to "
+                      f"{'link to that member' if member else 'know the owner by'}, so set both or neither")
+    return [f"--owner={member}"] if member else ["--new-owner"] if asked else []
 
 
 def say(words: str) -> None:
@@ -119,9 +135,7 @@ def load(seed: Path) -> None:
     """``nova seed load``. One that fails empties the database itself; one that was killed leaves its mark, and only then,
     the mark being this start's own, is what it left taken out here. Anything else is never touched."""
     pin = os.environ.get("NOVA_SEED_SHA256")
-    owner = os.environ.get("NOVA_SEED_OWNER")
-    command = (["nova", "seed", "load", str(seed)] + (["--sha256", pin] if pin else [])
-               + ([f"--owner={owner}"] if owner else []))
+    command = ["nova", "seed", "load", str(seed)] + (["--sha256", pin] if pin else []) + owner_asked(os.environ)
     token = secrets.token_hex(16)
     done = subprocess.run(command, stderr=subprocess.PIPE, text=True, env={**os.environ, "NOVA_SEED_LOAD_TOKEN": token})
     sys.stderr.write(done.stderr)
@@ -147,9 +161,7 @@ def seed(spec: str, scratch: Path, home: str) -> int:
             say(f"the database {store.name} is not empty: the seed NOVA_SEED names is skipped (nothing is "
                 f"overwritten), and Nova starts on what the database holds")
             return SKIPPED
-    if os.environ.get("NOVA_SEED_OWNER") and not os.environ.get("NOVA_TAPAS_OWNER", "").strip():
-        raise Refused("NOVA_SEED_OWNER is set and NOVA_TAPAS_OWNER is not: there is no Tapas name to link to that "
-                      "member, so set both or neither")
+    owner_asked(os.environ)   # refused before anything is fetched
     if spec.startswith("s3://"):
         source = fetch(spec, scratch)
     else:

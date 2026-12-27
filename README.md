@@ -362,7 +362,8 @@ one, then move it to the machine that shows it:
 2. Check the file with `nova seed check /seeds/showing.h5`; it prints the sha256.
 3. On the machine that shows it, load it into a new, empty database:
    `nova seed load /seeds/showing.h5 --database showing --sha256 <sha256> --owner <member> --tapas-name <Tapas name>`
-   (`--owner` links the person who will sign in; without it every member stays as saved). Then `nova serve --agents`
+   (`--owner` links the person who will sign in; `--new-owner` in its place makes them a member of their own and switches
+   the seed's people off; with neither, every member stays as saved). Then `nova serve --agents`
    on that database (`NOVA_DATABASE_NAME=showing`).
 
 On powershift the start does the same from the app's seed (`NOVA_SEED`, [docs/tapas.md](docs/tapas.md)). Loading from a

@@ -408,6 +408,28 @@ def test_a_seed_owner_without_a_tapas_owner_stops_the_start_with_the_database_em
     assert not [c for c in pod.calls(pod.nova_calls) if c.startswith("seed")]
 
 
+def test_the_start_makes_the_owner_a_member_of_their_own_when_asked(pod):
+    owner = "new-owner-1a2b3c4d"
+    code, log = pod.start("seeds/staging", lambda env: None, NOVA_SEED_NEW_OWNER="1", NOVA_TAPAS_OWNER=owner)
+    assert code == 0 and f"made New Owner (member {owner}) the owner, by the Tapas name {owner}" in log, log
+    members = _database(pod.database)["members"]
+    assert members.find_one({"_id": owner})["external_id"] == owner
+    assert {m["_id"] for m in members.find({"kind": "person", "status": "active"})} == {owner}
+    assert [c for c in pod.calls(pod.nova_calls) if c.startswith("seed load") and c.endswith(" --new-owner")]
+
+
+@pytest.mark.parametrize("settings,words", [
+    ({"NOVA_SEED_NEW_OWNER": "1"}, "NOVA_SEED_NEW_OWNER is set and NOVA_TAPAS_OWNER is not"),
+    ({"NOVA_SEED_NEW_OWNER": "1", "NOVA_SEED_OWNER": "rana", "NOVA_TAPAS_OWNER": "new-owner-1a2b3c4d"},
+     "NOVA_SEED_OWNER and NOVA_SEED_NEW_OWNER are both set"),
+    ({"NOVA_SEED_NEW_OWNER": "rana", "NOVA_TAPAS_OWNER": "new-owner-1a2b3c4d"}, "NOVA_SEED_NEW_OWNER is 1")])
+def test_owner_settings_that_make_no_sense_stop_the_start_before_the_seed_is_read(pod, settings, words):
+    code, log = pod.start("seeds/staging", **settings)
+    assert code != 0 and words in log, log
+    assert "starting nova" not in log and _count(pod.database) == 0
+    assert not [c for c in pod.calls(pod.nova_calls) if c.startswith("seed")]
+
+
 def test_a_seed_owner_who_is_not_there_stops_the_start_with_the_database_empty(pod):
     code, log = pod.start("seeds/staging", NOVA_SEED_OWNER="nobody-here", NOVA_TAPAS_OWNER="new-owner-1a2b3c4d")
     assert code != 0 and "has no member 'nobody-here'" in log, log

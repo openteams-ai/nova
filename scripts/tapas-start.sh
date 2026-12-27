@@ -29,6 +29,9 @@
 #   NOVA_SEED_OWNER      with NOVA_SEED and NOVA_TAPAS_OWNER: the member of the seed (id or name) that Tapas name is linked
 #                        to as it is loaded; every other member's Tapas name is cleared and every token and sign-in the seed
 #                        carried is ended. Unset, they stay as they are
+#   NOVA_SEED_NEW_OWNER  1, with NOVA_SEED and NOVA_TAPAS_OWNER, in the place of NOVA_SEED_OWNER: that Tapas name is a new
+#                        member who runs the organization, and the seed's people are switched off. It may stay set: a seed
+#                        that has the owner already (an export of this app) is loaded as it is
 #   NOVA_PORT            Nova's port (8200)
 #   NOVA_COLLABORA_IN_POD  0 turns Collabora off in an image that has it (default 1); it also needs NOVA_PUBLIC_URL
 set -u

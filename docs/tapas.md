@@ -25,9 +25,10 @@ given to the app by name; Nova never prints one, and the self-check says only th
 | `NOVA_SEED` | a seed to load into an empty database instead of `nova init` (below, "Starting from a seed"): a path inside the app's home folder, or `s3://<bucket>/<key>` | |
 | `NOVA_SEED_SHA256` | the sha256 of that seed (`nova seed save` prints it): any other is refused before it is read. A seed whose own overlay holds code is loaded only with it | |
 | `NOVA_SEED_OWNER` | with `NOVA_SEED` and `NOVA_TAPAS_OWNER`: the member of the seed (id, or name) that Tapas name is linked to as the seed is loaded (below, "Who the people are") | |
+| `NOVA_SEED_NEW_OWNER` | `1`, with `NOVA_SEED` and `NOVA_TAPAS_OWNER`, and in the place of `NOVA_SEED_OWNER`: the owner is a new member under their own name, and the seed's people are switched off (below, "An owner of their own"). It may stay set | |
 | `NOVA_OVERLAY` | the overlay `nova init --if-new` sets up at the first start (a name under `overlays/`, or a path). The overlay decides which modules are installed. Nova keeps its files in the database from then on; a seed's own overlay wins over this setting | |
 | `NOVA_SHARED_ORIGIN_OK` | `1`: accept serving an organization while `NOVA_PUBLIC_URL` has a path. In path mode every app on the host shares one origin, so another app's page can act in Nova as whoever opens it; `nova serve` refuses that for every hub unless this is set. For test apps with no real data only (the twin's apps and staging). Never set in production | |
-| `NOVA_TAPAS_OWNER` | the Tapas name of the first owner (`<owner>`, as it shows in the app's addresses): an empty organization has no people, and their first visit makes them its owner (a policy owner and member admin, holding the organization's owner relation) and sponsor of the overlay's agents; everyone else signs in and leaves a request that a member admin admits into groups. With `NOVA_SEED_OWNER`, the name linked to that member of a seed | |
+| `NOVA_TAPAS_OWNER` | the Tapas name of the first owner (`<owner>`, as it shows in the app's addresses): an empty organization has no people, and their first visit makes them its owner (a policy owner and member admin, holding the organization's owner relation) and sponsor of the overlay's agents; everyone else signs in and leaves a request that a member admin admits into groups. With `NOVA_SEED_OWNER`, the name linked to that member of a seed; with `NOVA_SEED_NEW_OWNER`, the name of the new member who owns it | |
 | `NOVA_SEARCH_URL` | the web search agents use (SearXNG: the image runs one on `127.0.0.1:8888` and sets this), for an organization whose `internet.search` names no `url` | |
 | `NOVA_FRAMES_URL` | the MCP address of the organization's Frames registry (`https://<registry>/mcp`), whose Frames agents can be given (`docs/customizing.md`). It may be a private address. Unset, nothing is offered | |
 | `NOVA_FRAMES_TOKEN`, or `NOVA_FRAMES_TOKEN_FILE` | the credential Nova shows that registry and nobody else: an account there that may only read. `_FILE` names a file read at each call, for a credential something else renews; set one of the two | **secret** |
@@ -346,6 +347,40 @@ Tapas, or a seed from a Nova that was not on Tapas) name an owner:
 - Like the seed, this acts only on a load into an empty database. On a database that already holds something, the
   seed is skipped and nothing is changed.
 
+**An owner of their own.** With `NOVA_SEED_OWNER`, whatever the owner does is done under the name of one of the seed's
+people. Where those people are examples, or worked for whoever made the seed, ask for a new owner instead:
+
+    NOVA_SEED_NEW_OWNER=1   NOVA_TAPAS_OWNER=<your Tapas name>
+    nova seed load <seed> --new-owner [--tapas-name <Tapas name>]             # the same by hand
+
+- **The owner is a new member,** named by the readable part of their Tapas name (`ana-ng-1a2b3c4d` is Ana Ng) until their
+  first visit gives their own name. They hold the organization's owner relation, and are in every group a person may be
+  in, since nobody changes their own groups.
+- **The seed's people are switched off** and nothing signs them in. What they wrote and signed stays exactly as it was,
+  under their names.
+- **Whoever came in by themselves stays as they were:** someone who joined, was admitted or was the owner where the seed
+  was saved, and has a Tapas name no load linked to them. They keep that name, their groups, their agents, their work and
+  their records. If the seed is from another Tapas, their name there signs nobody in here: switch them off on the Team page.
+- **The agents and services of the seed's people stay on,** and the owner sponsors them. One that can reach something the
+  owner cannot is switched off instead; the log names it.
+- **What was theirs to do is the owner's:** the open work they had or were given, the draft records they keep (the fields
+  that say who may edit a record, move it on, answer for it or work on it), their places in private spaces, and the
+  settings that name a person. Each change of a record is a version of it that says why.
+- **Some things keep the name they have.** A record that is signed as it stands keeps its owner field, because a change
+  would make the signature read as given before it; the new owner revises such a record as a member of its groups.
+  Finished records, and fields that say who did something, are history. Work that was about the person (their own reading
+  of a document) is ended, because nobody else can do it.
+- **Two people are still needed where a record's rules say so.** The owner approves alone what the seed's people wrote and
+  sent, and changes to the organization's own rules. What the owner writes, someone else approves: share the app with a
+  second person and give them the group.
+- The track has one `member.owner_at_seed` event with all of it, beside an event for each change.
+- **It may stay set.** An export of this same app has the owner as a member of their own. Such a seed is loaded as it is:
+  nobody is made or switched off, no Tapas name is cleared, and nothing is ended. A seed whose owner was linked with
+  `NOVA_SEED_OWNER` is not one of these: that member is one of the seed's people, and the owner is made anew.
+- An owner who is in the seed as themselves, and is switched off there or is not both a policy owner and a member admin,
+  refuses the load, and so do both settings at once and `NOVA_SEED_NEW_OWNER` without `NOVA_TAPAS_OWNER`: the database is
+  left empty and Nova does not start.
+
 **In the app's home folder** (no setting besides `NOVA_SEED`; an upload through Tapas is limited to 100 MiB). Set
 `NOVA_SEED=seeds/staging` and upload the folder `nova seed save` wrote, as a tar, with Tapas's archive call
 (`PUT /api/files/archive?path=seeds/staging`). The path is relative to the home folder: an absolute one, or one with
@@ -365,7 +400,8 @@ image has h5py (what the `hdf5` extra adds); outside the image, steps 1b and 2 n
 3. **Upload it** into the app's home folder (100 MiB at most; send it with the same archive call as a folder, `PUT /api/files/archive?path=seeds/`, so it lands in `seeds/`), or put it in the bucket
    (`rclone copyto staging.h5 <remote>:<bucket>/seeds/staging.h5`) for a larger one.
 4. **Set** `NOVA_SEED` to its path (or `s3://` address) and `NOVA_SEED_SHA256` to the sha256 from step 2. Where the
-   Tapas names differ, also name an owner (`NOVA_SEED_OWNER` with `NOVA_TAPAS_OWNER`, "Who the people are", above).
+   Tapas names differ, also name an owner (`NOVA_SEED_OWNER` with `NOVA_TAPAS_OWNER`, "Who the people are", above), or ask
+   for a new one (`NOVA_SEED_NEW_OWNER`, "An owner of their own").
 5. **Restart the app.** The start loads the file into the empty database; read the log for the load, the owner link
    and the self-check. Anyone who needs a token gets a new one after an export.
 
@@ -378,7 +414,7 @@ Two cautions:
 - **Remove `NOVA_SEED_OWNER` when `NOVA_SEED` names an export from that same app.** Naming an owner clears every other
   member's Tapas name, so they no longer reach their own records, and come in as new members.
   Without it, everyone signs in to their own record as before. (An export carries no tokens or sessions: they are
-  written empty, so nothing is ended by the load.)
+  written empty, so nothing is ended by the load.) `NOVA_SEED_NEW_OWNER` may stay: it changes nothing in such an export.
 
 **In the bucket** (for a larger seed). Put it beside the backups, or in a bucket the same key pair can read, and set
 `NOVA_SEED` to its address: `s3://<bucket>/<folder>/` (ending in `/`) for a seed folder, `s3://<bucket>/<key>` for a seed
