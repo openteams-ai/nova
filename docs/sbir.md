@@ -554,7 +554,7 @@ saved organization (README, "Showing Nova").
 
 ### An organization whose overlay had this work
 
-Before it was a module the work was the openteams overlay's own (up to its version 53). Its version 54 requires the module and hands its definitions over (`hand_over` in its
+Before it was a module the work was the openteams overlay's own (up to its version 54). Its version 55 requires the module and hands its definitions over (`hand_over` in its
 `pack.json`; [overlays.md](overlays.md), "Handing definitions over to a module": stop Nova before that upgrade and start it again after): the types keep their ids, and the workflows, skills, views and actions called `openteams-sbir-...` and `openteams.sbir-...` are the
 module's `sbir-...` and `sbir....`. Records, keys, history and signatures stay as they are, and so does what each group may do. Two definitions the overlay kept in place of
 document control's own go back to document control: private spaces are its own now, and a solicitation's page that changed is asked about by the module's `sbir-page-changed`
@@ -609,6 +609,20 @@ What version 52 needs (and the dms module at version 85):
 6. Each solicitation's profile that is in force needs its criteria: have the analyst agent draft it again, or write them in, and have the lead approve it. Until then there is no score, only suggestions.
 
 Without steps 2 and 3 all else works, and each submission says that no score was made. Submissions already under way stay on the version of the workflow they started with, and are not scored.
+
+What version 55 needs (the work becomes this module; document control at version 89):
+
+1. Take an export of the organization, and keep it until the upgraded one has been used for a while.
+2. `nova module review dms --as <policy owner>`, then `nova module upgrade dms --as <another policy owner>`. Approve what it proposes, by a policy owner other than the one
+   who upgraded: the types `Document` and `DocumentFolder`. Until then the module cannot be installed, and the upgrade says so.
+3. Decide every change that waits for approval on a definition the overlay gives away. A new version of `dms-page-changed` that document control proposed while the overlay
+   had its own is declined: document control's own comes back with this upgrade. The upgrade names each one that still waits, and changes nothing until they are decided.
+4. **Stop Nova.** Then `nova module review sbir --as <policy owner>` and `nova overlay review --as <policy owner>`, and `nova overlay upgrade --as <another policy owner>`. The review
+   shows the writes nobody reads first; those of the fill say more than before, since the analyst may add rows to a table (#229).
+5. Start Nova again, and look at one submission under way: it is at the step it was, with the same person.
+
+Submissions, batches and scores under way go on, at the step and on the version of the workflow they were at; one that is sent back starts again on the version in force, as before.
+To see the price on the page of what is still open, name the two cells in each template's cost workbook ("What is still open", above).
 
 ## Changes
 
@@ -699,6 +713,7 @@ The changes below are from before, when the work was in the openteams overlay: t
 Tests, on the invented company of `tests/packs/dunmarrow`: `tests/test_sbir.py` (the collection, the batch, accept, the web pages, the space, the settings),
 `tests/test_sbir_submission.py` (a submission from its analyst fill to the agency's answer),
 `tests/test_sbir_submission_screen.py` (what is still open in a submission),
+`tests/test_sbir_seed.py` (an organization with the module comes back whole from its export, and its submission goes on),
 `tests/test_sbir_templates.py` (the monthly summary template), `tests/test_sbir_export.py` (reading SBIR.gov's
 file), `tests/test_sbir_start.py` (what Start offers and what only a workflow makes),
 `tests/test_sbir_month_screen.py` (the page of topics and submissions), `tests/test_step_sources.py` (what the
