@@ -67,6 +67,7 @@ _LISTS = {"requires": (rf"{_ID}(?: ?>= ?{_VERSION})?", "the module's requires is
 _KEYS = {"format", "name", "count", "size", *_TEXTS, *_LISTS} - {"source"}
 AGAIN = "ask whoever made it to build it again with `nova module build`"
 CORRECT = "correct it and build the package again"
+MODULE = "the module"                       # what the overlay store's words are of here
 
 
 class Refused(ValueError):
@@ -135,7 +136,7 @@ def _unzip(data: bytes) -> tuple[bytes, bytes | None, list[tuple[str, bytes]]]:
     if MANIFEST not in parts:
         raise Refused(f"the package holds no {MANIFEST}: {AGAIN}")
     with _of_a_module():
-        files = overlay_store.check_files([(n[len(INSIDE):], d) for n, d in held if n.startswith(INSIDE)])
+        files = overlay_store.check_files([(n[len(INSIDE):], d) for n, d in held if n.startswith(INSIDE)], MODULE)
     # written again, what was read has to make the very same file: so there is no link, no file twice, nothing encrypted,
     # nothing that is no part of a package, and nothing hidden before, between or after its files
     if _zip(parts[MANIFEST], parts.get(SIGNATURE), files) != data:
@@ -160,11 +161,11 @@ def _check_sizes(infos: list[zipfile.ZipInfo], size: int) -> None:
 
 @contextlib.contextmanager
 def _of_a_module():
-    """The overlay store's rules for files, with its refusals said of a module."""
+    """The overlay store's rules for files (told they are ``MODULE``'s), its refusals as this module's own."""
     try:
         yield
     except overlay_store.Refused as exc:
-        raise Refused(re.sub(r"\bthe overlay\b", "the module", str(exc))) from None
+        raise Refused(str(exc)) from None
 
 
 # ------------------------------------------------------------------------------------------- the manifest
@@ -442,9 +443,9 @@ def build(folder, *, key=None, publisher: str | None = None, source: str | None 
     if bool(key) != bool(publisher):
         raise Refused("a signature needs both: the private key file (--key) and who signs with it (--publisher)")
     with _of_a_module():
-        name, files = overlay_store.read_folder(folder)
+        name, files = overlay_store.read_folder(folder, of=MODULE)
     with tempfile.TemporaryDirectory(prefix="nova-module-") as tmp:     # what is checked is the very bytes that are packed
-        overlay_store.write(Path(tmp) / name, files)
+        overlay_store.write(Path(tmp) / name, files, of=MODULE)
         try:
             packmod.load_module(str(Path(tmp) / name), run_code=False)
             for path, code in (packmod._code(Path(tmp) / name) or {}).items():
