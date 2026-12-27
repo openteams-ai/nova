@@ -263,9 +263,8 @@ def cmd_serve(args):
     try:  # an image with a newer overlay would else look as if it had taken effect
         if words := _folder_not_used(hub.overlay_state()):
             print(f"warning: overlay: {words}")
-        for mid in hub.installed_modules():  # the same for a newer module
-            if (other := hub.module_other_version(mid)) and other["waits"]:
-                print(f"the {mid} module: {other['words']}")
+        for mid, words in hub.modules_waiting().items():  # the same for a newer module, and one added as a file
+            print(f"the {mid} module: {words}")
     except Exception:  # noqa: BLE001 - only lines to the log: they never stop the start
         pass
     # a hub set up before a rule, or grants widened by a reviewed upgrade, can hold a credential whose issuer or
@@ -1074,6 +1073,7 @@ def cmd_module_list(args):
         except (FileNotFoundError, ValueError) as exc:
             if not st["installed"]:
                 print(f"{mid:12} {'unreadable':10} {exc}")
+            _say_other_version(hub, mid)
             continue  # (an installed one: said above)
         mark = {"running": "installed", "not_running": "not run"}.get(st["state"], "available")
         needs = f" (needs {', '.join(packmod.needs_words(m))})" if m.requires else ""
@@ -1083,9 +1083,18 @@ def cmd_module_list(args):
 
 
 def _say_other_version(hub, mid: str) -> None:
-    """What came with this Nova, where that is not the version of the module in force (``Hub.module_other_version``)."""
+    """The package of the module that waits, or what came with this Nova where that is not the version in force
+    (``Hub.module_other_version``)."""
     if other := hub.module_other_version(mid):
         print(f"  {other['words']}")
+
+
+def _say_other_publisher(hub, mid: str) -> None:
+    try:
+        if stranger := hub.module_other_publisher(mid):
+            print(f"  check who made it: {stranger}")
+    except (FileNotFoundError, ValueError):
+        pass   # what is wrong with the files is said where they are read
 
 
 LIVE_HINT = ("Nova, running on this database, picks the change up on its next request (no restart needed); its modules "
@@ -1167,6 +1176,7 @@ def cmd_module_review(args):
         unread = hub.module_plan(args.name).get("unread")
     except (FileNotFoundError, ValueError):
         unread = None  # approve_module_code says what is wrong with the name or the files
+    _say_other_publisher(hub, args.name)
     if unread:
         print(f"{args.name} names text strangers wrote, or may send an agent's words unread:")
         _say_unread(unread)
@@ -1293,6 +1303,10 @@ def cmd_pack_status(args):
         st = hub.module_status(mid)
         print(f"module {mid} {hub.module_version(mid)}: {'running' if st['running'] else 'not running: ' + st['why']}")
         _say_other_version(hub, mid)
+    for mid in hub.packages_waiting():
+        if mid not in hub.installed_modules():
+            print(f"module {mid}: not installed")
+            _say_other_version(hub, mid)
     if not target:
         return
     reviewers = hub.pack_reviewers(p)
@@ -1399,6 +1413,7 @@ def cmd_module_plan(args):
           + (f"reviewed by {', '.join(plan['reviewed_by'])}" if plan["reviewed_by"] else
              "needs a review by a policy owner" if plan["needs_review"] else "as installed"))
     _say_other_version(hub, args.name)
+    _say_other_publisher(hub, args.name)
     _say_unread(plan.get("unread"))
     for key, what in (("clashes", "refused: not this module's"), ("new", "added, active"),
                       ("remarked", "remarks only: put in force, no approval"),
@@ -1460,18 +1475,56 @@ def cmd_module_build(args):
         print(f"signed by  {args.publisher}\nThis Nova would not take it: {exc}.")
 
 
+def _module_file(path: str) -> bytes:
+    """The bytes of a module file, no more than are looked at."""
+    from . import module_package
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(module_package.MAX_PACKAGE + 1)      # one more than is taken is enough to refuse it
+    except OSError as exc:
+        raise SystemExit(f"error: {path} cannot be read ({exc.strerror})") from None
+
+
+def cmd_module_add(args):
+    """A module's file into this organization, where it waits to be reviewed and put in force (``Hub.add_module_package``)."""
+    from . import module_package
+    data = _module_file(args.file)
+    hub = build_hub(args)
+    me = _person(hub, args.as_member)
+    try:
+        package = module_package.look(data)
+    except module_package.Refused as exc:
+        raise SystemExit(f"This Nova does not take it: {exc}.") from None
+    _say_package(package)
+    out = hub.add_module_package(me, data)
+    by, mid = out["publisher"], out["module"]
+    print(f"signed by  {by['name']} ({by['id']}), key {by['key']}")
+    if out["restored"]:
+        print(f"These are the files of {mid} in force here, whose kept copy was lost: they are kept again, and the module runs.")
+        return
+    print(f"added {mid} {out['version']}: it waits, and nothing of it runs yet.")
+    _say_other_version(hub, mid)
+    _say_other_publisher(hub, mid)
+    verb = "upgrade" if mid in hub.installed_modules() else "install"
+    print(f"Next: one policy owner reviews it (nova module plan {mid}, then nova module review {mid} --as <them>), and another "
+          f"puts it in force (nova module {verb} {mid} --as <them>). Or take it back: nova module drop {mid} --as <policy owner>")
+
+
+def cmd_module_drop(args):
+    hub = build_hub(args)
+    out = hub.drop_module_package(_person(hub, args.as_member), args.name)
+    print(f"dropped version {out['version']} of {out['module']}: it waits no more, and what is in force goes on running")
+
+
 def cmd_module_check(args):
     """What a module file is and whether this Nova would take it: exit 1 when it would not."""
     from . import module_package
+    data = _module_file(args.file)
     try:
-        with open(args.file, "rb") as fh:
-            data = fh.read(module_package.MAX_PACKAGE + 1)      # one more than is taken is enough to refuse it
         _say_package(module_package.look(data))
         _say_signer(module_package.read(data).publisher)
     except module_package.Refused as exc:
         raise SystemExit(f"This Nova would not take it: {exc}.") from None
-    except OSError as exc:
-        raise SystemExit(f"error: {args.file} cannot be read ({exc.strerror})") from None
 
 
 def _say_signer(by) -> None:
@@ -1933,10 +1986,19 @@ def main(argv=None):
                                      "\"$schema\")")
     p.add_argument("--out", default="docs/schema", help="the directory to write them in (default docs/schema)")
     p.set_defaults(fn=cmd_schema_export)
-    mo = sub.add_parser("module", help="modules that add to an organization: list, install, upgrade, remove, build, check").add_subparsers(dest="sub",
+    mo = sub.add_parser("module", help="modules that add to an organization: list, add, install, upgrade, remove, build, check").add_subparsers(dest="sub",
                                                                                                    required=True)
     p = mo.add_parser("list", help="the modules Nova can install")
     p.set_defaults(fn=cmd_module_list, reads_only=True)
+    p = mo.add_parser("add", help="add a module as a signed file (.nova-module): it waits until one policy owner reviews it and "
+                                  "another installs it, or upgrades to it")
+    p.add_argument("file")
+    p.add_argument("--as", dest="as_member", required=True, help="the policy owner adding it")
+    p.set_defaults(fn=cmd_module_add)
+    p = mo.add_parser("drop", help="take back a module's file that was added and waits")
+    p.add_argument("name")
+    p.add_argument("--as", dest="as_member", required=True, help="the policy owner dropping it")
+    p.set_defaults(fn=cmd_module_drop)
     p = mo.add_parser("install", help="install a module; a policy owner does it, and the track records who")
     p.add_argument("name")
     p.add_argument("--as", dest="as_member", required=True, help="the policy owner installing it")

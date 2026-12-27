@@ -10,9 +10,11 @@ import zipfile
 
 import pytest
 
+import test_hand_over as handing
 from conftest import M, remove_module
+from nova import cli, module_store
 from nova import module_package as mp
-from nova import module_store
+from nova import pack as packmod
 from nova.hub import Denied, Hub, Invalid
 from oldhub import lose_copies
 from test_module_kept import _copies, _digest, _events, _organization, _overlay, _pump, _put_in, _says, _stopped, mods  # noqa: F401
@@ -513,3 +515,80 @@ def test_who_was_told_of_a_review_is_not_asked_for_a_package_that_was_replaced(t
     assert len(asked()) == 1
     hub.drop_module_package(M(hub, "lee"), "pump")
     assert not asked()
+
+
+def test_an_overlay_that_hands_over_to_a_module_asks_for_its_package_to_be_settled_first(tmp_path, monkeypatch, keys, trust):
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    root = tmp_path / "desks"
+    root.mkdir()
+    monkeypatch.setattr(packmod, "MODULES_DIR", root)
+    handing.module(root, "rooms", {"schemes": [{"id": "rooms", "name": "Rooms", "record_types": ["Room"]}]}, types=[handing.ROOM])
+    d = handing.overlay(tmp_path, 1, handing.OLD, ["rooms"])
+    hub = Hub(tmp_path / "north", pack=str(d))
+    hub.install(str(d))
+    handing.the_desk(root)
+    doc = json.loads((root / "desk" / "module.json").read_text())
+    newer = tmp_path / "newer" / "desk"
+    shutil.copytree(root / "desk", newer)
+    (newer / "module.json").write_text(json.dumps({**doc, "module": {**doc["module"], "version": "2"}}))
+    _add(hub, mp.build(newer, key=keys["acme"].file, publisher="acme")[1])
+    hub.approve_module_code(M(hub, "kai"), "desk")
+    d = handing.overlay(tmp_path, 2, handing.NEW, ["rooms", "desk"], hand_over=handing.HAND_OVER)
+    hub.review_pack(M(hub, "kai"), str(d))
+    with pytest.raises(Invalid, match="hands definitions to the desk module, and a package of it waits here: install the package"):
+        hub.upgrade_pack(M(hub, "lee"))
+    hub.drop_module_package(M(hub, "lee"), "desk")
+    hub.approve_module_code(M(hub, "kai"), "desk")
+    hub.upgrade_pack(M(hub, "lee"))
+    assert "desk" in hub.installed_modules() and hub.module_version("desk") == "1"
+
+
+# ------------------------------------------------------------------------------------------- the command line
+def _run(state, capsys, *command) -> str:
+    cli.main(["--state", str(state), *command])
+    return capsys.readouterr().out
+
+
+def test_the_command_line_adds_a_module_says_what_is_next_and_drops_it(tmp_path, mods, made, capsys, monkeypatch, keys):
+    state, hub = _organization(tmp_path, mods)
+    hub.db.set_setting("overlay", str(_overlay(tmp_path)))   # as `nova init` sets it
+    data, file = made("5", "siren"), tmp_path / "siren-5.nova-module"
+    file.write_bytes(data)
+    said = _run(state, capsys, "module", "add", str(file), "--as", "lee")
+    words = "version 5, added by Lee Fraser, signed by Acme Software, waits for review"
+    for line in ("module     Siren (siren)", "version    5", f"sha256     {_package(data).sha256}",
+                 f"signed by  Acme Software (acme), key {keys['acme'].id}", "nothing of it runs yet", words,
+                 "nova module review siren --as <them>", "nova module install siren --as <them>", "nova module drop siren --as"):
+        assert line in said, line
+    monkeypatch.setattr("nova.web.server.serve", lambda hub, *a, **k: None)
+    for loop in ("start_clock", "start_job_loop"):
+        monkeypatch.setattr(cli, loop, lambda *a, **k: None)
+    for command, line in ((["module", "list"], "available  Siren 5: Pumps."), (["overlay", "status"], "module siren: not installed"),
+                          (["module", "plan", "siren"], "needs a review by a policy owner"),
+                          (["serve", "--dev"], f"the siren module: {words}")):
+        said = _run(state, capsys, *command)
+        assert words in said and line in said, command
+    assert "dropped version 5 of siren" in _run(state, capsys, "module", "drop", "siren", "--as", "kai")
+    assert "siren" not in _run(state, capsys, "module", "list")
+    for path, says in ((file, None), (tmp_path / "nothing", "cannot be read")):
+        with pytest.raises(SystemExit) as got:
+            cli.main(["--state", str(state), "module", "add", str(path), "--as", "wren"])   # no policy owner
+        assert got.value.code and (says is None or says in str(got.value.code))
+    file.write_bytes(b"not a module")
+    with pytest.raises(SystemExit, match="This Nova does not take it: the file is not a module package"):
+        cli.main(["--state", str(state), "module", "add", str(file), "--as", "lee"])
+    assert Hub(state).waiting_package("siren") is None and len(_events(hub, "module.added", "siren")) == 1
+
+
+def test_the_command_line_says_another_publisher_made_it_before_the_review_is_signed(tmp_path, mods, made, capsys):
+    state, _ = _organization(tmp_path, mods)
+    file = tmp_path / "pump-2.nova-module"
+    file.write_bytes(made("2"))
+    words = "check who made it: another publisher made this version: it is signed by Acme Software (acme)"
+    said = _run(state, capsys, "module", "add", str(file), "--as", "lee")
+    assert words in said and "nova module upgrade pump --as <them>" in said
+    assert words in _run(state, capsys, "module", "plan", "pump")
+    said = _run(state, capsys, "module", "review", "pump", "--as", "lee")
+    assert 0 <= said.index(words) < said.index("reviewed pump 2")
+    assert "upgraded pump to 2" in _run(state, capsys, "module", "upgrade", "pump", "--as", "kai")
+    assert _says(Hub(state)) == "version 2"
