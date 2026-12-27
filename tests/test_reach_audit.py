@@ -59,6 +59,9 @@ FUNCTIONS = {
     ("nova/deletion.py", "_back_in_indexes"): "puts the links of a record being restored back in the index; nothing is returned",
     ("nova/deletion.py", "_deleted_follow_scope"): "writes the scope column of deleted records whose owner changed scope, so that reach goes on "
                                                    "holding for them; nothing is returned",
+    ("nova/seed_owner.py", "_hand_records"): "part of a seed's load, by the installer, before anyone can sign in: puts the new owner where a "
+                                             "switched-off person was named; only the refs of what it changed come back",
+    ("nova/seed_owner.py", "_signed"): "part of the same load: which records a signature covers as they stand, for it to leave alone; only refs",
     ("nova/handover.py", "_rename_in_work"): "an overlay upgrade renames a workflow it hands over: it reads which workflow each "
                                              "record follows, to write the new name, and shows nothing to anyone",
     ("nova/retype.py", "retype_records"): "an approved module upgrade renames a type: it rewrites every record of "
