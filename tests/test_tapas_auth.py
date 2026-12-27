@@ -254,14 +254,18 @@ def test_the_name_and_the_email_follow_the_sign_in(hub, tapas_env):
     Viewer(app, **{"x-tapas-name": "Alice  Example-Roy", "x-tapas-email": "roy@example.org"}).get("/")
     now = hub.member(alice)
     assert (now["name"], now["email"]) == ("Alice Example-Roy", "roy@example.org")
-    (ev,) = hub.db.events.find({"action": "member.details_changed"})
+    ev = hub.db.events.find_one({"action": "member.details_changed"})
     assert ev["actor"] == alice and ev["data"]["changed"] == {
         "name": {"from": "Alice Example", "to": "Alice Example-Roy"},
         "email": {"from": "alice@example.org", "to": "roy@example.org"}}
+    # a new name with no email beside it leaves the email
+    Viewer(app, **{"x-tapas-name": "Alice Roy", "x-tapas-email": ""}).get("/")
+    assert (hub.member(alice)["name"], hub.member(alice)["email"]) == ("Alice Roy", "roy@example.org")
+    Viewer(app, **{"x-tapas-name": "Alice Example-Roy", "x-tapas-email": "roy@example.org"}).get("/")
     # what a sign-in leaves out is no change, and a visit that says the same writes nothing
     Viewer(app, **{"x-tapas-name": "", "x-tapas-email": ""}).get("/")
     Viewer(app, **{"x-tapas-name": "Alice Example-Roy", "x-tapas-email": "roy@example.org"}).get("/")
-    assert hub.member(alice)["name"] == "Alice Example-Roy" and hub.db.events.count({"action": "member.details_changed"}) == 1
+    assert hub.member(alice)["name"] == "Alice Example-Roy" and hub.db.events.count({"action": "member.details_changed"}) == 3
 
 
 def test_a_member_linked_when_a_seed_was_loaded_keeps_their_name(hub, tapas_env):
@@ -336,6 +340,7 @@ def test_the_whole_hash_finds_the_person_whatever_they_are_called(hub):
     with pytest.raises(Denied, match="another person"):
         hub.join_from_sign_in(tapas.Viewer(ALICE), subject_hash=tapas.subject_hash(ISS, "sub-someone"))
     new = hub.join_from_sign_in(tapas.Viewer(BOB, name="Bob Example"), subject_hash=tapas.subject_hash(ISS, "sub-bob"))
+    assert hub.db.members.get(new["id"])["tapas_hash"] == tapas.subject_hash(ISS, "sub-bob")
     assert hub.member_by_tapas_hash(ISS, "sub-bob")["id"] == new["id"]
 
 
