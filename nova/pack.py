@@ -775,13 +775,16 @@ def digest_is(recorded: str, now: str, now_bytes: str, aliases: dict | None = No
 
 
 def load_module(name_or_path: str, expect_sha256: str | None = None, *, run_code: bool = True,
-                expect_digest: str | None = None, aliases: dict | None = None, leave_out: dict | None = None) -> Pack:
+                expect_digest: str | None = None, aliases: dict | None = None, leave_out: dict | None = None,
+                in_force: bool = False) -> Pack:
     """An overlay module (document control, quality, product lifecycle...): a pack with ``[module]`` instead of
     ``[organization]``. ``expect_sha256``: the pack.py that was installed; other code is refused before it runs.
     ``expect_digest``: every file as it was reviewed and installed (code and definitions); a module whose files differ
     is refused before its code runs. ``run_code=False`` reads its definitions only (to list or plan it), without
     running its pack.py. ``leave_out``: what the organization leaves out of its modules (``Pack.left_out``): the module is
-    returned without those definitions, as it is installed and upgraded here."""
+    returned without those definitions, as it is installed and upgraded here. ``in_force``: a module put into force before,
+    about to run; one written for a core older than this one still runs is refused before its code runs
+    (``contract.check_still_runs``)."""
     if expect_digest:
         pack_dir = find(name_or_path, "module")
         now = digest(pack_dir)
@@ -790,7 +793,7 @@ def load_module(name_or_path: str, expect_sha256: str | None = None, *, run_code
             raise ModuleChanged(f"the files of the {pack_dir.name} module are not the ones that were reviewed and "
                                 f"installed (it was {expect_digest[:12]}, it is {now[:12]} now): it is not run until a "
                                 f"policy owner reviews and upgrades it")
-    m = load(name_or_path, kind="module", expect_sha256=expect_sha256, run_code=run_code)
+    m = load(name_or_path, kind="module", expect_sha256=expect_sha256, run_code=run_code, in_force=in_force)
     if expect_digest and not digest_is(expect_digest, m.digest, m.byte_digest, aliases):  # changed between the check and the read
         raise ModuleChanged(f"the files of the {m.id} module changed while it was being loaded: it is not run until "
                             f"a policy owner reviews and upgrades it")
@@ -939,22 +942,23 @@ def access_groups(access: dict | None) -> set[str]:
     return out
 
 
-def shipped_schemes() -> set[str]:
+def shipped_schemes(modules_at: dict[str, Path] | None = None) -> set[str]:
     """The ids of the schemes (access classes) the modules Nova ships, and those in the modules directory in use, declare,
-    installed or not: an organization's ``access`` may list the groups of a scheme whose module it installs later."""
+    installed or not: an organization's ``access`` may list the groups of a scheme whose module it installs later.
+    ``modules_at``: the modules the organization has in force too (``load``): one of them may be in neither place."""
     out: set[str] = set()
-    for root in {MODULES_DIR, Path(__file__).resolve().parent.parent / "modules"}:
-        if root.is_dir():
-            for path in sorted(root.glob("*/module.json")):
-                try:
-                    doc = json.loads(path.read_text())
-                except (OSError, ValueError):
-                    continue
-                out |= {d["id"] for d in doc.get("schemes") or [] if isinstance(d, dict) and isinstance(d.get("id"), str)}
+    paths = [path for root in {MODULES_DIR, Path(__file__).resolve().parent.parent / "modules"} if root.is_dir()
+             for path in sorted(root.glob("*/module.json"))]
+    for path in [*paths, *(d / "module.json" for d in (modules_at or {}).values())]:
+        try:
+            doc = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        out |= {d["id"] for d in doc.get("schemes") or [] if isinstance(d, dict) and isinstance(d.get("id"), str)}
     return out
 
 
-def check_access(pack: Pack) -> list[str]:
+def check_access(pack: Pack, modules_at: dict[str, Path] | None = None) -> list[str]:
     """What an organization's ``access`` names that no part of it defines: a group, or a scheme (an access class). The
     workflows and edges it names are not checked here (a workflow may be made after the files are read): ``Hub.access_warnings``
     says one that is not in force."""
@@ -966,7 +970,7 @@ def check_access(pack: Pack) -> list[str]:
     for gid in sorted(access_groups(access) - groups):
         near = difflib.get_close_matches(gid, sorted(groups), 1)
         problems.append(f"there is no group {gid!r}" + (f" (did you mean {near[0]!r}?)" if near else ""))
-    later = shipped_schemes()   # a module installed later brings its own
+    later = shipped_schemes(modules_at)   # a module installed later brings its own
     for sid in sorted(set(access.get("schemes") or {}) - schemes - later):
         near = difflib.get_close_matches(sid, sorted(schemes | later), 1)
         problems.append(f"there is no scheme {sid!r}" + (f" (did you mean {near[0]!r}?)" if near else ""))
@@ -1050,6 +1054,21 @@ def load_base() -> BaseOrg:
                    requires=[r for r, _ in needs], requires_version={r: v for r, v in needs if v},
                    view_sources=_sources(d / "views"), skills=skills, workflow_sources=workflows,
                    digest=definitions.meaning_digest(d))
+
+
+def modules_named(pack_dir: Path) -> list[str]:
+    """The modules an organization's files name, before they are loaded: what it and the base organization require, and its
+    ``modules``."""
+    docs = [_layer_doc(d, "organization") for d in _layers(pack_dir, "organization")]
+    return list(dict.fromkeys([m for m, _ in _merged_requires(docs, f"the organization {pack_dir.name}")]
+                              + list(_overlaid(docs).get("modules") or [])))
+
+
+def module_version_in(d: Path) -> str:
+    """The version a module's folder says (its module.json, read alone)."""
+    doc = remarks.loads(remarks.read(_unit_path(d, "module")))
+    unit = doc.get("module")
+    return str(doc.get("version") or (unit if isinstance(unit, dict) else {}).get("version", "0"))
 
 
 def _layer_doc(d: Path, kind: str) -> dict:
@@ -1165,14 +1184,19 @@ def _digest(pack_dir: Path, of_files) -> str:
 
 
 def load(name_or_path: str, kind: str = "organization", expect_sha256: str | None = None, *, run_modules: bool | None = None,
-         run_code: bool = True, in_force: bool = False, leave_out_change: dict | None = None) -> Pack:
+         run_code: bool = True, in_force: bool = False, leave_out_change: dict | None = None,
+         modules_at: dict[str, Path] | None = None) -> Pack:
     """``in_force``: read for a hub that already has the pack installed (``Hub``'s open), where an ``[[internet.mcp]]``
     server that names no tool, as an earlier core allowed, opens and gives none (``web_access.parse``).
+    ``modules_at``: for an organization, where the modules it runs are read from (module id -> folder: the copies the hub
+    keeps of those in force, ``Hub._modules_at``); any other module it names is found by name in the modules directory. Whether
+    one of those is as new as the organization asks is the hub's to say (``Hub.upgrade_pack``), for only another version of the
+    module, put in force first, would change it.
     ``leave_out_change``: what the organization changed in the browser of the overlay's own ``leave_out`` (``left_out_merged``):
     the overlay is read with its list as changed."""
     pack_dir = find(name_or_path, kind)
     try:
-        return _load(pack_dir, kind, expect_sha256, run_code, run_modules, in_force, leave_out_change)
+        return _load(pack_dir, kind, expect_sha256, run_code, run_modules, in_force, leave_out_change, modules_at)
     except (KeyError, TypeError, AttributeError, remarks.TextError, UnicodeDecodeError) as exc:
         # a file without an id, or not JSON or TOML at all: named, so the organization can say which module is broken
         raise ValueError(f"the {kind} {pack_dir.name} has a file that does not read: {type(exc).__name__} {exc}") \
@@ -1192,7 +1216,8 @@ def _unit_path(d: Path, kind: str) -> Path:
 
 
 def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
-          run_modules: bool | None = None, in_force: bool = False, leave_out_change: dict | None = None) -> Pack:
+          run_modules: bool | None = None, in_force: bool = False, leave_out_change: dict | None = None,
+          modules_at: dict[str, Path] | None = None) -> Pack:
     layers = _layers(pack_dir, kind)
     code = _code(pack_dir) if kind != "organization" else None  # a module's pack.py; an overlay's code is its scripts/
     scripts = overlay_scripts.files(pack_dir) if kind == "organization" else None
@@ -1233,8 +1258,10 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     pack_id = doc["organization"].get("id") if kind != "organization" \
         else doc["organization"].get("kind", pack_dir.name)
     pack_id = pack_id or pack_dir.name
-    from .contract import check_requires
+    from .contract import check_requires, check_still_runs
     check_requires(f"the {kind} {pack_dir.name}", doc["organization"].get("requires_core"))
+    if kind == "module" and in_force and run_code:
+        check_still_runs(f"the {kind} {pack_dir.name}", doc["organization"].get("requires_core"))
     if kind == "organization":  # its "now" and "today" (``clock``): a pack that does not say would date notes in UTC
         from .clock import zone
         if not str(doc["organization"].get("timezone") or "").strip():
@@ -1297,9 +1324,9 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         # a pack that builds on modules says so (``[organization] requires``): they are installed with it, first, whether
         # or not its ``modules`` (an overlay's) names them, so an overlay adds modules to them and never drops one
         listed = [m for m in pack.requires if m not in doc.get("modules", [])] + list(doc.get("modules", []))
-        pack.modules = [load_module(m, run_code=run_code if run_modules is None else run_modules and run_code)
-                        for m in listed]
-        old = too_old(pack, {m.id: m.version for m in pack.modules})
+        pack.modules = [load_module(str((modules_at or {}).get(m, m)),
+                                    run_code=run_code if run_modules is None else run_modules and run_code) for m in listed]
+        old = too_old(pack, {m.id: m.version for m in pack.modules if m.id not in (modules_at or {})})
         if old:
             raise ValueError(f"the organization {pack_dir.name} builds on {', '.join(old)}")
         _apply_type_words(pack, doc.get("types"), f"the organization {pack_dir.name}")
@@ -1377,7 +1404,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                                  f"name is defined by the organization or by any module it requires or names"
                                  + (f" (did you mean {near[0]!r}?)" if near else ""))
     if kind == "organization":
-        problems = check_access(pack)
+        problems = check_access(pack, modules_at)
         if problems:
             raise ValueError(f"the organization {pack_dir.name}: access: " + "; ".join(problems))
     if kind == "organization":  # [portal] names roles, workflows and members of the organization and its modules: checked

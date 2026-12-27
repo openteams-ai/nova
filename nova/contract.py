@@ -175,6 +175,32 @@ def check_requires(pack_name: str, wanted: str | None) -> None:
         raise ValueError(f"{pack_name} needs the core's data contract {wanted}; this core keeps {CORE_CONTRACT}")
 
 
+# The oldest ``requires_core`` a module put into force may say and still be run by this core. An organization runs the copy of
+# a module it keeps (``nova/module_store.py``), so its code may be much older than the core it meets, where a module read
+# from Nova's own folder never was. Nothing is refused yet. Raise it when the core takes away something such a module's
+# code or definitions use (a function of the hub or the engine, a key of a definition) and does not keep it working: to
+# the contract version from which modules could do without it. Then the modules Nova ships must say at least this
+# (``tests/test_module_kept.py`` holds them to it), and an organization that runs an older one is told to upgrade it.
+OLDEST_MODULE = "1.0"
+
+
+class TooOldToRun(ValueError):
+    """A module in force that was written for a core older than this one still runs (``OLDEST_MODULE``)."""
+
+
+def _at_least(version: str) -> tuple[int, int]:
+    big, _, small = str(version).strip().partition(".")
+    return int(big), int(small or 0)
+
+
+def check_still_runs(name: str, wanted: str | None) -> None:
+    """Refuse a module whose ``requires_core`` (absent: 1) is older than what this core still runs."""
+    if _at_least(str(wanted or "").strip() or "1") < _at_least(OLDEST_MODULE):
+        raise TooOldToRun(f"{name} was written for the core's data contract {str(wanted or '').strip() or '1'}, and this core "
+                          f"({CORE_CONTRACT}) runs modules written for {OLDEST_MODULE} or later: a newer version of it has to "
+                          f"be put in force")
+
+
 def _field(bf: dict) -> dict:
     t: object = {"type": _AVRO.get(bf["type"], "string")}
     if bf["type"] in _LOGICAL:
