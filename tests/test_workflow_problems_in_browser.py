@@ -92,6 +92,23 @@ def test_a_problem_pressed_opens_the_form_at_its_field_with_the_card_marked_and_
         assert page.run(says("when:") + " !== undefined")
 
 
+def test_back_from_the_text_the_problems_are_said_once_and_stay(hub):
+    """The check that takes the text to the diagram covers what was typed: none follows it, which would take the list away again
+    for as long as it runs."""
+    data = starter(hub)
+    data["edge"][2]["when"] = "a ("
+    data["cancel_by"] = "x"
+    with editing(hub) as page:
+        page.until(READY)
+        page.run("(() => { const f = window.fetch; window.sent = []; window.fetch = (url, ...more) => { "
+                 "if (String(url).includes('/workflows/check')) sent.push(1); return f(url, ...more); }; })()")
+        write(page, data)
+        page.run("setTimeout(() => { window.later = true; }, 600)")   # after any timer the text left behind: those take 500
+        page.until("window.later")
+        assert page.run("sent.length") == 2   # to the text, and back
+        assert page.run(f"!!{says('cancel_by')}")
+
+
 def test_two_parts_with_one_id_each_lead_to_their_own(hub):
     data = starter(hub)
     data["state"][2]["id"] = "doing"

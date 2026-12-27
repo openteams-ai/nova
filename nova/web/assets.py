@@ -2638,6 +2638,7 @@ function editor(root, boot) {
   function schedule() { clearTimeout(timer); timer = setTimeout(check, 500); }
 
   async function check(force) {
+    clearTimeout(timer);  // it reads all there is now: one that waited would only check the same again
     const body = JSON.stringify(tab === "toml" || !wf ? { source: tomlBox.value } : { model: wf });
     if (body === lastSent && !force) return lastRes;
     lastSent = body;
