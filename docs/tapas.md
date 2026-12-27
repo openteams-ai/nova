@@ -23,7 +23,7 @@ given to the app by name; Nova never prints one, and the self-check says only th
 | `NOVA_BACKUP_S3_ENDPOINT`, `_BUCKET`, `_REGION`, `_PATH_STYLE` | where backups go (an S3 bucket, or a server that speaks S3). Not secrets. Their values on the laptop are in `docs/tapas-laptop.md` | |
 | `NOVA_BACKUP_S3_KEY_ID`, `NOVA_BACKUP_S3_SECRET` | the bucket's key pair | **secret** |
 | `NOVA_SEED` | a seed to load into an empty database instead of `nova init` (below, "Starting from a seed"): a path inside the app's home folder, or `s3://<bucket>/<key>` | |
-| `NOVA_SEED_SHA256` | the sha256 of that seed (`nova seed save` prints it): any other is refused before it is read. A seed whose own overlay holds code is loaded only with it | |
+| `NOVA_SEED_SHA256` | the sha256 of that seed (`nova seed save` prints it): any other is refused before it is read. A seed whose own overlay holds code is loaded only with it, and so is one with a module that the image does not have and no publisher Nova trusts signed | |
 | `NOVA_SEED_OWNER` | with `NOVA_SEED` and `NOVA_TAPAS_OWNER`: the member of the seed (id, or name) that Tapas name is linked to as the seed is loaded (below, "Who the people are") | |
 | `NOVA_SEED_NEW_OWNER` | `1`, with `NOVA_SEED` and `NOVA_TAPAS_OWNER`, and in the place of `NOVA_SEED_OWNER`: the owner is a new member under their own name, and the seed's people are switched off (below, "An owner of their own"). It may stay set | |
 | `NOVA_OVERLAY` | the overlay `nova init --if-new` sets up at the first start (a name under `overlays/`, or a path). The overlay decides which modules are installed. Nova keeps its files in the database from then on; a seed's own overlay wins over this setting | |
@@ -290,7 +290,7 @@ the database is touched. A database kept in the pod is for staging and showing N
 ### Starting from a seed
 
 A seed is an organization's whole state saved as data (`nova seed save <dir>`): its records, documents, workflows and
-track, with no secret and no anchors, and the overlay it runs. With `NOVA_SEED` set, a start whose database is empty
+track, with no secret and no anchors, and the overlay and the modules it runs. With `NOVA_SEED` set, a start whose database is empty
 loads it (`nova seed load`) in place of `nova init`.
 
 - **Only an empty database is seeded.** With mongod in the pod that is every start, so the app comes back to the seeded
@@ -309,11 +309,20 @@ loads it (`nova seed load`) in place of `nova init`.
   `NOVA_OVERLAY` does not replace it. **When that overlay holds code (`scripts/`), set `NOVA_SEED_SHA256`:** the code is
   whatever whoever wrote the seed put there, so an unpinned seed with code is refused. Only a seed that carries no overlay
   (saved before Nova kept it) is run on `NOVA_OVERLAY`, or on the image's overlay of the same name. The load never takes
-  a place or a module from the seed: only Nova's own modules and connectors, by name, and no file the seed's manifest
-  does not name. (The copies of modules a seed holds are dropped. A module the image brings at a newer version than the seed's
-  therefore does not run until it is reviewed and upgraded, as before.)
-- **An image with a newer module, on a database that is kept,** changes nothing by itself: the version in force goes on
-  running, the newer one waits on the Modules page, and the log says so as Nova starts.
+  a place from the seed, connectors are only ever the image's own, by name, and a file the seed's manifest does not name
+  refuses it.
+- **The seed's own modules run,** in the version that was in force where it was saved, also one the image does not come with.
+  **Set `NOVA_SEED_SHA256` for this as well.** Without it a module's copy in the seed runs only when a publisher this Nova
+  trusts signed exactly these files (`nova/publishers.json`, or the file `NOVA_MODULE_PUBLISHERS` names), or when they are the
+  files the image has. A copy that is not let in is dropped: the image's module runs if it is what was put into force, else
+  the module does not run until it is reviewed and upgraded. If the image does not come with the module, or has an older
+  version, the start stops, and the log says what would let the copy in. `nova seed check <seed>` says all of this for each
+  module beforehand.
+- **An image with a newer module** changes nothing by itself, on a database that is kept or with a seed that is pinned: the
+  version in force goes on running, the newer one waits on the Modules page, and the log says so as Nova starts. With mongod
+  in the pod, upgrade it, then export and set the new seed, or the next start is back on the old version.
+- **An image that cannot run a module of the seed** (it needs a library the image does not have, or was written for a core
+  older than this Nova still runs) still starts, with the log and the Modules page saying why that module does not run.
 - The seed keeps the source's people as they were, unless an owner is named for it (below). The self-check writes
   nothing to a seeded organization.
 - A load seals the track under this app's `NOVA_SECRET`. A seed holds real records and files: treat it as you would a
@@ -399,7 +408,8 @@ image has h5py (what the `hdf5` extra adds); outside the image, steps 1b and 2 n
    - `nova seed save --hdf5 staging.h5` on the source, which copies every collection, credentials included, so keep it
      as you would a backup.
 2. **Check it**, with no database: `nova seed check staging.h5` shows its digest, files, counts and that the track's
-   chain holds, and prints the sha256 to pin. A file that does not check is not worth uploading.
+   chain holds, prints the sha256 to pin, and says which version of each module would run on the Nova that checks it (so run
+   it in the image the app will have). A file that does not check is not worth uploading.
 3. **Upload it** into the app's home folder (100 MiB at most; send it with the same archive call as a folder, `PUT /api/files/archive?path=seeds/`, so it lands in `seeds/`), or put it in the bucket
    (`rclone copyto staging.h5 <remote>:<bucket>/seeds/staging.h5`) for a larger one.
 4. **Set** `NOVA_SEED` to its path (or `s3://` address) and `NOVA_SEED_SHA256` to the sha256 from step 2. Where the

@@ -14,8 +14,8 @@ The seed is loaded by ``nova seed load`` (--sha256 NOVA_SEED_SHA256, when set, s
 NOVA_SEED_NEW_OWNER is 1, which makes NOVA_TAPAS_OWNER a member of their own). It runs on the overlay
 the seed carries; only a seed that carries none is run on the one NOVA_OVERLAY names (``nova seed load`` reads it
 itself), so a setting left in place never takes the seed's own overlay away. A seed whose overlay holds code is loaded
-only with NOVA_SEED_SHA256 set. A load that fails leaves the database empty, so
-the next start tries again.
+only with NOVA_SEED_SHA256 set, and the modules it carries run without it only where a publisher this Nova trusts signed
+them or they are the image's own. A load that fails leaves the database empty, so the next start tries again.
 
 Exit code: 0 the seed was loaded; 10 the database is not empty, so it was not; anything else, the start must stop (a
 database that holds half a load among them).

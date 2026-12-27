@@ -11,7 +11,8 @@ overlay: openteams    # the organization (an overlay: a name under overlays/ or 
 # Or start the organization from a seed (`nova seed save`), which carries its own overlay: set seed.path and `overlay: ""`
 # (exactly one of the two). The path is read by the init container, on the first install only, so it is a file it can see
 # (on a volume of hub.extraVolumes, or in the image). seed.sha256 pins it (`nova seed check` prints it); a seed whose
-# overlay holds code is loaded only when pinned.
+# overlay holds code is loaded only when pinned, and so is one with a module that the image does not have and no
+# publisher Nova trusts signed.
 seed:
   path: ""
   sha256: ""

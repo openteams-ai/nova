@@ -452,7 +452,13 @@ starts, and never runs any other. A database set up before this keeps its copies
 that come with that Nova are the ones in force; **so open it once with the Nova it runs on before you update that Nova's
 modules**. A module whose files changed before then does not run until it is reviewed and upgraded.
 
-A **seed** carries the copies too, but loading one drops them, and the modules that come with that Nova are used, as before.
+A **seed** carries the copies too, and an organization loaded from one goes on running them, whichever version that Nova
+comes with, or none. A copy is let in when the seed is pinned by its sha256 (`nova seed load --sha256`,
+`NOVA_SEED_SHA256`), when a publisher that Nova trusts signed exactly these files ("Ship a module on its own" in
+[customizing.md](customizing.md)), or when they are the files that come with that Nova. Of an unpinned seed any other copy
+is dropped, the version before the one in force and a package that waits among them. `nova seed check` says for each
+module what would run and why; [tapas.md](tapas.md), "Starting from a seed", has what happens without the copy. A copy
+that a seed carries runs only if it is what the seed's own track says was put into force, pinned or not.
 
 **A module that stops running.** An installed module's definitions stay in force when the server cannot run its code: no copy
 of it is left that is what was reviewed (the one kept is gone or damaged, and the files that come with Nova are others), the copy

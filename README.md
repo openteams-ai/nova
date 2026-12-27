@@ -310,15 +310,15 @@ sealed marker, and from then on verify holds the track to the anchors again. Not
 #### Seeds
 
 A seed is a hub's whole state saved as data, to start a new hub from (to show Nova, a test, a first install with its
-templates and people in place). It is the backup's collections and files (the overlay's files among them), without the
-anchors, and a `manifest.json`:
+templates and people in place). It is the backup's collections and files (the overlay's and the modules' files among them),
+without the anchors, and a `manifest.json`:
 the core's data contract, the id, version and digest of each module, connector and the overlay as put into force, when
 it was saved, and a digest of the seed's contents.
 
 ```sh
 nova seed save /seeds/prepared                       # a new directory; no secret, no anchors
 nova seed save --hdf5 /seeds/prepared.h5             # the same as one HDF5 file (pip install 'nova[hdf5]')
-nova seed check /seeds/prepared.h5                   # digest, files, counts and the track's chain; no database
+nova seed check /seeds/prepared.h5                   # digest, files, counts, the track's chain, and which modules would run
 nova seed convert /seeds/prepared.h5 /seeds/prepared2    # HDF5 to a directory, or back, with the same digest
 nova seed load /seeds/prepared --database showing       # into a new, empty database only (--sha256 pins it)
 nova init --seed /seeds/prepared --sha256 <it>       # init and load in one command (--force replaces a hub)
@@ -333,7 +333,8 @@ loaded from and that its signatures were carried and re-keyed, and the track is 
 and agrees with itself, which catches damage and careless edits. Whoever can write a seed can change anything in it, a
 signer's name included, make them agree again, and the load seals the result under your secret. Pin a seed to be sure it
 is the one that was saved: `seed save` and `seed check` print its sha256, and `seed load --sha256 <it>` (on Tapas,
-`NOVA_SEED_SHA256`) refuses any other before reading it. A seed from newer code (the core, a module or the overlay) is refused. For one from older code, the upgrades
+`NOVA_SEED_SHA256`) refuses any other before reading it. A seed from a newer core, or a newer version of an overlay named in
+its place, is refused. For one from older code, the upgrades
 Nova runs as it opens run at load; a module's or the overlay's new version still waits for `nova module upgrade` or
 `nova overlay upgrade`, which a policy owner signs after another reviews it. Files are in the database (GridFS), so a
 seed holds them all; an S3 bucket is only where a finished backup is sent, never where Nova keeps a file.
@@ -341,8 +342,15 @@ seed holds them all; an S3 bucket is only where a finished backup is sent, never
 **The overlay a load runs** is the one `--overlay` names; else the seed's own, which travels in it, so no overlay folder
 need be there; else (a seed that carries none) the one `NOVA_OVERLAY` names, or Nova's own of the same name. **A seed
 whose own overlay holds code (`scripts/`) is loaded only when pinned** (`--sha256`, `NOVA_SEED_SHA256`): that code is
-whatever whoever wrote the seed put there. A load never takes a path from the seed; modules and connectors are Nova's
-own, by name; and a seed holding a file its manifest does not name is refused.
+whatever whoever wrote the seed put there. A load never takes a path from the seed; connectors are Nova's own, by name; and
+a seed holding a file its manifest does not name is refused.
+
+**The modules a load runs** are the seed's own too: the copy of each that was in force, so an organization moves to a Nova
+that comes with another version of a module, or without it, and goes on as it was. A copy is let in when the seed is pinned,
+when a publisher this Nova trusts signed exactly these files, or when they are the files that come with this Nova; any other
+is dropped, and never runs. Then Nova's own files run if they are what was put into force, else the module does not run until
+it is reviewed and upgraded. A seed with a module that this Nova does not come with, or comes with at an older version, is
+refused if its copy is not let in. `nova seed check` says for each module which of these it is.
 
 **Export everything.** A policy owner downloads the whole organization as one HDF5 seed from its settings page
 (*Export everything*), at any moment, from one snapshot: runs in flight and drafts included, so work carries on where the
