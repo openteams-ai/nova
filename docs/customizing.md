@@ -1089,6 +1089,64 @@ A module can also read settings an organization gives it, under its own id in th
 (`organization.visitors`). Its code reads them from
 `hub.organization`; an organization that sets none gets what the module does by itself.
 
+### Ship a module on its own
+
+A module can be handed over as one file, `<id>-<version>.nova-module`, that says who made it. It holds the module's files, a
+manifest (its version, what it needs, a digest of its files) and a signature. Nova takes a module file only from a
+publisher it trusts.
+
+**Build it.** Neither command needs a database, and neither runs the module's code:
+
+```sh
+nova module build modules/visitors --out dist --key publisher.pem --publisher acme --source $(git rev-parse HEAD)
+nova module check dist/visitors-1.nova-module
+```
+
+`build` refuses a module that does not read, one with a link or a hidden file in its folder, and one of 8 MB or more. The same
+files always make the same file, byte for byte, so anyone can build it again and compare its sha256. Without `--key` the
+file is not signed, and no Nova takes it. `check` says what the file is, what it needs, who signed it and whether this Nova would
+take it; it exits with 1 when it would not.
+
+For a module in this repository, `pixi run build-module sbir` builds it into `dist/` with the commit it is from, and
+`pixi run build-module sbir <private key file>` signs it as The Nova project.
+
+**Say what it needs.** `requires_core` and `requires` say which Nova and which modules it stands on. A module whose code imports a
+library that is not part of Python names it too, as it is imported: `"libraries": ["h5py"]` in the `module` table of
+`module.json`. Nova never installs a library: a module file that names one this Nova does not have is refused, and the
+library has to be put in Nova's image.
+
+**Make a key.** A publisher signs with an RSA key of 3072 to 8192 bits. The private half stays with the publisher, never on a server
+that runs Nova and never in a repository:
+
+```sh
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -aes256 -out publisher.pem    # asks for a passphrase
+openssl pkey -in publisher.pem -pubout -outform DER -out publisher.der                     # the public half
+sha256sum publisher.der       # key, below
+base64 -w0 publisher.der      # public, below
+```
+
+**Name your publisher on the host.** Nova comes with one trusted publisher, The Nova project (`nova/publishers.json`). Whoever runs a
+Nova adds others in a file of the same shape, and names it in the environment as `NOVA_MODULE_PUBLISHERS`:
+
+```json
+{
+  "publishers": [
+    {
+      "id": "acme",
+      "name": "Acme Software",
+      "keys": [
+        {"key": "<the sha256>", "public": "<the base64>", "until": "2028-12-31"}
+      ]
+    }
+  ]
+}
+```
+
+A module's code runs inside Nova with all of Nova's access, so add a publisher only when you would let them change your Nova, and get
+the sha256 of their key from them directly. `until` is optional: the last day a file signed with that key is taken. To
+change keys, list the new one beside the old one and give the old one an `until`. While the file is missing, does not read
+or holds anything else, Nova takes no module file at all and says why.
+
 ## 6. Another kind of business: a module and an overlay
 
 There is no separate thing to write for a kind of business. A law firm, a design studio or a repair shop is a **module**
