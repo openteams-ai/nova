@@ -205,7 +205,7 @@ class ActivityMixin:
                 if message in _UNSENT or any(self._goes_by_itself(s.get("run")) for s in started):
                     settled = False
                 ok = view.step_visible(wf, sid)[0]
-                said = said_of(output) if state == "done" and ok and not withheld and not named else None
+                said = said_of(view.step_output(wf, run, sid)) if state == "done" and ok and not withheld and not named else None
                 try:
                     title = wf.step(sid).title or sid
                 except KeyError:

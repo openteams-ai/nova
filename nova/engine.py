@@ -191,7 +191,8 @@ def message_classes(hub, run, step) -> set[str]:
     def quoted(st) -> set[str]:
         return set(re.findall(r"\{\{\s*([A-Za-z_][\w-]*)\.", json.dumps(st.params or {}, default=decimals.jsonable)))
 
-    out, seen, todo = {base}, set(), list(quoted(step))
+    held = visibility.input_classes(hub, wf)
+    out, seen, todo = {base} | visibility.given_classes(wf, step, held), set(), list(quoted(step))
     while todo:
         name = todo.pop()
         if name in seen:
@@ -205,7 +206,7 @@ def message_classes(hub, run, step) -> set[str]:
         if src is None:
             continue
         shown = {c.split(":", 1)[1] for c in src.context if c.startswith("record:")}
-        out |= shown
+        out |= shown | visibility.given_classes(wf, src, held)
         if src.kind in ("task", "gate") and not shown:
             out.add(sensitive)
         todo += [c.split(".", 1)[0] for c in src.context if not c.startswith("record:")]
@@ -461,7 +462,8 @@ def act_notice_send(engine, run, step, params, actor):
     member's id, or a list of those; a role's notice goes to each person on duty holding it, each by name (one acknowledging
     does not clear it for the others), and to the organization's escalation role (else the policy owners) when nobody on duty
     who can see the run's record holds it. ``text`` is
-    the notice's title (``priority``: ``urgent`` or ``normal``). ``link`` (a record reference) is what the notice opens;
+    the notice's title (``priority``: ``urgent`` or ``normal``); whoever may not read an input the step is given (kept in a
+    scheme of its own) is told which access it needs instead. ``link`` (a record reference) is what the notice opens;
     ``about`` (a record reference) closes it once that record is done. An agent reads no board and is left out. The output
     says, in words, whom it told."""
     hub = engine.hub
@@ -477,6 +479,17 @@ def act_notice_send(engine, run, step, params, actor):
     prio = "urgent" if params.get("priority") == "urgent" else "normal"
     link, about = schema.ref_text(params.get("link")), schema.ref_text(params.get("about"))
     record = run.get("record")
+    wf = hub.workflow(run["workflow_id"], run["version"])[0] if step else None
+    held = sorted(visibility.given_classes(wf, step, visibility.input_classes(hub, wf))) if wf else []
+    kept = f"{step.title}: content needs access to: {', '.join(held)}"[:200] if held else text
+    ids = []
+
+    def tell(mid: str, opens=None) -> None:
+        reads = all(hub.allowed(hub.member(mid), "view", ("scheme", c)) for c in held)
+        ids.append(engine._notice(run, step, text if reads else kept, assignee=mid, priority=prio,
+                                  about=about or None if reads else None))
+        if opens and reads:
+            hub.db.items.set(ids[-1], {"output": {"summary": text, "visit": opens, **({"about": about} if about else {})}})
 
     def reaches(m) -> bool:  # the inbox hides a notice about a record out of someone's reach: tell only who will see it
         return engine.may_be_given(m, record)
@@ -502,12 +515,8 @@ def act_notice_send(engine, run, step, params, actor):
                 told.setdefault(mid, m["name"])
             else:
                 unreached = True
-    ids = []
     for mid in told:
-        iid = engine._notice(run, step, text, assignee=mid, priority=prio, about=about or None)
-        if link:
-            hub.db.items.set(iid, {"output": {"summary": text, "visit": link, **({"about": about} if about else {})}})
-        ids.append(iid)
+        tell(mid, link)
     escalated: dict[str, str] = {}
     if waiting or (unreached and not told):
         # the next in line who can see the record: the escalation role's holders, else each policy owner, by name;
@@ -519,9 +528,9 @@ def act_notice_send(engine, run, step, params, actor):
         for m in next_up:
             if m["id"] not in told and m["id"] not in escalated:
                 escalated[m["id"]] = m["name"]
-                ids.append(engine._notice(run, step, text, assignee=m["id"], priority=prio, about=about or None))
+                tell(m["id"])
         if not next_up:
-            ids += engine.alert(run, step, text, role=esc, priority=prio, about=about or None)
+            ids += engine.alert(run, step, kept, role=esc, priority=prio, about=None if held else about or None)
     return {"told": list(told.values()), "notices": ids,
             "summary": (f"Told {', '.join(told.values())}" if told else
                         "Nobody on duty who can see the record is in the group: the next in line was told"
@@ -1259,7 +1268,7 @@ class Engine:
             flt["record"] = record
         if status:
             flt["status"] = status
-        order = RUNS_NEWEST
+        order, viewer = RUNS_NEWEST, visibility.Viewer(self.hub, member) if member and mentions else None
         if mentions:  # about it, or carrying it anywhere in its data: a run keeps the records it carries in ``refs``
             flt["refs"] = mentions
         if member is None:
@@ -1272,6 +1281,9 @@ class Engine:
             for r in rows:
                 if not visibility.may_see_run(self.hub, member, r, reach):
                     continue
+                if viewer and mentions not in (r.get("record"), r.get("subject")) and \
+                        mentions in refs_in((r.get("ctx") or {}).get("input")) and mentions not in refs_in(viewer.input_told(_plain(r))[0]):
+                    continue  # it names the record in an input that is not theirs to read
                 out.append(_plain(r))
                 if len(out) >= limit:
                     break
@@ -2498,13 +2510,16 @@ class Engine:
         a limited scope other than its own record's (its input or what its steps made): the notice goes to whoever is on
         duty, who may be out of that scope's reach, and an error quotes what it was working on. The run's page says
         it to who may read it. The error of an own action (``step`` of ``wf``) that was given a value kept in a scheme other
-        than the record's may quote that value, so the notice says where the reason is instead."""
+        than the record's, or of any step given an input kept so, may quote that value, so the notice says where the reason
+        is instead."""
         db = self.hub.db.records
         own = (db.get(run["record"]) or {}).get("scope") if "/" in str(run.get("record") or "") else None
         for ref in visibility.refs_named(self.hub, [run.get("ctx"), run.get("input")]):
             scope = (db.get(ref) or {}).get("scope")
             if scope and scope != own and (db.get(scope) or {}).get("scope_closed"):  # a limited scope: not for all
                 return ""
+        if step is not None and visibility.given_classes(wf, step, visibility.input_classes(self.hub, wf)):
+            return f": the reason is on {self._shown_on(run)}"
         if step is not None and self._is_own(step):
             version = ((run.get("steps") or {}).get(step.id) or {}).get("action_version")
             given = visibility.own_action_classes(self.hub, run, wf, step, version)
@@ -2989,13 +3004,14 @@ class Engine:
                 return self._check_wait(run, step, cause)
         except Exception as exc:  # noqa: BLE001
             run = self.run(run["id"])
+            wf, _ = self.hub.workflow(run["workflow_id"], run["version"])
             run["steps"][step.id] = {"state": "failed", "error": str(exc)}
             self._save(run)
             self._hist_close(run, step.id, outcome="failed")
             seq = self.hub.track.append(self.automation_actor(run), "step.failed", f"step:{step.id}",
                                         run_id=run["id"], cause=cause, data={"step": step.id, "until": step.until,
                                                                              "error": str(exc)})
-            self.alert(run, step, f"{step.title} failed{self._why_failed(run, exc)}", role=self.hub.organization.get("escalation_role"),
+            self.alert(run, step, f"{step.title} failed{self._why_failed(run, exc, wf, step)}", role=self.hub.organization.get("escalation_role"),
                        cause=seq, priority="urgent")
             return False
 
@@ -4538,21 +4554,25 @@ class Engine:
         walks them all): the answer, the draft, the send-back, the Note and the history entries of a step whose data it may
         not see (``visibility.Viewer.step_visible``), and what was read (``sources_seen``, ``internet_seen``, ``parts_seen``) at
         another visit than the one the item is at. A copy when anything is left out. ``inbox`` and ``queue`` give their items
-        so, and the web's pages of one item; for a person it returns at once, so a list costs them nothing more."""
-        if (member or {}).get("kind") != "agent" or item.get("kind") == "notice":
+        so, and the web's pages of one item. To a person, whole but for the answer of an earlier step that was given an input
+        they may not read; one with no such answer returns at once, so a list costs them nothing more."""
+        made = next((e.get("step") for e in reversed(item.get("history") or []) if e.get("done_at") and e.get("kind") in ("task", "gate")),
+                    item.get("step_id"))   # the step of the last answer given on it
+        person = (member or {}).get("kind") != "agent"
+        if item.get("kind") == "notice" or (person and (item.get("output") is None or made == item.get("step_id"))):
             return item
         viewer = visibility.Viewer(self.hub, member)
         wf = viewer.workflow_of_run(item["run_id"])
+        if person:
+            return item if viewer.given_missing(self.run(item["run_id"]), wf, made) is None else {**item, "output": None}
         sees = lambda sid: bool(sid and wf and viewer.step_visible(wf, sid)[0])  # noqa: E731
         here, hist, out = sees(item.get("step_id")), item.get("history") or [], dict(item)
         for k in ("sources_seen", "internet_seen", "parts_seen"):
             got = out.get(k) if isinstance(out.get(k), dict) else {}
             if k in out and not (here and got.get("step") == item.get("step_id") and got.get("since") == item.get("step_started_at")):
                 out.pop(k)
-        if out.get("output") is not None:   # the last answer given on it: whose step it was is in its history
-            made = next((e.get("step") for e in reversed(hist) if e.get("done_at") and e.get("kind") in ("task", "gate")), item.get("step_id"))
-            if not sees(made):
-                out["output"] = None
+        if out.get("output") is not None and not sees(made):
+            out["output"] = None
         out.pop("frames_given", None)   # its step's view gives them
         for k in ("agent_draft", "asked_again"):
             if out.get(k) and not sees((out[k] or {}).get("step")):
@@ -4737,16 +4757,18 @@ class Engine:
         why = self.not_by_bar(run, step, member, you=you)
         if why:
             yield why
-        for c in step.context:
-            if c.startswith("record:") and not hub.allowed(member, "view", ("scheme", c[7:])):
-                yield f"it needs to read {c[7:]} records"
+        held = visibility.input_classes(hub, wf)
+        for dc in dict.fromkeys([*(c[7:] for c in step.context if c.startswith("record:")),
+                                 *sorted(visibility.given_classes(wf, step, held))]):
+            if not hub.allowed(member, "view", ("scheme", dc)):
+                yield f"it needs to read {dc} records"
         # an earlier step's whole output carries the data classes that step read (a draft note is restricted); naming
         # one field of it (``edit.diagnosis_codes``) is a deliberate disclosure, written in the approved workflow
         from .visibility import step_classes
         ids = {s.id for s in wf.steps}
         for ref in [c for c in step.context if c in ids] + ([step.review_of] if step.review_of else []):
             if ref in ids and ref != step.id:
-                for dc in sorted(step_classes(wf, wf.step(ref))):
+                for dc in sorted(step_classes(wf, wf.step(ref), held)):
                     if not hub.allowed(member, "view", ("scheme", dc)):
                         yield f"it reads '{wf.step(ref).title}', which holds {dc} data"
         out_of_reach = bool(run["record"]) and kept_by_reach(hub, member, run["record"], reach)
@@ -4865,9 +4887,11 @@ class Engine:
         if RISK_ORDER[step.risk] > RISK_ORDER[m["profile"].get("max_risk", "low")]:
             return False
         sponsor = self.hub.db.members.get(m["sponsor"]) if m.get("sponsor") else None
+        wf = self.hub.workflow(run["workflow_id"], run["version"])[0] if run else None
+        needs = {c[7:] for c in step.context if c.startswith("record:")} | (
+            visibility.given_classes(wf, step, visibility.input_classes(self.hub, wf)) if wf else set())
         return bool(sponsor and sponsor.get("status") == "active" and capability in m["profile"].get("skills", [])
-                    and all(self.hub.allowed(m, "view", ("scheme", c[7:])) for c in step.context
-                            if c.startswith("record:")))  # and it may read the records the work reads
+                    and all(self.hub.allowed(m, "view", ("scheme", c)) for c in needs))  # it may read what the work reads
 
     def _item_holders(self, item: dict, *, persons_only: bool = False) -> list[dict]:
         """The active members who take an item's work: the groups that take the exits out of its state, or the group that
@@ -5668,12 +5692,19 @@ class Engine:
         wf, _ = self.hub.workflow(run["workflow_id"], run["version"])
         return run, wf, wf.step(item["step_id"])
 
-    def _read_at(self, item: dict):
+    def _read_at(self, member: dict, item: dict):
         """``step_of`` for reading an item. What is at no step (a notice about the run as a whole, the item of a run whose steps
-        have items of their own) is read as a step of its own title that asks for nothing."""
+        have items of their own) is read as a step of its own title that asks for nothing. So is a notice about a step that is
+        given an input ``member`` may not read, itself or by a step it reads whole: it is told to people who can't take it."""
         run = self.run(item["run_id"])
         wf, _ = self.hub.workflow(run["workflow_id"], run["version"])
-        return run, wf, wf.step(item["step_id"]) if item["step_id"] else wfmod.Step(id="", title=item["title"], kind=item["kind"])
+        step = next((s for s in wf.steps if s.id == item["step_id"]), None)
+        if step and item["kind"] == "notice":
+            held, reads = visibility.input_classes(self.hub, wf), {step.id, step.review_of, *step.context}
+            if not all(self.hub.allowed(member, "view", ("scheme", c)) for s in wf.steps if s.id in reads
+                       for c in visibility.given_classes(wf, s, held)):
+                step = None
+        return run, wf, step or wfmod.Step(id="", title=item["title"], kind=item["kind"])
 
     def fields_for(self, step, run: dict | None = None, member: dict | None = None, item: dict | None = None) -> list[dict]:
         """The answer a task asks for: its own fields, else its block's outputs, else its skill's. A task with
@@ -5844,7 +5875,7 @@ class Engine:
         item = self.item(item_id)
         if acting.is_model(member) and acting.hides_item(self.hub, member, item):
             raise Denied(acting.HIDDEN)  # before anything of it is read, or said in a refusal
-        run, wf, step = self._read_at(item)
+        run, wf, step = self._read_at(member, item)
         hub = self.hub
         if run["record"] and kept_by_reach(hub, member, run["record"]):
             # work about a record in a scope the member is not in (a step, a notice, a hold: its words copy the
@@ -6364,7 +6395,7 @@ class Engine:
         from .hub import Denied
         hub = self.hub
         item = self.item(item_id)
-        run, wf, step = self._read_at(item)
+        run, wf, step = self._read_at(member, item)
         if member.get("kind") == "agent" or not visibility.may_see_item(hub, member, item, run):
             raise Denied("this item is not yours to open")
         doc = pad.get(hub, item_id)

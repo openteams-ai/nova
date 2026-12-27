@@ -1970,13 +1970,18 @@ changing `reading_model` is approved by a second policy owner too.
 **Schemes travel with data.** A member may take work only if their groups are on the View list of every scheme it reads:
 
 - the schemes in its `record:` entries;
-- for a `<work>` entry or a `review_of`, the schemes *that* work read. A draft note is private wherever it goes.
+- for a `<work>` entry or a `review_of`, the schemes *that* work read. A draft note is private wherever it goes;
+- for an input of the start form (in `context`, a parameter or an answer's `default`), the scheme of the field it is kept
+  in, where that field has one of its own: the input's `default` reads the field, a change of the record fills it, or
+  `new_record` or a step writes it there.
 
 Naming a single field (`edit.contract_terms`) passes on that field only. It is a deliberate disclosure, written in
 the approved workflow, which is how billing gets the contract terms without the note.
 
 On run pages and in the track, a member who cannot read a piece of work's classes sees who did it, when and why, but
-not the content.
+not the content. An automation given such an input is still shown, without what it was given, gave or said went wrong; the
+input itself is shown to who may read the field and to whoever typed it. An input with no such tie is shown to whoever
+may read what the workflow reads, whatever is typed into it.
 
 ## Conditions
 

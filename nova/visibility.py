@@ -21,6 +21,10 @@ read is left out, never blanked, so nothing says it holds a value. ``guard_write
 changes a field they may not write, and keeps its stored value when their write leaves it out. A record's title and
 facts never use such a field, for anyone (titles travel: notices, pickers, the track).
 
+An input of a run's start form may hold the value of such a field: its default reads it, a change of the record fills it, or the
+workflow writes it there (``input_classes``, worked out from the workflow version when it is shown). It is kept as the field is:
+the input itself (whoever typed it still sees it), a task, gate or wait that is given it, and what an automation given it says.
+
 An organization's own action (``own.<id>``) is code that may print or raise any value it was given. So its log, its
 traceback, its error and its parameters are for those who read every scheme it was given a value from
 (``own_action_classes``, worked out when they are shown). That it ran or failed, its version, its code's hash and the names
@@ -346,17 +350,18 @@ def _graft(after, before, parts: list[str]):
     return out
 
 
-def step_classes(wf: Workflow, step: Step, _seen: set | None = None) -> set[str]:
+def step_classes(wf: Workflow, step: Step, held: dict[str, set[str]], _seen: set | None = None) -> set[str]:
+    # (an automation given an input kept in a scheme of its own is still seen: what it says is not, ``Viewer.own_missing``)
     seen = _seen if _seen is not None else set()
     if step.id in seen:
         return set()
     seen.add(step.id)
     if step.kind == "automation":
         return workflow_classes(wf)
-    out = step_classes_own(step)
+    out = step_classes_own(step) | given_classes(wf, step, held)
     if step.review_of:
         try:
-            out |= step_classes(wf, wf.step(step.review_of), seen)
+            out |= step_classes(wf, wf.step(step.review_of), held, seen)
         except KeyError:
             pass
     return out
@@ -372,6 +377,69 @@ def workflow_classes(wf: Workflow) -> set[str]:
     return {c[7:] for s in wf.steps for c in s.context if c.startswith("record:")}
 
 
+def inputs_in(wf: Workflow, value) -> set[str]:
+    """The inputs the placeholders in ``value`` read, also by way of a step that keeps one for later (``context.set``)."""
+    out, seen, todo = set(), set(), [str(value)]
+    while todo:
+        for path in {m.group(1) for m in TEMPLATE.finditer(todo.pop())} - seen:
+            seen.add(path)
+            head, name = [*path.split("."), ""][:2]
+            if head == "input":
+                out |= {name} if name else {i["name"] for i in wf.inputs}
+            todo += [str(s.params.get(name) if name else s.params) for s in wf.steps
+                     if s.id == head and s.action == "context.set"]
+    return out
+
+
+def given_classes(wf: Workflow, step: Step, held: dict[str, set[str]]) -> set[str]:
+    """The schemes of the inputs (``held``: ``input_classes``) a step is given, wherever it names them."""
+    read = [step.params, [f.get("default") for f in step.fields], step.at, step.kind == "automation" and step.for_each,
+            *("{{%s}}" % c for c in step.context)]
+    return {c for name in inputs_in(wf, read) for c in held.get(name, ())} if held else set()
+
+
+def input_classes(hub, wf: Workflow) -> dict[str, set[str]]:
+    """The inputs that may hold the value of a field kept in a scheme of its own, each with those schemes: its ``default``
+    reads the field, a change of the record fills it from the field (``Engine.on_record``), or ``new_record`` or a step writes
+    it there. Read from the workflow as written, so it holds for runs already stored; what someone types into any other input
+    can't be told apart. A name the record type no longer has counts as every scheme of the type."""
+    out: dict[str, set[str]] = {}
+    if not wf.inputs:
+        return out
+
+    def typed(tid) -> list:  # the type and those under it, as a record of it may be
+        return [rt for t in hub.of_base(str(tid or "")) if (rt := hub.record_type_for_reading(t)) is not None]
+
+    def tie(names, types, path: str = "", among=None) -> None:
+        found = among or [f for rt in types for f in fields_at(rt, path)] or [f for rt in types for f in rt.fields]
+        for f in (f for rt in types for f in rt.classed_fields if f in found):
+            for name in names:
+                out.setdefault(name, set()).add(f["data_class"])
+    own, (change, _, of) = typed(wf.record), (wf.event or "").partition(":")
+    for i in wf.inputs:
+        m = TEMPLATE.fullmatch(str(i.get("default") or "").strip())
+        if m and m.group(1).startswith("record.") and m.group(1) not in ("record.id", "record.resourceType"):
+            tie({i["name"]}, own, m.group(1)[7:])
+        if change.startswith("record.") and (filled := [f for rt in typed(of) for f in rt.fields
+                                                        if f["path"].split(".")[0] == i["name"]]):
+            tie({i["name"]}, typed(of), among=filled)
+    for path, value in wf.new_record.items():
+        tie(inputs_in(wf, value), own, path)
+    for s in [*wf.steps, *wf.on_cancel]:
+        p = s.params or {}
+        ref = str(p.get("ref") or "{{run.record}}").replace(" ", "")
+        of = {"record.update": wf.record if ref == "{{run.record}}" else ref.split("/")[0], "record.create": p.get("type"),
+              "record.child": p.get("type"), "booking.book": p.get("type") or "Booking"}.get(s.action)
+        types = of and (typed(of) or list(hub.record_types().values()))  # named by another step or field: of any type
+        for t in (p, *p.values()) if types else ():
+            for k, names in ((k, inputs_in(wf, v)) for k, v in t.items()) if isinstance(t, dict) else ():
+                if t is not p:
+                    tie(names, types, k)
+                elif core := [n for rt in types for n in (rt.base_map.get(k) or {}).get("fields") or ()]:
+                    tie(names, types, among=[f for rt in types for f in rt.fields if f["name"] in core])  # a booking's reason
+    return out
+
+
 # what the engine itself writes beside a person's answer, over anything the form gave: who did the step and when, never what
 # they read
 ANSWERED = frozenset({"by", "by_kind", "by_name", "approved_by", "event"})
@@ -385,12 +453,13 @@ def fields_at(rt, path: str) -> list[dict]:
             or all(a == b or "*" in (a, b) for a, b in zip(f["path"].split("."), want))]
 
 
-def param_reads(wf: Workflow, step: Step, rt) -> tuple[list[tuple[str, str, set[str]]], list[str]]:
+def param_reads(wf: Workflow, step: Step, rt, held=None) -> tuple[list[tuple[str, str, set[str]]], list[str]]:
     """What a step's parameters read from the run, as ``(parameter, the path in its {{...}}, the schemes that guard it)``, and
     the paths that name nothing of ``rt``, the type of the workflow's record. A field of the record is guarded by its own
-    scheme; what an earlier step gave, by what that step reads; the run's input, by what the workflow reads (where they name
-    none, by the record's). Who started the run, its record and its dates are read by whoever sees the run."""
-    ids, out, unknown = {s.id: s for s in wf.steps}, [], []
+    scheme; what an earlier step gave, by what that step reads (and is given: ``held``, ``input_classes``); the run's input,
+    by what the workflow reads (where they name none, by the record's). Who started the run, its record and its dates are read
+    by whoever sees the run."""
+    ids, out, unknown, held = {s.id: s for s in wf.steps}, [], [], held or {}
     for name, value in (step.params or {}).items():
         for path in dict.fromkeys(m.group(1) for m in TEMPLATE.finditer(str(value))):
             head, _, rest = path.partition(".")
@@ -407,7 +476,7 @@ def param_reads(wf: Workflow, step: Step, rt) -> tuple[list[tuple[str, str, set[
             elif (s := ids.get(head)) is not None:
                 if s.kind in ("task", "gate") and rest in ANSWERED:
                     continue
-                classes = step_classes(wf, s)
+                classes = step_classes(wf, s, held) | given_classes(wf, s, held)
             else:
                 classes = workflow_classes(wf)
             out.append((name, path, classes or {rt.scheme}))
@@ -433,7 +502,7 @@ def own_action_classes(hub, run: dict, wf: Workflow | None, step: Step | None, v
     if rt is None:
         return None
     fields = [rt.field(n) for n in a.reads]
-    given, unknown = param_reads(wf, step, rt)
+    given, unknown = param_reads(wf, step, rt, input_classes(hub, wf))
     if unknown or None in fields:
         return {rt.scheme, *(f["data_class"] for f in rt.classed_fields)}
     return {rt.scheme, *(rt.field_class(f) for f in fields), *(c for _, _, classes in given for c in classes)}
@@ -501,7 +570,7 @@ class Viewer:
         self._owner: bool | None = None
         self._reads: dict[str, bool] = {}
         self._gone: dict[str, set] = {}
-        self._by_event: dict[str, set] = {}
+        self._by_event: dict[str, tuple[set, dict]] = {}
         self._withheld: dict[str, bool] = {}
         self._withheld_subject: str | None = None
         self._withheld_ref: str | None = None
@@ -559,14 +628,44 @@ class Viewer:
             self._gone[rtype] = hidden_keys(self.hub, self.me, rtype)
         return self._gone[rtype]
 
-    def _event_classes(self, etype) -> set:
+    def _event_classes(self, etype) -> tuple[set, dict[str, set[str]]]:
+        """What the workflows an event starts read, and the schemes of the inputs it fills (``input_classes``)."""
         if etype not in self._by_event:
-            classes: set = set()
-            for w in self.hub.workflows():
-                if w["workflow"].event == etype:
-                    classes |= workflow_classes(w["workflow"])
-            self._by_event[etype] = classes
+            classes, held = set(), {}
+            for wf in (w["workflow"] for w in self.hub.workflows() if w["workflow"].event == etype):
+                classes |= workflow_classes(wf)
+                for name, cs in self.held(wf).items():
+                    held.setdefault(name, set()).update(cs)
+            self._by_event[etype] = classes, held
         return self._by_event[etype]
+
+    def held(self, wf: Workflow) -> dict[str, set[str]]:
+        """``input_classes`` of the workflow, worked out once for this Viewer."""
+        key = ("held", id(wf))
+        if key not in self._wf:
+            self._wf[key] = (wf, input_classes(self.hub, wf))
+        return self._wf[key][1]
+
+    def input_told(self, run: dict) -> tuple[dict, list[str] | None]:
+        """The run's input without what may hold a field's value the member may not read (``input_classes``) and did not type;
+        and the schemes that needs: None when nothing is left out, an empty list when the workflow's version can't be read."""
+        wf, given = self.workflow_of_run(run["id"]), (run.get("ctx") or {}).get("input") or {}
+        if wf is None:
+            return {}, [] if given else None
+        kept = {n: m for n, cs in self.held(wf).items() if n in given and (m := self.missing(cs)) and not self._typed(run, wf, n)}
+        return {k: v for k, v in given.items() if k not in kept}, sorted({c for m in kept.values() for c in m}) or None
+
+    def _typed(self, run: dict, wf: Workflow, name: str) -> bool:
+        """Whether the member typed an input: they started the run by hand (such a start reads the record as they may), not by a
+        change of the record, another run or the pass before. ``new_record`` fills its own from the record, whoever may read it,
+        unless the run made that record (``Engine.start``)."""
+        ctx, event = (run.get("ctx") or {}).get("run") or {}, self.hub.db.events.find_one
+        cause = event({"seq": (event({"seq": run.get("root_event")}) or {}).get("cause")}) or {}
+        if run.get("started_by") != self.me.get("id") or ctx.get("parent") or ctx.get("previous") \
+                or str(cause.get("action")).startswith("record."):
+            return False
+        return name not in inputs_in(wf, wf.new_record) or bool(
+            event({"run_id": run["id"], "action": "record.created", "subject": run.get("record")}))
 
     def workflow_of_run(self, run_id: str) -> Workflow | None:
         if run_id not in self._runs:
@@ -585,7 +684,7 @@ class Viewer:
             step = wf.step(step_id)
         except KeyError:
             return False, ["unknown step"]
-        classes = step_classes(wf, step)
+        classes = step_classes(wf, step, self.held(wf))
         if self.me and self.me.get("kind") == "agent" and step_id not in self._agent_steps(wf):
             return False, [*self.missing(classes), self.NOT_ITS_WORK]
         return self.may_read_classes(classes), self.missing(classes)
@@ -684,40 +783,57 @@ class Viewer:
                 if shown == st.get("state") else {"state": shown}
         return out
 
-    # what an own action's step or event may say that quotes a value it was given
+    # what an own action's step or event may say that quotes a value it was given; any automation's, of an input it was given
     OWN_SAID = ("log", "traceback", "error", "params")
+    GIVEN_SAID = (*OWN_SAID, "output")
+
+    def given_missing(self, run: dict | None, wf: Workflow | None, sid: str | None) -> list[str] | None:
+        """The schemes of the inputs the step ``sid`` was given that the member may not read, else None. An empty list when they
+        can't be known (the run has a start form, and its workflow's version can't be read)."""
+        if wf is None:
+            return [] if ((run or {}).get("ctx") or {}).get("input") else None
+        step = next((s for s in wf.steps if s.id == sid), None)
+        return self.missing(given_classes(wf, step, self.held(wf))) or None if step else None
 
     def own_missing(self, run: dict | None, wf: Workflow | None, sid: str | None, data: dict) -> list[str] | None:
         """The schemes that ``data`` (the state of the step ``sid`` of ``run``, or an event about it) holds words of and the
         member may not read. None when there is nothing to withhold: it holds no such words (``OWN_SAID``), it is no own
-        action's, or they read it all. An empty list when which schemes can't be known: withheld from everyone."""
-        if not any(data.get(k) for k in self.OWN_SAID):
+        action's and was given no such input (``given_missing``), or they read it all. An empty list when which schemes can't
+        be known: withheld from everyone."""
+        given = self.given_missing(run, wf, sid)
+        if not any(data.get(k) for k in (self.OWN_SAID if given is None else self.GIVEN_SAID)):
             return None
         step = next((s for s in wf.steps if s.id == sid), None) if wf else None
         name = step.action if step else data.get("action") or data.get("block")
         if not (str(name).startswith(OWN) if name or step else bool(own_pins(run))):
-            return None
+            return given
         version = data.get("action_version") or data.get("block_version")   # (a job's start names it as a block's)
         key = ((run or {}).get("id"), sid, name, version)
         if key not in self._own:
             classes = own_action_classes(self.hub, run or {}, wf, step, version)
             self._own[key] = [] if classes is None else self.missing(classes) or None
-        return self._own[key]
+        own = self._own[key]
+        return own if given is None or own == [] else sorted({*(own or ()), *given})
 
     def own_words(self, missing: list[str]) -> str:
-        """What is said in place of an own action's error."""
+        """What is said in place of an automation's error."""
         if not missing:
             return "the reason isn't shown: the version of the action that ran can't be read"
         return f"you need access to {', '.join(self.hub._class_label(c) for c in missing)} to see why"
 
     def own_kept(self, run: dict | None, wf: Workflow | None, sid: str | None, data: dict) -> dict:
-        """``data`` (a step's state, or an event's data) without what an own action says of a value the member may not read
+        """``data`` (a step's state, or an event's data) without what an automation says of a value the member may not read
         (``own_missing``); its error, in words that quote nothing."""
         missing = self.own_missing(run, wf, sid, data)
         if missing is None:
             return data
+        gone = self.OWN_SAID if self.given_missing(run, wf, sid) is None else self.GIVEN_SAID
         return {k: self.own_words(missing) if k == "error" else v for k, v in data.items()
-                if k not in self.OWN_SAID or (k == "error" and v)}
+                if k not in gone or (k == "error" and v)}
+
+    def step_output(self, wf: Workflow | None, run: dict, sid: str):
+        """What a step of the run gave, as the member may know it (``own_kept``)."""
+        return self.own_kept(run, wf, sid, {"output": (run.get("ctx") or {}).get(sid)}).get("output")
 
     def step_error(self, wf: Workflow | None, run: dict, sid: str) -> str | None:
         """What went wrong at a step of the run, as the member may know it (``own_kept``)."""
@@ -752,15 +868,24 @@ class Viewer:
             ok, missing = self.step_visible(wf, data["step"])
             if not ok:
                 hidden = missing
-        elif action == "run.started" and wf:
-            classes = workflow_classes(wf)
-            if not self.may_read_classes(classes) and data.get("input"):
-                hidden = self.missing(classes)
+        elif action == "run.started" and data.get("input"):
+            hidden = self.missing(workflow_classes(wf)) or None if wf else None
+            run = self.run(ev["run_id"]) or {"id": ev["run_id"]}
+            shown, kept = self.input_told({**run, "ctx": {**(run.get("ctx") or {}), "input": data["input"]}})
+            if hidden is None and kept is not None:
+                data = {**data, "input": shown, "hidden": f"content needs access to: {', '.join(kept)}" if kept
+                        else "content of a workflow whose version can't be read"}
+                ev = {**ev, "data": data}
         elif action == "event.received" or (action == "event.unhandled" and data.get("refused")):
             # what an event carried, and what a workflow's start form said was wrong with it (which quotes it)
-            classes = self._event_classes(data.get("type"))
+            classes, held = self._event_classes(data.get("type"))
             if not self.may_read_classes(classes):
                 hidden = self.missing(classes)
+            elif ev.get("actor") != self.me.get("id") and (
+                    kept := {n: m for n, cs in held.items() if (n in data or "refused" in data) and (m := self.missing(cs))}):
+                data = {**{k: v for k, v in data.items() if k not in kept and k != "refused"}, "hidden":
+                        f"content needs access to: {', '.join(sorted({c for m in kept.values() for c in m}))}"}
+                ev = {**ev, "data": data}
         elif action in ("record.created", "record.updated"):
             rtype = (ev.get("subject") or "").split("/")[0]
             dc = self.hub.class_or_none(rtype) if rtype else None
@@ -793,7 +918,7 @@ class Viewer:
                 return {**ev, "data": {**keep, "hidden": said.lower()}}
             run = self.run(ev["run_id"]) if ev.get("run_id") else None
             missing = self.own_missing(run, wf, sid, data) if run else None
-            if missing is not None:  # what an own action's code said of what it was given
+            if missing is not None:  # what an automation said of what it was given
                 said = (f"content needs access to: {', '.join(missing)}" if missing
                         else "content of an action whose version can't be read")
                 return {**ev, "data": {**self.own_kept(run, wf, sid, data), "hidden": said}}

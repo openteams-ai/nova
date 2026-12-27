@@ -2292,7 +2292,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         """What the work is about besides its record: the records its start named (a result, a referral), each
         named the way this member may see it. ``own``: and the record the work walks, when its title does not name
         it already."""
-        vals = (run.get("ctx") or {}).get("input") or {}
+        vals = Viewer(self.hub, me).input_told(run)[0]
         subject = run.get("subject") or run.get("record")
         named = ([run["record"]] if own and run.get("record") and run["record"] != subject else []) + [
             v for v in vals.values() if isinstance(v, str) and v not in (subject, run.get("record"))]
@@ -4211,7 +4211,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 continue
             st = {**run["steps"][s.id], **shown_steps[s.id]} if shown_steps[s.id]["state"] != "if-needed" \
                 else shown_steps[s.id]
-            out = run["ctx"].get(s.id)
+            out = viewer.step_output(wf, run, s.id)
             if st.get("item"):
                 links[s.id] = f'/items/{st["item"]}'
             detail = ""
