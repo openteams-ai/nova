@@ -973,6 +973,12 @@ found, not counted and not offered. A type or a field they may not read is answe
 words. A document being revised is found by the revision in force, not by its draft, except by who works on the draft. What
 a template holds is left out, as in a list, unless the query asks for a folder.
 
+**Deleted records** are left out, as in a list, and a deleted folder is not found by its name, its key or its address. A type
+with a state to put a record aside in (`gone`: a draft discarded, a folder removed) is the one exception: name that state and they are
+found, `status = discarded` or `state in (draft, discarded)`. Only naming it does so: `status != draft`, `not in` and `NOT`
+speak of the records that are there. A record that still names a deleted one is found by it, through a field
+(`owner.name`) or by its key, as a view has it.
+
 **Limits.** A page shows 50 records (200 at most over MCP). A query follows at most 3 references, has at most 100
 conditions and 4000 characters, and a list of values at most 100. A folder condition reads at most 5000 records. The database
 works for at most `search_seconds` (2, unless the organization sets it) on the page and as long again on the total: when

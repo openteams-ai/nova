@@ -195,9 +195,9 @@ class _Reader:
             return self._record(text)
         raise _Bad("it cannot be filtered")  # not reached: FILTER_TYPES
 
-    def _exists(self, t: str, rid: str, members) -> bool:
+    def _exists(self, t: str, rid: str, members, listed: bool = False) -> bool:
         """Whether the address ``t/rid`` is a record (or a person) the reader may read: one they may not read is, to
-        them, no record there."""
+        them, no record there. ``listed``: and one a list has, not put aside."""
         from .hub import HubError
         hub = self.hub
         if t in members:
@@ -206,22 +206,25 @@ class _Reader:
             if not hub.may_read(self.member, t):
                 return False
             rec = hub.records.read(t, rid)
+            if listed and hub.is_gone(rec):
+                return False
             # one a restriction withholds whole from them is, to them, no record there (read as the record page reads it)
             return bool(rec and not (visibility.withheld(hub.redact(self.member, rec)) or {}).get("whole"))
         except HubError:
             return False
 
-    def _record(self, text: str) -> str:
+    def _record(self, text: str, listed: bool = False) -> str:
         """The address (``Type/id``) of the one record ``text`` names: that address, a key or an own number (``PRJ-1``),
         a code (``WEB``), or a name, found among the records the reader may read that the field may point at. A name
-        that no record has, or that more than one has, is refused in words."""
+        that no record has, or that more than one has, is refused in words. No name finds a record that is put aside; its
+        address and its key do, for the records that still name it, unless ``listed``."""
         from .hub import HubError
         hub, member, f = self.hub, self.member, self.f
         members = hub.member_types()
         if "/" in text:
             t, _, rid = text.partition("/")
             if schema.REF_TEXT.fullmatch(text) and (hub.record_type(t) or t in members):
-                if self._exists(t, rid, members):
+                if self._exists(t, rid, members, listed):
                     return text
                 kind = hub.record_type(t)
                 raise _Bad(f"no {schema.mid_sentence(kind.label) if kind else 'record'} has the address {text!r}: write its "
@@ -229,7 +232,7 @@ class _Reader:
         targets = hub.concrete(f["target"])
         anywhere = "*" in targets
         kin = {k for t in targets if t != "*" for k in (hub.family(t) if hub.record_type(t) else [t])}
-        hit = hub.find_key(member, text)
+        hit = hub.find_listed(member, text) if listed else hub.find_key(member, text)
         if hit and hit.get("ref") and (anywhere or hit["ref"].split("/", 1)[0] in kin) \
                 and self._exists(hit["ref"].split("/", 1)[0], hit["ref"].split("/", 1)[1], members):
             return hit["ref"]

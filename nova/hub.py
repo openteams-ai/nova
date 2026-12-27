@@ -6623,7 +6623,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ``search`` (``TooCostly`` when it takes longer). ``aside``: with the records put aside by their lifecycle (a folder
         removed, a draft discarded), which a list and a search leave out (``_listed_where``); one deleted by the core's mark
         is left out always (``LocalRecordStore._filter``). ``as_seen``: matched, ordered and given as the record's page
-        shows each one (``_search_as_seen``): a query's.
+        shows each one (``_search_as_seen``): a query's, whose ``match`` is not asked whether it names a state of what is
+        put aside (``nova/query.py`` asks for those with ``aside``).
         A type takes in every type under it (one data class: a type under another keeps its parent's).
         ``member`` None (a lookup that sees only what every reader does) and the hub's own automation are not
         checked."""
@@ -6650,7 +6651,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             listed.update(self._search_as_seen(member, kin, text, joins))
         # reach: what the member may reach under scopes, in the query itself, so the rows, the offsets and every count
         # beside them leave out what is out of reach (a store that cannot be filtered keeps no scoped types)
-        frag = self._listed_where(member, kin, match, aside)
+        frag = self._listed_where(member, kin, None if as_seen else match, aside)   # (a query says for itself what it asks for)
         if frag:
             listed["reach"] = frag
         if not text:
@@ -6750,7 +6751,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 extra[k] = v
         if as_seen:
             extra.update(self._search_as_seen(member, kin, text, joins))
-        return self.records.count(kin, subject=subject, reach=self._listed_where(member, kin, match, aside), **extra)
+        return self.records.count(kin, subject=subject, reach=self._listed_where(member, kin, None if as_seen else match, aside), **extra)
 
     def _search_as_seen(self, member: dict | None, kin: list[str] | None, text: str | None, joins: list | None) -> dict:
         """What a search and its count are given so that they read each record as its page shows it to the member, and not

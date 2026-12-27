@@ -27,6 +27,10 @@ A record is found, shown and ordered as the reader's own page of it has it. One 
 the revision, the version in force: the draft's words are not matched (``Hub.search_records``' ``as_seen``). What a
 pattern holds (a template's contents) is left out, as a list leaves it out, unless the query asks for a folder.
 
+A deleted record (``nova/deletion.py``) is left out, and a deleted folder is not found or walked through. One its lifecycle put
+aside is found by a condition that names that state (``status = discarded``), with what is said together with it, and by no
+other: ``!=``, ``NOT`` and the word anywhere else ask for nothing that was put aside (``_Compiler.names_aside``).
+
 A query reads at most :data:`MAX_LIMIT` records a page, follows :data:`MAX_HOPS` references, and the database works on it
 for at most the organization's ``search_seconds``. What may come next at the cursor, and a query as the rows of a form,
 are ``nova/query_help.py``.
@@ -391,13 +395,15 @@ def _order(toks, src: str) -> list:
 class Compiled(NamedTuple):
     """What the hub searches with: ``kin`` (the types, readable ones only; empty: nothing to search), ``match`` (a
     database condition, or None), ``order``, ``text`` (the words, or None), ``joins`` (the stages that bring in
-    the records a reference follows) and ``types`` (the record types the query names, none for every type)."""
+    the records a reference follows), ``types`` (the record types the query names, none for every type) and ``aside`` (it
+    asks for records put aside by their lifecycle, by the name of that state: ``match`` says which)."""
     kin: list
     match: dict | None
     order: dict | None
     text: str | None
     joins: list | None
     types: list = []
+    aside: bool = False
 
 
 def find_type(hub, member, text: str):
@@ -427,6 +433,7 @@ class _Compiler:
         self.infos: dict[str, _Info] = {}
         self.hops: set[str] = set()
         self.joins: list = []
+        self.folders: list[tuple[list, list]] = []   # for each folder asked for: what it holds, and what of it is put aside
 
     # ---- types
     def _type(self, text: str, at: int):
@@ -771,21 +778,61 @@ class _Compiler:
                                  {"type": "reference", "target": ["*"], "path": "folder", "label": "folder"},
                                  self.today.isoformat())
         try:
-            ref = reader._record(text)
+            ref = reader._record(text, listed=True)
         except listing._Bad as exc:
             raise QueryError(f"folder: {exc}", at) from None
         reach = self.hub.reach(self.member)
         found: dict[str, None] = {}
+        aside: dict[str, None] = {}
         layer = [ref]
-        while layer:  # a level at a time, through what they may open only: a folder closed to them is not walked past
+        while layer:  # a level at a time, through what they may open only: a folder closed to them, or deleted, is not walked past
             layer = [r for r in self.hub.owned_by_any(layer) if r not in found
                      and self.hub.may_read(self.member, r.split("/", 1)[0]) and not reach.keeps_from(r)]
+            gone = self.hub.gone_among(layer)
+            aside.update((r, None) for r in layer if r in gone)
+            layer = [r for r in layer if r not in gone]
             found.update(dict.fromkeys(layer))
             if len(found) > MAX_FOLDER_RECORDS:
                 raise QueryError(f"{text!r} holds more than {MAX_FOLDER_RECORDS} records: say a folder further down", at)
             if mode == "in":
                 break
-        return ("cmp", "in", ("path", "record.$id"), ("list", [("lit", r) for r in found]))
+        held = [("lit", r) for r in found]
+        self.folders.append((held, [("lit", r) for r in aside]))
+        return ("cmp", "in", ("path", "record.$id"), ("list", held))
+
+    # ---- what is put aside
+    def put_aside(self) -> dict[str, dict]:
+        """The lifecycle of each type searched that puts a record aside (``gone``: a draft discarded, a folder removed)."""
+        kinds = dict.fromkeys(k for t in ([r.id for r in self.scope] or self.readable_types()) for k in self.hub.family(t))
+        rts = ((k, self.hub.record_type_for_reading(k)) for k in kinds)
+        return {k: rt.lifecycle for k, rt in rts if rt is not None and (rt.lifecycle or {}).get("gone")}
+
+    def names_aside(self, n, states: set, neg: bool = False):
+        """The part of a condition that asks for records put aside, or None: what it says by naming the state they are in
+        (``states``), with all that is said together with it. ``status = discarded AND owner = me`` asks for them;
+        ``status != draft`` and ``NOT (status = draft)`` name no such state, so nothing deleted comes back by them.
+        ``neg``: the condition stands under a NOT."""
+        op = n[0]
+        if op == "not":
+            return self.names_aside(n[1], states, not neg)
+        if op in ("and", "or"):
+            named, todo = None, [n]
+            while todo:   # a chain of them side by side, as ``Where.cond`` takes it
+                x = todo.pop()
+                if x[0] == op:
+                    todo += [x[2], x[1]]
+                elif part := self.names_aside(x, states, neg):
+                    named = ("or", named, part) if named else part
+            return ("and", ("not", n) if neg else n, named) if named else None   # it holds, and by a part that names the state
+        if op != "cmp" or n[1] not in (("!=",) if neg else ("==", "in")):
+            return None
+        info = self.info_of(n[2])
+        if info is None or "." in info.name or not (   # (owner.status is the state of another record)
+                info.name == "state" or any(rt.lifecycle and f["path"] == rt.lifecycle["path"] for rt, f in info.per)):
+            return None
+        said = n[3][1] if n[3][0] == "list" else [n[3]]
+        named = [x for x in said if x[0] == "lit" and x[1] in states]
+        return ("cmp", "in", n[2], ("list", named)) if named else None
 
     # ---- the order
     def order(self) -> dict | None:
@@ -872,11 +919,19 @@ def compile(hub, member, q: Query | str) -> Compiled:  # noqa: A001 - the module
     c = _Compiler(hub, member, q)
     node = c.rewrite(q.ast) if q.ast is not None else None
     order = c.order()
-    match = None
+    match = asked = None
     if node is not None:
+        put_aside = c.put_aside()
+        asked = c.names_aside(node, {s for lc in put_aside.values() for s in lc["gone"]})
+        for held, aside in c.folders if asked else ():
+            held += aside
         where = vq.Where(c.today.isoformat(), lambda path: c.exprs[path], fixed={"me": member["id"]})
         try:
             match = where.cond(node)
+            if asked:  # what is put aside is found by the name of that state alone, and left out of all the rest
+                is_aside = [{"$and": [{"$eq": ["$type", t]}, {"$in": [f"$data.{lc['path']}", {"$literal": list(lc["gone"])}]}]}
+                            for t, lc in put_aside.items()]
+                match = {"$and": [match, {"$or": [{"$not": [{"$or": is_aside}]}, where.cond(asked)]}]}
         except vq.Untranslatable as exc:
             raise QueryError(str(exc), 0) from None
     kin = [r.id for r in c.scope] if c.scope else c.readable_types()
@@ -887,7 +942,7 @@ def compile(hub, member, q: Query | str) -> Compiled:  # noqa: A001 - the module
     if held:  # what a pattern holds is there to copy, so no list has it: it is found by asking for the pattern's contents
         out = {"$not": [{"$in": ["$_id", {"$literal": held}]}]}
         match = {"$and": [match, out]} if match is not None else out
-    return Compiled(kin, match, order, words, c.joins or None, c.scope)
+    return Compiled(kin, match, order, words, c.joins or None, c.scope, bool(asked))
 
 
 class Result(NamedTuple):
@@ -919,7 +974,7 @@ def run(hub, member, q: Query | str, *, limit: int = 50, offset: int = 0, max_ms
         notes.append(f"A page is at most {MAX_LIMIT} records.")
     if not c.kin:
         return Result([], 0, limit, offset, notes, c.types)
-    asked = {"text": c.text, "match": c.match, "joins": c.joins, "max_ms": max_ms, "as_seen": True}
+    asked = {"text": c.text, "match": c.match, "joins": c.joins, "max_ms": max_ms, "as_seen": True, "aside": c.aside}
     rows = hub.search_records(member, c.kin, limit=limit, offset=max(offset, 0), order=c.order, **asked)
     try:
         total = hub.count_records(member, c.kin, **asked)

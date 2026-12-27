@@ -380,7 +380,7 @@ def _records(hub, member, kin: list[str], part: str, by_key: bool = False) -> li
     found: dict[str, dict] = {}
     text = part.strip()[:200]
     if text:
-        hit = hub.find_key(member, text)
+        hit = hub.find_listed(member, text)
         if hit and hit.get("ref") and hit["ref"].split("/", 1)[0] in kin:
             rec = hub.records.read(*hit["ref"].split("/", 1))
             rec = hub.face_of(member, rec) if rec else None
