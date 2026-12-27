@@ -382,6 +382,8 @@ Each score names the passages it rests on, copied from the documents. Nova looks
 
 **The second score.** When something was changed, each criterion is scored again, as blind as before: the agent is not told there was a first. Both scores stand side by side on the submission. A criterion that went down is said to have, there and to whoever approves the submission; the changes are not undone.
 
+**What whoever approves is told.** Beside the decision to approve a submission stand the documents left blank, the score in short, and each figure Nova drew in its documents: which document, its caption and the field it is under (`dms-figures-drawn`). None of it stops the decision.
+
 **What people see.** The submission's page has the scores by criterion, both rounds, and the open suggestions, each with a link to its document and its place in words. Each open suggestion is also a comment at its place, by the reviewer's name. The manager's decision shows the total, what went down and how many suggestions are open.
 
 **Score again.** While the submission is with its SME, the SME may ask for one more score with **Score again** on its page (the workflow `sbir-score-again`, beside the submission's own). The reviewer agent scores each criterion again, blind, and makes the checks again; the new score stands beside the others, and the SME has a task to read it. Nothing is changed in the documents but their comments, and the submission can be sent on meanwhile.

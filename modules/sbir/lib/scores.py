@@ -360,9 +360,9 @@ def guard_again(values, ctx, hub=None) -> list[str]:
 
 def provide_before_approval(engine, run, step, member) -> list[str]:
     """``PROVIDERS["sbir-before-approval"]``: what whoever approves a submission is told beside the decision, which it does not stop: the
-    documents left blank, and the reviewer agent's score in short, as document control says each."""
+    documents left blank, the reviewer agent's score in short, and which figures Nova drew, as document control says each."""
     given = engine.hub.pack.providers
-    return [*given["dms-left-blank"](engine, run, step, member), *given["dms-package-score"](engine, run, step, member)]
+    return [line for name in ("dms-left-blank", "dms-package-score", "dms-figures-drawn") for line in given[name](engine, run, step, member)]
 
 
 # ------------------------------------------------------------------------------------------------------ the stand-in

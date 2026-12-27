@@ -779,6 +779,11 @@ def test_a_figure_the_analyst_hands_in_is_drawn_under_the_words_of_its_field(fir
     assert said and "Figure" not in said and "<w:drawing" not in xml[held.start:held.end]
     at = held.start
     assert xml.index(said[:20], at) < held.end <= xml.index("<w:drawing", at) < xml.index("SEQ Figure", at)
+    # whoever approves the submission is told of it beside the decision (issue #210)
+    step = firm.workflow("sbir-submission")[0].step("manage")
+    told = firm.pack.providers[step.warn](firm.engine, running(firm, ref), step, firm.member("daniel"))
+    drew = told[next(i for i, x in enumerate(told) if x.startswith("Nova drew 1 figure in its documents")):]
+    assert drew[1:] == [f"{firm.key_of(docref)} {read(firm, docref)['title']}: Figure 1. (a chart under Work plan)"]
 
 
 def test_a_refused_figure_leaves_the_words_written_and_is_named_in_a_comment_for_a_person(firm, monkeypatch, fake):
