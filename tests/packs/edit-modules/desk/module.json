@@ -1,0 +1,28 @@
+{
+  "remark": [
+    "A module for tests/test_module_editing.py: it edits office files (``EDITING``), here files of an invented kind that it only",
+    "pretends to edit, and says what the core asked of it. Invented, and neutral on purpose."
+  ],
+  "module": {
+    "requires_core": "1",
+    "id": "desk",
+    "name": "Desk",
+    "version": "1",
+    "summary": "A sheet, whose file is edited at a desk of the module's own.",
+    "requires": []
+  },
+  "groups": [
+    {
+      "id": "desk-lead",
+      "name": "Desk lead",
+      "description": "Runs the desk."
+    }
+  ],
+  "schemes": [
+    {
+      "id": "sheets",
+      "name": "Sheets",
+      "record_types": ["Sheet"]
+    }
+  ]
+}

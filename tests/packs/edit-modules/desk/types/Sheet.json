@@ -1,0 +1,40 @@
+{
+  "remark": "A sheet: a name, a status and one file that people and agents edit where something here edits files.",
+  "id": "Sheet",
+  "label": "Sheet",
+  "plural": "Sheets",
+  "scheme": "sheets",
+  "title": "{name}",
+  "field": [
+    {
+      "name": "name",
+      "label": "Name",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "status",
+      "label": "Status",
+      "type": "choice",
+      "choices": ["open", "closed"],
+      "required": true
+    },
+    {
+      "name": "file",
+      "label": "File",
+      "type": "attachment",
+      "office": true
+    }
+  ],
+  "lifecycle": {
+    "field": "status",
+    "initial": "open",
+    "transition": [
+      {
+        "from": ["open"],
+        "to": "closed",
+        "label": "Close"
+      }
+    ]
+  }
+}

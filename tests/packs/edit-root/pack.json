@@ -1,0 +1,57 @@
+{
+  "remark": [
+    "A thin root for tests/test_module_editing.py: only the organization, an agent, and the one module it requires (desk),",
+    "which edits office files. Invented, and neutral."
+  ],
+  "base": "base",
+  "organization": {
+    "requires_core": "1",
+    "id": "quay",
+    "kind": "quay",
+    "name": "Quay Office",
+    "timezone": "America/Halifax",
+    "requires": ["desk"],
+    "escalation_role": "desk-lead"
+  },
+  "access": {
+    "schemes": {
+      "sheets": {
+        "view": ["desk-lead"],
+        "create": ["desk-lead"],
+        "edit": ["desk-lead"],
+        "delete": ["desk-lead"],
+        "move": ["desk-lead"]
+      }
+    },
+    "organization": {
+      "policy_owner": ["desk-lead"],
+      "member_admin": ["desk-lead"]
+    }
+  },
+  "members": [
+    {
+      "id": "lee",
+      "name": "Lee Fraser",
+      "groups": ["desk-lead"],
+      "owner": true
+    },
+    {
+      "id": "kai",
+      "name": "Kai Murray",
+      "groups": ["desk-lead"],
+      "owner": true
+    },
+    {
+      "id": "desk-agent",
+      "kind": "agent",
+      "name": "Desk agent",
+      "sponsor": "lee",
+      "groups": ["desk-lead"],
+      "profile": {
+        "model": "standin",
+        "max_risk": "low",
+        "skills": []
+      }
+    }
+  ]
+}
