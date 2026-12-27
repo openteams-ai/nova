@@ -626,7 +626,7 @@ To see the price on the page of what is still open, name the two cells in each t
 
 ## Changes
 
-- 2026-12-27 (the office editor, #30; module version 5, needs core 1.103 and the dms module at version 91): the office editor is document control's now, and this module takes it from there. Close open documents before you update Nova, approve the new document control first and this module after it (see "The office editor is part of this module" in [dms.md](dms.md)). Nothing a person sees or does changes.
+- 2026-12-27 (the office editor, #30; module version 5, needs core 1.104 and the dms module at version 91): the office editor is document control's now, and this module takes it from there. Close open documents before you update Nova, approve the new document control first and this module after it (see "The office editor is part of this module" in [dms.md](dms.md)). Nothing a person sees or does changes.
 - 2026-12-27 (figures at the approval, #210; module version 4, needs the dms module at version 90): whoever approves a submission is also told which figures Nova drew in its documents, see "What whoever approves is told" above. It changes nothing by itself.
 - 2026-12-26 (what is still open, #489; module version 3): a submission says whether it will be ready in time, on its own page and on a page of all of them, see "What is still open" above. To show the price, name the two cells `total_price` and `price_cap` in the template's cost workbook; until then it says that the price is not known.
 - 2026-12-26 (topics and submissions by closing date, #489; module version 2): a page of the open topics and of each submission, see "Topics and submissions by closing date" above. It changes nothing by itself.

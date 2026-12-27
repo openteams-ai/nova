@@ -670,16 +670,19 @@ Opening and editing office files in Collabora Online came with Nova's core befor
 pages, the buttons, the words, the settings (`NOVA_COLLABORA_URL` and the others) and Collabora's addresses are the same. An
 organization that does not have this module shows an office file as a box to download, and nothing there edits one.
 
-**Before you update Nova to core 1.103:**
+**Before you update Nova to core 1.104:**
 
 1. **Close open documents.** Ask everyone to save and close the documents they have open: the editor, and the documents' own
    pages, which show the file in the editor too.
 2. **Update Nova, and approve the new version of this module at once** (Modules > Document control: one policy owner reviews it,
    another upgrades it; or `nova module review dms`, then `nova module upgrade dms`). Then the sbir module, if you have it.
 
-Until the new version is approved nothing here edits an office file: a document's page offers the file to download, an agent
-asked to edit one says that documents are not edited here, and Collabora cannot save. For a document that was open when Nova was
-updated:
+An update of Nova normally leaves the version of a module in force running until the new one is approved. **This one cannot:**
+version 90 took the editor from Nova's core, where it no longer is. So until version 91 is approved document control is
+installed, not running, and says so on its pages and on the Modules page. Documents can be read and downloaded, a step or a
+move that needs the module's code waits, and nothing here edits an office file: an agent asked to edit one says that documents
+are not edited here, and Collabora cannot save. The same goes for the sbir module until its version 5 is approved. For a
+document that was open when Nova was updated:
 
 - **What was not saved may be lost.** The editor does not say that its saves are not taken. If it is still open when the new
   version is approved, its next save is kept; closed before that, what it had not saved is gone.

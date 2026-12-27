@@ -5,11 +5,12 @@ anew, and what an organization without it sees. What the editor does is in tests
 import json
 import shutil
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
 import defs
+import nova
 from conftest import M, dms_org, make_doc, overlay_on, remove_module, workshop_overlay
 from dmslib import SCRIPT, collabora as cool, of
 from nova import cli, hooks, schema, selfcheck
@@ -182,13 +183,16 @@ def test_a_file_open_in_the_editor_goes_on_when_the_module_is_loaded_anew(docs, 
 
 def test_between_novas_update_and_the_review_of_the_module_nothing_is_edited_and_after_it_the_same_file_goes_on(
         tmp_path, monkeypatch, mock_cool):
-    """The files of the module are newer than what was reviewed (Nova was updated): the module does not run until a policy
-    owner has reviewed it and it is upgraded. Until then a file is a box to download, an edit is refused in words, and a move
-    goes on without the editor; after it, a file that was open before is saved from where it was."""
+    """The version in force took the editor from the core (as dms 90 does), and Nova was updated to one that has none: the copy
+    that is kept no longer loads, so the module does not run until a policy owner has reviewed the new version and it is
+    upgraded. Until then a file is a box to download, an edit is refused in words, and a move goes on without the editor; after
+    it, a file that was open before is saved from where it was."""
     from builders import dms as dms_data
     shipped, d = MODULES / "dms", tmp_path / "modules" / "dms"
     shutil.copytree(shipped, d, ignore=shutil.ignore_patterns("__pycache__"))
     defs.edit(d / "module", lambda m: m["module"].update(version=str(int(m["module"]["version"]) - 1)))
+    (d / "pack.py").write_text((d / "pack.py").read_text() + "\nfrom nova import filecomments  # noqa: E402, F401\n")
+    monkeypatch.setattr(nova, "filecomments", ModuleType("nova.filecomments"), raising=False)   # what the core had then
     monkeypatch.setattr(packmod, "MODULES_DIR", d.parent)
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
@@ -207,9 +211,11 @@ def test_between_novas_update_and_the_review_of_the_module_nothing_is_edited_and
 
     shutil.rmtree(d)                                               # Nova is updated: the newer files are on disk, and it starts
     shutil.copytree(shipped, d, ignore=shutil.ignore_patterns("__pycache__"))
+    monkeypatch.delattr(nova, "filecomments")
     h = Hub(tmp_path / "after")
     app = App(h, dev=True)
-    assert "dms" in h.module_problems and h.editor is None
+    assert "kept in the database does not load (cannot import name 'filecomments' from 'nova'" in h.module_problems["dms"]
+    assert h.editor is None and h.module_other_version("dms")["waits"]
     page = _page(app, f"/records/{ref}")[2].decode()
     assert "<b>Visitors.odt</b>" in page and "download>Download</a>" in page
     assert "/office/file/" not in page and "<iframe" not in page
