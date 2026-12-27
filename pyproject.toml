@@ -22,10 +22,11 @@ nova = "nova.cli:main"
 include = ["nova*"]
 
 # the core's base types are read from beside the code (nova/schema.py BASE_DIR): a Nova install needs them, and the
-# digests of the modules Nova ships as they were reviewed before definitions were JSON (nova/pack.py legacy_digests)
+# digests of the modules Nova ships as they were reviewed before definitions were JSON (nova/pack.py legacy_digests), and the
+# publishers whose signature on a module package it takes (nova/module_package.py)
 [tool.setuptools.package-data]
 "nova.base" = ["*.json"]
-nova = ["legacy_digests.json"]
+nova = ["legacy_digests.json", "publishers.json"]
 "nova.web" = ["fonts/*", "mark/*", "vendor/*"]   # the bundled fonts and their licences (nova/web/fonts), Nova's mark (nova/web/mark)
 
 [tool.pytest.ini_options]

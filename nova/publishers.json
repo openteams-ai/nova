@@ -1,0 +1,15 @@
+{
+  "remark": "Whose signature on a module package this Nova takes (nova/module_package.py). A host adds its own in a file of the same shape, named by NOVA_MODULE_PUBLISHERS.",
+  "publishers": [
+    {
+      "id": "nova",
+      "name": "The Nova project",
+      "keys": [
+        {
+          "key": "0fc175fdb1512b6805883b99e3ed4173e73bd6ab0769c6f245af76ce88f9ea5e",
+          "public": "MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAtil2xHBYxJDOzjkbwGhsSMGSgu/CNUlTpCgcCxQTQs/6YeLx3PtS+/bmY2fGWIPAl7NMa3NSwB6cY4jQVZTtylfJOyalylhtTClgSgITZF0xdvCd1MHmAh2Wa+UPGXsnqtaJR4G7dGXVf8aNVcxVj1XnmD6szU4oB+iqBZteZLuEoL3rhfn/x8gJIrUPqCBE4uj0dzYnKa+YEHqPNe6eTlSJGtKV+turc4yCsKwRov3JuB8uiO9w7wRUHZNLR3vfg/MH/MTq6L3p4jjy8FPmbngBykQCHjSzVfjXqqKVtRaRMb1yAASpNF7aC3uJRp95gdLgTOaJ2gMZrFekC6DZWBTGIB4t1sDOEK+u7qwPopia2J+LvF85cQxEZhtwbG/PdiM+BdFAd1ZzXr6WC+JBQ1c3z/u1rZhFKidpgwq2hPIv3AU5y6WiSunCwpH/r+AJwenJKapySAzGvDrElhOmWys2qsxThgpUXjbjzW+V51Oq9/HvDnTbMH8FEXpWWg9tU0ihPKUuxGiX0ZCJxQMZkqXLe8r0nojcsw8IA7PQJ8Lh1vecHHkd1EBuFpUgYHjSoVe2rfnRSpOrQxSPNskHBmWcIjCH2Jdrhggj5ihvaHHoqyLn+GUFlenfZ6pChO1+uLobGsSN4NZCfFhOMrembFdP3o2ddQcgcSu5PhRqEP8CAwEAAQ=="
+        }
+      ]
+    }
+  ]
+}
