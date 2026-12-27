@@ -949,8 +949,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         try:
             files = module_store.contents(self.db, mid, waiting["files"])
             where = self._unpack(mid, files, module_store)
-            return OfferedModule(mid, where, packmod.module_version_in(where), "package", files, waiting), None
-        except (ValueError, OSError) as exc:   # (what is kept under the digest is not what was added, or it is gone)
+            m = packmod.load_module(str(where), run_code=False)
+            check_still_runs(f"the module {mid}", m.organization.get("requires_core"))
+            return OfferedModule(mid, where, m.version, "package", files, waiting), None
+        except (ValueError, OSError) as exc:   # (its copy is gone or damaged, or this Nova, updated since, does not take it)
             return None, str(exc)
 
     def _module_id_taken(self, mid: str) -> str | None:
@@ -1212,7 +1214,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def module_other_publisher(self, mid: str) -> str | None:
         """In words, that the version offered is not by whoever made the one it would take the place of (in force, installed here
         before, or the one that came with Nova); None when it is, or there is none."""
-        offered, force = self.offered_module(mid), self._module_in_force(mid)
+        try:
+            offered, force = self.offered_module(mid), self._module_in_force(mid)
+        except ValueError:   # what came with this Nova does not read, so it is not offered
+            return None
         if offered is None or not (force or offered.package and self._module_on_disk(mid)):
             return None
         new = offered.package["publisher"] if offered.package else self.NOVA_ITSELF

@@ -1090,11 +1090,8 @@ def _say_other_version(hub, mid: str) -> None:
 
 
 def _say_other_publisher(hub, mid: str) -> None:
-    try:
-        if stranger := hub.module_other_publisher(mid):
-            print(f"  check who made it: {stranger}")
-    except (FileNotFoundError, ValueError):
-        pass   # what is wrong with the files is said where they are read
+    if stranger := hub.module_other_publisher(mid):
+        print(f"  check who made it: {stranger}")
 
 
 LIVE_HINT = ("Nova, running on this database, picks the change up on its next request (no restart needed); its modules "

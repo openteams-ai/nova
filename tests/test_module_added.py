@@ -12,7 +12,7 @@ import pytest
 
 import test_hand_over as handing
 from conftest import M, remove_module
-from nova import cli, module_store
+from nova import cli, contract, module_store
 from nova import module_package as mp
 from nova import pack as packmod
 from nova.hub import Denied, Hub, Invalid
@@ -243,15 +243,16 @@ def test_only_a_person_who_is_a_policy_owner_adds_or_drops(tmp_path, mods, made)
     data, lee = made("2"), M(hub, "lee")
     hub.add_member(lee, {"id": "helper", "kind": "agent", "name": "Helper", "sponsor": "kai", "groups": ["kit-lead"]})
     before = _state(hub)
-    for who in ("wren", "dale", "helper", "kit-portal"):
-        with pytest.raises(Denied):
+    refused = {"wren": "may not", "dale": "may not", "helper": "by a person, never an agent", "kit-portal": "by a person, never an agent"}
+    for who, words in refused.items():
+        with pytest.raises(Denied, match=words):
             _add(hub, data, who)
-        with pytest.raises(Denied):
+        with pytest.raises(Denied, match=words):
             _add(hub, b"not a module", who)   # nor are they told what is wrong with a file
     assert _state(hub) == before
     _add(hub, data)
-    for who in ("wren", "dale", "helper", "kit-portal"):
-        with pytest.raises(Denied):
+    for who, words in refused.items():
+        with pytest.raises(Denied, match=words):
             hub.drop_module_package(M(hub, who), "pump")
     assert hub.waiting_package("pump")
 
@@ -316,6 +317,26 @@ def test_an_event_whose_files_are_gone_or_damaged_offers_nothing_and_says_so(tmp
     assert hub.offered_module("pump").version == "3" and hub.module_other_version("pump")["waits"]
     hub.drop_module_package(M(hub, "lee"), "siren")
     assert hub.modules_here() == ["kit", "pump"]
+
+
+def test_a_package_that_an_updated_nova_does_not_take_any_more_is_said_and_not_offered(tmp_path, mods, made, monkeypatch):
+    state, hub = _organization(tmp_path, mods)
+    _pump(mods, "1", requires_core="1.9")   # (the same version; the one in force says 1.1)
+    _add(hub, made("2", requires_core="1.8"))
+    assert hub.module_other_version("pump")["waits"]
+    monkeypatch.setattr(contract, "OLDEST_MODULE", "1.9")
+    hub = Hub(state)
+    assert hub.offered_module("pump").origin == "nova"
+    assert "version 2, added by Lee Fraser, signed by Acme Software, is not offered, for the module pump" in _words(hub)
+    hub.drop_module_package(M(hub, "lee"), "pump")
+
+
+def test_a_shipped_module_that_does_not_read_stops_no_page_from_saying_so(tmp_path, mods, made):
+    _, hub = _organization(tmp_path, mods)
+    (mods / "pump" / "module.json").write_text("{")
+    assert hub.module_other_publisher("pump") is None and "is not offered" in _words(hub)
+    _add(hub, made("2"))   # and what is added comes before it all the same
+    assert hub.module_other_version("pump")["waits"] and "Nova's own" in hub.module_other_publisher("pump")
 
 
 def test_the_files_in_force_put_a_lost_copy_back(tmp_path, mods, made):
