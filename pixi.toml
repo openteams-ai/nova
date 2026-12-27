@@ -17,6 +17,18 @@ mongodb = "7.0.*"          # mongod, a one-member replica set in the pod; the ve
 rclone = "*"               # sends backups to a bucket (Phase 4E); the lock pins the version
 tzdata = "*"               # the organization's time zone, via zoneinfo
 
+# a module as one signed file in dist/, with the commit it is from (docs/customizing.md, section 5):
+#   pixi run build-module sbir                        not signed, so no Nova takes it
+#   pixi run build-module sbir <private key file>     signed as The Nova project
+# A module with changes that are not committed is not built: the file would name a commit it is not from.
+[tasks.build-module]
+args = ["module", { arg = "key", default = "" }]
+cmd = """
+test -z "$(git status --porcelain -- modules/{{ module }})" || (echo "modules/{{ module }} has changes that are not committed: commit them first" && exit 1) &&
+python -m nova.cli module build modules/{{ module }} --out dist --source $(git rev-parse HEAD)
+{%- if key %} --publisher nova --key "{{ key }}"{% endif %}
+"""
+
 # SearXNG is not packaged: its source is a pinned git commit (the Dockerfile's SEARXNG_COMMIT, checked by git), and its
 # Python dependencies are these pins, copied from that commit's requirements.txt. It has an environment of its own,
 # at /opt/searxng, so nothing of it is in Nova's.

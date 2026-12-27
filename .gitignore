@@ -11,3 +11,4 @@ deploy/.env
 deploy/keycloak/*.json
 deploy/collabora/
 .pixi/
+dist/
