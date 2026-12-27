@@ -119,7 +119,7 @@ def test_a_built_package_is_read_back_whole(tmp_path, keys, trust):
     assert not any(line in data for line in keys["acme"].file.read_bytes().splitlines())     # nothing of the private key
 
 
-@pytest.mark.parametrize("mid", ["dms", "sbir"])
+@pytest.mark.parametrize("mid", sorted(p.parent.name for p in (ROOT / "modules").glob("*/module.json")))
 def test_the_modules_that_come_with_nova_are_packages_too(mid, keys, trust):
     name, data = mp.build(ROOT / "modules" / mid, key=keys["acme"].file, publisher="acme")
     got = mp.read(data, trust)
