@@ -141,8 +141,9 @@ def test_a_message_to_one_member_about_a_record_out_of_their_reach_goes_out_neut
     assert _split_for_directive(hub, run, "member:liam") == [(liam, "reach")]
     assert _split_for_directive(hub, run, "member:kim") is None  # in reach: queued whole
     assert _split_for_directive(hub, run, "member:nobody-here") is None
-    step = type("S", (), {"params": {"subject": "Paint"}})()
     from nova.engine import NEUTRAL_SCOPE_BODY, act_message_send
+    from nova.workflows import Step
+    step = Step(id="tell", title="Tell them", kind="automation", action="message.send", params={"subject": "Paint"})
     for to, whole in (("member:liam", False), ("member:kim", True)):
         out = act_message_send(hub.engine, run, step, {"to": to, "subject": "Paint", "body": "Paint the shed, Beta"},
                                amara)
