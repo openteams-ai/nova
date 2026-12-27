@@ -669,9 +669,19 @@ class Coedit:
                   f"&access_token_ttl={ed.ttl}")
         return self.transport(w.cool.discovery_url.rsplit("/hosting/discovery", 1)[0], w.cool.origin, deadline=ed.deadline), docurl
 
-    def _leave(self, ed: Edit, sock) -> None:
-        sock.leave()
-        self.wopi.db.update({"_id": ed.sess["_id"]}, {"$unset": {f"coedit.{ed.id}": ""}})
+    def _leave(self, ed: Edit, sock, *, wrote: bool = False) -> None:
+        """The seat's token ends, and then its place in the session. A person who typed and left before it did has saved nothing,
+        and Collabora saves the session only now, with the seat's token: so the session is told (``left``, read by
+        ``Wopi._left_behind``) who had it open to edit, whether it held unsaved changes, and whether something of the agent's
+        may still be in it (``wrote``)."""
+        db, sid = self.wopi.db, ed.sess["_id"]
+        try:
+            entry = ((db.get(sid) or {}).get("coedit") or {}).get(ed.id) or {}
+            told = {f"left.{k}": True for k, v in (("wrote", wrote), ("unsaved", entry.get("unsaved"))) if v}
+            db.update({"_id": sid}, {"$unset": {f"coedit.{ed.id}": ""}, **({"$set": told} if told else {}), "$addToSet": {
+                "left.agents": ed.agent["id"], "left.people": {"$each": self._editing_views(sock, ever=True)}}})
+        finally:
+            sock.leave()
 
     # -------------------------------------------------------------------------------------------- whose words a save carries
     def _note(self, ed: Edit, **seen) -> None:
@@ -703,6 +713,8 @@ class Coedit:
         if getattr(sock, "left", words) != words:
             sock.person = True
         sock.left = words
+        if not getattr(sock, "made", False):
+            sock.first = words      # as they were before the seat's first change (:meth:`_take_back`)
 
     # -------------------------------------------------------------------------------------------- the edit
     def edit(self, mention_id: str, plan) -> dict:
@@ -719,6 +731,7 @@ class Coedit:
         result = {"edit": ed.id, "steps": [], "applied": 0, "saved": False, "version": None, "stopped": ""}
         sock, docurl = self._seat(ed)
         done: list[int] = []     # the undo steps each applied step added (so a stop can take them back)
+        wrote = False            # whether something of the agent's may be in the session and in no version
         track_was: bool | None = None
         try:
             sock.join(docurl)
@@ -739,14 +752,17 @@ class Coedit:
             for n, st in enumerate(steps, 1):
                 self._alive(ed, sock)
                 out = {"n": n, "op": st["op"]}
+                wrote = True
                 try:
                     undo = self._apply(sock, who, st)
                     out.update(applied=True, why="")
                     done.append(undo)
+                    sock.made = True
                     if st["op"] == "set":
                         cells.append([st.get("sheet") or self._sheets(sock)[0][0], st["cell"]])
                 except StepNotApplied as exc:
                     out.update(applied=False, why=str(exc))
+                    wrote = bool(done)
                 result["steps"].append(out)
                 hub.track.append(who, "coedit.step", ed.ref, run_id=run,
                                  data={**base, "n": n, "op": st["op"], "applied": out["applied"], "why": out["why"][:300]})
@@ -761,16 +777,17 @@ class Coedit:
                 else:
                     self._watch(sock, self._words(sock))
                 self._save(ed, sock, result)
+                wrote = False
         except Stopped as exc:
             result["stopped"] = exc.why
             result["applied"] = sum(1 for s in result["steps"] if s["applied"])   # (a stop in the middle of the steps: those done so far)
-            if result["applied"] or done:  # what was made in the session and not saved is taken back
-                self._take_back(sock, done, track_was)
+            if wrote:  # what was made in the session and not saved is taken back
+                wrote = not self._take_back(sock, done, track_was)
             hub.db.surviving(lambda: hub.track.append(who, "coedit.stopped", ed.ref, run_id=run,
                                                       data={**base, "kind": exc.kind, "why": exc.why[:300],
                                                             "applied": result["applied"]}))
         finally:
-            self._leave(ed, sock)
+            self._leave(ed, sock, wrote=wrote)
         return result
 
     # -------------------------------------------------------------------------------------------- one fill-in field
@@ -812,6 +829,7 @@ class Coedit:
             return result
         sock, docurl = self._seat(ed)
         written: dict = {}    # {index: the colour it had} of the fields written, filled in as they are
+        wrote = False
         try:
             sock.join(docurl)
             if not self._read_state(sock)["text"]:
@@ -832,12 +850,13 @@ class Coedit:
                 result.update(saved=True, version=saved["version"])
         except Stopped as exc:
             result["stopped"] = exc.why
-            if written and not result["saved"] and self._take_blank_back(sock, blank, written):
-                result["applied"] = False
+            wrote = bool(written) and not result["saved"]
+            if wrote and self._take_blank_back(sock, blank, written):
+                wrote = result["applied"] = False
             hub.db.surviving(lambda: hub.track.append(who, "coedit.stopped", ed.ref, run_id=run, data={
                 **base, "kind": exc.kind, "why": exc.why[:300], "applied": int(result["applied"])}))
         finally:
-            self._leave(ed, sock)
+            self._leave(ed, sock, wrote=wrote)
         return result
 
     @staticmethod
@@ -1147,15 +1166,19 @@ class Coedit:
         return out
 
     @staticmethod
-    def _editing_views(sock) -> list[str]:
-        """The members who have the document open to edit, as the editor last told (``viewinfo:``)."""
+    def _editing_views(sock, *, ever: bool = False) -> list[str]:
+        """The members who have the document open to edit, as the editor last told (``viewinfo:``); ``ever``: who have had it
+        so at any time since the seat joined."""
+        found: set[str] = set()
         for m in reversed(sock.log):
             if m.startswith("viewinfo:"):
                 try:
-                    return sorted({str(v["userid"]) for v in json.loads(m[len("viewinfo:"):]) if str(v.get("readonly")) != "1"})
+                    found |= {str(v["userid"]) for v in json.loads(m[len("viewinfo:"):]) if str(v.get("readonly")) != "1"}
                 except (ValueError, KeyError, TypeError, AttributeError):
-                    return []
-        return []
+                    pass
+                if not ever:
+                    break
+        return sorted(found)
 
     def _is_there(self, sock, ed: Edit, parent: str, reply: dict) -> bool:
         """Whether the session lists the reply (the agent's, under ``parent``, with its words) now: asked once, past the limit."""
@@ -1505,9 +1528,10 @@ class Coedit:
         for _ in range(n):
             sock.send_uno(".uno:Undo")
 
-    def _take_back(self, sock, done: list[int], track_was: bool | None) -> None:
+    def _take_back(self, sock, done: list[int], track_was: bool | None) -> bool:
         """A stop: what the agent made in the session and did not save is undone, and track changes put back, best effort
-        (the socket may be what failed)."""
+        (the socket may be what failed, and what a person typed after a step keeps the editor from undoing it). Whether the
+        words read again as they did before the first step; of a workbook, whose words are not read, that is not known."""
         try:
             end = time.monotonic() + UNDO_SECONDS
             sock.deadline = end
@@ -1515,8 +1539,9 @@ class Coedit:
             if track_was is False:
                 self._set_track(sock, False)
             sock.wait(lambda m: False, 0.5, "", required=False)
+            return hasattr(sock, "first") and self._words(sock).replace(ZWJ, "") == sock.first
         except (Stopped, OSError, coolws.Closed):
-            pass
+            return False
 
     # -------------------------------------------------------------------------------------------- saving
     def _save(self, ed: Edit, sock, result: dict) -> None:

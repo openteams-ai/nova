@@ -34,6 +34,8 @@ them, whoever's save it was. Opening a document to read (Open) makes nobody an a
 An agent's seat (``coedit.py``) saves the whole session too. The people who have the document open to edit are authors of
 what it saves, beside the agent, only when it holds changes that are not the seat's own: the session had unsaved changes
 when the seat read it, or a person has typed since (``Coedit._reading``, :meth:`Wopi._carries`). Else the agent alone is.
+Collabora saves a session when the last in it leaves, so what a person typed before leaving a seat in it comes with the
+seat's token: that save is theirs, never the agent's (:meth:`Wopi._left_behind`).
 
 **Comments in the file.** A comment may be written in the document itself (Collabora's own comments), and a mention in one
 is a link to the member's page (in a spreadsheet or a presentation, which hold no link, the words ``@<name>``, read against the
@@ -943,9 +945,9 @@ class Wopi:
                 return self._json(401, {"error": "the WOPI proof is not valid"})
         claims = self.verify(token, fid)
         if not claims:
-            off = self._claims(token, fid)   # (an agent's seat, and the agent switched off since: its lock goes, no more)
+            off = self._claims(token, fid)   # (an agent's seat, and the agent switched off since: its lock goes, and nothing is taken as its own)
             sess = self.db.get(fid) if off else None
-            gone = self._seat_gone(off, sess, method, contents, headers) if sess else None
+            gone = self._seat_gone(off, sess, method, contents, headers, body) if sess else None
             return gone or self._json(401, {"error": "the access token is not valid, or has expired"})
         sess = self.db.get(fid)
         if not sess:
@@ -959,8 +961,10 @@ class Wopi:
         try:
             try:
                 acting, run_id = self._acting(member, claims, sess)
+                if claims.get("a") and contents and self._exiting(headers):   # (the seat was cut off, and has not said so yet)
+                    raise Denied("an agent's edit is saved when it asks for it, not as the document closes")
             except Denied:
-                if gone := self._seat_gone(claims, sess, method, contents, headers):
+                if gone := self._seat_gone(claims, sess, method, contents, headers, body):
                     return gone
                 raise
             if method == "GET" and not contents:
@@ -1077,18 +1081,22 @@ class Wopi:
         record that has moved on, nor holds a move back. The editor still holds the text."""
         self._lost(member, sess, why, set_aside=True)
 
+    def _keep(self, member: dict, sess: dict, body: bytes, why: str, run_id: str | None = None) -> None:
+        """The text of a save that is not taken, kept as the session's ``refused`` file, and said (``_lost``)."""
+        try:
+            blob = self.hub.add_file(member, sess["ref"].split("/", 1)[0], body, sess["name"],
+                                     sess.get("contentType") or cool.mime_of(cool.extension(sess["name"])), run_id=run_id)["blob"]
+        except HubError:
+            blob = None
+        self._lost(member, sess, why, blob)
+
     def _conflict(self, member: dict, sess: dict, body: bytes, why: str, *, kept: bool):
         """Refuse a save: 409 with ``COOLStatusCode`` 1010 (Collabora asks the user to overwrite or reload). The refusal is
         remembered (``conflict``): the user's Overwrite that follows carries no timestamp. An explicit save's text is kept
         and the track says so (an autosave of another's session is not worth a file each)."""
         self.db.update({"_id": sess["_id"]}, {"$set": {"conflict": {"by": member["id"], "at": _iso(_now())}}})
         if kept:
-            try:
-                att = self.hub.add_file(member, sess["ref"].split("/", 1)[0], body, sess["name"],
-                                        sess.get("contentType") or cool.mime_of(cool.extension(sess["name"])))
-                self._lost(member, sess, why, att["blob"])
-            except HubError:
-                self._lost(member, sess, why)
+            self._keep(member, sess, body, why)
         return self._json(409, {"COOLStatusCode": 1010, "LOOLStatusCode": 1010, "error": why})
 
     def _put_file(self, member: dict, claims: dict, sess: dict, headers: dict, body: bytes, acting: dict, run_id: str | None):
@@ -1110,13 +1118,8 @@ class Wopi:
         if refused:
             if sess.get("past") is None and self.locked(rec) and self.hub.may_write(acting, rec["resourceType"]) \
                     and not self.edit_by_refusal(acting, rec) \
-                    and len(body) <= self.hub.MAX_FILE:
-                try:  # the record locked while they were typing: the text they sent is kept, and the track says so
-                    kept = self.hub.add_file(member, rec["resourceType"], body, sess["name"],
-                                             sess.get("contentType") or cool.mime_of(cool.extension(sess["name"])), run_id=run_id)
-                    self._lost(member, sess, "the record was locked when this was saved", kept["blob"])
-                except HubError:
-                    self._lost(member, sess, "the record was locked when this was saved")
+                    and len(body) <= self.hub.MAX_FILE:   # the record locked while they were typing: the text they sent is kept
+                self._keep(member, sess, body, "the record was locked when this was saved", run_id)
             raise Denied(("the comment's writer may not comment in this document now" if replying else
                           self.edit_by_refusal(acting, rec)) or "you may read this document but not change it"
                          + (": revise the record first" if self.locked(rec) else ""))
@@ -1170,7 +1173,7 @@ class Wopi:
         editors = [m for m in (sess.get("editors") or []) if m != member["id"]] + [member["id"]]
         self.db.update({"_id": sess["_id"]}, {"$set": {"working": att["blob"], "modified": modified,
                                                         "editors": editors, "updated_at": modified},
-                                              "$unset": {"conflict": ""}})
+                                              "$unset": {"conflict": "", "left": ""}})   # (what seats left behind is in it)
         sess = self.db.get(sess["_id"])
         self._tell_mentioned(member, sess, att["blob"], seat)  # every save, an autosave too: each comment is sent once
         if exitsave or not autosave:
@@ -1186,18 +1189,51 @@ class Wopi:
             self.db.update({"_id": sess["_id"]}, {"$set": {"save_result": {"ok": True, "why": ""}}})
         return self._json(200, {"LastModifiedTime": modified}, {"X-WOPI-ItemVersion": att["blob"]})
 
-    def _seat_gone(self, claims: dict, sess: dict, method: str, contents: bool, headers: dict):
+    @staticmethod
+    def _exiting(headers: dict) -> bool:
+        """Whether this save is the one Collabora makes as the last who had the document open leaves."""
+        return headers.get("x-cool-wopi-isexitsave", headers.get("x-lool-wopi-isexitsave", "")).lower() == "true"
+
+    def _seat_gone(self, claims: dict, sess: dict, method: str, contents: bool, headers: dict, body: bytes):
         """What Collabora still asks with the token of an agent's seat that has left, or whose agent was switched off: only now
         does it release the lock it took with that token, and that is answered (else None: the call is refused). A session
         the seat changed and did not save (track changes on and off, steps undone) with nobody else in it is saved on the way
-        out: that save is refused, and Collabora then gives the file up without unlocking, so the lock goes with the refusal."""
+        out: that save is never the agent's. What people left in it is kept as theirs (:meth:`_left_behind`); else it is refused,
+        and Collabora then gives the file up without unlocking, so the lock goes with the refusal."""
         if not claims.get("a") or method != "POST":
             return None
         if contents:
-            if headers.get("x-cool-wopi-isexitsave", headers.get("x-lool-wopi-isexitsave", "")).lower() == "true":
+            if self._exiting(headers) and self._lock_of(sess) in ("", headers.get("x-wopi-lock", "")):
+                if kept := self._left_behind(claims, sess, headers, body):
+                    return kept
                 self._release(sess, headers)
             return None
         return self._release(sess, headers) if headers.get("x-wopi-override", "").upper() == "UNLOCK" else None
+
+    def _left_behind(self, claims: dict, sess: dict, headers: dict, body: bytes):
+        """The file as it closes on an agent's seat, when somebody had it open to edit during the seat's stay and has left: what
+        they had not saved is in this save and nowhere else. It is taken as that person's own exit save is (the same checks,
+        their version, each of them an author). Not when something of the agent's may be in it that it did not save: then it is
+        no version, and the file is kept and they are told (:meth:`_keep`). None: nobody changed it, or it was not taken."""
+        left, cut = sess.get("left") or {}, (sess.get("coedit") or {}).get(str(claims.get("e"))) or {}   # (``cut``: it has not left yet)
+        people = self._seat_people({"views": left.get("people"), "later": cut.get("views")})
+        ext, last = cool.extension(sess["name"], sess.get("contentType") or ""), sess.get("working") or sess["base"]
+        was, now = ({c["sent_key"]: c["author"] for c in filecomments.comments_in(data, ext)}
+                    for data in ((self.hub.db.get_file(last) or (b"",))[0], body))
+        if not people or not (left.get("unsaved") or cut.get("unsaved") or was.keys() != now.keys() or self._typed(sess, body, last)):
+            return None
+        who = self.hub.member(people[0])
+        agents = {self._name(a) for a in [*(left.get("agents") or []), claims["m"]]}
+        if cut or left.get("wrote") or agents & {now[k] for k in now.keys() - was.keys()}:
+            self._keep(who, sess, body, "the document closed with an agent's unfinished change in it, so it was not made a version")
+            return None
+        for mid in people:
+            self._join(sess, mid)
+        try:
+            out = self.put_file(who, {"w": True}, self.db.get(sess["_id"]), headers, body)
+        except HubError:   # (said, and kept, as it is for any person's save the record does not take)
+            return None
+        return out if out[0] == 200 else None
 
     def _release(self, sess: dict, headers: dict):
         """Release the lock the call names, for an agent's token whose edit is over (``_seat_gone``); refused, a kept lock would
@@ -1227,7 +1263,9 @@ class Wopi:
         if op in ("LOCK", "REFRESH_LOCK"):
             if not want or (held and held != want) or (op == "REFRESH_LOCK" and held != want):
                 return conflict()
-            self.db.update({"_id": sess["_id"]}, {"$set": {"lock": {"id": want, "exp": exp, "by": member["id"]}}})
+            # (nobody had it open: a sitting starts, and what seats said as they left, ``left``, is of an earlier one)
+            self.db.update({"_id": sess["_id"]}, {"$set": {"lock": {"id": want, "exp": exp, "by": member["id"]}},
+                                                  **({} if held else {"$unset": {"left": ""}})})
             return 200, {}, b""
         if op == "UNLOCK":
             if held != want:
