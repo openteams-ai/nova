@@ -91,10 +91,14 @@ class Viewer:
     groups: tuple = ()
 
 
+def shown(text: str) -> str:
+    """``text`` as it is kept for display: no control characters, cut to ``SHOWN``."""
+    return "".join(ch for ch in text if ch.isprintable() or ch == " ").strip()[:SHOWN]
+
+
 def decode(value) -> str:
     """A header value as Tapas wrote it (percent-encoded UTF-8), with no control characters, cut to ``SHOWN``."""
-    text = urllib.parse.unquote(str(value or ""), errors="replace")
-    return "".join(ch for ch in text if ch.isprintable() or ch == " ").strip()[:SHOWN]
+    return shown(urllib.parse.unquote(str(value or ""), errors="replace"))
 
 
 def viewer(headers: dict) -> Viewer | None:

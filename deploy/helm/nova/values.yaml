@@ -22,6 +22,17 @@ secret:
   existingSecret: nova-secret
   key: NOVA_SECRET
 
+# One sign-in on a cluster (optional): the cluster's gateway signs people in with Keycloak and passes their token on, Nova takes
+# that sign-in, and its own passphrases are off. Off by default. The gateway's side (on Nebari, a NebariApp with
+# forwardAccessToken) and what the two client names are is in this chart's README, "One sign-in on a cluster".
+gatewaySignIn:
+  enabled: false
+  issuer: ""              # the Keycloak realm, exactly as its tokens name it: https://keycloak.<domain>/realms/<realm>
+  client: ""              # the gateway's client at Keycloak; for a NebariApp, <namespace>-<its name> (nova-nova)
+  jwksUrl: ""             # where the realm's keys are read, if Nova's pod can't reach the issuer's own address
+  owner: ""               # the Keycloak username of the first owner of a fresh install
+  signOutUrl: ""          # where Sign out goes; empty: /logout, which Nebari's gateway takes for itself
+
 hub:
   # one Nova process per database: it serializes its own writes
   port: 8200

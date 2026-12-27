@@ -1,0 +1,40 @@
+# Nova behind Nebari's gateway, for a cluster that runs Nebari's operator: people sign in once, with Keycloak.
+#
+#   kubectl label namespace nova nebari.dev/managed=true     # the operator reads NebariApps in such namespaces only
+#   kubectl -n nova apply -f nova.nebariapp.yaml
+#
+# Then tell Nova, in the chart's values (deploy/helm/nova/README.md, "One sign-in on a cluster"):
+#
+#   gatewaySignIn:
+#     enabled: true
+#     issuer: https://keycloak.<your-nebari-domain>/realms/<realm>   # `issuer-url` in the Secret nova-oidc-client
+#     client: nova-nova                                              # <namespace>-<name below>: `client-id` there
+#     owner: <the first owner's Keycloak username>
+#
+# and leave ingress.enabled false: an address that goes round the gateway has no sign-in.
+apiVersion: reconcilers.nebari.dev/v1
+kind: NebariApp
+metadata:
+  name: nova
+spec:
+  hostname: nova.<your-nebari-domain>
+  service:
+    name: nova-nova             # <the Helm release>-nova
+    port: 8200
+  gateway: public
+  routing:
+    tls:
+      enabled: true
+    # Optional: MCP clients outside the cluster, with a member's own MCP token on every call. Never add /api here: Nova's
+    # pages call it with the gateway's sign-in, which a public route does not get.
+    # publicRoutes:
+    #   - pathPrefix: /mcp
+    #     pathType: PathPrefix
+  auth:
+    enabled: true
+    provider: keycloak
+    provisionClient: true
+    enforceAtGateway: true
+    forwardAccessToken: true    # Nova reads who the person is, and their groups, from this token
+    groups:                     # who may open Nova at all (Keycloak groups); leave out for everyone in the realm
+      - nova-users

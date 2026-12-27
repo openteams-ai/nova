@@ -49,6 +49,17 @@ spec:
   {{- end }}
   {{- end }}
   {{- end }}
+  {{- $gateway := .Values.gatewaySignIn | default dict }}
+  {{- if $gateway.enabled }}
+  {{- if or (empty $gateway.issuer) (empty $gateway.client) }}
+  {{- fail "gatewaySignIn needs gatewaySignIn.issuer (the Keycloak realm) and gatewaySignIn.client (the gateway's client there)" }}
+  {{- end }}
+  {{- range $name := list "NOVA_AUTH" "NOVA_OIDC_ISSUER" "NOVA_OIDC_JWKS_URL" "NOVA_GATEWAY_CLIENT" "NOVA_GATEWAY_OWNER" "NOVA_GATEWAY_SIGN_OUT" }}
+  {{- if hasKey ($.Values.hub.env | default dict) $name }}
+  {{- fail (printf "the gatewaySignIn values set who signs people in: take %s out of hub.env" $name) }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
   replicas: 1             # one Nova process per database
   strategy: { type: Recreate }
   selector:
@@ -105,6 +116,20 @@ spec:
             - { name: NOVA_FRAMES_URL, value: {{ $frames.url | quote }} }
             {{- if $framesToken.name }}
             - { name: NOVA_FRAMES_TOKEN_FILE, value: "/run/frames/token" }
+            {{- end }}
+            {{- end }}
+            {{- if $gateway.enabled }}
+            - { name: NOVA_AUTH, value: "gateway" }
+            - { name: NOVA_OIDC_ISSUER, value: {{ $gateway.issuer | quote }} }
+            - { name: NOVA_GATEWAY_CLIENT, value: {{ $gateway.client | quote }} }
+            {{- with $gateway.jwksUrl }}
+            - { name: NOVA_OIDC_JWKS_URL, value: {{ . | quote }} }
+            {{- end }}
+            {{- with $gateway.owner }}
+            - { name: NOVA_GATEWAY_OWNER, value: {{ . | quote }} }
+            {{- end }}
+            {{- with $gateway.signOutUrl }}
+            - { name: NOVA_GATEWAY_SIGN_OUT, value: {{ . | quote }} }
             {{- end }}
             {{- end }}
           {{- with .Values.hub.envFrom }}

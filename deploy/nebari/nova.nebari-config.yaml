@@ -10,6 +10,9 @@
 #        kubectl -n dev create secret generic nova-secret \
 #          --from-literal=NOVA_SECRET="$(openssl rand -hex 32)"
 #
+# Where Nebari's operator runs, a NebariApp serves Nova instead of the ingress below, and people sign in once, with
+# Keycloak: see nova.nebariapp.yaml beside this file.
+#
 # PHIA: keep everything in Canada. The cluster's region decides where the disks (MongoDB, state, anchors) live:
 #   amazon_web_services.region: ca-central-1
 #   google_cloud_platform.region: northamerica-northeast1

@@ -42,7 +42,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from .integrations import tapas
+from .integrations import gateway, tapas
 
 TIMEOUT = 10.0
 SEARCH_TIMEOUT = 25.0
@@ -292,8 +292,9 @@ def fetch(ctx: Context, path: str, *, headers: dict | None = None,
 
 @check("no viewer is refused")
 def no_viewer_is_refused(ctx: Context):
-    """As a Tapas app, a request with no ``X-Tapas-Id`` (nobody signed in) is a 401. No header of Tapas's is sent."""
-    if not tapas.enabled(ctx.env):
+    """Where a gateway signs people in (Tapas's, or a cluster's), a request that names nobody is a 401. No header of the
+    gateway's is sent."""
+    if not gateway.signs_people_in(ctx.env):
         return None
     code, _, _ = fetch(ctx, "/")
     if code != 401:

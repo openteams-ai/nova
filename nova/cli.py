@@ -237,15 +237,17 @@ def cmd_serve(args):
         from .integrations.keycloak import HUB_CLIENT, KeycloakAuth
         oidc = KeycloakAuth(os.environ["KEYCLOAK_URL"], os.environ.get("KEYCLOAK_REALM", "organization"), HUB_CLIENT,
                             os.environ.get("KEYCLOAK_CLIENT_SECRET", ""))
+    from .integrations import gateway, tapas
     from .integrations import oidc as oidc_mcp
-    from .integrations import tapas
     try:  # as a Tapas app it needs its public address
+        gateway.check_start()  # who signs people in: all of its settings
         tapas.check_start(hub)
         oidc_mcp.config()  # sign-in for MCP: all of its settings, or none
     except (tapas.StartupError, oidc_mcp.StartupError) as exc:
         raise SystemExit(str(exc)) from None
-    if tapas.enabled() and args.dev:
-        raise SystemExit("--dev signs anyone in without a password; in Tapas mode Tapas signs people in")
+    if args.dev and (who := gateway.signs_people_in()):
+        raise SystemExit(f"--dev signs anyone in without a password; in {'Tapas' if tapas.enabled() else 'gateway'} mode "
+                         f"{who} signs people in")
     if args.dev and args.host not in ("127.0.0.1", "localhost"):
         raise SystemExit("dev sign-in (no password) only listens on 127.0.0.1")
     if not args.dev and not os.environ.get("NOVA_SECRET"):

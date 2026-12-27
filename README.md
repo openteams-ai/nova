@@ -262,7 +262,7 @@ not yet been run against live servers:
 |---|---|---|
 | Back office | The organization's own records | **ERPNext/Frappe** through an engine block (a webhook); no flow on the ERPNext side ships yet. Nova stays the system of record for work, not for accounts |
 | Permissions | Local tuples, OpenFGA-shaped | **OpenFGA** (`nova openfga init`). The model has `agent → sponsor`, groups as usersets, schemes, workflows and exits with lists of groups |
-| Identity | Passphrases for people (scrypt; sessions and setup codes kept as hashes); API tokens (hashed) for agents, services and API clients | **Keycloak**: `nova keycloak realm` exports every member. Each agent is a confidential client with a service account, and tokens are exchanged (RFC 8693) for Nova's audience |
+| Identity | Passphrases for people (scrypt; sessions and setup codes kept as hashes); API tokens (hashed) for agents, services and API clients | **Keycloak**: `nova keycloak realm` exports every member. Each agent is a confidential client with a service account, and tokens are exchanged (RFC 8693) for Nova's audience. Or, on a cluster whose gateway signs people in with Keycloak, **that sign-in** (`NOVA_AUTH=gateway`): people sign in once, and their first visit makes them a member |
 | Orchestration | The run engine; Python blocks in a sandbox | **Engine blocks** run on Kestra (`KESTRA_URL`) or any JSON webhook (`NOVA_ENGINE_WEBHOOK_URL`: Activepieces, an in-house service); the Kestra adapter is not yet run against a live server. Engines can also call `POST /api/events` and `POST /api/runs` as a `service` member. Either way Nova keeps the gates, eligibility and the track. Where Nova is served, a block runs as a job outside the request that made it ready (queued, running, done), and the record's History shows it as it happens |
 | Agent plumbing | `GET /api/inbox`, `/context`, `/complete` | **agentgateway** in front of the API. A2A Agent Cards per agent are *not built yet* (each agent's profile has what a card needs) |
 | Models | Ollama (a new agent's default, `NOVA_DEFAULT_MODEL`, else `ollama/qwen3.5:4b`); stand-in answers for tests | **LiteLLM** (`litellm/<model>`) in front of Ollama or vLLM, traced in **Langfuse** with the agent, run and item |
@@ -287,8 +287,10 @@ without tz data, refuses to open.
 replica set on a persistent volume, and the state and the track's anchors on volumes of their own. The secret comes
 from an existing Kubernetes Secret. On first start the chart sets the organization up from its overlay (`init --if-new`).
 Web search for agents (SearXNG in Nova's pod, or one you run) is an option, off by default, and so is a Frames registry: `deploy/helm/nova/README.md`.
+On a cluster whose gateway signs people in with Keycloak, Nova can take that sign-in, so people sign in once and hold no passphrase
+(`gatewaySignIn`, off by default: the chart's README, "One sign-in on a cluster").
 On Nebari, add it as a `helm_extensions` entry: `deploy/nebari/nova.nebari-config.yaml` has the entry and the
-steps before it. Put the cluster in the region the organization's data must stay in.
+steps before it, and `deploy/nebari/nova.nebariapp.yaml` the `NebariApp` for that sign-in. Put the cluster in the region the organization's data must stay in.
 
 ### Backup and restore
 

@@ -51,7 +51,7 @@ from .. import workflows as wfmod
 from ..backends import engines
 from ..engine import handed_at
 from ..sandbox import ALLOWED_IMPORTS, TIMEOUT as SANDBOX_TIMEOUT
-from ..integrations import tapas
+from ..integrations import gateway, tapas
 from ..authz import SCHEME_RELATIONS
 from ..owners import MAX_OWNER_DEPTH
 from ..hub import Denied, Duplicate, HubError, Invalid, NotFound, ProviderMissing, _and, member_ref
@@ -108,6 +108,7 @@ from .access_pages import AccessPages
 from .deletion_pages import DeletionPages
 from . import flow_changes, source_words
 from ..groups import GROUP_TYPE
+from .gateway_pages import GatewayPages
 from .tapas_pages import NotAdmitted, TapasPages
 from .calendar_pages import CalendarPages
 from .work_panel import WorkPanel
@@ -166,12 +167,14 @@ def _json(obj) -> bytes:
 # ================================================================================================== the app
 class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, FlowDetails,
-          SearchPages, TapasPages, TypePreview):
+          SearchPages, TapasPages, GatewayPages, TypePreview):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
-        # Nova as a Tapas app: Tapas's gateway signs people in (``nova/integrations/tapas.py``); Nova's own sign-in,
-        # setup codes and dev sign-in are off.
-        self.tapas = tapas.enabled()
+        # Whether a gateway in front of Nova signs people in, by the name people know it by ("" when Nova does): Tapas's
+        # (``nova/integrations/tapas.py``) or a cluster's, with Keycloak (``nova/integrations/gateway.py``). Nova's own
+        # sign-in, setup codes, passphrases and dev sign-in are then off. ``self.tapas`` is for what is only Tapas's.
+        self.signed_in_by = gateway.signs_people_in()
+        self.tapas, self.gateway = tapas.enabled(), gateway.enabled()
         # the self-check's key to ``/api/selfcheck``: made at each start, kept in the state folder (0600) for Nova's own
         # processes to read, and in memory here to compare against (a hub with no state folder has no self-check)
         self.selfcheck_token = tapas.make_selfcheck_token(hub.state_dir) if self.tapas and hub.state_dir else ""
@@ -242,15 +245,14 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         R("POST", r"/api/outbox/(?P<oid>\d+)/(?P<verb>claim|sent|failed)", self.api_outbox_verb)
         R("GET", r"/api/outbox/(?P<oid>\d+)/files/(?P<blob>[0-9a-f]{64})", self.api_outbox_file)
         # ---- pages
-        if self.tapas:  # Tapas signs people in: no /login, /setup, passphrases or dev sign-in
+        if self.signed_in_by:
             self.tapas_routes(R)
-        else:
+        if not self.signed_in_by:  # else no /login, /setup, passphrases or dev sign-in
             R("GET", r"/login", self.page_login, auth=False)
             R("POST", r"/login", self.post_login, auth=False)
             R("GET", r"/logout", self.page_logout, auth=False)
             R("GET", r"/setup", self.page_setup, auth=False)
             R("POST", r"/setup", self.post_setup, auth=False)
-        if not self.tapas:
             R("GET", r"/me/passphrase", self.page_passphrase)
             R("POST", r"/me/passphrase", self.post_passphrase)
         R("GET", r"/me/settings", self.page_settings)
@@ -359,6 +361,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         addresses and with the page script (``prefix.py``)."""
         with self.hub.kind_changes_kept():  # one look at the track's kind changes for the whole request, never kept past it
             got = self.respond(method, raw_path, headers, body, side=side)
+            if self.gateway:
+                return self.not_framed(*got)
             if not tapas.enabled():
                 return got
             return prefixmod.on_the_way_out(prefixmod.taken(headers), *got)
@@ -369,7 +373,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         path, query = url.path, dict(urllib.parse.parse_qsl(url.query))
         is_api = path.startswith("/api/")
         req = {"method": method, "path": path, "query": query, "headers": headers, "body": body, "me": None}
-        if self.tapas:  # every peer is Tapas's gateway: its Host and X-Forwarded-* are believed (``same_origin``)
+        if self.signed_in_by:  # every peer is the gateway: its Host and X-Forwarded-* are believed (``same_origin``)
             headers = {**headers, PROXIED_HEADER: "1"}
             req["headers"] = headers
         self._local.me = None
@@ -489,15 +493,16 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 if r.cookie:
                     h["Set-Cookie"] = r.cookie
                 return r.code, {**h, **r.headers}, r.page.encode()
-            except NotAdmitted as exc:  # Tapas mode: signed in through Tapas, and no member here (yet)
+            except NotAdmitted as exc:  # signed in by the gateway, and no member here (yet)
                 if is_api:
                     return 403, {"Content-Type": "application/json"}, _json({"error": str(exc)})
                 return 403, {"Content-Type": "text/html; charset=utf-8"}, self.page_not_admitted(req, exc).encode()
             except Unauthenticated as exc:
                 if is_api:
                     return 401, {"Content-Type": "application/json"}, _json({"error": str(exc)})
-                if self.tapas:  # no /login to send anyone to: a 401 page
-                    return 401, {"Content-Type": "text/html; charset=utf-8"}, self.page_unauthenticated(req).encode()
+                if self.signed_in_by:  # no /login to send anyone to: a 401 page
+                    page = self.page_unauthenticated(req) if self.tapas else self.page_no_gateway_sign_in(req, exc)
+                    return 401, {"Content-Type": "text/html; charset=utf-8"}, page.encode()
                 return 303, {"Location": "/login"}, b""
             except HubError as exc:  # a refusal: always a 4xx (never a 500, never a page that says 200)
                 code = 403 if isinstance(exc, Denied) else 404 if isinstance(exc, NotFound) else 422
@@ -524,10 +529,20 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
     SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 
     @staticmethod
-    def _bearer(headers: dict) -> bool:
-        """Whether the request carries a bearer token (an agent, an API client): not a session cookie, which a browser
-        sends by itself on a request another site makes."""
-        return str(headers.get("authorization", "")).lower().startswith("bearer ")
+    def not_framed(status: int, headers: dict, payload: bytes) -> tuple[int, dict, bytes]:
+        """A page behind a cluster's gateway, told to be framed by Nova's own pages only. Nova's session cookie is never
+        sent to a page in another site's frame (``SameSite=Strict``); the gateway's cookies may be."""
+        sent = {k.lower(): v for k, v in headers.items()}
+        if str(sent.get("content-type", "")).startswith("text/html") and "content-security-policy" not in sent:
+            headers = {**headers, "X-Frame-Options": "SAMEORIGIN"}
+        return status, headers, payload
+
+    def _bearer(self, headers: dict) -> bool:
+        """Whether the request carries a bearer token of its caller's own (an agent, an API client): not a session cookie,
+        which a browser sends by itself on a request another site makes, and not the token a cluster's gateway puts on
+        every request of a browser it signed in, that one included (``gateway.py``)."""
+        auth = str(headers.get("authorization", ""))
+        return auth.lower().startswith("bearer ") and not (self.gateway and gateway.token(auth))
 
     @staticmethod
     def same_origin(headers: dict) -> bool:
@@ -554,9 +569,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         return bool(url.netloc) and url.netloc.lower() in mine - {""} and url.scheme.lower() in schemes
 
     def authenticate(self, headers: dict, query: dict) -> dict:
-        auth = headers.get("authorization", "")
-        if auth.lower().startswith("bearer "):
-            tok = auth[7:].strip()
+        if self._bearer(headers):
+            tok = headers["authorization"][7:].strip()
             m = self.hub.authenticate(tok)
             if not m and self.oidc and not tok.startswith("nova_"):
                 m = self.oidc.authenticate(self.hub, tok)
@@ -565,6 +579,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             return m
         if self.tapas:  # Tapas's headers name the person; Nova's own cookies mean nothing here
             return self.tapas_authenticate(headers)
+        if self.gateway:  # the gateway's token does, and nothing else: no cookie, no other header
+            return self.gateway_authenticate(headers)
         jar = cookies.SimpleCookie(headers.get("cookie", ""))
         if "nova_session" in jar:  # a person signed in with their passphrase
             m = self.hub.session_member(jar["nova_session"].value)
@@ -1484,7 +1500,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 f'</button><div role="menu" id="me-menu" aria-label="Your profile and settings" hidden>'
                 f'<div class="menu-head"><b>{e(me["name"])}</b><span>{e(roles)}</span></div>'
                 + item(f"/team/{me['id']}", "Your profile") + item("/me/settings", "Your settings")
-                + ('<div role="separator"></div>' + item("/logout", "Sign out") if not self.tapas else "")
+                + ('<div role="separator"></div>' + item(gateway.sign_out() if self.gateway else "/logout", "Sign out")
+                   if not self.tapas else "")
                 + '</div></div>')
 
     def _nav_path(self, req, me) -> str:
@@ -4950,9 +4967,10 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             groups += f'<fieldset class="choices options"><legend>{e(legend)}</legend>{opts}</fieldset>'
         sign_in = (f'<h2>Signing in and signing</h2><p>Your passphrase is on <a href="/team/{e(me["id"])}#passphrase">'
                    f'your profile</a>: you sign in with it, and every electronic signature asks for it.</p>'
-                   if me["kind"] == "person" and not self.tapas else
-                   '<h2>Signing in and signing</h2><p>Tapas signs you in. Signing a decision asks for no passphrase: '
-                   'it records your Tapas name and that you signed in through Tapas.</p>'
+                   if me["kind"] == "person" and not self.signed_in_by else
+                   f'<h2>Signing in and signing</h2><p>{self.signed_in_by} signs you in. Signing a decision asks for no '
+                   f'passphrase: it records your {self.signed_in_by} name and that you signed in through '
+                   f'{self.signed_in_by}.</p>'
                    if me["kind"] == "person" else "")
         body = (f'{ok}{err}<p>These change how Nova looks and works for you only. '
                 f'<a href="/team/{e(me["id"])}">Your profile</a> shows your groups and what you may do.</p>'
@@ -5365,8 +5383,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         """Every electronic signature asks again for the signer's passphrase. Dev mode asks the same way, in the same
         words (its sign-in page says what differs): only a signer who has set no passphrase may leave it empty, and
         then the box says so (no star, a note) rather than marking it required and taking nothing."""
-        if self.tapas:  # Tapas signed the person in: no passphrase
-            return self.tapas_sign_prompt(me)
+        if self.signed_in_by:  # the gateway signed the person in: no passphrase
+            return self.gateway_sign_prompt()
         none_set = bool(me) and not self.hub.has_passphrase(me["id"])
         if self.dev and none_set:
             field = ('<label>Your passphrase, to sign <span class="muted">(optional in dev mode: you have set none)</span>'
@@ -5386,11 +5404,12 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         dev mode, sign-in has no credentials: a signer who has set no passphrase signs with none; one who has set a
         passphrase gives it, as in use."""
         given = str(f.get("passphrase", "") or "")
-        if (not given and req["path"].startswith("/api/")
-                and req.get("headers", {}).get("authorization", "").lower().startswith("bearer ")):
+        if not given and req["path"].startswith("/api/") and self._bearer(req.get("headers", {})):
             return  # an API call: this very request was authenticated by the signer's token (nova_ or the identity provider's)
         if self.tapas:  # Tapas signed this person in: their Tapas name is recorded, and no passphrase asked
             return self.tapas_confirm_signer(req, given)
+        if self.gateway:  # likewise, with who they are at Keycloak
+            return self.gateway_confirm_signer(req)
         if self.dev and not given and not self.hub.has_passphrase(req["me"]["id"]):
             return
         self.hub.reauthenticate(req["me"], given)
@@ -6040,7 +6059,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                         f'<td>{", ".join(self.who(h["id"]) for h in r["holders"])}{on_duty(r)}</td></tr>'
                         for r in hub.roles())
         parts.append(f"<h2>Groups</h2><table>{roles}</table>")
-        if self.tapas:  # who asked to be added through Tapas, and the invites
+        if self.signed_in_by:  # who asked to be added, and the invites
             parts.insert(1, self.tapas_team_section(me))
         add = ""
         if hub.can(me, "member_admin", "organization:main"):
@@ -6243,7 +6262,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         events = hub.track.list(actor=mid, limit=50) if may_see_actions else []
         about = Viewer(hub, me).events(hub.track.list(subject=member_ref(mid), limit=50)) if may_see_actions else []
         own = ""
-        if mid == me["id"] and m["kind"] == "person" and not self.tapas:  # your own profile holds it
+        if mid == me["id"] and m["kind"] == "person" and not self.signed_in_by:  # your own profile holds it
             own = self._own_passphrase(me, *passphrase)
         body = (self._values(info) + self._member_groups(m, told=may_see_actions) + own + token + "".join(actions) + off_form + sp
                 + (f'<section class="member-history"><h2>History</h2>{self._events(about, me, raw=False)}</section>'
@@ -6712,7 +6731,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                        f'<button>{"Ask for these groups" if owner_path else "Save groups"}</button></form>')
         owner = me.get("kind") == "person" and hub.is_policy_owner(me)
         if ((admin or owner) and m["kind"] == "person" and mid != me["id"] and m["status"] == "active"
-                and not self.tapas):  # in Tapas mode people sign in through Tapas: no passphrase to issue
+                and not self.signed_in_by):  # a gateway signs people in: no passphrase to issue
             has = hub.has_passphrase(mid)
             said = (f'<p>{e(m["name"])} {"has set a passphrase" if has else "has no passphrase yet"}. '
                     + f'A one-time setup code lets them set {"a new" if has else "one"}{" (if they forgot it)" if has else ""}; '

@@ -62,7 +62,7 @@ class TapasPages:
                                'after that, and you are in.</p>')
         r = exc.request or {}
         who = e(r.get("display") or r.get("username") or r.get("id") or "")
-        body = (f'<p>You are signed in through Tapas as <b>{who}</b> '
+        body = (f'<p>You are signed in through {self.signed_in_by} as <b>{who}</b> '
                 f'(<span class="muted">{e(r.get("id") or "")}</span>), but you are not a member here yet.</p>'
                 f'<p><b>Ask an admin to add you.</b> {self._admins_who_help()} sees your request on the Team page and '
                 f'adds you with the groups you need. Come back once they have.</p>')
@@ -75,7 +75,7 @@ class TapasPages:
 
     # ------------------------------------------------------------------------------------------ routes
     def tapas_routes(self, R) -> None:
-        """What only Tapas mode has: access requests and invites on the Team page."""
+        """What a Nova with a gateway in front has, Tapas's or a cluster's: access requests and invites on the Team page."""
         R("POST", r"/team/access/(?P<tid>[a-z0-9-]+)/(?P<verb>admit|decline)", self.post_access_answer)
         R("POST", r"/team/invite", self.post_invite)
         R("POST", r"/team/invite/withdraw", self.post_invite_withdraw)
@@ -98,24 +98,26 @@ class TapasPages:
                     'says, and any others are given on their page. Switch someone off to keep them out.</p>')
         reasons = self._role_reasons(me)
         rows = []
+        # a cluster's gateway passes on only an email Keycloak has verified (``gateway.viewer``)
+        by, unsure = self.signed_in_by, "" if self.gateway else " (email not verified)"
         for r in hub.access_requests(me):
             tid = r["id"]
             who = e(r.get("display") or r.get("username") or tid)
-            tag = (f' <span class="badge">email matches an invite from {self.who(r["invited_by"])} (email not verified)'
+            tag = (f' <span class="badge">email matches an invite from {self.who(r["invited_by"])}{unsure}'
                    f'</span>' if r["invited"] else "")
-            groups = f'<div class="muted">Tapas groups: {e(", ".join(r["groups"]))}</div>' if r.get("groups") else ""
+            groups = f'<div class="muted">{by} groups: {e(", ".join(r["groups"]))}</div>' if r.get("groups") else ""
             warn = self._request_warnings(r)
             suggest = use = ""
             if r["invited"]:
                 suggest = (f'<p class="muted">The invite for {e(r.get("email") or "")} suggested: '
-                           f'{e(self._role_words(r["invite_roles"]) or "no groups")}. Tapas does not promise the email is '
-                           f'theirs, so nothing is ticked: choose the groups yourself.</p>')
+                           f'{e(self._role_words(r["invite_roles"]) or "no groups")}. An email is no proof of who '
+                           f'someone is, so nothing is ticked: choose the groups yourself.</p>')
                 use = ('<label class="radio multi"><input type="checkbox" class="opt-input" name="use_invite" '
                        'value="1"> This is who the invite was for: use it up. Left unticked, the invite stays until '
                        'you withdraw it.</label>')
             rows.append(
                 f'<div class="card" id="ask-{e(tid)}"><p><b>{who}</b>{tag}<br><span class="muted">'
-                f'{e(r.get("username") or "")} · {e(r.get("email") or "no email")} · Tapas name {e(tid)} · asked '
+                f'{e(r.get("username") or "")} · {e(r.get("email") or "no email")} · {by} name {e(tid)} · asked '
                 f'{self._at(r["at"])}</span>{groups}</p>{warn}{suggest}'
                 f'<form method="post" action="/team/access/{e(tid)}/admit" class="stack">'
                 f'<label>Name<input name="name" value="{e(r.get("display") or r.get("username") or "")}"></label>'
@@ -135,12 +137,12 @@ class TapasPages:
         invited = ('<table><tr><th>Invited email</th><th>Groups</th><th>By</th><th></th></tr>' + "".join(invites)
                    + "</table>") if invites else ""
         return (f'<h2 id="access">Asking to join</h2>'
-                + (f'<p class="muted">Each signed in through Tapas and is no member yet. Admitting adds them as a '
-                   f'person, keyed by their Tapas name.</p>{"".join(rows)}' if rows
+                + (f'<p class="muted">Each signed in through {by} and is no member yet. Admitting adds them as a '
+                   f'person, keyed by their {by} name.</p>{"".join(rows)}' if rows
                    else '<p class="muted">No one is waiting to be added.</p>')
                 + f'<h2>Invite someone ahead</h2><p class="muted">When someone with this email asks to join, their request '
                   f'says it matches the invite and suggests these groups in words. An invite admits no one and ticks '
-                  f'nothing: Tapas does not promise an email is verified, so you still admit them and choose the groups. '
+                  f'nothing: an email is no proof of who someone is, so you still admit them and choose the groups. '
                   f'Admitting leaves the invite until you withdraw it or choose to use it up.</p>{invited}'
                   f'<form method="post" action="/team/invite" class="card stack">'
                   f'<label>Email<input name="email" type="email" required></label>'
@@ -153,7 +155,7 @@ class TapasPages:
         out = []
         if r.get("same_email_requests"):
             out.append(f'{e(r.get("email") or "")} is also on {len(r["same_email_requests"])} other open request'
-                       f'{"s" if len(r["same_email_requests"]) > 1 else ""} (Tapas name'
+                       f'{"s" if len(r["same_email_requests"]) > 1 else ""} ({self.signed_in_by} name'
                        f'{"s" if len(r["same_email_requests"]) > 1 else ""} '
                        f'{e(", ".join(r["same_email_requests"]))}): at most one can be the person it belongs to.')
         if r.get("member_with_email"):
@@ -194,6 +196,7 @@ class TapasPages:
         token of theirs to check)."""
         self.hub.confirm_tapas_signer(req["me"], self.tapas_viewer(req["headers"]).id)
 
-    def tapas_sign_prompt(self, me) -> str:
-        """What a signing form says in Tapas mode: no passphrase."""
-        return '<p class="muted">You are signed in through Tapas. Signing records that, and your Tapas name.</p>'
+    def gateway_sign_prompt(self) -> str:
+        """What a signing form says where a gateway signed the person in, Tapas's or a cluster's: no passphrase."""
+        return (f'<p class="muted">You are signed in through {self.signed_in_by}. Signing records that, and your '
+                f'{self.signed_in_by} name.</p>')

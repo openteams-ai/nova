@@ -73,7 +73,8 @@ def hub_secret(state_dir: Path | None) -> str:
 
 
 # How the person signing in this request signed in, when the host knows (Nova as a Tapas app: the viewer's Tapas name,
-# and that Tapas signed them in; ``{"member": <id>, "how": "tapas", "tapas_id": ..., "picked": bool}``). A signature
+# and that Tapas signed them in; ``{"member": <id>, "how": "tapas", "tapas_id": ..., "picked": bool}``; behind a
+# cluster's gateway, ``"how": "gateway"`` with their ``name``, the ``issuer`` and the ``client``). A signature
 # event the person themself makes then carries it in its data, so what the signature covers says it. The web layer sets
 # it as it confirms the signer and clears it when the request ends; it is never read by a request that did not set it.
 SIGNED_IN_THROUGH: contextvars.ContextVar = contextvars.ContextVar("nova_signed_in_through", default=None)

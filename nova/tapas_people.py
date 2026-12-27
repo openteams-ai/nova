@@ -346,3 +346,13 @@ class TapasMixin:
         if member.get("kind") != "person":
             raise Denied("only a person signs")
         SIGNED_IN_THROUGH.set({"member": member["id"], "how": "tapas", "tapas_id": tapas_id})
+
+    def confirm_gateway_signer(self, member: dict, name: str, issuer: str, client: str) -> None:
+        """As ``confirm_tapas_signer``, behind a cluster's gateway (``NOVA_AUTH=gateway``): the signature event says that
+        the person was signed in through the gateway, who they are there (``name``, of a Tapas name's form), and the
+        issuer and client of the token Nova checked for this very request."""
+        from .hub import Denied
+        if member.get("kind") != "person":
+            raise Denied("only a person signs")
+        SIGNED_IN_THROUGH.set({"member": member["id"], "how": "gateway", "name": name, "issuer": issuer,
+                               "client": client})

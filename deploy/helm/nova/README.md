@@ -1,12 +1,65 @@
 # Nova's Helm chart
 
 Nova in one pod, its MongoDB (a one-node replica set) on a persistent volume, and Nova's state and the track's anchors on
-volumes of their own. `values.yaml` says what each setting does. On Nebari, see `deploy/nebari/nova.nebari-config.yaml`.
+volumes of their own. `values.yaml` says what each setting does. On Nebari, see `deploy/nebari/nova.nebari-config.yaml`
+and, for a cluster with Nebari's operator, `deploy/nebari/nova.nebariapp.yaml`.
 
 ```sh
 kubectl create secret generic nova-secret --from-literal=NOVA_SECRET="$(openssl rand -hex 32)"
 helm install my deploy/helm/nova --set image.repository=<registry>/nova --set image.tag=<tag>
 ```
+
+## One sign-in on a cluster
+
+Off by default: people then sign in to Nova with a passphrase, also where the cluster's gateway has signed them in with
+Keycloak already. With this on, Nova takes the gateway's sign-in, and people sign in once:
+
+```yaml
+gatewaySignIn:
+  enabled: true
+  issuer: https://keycloak.<your-domain>/realms/<realm>   # exactly as the realm's tokens name it
+  client: nova-nova                                       # the gateway's client at Keycloak
+  owner: jo.tremblay                                      # the first owner's Keycloak username, for a fresh install
+```
+
+**The gateway** must send people to Keycloak and pass their access token on, as `Authorization: Bearer`. On Nebari that is
+a `NebariApp` (`deploy/nebari/nova.nebariapp.yaml`) with `enforceAtGateway: true` and `forwardAccessToken: true`:
+
+- Nebari's operator makes the client and names it `<namespace>-<the NebariApp's name>`. The Secret `<name>-oidc-client`
+  holds that name (`client-id`) and the realm (`issuer-url`).
+- The token holds the person's groups, by a mapper the operator puts on that client: no scope to ask for. If you write
+  `keycloakConfig.protocolMappers` yourself, the operator adds none: include a group membership mapper with the claim name
+  `groups` in the access token.
+- If Nova's pod can't reach the issuer's address, set `gatewaySignIn.jwksUrl` to the realm's keys inside the cluster:
+  `http://<keycloak's service>:8080/realms/<realm>/protocol/openid-connect/certs`.
+- Leave `/logout` to the gateway. An install with passphrases may have a route that sends it to Nova: remove that route.
+
+**What Nova checks** on every request: the realm's signature, the issuer, the times (60 seconds' leeway), that it is an
+access token, and that it was made for the gateway's client (`azp`). It does not ask the audience: Keycloak writes
+`account` there, whichever client the token is for. A request without such a token is a 401, also one from inside the cluster
+that goes past the gateway. The gateway renews a token by itself. When the person's session at Keycloak is over, it sends them
+to sign in.
+
+**Who people are.** A person's first visit makes them a member, by their identity at Keycloak and never by a name or an
+email. Their name follows Keycloak, and so does their email if Keycloak has verified it. Someone switched off in Nova stays off.
+The one `owner` names is made a fresh install's first owner at their first visit. Until there is an owner nobody else gets
+in, so set it for a fresh install. Where the organization asks before joining, someone new waits on the Team page until a
+member admin adds them. In an organization that has people already, someone who signs in this way starts as a new member,
+without the groups or the history of the member they were. Whoever holds the server gives them their groups (`nova member
+groups` and `approve-groups`).
+
+**Passphrases, setup codes and `/login` are off**, and Sign out goes to the gateway, which signs the person out of Keycloak.
+A signature asks for no passphrase: it records that the person was signed in through the gateway, who they are there, and the
+realm and client of the token Nova checked.
+
+**API tokens.** The gateway replaces the `Authorization` a client sends, and sends one that has not signed in to Keycloak. So
+Nova's own tokens (`nova_...`) work inside the cluster, at Nova's Service (`http://<release>-nova:8200`), and on an address the
+gateway leaves open. Only `/mcp` can be left open (`routing.publicRoutes` in the `NebariApp`): it takes no page sign-in, and
+each call must carry a token. Never leave `/api` open: Nova's pages call it with the gateway's sign-in, which an open address
+does not get.
+
+`KEYCLOAK_URL` (the older Keycloak adapter) can't be set with it, and the gateway's client can't be one of
+`NOVA_MODEL_CLIENTS`: Nova says so and does not start.
 
 ## Web search for agents
 
@@ -98,6 +151,7 @@ The chart has no NetworkPolicy. If your cluster denies traffic by default, allow
 - with `search.enabled`: public addresses on port 443, for the search engines;
 - with `search.url`: your SearXNG, on its port. The way out to the search engines is then that SearXNG's;
 - with `frames.url`: the Frames registry, on its port;
+- with `gatewaySignIn.enabled`: Keycloak, for the realm's keys;
 - with `NOVA_ALLOW_INTERNET`: public addresses on ports 443 and 80, for the pages agents read.
 
 Rules apply to a whole pod: Nova's container can reach what SearXNG's can. What an agent may read is held by Nova itself (the

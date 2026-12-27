@@ -20,7 +20,10 @@ websocket (``Upgrade``) is piped both ways after coolwsd's ``101``. What is chec
   coolwsd's viewer opens first (``/cool/ws``), whose one ``WOPISrc`` query value is. Everything else is a 404:
   coolwsd's REST and admin endpoints (conversion, the admin console, metrics, discovery, and their old ``/lool/``
   spellings) are for Nova alone, and coolwsd would take any request from Nova's own address as local;
-* in Tapas mode, a viewer: the gateway's ``X-Tapas-Id``, as for every page of Nova's.
+* in Tapas mode, a viewer: the gateway's ``X-Tapas-Id``, as for every page of Nova's;
+* behind a cluster's gateway (``NOVA_AUTH=gateway``), a viewer: its token, checked as for every page, and for a
+  websocket or a ``POST``, which another site can make a browser send with that token on it, that a page of Nova's own
+  address asked (``App.same_origin``).
 
 Nothing of Nova's own is sent on: no cookie, no ``Authorization``, no ``X-Tapas-*``, ``X-Javo-*`` or ``X-Nova-*``
 header, and no forwarding header that says who the client is (coolwsd trusts the peer, which is Nova).
@@ -39,7 +42,7 @@ import threading
 import urllib.parse
 
 from . import prefix as prefixmod
-from ..integrations import tapas
+from ..integrations import gateway, tapas
 
 ROOT = "/cool"
 CONNECT_TIMEOUT = 5.0      # seconds to reach coolwsd
@@ -195,6 +198,18 @@ def _pump(read, dst) -> None:
             pass
 
 
+def _refused_by_the_gateways_token(command: str, headers) -> int:
+    """The status to refuse with where a cluster's gateway signs people in, or 0: nobody it signed in, or a websocket or a
+    ``POST`` that no page of Nova's own address made."""
+    from .server import PROXIED_HEADER, App
+    try:
+        gateway.verified(headers.get("Authorization"))
+    except gateway.Refused:
+        return 401
+    said = {**{k.lower(): v for k, v in headers.items()}, PROXIED_HEADER: "1"}
+    return 0 if command == "GET" and "upgrade" not in said or App.same_origin(said) else 403
+
+
 def _request_head(handler) -> tuple[bytes, int, bool] | int:
     """The request to send to coolwsd, as head bytes with the body length and whether it is a websocket upgrade; or the
     status to refuse with."""
@@ -215,6 +230,8 @@ def _request_head(handler) -> tuple[bytes, int, bool] | int:
         # coolwsd's service root is the prefix it was started with: another prefix is another app's address
         if given is not None and (not prefixmod.plain_path(given) or prefixmod.plain_path(given) != expected):
             return 421
+    if gateway.enabled() and (code := _refused_by_the_gateways_token(command, headers)):
+        return code
     names = [k.lower() for k in headers.keys()]
     for k, v in headers.items():
         if not _TOKEN.fullmatch(k) or not _clean(v):
