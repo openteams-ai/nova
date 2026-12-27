@@ -326,12 +326,14 @@ def test_the_files_in_force_put_a_lost_copy_back(tmp_path, mods, made):
     _put_in(hub, "pump")
     shutil.rmtree(mods / "pump")
     lose_copies(hub, "pump")
-    hub = Hub(state)
-    _stopped(hub)
+    hub, served = Hub(state), Hub(state)
+    for h in (hub, served):
+        _stopped(h)
     assert "add its package again on the Modules page" in hub.module_status("pump")["next"]
     out = _add(hub, data)
     assert out["restored"] and hub.waiting_package("pump") is None and not _events(hub, "module.added")[1:]
     assert _says(hub) == _says(Hub(state)) == "version 2" and hub.module_status("pump")["state"] == "running"
+    assert served.sync_modules() and _says(served) == "version 2"   # another process, open all along, tries again
 
 
 # ------------------------------------------------------------------------------------------- two at once

@@ -941,7 +941,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         added = self.db.events.distinct("subject", {"action": "module.added"})
         return sorted(mid for s in added if self.waiting_package(mid := s.partition(":")[2]))
 
-    def _package_offered(self, mid: str) -> tuple[OfferedModule | None, str | None]:
+    def package_offered(self, mid: str) -> tuple[OfferedModule | None, str | None]:
         """``(the package of a module that waits, ready to be read, what is wrong with it)``; ``(None, None)``: none waits."""
         waiting = self.waiting_package(mid)
         if waiting is None:
@@ -1016,7 +1016,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if here and str(m.version) == str(self.module_version(mid)):
             raise Invalid(f"version {m.version} of the {mid} module is in force already, and the package holds "
                           f"other files under the same version: ask whoever made it to give it a new one")
-        package, _ = self._package_offered(mid)
+        package, _ = self.package_offered(mid)
         if package is not None and digest == package.package["files"]:
             raise Invalid(f"this package of the {mid} module waits here already, added by "
                           f"{self.member_name_of(package.package['by'])}: review it on its page under Modules")
@@ -1061,7 +1061,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         that one when it differs from the copy in force and is not older, or, whatever it is, when the one in force does not
         run. None when there is nothing to put in force. The one place that says so: a plan, a review, an install and an
         upgrade read what this names (``_module_look``)."""
-        package, _ = self._package_offered(mid)
+        package, _ = self.package_offered(mid)
         if package is not None:
             return package
         shipped = self.shipped_module(mid)
@@ -1149,7 +1149,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         installed = mid in self.installed_modules()
         have, running = self.module_version(mid) if installed else None, self.module_status(mid, sync=False)["state"] == "running"
         goes_on = f"; version {have}, in force, goes on running until then" if running else ""
-        package, wrong = self._package_offered(mid)
+        package, wrong = self.package_offered(mid)
         if package is not None:
             return self._package_words(package, have, goes_on)
         other = self._shipped_words(mid, have, running, goes_on) if installed else None
@@ -2180,9 +2180,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return rows[0] if rows else None
 
     def _module_event_seq(self, mid: str) -> int | None:
-        """Which event that is: what the loaded code must have come from."""
-        newest = self._module_newest(mid)
-        return newest["seq"] if newest else None
+        """Which event the loaded code must have come from: that one, or a later one that put its lost copy back from the
+        package it came in (``add_module_package``), so a process that could not run it tries again."""
+        rows = self.track.trusted({"subject": f"module:{mid}", "$or": [
+            {"action": {"$in": list(self.MODULE_EVENTS)}},
+            {"action": "module.files_kept", "data.package": {"$exists": True}}]}, sort=[("seq", DESC)], limit=1)
+        return rows[0]["seq"] if rows else None
 
     def _modules_mark(self) -> tuple:
         """Two settings rows, read on every request: the installed modules and a mark every install, upgrade and
@@ -2233,8 +2236,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._module_seq.pop(mid, None)
             for mid in want:
                 seq = self._module_event_seq(mid)
-                if mid in self._module_seq and self._module_seq[mid] == seq and mid not in self.module_problems:
-                    continue  # running the code its newest install or upgrade sealed (one it refused may have its copy again)
+                if mid in self._module_seq and self._module_seq[mid] == seq:
+                    continue  # running the code its newest install or upgrade sealed (or refused that, already said)
                 old = next((x for x in new.modules if x.id == mid), None)
                 if old is not None:
                     packmod.remove_module(new, old)
