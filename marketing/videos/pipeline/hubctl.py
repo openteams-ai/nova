@@ -137,7 +137,7 @@ def assign_topics(h, key: str, picks: list[str]) -> None:
     rtype, rid = found["ref"].split("/", 1)
     att = h.records.read(rtype, rid)["file"]
     lib = next(m.module for m in h.pack.modules if m.id == "dms").lib
-    tables = h.pack.scripts.sbir_tables  # the overlay's own: it writes the table and reads the picks back
+    tables = next(m.module for m in h.pack.modules if m.id == "sbir").lib.tables  # the SBIR module's own: it writes the table and reads the picks back
     data = h.db.get_file(att["blob"])[0]
     ids = [f["tag"].split(":", 1)[1] for f in tables.fields(lib, data) if f["tag"].startswith("assignee:")]
     if not ids:
@@ -272,7 +272,7 @@ def main():
         ref = found["ref"]
         lib = next(m for m in h.pack.modules if m.id == "dms").module.lib.package_fields
         who = h.member(sme)
-        wf = "openteams-sbir-submission"
+        wf = "sbir-submission"
         run = next(r for r in h.engine.runs(record=ref, limit=50) if r["workflow_id"] == wf and r["status"] == "running")
         filled = 0
         for words in ("Stated in the company's released documents (invented).", "1", h.engine.now().date().isoformat()):   # a workbook's cell may take only a number, or a day
@@ -297,7 +297,7 @@ def main():
         ref = h.find_key(None, key)["ref"]
         lib = next(m for m in h.pack.modules if m.id == "dms").module.lib.package_fields
         who = h.member(sme)
-        wf = "openteams-sbir-submission"
+        wf = "sbir-submission"
         run = next(r for r in h.engine.runs(record=ref, limit=50) if r["workflow_id"] == wf and r["status"] == "running")
         item = h.db.items.find_one({"run_id": run["id"], "step_id": "fill", "kind": "task", "assignee": sme,
                                     "status": {"$in": ["open", "claimed"]}})

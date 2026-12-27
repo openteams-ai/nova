@@ -17,9 +17,9 @@ import pytest
 
 from page_player import Miss, Player, norm
 from test_office import mock_cool  # noqa: F401 - a fixture: an office server that says what it can open
-from test_openteams_sbir import drop_downs, filled, firm, kept  # noqa: F401 - firm is a fixture
-from test_openteams_sbir_rw_list import _given_up
-from test_openteams_sbir_submission import open_item
+from test_sbir import drop_downs, filled, firm, kept  # noqa: F401 - firm is a fixture
+from test_sbir_rw_list import _given_up
+from test_sbir_submission import open_item
 
 from nova import cli, filetext, mcp_client
 from nova.hub import Hub
@@ -30,7 +30,7 @@ VIDEOS = ROOT / "marketing" / "videos"
 FIXTURES = VIDEOS / "fixtures"
 DIRECTIONS = VIDEOS / "directions" / "openteams-ceo.toml"
 SCENES = 15   # of the script the directions follow, which its author has not yet put on main
-WORKFLOWS = {"Monthly check": "openteams-sbir-monthly", "Batch": "openteams-sbir-batch", "Submission": "openteams-sbir-submission"}
+WORKFLOWS = {"Monthly check": "sbir-monthly", "Batch": "sbir-batch", "Submission": "sbir-submission"}
 RECORDS = {"Batch": "SBIRB-1", "Submission": "SBIR-1"}
 
 
@@ -62,7 +62,7 @@ def steps_of(kit, directions, n: int) -> list[dict]:
     return kit.D.in_order(*kit.D.scene_steps(directions, SimpleNamespace(n=n, path=None, callouts=[]), 99)[:2])
 
 
-def stage_names(wf: str, folder=ROOT / "overlays" / "openteams" / "workflows") -> set[str]:
+def stage_names(wf: str, folder=ROOT / "modules" / "sbir" / "workflows") -> set[str]:
     """What a workflow calls its stages: each state's label, the phase several states share, and what it says as it starts."""
     d = json.loads((folder / f"{wf}.json").read_text(encoding="utf-8"))
     return {s[k] for s in d.get("state", []) for k in ("label", "phase") if s.get(k)} | {d["start"]["label"]}
@@ -276,7 +276,7 @@ def test_the_strip_and_the_cards_name_the_stages_as_the_workflows_do(kit):
     page, own = d["scene"]["10"]["card"]["lanes"]
     assert {"Draft", "In review", "Released"} <= template & {s["name"] for s in own["states"]}
     assert "Update the template" in [s["name"] for s in page["states"]]
-    stages = {f["name"]: f for f in json.loads((ROOT / "overlays/openteams/types/SolicitationPage.json").read_text())["field"]}["stage"]
+    stages = {f["name"]: f for f in json.loads((ROOT / "modules/sbir/types/SolicitationPage.json").read_text())["field"]}["stage"]
     track = next(a["track"] for a in steps_of(kit, d, 11) if a.get("track"))
     assert track == list(stages["labels"].values())
 

@@ -15,7 +15,8 @@ before writing anything:
   tables, checks, stamps, types under types, owners, permitted links), views, skills, a module's `pack.py`
 - `docs/workflows.md`: states and edges, work, automations, "A module adding to another module's workflow"
 - `nova/schema.py` docstring: the whole type language
-- The closest shipped module: `modules/dms` (types in a tree, workflows, actions, skills, views; `docs/dms.md`)
+- The closest shipped module: `modules/dms` (types in a tree, workflows, actions, skills, views; `docs/dms.md`), or `modules/sbir` (kinds of another module's types,
+  agents' steps, unread writes, clock work, a settings group, the groups it needs; `docs/sbir.md`)
 
 ## 1. Is it a module?
 
@@ -23,6 +24,7 @@ before writing anything:
 |---|---|
 | A capability any kind of organization could use (documents, quality, stock) | a module |
 | A kind of business (a law firm's matters, a studio's briefs) | a module of its own (`modules/<trade>`) that carries the trade; the organization that runs it is an overlay |
+| A programme or line of work several organizations could run (SBIR proposals) | a module that names it (`modules/sbir`), on the modules it builds on. It names the programme freely and no client; no other module and nothing in `nova/` names it (`tests/test_core_is_generic.py`) |
 | One client's choices of modules, people, agents and words | an overlay (the `add-overlay` skill; `"base": "base"`, e.g. `overlays/openteams`) |
 | mail, chat, a code host, an outside MCP server: it comes from outside Nova | a connector (`connectors/<id>/connector.json`, `nova/connectors.py`), not a module: it `needs` modules, an overlay attaches it |
 | Something the core cannot do yet | add it to the core as something any organization could use, then the module |
@@ -38,7 +40,7 @@ states, which schemes its types name (a scheme is a set of lists of groups, and 
 
 ```
 modules/<id>/
-  module.json         "module" and the schemes its types name (no groups, no lists)
+  module.json         "module" and the schemes its types name (no groups, no lists; the groups its files name are said under "needs_groups")
   types/*.json        record types
   workflows/*.json    workflows, ids "<id>-..."
   views/*.json        views, ids "<id>-..."
@@ -227,7 +229,7 @@ was already installed; a module that builds on this one cannot be installed unti
 
 - To show it in an example overlay: add it to `"requires"` in the example overlay that suits (`overlays/openteams/pack.json`: id and
   least version, a module's requirements before it), and to the list `test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_changes` in
-  `tests/test_rules.py` asserts for it. An overlay names every module it runs in `requires` (`openteams` requires `dms`).
+  `tests/test_rules.py` asserts for it. An overlay names every module it runs in `requires` (`openteams` requires `dms` and `sbir`).
 - `README.md`: a bullet under "## Modules" (what it keeps, who does what, what is signed, what it needs) and its id
   on the `modules/` line under "## Layout". A module with much to say gets a page of its own, `docs/<id>.md`,
   linked from that bullet (`docs/dms.md`). `docs/customizing.md` §5 names the shipped
@@ -274,7 +276,7 @@ export NOVA_DATABASE='mongodb://127.0.0.1:27118/?replicaSet=rs0&directConnection
 export NOVA_DATABASE_NAME=<id>_check
 S=$(mktemp -d)
 .venv/bin/python -m nova.cli --state $S init --overlay openteams --owner "Check Owner" --force
-# a module it requires that openteams lacks (openteams runs dms): plan,
+# a module it requires that openteams lacks (openteams runs dms and sbir): plan,
 # review and install that one first, the same way. A module openteams already names was installed by `init`:
 # for a change to one of those, use `module plan`, `module review` and `module upgrade` (docs/customizing.md §8)
 .venv/bin/python -m nova.cli --state $S module plan <id>

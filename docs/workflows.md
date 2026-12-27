@@ -191,7 +191,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 
 ## States and edges
 
-`modules/dms/workflows/` and `overlays/openteams/workflows/` hold worked examples.
+`modules/dms/workflows/` and `modules/sbir/workflows/` hold worked examples.
 
 - **`start`** is the edge a record enters by: `to` (the state it enters), an optional `label`, and automations of
   its own (`do`). A run that starts on its record again (a corrected result) enters by it too. `"open": "<id>"`

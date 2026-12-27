@@ -1,0 +1,271 @@
+{
+  "remark": [
+    "An SBIR submission: the package of the released submission template's Word documents and workbook for one solicitation topic the lead",
+    "picked from a batch, made when the lead accepted the batch. The analyst agent fills the package's fields, a chunk of a document at a",
+    "time, from the topic, the month's kept review and the company's released documents (a field it cannot answer is marked {REQUIRES INPUT}",
+    "in red). The SME then finishes the documents, a manager approves the submission for the agency, a document controller approves the",
+    "documents for release (which releases them), and the lead submits it to the agency and records the agency's answer.",
+    "The topic's words are copied from the batch's row as they were read: written by a stranger, shown to people, and to an agent only",
+    "through this module's providers. Its data class is documents, and the SBIR document space is private (see DocumentSpace): only the SBIR",
+    "groups and who the space lists see a submission, in the tree, in a search or by key.",
+    "extends: a kind of DocumentPackage: its states, locks, release signature, the check that every field is filled, and access are the",
+    "package's; it names its own workflow (sbir-submission), over the same states, and so is not walked by dms-package",
+    "record: the record is the package: its folders and documents below it are its contents, kept in its month's Submissions folder",
+    "made_by: only the batch's workflow makes one (sbir-batch: sbir.accept-batch creates it directly, with no documents; its own workflow then makes them from its template): Start and a folder's + never offer it",
+    "lifecycle: sending it for review and withdrawing it are its workflow's alone, so no person does either by hand, whoever holds it; the package's own checks (dms.package-filled) stay, so it is sent for review only once every field of every document is filled",
+    "signature: the package's own (I approve these documents for release, by a document controller who wrote none of it) is inherited; the others are the manager's approval for the agency and a withdrawal made at either review",
+    "check: a released submission is the agency's record",
+    "made with no documents: its workflow's first state (Finding the template) makes them from the released template of its agency and phase; with none it waits in Template missing for its lead (new_template: the draft the lead made for it)"
+  ],
+  "id": "SbirPackage",
+  "extends": "DocumentPackage",
+  "key": "SBIR",
+  "label": "SBIR submission",
+  "plural": "SBIR submissions",
+  "order": 51,
+  "title": "{title}",
+  "summary": "The package of documents for one SBIR topic: filled by the analyst agent, finished by its SME, approved by management and document control, submitted to the agency, and the agency's answer.",
+  "made_by": {
+    "workflow": "sbir-batch",
+    "says": "accepting a topic in a month's batch makes its submission (Review a month's new topics)"
+  },
+  "workflow": {
+    "id": "sbir-submission",
+    "when": "record.status == 'drafting'"
+  },
+  "lifecycle": {
+    "remark": [
+      "A package's moves a submission never makes by hand: it is sent for review and withdrawn only by its workflow, which asks why (the check below refuses the rest too).",
+      "abandoned: cancelled work leaves a drafting submission drafting: only its workflow leaves it once no person sends or withdraws it by hand"
+    ],
+    "transition": [
+      {
+        "label": "Send for review",
+        "by": "workflow"
+      },
+      {
+        "label": "Withdraw it",
+        "by": "workflow"
+      }
+    ],
+    "abandoned": {
+      "drafting": "drafting"
+    }
+  },
+  "signature": [
+    {
+      "meaning": "I approve this submission for the agency",
+      "states": ["review"],
+      "roles": ["sbir-manager"]
+    },
+    {
+      "meaning": "I withdraw this submission",
+      "states": ["review"],
+      "roles": ["sbir-manager", "document-controller"]
+    }
+  ],
+  "check": [
+    {
+      "remark": "code: a released submission is the agency's record: it is never sent back or superseded, and it is withdrawn only by its workflow",
+      "code": "sbir.final-once-released"
+    }
+  ],
+  "field": [
+    {
+      "name": "batch",
+      "label": "Batch",
+      "type": "reference",
+      "target": ["SbirBatch"],
+      "required": true,
+      "rel": "from batch",
+      "back": "Submissions picked from it"
+    },
+    {
+      "name": "topic_number",
+      "label": "Topic",
+      "required": true,
+      "max_length": 60
+    },
+    {
+      "name": "solicitation_number",
+      "label": "Solicitation",
+      "max_length": 80
+    },
+    {
+      "name": "agency",
+      "max_length": 80
+    },
+    {
+      "name": "agency_record",
+      "label": "Agency record",
+      "type": "reference",
+      "target": ["Agency"],
+      "by": "workflow",
+      "help": "the Agency the topic's agency matches by name or code when the submission is made; blank when none does"
+    },
+    {
+      "name": "branch",
+      "max_length": 120
+    },
+    {
+      "name": "program",
+      "max_length": 20
+    },
+    {
+      "name": "phase",
+      "max_length": 40
+    },
+    {
+      "name": "close_date",
+      "label": "Closes",
+      "type": "date"
+    },
+    {
+      "name": "link",
+      "label": "Topic page",
+      "max_length": 400
+    },
+    {
+      "name": "fit",
+      "type": "choice",
+      "choices": ["strong", "possible", "weak"],
+      "help": "the analyst's assessment when the batch was reviewed"
+    },
+    {
+      "name": "reason",
+      "label": "Why",
+      "type": "text"
+    },
+    {
+      "name": "new_template",
+      "label": "New template",
+      "type": "reference",
+      "target": ["SbirTemplate"],
+      "by": "workflow",
+      "rel": "new template for",
+      "back": "Submissions it was made for",
+      "help": "the draft template the lead made because none was released for this submission's agency and phase; it is used only once it is released"
+    },
+    {
+      "name": "sme",
+      "label": "SME",
+      "type": "member",
+      "roles": ["sbir-sme"],
+      "help": "answers for the submission: finishes the documents the analyst agent filled"
+    },
+    {
+      "name": "lead",
+      "label": "Lead",
+      "type": "member",
+      "by": "workflow",
+      "roles": ["sbir-lead"],
+      "help": "the lead who accepted the batch it was made from: submits it to the agency and records the agency's answer"
+    },
+    {
+      "name": "manager",
+      "label": "Manager",
+      "type": "member",
+      "by": "workflow",
+      "roles": ["sbir-manager"],
+      "help": "who approved it for the agency: the manager who signed in management review"
+    },
+    {
+      "name": "submitted_on",
+      "label": "Submitted on",
+      "type": "date",
+      "by": "workflow"
+    },
+    {
+      "name": "confirmation",
+      "label": "Agency's confirmation",
+      "by": "workflow",
+      "max_length": 200,
+      "help": "the confirmation number or note the agency's portal gave"
+    },
+    {
+      "name": "result",
+      "label": "How it ended",
+      "type": "choice",
+      "choices": ["selected", "not-selected", "withdrawn"],
+      "labels": {
+        "selected": "Selected for award",
+        "not-selected": "Not selected",
+        "withdrawn": "Withdrawn after it was submitted"
+      },
+      "by": "workflow",
+      "show": "record.result != null and record.result != ''",
+      "help": "how the submission ended once it was submitted: the agency selected it or did not, or it was withdrawn; empty until then"
+    },
+    {
+      "name": "result_on",
+      "label": "Answer received on",
+      "type": "date",
+      "by": "workflow"
+    },
+    {
+      "name": "result_note",
+      "label": "What the agency said",
+      "type": "text",
+      "by": "workflow",
+      "show": true
+    },
+    {
+      "remark": "its parent's, narrowed: the package's own Why withdraw it is kept off the page and its forms, because Why it was withdrawn (below) says the same and also holds the reason for one withdrawn after it was submitted",
+      "name": "withdrawn_because",
+      "show": false
+    },
+    {
+      "remark": "a file of the submission's own record, not one of the package's documents: it is never sent, has no page limit and no field to fill, and is not released",
+      "name": "dossier",
+      "label": "Deep research (internal, not checked by a person)",
+      "type": "attachment",
+      "accept": ["docx"],
+      "by": "workflow",
+      "show": "record.dossier != null",
+      "help": "what the analyst agent found on the web and in the company's documents for this proposal, before it filled the documents. It is internal: it is no part of the submission and is never sent to the agency"
+    },
+    {
+      "name": "dossier_note",
+      "label": "About the deep research",
+      "type": "text",
+      "by": "workflow",
+      "show": "record.dossier_note != null and record.dossier_note != ''",
+      "help": "who made the deep research, when, and which areas were finished; or why there is none"
+    },
+    {
+      "name": "portal_checklist",
+      "label": "Typed into the portal",
+      "type": "table",
+      "max_rows": 40,
+      "show": "record.portal_checklist != null and record.portal_checklist != []",
+      "help": "the parts the agency's portal asks to be typed in, from the solicitation's profile when the submission was made; tick each when done",
+      "column": [
+        {
+          "name": "name",
+          "label": "Part",
+          "type": "string",
+          "max_length": 200
+        },
+        {
+          "name": "guidance",
+          "label": "What it holds and its limit",
+          "type": "text",
+          "max_length": 1200
+        },
+        {
+          "name": "done",
+          "label": "Done",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "name": "withdrawn_reason",
+      "label": "Why it was withdrawn",
+      "type": "text",
+      "by": "workflow",
+      "show": true,
+      "help": "why the submission was withdrawn, before it was submitted or after"
+    }
+  ]
+}

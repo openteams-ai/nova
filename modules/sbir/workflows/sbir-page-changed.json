@@ -1,0 +1,158 @@
+{
+  "remark": [
+    "Runs in place of document control's dms-page-changed (SolicitationPage says so): started when the clock's reading of a solicitation page finds that its",
+    "text changed. The SBIR lead or manager picked on the record gets the task, with what changed on the record and the SBIR submission",
+    "template opened beside it. The person revises the template under document control (Revise, a reason, review, release), then chooses",
+    "Updated; or To draft RFP / To final RFP, which also set the page's stage; or No change needed, with a comment.",
+    "Written as states and edges (nova/states.py). The exits that mean the template follows the page are signed; No change needed is not (declining is unsigned)."
+  ],
+  "id": "sbir-page-changed",
+  "title": "The solicitation's page changed: update the template",
+  "summary": "A solicitation's page changed: its SBIR lead sees what changed and either updates the SBIR submission template (then Updated, or To draft RFP / To final RFP when the page went to a new stage) or says that nothing needs to change.",
+  "record": "SolicitationPage",
+  "trigger": {
+    "event": "record.updated:SolicitationPage",
+    "when": "record.changes != null and record.changes > 0 and record.changes != before.changes",
+    "where": "record.awaiting != true"
+  },
+  "start": {
+    "to": "changed",
+    "label": "The page changed",
+    "do": [
+      {
+        "id": "waiting",
+        "title": "Note that the change is waiting for its watcher",
+        "action": "record.update",
+        "params": {
+          "ref": "{{run.record}}",
+          "set": {
+            "awaiting": true
+          }
+        }
+      }
+    ]
+  },
+  "state": [
+    {
+      "id": "changed",
+      "label": "The solicitation's page changed",
+      "tone": "attention",
+      "work": [
+        {
+          "remark": [
+            "assign_to: the named watcher, a person picked on the record (the record's watcher field is required)",
+            "say_why: not changing the document needs the reason, written as a comment; unsigned (declining is unsigned)",
+            "context: the document or template the page is watched for opens from the task"
+          ],
+          "id": "look",
+          "title": "The solicitation's page changed: update the template",
+          "kind": "gate",
+          "assign_to": "{{record.watcher}}",
+          "signer": "person",
+          "meaning": "I have brought the SBIR submission template in step with the solicitation's page",
+          "say_why": ["no-change"],
+          "unsigned": ["no-change"],
+          "context": ["record:documents"],
+          "due": "7d",
+          "escalate_to": "document-controller",
+          "instructions": [
+            "The agency's page for this solicitation changed. The record shows what changed. Check which stage the solicitation is at (RFI, draft RFP",
+            "or final RFP), then open the SBIR submission template and revise it under document control: update its sections, page limits and dates",
+            "to the page (Revise, with your reason, then send it for review). When the template follows the page again, choose Updated; or, when the",
+            "solicitation went to a new stage, choose To draft RFP or To final RFP, which also moves the stage on the record. If the change does not touch the template, choose No change needed and say why."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "in-step",
+      "label": "Updated",
+      "tone": "done"
+    },
+    {
+      "id": "left-as-it-is",
+      "label": "No change needed",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "updated",
+      "label": "Updated",
+      "from": "changed",
+      "to": "in-step",
+      "do": [
+        {
+          "id": "settled",
+          "title": "Note that the change was dealt with",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "awaiting": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "stage-draft-rfp",
+      "label": "To draft RFP",
+      "from": "changed",
+      "to": "in-step",
+      "do": [
+        {
+          "id": "staged-draft",
+          "title": "Set the solicitation's new stage and note that the change was dealt with",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "awaiting": false,
+              "stage": "draft-rfp"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "stage-final-rfp",
+      "label": "To final RFP",
+      "from": "changed",
+      "to": "in-step",
+      "do": [
+        {
+          "id": "staged-final",
+          "title": "Set the solicitation's new stage and note that the change was dealt with",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "awaiting": false,
+              "stage": "final-rfp"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "no-change",
+      "label": "No change needed",
+      "from": "changed",
+      "to": "left-as-it-is",
+      "do": [
+        {
+          "id": "left",
+          "title": "Note that the change was dealt with",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "awaiting": false
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

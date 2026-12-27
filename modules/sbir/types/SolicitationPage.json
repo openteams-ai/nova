@@ -1,0 +1,59 @@
+{
+  "remark": [
+    "A solicitation's page: the agency's web page for one SBIR solicitation, which moves from a request for information (RFI) to a",
+    "draft RFP to the final RFP. The SBIR submission template has to follow each stage, so the page is watched (a kind of the dms",
+    "watched page): Nova reads it every day, and when its text changes the watcher, the SBIR lead or manager picked here, gets a",
+    "task to update the template (sbir-page-changed, which runs in place of document control's), with what changed shown on the record.",
+    "about: narrowed to a template (the SBIR submission template, or one of an agency's); stage: set by the person, who moves it from",
+    "the task when they have brought the template in step with the new stage; agency: the Agency the solicitation comes from",
+    "watcher: only an SBIR lead or manager can be picked (the roles on the field)"
+  ],
+  "id": "SolicitationPage",
+  "extends": "WatchedPage",
+  "key": "SPAGE",
+  "label": "Solicitation page",
+  "plural": "Solicitation pages",
+  "order": 56,
+  "scheme": "sbir",
+  "instead_of": {
+    "dms-page-changed": "sbir-page-changed"
+  },
+  "summary": "An agency's page for one SBIR solicitation: Nova reads it every day and gives the SBIR lead a task to update the template when it changes.",
+  "field": [
+    {
+      "name": "about",
+      "label": "Template to keep in step",
+      "target": ["Template"],
+      "help": "the SBIR submission template that has to follow this solicitation's page; it opens from the task"
+    },
+    {
+      "name": "watcher",
+      "label": "SBIR lead or manager",
+      "roles": ["sbir-lead", "sbir-manager"],
+      "help": "the person who gets the task when the solicitation's page changes, or cannot be read"
+    },
+    {
+      "name": "stage",
+      "label": "Stage",
+      "type": "choice",
+      "choices": ["rfi", "draft-rfp", "final-rfp"],
+      "labels": {
+        "rfi": "RFI",
+        "draft-rfp": "Draft RFP",
+        "final-rfp": "Final RFP"
+      },
+      "required": true,
+      "default": "rfi",
+      "help": "where the solicitation is now: a request for information, the draft RFP or the final RFP"
+    },
+    {
+      "name": "agency",
+      "label": "Agency",
+      "type": "reference",
+      "target": ["Agency"],
+      "rel": "solicitation pages",
+      "back": "Solicitation pages",
+      "help": "the agency that publishes the solicitation"
+    }
+  ]
+}

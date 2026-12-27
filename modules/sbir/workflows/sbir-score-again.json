@@ -1,0 +1,323 @@
+{
+  "id": "sbir-score-again",
+  "title": "Score again",
+  "summary": [
+    "The SME of a submission asks for one more score of it, while it is with them: the reviewer agent scores each criterion again, as blind as the first time, and makes the checks again.",
+    "The new score stands beside the ones before. Nothing in the documents is changed but the comments that say what is still open. It is an agent's estimate and stops nothing: the submission can be sent on meanwhile."
+  ],
+  "remark": [
+    "A workflow of its own, beside the submission's: a second loop through the submission's own scoring states would set them going again by themselves (its states meet in one).",
+    "It has no round of changes: that is done once, before the SME has the submission."
+  ],
+  "record": "SbirPackage",
+  "trigger": {
+    "start_guard": "sbir.score-again",
+    "offer_by_guard": true,
+    "one_open_per": "record"
+  },
+  "start": {
+    "to": "to-score",
+    "label": "Score again"
+  },
+  "state": [
+    {
+      "id": "to-score",
+      "label": "Checking for a reviewer",
+      "tone": "waiting",
+      "help": "Nova sees whether there is a reviewer agent and what to score by. When something is missing the submission says what.",
+      "work": [
+        {
+          "id": "begin",
+          "title": "See whether the submission can be scored, and by what",
+          "kind": "automation",
+          "action": "sbir.start-scoring",
+          "params": {
+            "again": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "scoring",
+      "label": "Being scored",
+      "tone": "active",
+      "help": "The reviewer agent scores the submission by the agency's own criteria, one at a time, from the submission's documents, the topic and what the solicitation asks, and nothing else.",
+      "work": [
+        {
+          "id": "score",
+          "title": "Score the submission by the next criterion",
+          "kind": "task",
+          "assign_to": "{{record.sme}}",
+          "skill": "sbir-reviewer",
+          "risk": "low",
+          "remark": "No sources, no internet and no scratchpad, and only these two providers: the score is blind to the research, the fill's notes, the company's documents and any other score. A test holds it to that.",
+          "context": ["provider:sbir-scoring-documents", "provider:sbir-scoring-next"],
+          "due": "2h",
+          "escalate_to": "sbir-sme",
+          "people_role": "sbir-sme",
+          "fields": [
+            {
+              "name": "score",
+              "label": "Score",
+              "type": "number",
+              "help": "a whole number from 1 to 5, by the levels shown. A person who goes on in the agent's place leaves it empty: the scoring ends there, and the submission says so"
+            },
+            {
+              "name": "why",
+              "label": "Why",
+              "type": "text",
+              "help": "what keeps the score from the next level, in two to four sentences"
+            },
+            {
+              "name": "passages",
+              "label": "Passages it rests on",
+              "type": "list",
+              "help": "one line each: document | heading | the words, copied exactly from the document"
+            },
+            {
+              "name": "suggestions",
+              "label": "Suggestions",
+              "type": "list",
+              "help": "one line each: document | heading or field | wrong or better | level, some or none | agent or person | what to change, and to what"
+            }
+          ],
+          "instructions": [
+            "Score the submission by the one criterion shown, from 1 to 5, as your skill says: from its documents alone, with the passages the score rests on,",
+            "what keeps it from the next level, and what would raise it. You are called again for the next criterion.",
+            "A person who goes on in the agent's place hands this in empty: the submission goes on without the rest of its score, and says so."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "next-criterion",
+      "label": "Checking what is left to score",
+      "tone": "waiting",
+      "help": "Nova looks for the next criterion: back to the reviewer agent when there is one, on to the checks when there is none.",
+      "work": [
+        {
+          "id": "more-criteria",
+          "title": "See what is left to score",
+          "kind": "automation",
+          "action": "sbir.scoring-next",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "checking",
+      "label": "Being checked",
+      "tone": "active",
+      "help": "The reviewer agent checks the submission's statements against the company documents they cite, the documents against each other, the solicitation's rules, and the documents left blank, one check at a time.",
+      "work": [
+        {
+          "id": "verify",
+          "title": "Make the next check of the submission",
+          "kind": "task",
+          "assign_to": "{{record.sme}}",
+          "skill": "sbir-reviewer",
+          "risk": "low",
+          "sources": ["type:Document@in_use"],
+          "sources_for": "{{record.sme}}",
+          "context": ["provider:sbir-scoring-next", "provider:sbir-dossier"],
+          "due": "2h",
+          "escalate_to": "sbir-sme",
+          "people_role": "sbir-sme",
+          "fields": [
+            {
+              "name": "why",
+              "label": "Why",
+              "type": "text",
+              "help": "what was checked and what was found, also when all is well"
+            },
+            {
+              "name": "suggestions",
+              "label": "Suggestions",
+              "type": "list",
+              "help": "one line each: document | heading or field | wrong or better | level, some or none | agent or person | what to change, and to what"
+            }
+          ],
+          "instructions": [
+            "Make the one check shown, as your skill says, and suggest a change for what does not hold. You are called again for the next check.",
+            "A person who goes on in the agent's place hands this in empty: the submission goes on without the rest of its score, and says so."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "next-check",
+      "label": "Checking what is left to check",
+      "tone": "waiting",
+      "help": "Nova looks for the next check. When there is none it works out the total and puts the suggestions in order.",
+      "work": [
+        {
+          "id": "more-checks",
+          "title": "See what is left to check",
+          "kind": "automation",
+          "action": "sbir.scoring-next",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "leaving",
+      "label": "Leaving the suggestions",
+      "tone": "waiting",
+      "help": "Nova leaves each suggestion that is still open as a comment at its place in the documents, for the SME.",
+      "work": [
+        {
+          "id": "leave",
+          "title": "Leave the open suggestions in the documents",
+          "kind": "automation",
+          "action": "sbir.leave-suggestions",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "reading",
+      "label": "To read",
+      "tone": "active",
+      "help": "The new score is on the submission's page, and each open suggestion is a comment at its place.",
+      "work": [
+        {
+          "id": "read",
+          "title": "Read the new score",
+          "kind": "task",
+          "persons_only": true,
+          "assign_to": "{{record.sme}}",
+          "context": ["score", "verify"],
+          "due": "5d",
+          "context_note": "The scores, side by side, and the open suggestions are on the submission's page. They are an agent's estimate, for you to use or not.",
+          "instructions": "Read the new score and the suggestions on the submission's page. There is nothing to approve: say that you have read it.",
+          "fields": [
+            {
+              "name": "note",
+              "label": "Note",
+              "type": "text",
+              "help": "for whoever works on the submission with you, if there is something to say"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "over",
+      "label": "Read",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "only-checks",
+      "label": "Nothing to score by",
+      "from": "to-score",
+      "to": "checking",
+      "when": "begin.next == 'verify'"
+    },
+    {
+      "id": "to-criteria",
+      "label": "Score it",
+      "from": "to-score",
+      "to": "scoring",
+      "when": "begin.next == 'score'"
+    },
+    {
+      "id": "not-scored",
+      "label": "Not scored",
+      "from": "to-score",
+      "to": "reading"
+    },
+    {
+      "id": "scored",
+      "label": "Scored",
+      "from": "scoring",
+      "to": "next-criterion",
+      "do": [
+        {
+          "id": "save-score",
+          "title": "Save the score on the submission, as the agent's estimate",
+          "action": "sbir.save-score",
+          "unread": true,
+          "params": {
+            "score": "{{score.score}}",
+            "why": "{{score.why}}",
+            "passages": "{{score.passages}}",
+            "suggestions": "{{score.suggestions}}",
+            "agent": "{{score.by_name}}",
+            "by_kind": "{{score.by_kind}}",
+            "outside": "{{score.outside}}"
+          },
+          "on_fail": "reading"
+        }
+      ]
+    },
+    {
+      "id": "another-criterion",
+      "label": "Another criterion",
+      "from": "next-criterion",
+      "to": "scoring",
+      "when": "more-criteria.next == 'score'"
+    },
+    {
+      "id": "no-checks",
+      "label": "No check to make",
+      "from": "next-criterion",
+      "to": "leaving",
+      "when": "more-criteria.next == ''"
+    },
+    {
+      "id": "to-checks",
+      "label": "Every criterion scored",
+      "from": "next-criterion",
+      "to": "checking"
+    },
+    {
+      "id": "verified",
+      "label": "Checked",
+      "from": "checking",
+      "to": "next-check",
+      "do": [
+        {
+          "id": "save-verify",
+          "title": "Save what the check found on the submission, as the agent's estimate",
+          "action": "sbir.save-score",
+          "unread": true,
+          "params": {
+            "why": "{{verify.why}}",
+            "suggestions": "{{verify.suggestions}}",
+            "agent": "{{verify.by_name}}",
+            "by_kind": "{{verify.by_kind}}",
+            "outside": "{{verify.outside}}"
+          },
+          "on_fail": "reading"
+        }
+      ]
+    },
+    {
+      "id": "another-check",
+      "label": "Another check",
+      "from": "next-check",
+      "to": "checking",
+      "when": "more-checks.next == 'verify'"
+    },
+    {
+      "id": "all-checked",
+      "label": "Every check made",
+      "from": "next-check",
+      "to": "leaving"
+    },
+    {
+      "id": "left-to-sme",
+      "label": "To the SME",
+      "from": "leaving",
+      "to": "reading"
+    },
+    {
+      "id": "read-it",
+      "label": "I have read it",
+      "from": "reading",
+      "to": "over"
+    }
+  ]
+}

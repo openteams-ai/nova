@@ -3,12 +3,21 @@ no Move list, and Discard draft is open to the organization's escalation group, 
 was never released, and a reason. A folder, a watched page and an agency go the same way, by the core's one Delete. Built on the
 OpenTeams overlay; the people and documents are invented."""
 import json
+from pathlib import Path
 
 import pytest
 
 from nova import schema
 from nova.hub import Denied, Invalid, NotFound
-from test_openteams_sbir import firm, release, write_doc  # noqa: F401 - the fixture and helpers
+from test_sbir import firm_of, release, write_doc
+
+OVERLAY = Path(__file__).resolve().parent.parent / "overlays" / "openteams"
+
+
+@pytest.fixture
+def firm(monkeypatch):
+    return firm_of(monkeypatch, OVERLAY)
+
 
 REASON = {"discarded_because": "Written twice by mistake"}
 

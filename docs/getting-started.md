@@ -87,8 +87,8 @@ The same core runs other kinds of organization. Each is an overlay on the base o
 second one both:
 
 ```sh
-# an organisation whose work is SBIR opportunities: openteams is an overlay on the base organization with SBIR opportunities
-# of its own (a month's batch of topics, an analyst agent that drafts, a submission for each topic picked) and the agencies they come from
+# an organisation whose work is SBIR opportunities: openteams is an overlay on the base organization that runs the
+# sbir module (a month's batch of topics, an analyst agent that drafts, a submission for each topic picked, the agencies they come from)
 NOVA_DATABASE_NAME=projects nova --state state-projects init --overlay openteams --owner "Your Name"
 ```
 
