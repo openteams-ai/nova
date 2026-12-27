@@ -323,29 +323,21 @@ class LeaveOutMixin:
             self.db.set_setting(self.LEFT_OUT_LOCAL, keep)
 
     def _fresh_definitions(self, items: list[tuple[str, str]]) -> tuple[dict, dict]:
-        """The modules read in full (nothing left out), for the ones that bring a definition of ``items``, each as it was
-        reviewed: ``({module id: module}, {(kind, id): the module that brings it})``. A definition no module the organization uses brings, or a module whose files are
-        not the ones in force, is refused in words."""
+        """The modules as they are in force, read in full (nothing left out: ``Hub.module_as_in_force``), for the ones that
+        bring a definition of ``items``: ``({module id: module}, {(kind, id): the module that brings it})``. A definition no
+        module the organization uses brings, or one of a module that is not here as it is in force, is refused in words."""
         from .hub import Invalid
+        full = {m.id: self.module_as_in_force(m.id) for m in self.pack.modules}
         out, need = {}, {}
         for kind, did in items:
             attr = packmod.LEAVE_OUT[KEYS[kind]][1]
-            for m in self.pack.modules:
-                try:
-                    full = out.get(m.id) or packmod.load_module(m.id, run_code=False)
-                except (FileNotFoundError, ValueError):
-                    continue
-                if did in getattr(full, attr):
-                    out[m.id] = full
-                    need[(kind, did)] = m.id
-                    break
-            else:
-                raise Invalid(f"no module the organization uses brings the {NOUNS[kind]} {did}")
-        for mid in set(need.values()):
-            held = self._module_digest(mid)
-            if held and not self._digest_ok(held, out[mid]):
-                raise Invalid(f"the {mid} module on disk is not the one in force: upgrade the module first, then use "
-                              f"what it brings")
+            mid = next((mid for mid, m in full.items() if m is not None and did in getattr(m, attr)), None)
+            if mid is None:
+                gone = [mid for mid, m in full.items() if m is None]
+                raise Invalid(f"no module the organization uses brings the {NOUNS[kind]} {did}" + (
+                    f" ({', '.join(gone)} cannot be read as in force here: upgrade {'it' if len(gone) == 1 else 'them'} "
+                    f"first, then use what {'it brings' if len(gone) == 1 else 'they bring'})" if gone else ""))
+            out[mid], need[(kind, did)] = full[mid], mid
         return out, need
 
     def _bring_back(self, actor: dict, kind: str, did: str, fresh: dict, mid: str, root: int) -> None:

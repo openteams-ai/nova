@@ -16,6 +16,7 @@ from conftest import M
 from nova import cli, pack as packmod
 from nova.hub import Hub
 from nova.web.server import App, make_handler
+from oldhub import lose_copies
 from test_web import call, token
 
 GONE = ["the station-pack workflow, step fill: there is no provider 'dms-next-to-fill'"] + [
@@ -67,7 +68,8 @@ def test_an_organization_whose_names_are_all_given_says_nothing(installed, capsy
 def test_a_module_that_is_not_running_is_said_once_by_its_own_warning(installed, capsys):
     state, modules = installed
     new_version(modules)
-    hub = Hub(state)   # not reviewed yet: none of the module's code runs
+    lose_copies(Hub(state), "dms")
+    hub = Hub(state)   # not reviewed yet, and no copy of the one before: none of the module's code runs
     assert "dms" in hub.module_problems and hub.names_not_given() == []
     cli.main(["--state", str(state), "overlay", "status"])
     said = capsys.readouterr()

@@ -11,12 +11,12 @@ import secrets
 import pytest
 
 from conftest import TEST_URI, M
-from nova import cli, remarks
+from nova import cli, module_store, remarks
 from nova import pack as packmod
 from nova.handover import text_swap, value_swap
 from nova.hub import Denied, Hub, Invalid, NotFound
 from nova.store import client_for
-from oldhub import pinned
+from oldhub import lose_copies, pinned
 
 EVERYONE = ["view", "create", "edit", "delete", "move"]
 ROOM = {"id": "Room", "label": "Room", "plural": "Rooms", "key": "RM", "scheme": "rooms", "extends": "Record", "title": "{name}",
@@ -226,6 +226,8 @@ def test_the_upgrade_moves_the_definitions_and_the_work_goes_on(tmp_path, module
         assert {r["_id"]: r for r in h.db.record_versions.find({})} == versions
         assert h.db.runs.count(tickets) == runs == 2   # and nothing started again on a finished one
         assert h.verify()["problems"] == []
+    [installed] = h.db.events.find({"action": "module.installed", "subject": "module:desk"})   # with its files kept, as any
+    assert module_store.contents(h.db, "desk", installed["data"]["files"]) == module_store.read_folder(modules_dir / "desk", "desk")
     # the ticket under way finishes on the version it started with, whose action is the module's
     now = h.db.runs.get(run)
     assert (now["workflow_id"], now["version"], now["status"]) == ("desk-ticket", 1, "running")
@@ -363,7 +365,8 @@ def test_a_record_that_says_which_workflow_it_follows_says_the_new_name(tmp_path
 
 def test_a_module_that_is_to_take_its_own_back_must_be_running(tmp_path, modules_dir, state):
     rooms = modules_dir / "rooms" / "pack.py"
-    rooms.write_text("ACTIONS = {}\n")   # changed on disk since it was put into force: not run
+    rooms.write_text("ACTIONS = {}\n")   # changed on disk since it was put into force, and no copy of it is left: not run
+    lose_copies(Hub(state), "rooms")
     with pytest.raises(Invalid, match="hands definitions to the rooms module, which is installed but not running here"):
         hand_over(tmp_path, modules_dir, state)
 

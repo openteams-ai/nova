@@ -94,7 +94,7 @@ class HandOver:
     back: dict = field(default_factory=dict)        # (kind, id) -> the module whose own text comes back
     schemes: dict = field(default_factory=dict)     # scheme id -> the module it goes to
     named: set = field(default_factory=set)         # (kind, id) the overlay names, whoever has it now
-    install: list = field(default_factory=list)     # (module as loaded, what its installation says of its review)
+    install: list = field(default_factory=list)     # (module as loaded, its files, what its installation says of its review)
     texts: dict = field(default_factory=dict)       # (kind, id as it is after) -> what the overlay in force ships of it
     proposed: list = field(default_factory=list)    # what the organization had changed: the module's text, waiting
     retired: list = field(default_factory=list)     # what the organization had retired: the module's too, until a person proposes it
@@ -142,8 +142,8 @@ class HandOverMixin:
                 raise Invalid(f"the overlay hands definitions to the {to} module, which is installed but not running here "
                               f"({state['why']}): fix that first")
             if not here:
-                m, extra = self._module_to_install(actor, m, p, alone)
-                h.install.append((m, extra))
+                m, files, extra = self._module_to_install(actor, m, p, alone)
+                h.install.append((m, files, extra))
             names = self._names_of(entry, m)
             h.names.update(names)
             starts += list(entry["names"])
@@ -207,15 +207,23 @@ class HandOverMixin:
         return out
 
     def _module_to_install(self, actor: dict, m: packmod.Pack, p: packmod.Pack, alone: str) -> tuple:
-        """The module, read again and its reviewed code run, ready to go in with the overlay ``p``."""
+        """The module, read again (one snapshot, ``_module_target``) and its reviewed code run, ready to go in with the overlay
+        ``p``, with its files and what its installation says of its review."""
+        from .hub import Invalid
+        try:
+            files, read = self._module_target(m.id)
+        except (FileNotFoundError, ValueError) as exc:
+            raise Invalid(str(exc)) from None
+        if read.digest != m.digest:
+            raise Invalid(f"the {m.id} module changed on disk while it was being installed: review it again")
         self._module_ready(m)
         extra = self._require_code_review(actor, m, None, alone)
-        return self._load_reviewed(m.id, m, p.left_out), extra
+        return self._load_reviewed(read, p.left_out), files, extra
 
     def _hand_over_refusals(self, h: HandOver, starts: list[str], p: packmod.Pack) -> list[str]:
         out = []
         have = {r["id"]: r for r in [*self.db.roles.find({}), *p.roles]}
-        out += packmod.groups_missing(p, have, [m for m, _ in h.install])
+        out += packmod.groups_missing(p, have, [m for m, *_ in h.install])
         word, named = text_swap(h.names), value_swap(h.names)
         # (one it names may be the module's already: a replacement of it that was proposed and never approved waits still)
         mine = {(k, d) for k, d in [*h.given, *h.back]} | set(h.renamed) | h.named
@@ -257,7 +265,7 @@ class HandOverMixin:
     def _seen_otherwise(self, h: HandOver) -> list[str]:
         """A type whose records other people could see under the module's text than now: never put in force by a hand-over,
         whatever version of the module is here (a private space's documents would be open the moment it is)."""
-        out, coming = [], {m.id: m for m, _ in h.install}
+        out, coming = [], {m.id: m for m, *_ in h.install}
         for (kind, did), mid in sorted({**h.given, **h.back}.items()):
             row = self._active_row(kind, did) if kind == "type" else None
             if row is None or self._changed_since(h, kind, did, row):   # (what the organization changed stays in force)
@@ -382,8 +390,8 @@ class HandOverMixin:
             self._check_source(kind, did, self._active_row(kind, did)["source"])
         self._handing = h
         try:
-            for m, extra in h.install:
-                self._put_module_in(actor, m, extra)
+            for m, files, extra in h.install:
+                self._put_module_in(actor, m, files, extra)
         finally:
             self._handing = None
 
@@ -400,7 +408,7 @@ class HandOverMixin:
         if remarks.same_meaning(row["source"], src):
             self._remarked(actor, kind, did, src, f"Remarks and layout only, with the {mid} module", row, root)
         elif self._changed_since(h, kind, did, row):
-            version = next(m.version for m, _ in h.install if m.id == mid)
+            version = next(m.version for m, *_ in h.install if m.id == mid)
             h.proposed.append({"kind": kind, "id": did, **self._propose(
                 kind, actor, did, src, f"The {mid} module {version} (the organization had changed this: compare before approving)",
                 module=mid)})
@@ -422,6 +430,6 @@ class HandOverMixin:
             table = getattr(self.pack, what)
             for name in [k for k in table if isinstance(k, str) and k.rpartition(":")[2] in h.names]:
                 del table[name]
-            for m, _ in h.install:
+            for m, *_ in h.install:
                 if m in self.pack.modules:
                     table.update(getattr(m, what))

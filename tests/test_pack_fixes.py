@@ -6,6 +6,7 @@ import pytest
 import defs
 from conftest import M, remove_module, workshop_overlay
 from nova.hub import Invalid
+from oldhub import lose_copies
 
 
 def _served(tmp_path, monkeypatch):
@@ -22,13 +23,18 @@ def _served(tmp_path, monkeypatch):
     return served, Hub(tmp_path / "cli"), mods / "dms"
 
 
-def test_a_module_whose_definitions_changed_on_disk_is_not_loaded(tmp_path, monkeypatch):
-    """pack.py is the same, but a definition was edited after the review: the module is not run, and it says why."""
+def test_a_module_whose_definitions_changed_on_disk_runs_as_reviewed_and_never_as_changed(tmp_path, monkeypatch):
+    """pack.py is the same, but a definition was edited after the review: the copy that was reviewed runs; without it the module
+    is not run, and it says why."""
     from nova.hub import Hub
     served, cli, d = _served(tmp_path, monkeypatch)
     cli.approve_module_code(M(cli, "amara"), "dms")
     cli.install_module(M(cli, "rana"), "dms")
     defs.edit(d / "workflows" / "dms-document", lambda w: w.update(title=w["title"] + " (edited)"))  # edited after the review
+    kept = Hub(tmp_path / "kept")
+    m = next(m for m in kept.pack.modules if m.id == "dms")
+    assert "dms" not in kept.module_problems and "(edited)" not in m.workflow_sources["dms-document"]
+    lose_copies(cli, "dms")
     st = served.module_status("dms")
     assert st["state"] == "not_running" and "reviewed" in st["why"]
     assert "dms" not in {m.id for m in served.pack.modules}
@@ -91,12 +97,15 @@ def _firm_with(tmp_path, monkeypatch, *names):
 
 def test_a_module_whose_folder_is_gone_starts_named_keeps_its_records_and_may_be_removed(tmp_path, monkeypatch):
     """A module the database says is installed but whose folder is no longer in the modules directory (a module the
-    release dropped): the hub starts, names it in ``module_problems``, keeps its definitions and records readable, and
-    a policy owner removes it."""
+    release dropped): it runs from the copy the database keeps. With no copy either, the hub starts, names it in
+    ``module_problems``, keeps its definitions and records readable, and a policy owner removes it."""
     from nova.hub import Hub
     hub, mods = _firm_with(tmp_path, monkeypatch, "tiny-a")
     made = hub.create_record({"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}, "TinyA", {"name": "first"})
     shutil.rmtree(mods / "tiny-a")
+    again = Hub(tmp_path / "state")
+    assert not again.module_problems and "tiny-a" in {m.id for m in again.pack.modules}
+    lose_copies(again, "tiny-a")
     again = Hub(tmp_path / "state")
     assert "tiny-a" in again.installed_modules() and "tiny-a" in again.module_problems
     assert "tiny-a" not in {m.id for m in again.pack.modules}
@@ -109,7 +118,7 @@ def test_a_module_whose_folder_is_gone_starts_named_keeps_its_records_and_may_be
 
 def test_a_missing_module_another_one_was_upgraded_away_from_needing_does_not_hold_it_in(tmp_path, monkeypatch):
     """tiny-b needed tiny-a when it was installed; its next version does not (a module may stop needing one that is later
-    dropped). Once tiny-a's folder is gone, tiny-b still runs and tiny-a is removed without removing tiny-b first."""
+    dropped). Once tiny-a's folder and copy are gone, tiny-b still runs and tiny-a is removed without removing tiny-b first."""
     from nova.hub import Hub
     hub, mods = _firm_with(tmp_path, monkeypatch, "tiny-a", "tiny-b")
     with pytest.raises(Invalid, match="tiny-b builds on tiny-a"):  # while it needs it, it is held in
@@ -118,6 +127,7 @@ def test_a_missing_module_another_one_was_upgraded_away_from_needing_does_not_ho
     hub.approve_module_code(M(hub, "amara"), "tiny-b")
     hub.upgrade_module(M(hub, "rana"), "tiny-b")
     shutil.rmtree(mods / "tiny-a")
+    lose_copies(hub, "tiny-a")
     again = Hub(tmp_path / "state")
     assert "tiny-a" in again.module_problems and "tiny-b" not in again.module_problems
     assert "tiny-b" in {m.id for m in again.pack.modules} and again.record_type("TinyB") is not None

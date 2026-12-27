@@ -7,6 +7,7 @@ import pytest
 
 import defs
 from conftest import M, workshop_overlay
+from oldhub import lose_copies
 
 MODULE_TOML = '''[module]
 requires_core = "1.0"
@@ -122,14 +123,18 @@ def test_a_module_installed_later_brings_its_providers(shelf, tmp_path):
 
 
 def test_a_step_that_reads_a_provider_whose_module_changed_says_why(shelf, tmp_path):
-    """The module's code changed after it was approved, so it does not run, and its provider is not loaded: reading
-    it says that, with the module's name and what to do, not 'NoneType is not callable'."""
+    """The module's code changed after it was approved: the copy that was approved goes on. With no copy left it does not run,
+    and its provider is not loaded: reading it says that, with the module's name and what to do, not 'NoneType is not
+    callable'."""
     from nova.hub import Hub, ProviderMissing
     code, overlay = shelf
     state = tmp_path / "state"
     Hub(state, pack=str(overlay)).install(str(overlay))
     who, iid = _look(Hub(state))  # open while the module is still as approved
     (code / "pack.py").write_text(PACK_PY + "\n# edited after the review\n")
+    hub = Hub(state)
+    assert hub.engine.context(who, iid)["context"]["provider:shelf-levels"][0]["label"] == "Level A"
+    lose_copies(hub, "shelf")
     hub = Hub(state)
     assert "shelf-levels" not in hub.pack.providers and "shelf" in hub.module_problems
     with pytest.raises(ProviderMissing) as why:
@@ -153,6 +158,7 @@ def test_the_record_page_of_a_step_whose_module_changed_opens_and_says_why(shelf
     Hub(state, pack=str(overlay)).install(str(overlay))
     _, iid = _look(Hub(state))
     (code / "pack.py").write_text(PACK_PY + "\n# edited after the review\n")
+    lose_copies(Hub(state), "shelf")
     hub = Hub(state)
     assert "shelf-levels" not in hub.pack.providers
     run = hub.engine.run(hub.engine.item(iid)["run_id"])
@@ -190,6 +196,9 @@ def test_the_command_line_says_a_module_is_not_running_when_it_opens_the_hub(she
     Hub(state, pack=str(overlay)).install(str(overlay))
     (code / "pack.py").write_text(PACK_PY + "\n# edited after the review\n")
     capsys.readouterr()
+    cli.main(["--state", str(state), "verify"])
+    assert "is not running" not in capsys.readouterr().err   # the copy that was reviewed runs
+    lose_copies(Hub(state), "shelf")
     cli.main(["--state", str(state), "verify"])
     err = capsys.readouterr().err
     assert "warning: the shelf module is not running" in err and "reviews and upgrades it" in err

@@ -24,7 +24,8 @@ it: no folder of it need be there. A load takes, in this order, the overlay name
 else (a seed that carries none) the one ``NOVA_OVERLAY`` names, or Nova's own of the same name. **A seed's own overlay
 with code in it (``scripts/``) is loaded only when the seed is pinned** (``--sha256``, ``NOVA_SEED_SHA256``): the code is
 whatever whoever wrote the seed put there, and the pin is what says it is the seed meant. Modules and connectors are
-only ever Nova's own.
+only ever Nova's own: the copies of modules a seed holds (``nova/module_store.py``) are dropped as it is loaded, pinned or
+not, and the hub keeps copies again of those of Nova's own that are what the seed's track put into force.
 
 The people keep the Tapas names they had. Only where a load names an owner (``--owner``) does that change: the owner's
 Tapas name on this host is linked to that member, who must be a policy owner and a member admin, every other member's
@@ -50,6 +51,7 @@ from pathlib import Path
 from . import cli
 from . import connectors
 from . import definitions
+from . import module_store
 from . import overlay_store
 from . import pack as packmod
 from . import seed_owner
@@ -776,6 +778,7 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bo
         with cli.database() as store:
             with source(src) as seed:
                 cli._load_from(store, seed, manifest)
+            store[module_store.COLLECTION].delete({})  # before a hub opens: once resigned, its track would vouch for them
             resign(store, secret)
             store.del_setting("track_verified")  # sealed by the old secret: a result this hub did not write
             if use_own:

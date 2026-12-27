@@ -42,9 +42,11 @@ from . import connectors
 from . import pack as packmod
 from . import overlay_diff
 from . import overlay_scripts
+from . import module_store
 from . import overlay_store
 from . import workflows as wfmod
 from .authz import Authorizer, LocalAuthorizer, OLDER_NAMES, SCHEME_RELATIONS, newer
+from .contract import TooOldToRun, check_still_runs
 from .db import Database, open_database, utcnow
 from .store import ASC, DESC, OWN_LOAD, RUNS_NEWEST
 from .catalog import CatalogMixin, lifecycle_fit
@@ -98,6 +100,15 @@ class OverlayTarget:
     @property
     def digest(self) -> str:
         return overlay_store.digest_of(self.files)
+
+
+@dataclass
+class OfferedModule:
+    """A version of a module that could be put in force, before it is loaded: where to read it, and where it comes from."""
+    id: str
+    folder: Path
+    version: str
+    origin: str = "nova"                   # "nova": it came with this Nova (the modules directory); "copy": the one in force
 
 
 class HubError(Exception):
@@ -319,8 +330,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None):
         """``pack``: an overlay to read from where it is (``nova init``, a test); without it the organization's is the copy
-        kept in the database. ``keep_overlay``: keep a copy for a database that has none yet (False for a command that only
-        reads). ``overlay_source``: a folder about to be reviewed, read from if the kept copy does not load."""
+        kept in the database. ``keep_overlay``: keep a copy of it, and of each module, for a database that has none yet
+        (False for a command that only reads). ``overlay_source``: a folder about to be reviewed, read from if the kept copy
+        does not load."""
         self.state_dir = Path(state_dir) if state_dir else None
         # the organization's database (NOVA_DATABASE); a hub with no state directory gets a scratch one
         self.db = open_database() if self.state_dir else open_database(database=f"nova_{secrets.token_hex(6)}")
@@ -341,8 +353,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._overlay_tmp: Path | None = None  # where copies are unpacked for a hub with no state directory
         self._aliases: dict[str, str] | None = None   # older digests and what they covered (``_digest_aliases``)
         self.overlay_not_kept: str | None = None  # why no copy of the overlay is kept, told to whoever runs Nova
+        self.modules_not_kept: dict[str, str] = {}  # the same for a module
+        self._keeps = keep_overlay
+        self._places: dict[str, Path] | None = None  # while the hub opens: where each module in force is read from
         pack_name, kept_problem = pack, None
+        # what the modules are as this one starts to read them: a change another process makes meanwhile is picked up after
+        seen = (self._modules_mark(), {mid: self._module_event_seq(mid) for mid in self.installed_modules()})
         if pack is None:
+            self._places = self._modules_at()
             pack_name, kept_problem = self._open_overlay(keep_overlay, overlay_source)
         self.pack: packmod.Pack | None = None
         if isinstance(pack_name, packmod.Pack):
@@ -354,7 +372,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         # modules another process (the command line) installs, upgrades or removes are picked up by sync_modules
         self._modules_live = not isinstance(pack_name, packmod.Pack)
         self._modules_lock = threading.RLock()
-        self._module_seq: dict[str, int | None] = {}  # the sealed install/upgrade event each loaded module came from
+        self._module_seq: dict[str, int | None] = {}  # the sealed install, upgrade or removal each loaded module came from
         self._modules_seen: tuple | None = None
         if pack_name and not isinstance(pack_name, packmod.Pack):
             self.pack = self._load_open_pack(pack_name, kept_problem, overlay_source) if pack is None \
@@ -368,8 +386,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._load_installed_modules()
             self._load_installed_connectors()
             self._note_meanings()
+        self._places = None
         if self.pack:
-            self._modules_noted()
+            self._modules_seen, self._module_seq = seen
         self._defs_reset()
         self._sealed_ok: set = set()
         from .restrictions import Restrictions
@@ -524,21 +543,28 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         data = rows[0]["data"] if rows else {}
         return data if data.get("files") else None
 
-    def _unpack(self, folder: str, files: list) -> Path:
-        """The files unpacked (made or put right): under the state directory, else a private folder that goes with the
-        hub."""
+    def _unpack(self, folder: str, files: list, store=overlay_store) -> Path:
+        """The files unpacked (made or put right) by ``store`` (the overlay's, or ``module_store``): under the state
+        directory, else a private folder that goes with the hub."""
+        under = "modules" if store is module_store else "overlays"
         if self.state_dir and self._overlay_tmp is None:
             try:
-                return overlay_store.unpack(self.state_dir / "overlays", folder, files)
+                return store.unpack(self.state_dir / under, folder, files)
             except OSError:
                 pass  # a state directory that cannot be written: the copy goes with this process
         if self._overlay_tmp is None:
             self._overlay_tmp = Path(tempfile.mkdtemp(prefix="nova-overlay-"))
             weakref.finalize(self, shutil.rmtree, str(self._overlay_tmp), True)
-        return overlay_store.unpack(self._overlay_tmp, folder, files)
+        return store.unpack(self._overlay_tmp / under, folder, files)
+
+    def _load_overlay(self, where, **kwargs) -> packmod.Pack:
+        """An overlay read on the modules this organization has in force (``_modules_at``), whatever this Nova came with."""
+        if "modules_at" not in kwargs:
+            kwargs["modules_at"] = self._modules_at() if self._places is None else self._places
+        return packmod.load(str(where), **kwargs)
 
     def _load_staged(self, where: Path, **kwargs) -> packmod.Pack:
-        p = packmod.load(str(where), **kwargs)
+        p = self._load_overlay(where, **kwargs)
         p.folder_name = where.name  # shown by its folder name, not by where it was unpacked
         return p
 
@@ -578,7 +604,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             try:
                 got = where()
                 if got:
-                    packmod.load(got, run_code=False, in_force=True)
+                    self._load_overlay(got, run_code=False, in_force=True)
                     return got, (f"{why}, so its code is not run: a policy owner reviews the overlay and another upgrades "
                                  "to it (nova overlay review <folder> / nova overlay upgrade)")
             except Exception:  # noqa: BLE001 - the next place is tried
@@ -588,10 +614,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _load_open_pack(self, name: str, problem: str | None, source: str | None) -> packmod.Pack:
         """``_load_organization_pack`` as the hub opens. A kept copy that no longer loads (code newer than it) does not
-        stop Nova: it opens on definitions with the code not run, so the overlay can be reviewed and upgraded."""
+        stop Nova: it opens on definitions with the code not run, so the overlay can be reviewed and upgraded. The same goes
+        for the kept copy of a module it names that this Nova no longer reads: the module that came with Nova is read in its
+        place, and is not run unless it is the one in force (``_load_one_module``)."""
         try:
             return self._load_organization_pack(name, problem)
         except Exception as exc:  # noqa: BLE001
+            if bad := [mid for mid, where in (self._places or {}).items() if not self._module_reads(where)]:
+                self._places = {mid: where for mid, where in self._places.items() if mid not in bad}
+                return self._load_open_pack(name, problem, source)
             if self._files_named() is None:
                 raise
             name, problem = self._overlay_fallback(
@@ -609,7 +640,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return self._digest_ok(trusted.get("digest"), p) and \
                 trusted.get("pack_py_sha256") in (None, p.module_sha256)
         try:
-            source = packmod.load(self._pack_path(), run_code=False, in_force=True)
+            source = self._load_overlay(self._pack_path(), run_code=False, in_force=True)
             if not in_force(source):
                 return
             folder, files = overlay_store.read_folder(source.dir)
@@ -665,7 +696,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         # an overlay keeps its folder's name, whatever folder a new version is read from: it is the organization's default
         # id and the prefix of its scripts' ids
         folder = self._overlay_folder_name() or folder
-        pack = self._load_staged(self._unpack(folder, files), run_code=False, in_force=in_force)
+        where = self._unpack(folder, files)
+        try:
+            pack = self._load_staged(where, run_code=False, in_force=in_force)
+        except ValueError as exc:
+            # it is read on the modules in force: it may name what only a newer one brings
+            newer = [mid for mid in self.installed_modules() if (self.module_other_version(mid) or {}).get("waits")]
+            if not newer:
+                raise
+            raise Invalid(f"{exc} (it is read on the modules in force, and a newer version of {', '.join(newer)} waits: if it "
+                          f"is written for that, upgrade the module first)") from None
         return OverlayTarget(folder, files, pack, origin, source)
 
     def overlay_for_review(self, source: str | None = None, *, in_force: bool = False) -> OverlayTarget:
@@ -693,7 +733,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return self._target(*kept, "copy", None, in_force)
         stored = self._pack_path()
         if self._files_named() is None and stored:
-            packmod.load(stored, run_code=False)  # says what is missing
+            self._load_overlay(stored, run_code=False)  # says what is missing
         raise Invalid("there is no overlay here to review: name its folder (nova overlay review <folder>)")
 
     def overlay_to_review(self, *, in_force: bool = False) -> OverlayTarget:
@@ -732,7 +772,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out["differs"] = files != kept[1]
             if out["differs"]:
                 cfg, theirs = self.db.get_setting("pack_config") or {}, \
-                    self._pack_config(packmod.load(where, run_code=False, in_force=True))
+                    self._pack_config(self._load_overlay(where, run_code=False, in_force=True))
                 out["changed"] = sorted(k for k in self.PACK_CONFIG if k in cfg and cfg[k] != theirs[k])
         except (ValueError, OSError) as exc:
             out["differs"], out["why"] = True, str(exc)
@@ -755,6 +795,210 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         overlay_store.write(dest, files)
         return {"folder": folder, "files": overlay_store.digest_of(files), "count": len(files)}
 
+    # ------------------------------------------------------------------ the modules' files, kept in the database
+    # ``nova/module_store.py``, as the overlay's are. The signed install and upgrade of a module name the files digest of the
+    # copy put into force (and ``module.files_kept`` for a database that had none); the hub runs that copy, unpacked under its
+    # state directory, and no other. A version that comes with Nova is only offered (``offered_module``): the one in force
+    # goes on running until a policy owner reviewed the other and another put it in force.
+    def _module_files_named(self, mid: str) -> str | None:
+        """The files digest the newest event that puts a module into force names; None for one no copy was kept of, or
+        that was removed."""
+        rows = self.track.trusted({"action": {"$in": [*self.MODULE_EVENTS, "module.files_kept"]}, "subject": f"module:{mid}"},
+                                  sort=[("seq", DESC)], limit=1)
+        return (rows[0]["data"].get("files") or None) if rows and rows[0]["action"] != "module.removed" else None
+
+    def _module_copy(self, mid: str) -> tuple[Path | None, str | None]:
+        """``(the folder the copy of a module in force is unpacked in, what is wrong with the copy)``: the folder only when
+        the copy is the one the track names. ``(None, None)``: the track names none."""
+        named = self._module_files_named(mid)
+        if named is None:
+            return None, None
+        try:
+            return self._unpack(mid, module_store.contents(self.db, mid, named), module_store), None
+        except (module_store.Refused, OSError) as exc:
+            return None, f"the copy of the {mid} module kept in the database does not read ({exc})"
+
+    def _modules_at(self) -> dict[str, Path]:
+        """Where the modules in force are read from: the kept copy of each installed one that has a good one, unpacked."""
+        return {mid: where for mid in self.installed_modules() if (where := self._module_copy(mid)[0]) is not None}
+
+    @staticmethod
+    def _module_reads(where: Path) -> bool:
+        try:
+            packmod.load_module(str(where), run_code=False)
+        except Exception:  # noqa: BLE001 - loading it says what is wrong
+            return False
+        return True
+
+    def _module_on_disk(self, mid: str) -> Path | None:
+        """The folder of the module of that name that came with this Nova: a name in the modules directory, never a path."""
+        if not wfmod.ID.fullmatch(mid or ""):
+            return None
+        where = packmod.MODULES_DIR / mid
+        return where if definitions.has_unit_file(where, "module") else None
+
+    def _adopt_module(self, mid: str) -> Path | None:
+        """Keep a copy of an installed module from the files that came with Nova, where they are what was put into force: for
+        a database set up before modules were kept, or one whose copy was lost or damaged. Says so on the track
+        (``module.files_kept``) unless it names these files already. Returns the folder it is unpacked in; None where
+        nothing is kept (a command that only reads keeps nothing), and the module is left as it was."""
+        if not self._keeps or self.db.in_transaction():
+            return None
+        newest, before, source = self._module_newest(mid), self._module_files_named(mid), self._module_on_disk(mid)
+        if newest is None or newest["action"] == "module.removed":
+            return None
+        force = newest["data"]
+
+        def in_force(where):
+            m = packmod.load_module(str(where), run_code=False)
+            return m if self._digest_ok(force.get("digest"), m) and \
+                force.get("pack_py_sha256", "") == m.module_sha256 else None
+        try:
+            if source is None or not in_force(source):
+                return None
+            files = module_store.read_folder(source, mid)
+            m = in_force(self._unpack(mid, files, module_store))
+            if m is None:  # it changed as it was read
+                return None
+        except module_store.Refused as exc:
+            self.modules_not_kept[mid] = str(exc)
+            return None
+        except (ValueError, OSError):
+            return None  # loading the files says what is wrong
+
+        def work():
+            if (self._module_newest(mid)["seq"], self._module_files_named(mid)) != (newest["seq"], before):
+                return  # another process did it first, or changed the module
+            digest = module_store.keep(self.db, mid, files, m.version, "hub")
+            if digest != before:
+                self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "module.files_kept", f"module:{mid}",
+                                  data={"module": mid, "version": m.version, "files": digest})
+        self.db.atomic(work)
+        return self._module_copy(mid)[0]
+
+    def _keep_module(self, mid: str, files: list, version: str, by: str) -> str:
+        """Inside the transaction that puts these files of a module into force, before its event: keep them, and the copy in
+        force until now. Returns their digest, which the event names."""
+        before = self._module_files_named(mid)
+        digest = module_store.keep(self.db, mid, files, version, by)
+        if before != digest:
+            module_store.prune(self.db, mid, {digest, before})
+        return digest
+
+    def _differs_from_force(self, mid: str, where: Path) -> bool:
+        """Whether the files of a module in ``where`` are other than the copy in force (a remark counts); for a module no
+        copy is kept of, other than what was put into force."""
+        named = self._module_files_named(mid)
+        if named is None:
+            return not self._digest_ok(self._module_digest(mid), packmod.load_module(str(where), run_code=False))
+        try:
+            return module_store.digest_of(module_store.read_folder(where, mid)) != named
+        except module_store.Refused:  # not files Nova keeps, so not the ones it keeps
+            return True
+
+    def shipped_module(self, mid: str) -> OfferedModule | None:
+        """The version of a module that came with this Nova, or None. A ``ValueError`` when its module.json does not read."""
+        where = self._module_on_disk(mid)
+        return OfferedModule(mid, where, packmod.module_version_in(where)) if where else None
+
+    def offered_module(self, mid: str) -> OfferedModule | None:
+        """The version of a module there is to put in force: for one that is not installed, the one that came with this
+        Nova; for an installed one, that one when it differs from the copy in force and is not older, or, whatever it is, when
+        the one in force does not run. None when there is nothing to put in force. The one place that says so: a plan, a
+        review, an install and an upgrade read what this names (``_module_look``)."""
+        shipped = self.shipped_module(mid)
+        if shipped is None or mid not in self.installed_modules() or \
+                self.module_status(mid, sync=False)["state"] != "running":
+            return shipped
+        if packmod.version_key(shipped.version) < packmod.version_key(self.module_version(mid)):
+            return None
+        return shipped if self._differs_from_force(mid, shipped.folder) else None
+
+    def _module_look(self, mid: str) -> OfferedModule:
+        """What a plan, a review or an upgrade of a module looks at: the version offered, else the one in force (what the
+        organization declined of it is proposed again by upgrading to it again)."""
+        try:
+            offered = self.offered_module(mid)
+        except ValueError:
+            if mid not in self.installed_modules() or self.module_status(mid, sync=False)["state"] != "running":
+                raise
+            offered = None  # what came with Nova does not read; the one in force runs
+        if offered is not None:
+            return offered
+        if mid in self.installed_modules():
+            where = self._module_copy(mid)[0] or self._module_on_disk(mid)
+            if where is not None:
+                return OfferedModule(mid, where, packmod.module_version_in(where), "copy")
+        raise FileNotFoundError(f"no module at {mid}")
+
+    def module_looked_at(self, mid: str) -> packmod.Pack:
+        """What ``_module_look`` names, read (what the organization leaves out is left out) and not run."""
+        return packmod.load_module(str(self._module_look(mid).folder), run_code=False,
+                                   leave_out=self.pack.left_out if self.pack else None)
+
+    def _module_target(self, mid: str) -> tuple[list, packmod.Pack]:
+        """``(files, the module read from them and not run)`` of what ``_module_look`` names, for an install or an upgrade: one
+        snapshot, unpacked and read from there, so what was reviewed, what runs and what is kept are the same bytes."""
+        files = module_store.read_folder(self._module_look(mid).folder, mid)
+        where = self._unpack(mid, files, module_store)
+        return files, packmod.load_module(str(where), run_code=False, leave_out=self.pack.left_out if self.pack else None)
+
+    def modules_here(self) -> list[str]:
+        """The ids of the modules there is something to say of: those that came with this Nova, and those installed."""
+        disk = {d.name for d in packmod.MODULES_DIR.iterdir() if definitions.has_unit_file(d, "module")} \
+            if packmod.MODULES_DIR.is_dir() else set()
+        return sorted(disk | set(self.installed_modules()))
+
+    def module_as_in_force(self, mid: str) -> packmod.Pack | None:
+        """An installed module as it is in force, read in full (nothing the organization leaves out is left out) and not run:
+        its kept copy, else the files that came with Nova when they are what was put into force. None when neither reads."""
+        where = self._module_copy(mid)[0]
+        try:
+            if where is not None:
+                return packmod.load_module(str(where), run_code=False)
+            where = self._module_on_disk(mid)
+            m = packmod.load_module(str(where), run_code=False) if where else None
+        except (FileNotFoundError, ValueError):
+            return None
+        return m if m is not None and self._digest_ok(self._module_digest(mid), m) else None
+
+    def module_read(self, mid: str) -> packmod.Pack:
+        """A module, read in full and not run: an installed one as it is in force, else as it came with this Nova. Raises
+        when neither is here or reads."""
+        m = self.module_as_in_force(mid) if mid in self.installed_modules() else None
+        if m is None and (where := self._module_on_disk(mid)) is None:
+            raise FileNotFoundError(f"no module at {mid}")
+        return m or packmod.load_module(str(where), run_code=False)
+
+    def module_other_version(self, mid: str) -> dict | None:
+        """What there is to say of an installed module besides the version in force: what came with this Nova, when it is not
+        that one. ``{"version", "waits", "words"}``, ``waits`` when it is there to put in force; None when there is nothing."""
+        if mid not in self.installed_modules():
+            return None
+        have, running = self.module_version(mid), self.module_status(mid, sync=False)["state"] == "running"
+        goes_on = f"; version {have}, in force, goes on running until then" if running else ""
+        try:
+            shipped = self.shipped_module(mid)
+            if shipped is None:
+                return {"version": None, "waits": False,
+                        "words": "this Nova does not come with it"
+                                 + (": the copy the organization keeps runs" if running else "")}
+            offered = self.offered_module(mid)
+            if offered is None:
+                return None if packmod.version_key(shipped.version) >= packmod.version_key(have) else {
+                    "version": shipped.version, "waits": False,
+                    "words": f"this Nova came with version {shipped.version}, older than the one in force, so it is not offered"}
+            m = packmod.load_module(str(offered.folder), run_code=False)
+        except (FileNotFoundError, ValueError) as exc:
+            return {"version": None, "waits": False, "words": f"the version that came with this Nova is not offered: {exc}"}
+        if self._digest_ok(self._module_digest(mid), m):
+            return None  # it says what is in force: nothing to review
+        what = (f"version {offered.version} came with this Nova" if str(offered.version) != str(have) else
+                f"other files of version {offered.version} came with this Nova")
+        return {"version": offered.version, "waits": True,
+                "words": f"{what} and wait{'s' if str(offered.version) != str(have) else ''} "
+                         + ("to be put in force" if self.module_code_reviewers(mid, m) else "for review") + goes_on}
+
     def _pack_in_force(self) -> dict | None:
         """The organization pack as it was installed or last upgraded, from the signed track: digest and pack.py."""
         rows = self.track.trusted({"action": {"$in": with_older("organization.installed", "organization.upgraded")}},
@@ -769,7 +1013,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         the kept copy was already seen not to be the one put into force, so nothing of its code runs."""
         trusted = self._pack_in_force()
         copy = self._files_named() is not None
-        load = (lambda **k: self._load_staged(Path(name), **k)) if copy else (lambda **k: packmod.load(name, **k))
+        load = (lambda **k: self._load_staged(Path(name), **k)) if copy else (lambda **k: self._load_overlay(name, **k))
         changed_here = self.left_out_local()  # what was changed in the browser of the overlay's own leave_out: read with it
         changed_here = changed_here if changed_here["add"] or changed_here["back"] else None
         if problem:  # not the files put into force: its definitions only
@@ -994,6 +1238,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         old_grants = {tuple(t) for t in self.authz.read() if t[2] in roles and self._is_grant_tuple(t)}
         new_roles = [r for r in p.roles if not self.db.roles.exists({"_id": r["id"]})]
         new_classes = [d for d in p.data_classes if not self.db.data_classes.exists({"_id": d["id"]})]
+        if old := packmod.too_old(p, {mid: v for mid in self.installed_modules() if (v := self.module_version(mid))}):
+            raise Invalid(f"the organization pack {p.version} builds on {', '.join(old)}: upgrade "
+                          f"{'it' if len(old) == 1 else 'them'} first, then the organization pack")
         handed = self._hand_over_ready(actor, p, alone)   # definitions of its own that a module has now (nova/handover.py)
         # the definitions below are checked against the roles and data classes this pack brings, not the ones in
         # force before it (a new workflow may use a new data class); put back if the upgrade does not go through
@@ -1009,7 +1256,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             done = True
             return out
         except BaseException:
-            for m, _ in handed.install if handed is not None else ():
+            for m, *_ in handed.install if handed is not None else ():
                 packmod.remove_module(self.pack, m)
             for k, v in tables.items():
                 setattr(self.pack, k, v)
@@ -1141,7 +1388,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._scopes_ready()
             reach = self.reach_sweep(actor, f"the organization pack {p.version} changed what groups reach")
         if handed is not None:
-            self._modules_noted(*[m.id for m, _ in handed.install])
+            self._modules_noted(*[m.id for m, *_ in handed.install])
         # what this process's pack.py can do now (the new one runs after the restart), in batches of their own: the
         # upgrade stands whether or not they finish here, and what they did not finish goes on at the next start
         self._upgrades_after(actor)
@@ -1185,13 +1432,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         leaves out, retired at once (the upgrade was reviewed by another policy owner, and it is on the track with the
         reason). Runs under way finish on the version they started on; records and history are kept."""
         plan = self.leave_out_plan(p)
-        if plan:  # the modules' code must be as new as the overlay says (what a module's actions do when a workflow is not in force)
-            held = {m.id: (self._module_in_force(m.id) or {}).get("version") for m in p.modules}
-            old = packmod.too_old(p, {k: v for k, v in held.items() if v})
-            if old:
-                raise Invalid(f"the organization pack {p.version} leaves out what the modules it builds on must know about "
-                              f"({', '.join(r['kind'] + ' ' + r['id'] for r in plan)}), and {', '.join(old)}: upgrade "
-                              f"{'it' if len(old) == 1 else 'them'} first, then the organization pack")
         for r in plan:
             self._retire_now(actor, r["kind"], r["id"], f"The organization pack {p.version} leaves it out", in_flight=True)
         return plan
@@ -1600,33 +1840,66 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _module_code_sha(self, mid: str) -> str | None:
         """The pack.py a policy owner installed or upgraded to last, from the signed track."""
-        rows = self.track.trusted({"action": {"$in": ["module.installed", "module.upgraded"]},
-                                   "subject": f"module:{mid}"}, sort=[("seq", DESC)], limit=1)
-        return rows[0]["data"].get("pack_py_sha256", "") if rows else None
+        force = self._module_in_force(mid)
+        return force.get("pack_py_sha256", "") if force else None
 
     def _load_installed_modules(self) -> None:
-        """Load each installed module, only if its pack.py is the code that was signed in. A module that is missing
-        or changed is left out (its definitions stay; its actions do not run) and named in ``module_problems``, for
-        the modules page; the organization still starts."""
+        """Load each installed module, as it was signed in: the copy kept in the database. One that is not there as it was
+        signed in is left out (its definitions stay; its actions do not run) and named in ``module_problems``, for the
+        modules page; the organization still starts."""
         for mid in self.installed_modules():
             self._load_one_module(mid)
 
+    def _run_module(self, mid: str, left_out: dict) -> packmod.Pack:
+        """An installed module, its code run: the copy kept in the database, else the files that came with Nova, and either only
+        as its newest sealed install or upgrade put it into force: pack.py by its hash, and every file (its definitions and
+        any other code) by the digest a second policy owner reviewed. Raises, in words, when neither is."""
+        newest = self._module_newest(mid)
+        if newest is None:
+            raise ValueError(f"the module {mid} has no signed install on the track: it is not run")
+        if newest["action"] == "module.removed":
+            raise ValueError(f"the module {mid} was removed, as the track says: it is not run")
+        force = newest["data"]
+
+        def run(where):
+            return packmod.load_module(str(where), expect_sha256=force.get("pack_py_sha256", ""),
+                                       expect_digest=force.get("digest") or None, aliases=self._digest_aliases(),
+                                       leave_out=left_out, in_force=True)
+        copy, why = self._module_copy(mid)
+        if copy is not None:
+            try:
+                return run(copy)
+            except TooOldToRun:
+                raise
+            except Exception as exc:  # noqa: BLE001 - whatever a module's code raises
+                why = f"the copy of the {mid} module kept in the database does not load ({exc})"
+        source = self._module_on_disk(mid)
+        if source is None:
+            raise ValueError(f"{why}, and this Nova does not come with the module" if why else
+                             f"this Nova does not come with the {mid} module, and no copy of it is kept in the database")
+        if copy is not None and not self._differs_from_force(mid, source):
+            raise ValueError(why)  # the same files: they would do the same
+        try:
+            return run(self._adopt_module(mid) or source)
+        except TooOldToRun:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError(f"{why}; {exc}" if why else str(exc)) from exc
+
     def _load_one_module(self, mid: str, pack: packmod.Pack | None = None) -> None:
         """Load one installed module into ``pack`` (the running organization by default; ``sync_modules`` passes a copy
-        it puts in place when it is done). Only the files sealed by its newest install or upgrade run: pack.py by its
-        hash, and every file (its definitions and any other code) by the digest a second policy owner reviewed."""
+        it puts in place when it is done): only the files its newest install or upgrade sealed (``_run_module``)."""
         pack = self.pack if pack is None else pack
         listed = next((i for i, x in enumerate(pack.modules) if x.id == mid), None)
-        if listed is not None and pack.modules[listed].module is None and \
-                not pack.modules[listed].module_sha256:
-            return  # listed by the pack, read, and it has no code to run
         old = pack.modules[listed] if listed is not None else None
         try:
-            sha = self._module_code_sha(mid)
-            if sha is None:
-                raise ValueError(f"the module {mid} has no signed install on the track: it is not run")
-            m = packmod.load_module(mid, expect_sha256=sha, expect_digest=self._module_digest(mid) or None,
-                                    aliases=self._digest_aliases(), leave_out=pack.left_out)
+            if old is not None and not old.module_sha256 and not self._module_code_sha(mid):
+                read = mid in (self._places or {})
+                if read or self._module_files_named(mid) is None:  # listed by the pack, read, and it has no code to run
+                    if not read:
+                        self._adopt_module(mid)
+                    return
+            m = self._run_module(mid, pack.left_out)
             if listed is not None:  # a module the pack lists was read without its code: run it now it is checked
                 pack.modules[listed] = m
             try:
@@ -1675,11 +1948,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     MODULE_EVENTS = ("module.installed", "module.upgraded", "module.removed")
 
-    def _module_event_seq(self, mid: str) -> int | None:
-        """The newest sealed install, upgrade or removal of a module: what the loaded code must have come from."""
+    def _module_newest(self, mid: str) -> dict | None:
+        """The newest sealed install, upgrade or removal of a module."""
         rows = self.track.trusted({"action": {"$in": list(self.MODULE_EVENTS)}, "subject": f"module:{mid}"},
                                   sort=[("seq", DESC)], limit=1)
-        return rows[0]["seq"] if rows else None
+        return rows[0] if rows else None
+
+    def _module_event_seq(self, mid: str) -> int | None:
+        """Which event that is: what the loaded code must have come from."""
+        newest = self._module_newest(mid)
+        return newest["seq"] if newest else None
 
     def _modules_mark(self) -> tuple:
         """Two settings rows, read on every request: the installed modules and a mark every install, upgrade and
@@ -1760,8 +2038,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if installed:
             return {"state": "not_running", "installed": True, "running": False,
                     "why": problem or "its code is not loaded in this server",
-                    "next": ("review and upgrade it on its modules page, or restart Nova after fixing the files"
-                             if problem else "restart Nova to load it")}
+                    "next": ("restart Nova to load it" if not problem else
+                             "review and upgrade it on its modules page, or restart Nova after fixing the files"
+                             if self._module_on_disk(mid) else
+                             "remove it on its modules page, or run a Nova that comes with it")}
         return {"state": "available", "installed": False, "running": False, "why": "", "next": ""}
 
     def modules_not_running(self) -> dict[str, dict]:
@@ -1795,10 +2075,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 out.append({"id": r["id"], "name": r.get("name") or r["id"]})
         return out
 
-    def module_needs(self, mid: str) -> list[dict]:
-        """What a module builds on, from its files, and whether each is running here: ``[{"module", "state"}]`` with the
-        state ``running``, ``not_running`` (installed, its code not loaded) or ``available`` (not installed: install it first)."""
-        return [{"module": r, "state": self.module_status(r, sync=False)["state"]} for r in self.module_requires(mid)]
+    def module_needs(self, mid: str, requires: list | None = None) -> list[dict]:
+        """What a module builds on, from its files (``requires``: a version of it already read), and whether each is running
+        here: ``[{"module", "state"}]`` with the state ``running``, ``not_running`` (installed, its code not loaded) or
+        ``available`` (not installed: install it first)."""
+        return [{"module": r, "state": self.module_status(r, sync=False)["state"]}
+                for r in (self.module_requires(mid) if requires is None else requires)]
 
     def outside(self, service_id: str, *, base: str, read_env: str | None = None, write_env: str | None = None,
                 public: bool = False, forms: tuple | list | None = None, actor=None):
@@ -1868,13 +2150,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.db.surviving(lambda: self.track.append(actor, "outside.called", "outside:page", data=data))
 
     def module_version(self, mid: str) -> str | None:
-        """The version of a module installed here: as loaded, else as its last install or upgrade signed it."""
+        """The version of a module installed here: as loaded, else (one that does not run: what is loaded may be only what
+        came with this Nova, read) as its last install or upgrade signed it."""
         m = next((x for x in (self.pack.modules if self.pack else []) if x.id == mid), None)
-        if m is not None:
+        if m is not None and mid not in self.module_problems:
             return m.version
-        rows = self.track.trusted({"action": {"$in": ["module.installed", "module.upgraded"]},
-                                   "subject": f"module:{mid}"}, sort=[("seq", DESC)], limit=1)
-        return str(rows[0]["data"].get("version")) if rows and rows[0]["data"].get("version") is not None else None
+        version = self._module_in_force(mid).get("version")
+        return str(version) if version is not None else m.version if m is not None else None
 
     def _check_builds_on(self, m: packmod.Pack, verb: str) -> None:
         """What a module builds on is installed here at the version it needs (``requires = ["dms>=24"]``)."""
@@ -1926,24 +2208,22 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           f"(its records stay readable) and install it again, after finishing the work under way",
                           problems)
 
+    def _module_unloaded(self, mid: str) -> packmod.Pack | None:
+        """A module that is not loaded (``module_read``), or None."""
+        try:
+            return self.module_read(mid)
+        except (FileNotFoundError, ValueError):
+            return None
+
     def _requires_version(self, mid: str) -> dict:
-        m = next((x for x in (self.pack.modules if self.pack else []) if x.id == mid), None)
-        if m is None:
-            try:
-                m = packmod.load_module(mid, run_code=False)
-            except (FileNotFoundError, ValueError):
-                return {}
-        return dict(m.requires_version)
+        m = next((x for x in (self.pack.modules if self.pack else []) if x.id == mid), None) or self._module_unloaded(mid)
+        return dict(m.requires_version) if m is not None else {}
 
     def module_requires(self, mid: str) -> list[str]:
-        """What a module builds on, from its module.json: the loaded one, else as it is on disk."""
-        m = next((x for x in (self.pack.modules + self.pack.connectors if self.pack else []) if x.id == mid), None)
-        if m is None:
-            try:
-                m = packmod.load_module(mid, run_code=False)
-            except (FileNotFoundError, ValueError):
-                return []
-        return list(m.requires)
+        """What a module builds on, from its module.json: the loaded one, else the one in force, else as it came with Nova."""
+        m = next((x for x in (self.pack.modules + self.pack.connectors if self.pack else []) if x.id == mid), None) or \
+            self._module_unloaded(mid)
+        return list(m.requires) if m is not None else []
 
     def wake_agents(self) -> None:
         """New work: an agent loop running in this process (``serve --agents``) picks it up now, not at its next
@@ -2312,7 +2592,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             folder, files = overlay_store.read_folder(source)
         except overlay_store.Refused as exc:
             raise Invalid(str(exc)) from None
-        self.pack = self._load_staged(self._unpack(folder, files))
+        where = self._unpack(folder, files)
+        taken = self._modules_taken(where)
+        self.pack = self._load_staged(where, modules_at={mid: at for mid, (_, at) in taken.items()})
+        if strange := [m.id for m in self.pack.modules if m.id not in taken]:  # (never found by a path: only by its name)
+            raise Invalid(f"this Nova does not come with the module{'s' if len(strange) > 1 else ''} {', '.join(strange)}")
+        if old := packmod.too_old(self.pack, {m.id: m.version for m in self.pack.modules}):
+            raise Invalid(f"the organization pack {self.pack.id} builds on {', '.join(old)}")
         self._defs_reset()
         self._subjects()
         p = self.pack
@@ -2346,6 +2632,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 mroot = mroots[m.id] = self.track.append(installer, "module.installed", f"module:{m.id}", cause=root,
                                           data={"module": m.id, "version": m.version,
                                                 "pack_py_sha256": m.module_sha256, "digest": m.digest,
+                                                "files": self._keep_module(m.id, taken[m.id][0], m.version, installer["id"]),
                                                 "unread": web_access.unread_list(m)})
                 self._install_part(installer, m, m.id, mroot)
             for c in p.connectors:  # a connector's files are digested as a module's are: they run only as reviewed
@@ -2383,17 +2670,36 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._modules_noted()
         self.keep_groups()   # one record for each group the organization and its modules define
 
+    def _modules_taken(self, overlay: Path) -> dict[str, tuple[list, Path]]:
+        """One snapshot of each module an overlay names, for its installation: ``{id: (its files, where they are unpacked)}``.
+        One that did not come with this Nova is left out, for loading the overlay to say so."""
+        try:
+            named = packmod.modules_named(overlay)
+        except Exception:  # noqa: BLE001 - loading the overlay says what is wrong
+            return {}
+        out = {}
+        for mid in named:
+            try:
+                source = self._module_on_disk(mid)
+                if source is not None:
+                    files = module_store.read_folder(source, mid)
+                    out[mid] = files, self._unpack(mid, files, module_store)
+            except (ValueError, OSError) as exc:
+                raise Invalid(str(exc)) from None
+        return out
+
     def approve_module_code(self, actor: dict, name: str) -> dict:
-        """A policy owner signs that they reviewed a module as it is on disk: its code (pack.py runs in the hub, with
-        the hub's powers) and its definitions, by one hash over every file. A module is installed or upgraded only by
-        a second policy owner, after this review: no one person brings code or definitions into force alone."""
+        """A policy owner signs that they reviewed the version of a module there is to put in force (``offered_module``; else the
+        one in force): its code (pack.py runs in the hub, with the hub's powers) and its definitions, by one hash over every
+        file. A module is installed or upgraded only by a second policy owner, after this review: no one person brings code or
+        definitions into force alone."""
         if actor.get("kind") != "person":
             raise Denied("module code is reviewed by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", "review module code")
         if not wfmod.ID.fullmatch(name or ""):
             raise Invalid("name a module in the modules directory (letters, digits and dashes), not a path")
         try:
-            m = packmod.load_module(name, run_code=False)
+            m = packmod.load_module(str(self._module_look(name).folder), run_code=False)
         except (FileNotFoundError, ValueError) as exc:
             raise Invalid(str(exc)) from None
         with self.db:
@@ -2691,15 +2997,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return extra
 
     @staticmethod
-    def _load_reviewed(name: str, read: packmod.Pack, leave_out: dict | None = None) -> packmod.Pack:
-        """Run the module's code, only if the files are still the ones whose review was just checked."""
+    def _load_reviewed(read: packmod.Pack, leave_out: dict | None = None) -> packmod.Pack:
+        """Run the code of a module read from its snapshot (``_module_target``), only if the files are still the ones whose
+        review was just checked, and it is not too old to be run once it is in force."""
         try:
-            m = packmod.load_module(name, expect_sha256=read.module_sha256, leave_out=leave_out)
+            check_still_runs(f"the module {read.id}", read.organization.get("requires_core"))
+            return packmod.load_module(str(read.dir), expect_sha256=read.module_sha256, expect_digest=read.digest,
+                                       leave_out=leave_out)
         except (FileNotFoundError, ValueError) as exc:
             raise Invalid(str(exc)) from None
-        if m.digest != read.digest:
-            raise Invalid(f"the {name} module changed on disk while it was being installed: review it again")
-        return m
 
     def install_module(self, actor: dict, name: str, alone: str = "") -> dict:
         """Add a module (document control, quality, product lifecycle...) to a running organization. An owner or policy
@@ -2714,7 +3020,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if name in self.installed_modules():
             raise Invalid(f"the module {name} is already installed: upgrade it instead")
         try:  # read it, check the review, and only then run the code that was reviewed
-            m = packmod.load_module(name, run_code=False, leave_out=self.pack.left_out)
+            files, m = self._module_target(name)
         except (FileNotFoundError, ValueError) as exc:
             raise Invalid(str(exc)) from None
         if any(x.id == m.id for x in self.pack.modules):
@@ -2724,10 +3030,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"the {m.id} module names groups this organization does not have", missing)
         self._module_ready(m)
         extra = self._require_code_review(actor, m, None, alone)
-        m = self._load_reviewed(name, m, self.pack.left_out)
+        m = self._load_reviewed(m, self.pack.left_out)
         try:
             with self.db:
-                reach = self._put_module_in(actor, m, extra)
+                reach = self._put_module_in(actor, m, files, extra)
         except Exception:
             packmod.remove_module(self.pack, m)
             self._defs_reset()
@@ -2757,9 +3063,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           + "; ".join(f"{r}: {', '.join(w)}" for r, w in waiting.items())
                           + f"): approve them first, then install {m.id}")
 
-    def _put_module_in(self, actor: dict, m: packmod.Pack, extra: dict) -> dict:
-        """A module, read, reviewed and its code run, goes in: within the caller's transaction (``install_module``, or the upgrade
-        of an overlay that hands definitions over to it). The caller takes it out of ``self.pack`` when that fails."""
+    def _put_module_in(self, actor: dict, m: packmod.Pack, files: list, extra: dict) -> dict:
+        """A module, read, reviewed and its code run, goes in, with the ``files`` it was read from kept: within the caller's
+        transaction (``install_module``, or the upgrade of an overlay that hands definitions over to it). The caller takes it
+        out of ``self.pack`` when that fails."""
         try:
             packmod.add_module(self.pack, m)
         except ValueError as exc:
@@ -2775,7 +3082,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.db.set_setting(self.UPGRADE_PROGRESS, {k: v for k, v in again.items() if k not in m.upgrades})
         root = self.track.append(actor, "module.installed", f"module:{m.id}",
                                  data={"module": m.id, "version": m.version, "pack_py_sha256": m.module_sha256,
-                                       "digest": m.digest, "unread": web_access.unread_list(m), **extra},
+                                       "digest": m.digest, "files": self._keep_module(m.id, files, m.version, actor["id"]),
+                                       "unread": web_access.unread_list(m), **extra},
                                  signed={"module": m.id, "version": m.version,
                                          "meaning": (self._alone_meaning if extra else str)(
                                              f"I install the {m.organization.get('name', m.id)} module"),
@@ -2986,10 +3294,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               data={"module": v["module"], "module_version": self.module_version(v["module"])})
         return held[f"{kind}:{did}"]
 
-    def module_plan(self, name: str) -> dict:
-        """How the module on disk differs from what the organization runs: new definitions, changed ones (proposed on
-        upgrade, for a second policy owner), ones the organization changed itself, and whether its code changed."""
-        m = packmod.load_module(name, run_code=False, leave_out=self.pack.left_out if self.pack else None)
+    def module_plan(self, name: str, m: packmod.Pack | None = None) -> dict:
+        """How the version of a module there is to put in force (``offered_module``; else the one in force; ``m``: it, already
+        read) differs from what the organization runs: new definitions, changed ones (proposed on upgrade, for a second policy
+        owner), ones the organization changed itself, and whether its code changed."""
+        m = self.module_looked_at(name) if m is None else m
         plan = {"module": m.id, "version": m.version, "new": [], "changed": [], "kept": [], "same": [],
                 "pending": [], "removed": [], "clashes": [], "overridden": [], "overridden_newer": [], "remarked": [],
                 "stays_retired": [],
@@ -3164,10 +3473,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return {did for did, _ in changed}
 
     def upgrade_module(self, actor: dict, name: str, alone: str = "") -> dict:
-        """Move an installed module to the version on disk. Its new code runs from now on (signed into the track by
-        the person upgrading); new definitions arrive active, as on install (its new types all in before any is
-        checked, so they may point at each other); a definition the module changed is proposed, for another policy
-        owner to approve, and so is one the organization had changed itself."""
+        """Move an installed module to the version offered (``offered_module``). Its new code runs from now on (signed into the
+        track by the person upgrading), from the copy kept of exactly these files; new definitions arrive active, as on
+        install (its new types all in before any is checked, so they may point at each other); a definition the module changed
+        is proposed, for another policy owner to approve, and so is one the organization had changed itself."""
         if actor.get("kind") != "person":
             raise Denied("a module is upgraded by a person")
         self.require(actor, "policy_owner", "organization:main", "upgrade modules")
@@ -3175,11 +3484,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if name not in self.installed_modules():
             raise Invalid(f"the module {name} is not installed")
         try:  # read it, check the review, and only then run the code that was reviewed
-            new = packmod.load_module(name, run_code=False, leave_out=self.pack.left_out)
+            files, new = self._module_target(name)
         except (FileNotFoundError, ValueError) as exc:
             raise Invalid(str(exc)) from None
         old = next((x for x in self.pack.modules if x.id == new.id), None)
-        plan = self.module_plan(name)
+        plan = self.module_plan(name, new)
         if plan["clashes"]:
             raise Invalid(f"the {new.id} module would take over definitions it does not own", plan["clashes"])
         absent = [r for r in new.requires if r not in self.installed_modules()]
@@ -3189,7 +3498,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._check_builds_on(new, "upgrade")
         self._check_upgrade_keeps(new, plan)
         extra = self._require_code_review(actor, new, self._module_digest(new.id), alone)
-        new = self._load_reviewed(name, new, self.pack.left_out)
+        new = self._load_reviewed(new, self.pack.left_out)
         if old is not None:
             packmod.remove_module(self.pack, old)
         try:
@@ -3205,6 +3514,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 root = self.track.append(actor, "module.upgraded", f"module:{new.id}",
                                          data={"module": new.id, "version": new.version,
                                                "pack_py_sha256": new.module_sha256, "digest": new.digest,
+                                               "files": self._keep_module(new.id, files, new.version, actor["id"]),
                                                "unread": web_access.unread_list(new), "plan": plan, **extra},
                                          signed={"module": new.id, "version": new.version,
                                                  "meaning": (self._alone_meaning if extra else str)(
@@ -3465,6 +3775,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.db.set_setting("modules", [x for x in self.installed_modules() if x != name])
             kept = {k: v for k, v in (self.db.get_setting(self.OVERRIDES, {}) or {}).items() if v["module"] != name}
             self.db.set_setting(self.OVERRIDES, kept)  # nothing left of the module for an overlay to replace
+            module_store.prune(self.db, name, set())  # nor anything that reads its files: its records need none of them
             self._modules_changed()
             self._defs_reset()
         if m is not None:

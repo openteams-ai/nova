@@ -7,6 +7,7 @@ import pytest
 
 from conftest import M, remove_module
 from nova.hub import Hub, Invalid
+from oldhub import lose_copies
 from test_load_order import make_module, make_root, modules_dir  # noqa: F401  (fixture)
 from test_pack_fixes import _firm_with, _tiny
 
@@ -80,10 +81,12 @@ def test_a_role_nothing_offers_is_hidden_and_a_removed_modules_role_is_not_taken
 
 
 def test_a_module_installed_but_not_running_keeps_its_roles_on_people(tmp_path, monkeypatch):
-    """Its code did not load (a folder gone): the module is still installed, so its role is not called undefined."""
+    """Its code did not load (its folder and the copy of it gone): the module is still installed, so its role is not called
+    undefined."""
     import shutil
     hub, mods, keeper = _firm_with_the_role(tmp_path, monkeypatch)
     shutil.rmtree(mods / "tiny-a")
+    lose_copies(hub, "tiny-a")
     again = Hub(tmp_path / "state")
     assert "tiny-a" in again.module_problems
     assert ROLE in again.member(keeper)["roles"] and not _taken_away(again, keeper)

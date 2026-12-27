@@ -31,6 +31,7 @@ from nova import engine as engmod, keep, mcp_client, pack as packmod, remarks, s
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid, member_ref
 from nova.web.server import App, make_handler
+from oldhub import lose_copies
 from test_dms_templates import fake as collabora  # noqa: F401  (a fake Collabora, to fill the batch's Monthly summary)
 from test_web import call, token
 
@@ -3328,6 +3329,10 @@ def test_a_changed_sbir_workflow_and_file_of_code_go_through_the_module_s_review
     defs.edit(mods / "sbir" / "workflows" / "sbir-monthly", lambda d: d.update(title="Open each month's SBIR batch"))
     tell = mods / "sbir" / "lib" / "tell.py"
     tell.write_text(tell.read_text() + "\nREVIEWED_CHANGE = True\n")
+    again = Hub(state)
+    assert again.pack_problem is None and not again.module_problems and "sbir.tell" in again.pack.actions
+    assert not hasattr(sbir_code(again).tell, "REVIEWED_CHANGE")   # what was reviewed runs, from the copy that is kept
+    lose_copies(again, "sbir")
     again = Hub(state)
     assert again.pack_problem is None and "sbir" in again.module_problems and "sbir.tell" not in again.pack.actions   # changed since it was reviewed: not run
     owners = [m["id"] for m in again.members("person") if again.is_policy_owner(m)]

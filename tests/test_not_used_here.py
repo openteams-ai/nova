@@ -10,6 +10,7 @@ import pytest
 from conftest import M
 from nova import pack as packmod
 from nova.hub import Denied, Hub, Invalid, NotFound
+from oldhub import lose_copies
 from test_leave_out import a_job, make_overlay, modules, task_flow, write  # noqa: F401 - the invented yard module and its overlay
 
 LEE, KAI = "lee", "kai"
@@ -159,6 +160,21 @@ def test_use_it_here_again_is_the_same_proposal_reversed_and_brings_the_workflow
     hub = Hub(state)
     assert hub.pack_problem is None and hub._active_row("workflow", "yard-survey")
     assert "yard-survey" in next(m for m in hub.pack.modules if m.id == "yard").workflow_sources
+
+
+def test_what_comes_back_is_what_the_module_in_force_brings_whatever_version_came_with_nova(tmp_path, modules):
+    root, state, hub = _yard(tmp_path)
+    lee, kai = M(hub, LEE), M(hub, KAI)
+    _out(hub, "workflow", "yard-survey")
+    flow = json.loads((modules / "yard" / "workflows" / "yard-survey.json").read_text())
+    write(modules / "yard" / "workflows" / "yard-survey.json", {**flow, "title": "Survey a job twice"})   # not reviewed
+    hub.propose_leave_out(kai, "workflow", "yard-survey", "We survey again")
+    hub.approve_leave_out(lee, "workflow", "yard-survey")
+    assert hub.workflow("yard-survey")[0].title == "Survey a job"
+    _out(hub, "workflow", "yard-survey")
+    lose_copies(hub)   # nothing here is what was put into force
+    with pytest.raises(Invalid, match=r"brings the workflow yard-survey \(yard cannot be read as in force here: upgrade it first"):
+        hub.propose_leave_out(kai, "workflow", "yard-survey", "We survey again")
 
 
 def test_a_proposal_can_be_withdrawn_and_only_one_waits_for_a_definition(tmp_path, modules):

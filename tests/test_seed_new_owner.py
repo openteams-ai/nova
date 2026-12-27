@@ -425,8 +425,9 @@ def test_whoever_came_in_by_themselves_stays_as_they_were(org, tapas_env):  # no
 # ------------------------------------------------------------------------------------------------ left on
 def _whole(hub) -> dict:
     """Everything the database holds but what a load itself writes: its event, its settings, and the files put in again (whose
-    names are their digests: ``nova verify`` reads them)."""
-    left = {"events", "settings", "counters", "cache_gens", "locks", "overlay_files", "anchors", "files.files", "files.chunks"}
+    names are their digests: ``nova verify`` reads them), the overlay's and the modules' among them."""
+    left = {"events", "settings", "counters", "cache_gens", "locks", "overlay_files", "module_files", "anchors", "files.files",
+            "files.chunks"}
     return {c: sorted((json.dumps(d, default=str, sort_keys=True) for d in hub.db.db[c].find()))
             for c in hub.db.db.list_collection_names() if c not in left and not c.startswith("system.")}
 
@@ -445,6 +446,8 @@ def test_an_export_of_the_same_nova_loaded_with_the_same_setting_changes_nothing
     assert again.db.file_ids() == hub.db.file_ids()
     now = _whole(again)
     assert {c for c in {*held, *now} if held.get(c) != now.get(c)} == set()
+    kept = [sorted(d["_id"] for d in h.db.module_files.find()) for h in (hub, again)]
+    assert kept[0] == kept[1] != []   # each named by its digest
     assert [e["action"] for e in again.db.events.find({"seq": {"$gt": events}}, sort="seq")] == ["seed.loaded"]
     assert again.verify()["ok"]
 

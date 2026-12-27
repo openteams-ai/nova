@@ -1666,7 +1666,9 @@ def test_an_upgrade_whose_new_type_has_problems_puts_in_none_of_them(hub, mods):
 
 
 def test_changed_module_code_is_not_run_until_someone_upgrades_to_it(tmp_path, mods, monkeypatch):
+    """The copy the organization keeps runs in its place; with no copy (one lost, or a database from before) nothing does."""
     from nova.hub import Hub
+    from oldhub import lose_copies
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     state = tmp_path / "state"
     h = Hub(state, pack=workshop_overlay())
@@ -1676,7 +1678,12 @@ def test_changed_module_code_is_not_run_until_someone_upgrades_to_it(tmp_path, m
     h = Hub(state)
     assert _dms_code_runs(h) and not h.module_problems
     code = mods / "dms" / "pack.py"
+    was = code.read_bytes()
     code.write_text(code.read_text() + "\n# changed on the server\n")
+    h = Hub(state)
+    assert _dms_code_runs(h) and not h.module_problems and h.offered_module("dms") is not None
+    assert (next(m for m in h.pack.modules if m.id == "dms").dir / "pack.py").read_bytes() == was
+    lose_copies(h, "dms")
     h = Hub(state)
     assert "dms" in h.module_problems and not _dms_code_runs(h)
     assert h.db.events.exists({"action": "module.refused", "subject": "module:dms"})
@@ -1691,8 +1698,10 @@ def test_changed_module_code_is_not_run_until_someone_upgrades_to_it(tmp_path, m
     assert _dms_code_runs(h) and not h.module_problems
     import shutil
     shutil.move(mods / "dms", tmp_path / "elsewhere")
+    assert _dms_code_runs(Hub(state))  # from the copy
+    lose_copies(h, "dms")
     h = Hub(state)  # a module that went missing does not stop the organization starting
-    assert "dms" in h.module_problems
+    assert "dms" in h.module_problems and not _dms_code_runs(h)
 
 
 def test_for_each_is_for_automations_over_one_list():
@@ -1841,7 +1850,11 @@ def test_a_broken_file_in_a_module_never_stops_the_organization_starting(tmp_pat
     install(h, "dms")
     (mods / "dms" / "views" / "zz-draft.toml").write_text('title = "no id yet"\n')
     h = Hub(state)
-    assert "dms" in h.module_problems and "does not read" in h.module_problems["dms"]
+    assert _dms_code_runs(h) and not h.module_problems  # from the copy the organization keeps
+    from oldhub import lose_copies
+    lose_copies(h, "dms")
+    h = Hub(state)
+    assert "dms" in h.module_problems and "does not read" in h.module_problems["dms"] and not _dms_code_runs(h)
     assert h.record_type("Document")  # its definitions stay in force; only the module's code is not loaded
 
 
@@ -10727,9 +10740,12 @@ def test_a_module_needs_the_version_it_names_of_what_it_builds_on_and_an_upgrade
     put_in_force("kits", "upgrade")
     put_in_force("kitbag", "install")
     (kits / "module.toml").write_text(KIT_MODULE)  # back to 1, under what kitbag needs
+    assert hub.offered_module("kits") is None and hub.module_plan("kits")["version"] == "2"  # 2 runs: no older one is offered
+    hub.module_problems["kits"] = "its copy does not load"  # it does not run: whatever came with Nova is offered
     with pytest.raises(Invalid) as exc:
         put_in_force("kits", "upgrade")
     assert exc.value.problems == ["kitbag (needs kits 2 or later) builds on it"]
+    hub.module_problems.pop("kits")
     kit(hub, "KA")
     (kits / "module.toml").write_text(KIT_MODULE.replace('version = "1"', 'version = "3"'))
     (kits / "types" / "Kit.toml").unlink()  # version 3 no longer has kits, and there is one
