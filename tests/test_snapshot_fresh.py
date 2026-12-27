@@ -2,16 +2,19 @@
 builds it gets a new Hub over what was built, as every other test does, never the hub that built it (its caches warm)."""
 import secrets
 import time
+from datetime import datetime
 
 from conftest import snapshot_hub, snapshot_onto, workshop_overlay
 
 
 def _warm(h):
-    """What using a hub for a while leaves in it: the restrictions read, a model's place asked, the zone, the internet list."""
+    """What using a hub for a while leaves in it: the restrictions read, a model's place asked, the zone, the internet list, the
+    time a builder gave the engine."""
     h.restrictions.any()
     h.__dict__["_off_premises"] = {"ollama/x": (time.monotonic(), True)}
     h._internet_read = time.monotonic()
     h.engine.zone()
+    h.engine._now = datetime(2026, 12, 1, 9, 0)
     return {"built": True}
 
 
@@ -19,6 +22,7 @@ def _cold(h):
     assert h.restrictions._at < 0, "the restrictions were read before this test began"
     assert "_off_premises" not in h.__dict__ and "_internet_read" not in h.__dict__
     assert h.engine._zone is None or h.engine._zone[0] > 0
+    assert h.engine._now is None, "the time the builder worked at is still the engine's"
 
 
 def test_the_test_that_builds_a_snapshot_is_given_a_hub_as_a_copy_would_be():

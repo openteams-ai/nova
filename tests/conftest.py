@@ -642,14 +642,16 @@ def snapshot_hub(key: str, pack: str, build, modules=(), *, result: bool = False
 def snapshot_onto(h, key: str, build, modules=()):
     """``h`` (a hub fixture just made) as ``build(h)`` leaves it, from a copy after the first time. What ``build``
     returns is kept with the copy (plain data: ids, refs) and returned. Its database is put back to ``h``'s own
-    starting state after the test."""
-    out = []
+    starting state after the test. A time ``build`` gave the engine (``engine._now``) is taken away again: no copy has it,
+    so the day a test sees never depends on which process built it."""
+    out, was = [], h.engine._now
 
     def make():
         out.append(build(h))
         return _snapshot(h), copy.deepcopy(out[0])
     got, made = _shared(key, make)
     if made:  # ``h`` is the hub that built it, with warm caches and its modules already in: as a copy's hub is, but cooled
+        h.engine._now = was
         _cooled(h)
         _TARGET[key] = _hashes(h.db.name)
         return copy.deepcopy(got[1])
