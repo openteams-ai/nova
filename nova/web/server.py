@@ -40,6 +40,7 @@ from .. import listing
 from .. import views_query as vq
 from .. import export as exportmod
 from .. import fields as fieldmod
+from .. import module_package
 from .. import pack as packmod
 from .. import reach as reachmod
 from .. import schema
@@ -127,6 +128,7 @@ from .. import decimals
 FORBIDDEN_PORTS = {8080, 9980, 11434}
 DRAIN_MAX = 128 * 1024 * 1024  # an upload over the limit is read and dropped up to this, so its page can be shown
 MAX_BODY = 26 * 1024 * 1024  # the largest file (Hub.MAX_FILE) and the form around it
+ADD_MODULE = "/modules/add"   # where a module's package is sent, with a limit of its own (``App.body_limit``)
 e = html.escape
 
 
@@ -741,8 +743,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 "modules": {m.id: {"digest": m.digest, "sha256": m.module_sha256, "folder": str(m.dir)}
                             for m in getattr(hub.pack, "modules", None) or [] if m.id not in hub.module_problems},
                 "modules_not_running": dict(hub.module_problems),
-                "modules_waiting": {mid: other["words"] for mid in hub.installed_modules()
-                                    if (other := hub.module_other_version(mid)) and other["waits"]},
+                "modules_waiting": hub.modules_waiting(),
                 "connectors_not_running": dict(hub.connector_problems),
                 "organization_not_running": hub.pack_problem or ""}
 
@@ -4816,16 +4817,23 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         return (f'<p class="muted stale">Version {newer} was approved after this was proposed, so this cannot be approved: '
                 f'propose the change again from version {newer}.</p>')
 
+    @staticmethod
+    def body_limit(method: str, raw_path: str, headers: dict) -> int:
+        """The most a request may send, from its line, before any of it is read (``make_handler``): a module's package and the
+        form around it where one is added, else ``MAX_BODY``."""
+        adds = method == "POST" and urllib.parse.urlsplit(raw_path).path == ADD_MODULE
+        return module_package.MAX_PACKAGE + 64 * 1024 if adds else MAX_BODY
+
     def too_large(self, method: str, raw_path: str, headers: dict, size: int | None, limit: int) -> tuple[int, dict, bytes]:
         """The 413 for an upload over the limit: how large it is (``size``; None for a chunked upload, whose size is not
         known: "more than N MB"), how large a file may be, and, as the normal error page, a link back to the page it was
         sent from (never read: the body is not). A request under /api or /mcp/ gets its JSON error, in the shape those
         routes use."""
         mb = lambda n: f"{n / (1024 * 1024):.1f}".removesuffix(".0")  # noqa: E731
-        most = mb(self.hub.MAX_FILE)
+        path = urllib.parse.urlsplit(raw_path).path
+        most = mb(module_package.MAX_PACKAGE if path == ADD_MODULE else self.hub.MAX_FILE)
         said = f"This file is {mb(size)} MB; a file may be at most {most} MB." if size is not None and size > limit else \
             f"This file is more than {most} MB; a file may be at most {most} MB."
-        path = urllib.parse.urlsplit(raw_path).path
         if path.startswith("/mcp/"):
             from .. import mcp
             from .mcp_pages import JSON, _rpc
@@ -7590,7 +7598,7 @@ def serve(hub, host: str = "127.0.0.1", port: int = 8200, *, dev: bool = False, 
     if port in FORBIDDEN_PORTS:
         raise SystemExit(f"port {port} is reserved on this machine; pick another (default 8200)")
     app = App(hub, dev=dev, oidc=oidc)
-    httpd = ThreadingHTTPServer((host, port), make_handler(app))
+    httpd = ThreadingHTTPServer((host, port), make_handler(app, max_body=app.body_limit))
     for extra in route_hosts:
         side = ThreadingHTTPServer((extra, port), make_handler(app, only=True))
         threading.Thread(target=side.serve_forever, daemon=True).start()
