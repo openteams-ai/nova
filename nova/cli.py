@@ -20,6 +20,8 @@
     nova init --overlay <name or path> --seed /seeds/org   init from a seed
     nova seed check /seeds/org.h5               show a seed is whole, without a database
     nova seed convert /seeds/org /seeds/org.h5   a directory seed into an HDF5 file, or back
+    nova module build modules/notes --out dist --key publisher.pem --publisher acme   a module as one signed file (no database)
+    nova module check dist/notes-6.nova-module   what a module file is, who signed it and whether this Nova takes it
     nova export --as daniel --type Client --format csv --out clients.csv  every record of a type (a policy owner)
     nova export --as daniel --all --out /exports/2026-11-21  the whole hub: one .ndjson per type and a manifest
     nova owners recover --grant sophie           the server holder grants policy_owner when too few are left
@@ -41,6 +43,7 @@ Configuration is by environment, so secrets never sit in files the hub writes:
     KEYCLOAK_URL, KEYCLOAK_REALM, KEYCLOAK_CLIENT_SECRET    accept Keycloak tokens (client ``nova``)
     (the variables a module reads are listed under `nova --help`: ``ENV`` in its pack.py)
     NOVA_OVERLAYS    where custom overlays live: a path list (default: overlays/ next to the source, the examples)
+    NOVA_MODULE_PUBLISHERS   a file of publishers whose signed modules this Nova also takes (docs/customizing.md, section 5)
     OLLAMA_URL, LITELLM_URL, LITELLM_API_KEY, ANTHROPIC_API_KEY, NOVA_ALLOW_EXTERNAL_MODELS   model backends
     NOVA_DEFAULT_MODEL   the model a new agent is given when it names none (default ollama/qwen3.5:4b)
 """
@@ -1411,6 +1414,59 @@ def cmd_module_remove(args):
           f"--approve --as <them>)")
 
 
+def cmd_module_build(args):
+    """A module's folder as one file (``nova/module_package.py``). No database, and none of the module's code runs."""
+    from . import module_package
+    try:
+        name, data = module_package.build(args.folder, key=args.key, publisher=args.publisher, source=args.source)
+        out = Path(args.out) / name
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(data)
+    except module_package.Refused as exc:
+        raise SystemExit(f"error: {exc}") from None
+    except OSError as exc:
+        raise SystemExit(f"error: {exc.filename} cannot be written ({exc.strerror})") from None
+    print(f"wrote {out}")
+    _say_package(module_package.look(data))
+    if not args.key:
+        print("It is not signed, so no Nova will take it: sign it with --key <private key file> --publisher <id>.")
+        return
+    try:
+        _say_signer(module_package.read(data).publisher)
+    except module_package.Refused as exc:   # built and signed all the same: another Nova may trust the key
+        print(f"signed by  {args.publisher}\nThis Nova would not take it: {exc}.")
+
+
+def cmd_module_check(args):
+    """What a module file is and whether this Nova would take it: exit 1 when it would not."""
+    from . import module_package
+    try:
+        with open(args.file, "rb") as fh:
+            data = fh.read(module_package.MAX_PACKAGE + 1)      # one more than is taken is enough to refuse it
+        _say_package(module_package.look(data))
+        _say_signer(module_package.read(data).publisher)
+    except module_package.Refused as exc:
+        raise SystemExit(f"This Nova would not take it: {exc}.") from None
+    except OSError as exc:
+        raise SystemExit(f"error: {args.file} cannot be read ({exc.strerror})") from None
+
+
+def _say_signer(by) -> None:
+    print(f"signed by  {by.name} ({by.id}), key {by.key}\nThis Nova would take it.")
+
+
+def _say_package(package) -> None:
+    said = package.manifest
+    modules = [packmod.parse_require("", r) for r in said["requires"]]
+    needs = [f"core {said['requires_core']} or later", *(f"the module {m}{f' {v} or later' if v else ''}" for m, v in modules),
+             *(f"the library {x}" for x in said["libraries"])]
+    rows = {"module": f"{said['name']} ({said['module']})", "version": said["version"], "needs": ", ".join(needs),
+            "files": f"{said['count']}, {said['size']} bytes, digest {package.digest}",
+            "commit": said.get("source", "not said"), "sha256": package.sha256}
+    for what, value in rows.items():
+        print(f"{what:10} {value}")
+
+
 def cmd_tick(args):
     hub = build_hub(args)
     out = hub.engine.tick()
@@ -1854,7 +1910,7 @@ def main(argv=None):
                                      "\"$schema\")")
     p.add_argument("--out", default="docs/schema", help="the directory to write them in (default docs/schema)")
     p.set_defaults(fn=cmd_schema_export)
-    mo = sub.add_parser("module", help="modules that add to an organization: list, install, upgrade, remove").add_subparsers(dest="sub",
+    mo = sub.add_parser("module", help="modules that add to an organization: list, install, upgrade, remove, build, check").add_subparsers(dest="sub",
                                                                                                    required=True)
     p = mo.add_parser("list", help="the modules Nova can install")
     p.set_defaults(fn=cmd_module_list, reads_only=True)
@@ -1887,6 +1943,19 @@ def main(argv=None):
     p.add_argument("--alone", metavar="REASON", help="with --approve, as the organization's owner, approve the removal "
                                                       "you asked for, giving the reason (kept on the track)")
     p.set_defaults(fn=cmd_module_remove)
+    p = mo.add_parser("build", help="write a module's folder as one file, <id>-<version>.nova-module, signed with --key; "
+                                    "needs no database and runs none of its code")
+    p.add_argument("folder")
+    p.add_argument("--out", default=".", help="the folder to write it in (default: this one)")
+    p.add_argument("--key", metavar="FILE", help="the publisher's RSA private key file; without it the module is not "
+                                                 "signed, and no Nova takes it")
+    p.add_argument("--publisher", metavar="ID", help="who signs it, as the Novas that trust them know them (nova)")
+    p.add_argument("--source", metavar="COMMIT", help="the commit the files are from")
+    p.set_defaults(fn=cmd_module_build)
+    p = mo.add_parser("check", help="what a module file is, who signed it, what it needs, and whether this Nova would take "
+                                    "it; needs no database")
+    p.add_argument("file")
+    p.set_defaults(fn=cmd_module_check)
 
     p = sub.add_parser("tick", help="run scheduled workflows and flag overdue work (run it from cron)")
     p.set_defaults(fn=cmd_tick)

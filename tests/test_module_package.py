@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from nova import clock, overlay_store
+from nova import cli, clock, overlay_store
 from nova import module_package as mp
 from nova import pack as packmod
 
@@ -550,3 +550,55 @@ def test_a_private_key_is_named_by_its_file_and_never_said(tmp_path, keys, monke
     monkeypatch.setenv("PATH", str(tmp_path))
     with pytest.raises(mp.Refused, match="needs the openssl program"):
         mp.build(d, key=keys["acme"].file, publisher="acme")
+
+
+# ------------------------------------------------------------------------------------------- the commands
+@pytest.fixture
+def no_database(monkeypatch):
+    from nova import db
+    monkeypatch.setattr(db, "open_database", lambda *a, **k: pytest.fail("a database was opened"))
+
+
+def run(*args, capsys) -> tuple[str, str]:
+    """``(what it printed, what it stopped with)``."""
+    said = ""
+    try:
+        cli.main(["module", *map(str, args)])
+    except SystemExit as exc:
+        said = str(exc)
+        assert said not in ("", "0")
+    return capsys.readouterr().out, said
+
+
+def test_the_commands_build_and_check_without_a_database(tmp_path, keys, monkeypatch, capsys, no_database):
+    d, out = folder(tmp_path), tmp_path / "dist"
+    file = out / "visitors-2.1.nova-module"
+    printed, stopped = run("build", d, "--out", out, capsys=capsys)
+    assert not stopped and "no Nova will take it" in printed and str(file) in printed
+    printed, stopped = run("check", file, capsys=capsys)
+    assert "Visitor log (visitors)" in printed and "This Nova would not take it: the package is not signed" in stopped
+
+    signing = ("build", d, "--out", out, "--key", keys["acme"].file, "--publisher", "acme", "--source", "ce031690")
+    printed, stopped = run(*signing, capsys=capsys)
+    assert not stopped and "This Nova would not take it" in printed and keys["acme"].id[:12] in printed
+    printed, stopped = run("check", file, capsys=capsys)
+    assert "does not trust" in stopped and "would take it" not in printed
+
+    (tmp_path / "publishers.json").write_text(json.dumps(listing(keys["acme"])))
+    monkeypatch.setenv("NOVA_MODULE_PUBLISHERS", str(tmp_path / "publishers.json"))
+    package = mp.read(file.read_bytes())
+    for args in (signing, ("check", file)):
+        printed, stopped = run(*args, capsys=capsys)
+        assert not stopped and "This Nova would take it." in printed
+        for words in ("Visitor log (visitors)", "2.1", package.digest, package.sha256, "ce031690", "Acme Software (acme)", keys["acme"].id,
+                      "core 1.0 or later, the module dms 24 or later, the library json"):
+            assert words in printed, words
+
+
+def test_the_commands_say_in_words_what_they_cannot_do(tmp_path, capsys, no_database):
+    (tmp_path / "file").write_text("x")
+    for args, words in ((("check", tmp_path / "file"), "not a module package"), (("check", tmp_path / "none"), "cannot be read"),
+                        (("check", tmp_path), "cannot be read"), (("build", tmp_path / "none"), "cannot be read"),
+                        (("build", folder(tmp_path), "--out", tmp_path / "file"), "cannot be written")):
+        printed, stopped = run(*args, capsys=capsys)
+        assert words in stopped and not printed, args
