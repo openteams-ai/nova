@@ -119,12 +119,13 @@ TEST_URI = os.environ.get("NOVA_TEST_DATABASE",
 
 # Every test still has databases of its own, but a test process makes them once and hands them on: making a database
 # means dozens of collections and index files, seconds a test and thousands of files on the server. A test asks for
-# a new database as the hub does (``nova_<random>``: NOVA_DATABASE_NAME, scratch_store, Hub(None)); each name
+# a new database as the hub does (``nova_<random>``: NOVA_DATABASE_NAME, Hub(None)); each name
 # it uses is given one of this process's databases instead, and after the test each is put back as it was handed
 # out, in place: an empty one emptied, a prepared hub's (below) given back its documents. Its collections and
 # indexes are kept; no test sees what another left.
 _PREFIX = f"pht{os.getpid()}"
 _RANDOM = re.compile(r"nova_[0-9a-f]{12}")
+_BARE = re.compile(r"ph_[0-9a-f]{12}")   # ``scratch_store``: a store with no hub's indexes, so never one of the pool's; dropped after the test
 _EMPTY_MD5 = "d41d8cd98f00b204e9800998ecf8427e"
 _DATABASES: set = set()   # every database this process made: dropped when it ends
 _BASELINE: dict = {}      # database -> (snapshot it is put back to, or None for empty; dbHash of that state)
@@ -221,7 +222,7 @@ def _databases():
 
 @pytest.fixture(autouse=True)
 def _database(monkeypatch, request):
-    _TEST.update(names={}, used=[])
+    _TEST.update(names={}, used=[], bare=set())
     monkeypatch.setenv("NOVA_DATABASE", TEST_URI)
     monkeypatch.setenv("NOVA_DATABASE_NAME", _scratch())  # the name itself: a subprocess opens it too
     import nova.store as st
@@ -231,6 +232,8 @@ def _database(monkeypatch, request):
         real(self, uri, database, **k)
         if _given(self.name) != self.name:
             real(self, uri, _given(self.name), **k)
+        if _BARE.fullmatch(self.name):
+            _TEST["bare"].add(self.name)
     monkeypatch.setattr(st.Store, "__init__", given)
     try:
         yield
@@ -239,7 +242,10 @@ def _database(monkeypatch, request):
             if not request.node.get_closest_marker("own_shapes"):  # and nothing stored that db.py does not name
                 stored_as_written_down(name)
     finally:
-        used, _ = _TEST.pop("used"), _TEST.clear()
+        used, bare, _ = _TEST.pop("used"), _TEST.pop("bare"), _TEST.clear()
+        for name in bare:
+            _forget_cache(name)
+            _db(name).client.drop_database(name)
         for name in dict.fromkeys(used):
             _put_back(name)
 
