@@ -3,25 +3,28 @@
 One rule for every agent seat (a reply, ``fill_blank``, ``edit``): the people who have the document open to edit are authors
 of what the seat saves only when it holds changes that are not the seat's own (``Coedit._reading``, ``Wopi._carries``), and
 so may not approve it; and a mention in a comment a person had not saved, which the seat's save carries, is sent on that
-save (``Wopi._tell_mentioned``). Against the test Collabora, but for the two last, which need no editor."""
+save (``Wopi._tell_mentioned``). And what a person typed is not lost when they leave before a seat that saves nothing
+(``Wopi._left_behind``). Against the test Collabora, but for those that take ``mock_cool`` or ``ready``, which need no editor."""
 
+import io
 import time
+import zipfile
 
 import pytest
 
 from conftest import M
 from nova.integrations import coedit as ce
 
-from test_coedit import AGENT
+from test_coedit import AGENT, NEW, OLD, PERSON, events, replace, stage, versions  # noqa: F401 - stage is a fixture
 from test_coedit_blank import MARK, person_saves, plan  # noqa: F401 - plan is a fixture
-from test_coedit_reply import (PEOPLE, Seats, WORDS, asked_in_file, file_mention, open_it, ready, type_at_end,  # noqa: F401
-                               view, versions_of, words_of)
+from test_coedit_reply import (PEOPLE, Seats, TYPED, WORDS, asked_in_file, body_of, file_mention, open_it, ready,  # noqa: F401
+                               type_at_end, view, versions_of, words_of)
 from test_coedit_sheet import stage_book  # noqa: F401 - fixture
 from test_dms_control import approval
 from test_file_comment_store import _thread
-from test_office import _open, docs, mock_cool  # noqa: F401 - fixtures
+from test_office import _call, _open, docs, mock_cool  # noqa: F401 - fixtures
 from test_office_comments import _notices
-from nova import filecomments
+from nova import filecomments, filetext
 
 
 def closed(w, ref):
@@ -229,3 +232,207 @@ def test_a_save_the_editor_makes_with_the_seats_token_before_the_reading_counts_
     got = w.reply_in_file(M(hub, AGENT), row, WORDS)
     assert (got["where"], got["saved"]) == ("live", True), got
     assert next(k["unsaved"] for k in seen if "unsaved" in k) is True
+
+
+# ---------------------------------------------------------------- a person who leaves before the seat does
+EDIT = [replace(), {"op": "insert", "after": "Badges", "text": "!"}]
+
+
+def leaves(person, sock):
+    """rana leaves, and the editor has told the seat (``sock``) so: the seat is the last one in."""
+    at = sock.mark()
+    person.leave()
+    sock.wait(lambda m: m.startswith("viewinfo:") and PERSON not in ce.Coedit._editing_views(sock), 30, "rana has left", since=at)
+
+
+def leaves_with_the_seat_in(hub, w, ref, row, ends, does, when, steps=None):
+    """rana has the file open, does something in it (``does``, given their view of it) before the seat joins, before its first step
+    or after it (``when``), saves nothing and leaves; then the agent's edit ends without a save (``ends``). The session, once
+    Collabora has closed the file."""
+    person = view(w, hub, ref, PERSON)
+    if when == "before it joins":
+        does(person)
+
+    class Seat(ce.Coedit):
+        def _apply(self, sock, who, st):
+            if not person.sock:      # (the next step of an edit whose time ran out in the first)
+                return super()._apply(sock, who, st)
+            if when == "before its step":
+                does(person)
+            if when != "after its step":
+                leaves(person, sock)
+            got = super()._apply(sock, who, st)
+            if when == "after its step":
+                does(person)
+                leaves(person, sock)
+            if ends == "time":
+                sock.deadline = time.monotonic()
+            elif ends == "switched off":
+                hub.set_status(hub.member(hub.member(AGENT)["sponsor"]), AGENT, "disabled", "test")
+            elif ends == "cut off":
+                sock.sock.close()
+            elif ends == "no answer to its step":
+                raise ce.Stopped("lost", "Collabora did not answer")
+            return got
+    res = Seat(w).edit(row["id"], {"steps": steps or ([replace("nothing like this", "x")] if ends == "nothing applied" else EDIT)})
+    assert not res["saved"] and bool(res["stopped"]) is (ends != "nothing applied")
+    closed(w, ref)
+    return w.db.find({"ref": ref})[0]
+
+
+@pytest.mark.parametrize("ends,when", [("nothing applied", "before its step"), ("nothing applied", "before it joins"),
+                                       ("time", "before its step"), ("switched off", "before it joins")])
+def test_what_a_person_typed_and_left_unsaved_is_their_version_when_the_agents_edit_saves_nothing(stage, ends, when):
+    """Collabora does not save when the person leaves, as the seat is still in: it saves as the seat leaves, with the seat's token.
+    Refused, as that save was, the person's words were in no version and no kept file. Undo: return None from
+    ``Wopi._left_behind`` and this fails."""
+    hub, w, host, ref, row = stage
+    sess = leaves_with_the_seat_in(hub, w, ref, row, ends, type_at_end, when)
+    words = body_of(hub, ref)
+    assert TYPED in words and OLD in words and NEW not in words          # theirs, and nothing of the agent's
+    assert [v["actor"] for v in versions(hub, ref)] == [PERSON, PERSON] and hub.revision_authors(ref) == {PERSON}
+    assert not sess.get("working") and not sess.get("refused") and not sess["joined"] and not events(hub, "coedit.saved")
+
+
+def kept_words(hub, w, ref, name):
+    """The words of the file kept when a save was not taken, which the track names and the person is told of on the record's page."""
+    sess = w.db.find({"ref": ref})[0]
+    assert len(versions(hub, ref)) == 1 and not sess.get("working")
+    blob = sess["refused"]["blob"]
+    assert [e["data"]["blob"] for e in events(hub, "office.save_refused")] == [blob]
+    rec = hub.read_record(M(hub, PERSON), ref)
+    assert "unfinished change" in w.refusal(M(hub, PERSON), rec, "file", rec["file"]["blob"])
+    return filetext.document_words(hub.db.get_file(blob)[0], name, "")
+
+
+@pytest.mark.parametrize("ends,when", [("switched off", "after its step"), ("cut off", "after its step"),
+                                       ("no answer to its step", "before its step")])
+def test_a_stopped_agents_unfinished_change_is_in_no_version_and_the_persons_words_with_it_are_kept(stage, ends, when):
+    """What a person typed after the agent's step keeps the editor from undoing the step, an agent cut off from Collabora can undo
+    nothing, and a step it had no answer to may have been made: the closing save holds both. It is nobody's version; the
+    file is kept, and the person told. Undo: leave ``wrote`` out of ``Coedit._leave``, or for the last set it once the step is made,
+    and this fails."""
+    hub, w, host, ref, row = stage
+    leaves_with_the_seat_in(hub, w, ref, row, ends, type_at_end, when)
+    words = kept_words(hub, w, ref, "Visitors.docx")
+    assert TYPED in words and NEW in words
+
+
+@pytest.mark.parametrize("ends", ["nothing applied", "switched off"])
+def test_in_a_workbook_a_cell_typed_and_left_unsaved_is_kept(stage_book, ends):
+    """A workbook's words are not read, so whether the agent's cell was put back is not known: once it has set one, the file is kept
+    and is no version. Undo: say True at the end of ``Coedit._take_back`` (switched off), or return None from
+    ``Wopi._left_behind`` (nothing applied)."""
+    hub, w, host, ref, row = stage_book
+
+    def cell(person):
+        person.send_uno(".uno:GoToCell", {"ToPoint": {"type": "string", "value": "$A$8"}})
+        person.send_uno(".uno:EnterString", {"StringName": {"type": "string", "value": "typed by a person"}})
+        person.settle(1.0)
+    leaves_with_the_seat_in(hub, w, ref, row, ends, cell, "before its step", [
+        {"op": "set", "sheet": "Budget", "cell": "B4" if ends == "nothing applied" else "B2", "value": "15"}])     # (B4 is a formula)
+    if ends == "switched off":
+        assert "typed by a person" in kept_words(hub, w, ref, "Budget.xlsx")
+    else:
+        assert [v["actor"] for v in versions(hub, ref)] == [PERSON, PERSON]
+        assert "typed by a person" in filetext.document_words(words_of(hub, ref), "Budget.xlsx", "")
+
+
+@pytest.mark.parametrize("back", [True, False])
+def test_a_filled_field_that_was_not_saved_is_not_the_persons(doc, monkeypatch, back):
+    """A field is filled without a tracked change, so only the seat knows whether the mark is back (``back``). Undo: leave ``wrote`` out
+    of ``fill_blank``'s ``_leave`` and the second case fails: the agent's value is in the person's version."""
+    hub, w, ref, row = doc
+    person = view(w, hub, ref, PERSON)
+
+    class Full(ce.Coedit):
+        def _save(self, ed, sock, result):
+            type_at_end(person)
+            leaves(person, sock)
+            raise ce.Stopped("save", "the disk is full")
+    if not back:
+        monkeypatch.setattr(ce.Coedit, "_take_blank_back", lambda *a: False)
+    res = Full(w).fill_blank(row["id"], "site", "North yard", mark=MARK, title="Site")
+    assert "disk" in res["stopped"] and res["applied"] is not back
+    closed(w, ref)
+    if back:
+        words = filetext.document_words(words_of(hub, ref), "Plan.docx", "")
+        assert [v["actor"] for v in versions(hub, ref)] == [PERSON, PERSON] and TYPED in words and "North yard" not in words
+    else:
+        words = kept_words(hub, w, ref, "Plan.docx")
+        assert TYPED in words and "North yard" in words
+
+
+def test_someone_who_only_had_the_file_open_is_given_no_version(stage):
+    """The seat turned track changes on and off, so the file is saved as it closes, with the words it had. Undo: take ``_typed`` as
+    True in ``Wopi._left_behind`` and this fails."""
+    hub, w, host, ref, row = stage
+    sess = leaves_with_the_seat_in(hub, w, ref, row, "nothing applied", lambda person: None, "before its step")
+    assert len(versions(hub, ref)) == 1 and not sess.get("refused") and not events(hub, "office.save_refused")
+
+
+@pytest.mark.parametrize("what,when", [("a comment", "before its step"), ("bold words", "before it joins")])
+def test_a_change_a_person_left_unsaved_that_is_not_words_is_kept_too(stage, what, when):
+    """The document's words are the same. Undo: in ``Wopi._left_behind`` do not compare the comments (the comment is lost), or leave out
+    ``unsaved`` (the bold words are)."""
+    hub, w, host, ref, row = stage
+
+    def does(person):
+        if what == "bold words":
+            person.send_uno(".uno:SelectAll")
+            person.send_uno(".uno:Bold")
+            return person.settle(1.0)
+        at = person.send_uno(".uno:InsertAnnotation", {"Text": {"type": "string", "value": "Which day is meant?"}})
+        person.wait(lambda m: ce._added_comment(m, "Which day is meant?"), 30, "the comment", since=at)
+    leaves_with_the_seat_in(hub, w, ref, row, "nothing applied", does, when)
+    assert [v["actor"] for v in versions(hub, ref)] == [PERSON, PERSON]
+    comments = [(c["author"], c["text"]) for c in filecomments.comments_in(words_of(hub, ref), "docx")]
+    assert comments == ([(M(hub, PERSON)["name"], "Which day is meant?")] if what == "a comment" else [])
+
+
+CLOSING = {"x_cool_wopi_isexitsave": "true", "x_wopi_lock": "seat"}
+
+
+@pytest.mark.parametrize("case,code,made,kept", [
+    ("left by two", 200, True, False), ("the lock ran out", 200, True, False), ("nobody was seen", 403, False, False),
+    ("cut off, nobody seen", 403, False, False), ("cut off", 403, False, True), ("the agent's comment is in it", 403, False, True)])
+def test_the_save_a_file_closes_with_is_never_the_agents(ready, case, code, made, kept):
+    """What Collabora sends with a seat's token as the file closes, the seat gone or still there (``cut off``: its socket failed, and
+    Nova has not heard so). The words are the people's who were seen in the session, each an author of the version; with
+    something of the agent's in it, it is kept and is no version. Undo, in ``Wopi``: the refusal of an exit save in
+    ``handle`` (cut off), the authors among the new comments in ``_left_behind`` (the agent's comment), ``_join`` there (left by two)."""
+    hub, ref, blob, w = ready
+    row, after = asked_in_file(hub, w, ref, blob)
+    sess = open_it(w, hub, ref)
+    agent, fid = M(hub, AGENT), sess["_id"]
+    token, _ = w.issue(agent, fid, write=True, origin="http://hub.test", mention=row["id"], edit="ce-1")
+    seen = [] if "nobody" in case else ["amara", "rana"]
+    sets = ({"coedit": {"ce-1": {"mention": row["id"], "by": AGENT, "views": seen}}} if "cut off" in case
+            else {"left": {"people": [AGENT, *seen], "agents": [AGENT]}})
+    w.db.update({"_id": fid}, {"$set": {**sets, "joined": [], "lock": None if case == "the lock ran out" else {"id": "seat", "exp": "9999", "by": AGENT}}})
+    notes = [("a", "", PEOPLE["rana"], "2026-12-15T09:00:00", "Is the time right?", [AGENT])]
+    if case == "the agent's comment is in it":
+        notes.append(("b", "", agent["name"], "2026-12-15T09:05:00", "Which?", []))
+    was = len(versions_of(hub, ref))
+    body = _thread(*notes)
+    with zipfile.ZipFile(io.BytesIO(body)) as z:
+        body = filecomments.rewrite(body, {"content.xml": z.read("content.xml").replace(b"Visitors sign in.", b"Visitors sign in at the desk.")})
+    assert _call(w, "POST", fid, token, body, **CLOSING)[0] == code
+    if made and case != "the lock ran out":      # (a save that is taken is followed by the unlock; one that is refused is not)
+        assert _call(w, "POST", fid, token, override="UNLOCK", x_wopi_lock="seat")[0] == 200
+    now, sess = versions_of(hub, ref), w.db.get(fid)
+    assert len(now) - was == int(made) and bool(sess.get("refused")) is kept and not w._lock_of(sess)
+    if made:
+        assert now[-1]["actor"] == "amara" and set(now[-1]["authors"]) == {"amara", "rana"} and not sess.get("left")
+    assert AGENT not in hub.revision_authors(ref)
+
+
+def test_who_was_seen_in_a_file_is_forgotten_with_the_sitting(ready):
+    """The lock Collabora takes when nobody holds one starts a sitting: the people an earlier one named have no part in it. Undo:
+    leave ``left`` out of ``LOCK`` in ``Wopi.override`` and this fails."""
+    hub, ref, blob, w = ready
+    fid, token = _open(w, hub, ref, blob, "rana")
+    for lock, stays in (({"id": "L1", "exp": "9999", "by": AGENT}, True), (None, False)):
+        w.db.update({"_id": fid}, {"$set": {"left": {"people": ["amara"], "wrote": True}, "lock": lock}})
+        assert _call(w, "POST", fid, token, override="LOCK", x_wopi_lock="L1")[0] == 200
+        assert ("left" in w.db.get(fid)) is stays

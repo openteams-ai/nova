@@ -155,7 +155,7 @@ SHAPES = {
     # type's ``followers`` names and who never chose has no row
     "follows": ('"member|Type/id"', "member ref how at"),
     "office_drafts": ("the file's id (signed, opaque)", "ref field origin base working name contentType modified "
-                                                        "editors lock joined was refused updated_at in_force past saves save_result conflict words coedit"),
+                                                        "editors lock joined was refused updated_at in_force past saves save_result conflict words coedit left"),
     # a comment written inside an office file that Nova has sent on (nova/integrations/wopi.py ``_tell_mentioned``): one
     # row per comment text, so a saved file sends each new comment or reply once; ``key``, ``sent_key`` and ``thread``
     # (the first comment's ``key``) are those of nova/filecomments.py, ``sent_to`` the members it was sent to
