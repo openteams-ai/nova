@@ -14,7 +14,9 @@ from nova.integrations import tapas
 from nova.sign_in_groups import check_map
 from nova.web.server import App
 from test_mcp_oidc import app, claims, jwt, provider, rpc  # noqa: F401
+from test_owner_alone_pages import sign_in
 from test_tapas_auth import ALICE, BOB, Viewer, admit_as, tapas_env, tapas_id  # noqa: F401
+from test_web import server  # noqa: F401
 
 DESK, DIRECTOR, MANAGER = "workshop-front-desk", "workshop-director", "workshop-manager"
 
@@ -290,7 +292,11 @@ def test_a_members_page_says_what_came_with_the_sign_in(owners, admin):
     assert "From their sign-in" in Viewer(admin.app, **{"x-tapas-groups": "ops"}).get(f"/team/{alice}")[1]
 
 
-def test_the_page_is_there_only_where_a_gateway_signs_people_in(hub, monkeypatch):
-    monkeypatch.delenv("NOVA_AUTH", raising=False)
-    app = App(hub)
-    assert not any("sign-in-groups" in str(link[0]) for _, links in app._settings(M(hub, "rana")) for link in links)
+def test_without_a_gateway_the_page_is_in_no_menu_and_only_decides_what_waits(hub, server):  # noqa: F811
+    """A database that comes from behind a gateway may hold a list that waits: its link on the home page leads somewhere."""
+    hub.propose_sign_in_groups(M(hub, "rana"), {"ops": [DESK]})
+    assert not any("sign-in-groups" in str(link[0]) for _, links in App(hub)._settings(M(hub, "rana")) for link in links)
+    page, _ = sign_in(hub, server, "rana")
+    code, said = page("GET", "/settings/sign-in-groups")
+    assert code == 200 and "This Nova signs people in itself" in said and "Waiting for approval" in said
+    assert "Propose the change" not in said and page("POST", "/settings/sign-in-groups", {"group-0": "crew"})[0] in (404, 405)

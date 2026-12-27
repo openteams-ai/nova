@@ -26,8 +26,8 @@ class PolicyPages:
         R("POST", r"/settings/declared/(?P<key>[a-z][a-z0-9_]*)", self.post_declared)
         R("GET", r"/settings/frames", self.page_frames)
         R("POST", r"/settings/frames/(?P<verb>propose|look)", self.post_frames)
-        if self.tapas:  # only where a gateway signs people in
-            R("GET", r"/settings/sign-in-groups", self.page_sign_in_groups)
+        R("GET", r"/settings/sign-in-groups", self.page_sign_in_groups)   # everywhere: a list that waits is decided on it
+        if self.tapas:  # changed only where a gateway signs people in
             R("POST", r"/settings/sign-in-groups", self.post_sign_in_groups)
         R("POST", r"/settings/policy/(?P<verb>approve|withdraw)", self.post_policy_verb)
 
@@ -188,8 +188,9 @@ class PolicyPages:
         me, hub = req["me"], self.hub
         now, owner = hub.sign_in_map(), self._owner(me)
         table = "".join(f'<tr><th scope="row">{e(g)}</th><td>{e(self._role_words(gives))}</td></tr>' for g, gives in now.items())
-        form = ""
-        if owner:
+        form = "" if self.tapas else ('<p class="muted">This Nova signs people in itself, so the list gives nobody anything here. It '
+                                      'is used where a gateway signs people in.</p>')
+        if owner and self.tapas:
             seen = "".join(f'<option value="{e(g)}"></option>' for g in hub.sign_in_groups_seen())
             waits = hub.policy_pending("sign_in", hub.SIGN_IN_GROUPS)   # a new proposal replaces it: it starts from it
             start = waits["payload"]["map"] if waits else now
