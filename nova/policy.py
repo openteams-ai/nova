@@ -26,7 +26,7 @@ from .store import DESC
 
 KINDS = {"setting": "setting", "hosted": "model off the premises",
          "internet": "internet access", "overlay": "overlay change", "access": "access list",
-         "frames": "Frames every agent is given"}
+         "frames": "Frames every agent is given", "sign_in": "groups people get by signing in"}
 CORE_LABELS = {"jurisdiction": "Jurisdiction", "privacy_law": "Privacy law", "data_residency": "Where the data stays"}
 
 
@@ -162,6 +162,8 @@ class PolicyMixin:
             return self._access_words(row)
         if kind == "frames":
             return self._frames_words(row)
+        if kind == "sign_in":
+            return self._sign_in_words(row)
         if kind == "setting":
             now = self.organization.get(key)
             if key in self.declared_groups():
@@ -357,6 +359,8 @@ class PolicyMixin:
             return self.access_href(row["key"])
         if row["kind"] == "frames":
             return "/settings/frames"
+        if row["kind"] == "sign_in":
+            return "/settings/sign-in-groups"
         return {"setting": self.setting_href(row["key"])}.get(row["kind"], "/settings/data-location")
 
     def setting_href(self, key: str) -> str:

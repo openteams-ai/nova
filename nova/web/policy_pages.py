@@ -26,6 +26,9 @@ class PolicyPages:
         R("POST", r"/settings/declared/(?P<key>[a-z][a-z0-9_]*)", self.post_declared)
         R("GET", r"/settings/frames", self.page_frames)
         R("POST", r"/settings/frames/(?P<verb>propose|look)", self.post_frames)
+        if self.tapas:  # only where a gateway signs people in
+            R("GET", r"/settings/sign-in-groups", self.page_sign_in_groups)
+            R("POST", r"/settings/sign-in-groups", self.post_sign_in_groups)
         R("POST", r"/settings/policy/(?P<verb>approve|withdraw)", self.post_policy_verb)
 
     # ------------------------------------------------------------------------------------------ shared
@@ -162,6 +165,62 @@ class PolicyPages:
         except Invalid as exc:
             self._render(req, self.page_declared, key=key, error=str(exc), kept=given)
         return self.page_declared(req, key, done="Proposed. A second policy owner approves it.")
+
+    # ------------------------------------------------------------------------------------------ groups from signing in
+    NEW_ROWS = 3   # the empty rows under the list, for groups to add
+
+    def _sign_in_rows(self, rows: list[tuple[str, list[str]]]) -> str:
+        """The list as a form: a card for each group of the sign-in, with the groups here to tick."""
+        offered = [r for r in self.hub.roles() if not r.get("agents_only")]
+        priv, out = self.hub.privileged_roles(), []
+        for i, (name, gives) in enumerate(rows):
+            boxes = "".join(
+                f'<label class="radio multi"><input type="checkbox" class="opt-input" name="gives-{i}" value="{e(r["id"])}"'
+                f'{" checked" if r["id"] in gives else ""}> {e(r["name"])}'
+                f'{" <small>approves changes or manages members</small>" if r["id"] in priv else ""}</label>' for r in offered)
+            out.append(f'<div class="card stack"><div class="field"><label>Group where people sign in<input name="group-{i}" '
+                       f'value="{e(name)}" maxlength="150" list="groups-seen" autocomplete="off"></label></div>'
+                       f'<fieldset class="choices options"><legend>{e("What " + name + " gives here" if name else "Gives here")}'
+                       f'</legend>{boxes}</fieldset></div>')
+        return "".join(out)
+
+    def page_sign_in_groups(self, req, error: str = "", done: str = "", kept: list | None = None):
+        me, hub = req["me"], self.hub
+        now, owner = hub.sign_in_map(), self._owner(me)
+        table = "".join(f'<tr><th scope="row">{e(g)}</th><td>{e(self._role_words(gives))}</td></tr>' for g, gives in now.items())
+        form = ""
+        if owner:
+            seen = "".join(f'<option value="{e(g)}"></option>' for g in hub.sign_in_groups_seen())
+            rows = kept if kept is not None else [*now.items()] + [("", [])] * self.NEW_ROWS
+            form = (f'<form method="post" action="/settings/sign-in-groups" class="settings stack" style="max-width:760px">'
+                    f'<h2>Change the list</h2><p class="muted">Empty a name to take its row away.</p>{self._sign_in_rows(rows)}'
+                    f'<datalist id="groups-seen">{seen}</datalist>{NOTE}<div class="filters"><button class="primary">Propose the '
+                    f'change</button></div></form>')
+        body = (f'{self._flash(error, done, req)}<p class="muted">People are in groups where they sign in. This list says what '
+                f'each of those gives them here, from their next visit; one that is not on it gives nothing. Who leaves a group '
+                f'there loses here what only it gave. Groups given to someone on their own page stay.</p>{self._view_only(me)}'
+                f'{self._waiting(req, "sign_in")}'
+                + (f'<table class="kv"><tr><th>Group where people sign in</th><th>Gives here</th></tr>{table}</table>' if now
+                   else '<p>No group gives anything yet.</p>') + form)
+        return self.layout(req, "Groups from signing in", body, crumbs=[("/settings", "Settings"), (None, "Groups from signing in")])
+
+    def post_sign_in_groups(self, req):
+        f, hub = self.form(req), self.hub
+        rows = []
+        for i in range(sum(1 for k in f if k.startswith("group-"))):
+            name = str(f.get(f"group-{i}", "")).strip()
+            if name:
+                rows.append((name, self._many(f, f"gives-{i}")))
+        try:
+            wanted = {}
+            for name, gives in rows:
+                if name in wanted:
+                    raise Invalid(f"{name} is listed twice")
+                wanted[name] = gives
+            hub.propose_sign_in_groups(req["me"], wanted, str(f.get("note", "")))
+        except Invalid as exc:
+            self._render(req, self.page_sign_in_groups, error=str(exc), kept=rows + [("", [])] * self.NEW_ROWS)
+        return self.page_sign_in_groups(req, done="Proposed. A second policy owner approves it.")
 
     # ------------------------------------------------------------------------------------------ where the data goes
     def _server_words(self) -> str:

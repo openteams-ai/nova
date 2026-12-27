@@ -48,14 +48,27 @@ whatever the peer's address. `X-Tapas-Id` is the person's Tapas name: unique, ne
 The others are for display. A request without it is a 401, and so is a name that is not one Tapas makes.
 
 - **A name Nova knows** is that member. A member who is switched off is refused, not asked again.
-- **A name Nova does not know** is made a member at once, by the name and email Tapas sends, in no group: they have what
-  everyone in the organization has. Who reaches Nova at all is the app's sharing, so nobody is added by hand; an admin
-  gives groups on the member's page, and switches someone off to keep them out. It is on the track (`member.joined`). A
+- **A name Nova does not know** is made a member at once, by the name and email Tapas sends, with the groups their sign-in
+  gives them (below): with none, they have what everyone in the organization has. Who reaches Nova at all is the app's
+  sharing, so nobody is added by hand; an admin switches someone off to keep them out. It is on the track (`member.joined`). A
   person is never matched by a name or an email, so two people of one name are two members: the Team page shows an admin
   the Tapas name each signs in as.
 - **The name and the email** are Tapas's: when they change there, they change here at the next visit
   (`member.details_changed`). A member a seed's load linked to a Tapas name (below) keeps their name: what they did
   before was done by the person of that name.
+- **Groups come with the sign-in.** Settings > Groups from signing in keeps one list: for each group people are in where
+  they sign in (`X-Tapas-Groups`; a `/` in front makes no difference), the groups here it gives. A group that is not on it
+  gives nothing. A policy owner proposes the list and a second one approves it, signed: whoever runs the sign-in decides who
+  is in a group there, so a group that approves changes may be given this way, and nobody is asked each time. An overlay may
+  bring a list (`organization.sign_in_groups`); the organization's own replaces it.
+  - It is read at every visit. Who leaves a group there loses here what only it gave (`member.roles_changed`, by "their
+    sign-in"). A group given on the member's page stays, and their page says which came with the sign-in: those are not taken
+    away by hand.
+  - A smaller list takes groups away when it is approved; a larger one gives at each person's next visit.
+  - The organization is never left without a policy owner or someone who manages members: that group is kept until someone
+    else is in it (`member.sign_in_group_kept`).
+  - A call over MCP follows the `groups` of the token, when it has them, but only ever takes away: a model gives a person
+    nothing.
 - **Before the organization has an owner** nobody joins: whoever is to be the first owner must not become a plain member
   first.
 - **An organization that asks first** (Settings > Organization, "Ask before joining"; `ask_to_join`) makes nobody a member
@@ -69,7 +82,7 @@ The others are for display. A request without it is a 401, and so is a name that
   someone may put another's on their own account. The card warns when another open request or a member has the same
   email. Admitting leaves the invite in place until it is withdrawn, or the admin ticks "use this invite".
 - **The first owner** is the name in `NOVA_TAPAS_OWNER`: on a fresh install, their first visit makes them the owner. Later
-  owners join like anyone and are given the groups.
+  owners join like anyone and are in the groups their sign-in gives, or are given them.
 - **Signing** asks for no passphrase. The signature event itself records the person's Tapas name and that they signed in
   through Tapas (`through`), and the signature covers it. Nova holds no token of theirs to check, so this is what it can
   say.
@@ -316,8 +329,8 @@ Tapas, or a seed from a Nova that was not on Tapas) name an owner:
 - **Every other member's Tapas name is cleared** (and the hash kept of it for MCP calls, the owner's own old one
   included): those names no longer sign anyone in.
 - **A cleared person cannot be given their old record back.** When they open Nova they are a **new** member (for Jo
-  Tremblay, whose seeded record is `jo`, the new one is `jo-tremblay-1a2b3c4d`), in no group until an admin gives them
-  one. The old record keeps its history, its groups and whatever is assigned to it, has no Tapas name, and no page or
+  Tremblay, whose seeded record is `jo`, the new one is `jo-tremblay-1a2b3c4d`), in the groups their sign-in
+  gives, if any. The old record keeps its history, its groups and whatever is assigned to it, has no Tapas name, and no page or
   command links a Tapas name to it. Hand its work on to the new member, and switch the old one off. To keep people on
   their own records, load on the same Tapas with no owner named.
 - **Everything the seed carried that signs someone in is ended,** the owner's own too: every API and MCP token is

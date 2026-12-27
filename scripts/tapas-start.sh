@@ -21,7 +21,7 @@
 #                        overlay's definitions in force, no people and no records. Nova keeps its files in the database and
 #                        runs that copy, so it is read only when the database is empty (and for a seed that carries none)
 #   NOVA_TAPAS_OWNER     the first owner's Tapas name: their first visit makes them the organization's owner, with the overlay's
-#                        agents sponsored by them; everyone else is a member from their first visit, in no group
+#                        agents sponsored by them; everyone else is a member from their first visit
 #   NOVA_SEED            a seed to load into an empty database instead of init (scripts/tapas_seed.py): a path under the
 #                        app's home folder, or s3://<bucket>/<key> (with the NOVA_BACKUP_S3_* settings)
 #   NOVA_SEED_SHA256     the seed's sha256 (`nova seed save` prints it): any other seed is refused. A seed whose own overlay

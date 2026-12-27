@@ -102,6 +102,7 @@ class McpPages:
                 member = self.hub.member_by_tapas_hash(claims["iss"], claims["sub"])
             except Denied as exc:
                 return 403, JSON, _rpc(mcp.INVALID_REQUEST, str(exc))
+            member = self.hub.follow_token_groups(member, claims)
             cred, model = self._model_credential(claims), claims["azp"]
         else:
             got = self.hub.credential(bearer) if bearer else None

@@ -59,6 +59,7 @@ from pathlib import Path
 from . import definitions, hooks, remarks
 from . import overlay_scripts
 from .fields import check_spec, normalize
+from .sign_in_groups import check_map
 
 # Overlays (an organization's own choices on the base organization) are normally in the client's own tree, found through
 # NOVA_OVERLAYS (a path list, os.pathsep) or passed by path. The directory beside the source holds the examples.
@@ -1249,6 +1250,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                          f"name it something else")
     mod = _load_module(pack_dir, pack_id, code) if run_code and code else None
     script_ns = overlay_scripts.run(pack_dir, pack_dir.name, scripts, mod) if run_code and scripts else None
+    check_map(doc["organization"].get("sign_in_groups"), f"the {kind} {pack_dir.name}: organization.sign_in_groups")
     pack = Pack(id=pack_id, dir=pack_dir, organization=doc["organization"], roles=list(doc.get("groups", [])), on_base=kind == "organization",
                 data_classes=list(doc.get("schemes", [])), members=member_rows(doc),
                 access=copy.deepcopy(doc.get("access") or {}),
@@ -1881,7 +1883,7 @@ SETTING_KINDS = ("text", "number", "yes_no", "words", "person", "choice", "url")
 SETTING_FIELD_KEYS = {"name", "label", "kind", "help", "choices", "min", "max", "required"}
 SETTING_GROUP_KEYS = {"key", "label", "description", "fields", "remark"}
 CORE_ORGANIZATION_KEYS = {"id", "name", "code", "kind", "timezone", "phone", "email", "address", "website", "escalation_role",
-                          "shortcuts", "office_format", "blank_kinds", "search_seconds", "ask_to_join", "jurisdiction", "privacy_law", "data_residency", "logo", "requires_core", "requires",
+                          "shortcuts", "office_format", "blank_kinds", "search_seconds", "ask_to_join", "sign_in_groups", "jurisdiction", "privacy_law", "data_residency", "logo", "requires_core", "requires",
                           "version", "replaces", "replaces_types", "needs", "needs_groups"}
 
 

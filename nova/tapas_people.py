@@ -4,7 +4,7 @@ Tapas's gateway signs a person in and names them (``nova/integrations/tapas.py``
 that: which member a Tapas name is (``external_id``), the member a first visit makes (``join_from_sign_in``), the first
 owner (``NOVA_TAPAS_OWNER``), the same person found over MCP by the hash Tapas puts in their name.
 
-Whoever the gateway lets through is a member from their first visit, in no group: who gets that far is decided where
+Whoever the gateway lets through is a member from their first visit, in the groups their sign-in gives (if any): who gets that far is decided where
 people sign in. An organization that would rather be asked says so (``ask_to_join``): then a name that is nobody yet
 leaves one open **access request**, which an admin admits, and an admin may make **invites** ahead by email.
 
@@ -104,7 +104,7 @@ class TapasMixin:
 
     def join_from_sign_in(self, who: tapas.Viewer, *, subject_hash: str = "") -> dict:
         """The member the signed-in person is, made now when they are nobody here yet: a person by the name the sign-in
-        gives, in no group, so with what everyone in the organization has and nothing else. Two first visits at once make
+        gives, in no group yet (``follow_sign_in``), so with what everyone in the organization has. Two first visits at once make
         one member. They are never matched by a name or an email, which are not proof of anything.
 
         Their id ends in the hash of their sign-in: people choose the name they are shown by, and it must not give them
@@ -131,9 +131,11 @@ class TapasMixin:
         return self.member(mid)
 
     def follow_sign_in(self, member: dict, who: tapas.Viewer) -> dict:
-        """The member, with the name and the email their sign-in gives now: they are kept where people sign in, not here.
+        """The member, with the name, the email and the groups (``nova/sign_in_groups.py``) their sign-in gives now: they are
+        kept where people sign in, not here.
         What the sign-in leaves out stays as it was. A member a seed's load linked to whoever runs this host
         (``seed.link_owner``) keeps their name: what they did before was done by the person of that name."""
+        member = self.follow_sign_in_groups(member, who.groups)
         said = {"name": _spaced(who.name), "email": str(who.email or "").strip()}
         if not any(v and v != member.get(k) for k, v in said.items()) or member["id"] in self._linked_at_seed():
             return member

@@ -90,8 +90,10 @@ SHAPES = {
     # members, roles and what they may do
     # external_id: the Tapas name of the person (unique; ``Hub.member_by_tapas``). tapas_hash: the full sha256 of their
     # Tapas identity (iss, newline, sub), kept once an MCP call matched it to them (``Hub.member_by_tapas_hash``)
+    # sign_in: {groups, gave, kept}: the groups they are in where they sign in, and which of theirs here came that way
+    # (``nova/sign_in_groups.py``)
     "members": ("id", "id kind name title email sponsor status profile prefs created_at answers_from external_id "
-                      "tapas_hash"),
+                      "tapas_hash sign_in"),
     # Nova as a Tapas app (nova/tapas_people.py): who asked to be added, and the emails an admin invited ahead
     "access_requests": ("the Tapas name", "id username email display groups at seen_at"),
     "access_invites": ("the email, lower-cased", "email roles invited_by at"),

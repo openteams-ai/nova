@@ -94,8 +94,8 @@ class TapasPages:
             return ""
         if not hub.asks_to_join():
             return ('<p class="muted" id="access">Whoever can open Nova is a member from their first visit, by the name they '
-                    'sign in with and in no group. Give them their groups on their page; switch someone off to keep them '
-                    'out.</p>')
+                    'sign in with. Their groups come with their sign-in, as <a href="/settings/sign-in-groups">Settings</a> '
+                    'says, and any others are given on their page. Switch someone off to keep them out.</p>')
         reasons = self._role_reasons(me)
         rows = []
         for r in hub.access_requests(me):

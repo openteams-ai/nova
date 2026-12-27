@@ -1144,6 +1144,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                   "globe"),
                  *([("/settings/frames", "Frames", "the context every agent is given, from the Frames registry", "skill")]
                    if self.hub.frames_offered() else []),
+                 *([("/settings/sign-in-groups", "Groups from signing in", "what the groups people are in where they sign in "
+                     "give them here", "team")] if self.tapas else []),
                  *[(f"/settings/declared/{g['key']}", g["label"], g["description"] or "this organization's own settings",
                     "sliders") for g in self.hub.declared_groups().values()],
                  ("/settings/connections", "Connections (MCP)", "servers agents and tools connect to", "plug")]
@@ -1394,8 +1396,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         return ('<h2>New people</h2><div class="field"><label class="radio multi"><input type="checkbox" class="opt-input" '
                 f'name="ask_to_join" value="1" aria-describedby="h-join"{" checked" if asks else ""}> <span>Ask before '
                 'joining</span></label><small class="help" id="h-join">Ticked, someone new waits on the Team page until a '
-                'member admin adds them. Not ticked, whoever can open Nova is a member from their first visit, in no group: '
-                'they see what everyone in the organization sees.</small></div>'
+                'member admin adds them. Not ticked, whoever can open Nova is a member from their first visit, with '
+                'the groups their sign-in gives them.</small></div>'
                 '<input type="hidden" name="_ask_to_join" value="1">')
 
     def post_organization(self, req):
@@ -1875,10 +1877,15 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         names = {r["id"]: r["name"] for r in self.hub.roles()}
         return ", ".join(f'<a href="/records/UserGroup/{e(g)}">{e(names.get(g, g))}</a>' for g in gids)
 
-    def _member_groups(self, m: dict) -> str:
-        """The groups a member is in, on their page: each linked to the group's own page, where who else is in it is read."""
+    def _member_groups(self, m: dict, told: bool = False) -> str:
+        """The groups a member is in, on their page: each linked to the group's own page, where who else is in it is read.
+        ``told``: with which came with their sign-in, and from which group there."""
         links = self._group_links(m["roles"])
-        return (f'<h2 id="groups">Groups</h2><p>{links}</p>' if links else
+        came = self.hub.sign_in_from(m) if told else {}
+        said = "; ".join(f'{self._role_words(r)} ({", ".join(gs) if gs else "kept: the organization needs someone in it"})'
+                         for r, gs in came.items())
+        note = f'<p class="muted">From their sign-in: {e(said)}.</p>' if said else ""
+        return (f'<h2 id="groups">Groups</h2><p>{links}</p>{note}' if links else
                 '<h2 id="groups">Groups</h2><p class="muted">Not in any group yet.</p>')
 
     def _role_words(self, roles) -> str:
@@ -6064,8 +6071,9 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
 
     def _role_boxes(self, have=(), pending=(), held: set[str] | None = None,
                     reasons: dict[str, str] | None = None, kind: str | None = None,
-                    me: dict | None = None) -> str:
-        """The role checkboxes: the roles the viewer gives at once first, then those that wait, each saying why. A group
+                    me: dict | None = None, fixed: dict | None = None) -> str:
+        """The role checkboxes: the roles the viewer gives at once first, then those that wait, each saying why. ``fixed``:
+        the ones that came with the member's sign-in, with where from: shown, and not changed here. A group
         for agents only is not offered to a person (``kind`` "person"), nor one for people only to an agent or a service;
         where the kind is not known yet (the form that adds a member) each is marked, and the page's script hides it while
         the other kind is chosen."""
@@ -6079,6 +6087,11 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         waiting = any(r["id"] in reasons for r in roles)
         out = []
         for i, r in enumerate(roles):
+            if r["id"] in (fixed or {}):
+                out.append(f'<label class="radio multi"><input type="hidden" name="roles" value="{e(r["id"])}"><input '
+                           f'type="checkbox" class="opt-input" checked disabled> {e(r["name"])} <small>from their sign-in'
+                           f'{e(" (" + ", ".join(fixed[r["id"]]) + ")") if fixed[r["id"]] else ""}</small></label>')
+                continue
             if waiting and r["id"] in reasons and (i == 0 or roles[i - 1]["id"] not in reasons):
                 out.append('<p class="muted role-wait-head">These wait for a second policy owner'
                            + (" (or you, as the organization's owner, may approve alone)"
@@ -6231,7 +6244,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         own = ""
         if mid == me["id"] and m["kind"] == "person" and not self.tapas:  # your own profile holds it
             own = self._own_passphrase(me, *passphrase)
-        body = (self._values(info) + self._member_groups(m) + own + token + "".join(actions) + off_form + sp
+        body = (self._values(info) + self._member_groups(m, told=may_see_actions) + own + token + "".join(actions) + off_form + sp
                 + (f'<section class="member-history"><h2>History</h2>{self._events(about, me, raw=False)}</section>'
                    if about else "")
                 + ("<h2>Recent actions</h2>" + self._events(events, me, raw=False) if may_see_actions else ""))
@@ -6694,7 +6707,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                     if owner_path else "")
             out.append(f'<h2>Change groups</h2><form method="post" action="/team/{e(mid)}/roles" class="card">{note}'
                        f'<fieldset class="choices options"><legend>Groups {e(m["name"])} is in</legend>'
-                       f'{self._role_boxes(m["roles"], pending["roles"] if pending else (), reasons=self._role_reasons(me, m["kind"], hub.db.members.get(m["sponsor"] or "") if m["kind"] != "person" else None), kind=m["kind"], me=me)}</fieldset>'
+                       f'{self._role_boxes(m["roles"], pending["roles"] if pending else (), reasons=self._role_reasons(me, m["kind"], hub.db.members.get(m["sponsor"] or "") if m["kind"] != "person" else None), kind=m["kind"], me=me, fixed=hub.sign_in_from(m))}</fieldset>'
                        f'<button>{"Ask for these groups" if owner_path else "Save groups"}</button></form>')
         owner = me.get("kind") == "person" and hub.is_policy_owner(me)
         if ((admin or owner) and m["kind"] == "person" and mid != me["id"] and m["status"] == "active"

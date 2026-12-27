@@ -55,6 +55,7 @@ from .activity import ActivityMixin
 from .history import HistoryMixin
 from .journey import JourneyMixin
 from .owners import OwnersMixin, Package
+from .sign_in_groups import SignInGroupsMixin
 from .tapas_people import TapasMixin
 from .handover import HandOverMixin
 from .retype import RetypeMixin
@@ -313,7 +314,7 @@ class _OutsideCalls:
 
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin,
-          RetypeMixin, HandOverMixin, TapasMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin, DeletionMixin):
+          RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin, DeletionMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None):
@@ -5144,6 +5145,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"there is no group {', '.join(bad)}")
         before = set(target["roles"])
         wanted = set(roles)
+        theirs = self.sign_in_gave(target)
+        if theirs - wanted:  # it would come back at their next visit
+            raise Invalid(f"{', '.join(self._role_name(r) for r in sorted(theirs - wanted))} came with {target['name']}'s "
+                          f"sign-in: it goes when they leave the group there that gives it, or when the list of what each "
+                          f"group gives changes (Settings, Groups from signing in)")
         if wanted - before:
             self._refuse_web_roles(target, wanted)  # refused when asked, not only when approved
         raised = (wanted - before) & self.privileged_roles()
@@ -5158,7 +5164,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 return target
         with self.db:
             if raised:
-                req = self._request_for(actor, mid, roles=sorted(wanted))
+                req = self._request_for(actor, mid, roles=sorted(wanted), **({"sign_in": sorted(theirs)} if theirs else {}))
                 self._settle_approval(f"roles:{mid}")  # a new request replaces the one that waited
                 seq = self.track.append(actor, "member.roles_requested", member_ref(mid),
                                         data={"roles": sorted(wanted), "needs_approval": sorted(raised),
@@ -5197,7 +5203,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         with self.db:
             self.db.del_setting(f"role_request:{mid}")
             self._settle_approval(f"roles:{mid}")
-            self._apply_roles(actor, mid, set(target["roles"]), set(req["roles"]), approved_from=req["by"], alone=extra)
+            # what came with their sign-in is as it is now, not as it was when this was asked
+            wanted = (set(req["roles"]) - set(req.get("sign_in") or ())) | self.sign_in_gave(target)
+            self._apply_roles(actor, mid, set(target["roles"]), wanted, approved_from=req["by"], alone=extra)
         return self.member(mid)
 
     def withdraw_roles(self, actor: dict, mid: str) -> None:
@@ -5210,7 +5218,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.track.append(actor, "member.roles_withdrawn", member_ref(mid))
 
     def _apply_roles(self, actor: dict, mid: str, before: set, after: set, approved_from: str | None = None,
-                     alone: dict | None = None) -> None:
+                     alone: dict | None = None, why: dict | None = None) -> None:
         if before == after:
             return
         with self.db:
@@ -5237,7 +5245,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.credentials_within_reach(actor, f"{self.member(mid)['name']}'s groups changed")
             self.track.append(actor, "member.roles_changed", member_ref(mid),
                               data={"added": sorted(after - before), "removed": sorted(before - after),
-                                    **({"asked_by": approved_from} if approved_from else {}), **(alone or {})},
+                                    **({"asked_by": approved_from} if approved_from else {}), **(alone or {}),
+                                    **(why or {})},
                               signed=({"member": mid, "added": sorted(after - before), "removed": sorted(before - after),
                                        "meaning": self._alone_meaning(f"I give {target['name']} these groups")}
                                       if alone else None))
