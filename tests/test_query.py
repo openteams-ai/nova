@@ -109,6 +109,7 @@ def test_order_by_the_built_in_names(chores):
     assert first == ["F", "E", "D", "C", "B", "A"]  # newest first
     assert names(chores, "amara", "type = Chore ORDER BY updated") == ["A", "B", "C", "D", "E", "F"]
     keys = [r["meta"]["key"] for r in rows(chores, "amara", "type = Chore ORDER BY key").rows]
+    assert names(chores, "amara", f"key = {keys[1]}") == names(chores, "amara", f"key in ('{keys[1].lower()}')") == ["B"]  # no quotes needed
     assert keys == sorted(keys, key=lambda k: (k.rsplit("-", 1)[0], int(k.rsplit("-", 1)[1])))
 
 
@@ -159,13 +160,50 @@ ERRORS = [
                                                 "language yet", 17),
     ("type = Chore AND created >= today", "`created`: when a record was first made is not in the language yet", 17),
     ("type = Chore AND due = nowhen", "Due: 'nowhen' is not a date (write it 2026-01-31)", 23),
-    ("type = Chore AND sum(points) = 3", "sum() is not part of a query", 0),
+    ("type = Chore AND sum(points) = 3", "sum() is not part of a query", 17),
 ]
 
 
 @pytest.mark.parametrize("src,message,pos", ERRORS)
 def test_a_syntax_error_says_what_is_wrong_and_where(chores, src, message, pos):
     assert refused(chores, src) == (message, pos)
+
+
+def test_a_value_that_does_not_fit_its_field_is_an_error_at_its_place_not_an_empty_list(chores):
+    dates = "a date (2026-01-31, today, today - 7d)"
+    for src, message, pos in (
+            ("updated <= 2026-13-45", "updated: '2026-13-45' is not a date (write it 2026-01-31)", 11),
+            ("type = Chore AND due = me", f"`due` is compared with {dates}", 23),
+            ("type = Chore AND due <= 7", "Due: '7' is not a date (write it 2026-01-31)", 24),
+            ("type = Chore AND points < today - 7d", "`points` is compared with a number", 26),
+            ("type = Chore AND flag = 7", "Flag: '7' is not yes or no", 24),
+            ("type = Chore AND assignee = today", "`assignee` is compared with a person's name, or me", 28),
+            ("type = Chore AND status in (open, today)", "`status` is compared with one of its choices", 34),
+            ("state = me", "`state` is compared with the name of a state", 8),
+            ("type = Chore AND 3 = points", "a condition starts with the name of a field: state = open", 17),
+            ("type = Chore AND today", "a condition is a field, an operator and a value: state = open", 17),
+            ("type = Chore AND status", "what `status` is compared with is missing: write status = a value, or status is not empty", 17)):
+        assert refused(chores, src) == (message, pos), src
+    # what does fit is read as it was: a number written for words, a yes or no field alone, a value worked out
+    chores.create_record(M(chores, "amara"), "Chore", {"title": "5", "status": "done"})
+    assert found(chores, "type = Chore AND title = 5") == ["5"]
+    assert found(chores, "type = Chore AND flag") == ["A", "D"] and found(chores, "type = Chore AND flag = yes") == ["A", "D"]
+    assert found(chores, "type = Chore AND points = 2 + 1") == ["A"] and found(chores, "type = Chore AND points > -1 AND points < 3") == ["D"]
+
+
+def test_a_long_or_deep_query_is_refused_and_a_long_chain_is_not_too_deep_for_the_database(chores):
+    assert refused(chores, "(" * 30 + "type = Chore")[0] == "brackets go at most 20 deep"
+    assert refused(chores, " OR ".join(["key = x"] * 101))[0] == "a query holds at most 100 conditions"
+    assert refused(chores, "x" * 5000) == ("a query is at most 4000 characters", 4000)
+    many = " OR ".join(f"points = {i}" for i in range(4, 99))
+    assert found(chores, f"type = Chore AND ({many})") == ["B", "C"]
+
+
+def test_a_choice_is_named_as_it_is_kept_or_as_a_page_says_it(hub):
+    _in_force(hub, CHORE.replace('choices = ["low", "medium", "high", "urgent"]',
+                                 'choices = ["low", "not-now"]\nlabels = { "not-now" = "Some other day" }'), "Chore")
+    hub.create_record(M(hub, "amara"), "Chore", {"title": "A", "priority": "not-now"})
+    assert found(hub, "type = Chore AND priority = not-now") == found(hub, 'type = Chore AND priority = "some other day"') == ["A"]
 
 
 def test_a_query_that_is_not_text_a_reader_can_use_is_an_error_not_a_crash(chores):
@@ -488,7 +526,7 @@ def test_in_folder_keeps_what_a_record_holds_and_under_what_is_below_it_at_any_d
     assert found(hub, 'type = Sheet AND under "Binder one" AND title = s1a') == ["s1a"]
     assert rows(hub, "amara", 'under "Binder one"').total == 4
     message, pos = refused(hub, 'under "Nowhere"')
-    assert message.startswith("folder: no record is called 'Nowhere'") and pos == 0
+    assert message.startswith("folder: no record is called 'Nowhere'") and pos == 6
     assert refused(hub, 'under "Binder"')[0].startswith("folder: ")  # a name that more than one (or none) has
 
 
@@ -501,7 +539,6 @@ def test_a_search_gets_a_time_limit_and_one_that_runs_past_it_is_too_costly(chor
     monkeypatch.setattr(Cursor, "max_time_ms", lambda self, ms: (asked.append(ms), real(self, ms))[1])
     assert rows(chores, "amara", "type = Chore", max_ms=1234).total == 6
     assert 1234 in asked  # the limit reaches the database
-    assert query.DEFAULT_MAX_MS == 2000
     store = type(chores.db.records)
 
     was = store.find

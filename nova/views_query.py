@@ -695,8 +695,15 @@ class Where:
             return _truthy(self.val(n[1]))
         if op == "not":
             return {"$not": [self.cond(n[1])]}
-        if op in ("and", "or"):
-            return {f"${op}": [self.cond(n[1]), self.cond(n[2])]}
+        if op in ("and", "or"):  # a chain of them side by side: the database takes only so many levels one inside another
+            parts, todo = [], [n]
+            while todo:
+                x = todo.pop()
+                if x[0] == op:
+                    todo += [x[2], x[1]]
+                else:
+                    parts.append(self.cond(x))
+            return {f"${op}": parts}
         if op == "cmp":
             return self.cmp(n[1], self.val(n[2]), self.val(n[3]))
         return _truthy(self.val(n))
@@ -752,6 +759,25 @@ class Where:
                                      "sum of fields is for a table or a list widget)")
             return _lit(expr.evaluate(n, {"today": self.today, **self.fixed}))
         return self.cond(n)
+
+
+def face_stages(versions: str, faces: dict[str, dict], at: str = "") -> list[dict]:
+    """The stages that put the revision in force in the place of a draft (``Hub.faces``: ``{Type/id: its version row}``) in
+    each record of a pipeline, or in the record a reference named (``at``: the ``h0`` of :meth:`Pipeline._hop`), so all that
+    reads the record after them reads what its page shows: its values, and never the draft's. ``versions``: the
+    collection the versions are kept in. Nothing for no such record."""
+    if not faces:
+        return []
+    refs = sorted(faces)
+    data, rid = (f"{at}.data", f"${at}._id") if at else ("data", "$_id")
+    which = {"$let": {"vars": {"i": {"$indexOfArray": [{"$literal": refs}, rid]}}, "in": {"$cond": [
+        {"$gte": ["$$i", 0]}, {"$arrayElemAt": [{"$literal": [faces[r]["_id"] for r in refs]}, "$$i"]}, ""]}}}
+    return [{"$set": {"_face": which}},
+            {"$lookup": {"from": versions, "localField": "_face", "foreignField": "_id",
+                         "pipeline": [{"$project": {"data": 1}}], "as": "_face"}},
+            {"$set": {data: {"$cond": [{"$gt": [{"$size": "$_face"}, 0]}, {"$mergeObjects": [
+                {"$arrayElemAt": ["$_face.data", 0]}, {"meta": f"${data}.meta"}]}, f"${data}"]}}},
+            {"$unset": "_face"}]
 
 
 class Pipeline:

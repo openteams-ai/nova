@@ -4,6 +4,7 @@ import ast
 import json
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -458,6 +459,60 @@ def test_find_by_key_names_a_record_or_work_and_nothing_to_who_may_not_read_it(h
                          "role": "workshop-technician", "status": "open", "title": "On no record"})
     got = call(hub, "core", "amara", "find_by_key", {"key": f"{code}-999"})["structuredContent"]
     assert got == {"key": f"{code}-999", "item": "item-loose"}
+
+
+def test_query_records_finds_what_the_search_page_finds_for_the_same_member(hub):
+    """``query_records``: the page's rows in the page's order, the total and the columns asked for, held to what the member
+    may read; what is wrong with a query is a tool error that says at which character."""
+    from test_listing import CHORE, DOSSIER, _in_force
+    from test_search_advanced_page import names as listed, total
+    from test_web import token as web_token
+    _in_force(hub, CHORE, "Chore")
+    _in_force(hub, DOSSIER, "Dossier")
+    amara = M(hub, "amara")
+    for title, due, cost in (("A", "2026-01-10", "10.00"), ("B", "2026-02-01", "250.50"), ("C", "2026-03-15", "99.99")):
+        hub.create_record(amara, "Chore", {"title": title, "due": due, "cost": cost, "status": "open", "assignee": "amara"})
+    hub.create_record(amara, "Dossier", {"title": "Sealed dossier"})
+    app = App(hub, dev=False)
+
+    def page(mid, q):
+        return app.respond("GET", "/search/advanced?" + urllib.parse.urlencode({"q": q}),
+                           {"authorization": f"Bearer {web_token(hub, mid)}"}, b"")[2].decode()
+    tool = next(t for t in mcp.tools(hub, "core", M(hub, "jo")) if t["name"] == "query_records")
+    assert tool["annotations"]["readOnlyHint"] is True and "state_changed" not in json.dumps(tool["inputSchema"]) + tool["description"]
+    asked = "type = Chore AND status = open AND due >= 2026-01-31 ORDER BY due DESC"
+    got = call(hub, "core", "amara", "query_records", {"query": asked, "columns": ["cost", "due", "colour"]})["structuredContent"]
+    assert [r["title"] for r in got["records"]] == ["C", "B"] == listed(page("amara", asked)) and got["total"] == 2
+    assert got["records"][0]["fields"] == {"cost": "99.99", "due": "2026-03-15"} and got["records"][0]["key"].startswith("CHO-")
+    assert got["notes"] == ["no field `colour` on Chore: that column is left out"]
+    second = call(hub, "core", "amara", "query_records", {"query": asked, "limit": 1, "offset": 1})["structuredContent"]
+    assert [r["title"] for r in second["records"]] == ["B"] and (second["total"], second["offset"]) == (2, 1)
+    # jo reads chores and not their cost, nor any dossier
+    everything = "updated >= 2020-01-01 AND (type = Chore OR type != Chore)"
+    for mid in ("amara", "jo"):
+        out = call(hub, "core", mid, "query_records", {"query": everything, "limit": 200})["structuredContent"]
+        assert total(page(mid, everything)).startswith(f"{out['total']} record")
+        assert ("Dossier" in {r["type"] for r in out["records"]}) == (mid == "amara") and ("DOS-1" in json.dumps(out)) == (mid == "amara")
+    less = call(hub, "core", "jo", "query_records", {"query": asked, "columns": ["cost", "due"]})
+    assert less["structuredContent"]["records"][0]["fields"] == {"due": "2026-03-15"} and "99.99" not in json.dumps(less)
+    for hidden, invented in (("type = Dossier", "type = Dossiex"), ("type = Chore AND cost > 5", "type = Chore AND cosx > 5")):
+        one, two = (call(hub, "core", "jo", "query_records", {"query": q}) for q in (hidden, invented))
+        assert one["isError"] and json.dumps(one).replace("Dossier", "Dossiex").replace("cost", "cosx") == json.dumps(two)
+    bad = call(hub, "core", "amara", "query_records", {"query": "type = Chore AND due <= soon"})
+    assert bad["isError"] and bad["structuredContent"]["error"] == "invalid"
+    assert bad["structuredContent"]["problems"] == ["at character 25: Due: 'soon' is not a date (write it 2026-01-31)"]
+    assert "at character 25" in bad["content"][0]["text"]
+
+
+def test_query_records_says_when_a_search_was_stopped(hub, monkeypatch):
+    from nova import query
+    from nova.records import TooCostly
+
+    def slow(*a, **k):
+        raise TooCostly(2000)
+    monkeypatch.setattr(query, "run", slow)
+    out = call(hub, "core", "amara", "query_records", {"query": "type = Customer"})
+    assert out["isError"] and "the search took longer than 2 seconds, so it was stopped: name a type" in out["content"][0]["text"]
 
 
 POLICY = '''id = "Policy"

@@ -190,6 +190,7 @@ Useful `organization` settings:
 | `escalation_role` | the group that gets work nobody else can take, and events no workflow took |
 | `office_format` | `word` (the default) or `opendocument`: what an exported record or list is made as (Word and Excel, or OpenDocument); Settings > Organization > Office files, "Exports are made as" |
 | `blank_kinds` | the blank files offered to start a document from: a list of extensions (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`), at least one. A new organization starts with `odt`, `ods` and `odp`; an older one without the key follows `office_format` (Word, Excel and PowerPoint, or the OpenDocument three). Only kinds the field `accept`s and Collabora can edit are offered; Settings > Organization > Office files, "Blank files offered" |
+| `search_seconds` | the longest one advanced search may take, in seconds, from 1 to 30 (2 when it is not set); Settings > Organization, "Advanced search" |
 | `shortcuts` | record types listed first in the sidebar; `"start:<workflow>"` puts a workflow on the top bar |
 | `agent_rules` | sentences said to every agent of the organization in its system prompt, such as "You never give legal advice" (but not to a skill that says `"organization_rules": false`: a module's, whose work is in no trade's words) |
 | `organization.outbox.<channel>` | how long a queued message may wait before someone is asked to deliver it by hand |
@@ -901,12 +902,95 @@ Filters on different fields must all hold. `sort=field` runs low to high and `so
 the order its choices are listed); records with no value come last. The list page shows each filter as a chip that clears
 alone, and a form to add one. A field the reader may not read (its scheme) is never filtered or sorted on: the list
 leaves it out and says so, and a value a person's directive withholds is read as nothing there. Filters and sort run in
-the database (`nova/listing.py`, over `views_query.Where`); this is not a query language.
+the database (`nova/listing.py`, over `views_query.Where`). This is not a query language: for one, see [Advanced search](#advanced-search).
 
 A member keeps up to 20 of these lists as **saved filters** (their own, kept in `members.prefs.filters`): **Save filter**
 on a filtered list, then **Your saved filters** (`/me/filters`) to rename or delete one. A saved filter belongs to the
 list it was saved on: it is shown under *Saved filters* in the sidebar while they are in that type's pages (not on another
 type's list, nor on the list of the type above or under it), and while they may read its type; one on a type they may not read is refused when saved.
+
+### Advanced search
+
+A question over several fields, or several types, is a query. **Advanced search** is linked from the search page and is at
+`/search/advanced`; the filters of a type's list open there as a query ("Open as a query"). The query is the address
+(`?q=`, with `cols=` for the columns and `page=`), so a search can be bookmarked or sent, and whoever opens it finds what
+*they* may read. Nothing is written in a definition: the language reads the types in force.
+
+```
+type = Document AND status = draft AND keeper = me ORDER BY updated DESC
+type in (Task, Bug) AND state in ("In review", "Blocked") AND due <= endOfMonth() ORDER BY due DESC, key
+type = Task AND owner.name = "Website refresh" AND assignee is empty
+text ~ "thermal sensor" AND updated >= today - 7d
+type = Task AND (priority = high OR due < today) AND in folder PRJ-1
+```
+
+A condition is a field, an operator and a value. Conditions are joined by `AND`, `OR` and `NOT`, in any case, with brackets;
+`AND` binds before `OR`.
+
+| Operator | Example | Finds |
+|---|---|---|
+| `=` `!=` | `status = open`, `status != open` | records with the value, or without it (one with no value is "without it"); a list field: that hold it, or do not |
+| `<` `<=` `>` `>=` | `points >= 3`, `due < 2026-02-01` | numbers and dates in that order |
+| `in` `not in` | `status in (open, review)` | any of the values, or none of them |
+| `is empty` `is not empty` | `assignee is empty` | records with no value there, or with one |
+| `~` | `text ~ "thermal sensor"` | records that have every one of the words, or words that start so. Only for `text`, and joined to the rest by `AND` |
+| `in folder` | `in folder "Site work"` | what the folder (or space, project or package) holds directly |
+| `under` | `under PRJ-1` | what it holds at any depth |
+| `ORDER BY` | `ORDER BY due DESC, key` | the order: low to high, or `DESC` for high to low; records with no value come last |
+
+Every record has these, whatever its type; any other field needs its type first (`type = Task`, or `type in (Task, Bug)`
+when each of them has the field):
+
+| Name | What it is |
+|---|---|
+| `type` | the record type, by its name, its label or its plural |
+| `key` | the record's key: `key = ENG-12` |
+| `state` | where it is in its lifecycle, by the state's name or its label: `state = "In review"` |
+| `updated` | when it last changed |
+| `text` | its words (only with `~`) |
+
+A field is named as the type names it (`due`, not "Due date"), and a field of the record a reference points at by a dot:
+`owner.name`. A value of more than one word goes in quotes, single or double. A number, a date (`2026-01-31`) and a key
+(`PRJ-1`) need none. A reference takes a name, a key, a code or an address, as a list's filter does.
+
+| Value | What it is |
+|---|---|
+| `me` | the reader |
+| `myGroups()` | the groups the reader is in, for a field that holds groups |
+| `today`, `today - 7d` | the organization's date, and days (`d`), weeks (`w`), months (`m`) or years (`y`) from it |
+| `startOfWeek()` | Monday of this week |
+| `startOfMonth()`, `endOfMonth()` | the first and the last day of this month |
+
+A date compared with a time is the whole of that day: `updated = 2026-01-31` is any time in it.
+
+**Help with writing one.** What may come next (fields, operators that fit the field, values) is offered under the box as a
+query is typed: the arrows pick one, Enter or Tab takes it, and Ctrl and Space asks for it. "Build it with a form" writes the
+query from rows of a field, a test and a value; the text is all there is, and the form is drawn from it. A query that
+cannot be read is said in words, with the place marked, and lists nothing.
+
+**What a reader is told.** Rows, totals, order, suggestions and errors are the reader's own. A record they may not read is not
+found, not counted and not offered. A type or a field they may not read is answered as one that does not exist, in the same
+words. A document being revised is found by the revision in force, not by its draft, except by who works on the draft. What
+a template holds is left out, as in a list, unless the query asks for a folder.
+
+**Deleted records** are left out, as in a list, and a deleted folder is not found by its name, its key or its address. A type
+with a state to put a record aside in (`gone`: a draft discarded, a folder removed) is the one exception: name that state and they are
+found, `status = discarded` or `state in (draft, discarded)`. Only naming it does so: `status != draft`, `not in` and `NOT`
+speak of the records that are there. A record that still names a deleted one is found by it, through a field
+(`owner.name`) or by its key, as a view has it.
+
+**Limits.** A page shows 50 records (200 at most over MCP). A query follows at most 3 references, has at most 100
+conditions and 4000 characters, and a list of values at most 100. A folder condition reads at most 5000 records. The database
+works for at most `search_seconds` (2, unless the organization sets it) on the page and as long again on the total: when
+only the total takes longer, the page keeps its rows and says there is no total. Export has the first 200 records, with the
+columns shown; every record of a type is a policy owner's export, from its list.
+
+**Beside a list's filters.** The filters above are for one type, one test for each field, and all of them must hold; they are
+picked, shown as chips and can be saved. A query can ask `OR` and `NOT`, across types, through a reference and in a folder.
+
+A model connected over MCP asks the same with the `core` server's tool `query_records` (`query`, and `columns`, `limit` and
+`offset`): the same records in the same order as the page has for the member it acts for, or an error that says at which
+character the query is wrong.
 
 ## 5. A capability any organization can install: a module
 

@@ -238,24 +238,33 @@ def record_rows(hub, member, rt, rec) -> list[tuple[str, str]]:
     return rows
 
 
-def list_table(hub, member, rt, recs) -> tuple[list[str], list[list]]:
-    """The list's columns (its title, status and the fields the list shows), then id and dates: header and rows."""
-    lc = rt.lifecycle
-    cols = visibility.shown(hub, member, rt, schema.list_columns(rt))
+def list_table(hub, member, rt, recs, columns=None) -> tuple[list[str], list[list]]:
+    """The list's columns (its title, status and the fields the list shows, or ``columns``, ``nova.query.Column``), then id
+    and dates: header and rows. ``rt``: the type the records are listed as, or None for records of any type."""
+    from . import query
+    columns = query.columns_of(hub, member, rt) if columns is None else columns
     reach = hub.reach(member)  # once for the whole list: a reference to a record out of reach shows its ref only
-    kinds = any(r.get("resourceType", rt.id) != rt.id for r in recs)  # a family's list says each one's own type
-    header = ([rt.label] + (["Type"] if kinds else []) + (["Status"] if lc else []) + [f["label"] for f in cols]
-              + ["id", "Date", "Last updated", "Version"])
+    own = {t: hub.record_type_for_reading(t) or rt for t in {r.get("resourceType") or rt.id for r in recs}}
+    kinds = rt is None or any(r.get("resourceType", rt.id) != rt.id for r in recs)  # a family's list says each one's own type
+    staged = rt.lifecycle if rt is not None else any(t is not None and t.lifecycle for t in own.values())
+    header = ([rt.label if rt is not None else "Record"] + (["Type"] if kinds else []) + (["Status"] if staged else [])
+              + [c.label for c in columns] + ["id", "Date", "Last updated", "Version"])
     rows = []
     for r in recs:
         meta = r.get("meta") or {}
-        own = hub.record_type_for_reading(r.get("resourceType") or rt.id) or rt
-        row = ([hub.title(r)] + ([own.label] if kinds else []) + ([str(schema.first(r, lc["path"]) or "")] if lc else []))
-        for f in cols:
+        mine = own[r.get("resourceType") or rt.id]
+        lc = rt.lifecycle if rt is not None else mine.lifecycle if mine is not None else None
+        row = ([hub.title(r)] + ([mine.label if mine is not None else r.get("resourceType")] if kinds else [])
+               + ([str(schema.first(r, lc["path"]) or "") if lc else ""] if staged else []))
+        for c in columns:
+            f = c.field_of(hub, r)
+            if f is None:
+                row.append("")
+                continue
             v = schema.first(r, f["path"]) if f["type"] in ("number", "decimal") and "*" not in f["path"] else None
             row.append(v if isinstance(v, (int, float, decimals.Decimal)) and not isinstance(v, bool)
                        else value_words(hub, member, f, r, reach))
-        row += [r.get("id", ""), schema.record_date(rt, r), meta.get("lastUpdated", ""), meta.get("versionId", "")]
+        row += [r.get("id", ""), schema.record_date(rt or mine, r), meta.get("lastUpdated", ""), meta.get("versionId", "")]
         rows.append(row)
     return header, rows
 
@@ -619,21 +628,48 @@ def records_list(hub, member, rtype: str, fmt: str, *, text: str | None = None, 
             - hub.count_records(member, rtype)) if every else 0
     refs = [f"{r.get('resourceType') or rtype}/{r['id']}" for r in recs]
     stamp = utcnow()[:10]
-    header, rows = list_table(hub, member, rt, recs)
-    if fmt == "csv":
-        body = csv_bytes(header, rows)
-    elif fmt == "ods":
-        body = ods(rt.plural, header, rows)
-    elif fmt == "xlsx":
-        body = office_write.xlsx(rt.plural, header, rows)
-    else:
-        what = rt.plural + (f' matching "{text}"' if text and not every else "")
-        body = print_html(rt.plural, [("h1", what), ("note", f"{len(recs)} records. {_stamp(hub, member)}"),
-                                      ("table", header, rows)], uncontrolled=_uncontrolled(rt, hub, member)).encode()
+    body = _list_file(hub, member, fmt, rt.plural, rt.plural + (f' matching "{text}"' if text and not every else ""),
+                      list_table(hub, member, rt, recs), _uncontrolled(rt, hub, member))
     _log(hub, member, refs, fmt, what=f"records:{rtype}",
          data={"type": rtype, "bulk": every, **({"search": text} if text and not every else {}), "left_out": left})
     return Export(body, fmt, safe_filename(f"{rtype}-{'all' if every else 'list'}-{stamp}", FORMATS[fmt][2]),
                   len(recs), left)
+
+
+def _list_file(hub, member, fmt: str, name: str, what: str, table: tuple[list[str], list[list]], uncontrolled: str) -> bytes:
+    """A list as a file: its header and rows (``list_table``) as csv, a spreadsheet, or a page to print headed ``what``."""
+    header, rows = table
+    if fmt == "csv":
+        return csv_bytes(header, rows)
+    if fmt == "ods":
+        return ods(name, header, rows)
+    if fmt == "xlsx":
+        return office_write.xlsx(name, header, rows)
+    return print_html(name, [("h1", what), ("note", f"{len(rows)} records. {_stamp(hub, member)}"),
+                             ("table", header, rows)], uncontrolled=uncontrolled).encode()
+
+
+def query_formats(hub) -> list[str]:
+    """What the records a query finds export to: as a list does (``offered``)."""
+    return ["csv", SHEET[hub.office_format()], "print"]
+
+
+def query_list(hub, member, src: str, fmt: str, columns: list[str] | None = None) -> Export:
+    """What the query ``src`` finds (``nova/query.py``), as its page lists it for the member: the same records in the same
+    order, with the columns named, at most ``query.MAX_LIMIT`` of them from the first. (Every record of a type is a bulk
+    export, which is a policy owner's: ``records_list``.) Raises ``query.QueryError`` and ``TooCostly`` as the page's search."""
+    from . import query
+    _check_format(fmt, query_formats(hub) + [f for f in SHEET.values() if f not in query_formats(hub)], "a search")
+    found = query.run(hub, member, src, limit=query.MAX_LIMIT)
+    recs = _framed(hub, member, found.rows)
+    rt = found.types[0] if len(found.types) == 1 else None
+    cols, _ = query.choose(hub, member, found.types, columns or [])
+    kept = next((t for t in (hub.record_type_for_reading(r["resourceType"]) for r in recs) if t is not None and t.version), rt)
+    body = _list_file(hub, member, fmt, rt.plural if rt is not None else "Records", f"Search: {src}",
+                      list_table(hub, member, rt, recs, cols), _uncontrolled(kept, hub, member))
+    _log(hub, member, [f"{r['resourceType']}/{r['id']}" for r in recs], fmt, what="records",
+         data={"type": rt.id if rt is not None else "", "bulk": False, "query": src, "left_out": 0})
+    return Export(body, fmt, safe_filename(f"search-{utcnow()[:10]}", FORMATS[fmt][2]), len(recs), 0)
 
 
 def gather(hub, member, ref: str) -> tuple[list[dict], int]:

@@ -1366,6 +1366,11 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 f'<small class="help">What a person may start a new document from, instead of attaching a file: only the kinds '
                 f'a field accepts are offered there. A file of any kind is always taken by name, or attached already completed.'
                 f'</small><input type="hidden" name="_blank_kinds" value="1">'
+                f'<h2>Advanced search</h2><div class="field"><label>Longest one search may take, in seconds<input '
+                f'type="number" name="search_seconds" min="1" max="{self.hub.SEARCH_SECONDS_MAX}" '
+                f'value="{e(str((kept or {}).get("search_seconds") or self.hub.search_ms() // 1000))}" '
+                f'aria-describedby="h-search"></label><small class="help" id="h-search">a query that needs longer stops, and '
+                f'says so. Empty: {self.hub.SEARCH_SECONDS} seconds</small></div>'
                 f'<h2>Shortcuts</h2><p class="muted">On the work sidebar and the top bar, for everyone who may use '
                 f'them. Modules add their own.</p><fieldset class="choices options"><legend>Records</legend>{chips}'
                 f'</fieldset>' + (f'<fieldset class="choices options"><legend>Start work</legend>{starts}</fieldset>'
@@ -1386,6 +1391,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         changes["escalation_role"] = f.get("escalation_role", "")
         if f.get("office_format"):
             changes["office_format"] = f["office_format"]
+        if "search_seconds" in f:
+            changes["search_seconds"] = f["search_seconds"]
         if f.get("_blank_kinds"):
             got = f.get("blank_kinds", [])
             changes["blank_kinds"] = got if isinstance(got, list) else [got]

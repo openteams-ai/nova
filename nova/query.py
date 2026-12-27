@@ -10,7 +10,7 @@ It is the condition language of ``expr.py`` (its tokens, its parser and its node
 in and ``views_query.Where`` turns into a database expression), with a thin front end for people: a field is its bare
 name (``due``, not ``record.due``); ``=`` is ``==``; a bare word on the right is a value (``status = released``);
 ``AND``, ``OR``, ``NOT``, ``IN`` and ``ORDER BY`` are written in any case; ``in (a, b)`` is a list; ``field is empty``
-and ``field is not empty``. Values are data in the pipeline, never text to parse: a string holding ``$where`` or a brace
+and ``field is not empty``; a date (``2026-01-31``) and a record's key (``PRJ-1``) need no quotes. Values are data in the pipeline, never text to parse: a string holding ``$where`` or a brace
 is only a string to compare with.
 
 Built-in names: ``type`` (a record type, by its name, label or plural), ``key``, ``state`` (the lifecycle state, by
@@ -22,6 +22,18 @@ written without a time, compared with a time (``updated <= '2026-01-05'``), is t
 any depth below it, found through the owner chain. A field of a reference is followed once (``owner.name``), for one
 type only, and at most three references are followed in a query. A value is on the right of an operator; a field
 is never compared with another field.
+
+A record is found, shown and ordered as the reader's own page of it has it. One being revised is, to who has no part in
+the revision, the version in force: the draft's words are not matched (``Hub.search_records``' ``as_seen``). What a
+pattern holds (a template's contents) is left out, as a list leaves it out, unless the query asks for a folder.
+
+A deleted record (``nova/deletion.py``) is left out, and a deleted folder is not found or walked through. One its lifecycle put
+aside is found by a condition that names that state (``status = discarded``), with what is said together with it, and by no
+other: ``!=``, ``NOT`` and the word anywhere else ask for nothing that was put aside (``_Compiler.names_aside``).
+
+A query reads at most :data:`MAX_LIMIT` records a page, follows :data:`MAX_HOPS` references, and the database works on it
+for at most the organization's ``search_seconds``. What may come next at the cursor, and a query as the rows of a form,
+are ``nova/query_help.py``.
 
 Not yet: ``state_changed`` (when a record entered its state, which needs the state's own time on the record) and
 ``created`` (the time of its first version, which its row does not keep yet). A field of a type needs ``type = X`` (or
@@ -44,6 +56,7 @@ from typing import NamedTuple
 
 from . import expr
 from . import listing
+from . import schema
 from . import views_query as vq
 from . import visibility
 from .records import TooCostly  # noqa: F401 - what a caller of ``run`` catches
@@ -51,8 +64,10 @@ from .records import TooCostly  # noqa: F401 - what a caller of ``run`` catches
 MAX_LIMIT = 200
 MAX_HOPS = 3
 MAX_LIST = 100
+MAX_QUERY = 4000       # characters of a query
+MAX_CONDITIONS = 100
+MAX_DEPTH = 20         # brackets one inside another
 MAX_FOLDER_RECORDS = 5000
-DEFAULT_MAX_MS = 2000
 NOT_YET = {"state_changed": "when a record entered its state is not in the language yet",
            "created": "when a record was first made is not in the language yet"}
 KEYWORDS = {"and", "or", "not", "in", "is", "empty", "order", "by", "asc", "desc", "under", "folder"}
@@ -60,10 +75,16 @@ FUNCTIONS = ("myGroups", "startOfWeek", "startOfMonth", "endOfMonth")
 VALUE_WORDS = ("me", "today", "true", "false", "null")
 BUILTIN = ("type", "key", "state", "updated")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+DATES = ("date", "datetime")
+NUMBERS = ("number", "decimal")
+# what a field of each kind is compared with, as an error says it
+WANTS = {"string": "words", "choice": "one of its choices", "boolean": "true or false", "number": "a number", "decimal": "a number",
+         "date": "a date (2026-01-31, today, today - 7d)", "datetime": "a date or a time (2026-01-31, today, today - 7d)",
+         "member": "a person's name, or me", "reference": "the name or the key of a record"}
 
 TOKEN = re.compile(
     r"""\s*(?:(?P<date>\d{4}-\d{2}-\d{2}(?![A-Za-z0-9_]))|(?P<shift>[+-]\s*\d{1,4}\s*[dwmy](?![A-Za-z0-9_]))"""
-    r"""|(?P<num>\d+(?:\.\d+)?)|(?P<str>'[^']*'|"[^"]*")"""
+    r"""|(?P<key>[A-Za-z][A-Za-z0-9]{0,7}-\d{1,9}(?![A-Za-z0-9_]))|(?P<num>\d+(?:\.\d+)?)|(?P<str>'[^']*'|"[^"]*")"""
     r"""|(?P<op>==|!=|<>|<=|>=|=|<|>|~|\(|\)|\[|\]|,|\+|-|\*|/)"""
     r"""|(?P<word>[A-Za-z_](?:[A-Za-z0-9_]|-(?=[A-Za-z_]))*(?:\.[A-Za-z_](?:[A-Za-z0-9_]|-(?=[A-Za-z_]))*)*))""")
 
@@ -104,12 +125,36 @@ def _tokens(src: str) -> list[tuple[str, str, int, str]]:
             raise QueryError(f"cannot read the query near {src[pos:pos + 12]!r}", pos)
         kind, text = m.lastgroup, m.group(m.lastgroup)
         val = text
-        if kind == "date":
+        if kind in ("date", "key"):  # neither needs quotes
             kind, val = "str", f"'{text}'"
         elif kind == "op":
             val = {"=": "==", "<>": "!="}.get(text, text)
         out.append((kind, val, m.start(m.lastgroup), text))
         pos = m.end()
+
+
+def tokens(src: str) -> list[tuple[str, str, int, str]]:
+    """The tokens of ``src`` up to the first thing that is none: what completion and an error's place look at."""
+    try:
+        return _tokens(src)
+    except QueryError as exc:
+        return _tokens(src[:exc.pos]) if exc.pos else []
+
+
+NAME = re.compile(r"[A-Za-z_](?:[A-Za-z0-9_]|-(?=[A-Za-z_]))*")  # a field's name, or a value that needs no quotes
+PATH = re.compile(rf"{NAME.pattern}(?:\.{NAME.pattern})*")
+
+
+def word(text: str) -> str | None:
+    """``text`` as a value of the language: as it is when it reads as one word (or a number, a date or a key), else in quotes.
+    None for a text with both kinds of quote, which cannot be written."""
+    text = str(text)
+    if NAME.fullmatch(text) and text.lower() not in KEYWORDS and text.lower() not in VALUE_WORDS and text not in expr.CALLS \
+            and text not in FUNCTIONS or re.fullmatch(r"\d+(\.\d+)?|\d{4}-\d{2}-\d{2}|[A-Za-z][A-Za-z0-9]{0,7}-\d{1,9}", text):
+        return text
+    if '"' not in text:
+        return f'"{text}"'
+    return f"'{text}'" if "'" not in text else None
 
 
 class _Parser(expr.Parser):
@@ -210,11 +255,11 @@ class _Parser(expr.Parser):
         return ("list", items)
 
     def folder(self):
-        at = self.at()
         mode = "under" if self.take()[1].lower() == "under" else "in"
         if mode == "in":
             self.take()  # folder
         kind, val = self.peek()
+        at = self.at()
         if kind not in ("str", "word"):
             self.fail(f"the folder is missing after {'under' if mode == 'under' else 'in folder'}: write its key or name "
                       f"in quotes")
@@ -234,6 +279,8 @@ class _Parser(expr.Parser):
             if self.rhs and val.lower() not in VALUE_WORDS and val not in expr.CALLS:
                 self.take()
                 return ("lit", val, at)
+        if kind == "op" and val not in ("(", "["):  # expr says the text ends too early, of whatever is no value
+            self.fail(f"unexpected {self.meta[i][3]!r} in the query")
         node = super().atom()
         return (*node, at) if node[0] in ("lit", "path") else node
 
@@ -249,6 +296,8 @@ def _words(message: str) -> str:
 
 
 def _conjuncts(n) -> list:
+    while n[0] == "truthy" and n[1][0] in ("and", "or", "not", "cmp", "text", "empty", "folder", "truthy"):
+        n = n[1]  # a condition in brackets of its own
     return _conjuncts(n[1]) + _conjuncts(n[2]) if n[0] == "and" else [n]
 
 
@@ -267,7 +316,16 @@ def _contains(n, kind: str):
 def parse(src: str) -> Query:
     """The query ``src`` says. Raises :class:`QueryError` (with the offset of what is wrong)."""
     src = src or ""
+    if len(src) > MAX_QUERY:
+        raise QueryError(f"a query is at most {MAX_QUERY} characters", MAX_QUERY)
     toks = _tokens(src)
+    joins = depth = 0
+    for kind, val, at, raw in toks:
+        joins += kind == "word" and raw.lower() in ("and", "or", "not")
+        depth += (val in ("(", "[")) - (val in (")", "]")) if kind == "op" else 0
+        if joins >= MAX_CONDITIONS or depth > MAX_DEPTH:
+            raise QueryError(f"a query holds at most {MAX_CONDITIONS} conditions" if depth <= MAX_DEPTH else
+                             f"brackets go at most {MAX_DEPTH} deep", at)
     cut = next((j for j in range(len(toks) - 1) if toks[j][0] == "word" and toks[j][3].lower() == "order"
                 and toks[j + 1][0] == "word" and toks[j + 1][3].lower() == "by"), None)
     where = toks[:cut] if cut is not None else toks
@@ -336,13 +394,26 @@ def _order(toks, src: str) -> list:
 # ------------------------------------------------------------------------------------------------ compiling
 class Compiled(NamedTuple):
     """What the hub searches with: ``kin`` (the types, readable ones only; empty: nothing to search), ``match`` (a
-    database condition, or None), ``order``, ``text`` (the words, or None) and ``joins`` (the stages that bring in
-    the records a reference follows)."""
+    database condition, or None), ``order``, ``text`` (the words, or None), ``joins`` (the stages that bring in
+    the records a reference follows), ``types`` (the record types the query names, none for every type) and ``aside`` (it
+    asks for records put aside by their lifecycle, by the name of that state: ``match`` says which)."""
     kin: list
     match: dict | None
     order: dict | None
     text: str | None
     joins: list | None
+    types: list = []
+    aside: bool = False
+
+
+def find_type(hub, member, text: str):
+    """The record type ``text`` names (its id, its label or its plural, in any case) among those ``member`` may read, or
+    None: a type they may not read is, to them, no type."""
+    low = text.strip().lower()
+    for tid, rt in hub.record_types().items():
+        if low in (tid.lower(), str(rt.label).lower(), str(rt.plural).lower()) and hub.may_read(member, tid):
+            return rt
+    return None
 
 
 class _Info:
@@ -362,14 +433,14 @@ class _Compiler:
         self.infos: dict[str, _Info] = {}
         self.hops: set[str] = set()
         self.joins: list = []
+        self.folders: list[tuple[list, list]] = []   # for each folder asked for: what it holds, and what of it is put aside
 
     # ---- types
     def _type(self, text: str, at: int):
-        low = text.strip().lower()
-        for tid, rt in self.hub.record_types().items():
-            if low in (tid.lower(), str(rt.label).lower(), str(rt.plural).lower()) and self.hub.may_read(self.member, tid):
-                return rt
-        raise QueryError(f"no type {text!r}", at)
+        rt = find_type(self.hub, self.member, text)
+        if rt is None:
+            raise QueryError(f"no type {text!r}", at)
+        return rt
 
     def readable_types(self) -> list[str]:
         return [t for t in self.hub.record_types() if self.hub.may_read(self.member, t)]
@@ -408,9 +479,12 @@ class _Compiler:
         per, kinds = [], set()
         for rt in self.scope:
             f = listing._find(rt, name)
-            if f is None or f["type"] not in listing.FILTER_TYPES or "*" in f["path"] or f.get("show", True) is False \
-                    or self.columns(rt).hidden(f):
+            if f is None or "*" in f["path"] or f.get("show", True) is False or self.columns(rt).hidden(f):
                 raise self._unknown(name, at, rt)
+            if f["type"] not in listing.FILTER_TYPES:  # one they read, and are told of
+                what = ("holds writing: search its words with text ~ \"words\"" if f["type"] in ("text", "markdown")
+                        else "holds more than one value can be compared with")
+                raise QueryError(f"`{name}` on {rt.label} {what}", at)
             per.append((rt, f))
             kinds.add((f["type"], bool(f.get("list"))))
         if len(kinds) > 1:
@@ -448,7 +522,9 @@ class _Compiler:
         pipe = self.columns(rt).pipe
         before = len(pipe.stages)
         self.exprs[name] = pipe.read(col)
-        self.joins += pipe.stages[before:]
+        if len(pipe.stages) > before:  # followed for the first time: the record it names, as its own page shows it
+            self.joins += [*pipe.stages[before:], *vq.face_stages(self.hub.db.record_versions.c.name, self.hub.faces(
+                self.member, self.hub.family(target.id)), f"h{pipe.hops[ref['path']]}")]
         self.hops.add(head)
         today = self.today.isoformat()
         self.infos[name] = _Info(name, inner["type"], [(target, inner)],
@@ -459,19 +535,26 @@ class _Compiler:
     def _builtin(self, low: str) -> _Info:
         if low == "state":
             per = {}
-            for rt in (self.scope or [self.hub.record_type(t) for t in self.readable_types()]):
-                if rt is not None and rt.lifecycle:
-                    per[rt.id] = self.columns(rt).status(rt.lifecycle["path"])
+            for rt in self.staged():
+                per[rt.id] = self.columns(rt).status(rt.lifecycle["path"])
             self.exprs["state"] = self.by_type(per) if per else None
         info = _Info(low, "datetime" if low == "updated" else "string", [], {}, False)
         self.infos[low] = info
         return info
 
+    def staged(self) -> list:
+        """The types in scope (all they may read, with none) whose records have a state. It is read by whoever reads the
+        type: a state has no scheme of its own (``schema``)."""
+        types = self.scope or [self.hub.record_type(t) for t in self.readable_types()]
+        return [rt for rt in types if rt is not None and rt.lifecycle]
+
     # ---- values
     def _value(self, info: _Info, lit: tuple):
         text, at = lit[1], (lit[2] if len(lit) > 2 else 0)
-        if not isinstance(text, str):
+        if text is None or not isinstance(text, (str, bool)) and info.kind in NUMBERS:
             return lit
+        if not isinstance(text, str):  # title = 5: the words as they were written
+            text = next((t[3] for t in tokens(self.q.src) if t[2] == at), str(text))
         if info.name == "type":
             rt = self._type(text, at)
             return ("list", [("lit", k) for k in self.hub.family(rt.id)])
@@ -480,6 +563,10 @@ class _Compiler:
         if info.name == "updated":
             if not DAY.match(text.strip()):
                 raise QueryError("updated is compared with a date or a time (write it '2026-01-31')", at)
+            try:
+                listing._day(text.strip()[:10])
+            except listing._Bad as exc:
+                raise QueryError(f"updated: {exc}", at) from None
             return ("lit", text.strip(), at)
         if info.name == "state":
             return self._state(text, at)
@@ -488,10 +575,25 @@ class _Compiler:
             who = self._member(text)
             if who:
                 return ("lit", who, at)
+        if info.kind == "choice":
+            text = self._choice(info, text)
         try:
             return ("lit", reader.value(text), at)
         except listing._Bad as exc:
             raise QueryError(f"{reader.f['label']}: {exc}", at) from None
+
+    def _choice(self, info: _Info, text: str) -> str:
+        """A choice as it is kept, from the words a page says it in ("In review"); as typed when it is no such words."""
+        low = text.strip().lower()
+        for rt, f in info.per:
+            choices = f.get("choices") or []
+            if low in (str(c).lower() for c in choices):
+                return text
+            state = bool(rt.lifecycle) and f["path"] == rt.lifecycle["path"]
+            for c in choices:
+                if low == (rt.state_label(c) if state else schema.choice_label(f, c)).lower():
+                    return c
+        return text
 
     def _member(self, text: str) -> str | None:
         """The id of the one person called ``text`` (their name), or None to read it as an id or ``me``."""
@@ -503,8 +605,8 @@ class _Compiler:
     def _state(self, text: str, at: int):
         low = text.strip().lower()
         ids = []
-        for rt in (self.scope or [self.hub.record_type(t) for t in self.readable_types()]):
-            for st in ((rt.lifecycle or {}).get("states") or []) if rt is not None else []:
+        for rt in self.staged():
+            for st in rt.states():
                 if low in (str(st).lower(), rt.state_label(st).lower()) and st not in ids:
                     ids.append(st)
         if not ids:
@@ -518,7 +620,9 @@ class _Compiler:
             return self.path(n)
         if op in ("and", "or"):
             return (op, self.rewrite(n[1]), self.rewrite(n[2]))
-        if op in ("not", "truthy"):
+        if op == "truthy":
+            return self.alone(n[1])
+        if op == "not":
             return (op, self.rewrite(n[1]))
         if op == "empty":
             return self.empty(n[1])
@@ -527,7 +631,7 @@ class _Compiler:
         if op == "cmp":
             return self.cmp(n)
         if op == "call":
-            raise QueryError(f"{n[1]}() is not part of a query", 0)
+            raise QueryError(f"{n[1]}() is not part of a query", next((t[2] for t in tokens(self.q.src) if t[3] == n[1]), 0))
         if op in ("shift", "neg"):
             return (op, self.rewrite(n[1]), *n[2:])
         if op == "arith":
@@ -535,6 +639,17 @@ class _Compiler:
         if op == "list":
             return ("list", [self.rewrite(x) for x in n[1]])
         return n
+
+    def alone(self, n):
+        """What stands with no operator: a condition in brackets, or a yes or no field (``flag``: it is yes)."""
+        if n[0] in ("and", "or", "not", "cmp", "empty", "folder", "truthy"):
+            return self.rewrite(n)
+        info = self.info_of(self.rewrite(n)) if n[0] == "path" else None
+        if info is None:
+            raise QueryError("a condition is a field, an operator and a value: state = open", _at(n))
+        if info.kind != "boolean" or info.many:
+            raise QueryError(f"what `{info.name}` is compared with is missing: write {info.name} = a value, or {info.name} is not empty", _at(n))
+        return ("truthy", self.rewrite(n))
 
     def path(self, n):
         name = n[1]
@@ -586,7 +701,7 @@ class _Compiler:
         left = self.rewrite(a)
         info = self.info_of(left)
         if info is None:
-            return ("cmp", sym, left, self.rewrite(b))
+            raise QueryError("a condition starts with the name of a field: state = open", _at(a))
         at = a[2] if len(a) > 2 else 0
         if sym == "in":
             items = b[1] if b[0] == "list" else [b]
@@ -601,13 +716,13 @@ class _Compiler:
 
     def one(self, info: _Info, left, sym: str, b, at: int):
         """``left sym b`` for one value (a value of an ``in`` is ``==``)."""
-        if b[0] == "lit" and isinstance(b[1], str):
+        if b[0] == "lit":
             hit = self.revising(info, b)
             if hit is not None:
                 return hit if sym != "!=" else ("not", hit)
             b = self._value(info, b)
         else:
-            b = self.rewrite(b)
+            b = self.worked_out(info, b)
         if info.name in ("type", "state") or info.many:
             if sym not in ("==", "!="):
                 raise QueryError(f"{info.name} is compared with = or in, not {sym}", at)
@@ -633,25 +748,91 @@ class _Compiler:
             return _on_day(sym, left, b)
         return ("cmp", sym, left, b)
 
+    def worked_out(self, info: _Info, b):
+        """A value the query works out (``me``, ``today - 7d``, ``myGroups()``, ``3 * 4``), when it is of the field's kind."""
+        n = b
+        while n[0] in ("shift", "neg"):
+            n = n[1]
+        name = n[1].lower() if n[0] == "path" else ""
+        dated = b[0] in ("path", "shift") and name in ("today", "$startofweek", "$startofmonth", "$endofmonth")
+        fits = (False if info.name in ("type", "key", "state") else
+                dated if info.kind in DATES else
+                b[0] in ("neg", "arith", "list") and not name if info.kind in NUMBERS else
+                name in ("me", "$mygroups") and b[0] == "path" or b[0] == "list" if info.kind in ("string", "choice", "member", "reference") else
+                False)
+        if b[0] == "call" or b[0] == "list" and fits:
+            return self.rewrite(b)
+        if fits and name == "me" and info.kind == "reference":  # a record of the reader: how a reference names a person
+            whose = [t for _, f in info.per for t in f.get("target") or [] if t in self.hub.member_types()]
+            if whose:
+                return ("lit", f"{whose[0]}/{self.member['id']}", _at(n))
+            fits = False
+        if not fits:
+            what = {"type": "the name of a type", "key": "a key, like ENG-12", "state": "the name of a state"}.get(info.name) or WANTS[info.kind]
+            raise QueryError(f"`{info.name}` is compared with {what}", _at(b))
+        return self.rewrite(b)
+
     def folder(self, n):
         mode, text, at = n[1], n[2], n[3]
         reader = listing._Reader(self.hub, self.member, SimpleNamespace(lifecycle=None),
                                  {"type": "reference", "target": ["*"], "path": "folder", "label": "folder"},
                                  self.today.isoformat())
         try:
-            ref = reader._record(text)
+            ref = reader._record(text, listed=True)
         except listing._Bad as exc:
             raise QueryError(f"folder: {exc}", at) from None
-        found: list[str] = []
-        todo = [ref]
-        while todo:
-            below = [r for r in self.hub.owned_directly(todo.pop()) if r not in found]
-            found += below
+        reach = self.hub.reach(self.member)
+        found: dict[str, None] = {}
+        aside: dict[str, None] = {}
+        layer = [ref]
+        while layer:  # a level at a time, through what they may open only: a folder closed to them, or deleted, is not walked past
+            layer = [r for r in self.hub.owned_by_any(layer) if r not in found
+                     and self.hub.may_read(self.member, r.split("/", 1)[0]) and not reach.keeps_from(r)]
+            gone = self.hub.gone_among(layer)
+            aside.update((r, None) for r in layer if r in gone)
+            layer = [r for r in layer if r not in gone]
+            found.update(dict.fromkeys(layer))
             if len(found) > MAX_FOLDER_RECORDS:
                 raise QueryError(f"{text!r} holds more than {MAX_FOLDER_RECORDS} records: say a folder further down", at)
-            if mode == "under":
-                todo += below
-        return ("cmp", "in", ("path", "record.$id"), ("list", [("lit", r) for r in found]))
+            if mode == "in":
+                break
+        held = [("lit", r) for r in found]
+        self.folders.append((held, [("lit", r) for r in aside]))
+        return ("cmp", "in", ("path", "record.$id"), ("list", held))
+
+    # ---- what is put aside
+    def put_aside(self) -> dict[str, dict]:
+        """The lifecycle of each type searched that puts a record aside (``gone``: a draft discarded, a folder removed)."""
+        kinds = dict.fromkeys(k for t in ([r.id for r in self.scope] or self.readable_types()) for k in self.hub.family(t))
+        rts = ((k, self.hub.record_type_for_reading(k)) for k in kinds)
+        return {k: rt.lifecycle for k, rt in rts if rt is not None and (rt.lifecycle or {}).get("gone")}
+
+    def names_aside(self, n, states: set, neg: bool = False):
+        """The part of a condition that asks for records put aside, or None: what it says by naming the state they are in
+        (``states``), with all that is said together with it. ``status = discarded AND owner = me`` asks for them;
+        ``status != draft`` and ``NOT (status = draft)`` name no such state, so nothing deleted comes back by them.
+        ``neg``: the condition stands under a NOT."""
+        op = n[0]
+        if op == "not":
+            return self.names_aside(n[1], states, not neg)
+        if op in ("and", "or"):
+            named, todo = None, [n]
+            while todo:   # a chain of them side by side, as ``Where.cond`` takes it
+                x = todo.pop()
+                if x[0] == op:
+                    todo += [x[2], x[1]]
+                elif part := self.names_aside(x, states, neg):
+                    named = ("or", named, part) if named else part
+            return ("and", ("not", n) if neg else n, named) if named else None   # it holds, and by a part that names the state
+        if op != "cmp" or n[1] not in (("!=",) if neg else ("==", "in")):
+            return None
+        info = self.info_of(n[2])
+        if info is None or "." in info.name or not (   # (owner.status is the state of another record)
+                info.name == "state" or any(rt.lifecycle and f["path"] == rt.lifecycle["path"] for rt, f in info.per)):
+            return None
+        said = n[3][1] if n[3][0] == "list" else [n[3]]
+        named = [x for x in said if x[0] == "lit" and x[1] in states]
+        return ("cmp", "in", n[2], ("list", named)) if named else None
 
     # ---- the order
     def order(self) -> dict | None:
@@ -683,6 +864,32 @@ class _Compiler:
         return {**keys[0], **({"then": keys[1:]} if len(keys) > 1 else {})}
 
 
+class Resolver(_Compiler):
+    """The names a query over ``types`` may use, resolved as the query itself resolves them."""
+
+    def __init__(self, hub, member, types: list):
+        super().__init__(hub, member, Query(""))
+        self.scope = list(types)
+
+    def has(self, name: str) -> bool:
+        try:
+            self.field(name, 0)
+        except QueryError:
+            return False
+        return True
+
+
+def _at(n) -> int:
+    """Where a node of the query was written: its own place, or that of the first thing in it that has one."""
+    if n[0] in ("lit", "path"):
+        return n[2] if len(n) > 2 else 0
+    for x in n[1:]:
+        for y in (x if isinstance(x, list) else [x]):
+            if isinstance(y, tuple) and y and isinstance(y[0], str) and (at := _at(y)):
+                return at
+    return 0
+
+
 def _is_day(v) -> bool:
     if v[0] == "lit":
         return isinstance(v[1], str) and bool(DAY.fullmatch(v[1]))
@@ -712,39 +919,131 @@ def compile(hub, member, q: Query | str) -> Compiled:  # noqa: A001 - the module
     c = _Compiler(hub, member, q)
     node = c.rewrite(q.ast) if q.ast is not None else None
     order = c.order()
-    match = None
+    match = asked = None
     if node is not None:
+        put_aside = c.put_aside()
+        asked = c.names_aside(node, {s for lc in put_aside.values() for s in lc["gone"]})
+        for held, aside in c.folders if asked else ():
+            held += aside
         where = vq.Where(c.today.isoformat(), lambda path: c.exprs[path], fixed={"me": member["id"]})
         try:
             match = where.cond(node)
+            if asked:  # what is put aside is found by the name of that state alone, and left out of all the rest
+                is_aside = [{"$and": [{"$eq": ["$type", t]}, {"$in": [f"$data.{lc['path']}", {"$literal": list(lc["gone"])}]}]}
+                            for t, lc in put_aside.items()]
+                match = {"$and": [match, {"$or": [{"$not": [{"$or": is_aside}]}, where.cond(asked)]}]}
         except vq.Untranslatable as exc:
             raise QueryError(str(exc), 0) from None
     kin = [r.id for r in c.scope] if c.scope else c.readable_types()
     words = " ".join(t for t, _ in q.text) or None
     if words and len(words) > 200:
         raise QueryError("the words to search for are longer than 200 characters", q.text[0][1])
-    return Compiled(kin, match, order, words, c.joins or None)
+    held = [] if q.ast is not None and _contains(q.ast, "folder") else hub.held_by_patterns()
+    if held:  # what a pattern holds is there to copy, so no list has it: it is found by asking for the pattern's contents
+        out = {"$not": [{"$in": ["$_id", {"$literal": held}]}]}
+        match = {"$and": [match, out]} if match is not None else out
+    return Compiled(kin, match, order, words, c.joins or None, c.scope, bool(asked))
 
 
 class Result(NamedTuple):
+    """A page of what a query finds. ``total``: how many in all, or None when counting them took too long; ``notes``: each
+    limit that was met, in words; ``types``: the record types it names (none: every type)."""
     rows: list
-    total: int
+    total: int | None
     limit: int
     offset: int
     notes: list
+    types: list = []
 
 
-def run(hub, member, q: Query | str, *, limit: int = 50, offset: int = 0, max_ms: int = DEFAULT_MAX_MS) -> Result:
+def seconds(ms: int) -> str:
+    """``2 seconds``, ``1 second``, ``0.5 seconds``: a time limit as a page says it."""
+    return f"{ms / 1000:g} second{'' if ms == 1000 else 's'}"
+
+
+def run(hub, member, q: Query | str, *, limit: int = 50, offset: int = 0, max_ms: int | None = None) -> Result:
     """The page of records ``q`` finds for ``member`` (as they may see them) and how many there are in all. ``limit`` is
-    at most :data:`MAX_LIMIT` (``notes`` says when it was cut). Raises :class:`QueryError` and ``TooCostly``."""
+    at most :data:`MAX_LIMIT` (``notes`` says when it was cut). ``max_ms``: the longest the database may work on the page,
+    and again on the total; the organization's setting (``Hub.search_ms``) unless one is given. Raises :class:`QueryError`,
+    and ``TooCostly`` when the page itself took too long (a total that did is said in ``notes``, beside the rows)."""
+    max_ms = hub.search_ms() if max_ms is None else max_ms
     c = compile(hub, member, q)
     notes = []
     if limit > MAX_LIMIT:
         limit = MAX_LIMIT
         notes.append(f"A page is at most {MAX_LIMIT} records.")
     if not c.kin:
-        return Result([], 0, limit, offset, notes)
-    rows = hub.search_records(member, c.kin, text=c.text, limit=limit, offset=max(offset, 0), match=c.match,
-                              order=c.order, joins=c.joins, max_ms=max_ms)
-    total = hub.count_records(member, c.kin, text=c.text, match=c.match, joins=c.joins, max_ms=max_ms)
-    return Result(rows, total, limit, offset, notes)
+        return Result([], 0, limit, offset, notes, c.types)
+    asked = {"text": c.text, "match": c.match, "joins": c.joins, "max_ms": max_ms, "as_seen": True, "aside": c.aside}
+    rows = hub.search_records(member, c.kin, limit=limit, offset=max(offset, 0), order=c.order, **asked)
+    try:
+        total = hub.count_records(member, c.kin, **asked)
+    except TooCostly:
+        total = None
+        notes.append(f"Counting every record this query finds took longer than {seconds(max_ms)}, so there is no total. "
+                     f"Narrow the query to have one.")
+    return Result(rows, total, limit, offset, notes, c.types)
+
+
+# ------------------------------------------------------------------------------------------------ the columns
+MAX_COLUMNS = 12
+UPDATED = {"name": "updated", "path": "meta.lastUpdated", "type": "datetime", "label": "Updated"}
+
+
+@dataclass
+class Column:
+    """A column of a list of records: its label and, for each type the list is of, the field it shows (``""``: whatever
+    the type)."""
+    name: str
+    label: str
+    fields: dict
+
+    def field_of(self, hub, rec: dict) -> dict | None:
+        """The field this column shows of ``rec``, by the record's own type; None when that type has no such field."""
+        t = rec.get("resourceType") or ""
+        if not t or t in self.fields:
+            return self.fields.get(t) or next(iter(self.fields.values()))
+        rt = hub.record_type_for_reading(t)
+        for of, f in self.fields.items():
+            if not of or rt is not None and rt.is_a(of) and any(x["path"] == f["path"] for x in rt.fields):
+                return f
+        return None
+
+
+def columns_of(hub, member, rt) -> list[Column]:
+    """The columns a list of ``rt``'s records has beside their name and status, those the reader may read."""
+    return [Column(f["name"], f["label"], {rt.id: f}) for f in visibility.shown(hub, member, rt, schema.list_columns(rt))]
+
+
+def offered_columns(hub, member, types: list) -> list[Column]:
+    """The columns a reader may choose for a list of records of ``types``: the fields every one of them has and they may
+    read, in the first type's order, and when each record last changed."""
+    out = []
+    for f in (listing.filterable(hub, member, types[0]) if types else []):
+        same = [(rt, listing._find(rt, f["name"])) for rt in types]
+        if all(g is not None and g in listing.filterable(hub, member, rt) for rt, g in same) \
+                and not any(rt.lifecycle and g["path"] == rt.lifecycle["path"] for rt, g in same):
+            out.append(Column(f["name"], f["label"], {rt.id: g for rt, g in same}))
+    return [*out, Column("updated", UPDATED["label"], {"": UPDATED})]
+
+
+def choose(hub, member, types: list, names: list[str]) -> tuple[list[Column], list[str]]:
+    """``(columns, problems)`` of the columns asked for by name over records of ``types``: with none asked for, those a
+    list of the one type has, or when each was last changed. A name that is no field, or one the reader may not read, is
+    left out and said, both in the same words. A record's key, name, type and state are always in its list."""
+    names = [n for n in dict.fromkeys(n.strip() for n in names) if n]
+    if not names:
+        return (columns_of(hub, member, types[0]) if len(types) == 1 else offered_columns(hub, member, [])), []
+    offered = {c.name: c for c in offered_columns(hub, member, types)}
+    always = {"key", "type", "state"} | {rt.lifecycle["field"] for rt in types if rt.lifecycle and rt.lifecycle.get("field")}
+    got, problems = [], []
+    for n in names:
+        if n in offered:
+            got.append(offered[n])
+        elif n not in always:
+            problems.append(f"no field `{n}` on {', '.join(rt.label for rt in types)}: that column is left out" if types else
+                            f"`{n}` is a field of a type: name one in the query (type = <Type>) to have it as a column")
+    if len(got) > MAX_COLUMNS:
+        got = got[:MAX_COLUMNS]
+        problems.append(f"A list has at most {MAX_COLUMNS} columns beside each record's name.")
+    return got, problems

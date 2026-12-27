@@ -73,6 +73,8 @@ FUNCTIONS = {
                                   "follow (``readable``) still check reach for each; nothing is returned",
     ("nova/owners.py", "owned_directly"): "lists the refs owned by a record to hand them over with it; the core's "
                                           "own bookkeeping, no content returned",
+    ("nova/owners.py", "held_by_patterns"): "lists the refs a pattern holds, by the type and the owner of each, for a query to "
+                                            "leave them out of what it finds; nothing of them is shown",
     ("nova/owners.py", "_owned_follow"): "hands owned records over to the owner's new workflow, all or none; the "
                                          "core's own write, no content shown",
     ("nova/owners.py", "_check_owner_kept"): "reads the new owner's chain to refuse a loop; only refs are compared",

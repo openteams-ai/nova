@@ -20,9 +20,9 @@ descending (a choice sorts in the order its choices are listed), records with no
 Each filter is a condition ``views_query.Where`` turns into a database expression (``expr.py``'s own nodes, with the
 values as data, never text to parse): the database finds the records, nothing is filtered in Python. A reader never
 filters or sorts on a field they may not read (its data class), and a value a restriction withholds from them is null
-to the filter as it is to a view; a filter on such a field is left out, and the list says so. This is not a query
-language: one filter is one field, one test (a query over several fields and types is ``nova/query.py``'s, which
-reads fields through :class:`Columns` as this does).
+to the filter as it is to a view; a filter on such a field is left out, and the list says so. One filter is one field
+and one test: a question over several fields and types is a query, whose language is ``nova/query.py`` (it reads fields
+through :class:`Columns` as this does, and the list's page opens its filters as one).
 
 A member keeps at most ``MAX_SAVED`` saved filters (``members.prefs.filters``): a name, a record type they may read,
 and the address's filters and sort. Nothing else of the list is kept, and the track says which filter, never its
@@ -109,7 +109,10 @@ def sortable(hub, member, rt) -> list[dict]:
 
 
 def _hidden(hub, member, rt, f: dict) -> bool:
-    return any(visibility.hides_path(hub, member, t, f["path"]) for t in _kin(hub, rt))
+    """Whether the reader is not shown the field, in the type or any type under it: its scheme is not theirs to view, or it
+    holds a file's words and they are an agent kept from those (``visibility.from_files``)."""
+    return any(visibility.hides_path(hub, member, t, f["path"]) for t in _kin(hub, rt)) \
+        or any(g["path"] == f["path"] for t in _kin(hub, rt) for g in visibility.from_files(hub, member, hub.record_type(t)))
 
 
 def _find(rt, name: str) -> dict | None:
@@ -192,9 +195,9 @@ class _Reader:
             return self._record(text)
         raise _Bad("it cannot be filtered")  # not reached: FILTER_TYPES
 
-    def _exists(self, t: str, rid: str, members) -> bool:
+    def _exists(self, t: str, rid: str, members, listed: bool = False) -> bool:
         """Whether the address ``t/rid`` is a record (or a person) the reader may read: one they may not read is, to
-        them, no record there."""
+        them, no record there. ``listed``: and one a list has, not put aside."""
         from .hub import HubError
         hub = self.hub
         if t in members:
@@ -203,22 +206,25 @@ class _Reader:
             if not hub.may_read(self.member, t):
                 return False
             rec = hub.records.read(t, rid)
+            if listed and hub.is_gone(rec):
+                return False
             # one a restriction withholds whole from them is, to them, no record there (read as the record page reads it)
             return bool(rec and not (visibility.withheld(hub.redact(self.member, rec)) or {}).get("whole"))
         except HubError:
             return False
 
-    def _record(self, text: str) -> str:
+    def _record(self, text: str, listed: bool = False) -> str:
         """The address (``Type/id``) of the one record ``text`` names: that address, a key or an own number (``PRJ-1``),
         a code (``WEB``), or a name, found among the records the reader may read that the field may point at. A name
-        that no record has, or that more than one has, is refused in words."""
+        that no record has, or that more than one has, is refused in words. No name finds a record that is put aside; its
+        address and its key do, for the records that still name it, unless ``listed``."""
         from .hub import HubError
         hub, member, f = self.hub, self.member, self.f
         members = hub.member_types()
         if "/" in text:
             t, _, rid = text.partition("/")
             if schema.REF_TEXT.fullmatch(text) and (hub.record_type(t) or t in members):
-                if self._exists(t, rid, members):
+                if self._exists(t, rid, members, listed):
                     return text
                 kind = hub.record_type(t)
                 raise _Bad(f"no {schema.mid_sentence(kind.label) if kind else 'record'} has the address {text!r}: write its "
@@ -226,7 +232,7 @@ class _Reader:
         targets = hub.concrete(f["target"])
         anywhere = "*" in targets
         kin = {k for t in targets if t != "*" for k in (hub.family(t) if hub.record_type(t) else [t])}
-        hit = hub.find_key(member, text)
+        hit = hub.find_listed(member, text) if listed else hub.find_key(member, text)
         if hit and hit.get("ref") and (anywhere or hit["ref"].split("/", 1)[0] in kin) \
                 and self._exists(hit["ref"].split("/", 1)[0], hit["ref"].split("/", 1)[1], members):
             return hit["ref"]
@@ -235,7 +241,7 @@ class _Reader:
         exact: list[str] = []
         for t in ([None] if anywhere else [t for t in targets if t not in members and hub.record_type(t)]):
             try:
-                rows = hub.search_records(member, t, limit=50, text=text)
+                rows = hub.search_records(member, t, limit=50, text=text, as_seen=True)
             except HubError:  # a type they may not read: nothing there for them
                 continue
             for r in rows:
@@ -363,7 +369,7 @@ def reference_words(hub, member, ref: str) -> str:
         rec = None
     if not rec:
         return str(ref)
-    seen = hub.redact(member, rec)
+    seen = hub.face_of(member, rec)  # by the name its page has for them, not a draft's
     if not hub.reachable([seen]):  # out of their reach under scopes: its address, no name and no key
         return str(ref)
     name = hub.short_title(seen) or str(ref)
@@ -415,7 +421,9 @@ class Columns:
         return col
 
     def order(self, f: dict, desc: bool) -> dict:
-        return _order(self.pipe, self.rt, f, desc)
+        """The sort by ``f``. A record being revised sorts by the state in force, as :meth:`status` reads it: by its draft's
+        it would say, by where it stands, that there is a draft."""
+        return _order(self.status(f["path"]), f, desc)
 
 
 # ------------------------------------------------------------------------------------------------ the address
@@ -483,8 +491,7 @@ def Where_cond(today: str, column, node):
     return vq.Where(today, column).cond(node)
 
 
-def _order(pipe, rt, f: dict, desc: bool) -> dict:
-    v = pipe.masked(vq._walk("$data", f["path"], index=False), rt, f["path"], "$subject", "$_id")
+def _order(v, f: dict, desc: bool) -> dict:
     if f["type"] == "choice" and f.get("choices"):  # in the order its choices are listed
         k = {"$let": {"vars": {"i": {"$indexOfArray": [{"$literal": list(f["choices"])}, v]}},
                       "in": {"$cond": [{"$lt": ["$$i", 0]}, None, "$$i"]}}}

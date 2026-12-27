@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import snapshot_hub
-from nova import acting, keep, mcp
+from nova import acting, keep, mcp, query
 from nova.hub import Denied, HubError, NotFound
 
 NEUTRAL = Path(__file__).parent / "packs" / "neutral"
@@ -226,7 +226,7 @@ def call(hub, mid, tool, args=None, *, sid=ORG):
         return mcp.call_tool(hub, "core" if tool in CORE else sid, me, tool, args or {})
 
 
-CORE = {"list_inbox", "read_item", "claim_item", "complete_item", "release_item", "find_by_key", "ask_agent_again"}
+CORE = {"list_inbox", "read_item", "claim_item", "complete_item", "release_item", "find_by_key", "query_records", "ask_agent_again"}
 
 
 def ok(res):
@@ -325,6 +325,25 @@ def test_a_scheme_only_people_read_is_gone_from_tools_resources_and_keys(harbour
         out = mcp.handle(hub, ORG, una, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         listed = {t["name"] for t in out[0]["result"]["tools"]}
         assert "read_note" in listed and "read_dispute" not in listed
+
+
+def test_a_query_finds_a_model_nothing_only_people_read(harbour):
+    """The person finds it on the search page; a model acting for them is told no more than of a word nothing has."""
+    hub, ids = harbour
+    words = f'text ~ "{SECRET}"'
+    assert bare(ids["dispute"]) in json.dumps(query.run(hub, M(hub, "una"), words, limit=200).rows)
+    got = ok(call(hub, "una", "query_records", {"query": words}))
+    assert got == {"records": [], "total": 0, "offset": 0}
+    told = [call(hub, "una", "query_records", {"query": f"type = {t}"}) for t in ("Dispute", "Dispuxe")]
+    assert told[0]["isError"] and json.dumps(told[0]).replace("Dispute", "Dispuxe") == json.dumps(told[1])
+    notes = ok(call(hub, "una", "query_records", {"query": "type = Note", "columns": ["about"]}))
+    assert [r["ref"] for r in notes["records"]] == [ids["note"]] and SECRET not in json.dumps(notes)   # a reference: its address
+    assert ids["sealed"] not in json.dumps(notes) and notes["total"] == 1
+    # a pin keeps the name of what it points at beside the reference: those words are not for the model either
+    stored = hub.records.read(*ids["note"].split("/"))
+    hub.records.update("Note", bare(ids["note"]), {**stored, "about": {"reference": ids["dispute"], "display": SECRET, "revision": "2"}})
+    pinned = ok(call(hub, "una", "query_records", {"query": "type = Note", "columns": ["about"]}))
+    assert pinned["records"][0]["fields"] == {"about": ids["dispute"]} and SECRET not in json.dumps(pinned)
 
 
 def test_a_stricter_kind_is_not_read_by_the_kind_above_it(harbour):
