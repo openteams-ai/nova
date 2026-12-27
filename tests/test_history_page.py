@@ -10,6 +10,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
+from chrome_helper import app_css, chrome_json
 from conftest import M
 from nova.web.server import App, make_handler
 from test_history_rows import ann, made, yard  # noqa: F401 - the fixture
@@ -131,7 +132,7 @@ def test_a_field_the_reader_may_not_read_says_hidden_and_names_no_label_or_value
     other = history(web, hub, "vic", ref)
     assert "Hidden" in other and "Gate code" not in other and "4417" not in other
     row = next(c for c in cells(other) if "Hidden" in c[3])
-    assert row[2].endswith("A field you may not read changed") and row[3:] == ["Hidden", "Hidden"]
+    assert row[2].endswith("A field you may not read changed (Private logbooks)") and row[3:] == ["Hidden", "Hidden"]
     mine = history(web, hub, "eli", ref)
     assert "Gate code" in mine and "4417" in mine and "Hidden" not in table(mine)
 
@@ -173,7 +174,8 @@ def test_a_save_with_no_change_and_a_note_says_the_note(yard, web):
 def row_(**more):
     return {"seq": 5, "group": 5, "at": "2026-12-08T17:00:00Z", "kind": "field", "field": "", "version": 2, "change": "Weather",
             "before": "—", "after": "Fair", "full_before": "", "full_after": "Fair", "hidden": False, "links": [], "note": "",
-            "run": None, "actor": {"id": "ann", "name": "Ann Lowe", "kind": "person", "via": None, "authors": []}, **more}
+            "run": None, "actor": {"id": "ann", "name": "Ann Lowe", "kind": "person", "via": None, "authors": [],
+                                     "members": {"ann": "Ann Lowe"}}, **more}
 
 
 def render(hub, *rows):
@@ -233,13 +235,14 @@ def test_an_automatic_move_is_not_said_to_follow_a_move_of_a_person(yard, monkey
     hub = yard
     ref = made(hub)
     hub.update_record(ann(hub), ref, {"weather": "fair"})
-    hub.db.record_versions.update({"_id": f"{ref}@2"}, {"$set": {"via": hub.db.events.find({"actor": "ann"})[0]["seq"]}})
-    (who,) = [r["actor"] for r in hub.history_rows(ann(hub), ref) if r["field"] == "weather"]
-    assert who["via"] == {"seq": hub.db.events.find({"actor": "ann"})[0]["seq"], "name": "Ann Lowe"}   # a person's move
+    def follows(seq):
+        hub.db.record_versions.update({"_id": f"{ref}@2"}, {"$set": {"via": seq}})
+        return next(r["actor"]["via"] for r in hub.history_rows(ann(hub), ref) if r["field"] == "weather")
+    went = hub.track.append(M(hub, "max"), "gate.decided", ref, data={})
+    assert follows(went) == {"seq": went, "id": "max", "name": "Max Pye"}   # a person's move
+    assert follows(hub.db.events.find({"actor": "ann"})[0]["seq"]) is None   # her own write after her own move: hers
     first_auto = next(e for e in hub.db.events.find({}, sort=[("seq", 1)]) if not hub.db.members.get(e["actor"]))
-    hub.db.record_versions.update({"_id": f"{ref}@2"}, {"$set": {"via": first_auto["seq"]}})
-    (who,) = [r["actor"] for r in hub.history_rows(ann(hub), ref) if r["field"] == "weather"]
-    assert who["via"] is None   # nobody's move: Nova's own
+    assert follows(first_auto["seq"]) is None   # nobody's move: Nova's own
 
 
 # ------------------------------------------------------------------------------------------------ filters and paging
@@ -356,6 +359,23 @@ def test_a_file_row_names_both_files_with_their_sizes_linked_and_both_download(y
         status, body = call(web, "GET", f"/records/{ref}/files/{blob}", token(hub, "ann"))
         assert status == 200 and body in ("first photo", "second photo")
     assert row.index("dock-one.jpg") < row.index("dock-two.jpg")   # before, then after
+    assert "Version 3" not in row                                  # the names tell them apart
+
+
+def test_a_file_saved_again_under_its_name_says_which_version_it_is_on_the_page_and_in_the_csv(yard, web):
+    """A save in Collabora keeps the file's name: both cells would read alike."""
+    hub = yard
+    one = hub.add_file(ann(hub), "Entry", b"first photo", "dock.jpg", "image/jpeg")
+    two = hub.add_file(ann(hub), "Entry", b"second photo", "dock.jpg", "image/jpeg")
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"photo": one})
+    hub.update_record(ann(hub), ref, {"photo": two})
+    row = re.findall(r"<tr>(.*?)</tr>", table(history(web, hub, "ann", ref)), re.S)[1]
+    before, after = (row.split(f'<td class="hist-{side}">', 1)[1].split("</td>", 1)[0] for side in ("before", "after"))
+    assert f"/files/{one['blob']}" in before and "ersion" not in before
+    assert f"/files/{two['blob']}" in after and after.endswith('<br><span class="muted">Version 3</span>')
+    sheet = call(web, "GET", f"/records/{ref}/history.csv", token(hub, "ann"))[1]
+    assert ",dock.jpg,dock.jpg (version 3)," in sheet
 
 
 def test_a_file_the_viewer_may_not_open_is_named_and_not_linked(yard):
@@ -388,3 +408,135 @@ def test_a_hidden_row_has_no_compare_link_and_no_difference(yard, web):
     page = history(web, hub, "vic", ref)
     assert "Compare versions" not in table(page) and "<details" not in table(page) and "1234" not in page
     assert "Compare versions" in table(history(web, hub, "eli", ref)) and "<details" in table(history(web, hub, "eli", ref))
+
+
+def test_the_compare_page_names_a_workflows_version_by_its_title_and_falls_back_to_its_id(yard, web):
+    from nova.mentions import MENTION_WORKFLOW as wid   # (a workflow of the hub's own: always there)
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"log": "Gate sticks"})
+    title = hub.workflow(wid, 0)[0].title
+    assert title and title != wid
+    hub.db.record_versions.update({"_id": f"{ref}@2"}, {"$set": {"actor": f"workflow:{wid}@v0"}})
+    hub.db.record_versions.update({"_id": f"{ref}@1"}, {"$set": {"actor": "workflow:gone-away@v3"}})
+    body = call(web, "GET", f"/records/{ref}/compare?a=1&b=2", token(hub, "ann"))[1]
+    assert f"· the {html.escape(title)} workflow</option>" in body and f"workflow:{wid}@v0" not in body   # as the History tab says it
+    assert "· the gone-away workflow · " in body or "· the gone-away workflow</option>" in body   # (a workflow since removed: its id)
+    hub.db.record_versions.update({"_id": f"{ref}@1"}, {"$set": {"actor": "tick:yard.tides"}})
+    assert "· Scheduled work (yard)</option>" in call(web, "GET", f"/records/{ref}/compare?a=1&b=2", token(hub, "ann"))[1]
+
+
+def test_a_created_row_of_a_type_with_no_lifecycle_has_no_stage_in_either_cell(yard, web):
+    hub = yard
+    vessel = f"Vessel/{hub.create_record(M(hub, 'una'), 'Vessel', {'name': 'Wren', 'hull': 'H-7'})['id']}"
+    assert hub.record_type("Vessel").lifecycle is None
+    (row,) = [c for c in cells(history(web, hub, "una", vessel)) if "Created" in c[2]]
+    assert (row[3], row[4]) == ("", "")
+    staged = [c for c in cells(history(web, hub, "ann", made(hub))) if "Created" in c[2]]
+    assert staged[0][4] == "Open"   # a type with a lifecycle still says its first stage
+
+
+def test_a_change_called_what_its_kind_is_is_said_once(yard):
+    out = render(yard, row_(kind="file", change="File"))
+    assert "</span> File</span>" in out and "<b>File</b>" not in out
+    assert "<b>Photo</b>" in render(yard, row_(kind="file", change="Photo"))
+
+
+def test_the_who_filter_offers_everyone_a_row_names_and_finds_what_their_move_set_going(yard, web):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"weather": "fair"}, authors=["ann", "eli"])
+    went = hub.track.append(M(hub, "max"), "gate.decided", ref, data={})
+    hub.update_record(ann(hub), ref, {"note": "Rounds, late"})
+    hub.db.record_versions.update({"_id": f"{ref}@3"}, {"$set": {"actor": "workflow:yard-job@v1", "run_id": "run-1", "via": went}})
+    page = history(web, hub, "ann", ref)
+    who = re.search(r'<select name="actor">(.*?)</select>', page, re.S).group(1)
+    assert {"ann", "eli", "max"} <= set(re.findall(r'<option value="([^"]*)"', who)) and "workflow:" not in who
+    assert [c[2].split()[2] for c in cells(history(web, hub, "ann", ref, "&actor=max"))] == ["Note"]
+    assert [c[2].split()[2] for c in cells(history(web, hub, "ann", ref, "&actor=eli"))] == ["Weather"]
+
+
+# ------------------------------------------------------------------------------------------------ comparing two versions
+def _sections(body: str) -> dict:
+    """What the compare page says of each field: ``{label: the difference's HTML}``."""
+    return {html.unescape(h): inner for h, inner in re.findall(r'<section class="diff"><h2>(.*?)</h2>(.*?)</section>', body, re.S)}
+
+
+def test_the_compare_page_says_values_in_words_a_name_a_label_a_state_and_a_file_by_its_name(yard, web):
+    hub = yard
+    one = hub.add_file(ann(hub), "Entry", b"first photo", "dock.jpg", "image/jpeg")
+    two = hub.add_file(ann(hub), "Entry", b"second photo", "dock.jpg", "image/jpeg")
+    wren = f"Vessel/{hub.create_record(M(hub, 'una'), 'Vessel', {'name': 'Wren', 'hull': 'H-7'})['id']}"
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"weather": "fair", "mate": "member:bo", "photo": one, "log": "The gate sticks",
+                                      "checks": [{"item": "Gate", "result": "Shut"}]})
+    hub.update_record(ann(hub), ref, {"weather": "gale-warning", "mate": "member:mel", "photo": two, "boat": wren, "log": "The gate shuts",
+                                      "checks": [{"item": "Gate", "result": "Shut"}, {"item": "Lamp", "result": "Out"}]})
+    hub.move_record(ann(hub), ref, "review", comment="Over to you")
+
+    def said(who, a, b):
+        return _sections(call(web, "GET", f"/records/{ref}/compare?a={a}&b={b}", token(hub, who))[1])
+    got = said("ann", 2, 3)
+    assert "<del>Bo Zwicker</del>" in got["First mate"] and "<ins>Mel Tanner</ins>" in got["First mate"]   # whole, not word by word
+    assert "<del>Fair skies</del>" in got["Weather"] and "<ins>Gale warning</ins>" in got["Weather"]
+    assert "The gate <del>sticks</del><ins>shuts</ins>" in got["Log"]                                       # what a person writes: word by word
+    assert re.findall(r'<div class="diff-line">(.*?)</div>', got["Checks"]) == ["Item Gate · Result Shut", "<ins>Item Lamp · Result Out</ins>"]
+    assert "dock.jpg" in got["Photo"] and "Another file of the same name." in got["Photo"] and "<ins>" not in got["Photo"]
+    assert "VES-1 Wren" in got["Boat"]
+    everything = " ".join(got.values())
+    assert not [x for x in ("member:", "gale-warning", "blob", one["blob"], two["blob"], "{") if x in everything]
+    assert "<del>Open</del>" in said("ann", 3, 4)["State"] and "<ins>In review</ins>" in said("ann", 3, 4)["State"]
+    blind = said("vic", 2, 3)["Boat"]   # vic may not read vessels
+    assert "a record you may not read" in blind and "Vessel" not in blind and "Wren" not in blind
+
+
+# ------------------------------------------------------------------------------------------------ as the browser lays it out
+def _measured(page: str, script: str, window) -> dict:
+    """What a script measures on the History table of a page, in the app's own style at a window's size."""
+    doc = (f"<!doctype html><meta charset=utf-8><style>{app_css()}</style><body><main>{page}</main><pre id=out></pre><script>"
+           f"window.addEventListener('load', () => {{ document.getElementById('out').textContent = JSON.stringify({script}); }});</script></body>")
+    return chrome_json(doc=doc, window=window)
+
+
+def test_a_date_is_on_one_line_beside_long_names_and_values_in_a_narrow_column(yard):
+    """The width the table has at 1440 px beside the document tree: a date used to break at each of its dashes."""
+    long = "The crane is inspected before each lift: the hook and its latch, the wire rope over its whole length, and the brake"
+    robot = {"id": "workflow:x@v1", "name": "the Control a document workflow", "kind": "automation", "via": {"seq": 4, "id": "bo", "name": "Bo Zwicker"},
+             "authors": [], "members": {"bo": "Bo Zwicker"}}
+    files = [{"blob": "b", "name": "The north gate " + "i" * n + ".jpg", "size": 120_000, "href": None} for n in range(1, 41)]   # ends all along the line
+    body = render(yard, row_(actor=robot, change="What changed since the last revision", before=long, after=long, compare="/x"),
+                  row_(kind="file", change="Photo", before=long, after="x", after_files=files))
+    page = f'<div style="width:800px"><div class="tablewrap"><table class="history-table">{body}</table></div></div>'
+    got = _measured(page, """(() => {
+      const lines = (n) => { const r = document.createRange(); r.selectNodeContents(n); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size; };
+      const av = document.querySelector('.hist-actor .av').getBoundingClientRect(), name = document.querySelector('.hist-actor .who > span:last-child').getBoundingClientRect();
+      return {date: lines(document.querySelector('.hist-date')), link: lines(document.querySelector('.hist-change > a')),
+              beside: name.left >= av.right, top: Math.round(name.top - av.top),
+              after: document.querySelector('.hist-actor .badge').getBoundingClientRect().top >= name.top + 20, size: Math.max(...[...document.querySelectorAll('.hist-after > .muted')].map(lines))}; })()""", (1440, 900))
+    assert got["date"] == got["link"] == got["size"] == 1, got
+    assert got["beside"] and abs(got["top"]) <= 4 and got["after"], got   # the avatar by the first line of a long name, the badge after its last word
+
+
+def test_a_cell_with_nothing_to_say_takes_no_line_on_a_narrow_screen(yard):
+    body = render(yard, row_(kind="created", change="Created", before="—", after="—"))
+    page = f'<table class="history-table stacked">{body}</table>'
+    script = "[...document.querySelectorAll('td')].map(c => getComputedStyle(c).display === 'none')"
+    assert _measured(page, script, (390, 800)) == [False, False, False, True, True]
+    assert _measured(page, script, (1440, 800)) == [False] * 5
+
+
+def test_a_forms_button_stands_on_the_line_of_its_fields_and_each_part_apart_from_the_one_above(yard, web):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"weather": "fair"})
+    form = lambda body, of: re.search(rf'<form method="get" class="filters {of}".*?</form>|<form method="get" action="[^"]*" class="filters {of}".*?</form>',  # noqa: E731
+                                      body, re.S).group(0)
+    filters = form(history(web, hub, "ann", ref), "hist-filters")
+    picks = form(call(web, "GET", f"/records/{ref}/compare?a=1&b=2", token(hub, "ann"))[1], "compare-picks")
+    page = (f'{filters}{picks}<div class="rw-activity">The last move</div><div class="hist-views">List</div>'
+            '<section class="diff"><h2>Log</h2></section><form class="card">Restore</form>')
+    script = """(() => {
+      const bottom = (n) => Math.round(n.getBoundingClientRect().bottom), box = (s) => document.querySelector(s).getBoundingClientRect();
+      const off = [...document.querySelectorAll('form.filters')].map(f => bottom(f.querySelector('button')) - bottom(f.querySelector('select')));
+      return {off, views: Math.round(box('.hist-views').top - box('.rw-activity').bottom), restore: getComputedStyle(document.querySelector('form.card')).marginTop}; })()"""
+    assert _measured(page, script, (1440, 900)) == {"off": [0, 0], "views": 12, "restore": "16px"}

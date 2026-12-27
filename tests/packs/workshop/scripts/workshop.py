@@ -3,7 +3,7 @@ organization, never shipped: tests/packs/workshop).
 
 * ``ACTIONS``: what automations can do here beyond the core (the time, a customer's details).
 * ``GUARDS``: checks on an answer, keyed by skill, run on every answer (person or agent) before it is accepted.
-* ``STANDINS``: plain-code answers for each skill, so the whole organization runs with no model at all (tests, demos,
+* ``STANDINS``: plain-code answers for each skill, so the whole organization runs with no model at all (tests,
   and a baseline to compare a model against). They are deliberately simple; when they cannot answer, they escalate.
 * ``summarize``: a one-line label for a record.
 * ``UPGRADES``: what a new version does to the records an older one left (none now: no organization runs an older one).

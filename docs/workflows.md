@@ -123,11 +123,11 @@ A workflow's text names no groups. The organization's overlay says who may do wh
 - Each **exit** (an edge out of a state) has a list of groups that may take it, by choosing it or by finishing the work that
   leads out that way. An exit with no list of its own is taken by the groups on the Move list of the workflow's record
   type (the type's scheme, see overlays.md).
-- A list may name `everyone` (every person, never an agent).
+- A list may name `everyone` (every person, never an agent). An exit whose only taker is `everyone` leaves its step with no group: every person is offered the step in their inbox and may take it, as far as the record, `not_by` and an assignment allow.
 - The work in a state is done by the people (and the agents, where the work allows them) in the groups that may take the
   exits out of the state. They are also who can be picked for it.
 - Nova warns, in plain words, about a Start list nobody is in when nothing else starts the workflow, and about an exit nobody may
-  take. A change to these lists is proposed and approved by a second policy owner, apart from a change to the workflow's own text.
+  take. A change to these lists is proposed and approved by a second policy owner (or by the organization's owner alone), apart from a change to the workflow's own text.
 - A scope, `not_by`, `only_by`, a signature's groups and the rules for agents still limit who may take an exit; they are extra
   limits and never give anyone more than the lists do.
 
@@ -634,22 +634,28 @@ managers", "Ask an analyst to call the client"):
 - **History** is a table of what changed: Date, Actor, Change, Initial value and End value, newest first
   (`Hub.history_rows`, `nova/history.py`). A row is one field changed (a member by name, a choice by its label, a reference
   by its key and title), a move (the states it went between, and its Note), a signature, a file replaced, a comment, reply
-  or deletion, or the record's making; the rows of one save sit together (a move with the signature that made it and the
-  fields it wrote), each saying its date and its actor in full. The actor is marked by what it is: a person or an agent
-  by avatar and name, a workflow or scheduled work by the gear and the automation badge ("the Review workflow", "after
-  Jo's move"). A field the reader may not read is one row of "Hidden" with no name or value, and a record they may not
-  read is "a record you may not read". A long value (past 120 characters, or on more than one line) shows its first 80
-  characters, and opens under it to its difference (struck through and underlined, word by word, or a row to a line for a
-  table); a file is named with its size and linked where the reader may open it (none where the file would be refused
-  them, as a draft's to a reader given only the version in force); a field row links to Compare, the two versions side
-  by side. "Export this history (CSV)" (`/records/T/id/history.csv`, `export.history`) gives the same rows with the form's
-  filters and order, whole values and no difference, "Hidden" where the reader may not read, a cell a spreadsheet would read as
-  a formula quoted; the export is on the track like a trace's. Above the table a band draws the stages the record has been in, each segment as wide
-  as the time it was there (never under a small least width) with a tick for each change, shaped by its kind (a diamond for
+  or deletion, or the record's making; the rows of one save sit together (a move with the signature that made it, the
+  fields it wrote and what its workflow wrote because of it), each saying its date and its actor in full. The actor is
+  marked by what it is: a person or an agent by avatar and name, a workflow or scheduled work by the gear and the
+  automation badge ("the Review workflow"), with whose decision or move set it going however many automated steps came
+  between ("after Jo's move": how a return, which nobody signs, says who returned it; what a wait that ended set going is
+  no one's). A field the reader may not read is one row of "Hidden" with no name or value, only the name of its access
+  scheme, and a record they may not read is "a record you may not read". A long value (past 120 characters, or on more
+  than one line) shows its first 80 characters, and opens under it to its difference (struck through and underlined, word
+  by word, or a row to a line for a table); a file is named with its size and linked where the reader may open it (none
+  where the file would be refused them, as a draft's to a reader given only the version in force); a field row links to
+  Compare, the two versions side by side, their values in the same words. "Export this history (CSV)"
+  (`/records/T/id/history.csv`, `export.history`) gives the same rows with the form's filters and order, whole values and
+  no difference, "Hidden" where the reader may not read, a cell a spreadsheet would read as a formula quoted; the export
+  is on the track like a trace's. Above the table a band draws the stages the record has been in, each segment as wide as
+  the time it was there (never under a small least width) with a tick for each change, shaped by its kind (a diamond for
   its making, a circle for a field, a triangle for a move, a square for a signature, a cross for a file, a ring for a
-  comment); every segment and tick has its words in its title, the stages are written out under it, and under 640 px the
-  band gives way to the same stages as a strip (`nova/web/history_band.py`); a type with no lifecycle has none. The form above the table filters by who, what, and the days (in the organization's
-  time zone) and reverses the order, all on the server and in the address; it is paged by fifty saves, with Newer and Older.
+  comment; where two kinds fall in one place, each goes on a row of its own under the band); every segment and tick has
+  its words in its title, the stages are written out under it, and under 640 px the band gives way to the same stages as a
+  strip (`nova/web/history_band.py`); a type with no lifecycle has none. The form above the table filters by who (a
+  member's name finds every row that names them: what they did, wrote with others or set going), what, and the days (in
+  the organization's time zone) and reverses the order, all on the server and in the address; it is paged by fifty saves,
+  with Newer and Older.
   **By stage** (one click away, `?tab=history&hv=stages`) is the record's whole journey, nested (`Hub.record_journey`, `nova/journey.py`). Across
   the top are the stages it has been in, in order: a stop its own workflow keeps is one, but another workflow's
   stop is where that run is, not the record (a record another workflow has filed elsewhere is still where it was),
@@ -900,6 +906,24 @@ changes hands afterwards.
   parties (who gave it, who it was given to, who it was taken from) and by whoever may reassign that work, or a policy
   owner; everyone else reads the line without it. A switch-off line never carries the reason it was made for: that is
   for the person given the work, in their notice.
+  An agent's work line carries a folded **Looked up (n)**: each search and read its step made, in words ("Searched for
+  “…”: 3 passages from DOC-12 Title (p. 4, Scope > Purpose)", "Read DOC-12 Title, passages 3 to 6"; passages are counted
+  from 1). Each document is a link,
+  shown by key and title as they were in the version read, so a later revision changes nothing the History says: a
+  version inside a released revision opens that revision, the one in force opens the record, a PDF opens at its page, and
+  any other version opens the comparison with the latest. A call from before versions were kept links the version
+  current at the time and says "place not recorded". A document the reader may not read is counted ("1 document you may
+  not read"), never named or linked, and then the query is not shown either.
+  What a web agent asked of the outside is in the same list, under the step it was asked at, marked **Outside search** (the
+  words searched for), **Outside page** (the address, and from which character a long page was read) or **Outside tool** (the
+  outside server and its tool). A line under the list says that Nova keeps no copy of what came back, nor the words an outside
+  tool was asked with, so a page may have changed since. The address of a page that answered is a link when it is http or
+  https, opened in a new tab (`rel="noopener noreferrer nofollow"`); any other is shown as words.
+  A call that brought nothing back says so and why ("Tried to read …: Nova refused the call", "Opened …, which held nothing
+  to read", "nothing came back"), never that something was read. The first 300 calls of a piece of work are listed, and how
+  many more the track holds. The finished work says it was written after reading the web only when a call brought something back.
+  A document the step's answer cites (`[[KEY]]` or `[[NUMBER]]` anywhere in what the work was completed with) is marked
+  **cited**, so a reviewer can tell what the answer rested on from what was only looked at.
 
 **Where work opens.** Every link to a piece of work (a board card, a row in Your work, a row of the Work tab, an
 Urgent row, "in the work" beside a signature) opens its record's page on the **Work** tab with that work expanded
@@ -1743,7 +1767,8 @@ module's recheck of a record's own moves would leave out the moves a closing wor
 move of the record it advances and nothing else: another record that record's own workflow changes on the way is that workflow's). A step that acts on a record the run that is
 moving it has not finished with (it has not set the next state's work going yet) can wait for that run to settle
 (`Engine.after_advancing`; each such step is made on its own: one that fails is on the track as `trigger.failed` and told to the
-escalation group, and neither stops the others nor the move that settled). A type above the record's own hears its records' events as well.
+escalation group, and neither stops the others nor the move that settled). A type above the record's own hears its records' events as well, unless the record's type says that a workflow of its own runs
+instead (`instead_of`, core 1.94: "A kind's own workflow in place of its parent's" in [overlays.md](overlays.md)).
 
 An event workflow about a record may say `trigger.where` too: it starts only for a record the condition holds for. The
 condition reads `record` and, for a type keyed from another record (`"key": { "from": ... }`), `scope`, that other record as
@@ -1822,10 +1847,21 @@ A `block` that is a python or engine block is an automation. A prompt block is a
 
 | Runtime | What it is | Who may write it |
 |---|---|---|
-| `python` | `def run(input) -> dict`, run in a sandbox: its own process, an empty environment, 5 s wall clock, 2 s CPU, 512 MB, no files, network or processes, a short list of standard modules. Its SHA-256 is in every `action.ran` event | people only |
+| `python` | `def run(input) -> dict`, run in a sandbox: its own process, an empty environment, 5 s wall clock, 2 s CPU, 512 MB, no files, network or processes, a short list of standard modules (what else the code may use is below). Its SHA-256 is in every `action.ran` event | people only |
 | `prompt` | an injected prompt that becomes the agent's instructions; the answer is checked against the block's outputs. An agent takes it only if its profile lists the block (or the skill the block `extends`) | anyone, agents included |
 | `external` | runs on an automation engine under Nova (`"engine": "webhook"` or `"kestra"`, `target` = what to run there). The engine sees the inputs only | people only |
 
+- **What Python code may use** (a python block's and an own action's alike; `check_code` in `nova/sandbox.py`). Check names
+  each line that uses something else, and the code is checked again each time it is loaded and run.
+  - Imports only from the list the editor shows, and a module only as `module.name`.
+  - No attribute that starts with an underscore, and no `open`, `eval`, `exec`, `getattr`, `globals` or the like.
+    `functools.wraps` is one of these: it copies any attribute by its name. Write the decorator without it.
+  - `type` only to ask the class of one value: `type(x)`, `type(x) is int`. It is not given another name, passed on
+    (`map(type, rows)`), used as a base class or tested for with `isinstance`, it does not answer for a class, and a
+    variable of your own needs another name, such as `kind`. `isinstance(x, dict)` is as always.
+  - In a `match`, `case int(n)` takes the value for Python's own `int`, `str`, `float`, `bool`, `bytes`, `bytearray`,
+    `list`, `tuple`, `dict`, `set` and `frozenset`. For any other class name the attribute: `case Point(x=a)`, not
+    `case Point(a)`.
 - **Plain params in a prompt block are written into the prompt; params read from the run are not.** The prompt says
   `[question: see block-input.question in the context]` and the value travels as data (`block-input.question`), so the
   client's words can never become an instruction. A param may read the run's record too: `"question": "{{record.title}}"`
@@ -1833,7 +1869,7 @@ A `block` that is a python or engine block is an automation. A prompt block is a
   field of a scheme they may not view is empty), and it travels as data like the rest. The step's `context` must
   hold `record:<scheme>` for the field's scheme, so the rules about who may read it apply; a workflow that does not
   is refused, saying which.
-- A block is proposed and approved like a workflow: a different policy owner approves and signs it, after a warning
+- A block is proposed and approved like a workflow: a different policy owner (or the organization's owner alone, marked "approved alone by the owner") approves and signs it, after a warning
   about what it changes (new Python code, a new prompt, a new engine call) and which workflows use it.
 - A run keeps the block versions that were active when it started (`run.blocks`).
 - Work that uses a block takes no `action`, `skill` or `fields`: those come from the block. A failing block fails the
@@ -2066,7 +2102,9 @@ passed up, and only while an active agent is in the groups that may take the exi
    and puts you in the field, and its card or wire name is marked with "!".
    Nova checks it against the groups, skills, actions and schemes, and lists every problem.
 2. A *different* person who is a policy owner approves it. The approver sees the diff and the **agent impact**: work
-   agents may now do that they could not before.
+   agents may now do that they could not before. The organization's owner may approve alone, with a reason, where no
+   second person could: the approval is signed and marked "approved alone by the owner" on the track. This holds for
+   every change in this guide that a second policy owner approves.
 3. New runs use the new version. Runs already started finish on their own version: a run's moves are checked against
    the edges of the version it began on, and the page of a record in a run shows that version's strip and moves, so an
    edit (a state renamed or taken out) never leaves a record unable to move. A policy owner can move a run still on an

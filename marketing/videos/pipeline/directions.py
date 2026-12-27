@@ -44,7 +44,7 @@ target, or pixels), top, box (a callout's number; on), unbox (a number or "all")
 recording, at the video's pace: a slow stretch the conform may speed up; never a silence), hold (seconds of silence
 after its sentence, or at "end": the timeline waits, and the screen with it; divided by the video's pace, as every
 silence that is not the voice's own is), reload,
-agents (true or an agent's id: one pass of the real agents; prep only), expect ({key, field, value}: the hub must
+agents (true: the agents work until nothing is left for them; an agent's id: one visit of that one; prep only), expect ({key, field, value}: the hub must
 hold it, or the build stops), ack (members), card (true: the scene's title card, as its "Title card" shot words it, or
 [title, line, ...]; laid over the page, which shows when it goes), uncard (the card fades, 0.6 s), lower (a lower third's words, up
 across pages until lower = "" takes it down; lower_at: where, from this step on in the scene), inset (a PDF's page or
@@ -66,6 +66,8 @@ import datetime
 import re
 import tomllib
 from pathlib import Path
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"   # the invented files a rehearsal may use
 
 from . import inset as INS
 from . import loading as LOAD
@@ -110,7 +112,7 @@ def load(path: Path) -> dict:
                          " [scene.N.card], a key a line (DIRECTIONS.md, Story cards).") from None
 
 
-TOP = {"final_org", "org", "people", "theme", "sign", "ack", "dev", "portal", "track", "track_name", "lower_at", "pace", "load", "scene"}  # a directions file's keys
+TOP = {"final_org", "rehearsal_org", "org", "people", "theme", "sign", "ack", "dev", "portal", "track", "track_name", "lower_at", "pace", "load", "scene"}  # a directions file's keys
 PACES = (0.75, 2.5)  # the paces a directions file may set
 SCENE = {"min", "prep", "steps", "card", "lower_at", "split"}  # a [scene.N] table's
 TOP_OF = """([el, most]) => { const r = el.getBoundingClientRect(), d = document.createElement('div');
@@ -130,7 +132,8 @@ def lower_place(v, where: str):
 
 def for_mode(directions: dict, rehearse: bool) -> dict:
     """The directions for one mode: a step with `only = "final"` is played in a final build alone, one with
-    `only = "rehearsal"` in a rehearsal alone (a cut's steps too); the key is dropped, and so is `final_org` in a rehearsal."""
+    `only = "rehearsal"` in a rehearsal alone (a cut's steps too); the key is dropped. `final_org` is a final
+    build's organization settings and `rehearsal_org` a rehearsal's: each mode gets its own as `final_org` (what the build merges)."""
     want = "rehearsal" if rehearse else "final"
 
     def keep(acts):
@@ -144,7 +147,9 @@ def for_mode(directions: dict, rehearse: bool) -> dict:
                     a["cut"] = keep(a["cut"])
             out.append(a)
         return out
-    out = {k: v for k, v in directions.items() if not (rehearse and k == "final_org")}
+    out = {k: v for k, v in directions.items() if k not in ("final_org", "rehearsal_org")}
+    if directions.get("rehearsal_org" if rehearse else "final_org"):
+        out["final_org"] = directions["rehearsal_org" if rehearse else "final_org"]
     out["scene"] = {n: {**d, **{k: keep(d[k]) for k in ("prep", "steps") if k in d}} if isinstance(d, dict) else d
                     for n, d in (directions.get("scene") or {}).items()}
     return out
@@ -244,7 +249,7 @@ MODIFIERS = ("at", "after", "pane", "on", "into", "nav", "dialog", "cps", "end",
 # The actions (Actor.run): each step names one.
 VERBS = {"goto", "reload", "click", "point", "type", "fill", "passphrase", "select", "check", "scroll", "top", "box",
          "unbox", "card", "uncard", "lower", "switch", "cut", "press", "wait", "hold", "agents", "ack", "expect",
-         "stage", "track", "tick", "page", "attach", "inset", "assign", "finish", "propose", "clock", "uno", "retry", "export",
+         "stage", "track", "tick", "page", "attach", "inset", "assign", "finish", "take", "propose", "clock", "uno", "retry", "export",
          "office", "write", "comment"}
 PAGE_STAGES = tuple(_watched_page().STAGES)  # the stand-in page's stages (tools/watched_page.py)
 HOLD_MOST = 6.0  # seconds: the longest hold (a longer silence loses the viewer: say it, or show something)
@@ -617,7 +622,9 @@ class Actor:
         if self.quiet:
             h.scroll_into_view_if_needed()
             return self.page.evaluate("el => __phv.point(el)", h) if cursor else None
-        inview = self.page.evaluate("el => __phv.inView(el)", h)
+        # a proxy for a part of an office file is fixed where it was measured (Office.element has scrolled it into
+        # view): scrolling the page now would move the file from under it
+        inview = self.page.evaluate("el => el.classList.contains('phv-proxy') || __phv.inView(el)", h)
         if not inview:
             self.page.evaluate("el => __phv.scrollTo(el)", h)
             self.rec.pause(0.9)
@@ -866,6 +873,8 @@ class Actor:
             self.log(f"[clock] scene {self.scene.n}: {got['line']}")
         elif verb == "export":  # off camera: the lead's export put on the batch's Export field ({batch = "SBIRB-1", file = "name in the files folder"})
             path = (self.files / v["file"]) if self.files else None
+            if (not path or not path.is_file()) and self.standin and (FIXTURES / v["file"]).is_file():
+                path = FIXTURES / v["file"]   # a rehearsal's own invented export
             if not path or not path.is_file():
                 raise Failed(f"scene {self.scene.n}: export {v['file']!r}: no such file in {self.files}")
             self.log(f"[export] scene {self.scene.n}: {self.hub.ctl('export', v['batch'], str(path))}")
@@ -879,6 +888,9 @@ class Actor:
         elif verb == "finish":  # off camera: the SME writes every field left, and sends the submission to management ({submission, sme, manager})
             self.hub.finish(v["submission"], v["sme"], v["manager"])
             self.log(f"[finish] scene {self.scene.n}: {v['submission']} finished by {v['sme']}, for {v['manager']}")
+        elif verb == "take":  # off camera: the SME takes over a fill the analyst agent handed to people ({submission, sme})
+            got = self.hub.ctl("take", v["submission"], v["sme"])
+            self.log(f"[take] scene {self.scene.n}: {v['submission']}: {got}")
         elif verb == "propose":  # off camera: a change proposed from the chat, as the setup server's propose_change ({member, kind, id, ops, note})
             got = self.hub.propose(v["member"], {k: x for k, x in v.items() if k != "member"})
             self.log(f"[propose] scene {self.scene.n}: {v['id']} version {got['version']}: {got['link']}")

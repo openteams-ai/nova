@@ -6,7 +6,7 @@ branch and phase each test wants (their rows in the batch, before the lead assig
 import pytest
 
 from nova import schema
-from nova.hub import Invalid
+from nova.hub import Denied, Invalid
 from test_openteams_sbir import (  # noqa: F401  (the fixtures and helpers shared with the batch tests)
     accept, assign_topics, decide, firm, kept, read, refused, run_of, released_submission_template, space_page, stop, submissions,
 )
@@ -103,6 +103,28 @@ def test_a_topic_with_no_phase_is_a_phase_i_one_and_an_unkept_agency_gets_no_tem
                        B: {"agency": "National Aeronautics and Space Administration", "branch": "Orbital", "phase": "Phase I"}})
     accept(h, ref)
     assert made(h) == {A: one, B: None} and general
+
+
+def test_a_document_author_refreshes_an_sbir_template_s_field_list_and_its_send_for_review_warns(navy):
+    """The kind the overlay's templates are (``SbirTemplate``) has what a ``Template`` has: Refresh the field list, for who may start it
+    (document-author), and the warning on Send for review. Undo: give the Start in ``pack.json`` to another group, or let the
+    workflow run on a ``Template`` alone, and this fails."""
+    h, dod, nav = navy
+    from dmstree import doc
+    from test_dms_field_definitions import goal, word
+    ref = agency_template(h, nav, "I", "Navy draft", released=False)
+    doc(h, "priya", "Statement of work", ref, ("Statement of work.dotx", word(goal())))
+    step = h.workflow("dms-template")[0].step("revise")
+    run = lambda: h.db.runs.find_one({"workflow_id": "dms-template", "record": ref, "status": "running"})   # noqa: E731
+    warned = lambda: h.engine.warnings(h.member("priya"), run(), step)   # noqa: E731
+    assert "1 field; 1 without a definition" in warned()[0]
+    assert "document-author" not in h.member("daniel")["roles"]
+    with pytest.raises(Denied):
+        h.engine.start(h.member("daniel"), "dms-template-definitions", record=ref)
+    assert not read(h, ref).get("field_definitions")
+    assert {"document-author", "document-controller"} & set(h.member("chloe")["roles"]) == {"document-author"}
+    h.engine.start(h.member("chloe"), "dms-template-definitions", record=ref)
+    assert read(h, ref)["field_definitions"]["name"].endswith(".xlsx") and warned() == []
 
 
 def test_a_draft_or_withdrawn_template_is_never_used(navy):

@@ -23,9 +23,10 @@ from ..workflows import DefinitionError
 
 KINDS = {"types": ("type", "Record types", "record type"), "views": ("view", "Views", "view"),
          "skills": ("skill", "Skills", "skill"), "workflows": ("workflow", "Workflows", "workflow"),
-         "blocks": ("block", "Blocks", "block")}
-# The pages of a workflow and of a block are their own (``/workflows``, ``/blocks``); here they are only retired.
-OWN_PAGES = {"workflows": "/workflows", "blocks": "/blocks"}
+         "blocks": ("block", "Blocks", "block"), "actions": ("action", "Actions", "action")}
+# The pages of a workflow, a block and an action are their own (``/workflows``, ``/blocks``, ``/actions``); here they are
+# only retired.
+OWN_PAGES = {"workflows": "/workflows", "blocks": "/blocks", "actions": "/actions"}
 HELP = {
     "type": ('<li><code>"field"</code>: a list of tables with <code>name</code>, <code>label</code>, <code>type</code> '
              '(text, number, date, datetime, choice, member, reference...), <code>required</code>, <code>choices</code>.</li>'
@@ -76,7 +77,7 @@ class DefinitionPages:
           self.post_definition_verb)
         R("GET", r"/define/together/(?P<tid>[\w-]+)", self.page_together)
         R("POST", r"/define/together/(?P<tid>[\w-]+)/(?P<verb>approve|withdraw)", self.post_together)
-        R("POST", r"/define/(?P<kinds>types|views|skills|workflows|blocks)/(?P<did>[\w-]+)/"
+        R("POST", r"/define/(?P<kinds>types|views|skills|workflows|blocks|actions)/(?P<did>[\w-]+)/"
                   r"(?P<verb>retire|approve-retire|withdraw-retire)",
           self.post_definition_retire)
         R("POST", r"/define/not-used/(?P<kind>workflow|type|view)/(?P<did>[\w-]+)/(?P<verb>propose|approve|withdraw)",
@@ -153,6 +154,7 @@ class DefinitionPages:
                         f'<div class="section"><h2>In force: v{active["version"]}</h2>'
                         f'<pre class="code">{e(active["source"])}</pre></div>')
         rows, proposals = [], []
+        alone = hub.versions_approved_alone(f"{kind}.approved", f"{kind}:{did}")
         for v in versions:
             if v["status"] == "proposed" and v.get("together"):   # decided on the page of all of them, not here
                 proposals.append(self._part_of_set(kind, v))
@@ -186,7 +188,7 @@ class DefinitionPages:
                         f'<button class="secondary">Propose going back to this</button></form>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'
                         f'{e(v["status"])}</span></td><td>{self.who(v["author"])}</td><td>{e(v["note"] or "")}</td>'
-                        f'<td>{self.who(v["approved_by"]) if v.get("approved_by") else ""}</td><td>{back}</td></tr>')
+                        f'<td>{self._approved_by(v, alone)}</td><td>{back}</td></tr>')
         main.append('<div class="section"><h2>Versions</h2><div class="tablewrap"><table><thead><tr>'
                     '<th scope="col">Version</th><th scope="col">Status</th><th scope="col">Author</th>'
                     '<th scope="col">Note</th><th scope="col">Approved by</th><th scope="col">'
@@ -210,16 +212,16 @@ class DefinitionPages:
         text's diff, folded under a preview and open without one. ``was``: the record type in force."""
         diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
                                               v["source"].splitlines(), "in force", f"v{v['version']}", lineterm=""))
-        preview = self._proposed_type(v, active, was) if kind == "type" else ""
+        preview = self._proposed_type(v["source"], active, was) if kind == "type" else ""
         return (f'{preview}{impact}<details{"" if preview else " open"}><summary>Changes to the text</summary>'
                 f'<pre class="diff">{self._diff(diff)}</pre></details>')
 
-    def _proposed_type(self, v: dict, active: dict | None, was) -> str:
-        """A proposed record type as people will meet it (``type_preview.py``), with what it changes from the version in force
-        (``was``, None when there is none or it cannot be read) marked on its fields. "" for a text that cannot be read: its
-        problems and its text say so."""
+    def _proposed_type(self, source: str, active: dict | None, was) -> str:
+        """The record type a text would be (a proposed version, or an unsaved change in the editor) as people will meet it
+        (``type_preview.py``), with what it changes from the version in force (``was``, None when there is none or it cannot be
+        read) marked on its fields. "" for a text that cannot be read: its problems and its text say so."""
         try:
-            rt = self.hub.draft_type(v["source"])
+            rt = self.hub.draft_type(source)
         except DefinitionError:
             return ""
         if not active:
@@ -369,7 +371,9 @@ class DefinitionPages:
         if row.get("replaced_by"):
             said = "<p>Replaced by a later change that carries it, now approved.</p>"
         elif row.get("approved_by"):
-            said = f'<p>Approved by {self.who(row["approved_by"])} on {self._at(row["approved_at"])}.</p>'
+            did = row[hub.KINDS[kind][1]]
+            by = self._approved_by(row, hub.versions_approved_alone(f"{kind}.approved", f"{kind}:{did}"))
+            said = f'<p>Approved by {by} on {self._at(row["approved_at"])}.</p>'
         else:
             ev = hub.db.events.find_one({"action": f"{kind}.withdrawn", "subject": f"{kind}:{row[hub.KINDS[kind][1]]}",
                                          "data.version": row["version"]}) or {"actor": row["author"], "data": {}}
@@ -404,7 +408,8 @@ class DefinitionPages:
         for w in hub.workflows():
             wf = w["workflow"]
             try:
-                runs_on = did in hub.engine.start_on(wf) or bool(wf.record and rt is not None and rt.is_a(wf.record))
+                runs_on = (did in hub.engine.start_on(wf) or bool(wf.record and rt is not None and rt.is_a(wf.record))) \
+                    and not hub.runs_instead(rt, wf.id)
             except Exception:  # noqa: BLE001 - a workflow about something since removed: it holds nothing here
                 continue
             if not runs_on:
@@ -429,6 +434,11 @@ class DefinitionPages:
         if rt.extends:
             base = self.hub.record_types().get(rt.extends)
             out.append(f'<p class="muted">It builds on <b>{e(base.label if base else rt.extends)}</b> and has all of its fields.</p>')
+        for old, new in rt.instead_of.items():
+            title = lambda wid: getattr(self.hub._active_workflow(wid), "title", None) or wid
+            if self.hub.runs_instead(rt, old):
+                out.append(f'<p class="muted">\u201c{e(title(new))}\u201d runs for its records in place of '
+                           f'\u201c{e(title(old))}\u201d.</p>')
         out.append(self.type_preview(rt))
         rows = "".join(
             f'<tr><td>{e(str(f.get("label") or schema.default_label(str(f["name"]))))}</td>'
@@ -454,9 +464,9 @@ class DefinitionPages:
         return schema.field_type_words(f)
 
     def retire_section(self, req, kinds: str, did: str, active: bool) -> str:
-        """The Retire part of a definition's page (a type's, a view's, a skill's, and a workflow's or block's own): a
-        proposal waiting for a second policy owner (approve or withdraw it), or, for a policy owner, what keeps it in use
-        now (each with the page that changes it) or the form that proposes retiring it. A retired one says so."""
+        """The Retire part of a definition's page (a type's, a view's, a skill's, and a workflow's, block's or action's
+        own): a proposal waiting for a second policy owner (approve or withdraw it), or, for a policy owner, what keeps it
+        in use now (each with the page that changes it) or the form that proposes retiring it. A retired one says so."""
         kind, _, noun = KINDS[kinds]
         hub, me = self.hub, req["me"]
         owner = me["kind"] == "person" and hub.is_policy_owner(me)
@@ -493,7 +503,9 @@ class DefinitionPages:
                     f'in use:</p><ul>{items}</ul></div>')
         what = {"workflow": "Stop using it. Work already under way finishes on the version it began on; the records "
                             "it walked keep their history. Another policy owner approves it before it stops.",
-                "block": "Stop using it. Another policy owner approves it before it stops."}.get(
+                "block": "Stop using it. Another policy owner approves it before it stops.",
+                "action": "Stop using it. No workflow can use it after that; work already under way finishes with the "
+                          "version it began with. Another policy owner approves it before it stops."}.get(
             kind, "Stop using it. Records of a retired type stay readable, with their history and signatures, but are "
                   "not written. Another policy owner approves it before it stops.")
         return (f'<div class="section" id="retire"><h2>Retire</h2><p class="muted">{e(what)}</p>'
@@ -680,12 +692,10 @@ class DefinitionPages:
             source = schema.own_text(in_force) if in_force else ""
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
                  + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
-        to_form = ('<button class="secondary" formaction="/define/types/build" formnovalidate name="op" value="form">'
-                   'Edit in the form</button>') if kind == "type" else ""
-        if kind == "view":
-            to_form = ('<button class="secondary" formaction="/define/views/design-from-text" formnovalidate>'
-                       'Edit on the canvas</button>')
-        editor = (f'<form method="post" action="/define/{kinds}/propose" class="card"><label>{e(noun.capitalize())} '
+        to_form = ('<button class="secondary" formaction="/define/views/design-from-text" formnovalidate>'
+                   'Edit on the canvas</button>') if kind == "view" else ""
+        views = self._type_views("json") if kind == "type" else ""
+        editor = (f'<form method="post" action="/define/{kinds}/propose" class="card">{views}<label>{e(noun.capitalize())} '
                   f'(JSON) *<textarea name="source" rows="28" class="code" spellcheck="false" required '
                   f'data-check="/api/define/{kinds}/check" data-status="def-status" aria-describedby="def-status">'
                   f'{e(source)}</textarea></label><div class="status" id="def-status" aria-live="polite" '
@@ -732,29 +742,81 @@ class DefinitionPages:
         raise self._redirect(f"/define/{kinds}/{out[f'{kind}_id']}#v{out['version']}")
 
     # ------------------------------------------------------------------------------------------ the type builder
+    @staticmethod
+    def _type_views(now: str) -> str:
+        """The three ways a record type is seen while it is changed, on top of each: a button for each, which takes what the page
+        holds along, unsaved (``post_type_build``). The first button of a form is what Enter presses, so on the pages of the
+        text that is Propose, unseen, as it was before these stood there (the builder has its own, Check)."""
+        here = ' class="on" aria-current="true"'
+        buttons = "".join(f'<button type="submit" formaction="/define/types/build" formnovalidate name="op" value="{op}"'
+                          f'{here if op == now else ""}>{words}</button>'
+                          for op, words in (("form", "Form"), ("preview", "Preview"), ("json", "Text")))
+        enter = "" if now == "form" else '<button class="visually-hidden" tabindex="-1" aria-hidden="true">Propose</button>'
+        return f'{enter}<div class="ed-tabs" role="group" aria-label="See the record type as">{buttons}</div>'
+
+    def _type_draft(self, req, did, source: str, note: str = ""):
+        """An unsaved change to a record type as people would meet it: what is wrong with it, then the preview an approver reads
+        (``_proposed_type``), its changes from the version in force marked. The text goes along as it is, in a hidden field, so
+        the form and the text come back with everything that was in them."""
+        hub, problems = self.hub, []
+        try:
+            whole = hub.with_module_additions("type", source)   # with the fields modules added, which people meet too
+            hub.check_definition("type", whole)
+        except Exception as exc:  # noqa: BLE001 - every problem, in plain words
+            whole, problems = source, list(getattr(exc, "problems", None) or [str(exc)])
+        tid = _doc(whole).get("id")
+        versions = hub.definition_versions("type", tid) if isinstance(tid, str) else []
+        active = next((v for v in versions if v["status"] == "active"), None)
+        drawn = self._proposed_type(whole, active, hub.record_type(tid) if active else None)
+        said = ('<div class="flash error" role="alert"><p>Nova does not accept this yet. Fix these first'
+                f'{"" if drawn else ": it cannot be shown until then"}.</p><ul>'
+                + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
+        body = (f'<p class="muted">Nothing is saved yet: this is the change as you have it now.</p>'
+                f'<form method="post" action="/define/types/propose" id="type-draft">{self._type_views("preview")}'
+                f'<input type="hidden" name="source" value="{e(source)}">'
+                + (f'<input type="hidden" name="did" value="{e(did)}">' if did else "") + f'</form>{said}{drawn}'
+                f'<div class="card"><label>What changes and why *<input form="type-draft" name="note" value="{e(note)}" required>'
+                f'</label><div class="actions"><button form="type-draft" class="primary">Propose</button></div></div>')
+        return self._type_page(req, did, body)
+
+    def _type_page(self, req, did, body: str):
+        """The page a record type is changed on, its form or its preview."""
+        name = self._name_of("type", did, self.hub.definition_versions("type", did)) if did else ""
+        crumbs = [("/define/types", "Record types")] + ([(f"/define/types/{did}", name)] if did else [])
+        return self.layout(req, f"Propose a change: {name}" if did else "New record type", body, crumbs=crumbs)
+
     def post_type_build(self, req, kinds):
-        """The builder's every button: add, remove or move a part (the form comes back with it), check, switch to the
-        text, or propose. Works as plain form posts; the text it proposes is what the text editor would."""
+        """The builder's every button: add, remove or move a part (the form comes back with it), check, propose, or see the
+        type as its form, its preview or its text (``_type_views``). The pages of the preview and of the text send the type as its
+        ``source``, the form sends its controls. Works as plain form posts; the text it proposes is what the text editor would."""
         from ..hub import Invalid
         f = self.form(req)
         op = str(_one(f, "op") or "check")
         did = _one(f, "t.did") or _one(f, "did") or None
         did = did if did and self.hub.definition_versions("type", did) else None
         note = _one(f, "note")
-        if op == "form":  # from the text editor
-            src = _one(f, "source")
-            try:
-                doc = remarks.raw(schema.own_text(src))
-            except remarks.TextError as exc:
-                return self.page_definition_edit(req, "types", did, source=src, note=note,
-                                                 problems=[f"The record type is {exc}"])
-            return self._builder(req, did, doc, note=note)
-        doc = doc_from_form(f)
         verb, _, arg = op.partition(":")
-        if apply_op(doc, verb, arg):
-            return self._builder(req, did, doc, note=note, focus=focus_after(doc, verb, arg))
-        source = json_dumps(doc)
-        if verb in ("json", "toml"):  # "toml": the older name of the button
+        if "source" in f:  # from the text, or from the preview of it: the text itself, as it was written
+            source = _one(f, "source")
+            if verb == "form":
+                try:
+                    doc = remarks.raw(schema.own_text(source))
+                    problems = not_for_form(doc)
+                except remarks.TextError as exc:
+                    problems = [f"The record type is {exc}"]
+                if problems:
+                    return self.page_definition_edit(req, "types", did, source=source, note=note, problems=problems)
+                return self._builder(req, did, doc, note=note)
+        else:
+            doc = doc_from_form(f)
+            if verb == "form":
+                return self._builder(req, did, doc, note=note)
+            if apply_op(doc, verb, arg):
+                return self._builder(req, did, doc, note=note, focus=focus_after(doc, verb, arg))
+            source = json_dumps(doc)
+        if verb == "preview":
+            return self._type_draft(req, did, source, note)
+        if "source" in f or verb in ("json", "toml"):  # "toml": the older name of the button
             return self.page_definition_edit(req, "types", did, source=source, note=note)
         try:
             if verb == "propose":
@@ -771,14 +833,11 @@ class DefinitionPages:
                              ok=True)
 
     def _builder(self, req, did, doc, *, note="", problems=None, notice="", ok=False, focus=""):
-        body, additions, labels = self._builder_form(did, doc, note=note, problems=problems, notice=notice, ok=ok,
-                                                     focus=focus)
+        body, additions, _ = self._builder_form(did, doc, note=note, problems=problems, notice=notice, ok=ok, focus=focus)
         body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
                 f'before the organization uses it.</p>'
                 + (f'<div class="fb-layout"><div class="fb-main">{body}</div>{self._module_aside(additions)}</div>' if additions else body))
-        name = labels.get(did, did) if did else ""
-        crumbs = [("/define/types", "Record types")] + ([(f"/define/types/{did}", name)] if did else [])
-        return self.layout(req, f"Propose a change: {name}" if did else "New record type", body, crumbs=crumbs)
+        return self._type_page(req, did, body)
 
     def _builder_form(self, did, doc, *, note="", problems=None, notice="", ok=False, focus=""):
         """The type builder's form for ``doc``, the module additions beside it, and the labels of the types."""
@@ -928,6 +987,27 @@ def _remark_first(node):
     return node
 
 
+def not_for_form(doc: dict) -> list[str]:
+    """The parts of a record type's text that are not in the shape the form shows them in (its fields one table, not a list; a
+    choice's choices one word): opened there they would be lost or taken apart, so the text says so and stays. The check
+    refuses each of them too, whatever the view."""
+    def of(node, key) -> list[dict]:
+        return [x for x in node.get(key) or [] if isinstance(x, dict)] if isinstance(node.get(key), list) else []
+    lc = doc["lifecycle"] if isinstance(doc.get("lifecycle"), dict) else {}
+    fields, moves, screens = of(doc, "field"), of(lc, "transition"), of(doc, "screen")
+    tables = [("field", doc, "field"), ("screen", doc, "screen"), ("lifecycle.transition", lc, "transition"),
+              *((f"field {f.get('name')}: column", f, "column") for f in fields),
+              *((f"screen {x.get('id')}: tab", x, "tab") for x in screens)]
+    lists = [("lifecycle.states", lc, "states"), ("lifecycle.locked", lc, "locked"),
+             *((f"field {f.get('name')}: choices", f, "choices") for f in fields),
+             *((f"field {f.get('name')}: column {c.get('name')}: choices", c, "choices") for f in fields for c in of(f, "column")),
+             *((f"lifecycle.transition to {t.get('to')!r}: requires", t, "requires") for t in moves),
+             *((f"screen {x.get('id')}: fields", t, "fields") for x in screens for t in [x, *of(x, "tab")])]
+    said = "{} is not {}, so the form cannot show it"
+    return ([] if isinstance(doc.get("lifecycle", {}), dict) else [said.format("lifecycle", "one table")]) + [
+        said.format(where, "a list of tables") for where, node, key in tables if node.get(key) and not _aot(node[key])] + [
+        said.format(where, "a list of words") for where, node, key in lists
+        if node.get(key) and not (isinstance(node[key], list) and not any(isinstance(x, (dict, list)) for x in node[key]))]
 
 
 def doc_from_form(f: dict) -> dict:
@@ -1324,7 +1404,7 @@ def more_hidden(name: str, d: dict, keys) -> str:
     if not rest:
         return ""
     return (f'<input type="hidden" name="{name}" value="{e(json.dumps(rest, ensure_ascii=False, default=str))}">'
-            f'<p class="fb-more muted">Also in its text (edit as JSON to change): '
+            f'<p class="fb-more muted">Also in its text (change it under Text): '
             + " · ".join(f"<code>{e(_tk(str(k)))} = {e(_tv(v))}</code>" for k, v in rest.items()) + "</p>")
 
 
@@ -1508,7 +1588,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
         if not rest:
             return ""
         return (f'<input type="hidden" name="{name}" value="{e(json.dumps(rest, ensure_ascii=False, default=str))}">'
-                f'<p class="fb-more muted">Also in its text (edit as JSON to change): '
+                f'<p class="fb-more muted">Also in its text (change it under Text): '
                 + " · ".join(f"<code>{e(_tk(str(k)))} = {e(_tv(v))}</code>" for k, v in rest.items()) + "</p>")
 
     out = []
@@ -1521,8 +1601,8 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     form = ['<form method="post" action="/define/types/build" class="card fb" id="type-builder">',
             '<button type="submit" name="op" value="check" formnovalidate class="visually-hidden" tabindex="-1" '
             'aria-hidden="true">Check</button>',
-            f'<input type="hidden" name="t.did" value="{e(did or "")}">',
-            '<div class="fb-head"><h2>Basics</h2>' + btn("json", "Edit as JSON", cls="secondary") + '</div>']
+            f'<input type="hidden" name="t.did" value="{e(did or "")}">', DefinitionPages._type_views("form"),
+            '<h2 class="fb-h">Basics</h2>']
     if did:
         idf = text("b-id", "t.id", "Id", doc.get("id", did), extra=" readonly",
                    help_="The id stays: records of the type carry it.")
@@ -1795,14 +1875,14 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     form.append('<div class="actions">' + btn("add-screen", "Add screen", cls="secondary") + '</div>')
     if keep:
         form.append(f'<input type="hidden" name="t.keep" value="{e(json.dumps(keep, ensure_ascii=False, default=str, sort_keys=True))}">'
-                    '<details class="fb-keep"><summary>Other settings (edit as JSON to change them)</summary>'
+                    '<details class="fb-keep"><summary>Other settings (change them under Text)</summary>'
                     f'<pre class="code">{e(json_dumps(keep))}</pre></details>')
     if loose:
         form.append('<ul class="fb-errors">' + "".join(f"<li>{e(p)}</li>" for p in loose) + '</ul>')
     form.append(f'<h2 class="fb-h">Propose it</h2><label>What changes and why *<input name="note" value="{e(note)}" '
                 f'required></label><div class="actions">'
                 '<button type="submit" class="primary" name="op" value="propose">Propose</button>'
-                + btn("check", "Check", cls="secondary") + btn("json", "Edit as JSON", cls="secondary")
+                + btn("check", "Check", cls="secondary") + btn("preview", "Preview", cls="secondary")
                 + '</div></form>')
     out.append("".join(form))
     return "".join(out)

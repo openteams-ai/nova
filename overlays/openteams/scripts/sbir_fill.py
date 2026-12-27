@@ -37,6 +37,12 @@ printed) refuses its answer once (``nova.fields.ONCE``), so it can fix them; its
 draws the good ones and leaves out each bad one, saying why in a comment at its field in the document (on the submission, when
 it has no field there). A figure never holds up the words.
 
+Rows: a table of the template that is a list of items (tasks, milestones, risks) and can take more rows is named in the chunk
+(``tables``). The analyst fills the rows it has as fields and gives each further item as a line of ``rows``, ``TAG | cell | cell``, the tag
+being the table's. Document control says which table that is and copies its last row (``package_fields.sort_rows``, ``fill_document``
+with ``rows``). They are plain rows, written with the fields in one version. What is wrong with an agent's row is told once, as with a
+figure, and a row still wrong is left out and named in a comment at the table; it costs no other row and no field.
+
 The action writes only the answers of the chunk it works out again itself, into that one draft document, each unanswered field
 marked ``{REQUIRES INPUT}`` in red for a person, the document's history saying the analyst agent filled them; and, when there is
 something about the chunk as a whole (its ``gaps``, a citation or a figure left out, a note that could not be placed), a comment on
@@ -61,8 +67,12 @@ MAX_FIELD = 4000     # characters of one answer
 MAX_SHEET = 1000     # characters of one answer for a workbook's ``fill_`` name
 MAX_GAPS = 4000
 MAX_NOTE = 800       # characters of one note's words
+MAX_CELL = 1000      # characters of one cell of a new row
+ROWS_SAID = 4        # rows named with why they are wrong, in a refusal or a comment; the others are a count
+ROW_SHOWN = 80       # characters of a wrong row that are quoted
 FIGURES_SAID = 4     # figures named with why they are wrong, in a refusal or a comment; the others by tag alone
 FIGURE_WHY = 280     # characters of why one figure is wrong
+ROWS_OUT = "a row for this table was left out, for a person to add if it is needed. "   # then which and why
 FIGURE_OUT = "a figure for this field was left out, for a person to draw if it needs one. "   # then why
 MAX_COMMENT = 5000   # characters Nova takes in one comment
 ANSWER_SHOWN = 200   # characters of a refused answer that its note quotes
@@ -135,6 +145,25 @@ def answers_of(raw) -> tuple[list[tuple[str, str, list[str]]], list[str]]:
             bad.append(text[:80])
         else:
             out.append((tag, *lift(value)))
+    return out, bad
+
+
+def rows_of(raw) -> tuple[list[dict], list[str]]:
+    """The analyst's ``rows`` (a list of lines, or text of them) as ``([{"table", "cells", "cited"}], lines that do not read)``, in order. A
+    line is ``TAG | cell | cell``, the tag the table is called by and the words for each of its columns; ``cited`` is what the citations in
+    any of its cells named, taken out of the words (:func:`lift`)."""
+    out, bad = [], []
+    for line in raw if isinstance(raw, list) else str(raw or "").splitlines():
+        text = str(line or "").strip().lstrip("-*|").strip()
+        if not text:
+            continue
+        tag, *cells = text.split("|")
+        tag = tag.strip().strip("`").strip()
+        if not cells or not FIELD_TAG.match(tag):
+            bad.append(text[:ROW_SHOWN])
+            continue
+        said = [lift(c) for c in cells]
+        out.append({"table": tag, "cells": [words for words, _ in said], "cited": list(dict.fromkeys(n for _, named in said for n in named))})
     return out, bad
 
 
@@ -261,6 +290,7 @@ def guard_fill(values, ctx, hub=None):
     Of the notes: a line that does not read, one with no words, one for no field it was shown, one over :data:`MAX_NOTE` characters
     and one holding HTML or an address other than a page it opened or its research brief or the submission's deep research names. A person's decision on the step (``outcome``) has no rule of its own.
     Of an agent's ``figures``, each thing wrong is marked ``ONCE``: it is told once and then lived with (:func:`_figure_problems`).
+    Of its ``rows`` too (:func:`_row_problems`); a person's wrong row is refused as a field's answer is.
     An agent's words for a field that signs or certifies in somebody's name (:func:`signs`) are refused: it is left empty, with a note.
     ``left_blank`` in place of the answers says that the whole document is not needed, and why (:func:`_blank_problems`)."""
     if "outcome" in (values or {}):
@@ -341,6 +371,7 @@ def guard_fill(values, ctx, hub=None):
         problems.append(f"gaps is longer than {MAX_GAPS} characters: say what you could not establish in a few sentences")
     if ADDRESS.search(gaps) or HTML.search(gaps):
         problems.append("gaps holds a web address or HTML: say it in plain words")
+    problems += _row_problems(hub, values.get("rows"), shown, seen, person)
     if not person:   # a person's figures are not drawn
         problems += _figure_problems(hub, values.get("figures"), shown)
     return problems
@@ -354,8 +385,9 @@ def _blank_problems(values, shown: dict, hub, person: bool) -> list[str]:
         return ["there is no document here to leave blank: leave left_blank empty"]
     if not person and not shown.get("needed_when"):
         problems.append("this document may not be left blank as a whole: leave left_blank empty, and answer its fields, each with a value or TAG |")
-    if any(value for _, value, _ in answers_of(values.get("fields"))[0]) or notes_of(values.get("notes"))[0] or _one(values.get("figures")):
-        problems.append("a document is either filled or left blank: with left_blank, give no fields, no notes and no figures; or leave left_blank "
+    if any(value for _, value, _ in answers_of(values.get("fields"))[0]) or notes_of(values.get("notes"))[0] or rows_of(values.get("rows"))[0] \
+            or _one(values.get("figures")):
+        problems.append("a document is either filled or left blank: with left_blank, give no fields, no rows, no notes and no figures; or leave left_blank "
                         "empty and answer the fields")
     if hub is not None and (bad := _blanks(hub).reason_problem(why)):
         problems.append(f"left_blank: {bad}")
@@ -375,6 +407,64 @@ def _pages_named(ctx, hub) -> dict:
     research = scripts.sbir_research   # noqa: F821
     opened = research.opened_in(hub.engine, hub.engine.run(run["id"]), str(((ctx or {}).get("step") or {}).get("id") or "")) if hub and run.get("id") else {}
     return {**deep, **research.known(web_access.addresses(brief)), **opened}
+
+
+# ------------------------------------------------------------------------------------------------------------ rows
+def _cell_problem(words: str, column: str, tag: str, by_person: bool) -> str:
+    """Why the words of one cell of a new row are not written, in words that follow "the row"; empty when they are."""
+    if not words:
+        return ""
+    if _placeholder(words):
+        return "holds a placeholder: leave the cell empty, and it is marked for a person"
+    if ADDRESS.search(words) or HTML.search(words):
+        return "holds a web address or HTML: write plain words"
+    if len(words) > MAX_CELL:
+        return f"has a cell of more than {MAX_CELL} characters: shorten it"
+    if not by_person and signs(tag, column):
+        return f"signs or certifies in somebody's name: leave the cell under {column} empty"
+    return ""
+
+
+def _sort_rows(hub, doc: dict, tables: list, raw, values: dict[str, str], by_person: bool) -> tuple[list[dict], list[tuple[str, str, str]]]:
+    """``(the rows to add, [(the tag of a wrong one, its words cut short, why)])`` of an answer's ``rows``: what this overlay asks of any
+    answer first, then document control's own rules (``package_fields.sort_rows``: which tables take rows, how many cells, how many rows, no
+    row twice). ``values``: the answers given with them. A tag that is no table of the chunk is ``""``."""
+    rows, unread = rows_of(raw)
+    by_name = {t["name"].casefold(): t for t in tables}
+    sound, wrong = [], []
+    for r in rows:
+        t = by_name.get(r["table"].casefold())
+        of = zip(r["cells"], t["columns"], t["rows"][-1]) if t else ()
+        why = next((w for words, column, tag in of if (w := _cell_problem(words, column, tag, by_person))), "")
+        if why:
+            wrong.append((r, why))
+        else:
+            sound.append(r)
+    good, others = _lib(hub).sort_rows(hub, doc, tables, sound, values)
+    bad = [("", line, "does not read: a line of rows is TAG | cell | cell") for line in unread]
+    for r, why in wrong + others:
+        t = by_name.get(r["table"].casefold())
+        bad.append((t["name"] if t else "", " | ".join(r["cells"])[:ROW_SHOWN], why))
+    return good, bad
+
+
+def _rows_said(bad: list[tuple[str, str, str]]) -> str:
+    """Wrong rows in one text: the first :data:`ROWS_SAID` with why, and how many more."""
+    more = len(bad) - ROWS_SAID
+    return " ".join(f"The row \u201c{words}\u201d {why}." for _, words, why in bad[:ROWS_SAID]) + (f" And {more} more." if more > 0 else "")
+
+
+def _row_problems(hub, raw, shown: dict, seen: dict[str, str], person: bool) -> list[str]:
+    """What is wrong with the ``rows`` of an answer, a line for each of the first few, marked ``ONCE`` for an agent: like a figure, a row is
+    told once and never costs the words."""
+    ref = str(shown.get("document") or "")
+    doc = hub.records.read(*ref.split("/", 1)) if hub is not None and raw and "/" in ref else None
+    if doc is None:
+        return []
+    _, bad = _sort_rows(hub, doc, _lib(hub).tables_shown(hub, doc, shown.get("tags") or []), raw, seen, person)
+    once = "" if person else ONCE
+    out = [once + f"rows: the row \u201c{words}\u201d" + (f" of {tag}" if tag else "") + f" {why}" for tag, words, why in bad[:ROWS_SAID]]
+    return out + ([once + f"rows: {len(bad) - ROWS_SAID} more are wrong too"] if len(bad) > ROWS_SAID else [])
 
 
 def _short(why: str) -> str:
@@ -721,8 +811,9 @@ def act_fill_document(engine, run, step, params, actor):
     With ``left_blank`` the chunk's document is not written in: it is marked as intentionally left blank, with that reason, for whoever
     answered (``by``), by document control's own rule (``left_blank.mark``: of an agent, only a document its template says is needed at
     times and that nobody has written in, or it raises), and the next chunk is the next document's. A field that signs or certifies
-    (:func:`signs`) is marked for a person whatever an agent answered.
-    ``{"written": n, "marked": m, "document": "Document/<id>", "summary"}``."""
+    (:func:`signs`) is marked for a person whatever an agent answered. The ``rows`` are added to the tables of that one document in the
+    same version (:func:`_sort_rows`), and a table grows once, so no later answer adds them again.
+    ``{"written": n, "marked": m, "rows": r, "document": "Document/<id>", "summary"}``."""
     hub = engine.hub
     ref = str(run.get("record") or "")
     rtype = ref.split("/", 1)[0]
@@ -753,7 +844,6 @@ def act_fill_document(engine, run, step, params, actor):
     values = {t: v for t, v in given.items() if v and not _placeholder(v)}
     if not by_person:
         values = {t: v for t, v in values.items() if not signs(t, next(f["title"] for f in chunk["fields"] if str(f["key"]) == t))}
-    sources, dropped = ({}, []) if by_person else _sources(engine, run, {t: cited[t] for t in values}, step)
     empty = set(shown)   # every tag of the chunk still unfilled after the write is marked for a person: one it left out or empty, and one whose answer the document refused (a sentence for a date)
     docref = str(chunk["document"])
     doc = hub.records.read(*docref.split("/", 1))
@@ -761,7 +851,15 @@ def act_fill_document(engine, run, step, params, actor):
         raise ValueError(f"The document {docref} of the chunk is gone")
     agent = _one(params.get("agent")) or "the analyst agent"
     said = f"Filled by {agent}" if str(params.get("by_kind") or "") == "person" else FILLED_BY
+    rows, rows_bad = _sort_rows(hub, doc, chunk.get("tables") or [], params.get("rows"), values, by_person) if params.get("rows") else ([], [])
+    cites = {**{t: cited[t] for t in values}, **{f"row {i}": r["cited"] for i, r in enumerate(rows)}}   # "row 0" is no field's tag
+    sources, dropped = ({}, []) if by_person else _sources(engine, run, cites, step)
+    rows = [{**r, "from": sources.pop(f"row {i}", [])} for i, r in enumerate(rows)]
     notes = _notes(hub, doc, shown, values, params.get("notes"), by_person)
+    for tag in dict.fromkeys(t for t, _, _ in rows_bad if t in shown):   # said where the table is
+        its = [b for b in rows_bad if b[0] == tag]
+        notes.append({"keys": [tag], "text": f"{KINDS['check']}: {ROWS_OUT}{_nameless(_rows_said(its))}"})
+    rows_bad = [b for b in rows_bad if b[0] not in shown]                # nowhere in the document to say it
     good, bad = {}, []
     if str(params.get("figures") or "").strip() and not by_person:   # figures the analyst drew: data, checked by document control
         good, bad = _templates(hub).sort_figures(params.get("figures"), [str(f["key"]) for f in chunk["fields"] if f.get("figure")], shown)
@@ -770,13 +868,16 @@ def act_fill_document(engine, run, step, params, actor):
     with hub.db:   # a document that cannot be written leaves the submission as it was
         got = lib.fill_document(hub, actor, docref, doc, values, mark=empty, run_id=run.get("id"), said=said,
                                 source="" if by_person else sources,   # a person's words are said as they always were, with no source
-                                by=agent, notes=notes)
+                                by=agent, notes=notes, rows=rows)
         written, marked = len((got or {}).get("filled") or []), len((got or {}).get("marked") or [])
         if not written and not marked:
             raise ValueError(f"Nothing could be written into {chunk.get('key') or docref}: the analyst's answers changed none of its fields")
         person = list((got or {}).get("person") or [])   # this document's fields the template says a person answers: marked, never written
         _mark_persons(hub, run, actor, ref)   # the last chunk: a person's fields in every document are marked too
         unplaced = _unplaced(list((got or {}).get("unplaced") or []))
+    added = int((got or {}).get("rows") or 0)
+    rows_bad += [("", " | ".join(r["cells"])[:ROW_SHOWN], why) for r, why in (got or {}).get("rows_left") or []]
+    rows_out = _nameless(f"Rows left out, for a person to add if they are needed. {_rows_said(rows_bad)}") if rows_bad else ""
     drew, refused = _draw_figures(engine, run, step, actor, docref, good, bad)
     gaps = str(params.get("gaps") or "").replace("@", "").strip()   # a comment that names nobody
     left_out = ""
@@ -785,19 +886,20 @@ def act_fill_document(engine, run, step, params, actor):
         left_out = f"{agent} named documents it was not shown, so they are left out as sources: " + ", ".join(dropped[:MAX_LEFT_OUT]) + more + "."
     name = chunk.get("key") or docref
     commented = ""
-    if gaps or left_out or refused or unplaced:
+    if gaps or left_out or refused or unplaced or rows_out:
         heading = "what is still not known" if by_person else "what the analyst agent could not establish"
         commented = _comment(engine, run, ref, " ".join(x for x in (
-            f"{name}: {heading}. {gaps}"[:MAX_GAPS + 200] if gaps else f"{name}:", left_out, refused, unplaced) if x),
-            by_person=by_person or not (gaps or left_out or unplaced or refused),   # only Nova's own words are not marked as from outside
+            f"{name}: {heading}. {gaps}"[:MAX_GAPS + 200] if gaps else f"{name}:", left_out, refused, rows_out, unplaced) if x),
+            by_person=by_person or not (gaps or left_out or unplaced or refused or rows_out),   # only Nova's own words are not marked as from outside
             says=" Its gaps are a comment on the submission." if gaps else " The documents left out are a comment on the submission."
             if left_out else " The figures left for a person are a comment on the submission." if refused
+            else " The rows left out are a comment on the submission." if rows_out
             else " The notes that could not be placed are a comment on the submission.")
     if lib.next_to_fill(hub, ref) is None:   # nothing is left to fill: one count of what is left for a person
         commented += _close(engine, run, ref)
     unanswered = marked - len(person) if person else marked
-    return {"written": written, "marked": marked, "document": docref,
-            "summary": f"Wrote {written} field(s) of {name} in {key}" + (f", and {drew}" if drew else "")
+    return {"written": written, "marked": marked, "rows": added, "document": docref,
+            "summary": f"Wrote {written} field(s) of {name} in {key}" + (f", added {added} row(s) to its tables" if added else "") + (f", and {drew}" if drew else "")
                        + (f", and marked {unanswered} the analyst could not answer {MARK} in red for a person" if unanswered else "")
                        + (f", and marked {len(person)} the template says a person answers" if person else "") + "." + commented}
 

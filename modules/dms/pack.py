@@ -392,26 +392,27 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
     A package whose every field is required (dms 26) is not approved as it is: the approval says, before anyone decides, why
     approving it is refused (``dms.package-filled``'s words: each document and each field still to fill), and [] once all are.
 
-    Last, for a package, the documents in it that are intentionally left blank, each with why and who marked it (dms 84)."""
+    Then, for a package, the documents in it that are intentionally left blank, each with why and who marked it (dms 84). Last,
+    the figures Nova drew for the revision that is decided (:func:`figures_drawn`)."""
     hub = engine.hub
     ref = str(run.get("record") or "")
     if "/" not in ref:
         return []
     one = hub.is_a(ref.split("/", 1)[0], "Document")
-    blank = [] if one else lib.left_blank.lines(hub, ref, member)   # noqa: F821
+    more = [*([] if one else lib.left_blank.lines(hub, ref, member)), *figures_drawn(hub, ref, member)]   # noqa: F821
     pkg = {} if one else (hub.records.read(*ref.split("/", 1)) or {})
     if not one and (pkg.get("limits") or pkg.get("every_field_required")):
         pf = lib.package_fields   # noqa: F821
         problems, notes = pf.limit_problems(hub, pkg) if pkg.get("limits") else ([], [])
         left = pf.still_to_fill(hub, ref, required_only=True) if pkg.get("every_field_required") else []
         return ([f"Approving it is refused. {pf.limits_refusal(hub, ref, problems)}"] if problems else []) + notes \
-            + ([f"Approving it is refused. {pf.refusal(hub, ref, left)}"] if left else []) + blank
+            + ([f"Approving it is refused. {pf.refusal(hub, ref, left)}"] if left else []) + more
     refs = [ref] if one else [r for r in hub.package_contents(ref) if hub.is_a(r.split("/", 1)[0], "Document")]
     docs = {r: d for r in refs if (d := hub.records.read(*r.split("/", 1))) is not None and not lib.left_blank.is_blank(d)}   # noqa: F821
     left = [r for r, d in docs.items() if d.get("status") != "released"
             and lib.package_fields.has_unfilled(hub, d)]   # noqa: F821
     if not left:
-        return blank
+        return more
     shown = dict(zip(left, hub.redact_all(member, [docs[r] for r in left])))
 
     def name(r: str) -> str:
@@ -419,13 +420,58 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
         return f"{key} {title}" if key and key not in title else title
     if one:
         return [f"{name(ref)} still has fields to fill: approving it releases it with the template's guidance still in "
-                f"those fields. Fill them in first (Fill in its fields, on its page), or approve it as it is."]
+                f"those fields. Fill them in first (Fill in its fields, on its page), or approve it as it is.", *more]
     pkg = hub.key_of(ref) or hub.short_title(hub.records.read(*ref.split("/", 1)))
     it, has = ("them", "have") if len(left) > 1 else ("it", "has")
     return [f"{len(left)} of the {len(docs)} documents in {pkg} still {has} fields to fill: approving releases {it} with "
             f"the template's guidance still in those fields. Fill {it} in first (Fill in its fields, on each document's "
             f"page), or approve {it} as {'they are' if len(left) > 1 else 'it is'}.",
-            *sorted(name(r) for r in left), *blank]
+            *sorted(name(r) for r in left), *more]
+
+
+FIGURE_KINDS = {"dot": "a diagram", "chart": "a chart", "svg": "a drawing"}
+
+
+def figures_drawn(hub, ref: str, member: dict) -> list[str]:
+    """What whoever decides on ``ref`` (a document, or a package of them) is told of the figures Nova drew in it: how many, then
+    each by the caption under it, what it is, the field it was drawn for and whether the revision in force had one there. A
+    figure counts when the file last released does not show it. Both files are read: nothing is kept on a record. Only the
+    documents the member may read are named. [] when there is none."""
+    pf, wf = lib.package_fields, lib.word_figures   # noqa: F821
+    one = hub.is_a(ref.split("/", 1)[0], "Document")
+    doc = hub.records.read(*ref.split("/", 1)) if one else None
+    docs = [(ref, doc)] if doc else [] if one else pf.counted_documents(hub, ref)
+    out = []
+
+    def drawn(rec: dict | None) -> list[dict]:
+        got = pf.document_file(hub, rec) if rec else None
+        try:
+            return wf.drawn(got[0]) if got and got[1] == "docx" else []
+        except wf.PlaceError:   # a file that cannot be read
+            return []
+    for r, d in docs:
+        now = drawn(d) if lib.folders.may_read_record(hub, member, r, d) else []   # noqa: F821
+        was = drawn(lib.facts.released_data(hub, d)) if now else []   # noqa: F821
+        names, tags = {f["name"] for f in was}, {f["tag"] for f in was if f["tag"]}
+        key, title = hub.key_of(r), hub.short_title(d)
+        name = "" if one else (f"{key} {title}" if key and key not in title else title) + ": "
+        for f in now:
+            if f["name"] not in names:
+                what = FIGURE_KINDS.get(f["kind"], "a figure") + (f" under {f['title']}" if f["title"] else "")
+                out.append(f"{name}{f['caption'] or 'A figure with no caption'} ({what}{', drawn again' if f['tag'] in tags else ''})")
+    if not out:
+        return []
+    n, where = len(out), "it" if one else "its documents"
+    return [f"Nova drew {n} figure{'' if n == 1 else 's'} in {where} for this revision. Look at {'it' if n == 1 else 'each'} in "
+            f"{'the' if one else 'its'} document before you decide:", *out]
+
+
+def provide_figures_drawn(engine, run, step, member) -> list[str]:
+    """``dms-figures-drawn``, a ``warn`` that refuses nothing: :func:`figures_drawn` of the run's record, for a workflow of an
+    organization's own that asks for the decision with another ``warn`` than ``dms-still-to-fill``, which says them too."""
+    ref = str(run.get("record") or "")
+    kind = ref.split("/", 1)[0]
+    return figures_drawn(engine.hub, ref, member) if engine.hub.is_a(kind, "Document") or engine.hub.is_a(kind, "DocumentPackage") else []
 
 
 def provide_package_left(engine, run, step, member) -> list[str]:
@@ -482,6 +528,9 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     the form are read as the template's words;
     ``tags`` are the fields' tags in order; ``digest`` the values filled so far (cut at 12,000 characters): the document being
     filled first, then what the documents say alike, then the others (see :func:`package_digest`);
+    ``tables``, when a field of the chunk is in a table that can take more rows (a list of items, by its shape: ``word_rows.lists``), says
+    which: a line for each, ``<tag>: <column> | <column> (2 rows; at most 18 more)``, the tag being that of the first field in its last
+    row (:func:`package_fields.table_words`);
     ``left`` the fields still to fill in the whole package; for a package whose template defines its fields, ``person_left`` too,
     how many a person answers (they are not in ``form``, and a line under the lines of the form says so). ``found`` is False, and ``form`` says every field is filled, when
     none is left, and False for a record that is not a document package.
@@ -529,6 +578,7 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     return {"found": True, "package": name, "document": got["document"], "document_key": got["key"],
             "form": "\n".join(lines), **({"figure_tags": takes, "figure_guide": lib.figures.GUIDE} if takes else {}),   # noqa: F821
             "tags": [f["key"] for f in got["fields"]],
+            **({"tables": lib.package_fields.table_words(got["tables"])} if got.get("tables") else {}),   # noqa: F821
             "digest": lib.package_fields.package_digest(   # noqa: F821
                 hub, ref, cap=lib.package_fields.DIGEST_CHARS, current=got["document"]),   # noqa: F821
             "left": got["left"], **({"needed_when": got["needed_when"]} if got.get("needed_when") else {}),
@@ -540,6 +590,7 @@ provide_next_to_fill.per_visit = True
 
 PROVIDERS = {"dms-still-to-fill": provide_still_to_fill, "dms-package-left": provide_package_left,
              "dms-next-to-fill": provide_next_to_fill, "dms-left-blank": provide_left_blank,
+             "dms-figures-drawn": provide_figures_drawn,
              **lib.templates.PROVIDERS,   # noqa: F821
              **lib.scores.PROVIDERS,   # noqa: F821 - lib/scores.py: a package's score in short, for who approves it
              **lib.field_definitions.PROVIDERS}   # noqa: F821 - lib/field_definitions.py: the field list of a template
@@ -564,7 +615,6 @@ WATCH_ACTOR = {"id": "tick:dms.watch-pages", "kind": "automation", "name": "Page
 WATCH_EVERY = 24 * 3600                    # how long a page that was read well is left before it is read again
 WATCH_BACKOFF = (3600, 6 * 3600, 24 * 3600)   # after the 1st, the 2nd and any later failed read in a row
 WATCH_MOST = 5                             # pages read in one pass of the clock (the oldest first)
-WATCH_SHOWN = 60                           # lines of the difference the record's panel draws
 
 
 def _stamp(value) -> datetime | None:
@@ -588,8 +638,9 @@ def _watch_due(w: dict, now: datetime) -> bool:
     return (now - last).total_seconds() >= wait
 
 
-def _kept_text(hub, w: dict) -> str | None:
-    att = w.get("snapshot") if isinstance(w.get("snapshot"), dict) else None
+def _kept_text(hub, att) -> str | None:
+    """The words of a text file kept on a watch (its ``snapshot``, its ``snapshot_before``), or None."""
+    att = att if isinstance(att, dict) else None
     got = hub.db.get_file(att["blob"]) if att and att.get("blob") else None
     return got[0].decode("utf-8", "replace") if got else None
 
@@ -597,53 +648,63 @@ def _kept_text(hub, w: dict) -> str | None:
 def _watch_read(hub, w: dict, now: datetime) -> None:
     """Read one watched page (outside any transaction: ``Hub.read_page``) and write what was seen on the record, as the
     clock. The first read, and the first after the address was changed, only set the baseline; a read whose readable text
-    differs counts one more change and keeps the difference and the text; one that is the same writes only when it was read;
-    one that failed is counted, with its words. The record is read again just before it is written, so a person's edit
-    made while the page was being read is kept."""
+    differs counts one more change and keeps the text and the difference from the text the watcher last dealt with (while a
+    change waits for them, a second one is shown with it, never in its place); one that is the same writes only when it was
+    read; one that failed is counted, with its words, however it failed (what no reading should raise is raised again once it
+    is counted, so the clock tells it too). The record is read again just before it is written, so a person's edit made while
+    the page was being read is kept; one paused or put aside meanwhile is left as it is."""
     from nova import internet, pagewatch
     rtype = w["resourceType"]
     ref = f"{rtype}/{w['id']}"
     fetched = w.get("address") or ""
     stamp = now.isoformat()
-    text, error = "", ""
+    text, error, cut, odd = "", "", False, None
     try:
         got = hub.read_page(fetched, actor=WATCH_ACTOR)
         if not 200 <= int(got["status"]) < 300:
             raise internet.Failed(f"the page answered with status {got['status']}")
-        text = got["text"]
+        text, cut = got["text"], bool(got["truncated"])
         if not text.strip():
             raise internet.Failed("the page has no readable text")
     except (internet.Blocked, internet.Failed) as exc:
         error = str(exc) or type(exc).__name__
+    except Exception as exc:  # noqa: BLE001 - counted as any failed read, so it waits its turn and its watcher is told
+        error, odd = f"the page could not be read ({type(exc).__name__})", exc
     cur = hub.records.read(rtype, w["id"])
-    if cur is None:  # deleted while its page was being read
+    if cur is None or cur.get("paused") or hub.is_gone(cur):  # deleted, paused or put aside while its page was being read
         return
     if error:
         change = {"checked_at": stamp, "check_error": error[:400], "failures": int(cur.get("failures") or 0) + 1,
                   "check_asked": False}
     else:
         fp = pagewatch.readable_fingerprint(text)
-        change = {"checked_at": stamp, "read_at": stamp, "check_error": "", "failures": 0, "check_asked": False}
+        change = {"checked_at": stamp, "read_at": stamp, "check_error": "", "failures": 0, "check_asked": False, "cut": cut}
         baseline = not cur.get("fingerprint") or cur.get("read_address") != fetched
-        kept = None if baseline else _kept_text(hub, cur)
         if baseline or fp != cur.get("fingerprint"):
             name = "".join(c if c.isalnum() else "-" for c in str(cur.get("title") or "page").lower()).strip("-")[:60] or "page"
             change.update(fingerprint=fp, read_address=fetched, snapshot=hub.add_file(
                 WATCH_ACTOR, rtype, text.encode("utf-8"), name=f"{name}.txt", content_type="text/plain"))
             if baseline:
-                change.update(diff="", changes=int(cur.get("changes") or 0))
+                change.update(diff="", snapshot_before=None, changes=int(cur.get("changes") or 0))
             else:
-                shown = pagewatch.diff(kept, text) if kept is not None else ""
-                change.update(changes=int(cur.get("changes") or 0) + 1, changed_at=stamp,
-                              diff=shown or "The page's text changed. The earlier text was not kept, so no line is shown.")
-    hub.update_record(WATCH_ACTOR, ref, {**cur, **change})
+                before = (cur.get("snapshot_before") if cur.get("awaiting") else None) or cur.get("snapshot")
+                kept = _kept_text(hub, before)
+                change.update(changes=int(cur.get("changes") or 0) + 1, changed_at=stamp, snapshot_before=before, diff=(
+                    "The page's text changed. The earlier text was not kept, so no line is shown." if kept is None else
+                    pagewatch.diff(kept, text) or "The page changed again: its text is as it was before the change."))
+    # whoever follows the watch is told of a change of the page, or that it cannot be read (or can again): not of every read
+    lost, found = change["failures"] == 3, not error and int(cur.get("failures") or 0) >= 3
+    hub.update_record(WATCH_ACTOR, ref, {**cur, **change}, tell=lost or found or "changed_at" in change)
+    if odd is not None:
+        raise odd
 
 
 def tick_watch_pages(hub, now) -> dict:
     """``TICKS["dms.watch-pages"]``: read each watched page that is due, the longest unread first, at most ``WATCH_MOST`` in one
-    pass. A page that cannot be read is counted on its record and does not stop the others; a failure of Nova's own
-    (a write refused) is raised after the rest were read, so the clock tells the escalation role."""
-    due = [w for w in hub.records.search(hub.family("WatchedPage"), limit=None) if _watch_due(w, now)]
+    pass; one put aside (by a lifecycle an organization gives the type) is locked, and not read. A page that cannot be read
+    is counted on its record and does not stop the others; a failure of Nova's own (a write refused) is raised after the rest
+    were read, so the clock tells the escalation role."""
+    due = [w for w in hub.records.search(hub.family("WatchedPage"), limit=None) if _watch_due(w, now) and not hub.is_gone(w)]
     due.sort(key=lambda w: (str(w.get("checked_at") or ""), str(w["id"])))
     read, broken = [], None
     for w in due[:WATCH_MOST]:
@@ -689,7 +750,7 @@ def _day(hub, value) -> str:
 
 def panel_page_watch(hub, member, ref: str, rec: dict) -> dict | None:
     """The card of a watched page's record: its address, when Nova last read it and when it last changed, why the last read
-    failed, and the last difference as lines (and one button to copy it). Written from the record: the page is never read on view."""
+    failed, and the last difference (with one button to copy it). Written from the record: the page is never read on view."""
     lines = []
     failing = bool(rec.get("check_error"))
     good = rec.get("read_at") or (None if failing else rec.get("checked_at"))   # a record from before read_at: its last check, if that was good
@@ -705,16 +766,21 @@ def panel_page_watch(hub, member, ref: str, rec: dict) -> dict | None:
         lines.append(f"Last changed: {_day(hub, rec['changed_at'])} ({int(rec.get('changes') or 0)} change(s) seen)")
     if rec.get("paused"):
         lines.append("Paused: Nova does not read this page.")
+    if rec.get("cut"):
+        lines.append("The page is longer than Nova reads: a change past the part it reads is not noticed.")
     if rec.get("check_error"):
-        lines.append(f"Could not be read ({int(rec.get('failures') or 0)} in a row): {rec['check_error']}")
+        n = int(rec.get("failures") or 0)
+        lines.append(f"Could not be read{f' ({n} in a row)' if n else ''}: {rec['check_error']}")
     tags = [{"text": "A change is waiting", "tone": "attention"}] if rec.get("awaiting") else []
     shown = str(rec.get("diff") or "").splitlines()
     out = {"title": "Watched page", "tags": tags, "lines": lines,
            "link": {"href": rec.get("address") or "", "text": rec.get("address") or ""}}
-    if shown:
-        out["lines"] = lines + ["What changed:"] + shown[:WATCH_SHOWN] + (
-            [f"... and {len(shown) - WATCH_SHOWN} more line(s)"] if len(shown) > WATCH_SHOWN else [])
+    if shown[:2] == ["--- before", "+++ after"]:   # drawn once, with its line breaks; its headings are for programs
+        shown = ["..." if ln.startswith("@@") else ln for ln in shown[3:]]
+        lines.append("What changed (- as it was, + as it is now):")
         out["copy"] = [{"label": "Copy the change", "text": "\n".join(shown)}]
+    else:   # said in words: the earlier text was not kept, or the page is as it was again
+        lines.extend(shown)
     return out
 
 
@@ -857,29 +923,16 @@ def check_folder_tree(record: dict, hub, before=None) -> list[str]:
 
 
 def check_folder_removable(record: dict, hub) -> list[str]:
-    """dms.folder-removable, on the move that removes a folder: it is in a template or a document package that is a draft, and
-    it holds nothing. What was put aside in it (a folder removed, a draft discarded) counts as nothing; whatever else it owns,
-    of any kind, is said by how many there are."""
+    """dms.folder-removable, on the move that removes a folder: it holds nothing, and a template or a document package it is in
+    is a draft (one in none is in nothing that was released). What was put aside in it (a folder removed, a draft discarded)
+    counts as nothing; whatever else it holds, of any kind, is said by how many there are (``Hub.holds_words``)."""
     pkg = hub.package_of(record, hub.record_type_for_reading(record.get("resourceType") or "DocumentFolder"))
-    if pkg is None:
-        return [schema.Sentence("Only a folder in a template or a document package is removed, and this one is in neither.")]
-    if pkg.hold != "editable":
+    if pkg is not None and pkg.hold != "editable":
         name, state = hub._package_name(pkg), schema.mid_sentence(pkg.rt.state_label(pkg.state))
         return [schema.Sentence(hub.package_lock_words(pkg) if pkg.hold in ("locked", "frozen") else
                                 f"{name} is {state}: a folder is removed only while what it is in is a draft.")]
-    below = hub.owned_directly(f"{record['resourceType']}/{record['id']}") if record.get("id") else []
-    held: dict[str, int] = {}
-    for rec in (hub.records.read_many(below) if below else {}).values():
-        if not hub.is_gone(rec):
-            held[rec["resourceType"]] = held.get(rec["resourceType"], 0) + 1
-    if not held:
-        return []
-    words = []
-    for t in sorted(held):
-        rt = hub.record_type_for_reading(t)
-        words.append(f"{held[t]} {schema.mid_sentence(rt.label if held[t] == 1 else rt.plural or rt.label) if rt else t}")
-    said = ", ".join(words[:-1]) + (" and " if len(words) > 1 else "") + words[-1]
-    return [schema.Sentence(f"It still holds {said}: move {'it' if sum(held.values()) == 1 else 'them'} out first.")]
+    held = hub.holds_words(f"{record['resourceType']}/{record['id']}") if record.get("id") else ""
+    return [schema.Sentence(held)] if held else []
 
 
 def check_never_released(record: dict, hub, before=None) -> list[str]:
@@ -1086,6 +1139,91 @@ ACTION_PARAMS = {
         {"name": "document", "label": "Document", "type": "string",
          "help": "Document/<id>, or {{run.record}} (the run's record when not given)"},
     ],
+    "dms.ask-trainees": [
+        {"name": "document", "label": "Document", "type": "string",
+         "help": "the document whose revision in force is asked of its readers: Document/<id>, or {{run.record}} (the run's record when it is a document); none and no document run: every document in force that names anyone"},
+        {"name": "days", "label": "Days to read it", "type": "number",
+         "help": "a whole number of days a person has to read a revision, unless the document says otherwise (30 when not given)"},
+    ],
+    "dms.withdraw-training": [
+        {"name": "document", "label": "Document", "type": "string",
+         "help": "the document whose waiting training records are withdrawn: Document/<id>, or {{run.record}} (the run's record when not given); one already read is kept"},
+        {"name": "reason", "label": "Why", "type": "text",
+         "help": "written on each training record withdrawn (the document is no longer in force when not given)"},
+    ],
+    "dms.training-overdue": [
+        {"name": "training", "label": "Training record", "type": "string",
+         "help": "the training record to mark overdue: TrainingRecord/<id>, or {{run.record}} (the run's record when not given); one read, withdrawn or not yet due is left as it is"},
+    ],
+    "dms.open-training": [],   # reads no parameter: it finds the training record from the signature that started the run
+    "dms.release-package": [
+        {"name": "package", "label": "Package", "type": "string",
+         "help": "the package whose documents are released: DocumentPackage/<id>, or {{run.record}} (the run's record when not given)"},
+        {"name": "days", "label": "Days to read it", "type": "number",
+         "help": "a whole number of days a person has to read each document released, unless it says otherwise (30 when not given)"},
+    ],
+    "dms.template-fields": [
+        {"name": "template", "label": "Template", "type": "string",
+         "help": "the released template whose fields and words are read: Template/<id> or a document that is a template, or {{run.record}} (the run's record when not given)"},
+    ],
+    "dms.document-fields": [
+        {"name": "document", "label": "Document", "type": "string",
+         "help": "the draft whose own fields and words are read: Document/<id>, or {{run.record}} (the run's record when not given)"},
+    ],
+    "dms.template-definitions": [
+        {"name": "template", "label": "Template", "type": "string",
+         "help": "the draft template whose field list is brought in step with its documents: Template/<id>, or {{run.record}} (the run's record when not given); one that is not a draft is refused in words"},
+    ],
+    "dms.fill-template": [
+        {"name": "template", "label": "Template", "type": "string",
+         "help": "the released template that is filled: Template/<id> or a document that is a template, or {{run.record}} (the run's record when not given)"},
+        {"name": "title", "label": "Title of the new document", "type": "string", "required": True,
+         "help": "the new draft document's title; the step is refused without one"},
+        {"name": "keeper", "label": "Owner", "type": "member",
+         "help": "the member who keeps the new draft, such as {{run.started_by}}"},
+        {"name": "values", "label": "Values", "type": "object",
+         "help": "an object keyed by each field's tag, with the words to write; or give answer instead"},
+        {"name": "answer", "label": "Answer", "type": "string",
+         "help": "instead of values: {{step}}, the answer of a task that asked each of the template's fields on its own"},
+        {"name": "figures", "label": "Figures", "type": "object",
+         "help": "an object keyed by the tag of a text field, {kind, source, caption}: kind is dot (Graphviz), chart (a bar, line or gantt spec) or svg; the figure is drawn and put just after the field, as dms.fill-document does it; Word templates only"},
+        {"name": "record", "label": "Record it is for", "type": "string",
+         "help": "the record the new document is made for; the step does not read it, so it only keeps what the workflow says"},
+    ],
+    "dms.use-template": [
+        {"name": "template", "label": "Template", "type": "string",
+         "help": "the released template the package is made from: Template/<id>, or {{run.record}} (the run's record when not given)"},
+        {"name": "where", "label": "Where it is kept", "type": "string", "required": True,
+         "help": "the document space or folder the new package is kept in: its reference, or {{input.<field>}}"},
+        {"name": "title", "label": "Title of the package", "type": "string", "required": True,
+         "help": "the new package's title; the step is refused without one"},
+        {"name": "keeper", "label": "Owner", "type": "member",
+         "help": "the member who holds the package; none: the one who started the run"},
+        {"name": "kind", "label": "Kind of package", "type": "string",
+         "help": "the type the package is made as: a kind of Document package the organization defines; none: a document package"},
+        {"name": "values", "label": "Values the record already knows", "type": "object",
+         "help": "an object keyed by a field's tag (Word) or fill_ name (Excel), written into each document of the new package where that field is still unfilled"},
+        {"name": "values_from", "label": "Where the values came from", "type": "string",
+         "help": "the key of the document the values come from, such as DOC-12: kept in the history of each document filled, and said by the fill-in form beside a field while it holds those words"},
+        {"name": "fields", "label": "Fields of the package", "type": "object",
+         "help": "an object keyed by the new package's own field names, with the value each holds from the start"},
+        {"name": "every_field_required", "label": "Every field required", "type": "boolean",
+         "help": "the package is not sent for review, approved or released while any field of its documents is empty"},
+        {"name": "no_task", "label": "No task for its owner", "type": "boolean",
+         "help": "the package gives its owner no task of its own to prepare it"},
+        {"name": "limits", "label": "Limits", "type": "object",
+         "help": "what the package's documents may not go over: fields {tag: most words}, sections {heading: most words}, pages {document title: most pages}, format {font, size, size_max, margins_in}"},
+    ],
+    "dms.template-from-folder": [
+        {"name": "folder", "label": "Folder", "type": "string",
+         "help": "the document folder the template is made from: DocumentFolder/<id>, or {{run.record}} (the run's record when not given); it is left as it was"},
+        {"name": "where", "label": "Where it is kept", "type": "string", "required": True,
+         "help": "the document space or folder the new template is kept in, outside the folder it is made from"},
+        {"name": "title", "label": "Title of the template", "type": "string", "required": True,
+         "help": "the new template's title; the step is refused without one"},
+        {"name": "keeper", "label": "Owner", "type": "member",
+         "help": "the member who keeps the template and its documents (the one who runs the step when not given)"},
+    ],
     "dms.make-package": [
         {"name": "template", "label": "Template", "type": "string", "required": True,
          "help": "the template a package is made from: Template/<id>, its key, or its title (a released one first); or {{record.<field>}}"},
@@ -1134,6 +1272,7 @@ ACTION_PARAMS = {
         {"name": "reason", "label": "Why", "type": "text", "required": True,
          "help": "why the run's document is left blank, in one or two sentences; or {{input.<field>}}"},
     ],
+    "dms.needed-after-all": [],   # reads no parameter: it takes the mark off the run's own document
     "dms.withdraw-package": [
         {"name": "package", "label": "Package", "type": "string", "required": True,
          "help": "the package to withdraw: DocumentPackage/<id>, or {{record.<field>}} (the record field naming it); none is said, not failed"},

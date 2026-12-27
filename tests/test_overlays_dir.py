@@ -1,4 +1,4 @@
-"""Overlays: ``overlays/`` beside the source holds the examples and demos, and a client's own normally live in the
+"""Overlays: ``overlays/`` beside the source holds the examples, and a client's own normally live in the
 client's repository, found through ``NOVA_OVERLAYS`` (a path list) or passed by path. A name is looked up in the
 overlays directories and is refused if two hold it; an organization stands on the base organization (``base = "base"``) and
 nothing else (no pack root, no overlay on an overlay); an overlay by path works anywhere; a hub runs the copy of its

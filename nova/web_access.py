@@ -121,6 +121,7 @@ MAX_CALLS = 100        # tool calls in one step: a backstop against a loop; the 
 MAX_TOTAL = 24000      # characters of results, in all, in one step
 MAX_OPENED = 1000      # pages read kept on the item for ``Engine.web_opened``: the newest; and as many addresses outside tools named
 MAX_ADDRESS = 2000     # characters of an address kept there
+URL_KEPT = 500         # characters of an address the track keeps: one as long as this may have been cut
 MAX_SEEN = 200         # addresses of results kept on the item: the newest
 URL = re.compile(r"https?://[^\s\"'<>\)\]\}]+")
 
@@ -1493,8 +1494,8 @@ def track(hub, agent: dict, person: dict | None, cid: str, kind: str, cause, sta
           size: int = 0, reason: str = "") -> int:
     """``agent.internet``: one internet call, refused ones too. The agent, the person, the subject (or, when
     ``cid`` is ``item:<id>``, the step's item and its run), the kind (search, fetch, mcp), what was asked (the query,
-    the address, the server and tool with a digest of the arguments), the status and the bytes that came back: never
-    the page."""
+    the address, the server and tool with a digest of the arguments), the status and the bytes that came back, and, of a page
+    that held nothing to read (an error page, one with no words, a file that is not text), ``read`` false: never the page."""
     on_item = str(cid).startswith("item:")
     data = {"agent": agent["id"], "person": (person or {}).get("id"), "chat": None if on_item else cid, "kind": kind,
             **what, "status": status, "bytes": int(size)}
@@ -1513,7 +1514,7 @@ def _asked(spec: dict, args: dict) -> dict:
         return {"query": str(args.get("query") or "")[:300]}
     if kind == "fetch":
         start = args.get("start")
-        return {"url": str(args.get("url") or "")[:500]} | (
+        return {"url": str(args.get("url") or "")[:URL_KEPT]} | (
             {"start": start} if isinstance(start, int) and not isinstance(start, bool) else {})
     return {"server": spec.get("server"), "tool": spec.get("tool"), "args_digest": digest(args)}
 
@@ -1642,7 +1643,8 @@ def run(hub, agent: dict, person: dict, cid: str, spec: dict, args: dict, cause,
     if kind == "mcp":
         seen = {"opened": [{"url": u, "final": u, "title": "", "via": spec["server"]} for u in addresses(text) if len(u) <= MAX_ADDRESS]}
     text = text[:limit - FRAME]
-    track(hub, agent, person, cid, kind, cause, "ok", what=asked, size=len(text.encode()))
+    track(hub, agent, person, cid, kind, cause, "ok", size=len(text.encode()),
+          what=asked if seen or kind != "fetch" else {**asked, "read": False})
     return {"body": framed(source, text), "limit": limit, **seen}
 
 

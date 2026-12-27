@@ -190,7 +190,7 @@ Nova's `/api/portal/` answers 503, and the portal shows "Online booking is close
   takes what the kind asks.
 
 `portal` is one of the overlay's pinned settings. A change to it on an existing Nova install waits for `nova overlay
-review` and `overlay upgrade` by two policy owners, like any other overlay setting. A Nova install that pinned its settings before
+review` and `overlay upgrade` by two policy owners, like any other overlay setting (the organization's owner may do both alone, marked "approved alone by the owner"). A Nova install that pinned its settings before
 `portal` was a setting takes it from disk only if the files are exactly the ones put into force. Otherwise it
 starts with no portal until the upgrade.
 

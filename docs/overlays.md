@@ -52,7 +52,8 @@ as it starts.
 
 ```sh
 nova overlay review [<folder or name>] --as rana   # sign that you reviewed these files; they are kept, waiting
-nova overlay upgrade --as dr-amara                  # another policy owner puts exactly those into force
+nova overlay upgrade --as dr-amara                  # another policy owner puts exactly those into force (the organization's
+                                                    # owner may on their own review, with --alone "<reason>")
 nova overlay export /somewhere/<folder name>        # the copy in force, written out; `nova init --overlay` installs it
 ```
 
@@ -155,7 +156,8 @@ additions with two `#` lines in the stored text; definitions stored before still
 before a second policy owner installs or upgrades) is taken over what the definitions say (the parsed data without
 remarks, in canonical JSON, so a `types/Note.toml` and a `types/Note.json` are the same) and over the bytes of any other
 file (code, scripts). A change of remarks, layout or format alone needs no new review, and a real change still needs a
-review by another policy owner. Sign-offs and installs recorded before, under a hash of all file bytes, are still
+review by another policy owner (the organization's owner may put into force what they reviewed themselves, alone, with a
+reason). Sign-offs and installs recorded before, under a hash of all file bytes, are still
 honoured: for files unchanged since, and for files converted with the same meaning (the hub notes the older digest and
 what it covered, as `module.meaning_noted` and the like; Nova ships those for its own modules).
 
@@ -201,6 +203,8 @@ What an overlay says:
   (`Hub.propose_setting`); a key of the table that no field names stays as the overlay writes it, and what was approved stays on
   top of the overlay's table (`organization_local`). A group may say `"people_only": true`: an agent or a service is refused it; or `"agents_only": true`: a person is refused it (the people page does not offer it to one). Late work of such a group is still taken over by a person of the group its step passes it up to (`escalate_to`). Both together is a problem in the pack.
 - **Words for a module**: `types.<TypeId>` (below).
+- **Handing over to a module**: `hand_over` names definitions of the overlay's own that a module brings now
+  ("Handing definitions over to a module" below).
 - **Leaving out of a module**: `leave_out` names workflows (and the types and views that exist only for them) of the modules it
   uses that this organization never installs (below).
 - **Connectors**: `"connectors": ["mailbox"]`, or `"connectors": {"mailbox": {...}}` with the connector's settings (below).
@@ -439,7 +443,7 @@ its work and actions have stopped. Nova says so where people look: the home page
 review and upgrade it there, or restart Nova after fixing the files), the list of modules ("installed, not running"), and
 the record pages of that module's kinds, with a link to put it right for a policy owner.
 
-**Removing a module** takes two policy owners, as every retirement does: one asks (`nova module remove`, or "Ask to remove
+**Removing a module** takes two policy owners (or the organization's owner alone, with a reason), as every retirement does: one asks (`nova module remove`, or "Ask to remove
 the module" on its page, with a reason), another approves it. It is refused while another module or the organization
 requires it, or work of its is under way (the refusal names the work). Removing it retires its workflows, views and
 types, takes out what it added to other definitions and takes back the access its schemes gave; its records stay readable, with
@@ -606,8 +610,8 @@ left out again.
 
 The list is not only the overlay's file. On the page of a module's workflow, record type or view, a policy owner proposes
 **Not used here**, with a reason (and, in *Together with*, the ids of others the same change is about: a type and the workflow
-it is walked by go together, as they do in the file); a second policy owner approves it, signing it. It is refused, in words,
-while anything in force names it (the same checks the file is held to, and those of retiring). On approval the active versions
+it is walked by go together, as they do in the file); a second policy owner approves it, signing it (or the organization's
+owner alone, with a reason). It is refused, in words, while anything in force names it (the same checks the file is held to, and those of retiring). On approval the active versions
 are retired as the upgrade above retires them (work under way finishes, records and history stay) and the ids join the
 organization's list. **Use it here again** is the same proposal reversed: the module's text comes back in force as a new
 version, with what other modules add to it.
@@ -619,11 +623,70 @@ says the same simply makes the change redundant, and it is dropped). The overlay
 types** and **Views** (Define), as *Not used here*, *from the organization's pack*, with a button to use one again; what was
 said here shows as *set here*. A module upgrade does not propose what is not used here, however it was said.
 
+### Handing definitions over to a module (`hand_over`)
+
+Sometimes what one organization wrote for itself turns out to be worth sharing: its types, workflows, skills and views move
+into a module, and its overlay requires that module instead of holding the files. `hand_over` in the overlay's `pack.json`
+(core contract 1.94) says which definitions the module brings now, so that the organization keeps its records and the work
+under way. A list, one table for each module:
+
+```json
+"requires": ["dms", "matters"],
+"hand_over": [
+  {"to": "matters",
+   "types": ["Matter", "MatterNote"],
+   "schemes": ["matters"],
+   "names": {"acme-matter-": "matters-", "acme.matter-": "matters."}},
+  {"to": "dms", "types": ["DocumentSpace"], "workflows": ["dms-page-changed"]}
+]
+```
+
+- `names` says how ids begin now: `acme-matter-review` becomes `matters-review` when the module has it under that name.
+  Every workflow, skill, block and view it renames is handed over without being listed. A record type keeps its id, so
+  records, keys, signatures and links are not touched.
+- `types`, `workflows`, `skills`, `blocks` and `views` name what is handed over **without** a new name. `schemes` are the access
+  schemes the module defines now; the organization's lists on them stay.
+- A module the organization already runs can be named too: that gives back a definition the overlay had replaced (the second
+  table above), and the module's own text is in force again.
+
+**What the upgrade does.** `nova overlay review` and `upgrade`, by two policy owners, as for any overlay upgrade, all of it in one
+transaction: it installs the module, renames every version of what is renamed (version numbers stay, each version's seal is
+checked before and written anew after, and the text as it was approved is kept beside it), and says the new names in runs and
+their work, access lists, agents' skills and settings. Runs under way go on at the step and the version they were at. Then the
+module's text is put in force. Where the organization had changed a definition itself, its own text stays in force and the
+module's is proposed; what it had retired stays retired. History is not rewritten: the track says the old names, and a
+link to a workflow, view or skill under its old id still opens it.
+
+**It is refused, before anything is written**, while a change to one of these definitions, to an agent's skills or to an
+access list waits for approval (decide it first), when the module already uses an id for something else, when a workflow
+under way names something the module does not have, when the organization itself changed a replaced definition that is
+to be given back, and when the module's text of a type says something else about who sees its records (its `scheme`,
+`members` or `access`, or a field's `scheme`): the hand-over never opens a record to somebody who could not see it.
+
+**Order of work.** The module's code is reviewed by a policy owner like any module's (`nova module review matters`). **Stop Nova
+before the upgrade and start it again after**: a server that is running still holds the code and the names from before. Keep an
+export from before the upgrade. `hand_over` can stay in the overlay afterwards: what was handed over once is not handed over
+again, and an organization that starts with the new overlay has nothing to hand over.
+
+#### Groups a module names (`needs_groups`)
+
+A module defines no groups, but its code or its skills may have to name some. It lists them in `module.json`, and an
+organization that installs it defines a group under each of these ids, with a name, people and lists of its own:
+
+```json
+"module": {"id": "matters", "needs_groups": [
+  {"id": "reviewers", "name": "Reviewers", "description": "Review a matter before it is closed.", "people_only": true}]}
+```
+
+`people_only` and `agents_only` are optional. Installing the module, and reading an overlay that requires it, is refused in words
+that name the group, what it is for and which module needs it, until the organization has it.
+
 #### Dropping a workflow the overlay itself defines
 
 `leave_out` is for what a module or connector brings; it refuses an id the overlay defines itself. A workflow of the module is
 never retired in the browser either: its page offers **Not used here** (above) in place of Retire, and `retire` refuses it. A workflow in
-the overlay's own `workflows/` folder is the organization's own, so it is retired like any other definition, by two people:
+the overlay's own `workflows/` folder is the organization's own, so it is retired like any other definition, by two people (or
+the organization's owner alone, with a reason):
 **Workflows → (the workflow) → Retire** (a policy owner proposes it, another approves it; the approver finds it in Your work
 and on the workflow's page). It is refused while it is in use, in words with a link to what to change first: a record type
 that names it (change the type to name another workflow or none), records that follow it, and runs open on it (let them
@@ -739,7 +802,8 @@ vision or reading model: an overlay that does either does not load.
 
 **Who can change the list.** The overlay's list is where the organization starts. Under Settings, Where data goes, a
 policy owner proposes to stop using a model the overlay lists, to replace it with another, or to list one for Claude, and a
-second policy owner approves it; the organization's version then stands over the overlay's. An agent whose profile still names
+second policy owner approves it (or the organization's owner alone, with a reason); the organization's version then stands
+over the overlay's. An agent whose profile still names
 a model that was stopped is told so on its profile and on that page: what it asks of the model is refused until it is moved to
 another model or the model is listed again. A later overlay upgrade that changes the very model the organization changed is
 not applied over it: it arrives as a proposal with the difference, and a second policy owner decides.
@@ -806,6 +870,7 @@ rely on is this, and no more:
 | `office_flip` | `open_zip`, `xml_text`, `rewrite`, `template_to_document`, `OfficeError` | an Office file's parts, a part rewritten, a template as a document; the refusal, in words |
 | `package_fields` | `document_file`, `file_fields`, `fill_file` | a Document's own file, its fill-in fields, a copy with them filled |
 | | `fill_document`, `fill_package`, `next_to_fill`, `person_left`, `package_documents` | fill a record's documents, what is left, the documents of a package |
+| | `tables_shown`, `sort_rows` | the tables of a document that can take more rows, of those with a field in a chunk; the rows given for them parted into those that can go in and those that are wrong, with why (`fill_document` adds them, as `rows`) |
 | | `counted_documents` | the documents of a package that are not left blank: those it is judged by |
 | | `definitions_of_document`, `definition_of`, `check_limits`, `section_words` | what a template says of its fields, limits and sections |
 | `left_blank` | `is_blank`, `in_package` | whether a document is marked as intentionally left blank; those of a package |
@@ -817,7 +882,7 @@ rely on is this, and no more:
 | | `assessment_of`, `total`, `went_down`, `summary_lines` | what a package holds, the total by weight, what scored lower than before, and it all in short |
 | `field_definitions` | `value_problems` | why a value is not one the field takes |
 | `folders` | `released_revision`, `may_read_record` | the released revision of a document; whether a person may read a record |
-| `facts` | `title_of`, `released` | the organization's facts workbook |
+| `facts` | `title_of`, `released`, `fill_package` | the organization's facts workbook, and a package's fields filled from it as the package is made |
 | `xlsx_write` | `read_tables` | a workbook's sheets as tables |
 | `templates` | `act_fill_document` | the action `dms.fill-document`, called from a script's own action |
 | | `sort_figures` | a writer's figures parted into those that can go in and those that are wrong, with why, before any is drawn into a document |
@@ -996,6 +1061,33 @@ source does not hand it to an agent as company knowledge:
 
 A `type:Type` source (`nova/sources.py`) leaves out a record with that box ticked, and what a `pattern` package holds; a source that
 names the record (`record:Type/id`, `tree:Type/id`) still reads it. Lists and views still show it. A type under it keeps the key. Core 1.37.
+
+### Deleting a record, and restoring it
+
+Whoever is on the **Delete** list of a type's scheme may delete its records, saying why. Nothing is erased: the record is put aside.
+It leaves every list, search, tree, board, count, picker and export, its history and its signatures stay, and its link still opens
+it, marked as deleted, for those who could read it.
+
+- A type whose lifecycle has a state to put a record aside in (`"gone": ["discarded"]`) keeps that move, with its checks, its
+  signature and its `only_by`. It is for the Delete list, not the Move list, and it asks for a reason: the words its dialog asks
+  for (`asks`), else its comment.
+- Any other type needs nothing: Nova marks the record (`meta.deleted`, with who, when and why), with no new version.
+
+It is refused, saying why, while the record holds others (*It still holds 1 controlled document and 1 document folder. Move or
+delete them first.*), while work is open on it, and when it is kept as it is: released or in use, now or once, in a locked or a
+final state, under a signature that covers what it says, or part of a package that is not a draft. To make a record ready to delete, move what is in it, or cancel its work.
+
+- On the pages: **Delete…** in a record's "…" menu.
+- By the API: `DELETE /api/records/<Type>/<id>` with `{"reason": "..."}` and, as for a change, the version you read (the `If-Match`
+  header, or `_version` in the body).
+- By a tool: `delete_<type>`, offered to who is on the list.
+
+An organization owner or a policy owner restores one from **Settings, Deleted**, from the record's own page, or with
+`POST /api/records/<Type>/<id>/restore`. It comes back where it was; that place must still be there, and a value that must be unique
+still free. What was deleted and what was restored are on the track (`record.deleted`, `record.restored`). They see only what they
+may read and reach: a scheme whose View list has none of them, or a private place that lists none of them, holds records nobody can
+restore, and the list says nothing of what is in such a place. A deleted record stays as private as the place it is in, and goes
+with it when that is moved or marked private.
 
 ### A type whose records hold one file: `one_file`
 
@@ -1252,6 +1344,41 @@ as the person it is) keeps its id, its key (when the new type has the same) and 
 with a key of its own, it is given that key, and its old key still finds it. Into another family, it is given its new
 type's key, and a numbered record is not moved.
 
+### A kind's own workflow in place of its parent's: `instead_of`
+
+A change to a record is also a change to a record of each type its own extends: a workflow that starts on
+`record.updated:Notice` starts for a by-law too, when `Bylaw` extends `Notice`. That is what most kinds want. A kind that
+has a workflow of its own for the same event would start both, and its people would get two tasks. It says which one its own
+runs in place of:
+
+```json
+{
+  "id": "Bylaw",
+  "extends": "Notice",
+  "instead_of": { "notice-changed": "bylaw-changed" }
+}
+```
+
+The first is a workflow that starts on an event of a type this one extends (`record.updated:Notice`, or an event from
+outside about a `Notice`). The second is about this type (`"record": "Bylaw"`) and starts on the same event of it
+(`record.updated:Bylaw`, or that same event from outside); the workflow that walks the type's own records may be named too. For by-laws, and for the kinds under them:
+
+- the first is not started, by an event, by its schedule or by a step of another workflow (`workflow.start`): the second
+  is, where it listens; a step that starts the first starts the second;
+- a record's page, Start, the API and MCP do not offer the first, and starting it by hand is refused in words;
+- a run of the first already under way goes on to its end.
+
+A `Notice` that is no by-law starts what it always did, and a type that says nothing behaves as before: both start. A kind under `Bylaw` keeps what it says, and may
+put its own workflow in place of either one. Until the second is in force the first goes on starting, so somebody is
+always told.
+
+A name that is no workflow, a first that starts on no event of a type above, or a second that is about another type or does not
+start on that event is refused in words when the module is installed or upgraded and when the type is approved; so is a change to the
+second that would stop it starting, and retiring it or leaving it out while the type names it. A first that the organization leaves out or
+retired has given way already. The page of each workflow and of the type say which runs. A module uses it for a kind it adds
+under another module's type, whose workflows it can never change; an overlay may use it, or replace a workflow by its id.
+Core 1.94.
+
 ### A workflow chosen by a scope record
 
 A type's workflow need not be one for all its records. `"workflow": {"id": "<default>", "from": "<reference field>.<choice
@@ -1341,8 +1468,8 @@ View list, and membership grants nothing by itself.
 The scope's `field` is a member field (`list`: true), `override` names the groups that reach every record of this type,
 and `restricted` is an optional boolean field: only a record with it true is limited. `roles` (core 1.30) is an optional
 field (a list of words, `"people": true`) of each scope record that lists groups reaching that record alone: the
-override of one record, where `override` is the override of every record of the type. A private space that lists the
-SBIR groups is reached by them and a private space that lists none stays private to the people it lists. The access
+override of one record, where `override` is the override of every record of the type. A private document
+space (dms 88) that lists a group is reached by it, and one that lists none stays private to the people it lists. The access
 `scope` is a required reference to one scope record.
 
 - **Who sees what.** A record under a scope is seen by the members its scope record lists (people and agents, one
@@ -1943,7 +2070,8 @@ only a member named in one of those fields **as the record stands before the mov
 make it by hand; anyone else is refused in words that name who may ("only the owner or the Document controllers group may move it to
 released (Release)"), and the record's page does not offer the move to them (it lists it under what they may not do, with
 why). `fields` are member fields of the record of one value; a group it names must exist. A workflow's own move, Nova's
-automation and an upgrade are not limited. No shipped module uses it now.
+automation and an upgrade are not limited. `"escalation": true` adds the organization's escalation group (`escalation_role`) to the
+groups, whatever it calls it; with no escalation group it adds no one. dms uses it on Discard draft.
 
 Two more lifecycle keys (core contract 1.32), both used by dms. `edit_by = {states, fields, roles, authors, work}` limits who edits a
 record by hand while it is in one of those states: a member named in one of the member `fields`, a member of one of the

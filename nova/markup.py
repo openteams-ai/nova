@@ -150,14 +150,14 @@ def _cells(line: str) -> list[str]:
     return [c.strip() for c in CELL_BREAK.split(line.strip().strip("|"))]
 
 
-_TOKEN = re.compile(r"[A-Za-z0-9]+(?:[-_./:][A-Za-z0-9]+)+")      # ABC-1, DEMO-C01-01, 2027-01-25: one short run with no space
+_TOKEN = re.compile(r"[A-Za-z0-9]+(?:[-_./:][A-Za-z0-9]+)+")      # ABC-1, CALL-C01-01, 2027-01-25: one short run with no space
 _ADDRESS = re.compile(r"https?://\S+")
 _LINK_ALIAS = re.compile(r"\[\[(?:[^\]|]*\|)?([^\]]+)\]\]")
 
 
 def cell_class(text: str) -> str:
     """The class a table cell takes from what its whole text is: ``tok`` for one short token (a record key, an id, a date),
-    which stays on one line (a hyphen is a place to break, and it broke ``DEMO-`` from ``C01-01``), ``url`` for a web
+    which stays on one line (a hyphen is a place to break, and it broke ``CALL-`` from ``C01-01``), ``url`` for a web
     address, which has no spaces and may break anywhere; empty for any other text, which wraps between words as before."""
     t = _LINK_ALIAS.sub(r"\1", text.strip())                         # a link to a record reads as its words: [[ABC-1|ABC-1]]
     if len(t) <= 32 and _TOKEN.fullmatch(t):

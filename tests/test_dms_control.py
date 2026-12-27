@@ -375,7 +375,7 @@ def test_the_keeper_starts_as_whoever_makes_the_document_so_its_author_discards_
     h.move_record(M(h, "sam"), mine, "discarded", {"discarded_because": "Not needed"})
     assert status(h, mine) == "discarded"
     theirs = ref(doc(h, "sam", "Cover", sp, keeper="rana"))   # an author who does not keep it is told why not
-    with pytest.raises(Denied, match="only the owner or the Document controller group may move it to discarded"):
+    with pytest.raises(Denied, match="only the owner or the Document controller group or the Workshop manager group may move it to discarded"):
         h.move_record(M(h, "sam"), theirs, "discarded", {"discarded_because": "Mine"})
 
 
@@ -531,7 +531,7 @@ def test_an_approval_is_never_stuck_with_one_who_is_away_a_policy_owner_moves_it
 
 
 def test_dms_notify_tells_only_people_who_may_read_the_document_and_falls_back_when_nobody_is_left(dms, monkeypatch):
-    """The dms demo has no scopes, so who is out of reach is stood in for: ``Engine.may_be_given``, the question every
+    """The test data of dms has no scopes, so who is out of reach is stood in for: ``Engine.may_be_given``, the question every
     notice asks, says no for the people named."""
     h = dms
     sp = space(h, "Policies")

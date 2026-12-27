@@ -5,7 +5,7 @@ from conftest import tree_org
 from nova.hub import Denied, Invalid
 from nova.web.server import App
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
-from test_dms_training import dms  # noqa: F401  (document control with its demo)
+from test_dms_training import dms  # noqa: F401  (document control with its test data)
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 

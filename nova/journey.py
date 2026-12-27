@@ -43,7 +43,8 @@ _STEP_ACTIONS = ["run.started", "run.completed", "run.cancelled", "run.stopped",
                  "step.queued", "step.started", "item.claimed", "item.completed", "item.held", "item.released",
                  "item.escalated", "item.asked_again", "gate.decided", "action.ran", "item.answer_refused",
                  "item.taken_over", "item.passed_on", "item.overdue"]
-_OWN_ACTIONS = ["record.created", "record.updated", "record.transitioned", "record.signed", "record.moved"]
+_OWN_ACTIONS = ["record.created", "record.updated", "record.transitioned", "record.signed", "record.moved",
+                "record.deleted", "record.restored"]
 _GOING = ("queued", "running")
 LIVE_FOR = 600  # seconds an agent's open work, or a message waiting to be sent, keeps the page asking for news
 THINKING_FOR = 300  # seconds thinking that has not ended may go unwritten (the model is writing its answer) before
@@ -87,6 +88,7 @@ class JourneyMixin:
                      "error", "thoughts", "retrievals", "frames" (an agent's step done with Frames: "name version" each)}
                   | {"kind": "edit", "at", "by", "changed", "unread", "comment", "placed" (drags in a row: how many)}
                   | {"kind": "relocated", "at", "by", "from", "to"} (moved to another place: no version)
+                  | {"kind": "deleted" or "restored", "at", "by", "why"} (put aside, or back: no version)
                   | {"kind": "signature", "at", "by", "meaning"}
                   | {"kind": "handover", "what": "passed" | "asked-again" | "claimed" | "released" | "switched-off" |
                      "reassigned" | "passed-on" | "late", "title", "at", "by", "note", "from", "to", "level"}
@@ -120,12 +122,14 @@ class JourneyMixin:
         characters left out of the middle of very long thinking.
 
         ``retrievals`` (an agent's work, never for a run withheld from the viewer): what it looked up, call by call, oldest
-        first (``nova/retrievals.py``): ``{"at", "by", "for", "tool" (sources_search, sources_read, web_search, web_fetch),
+        first (``nova/retrievals.py``): ``{"at", "by", "for", "tool" (sources_search, sources_read, web_search, web_fetch,
+        outside_tool),
         "status", "found", "query" (None when the viewer may not read every document that came back: ``query_hidden``),
-        "documents": [{"doc", "ref", "key", "title", "file", "version", "where", "passages": [{"n", "where"}], "placed"
+        "documents": [{"doc", "ref", "key", "title", "file", "version", "where", "cited" (the step's answer cites it, ``[[KEY]]``), "passages": [{"n", "where"}], "placed"
         (false: a call written before places were kept), "href"}], "unseen" (documents they may not read: counted, never
-        named), "outside": {"kind", "query", "url", "href", "at", "version": None} | None}``; each document as it was in the
-        version read."""
+        named), "span": [first, last] (of a read of several passages in one call), "outside": {"kind" (search, fetch, mcp),
+        "query", "url", "href", "read" (whether it brought anything back to read), "start" (the character a page was read from),
+        "server", "tool", "at", "version": None} | None}``; each document as it was in the version read."""
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
         self.require_allowed(viewer, "view", ("type", rtype), f"read {self.records_words(rtype)}")
@@ -201,7 +205,7 @@ class _Journey:
                 {"run_id": {"$in": ids}, "action": {"$in": _STEP_ACTIONS}},
                 sort=[("seq", ASC)],
                 fields=["seq", "at", "actor", "actor_kind", "action", "cause", "run_id", "signature", "data.step",
-                        "data.output.outcome", "data.output.comment", "data.error", "data.state", "data.reason", "data.why",
+                        "data.output.outcome", "data.output.comment", "data.output.outside", "data.error", "data.state", "data.reason", "data.why",
                         "data.approved_by", "data.attested", "data.failed", "data.ms", "data.how", "data.note",
                         "data.attempt", "data.problems", "data.from", "data.to", "data.claimed", "data.frames", "data.switched_off",
                         "data.level"])
@@ -217,6 +221,7 @@ class _Journey:
                 self.by_step.setdefault((e["run_id"], sid), []).append(e)
         self.looked = retrievals.read(hub, ids, before, self.lap_of)   # what agents looked up, by (run, step)
         self.lookups = retrievals.Lines(hub, self.viewer, self.who)
+        self.cites = retrievals.cited(hub, self.looked, before, self.lap_of)   # what each step's answer cites, by (run, step)
         self.thoughts: dict = {}
         # thinking and open items are the run's as it is now, so a reader cut at a draft (``before``) is told neither (a
         # thought or an item kept on a step they are told of may be the draft's; the events above are what is theirs)
@@ -366,7 +371,7 @@ class _Journey:
                     "at": last["at"] if last else None,
                     "ms": (steps.get(sid) or {}).get("ms"),
                     "since": (steps.get(sid) or {}).get("started_at") or (steps.get(sid) or {}).get("queued_at"),
-                    "error": (steps.get(sid) or {}).get("error") if status == "failed" and not withheld and not named else None,
+                    "error": self.view.step_error(wf, run, sid) if status == "failed" and not withheld and not named else None,
                     "said": said_of(output) if status == "done" and not withheld and not named else None,
                     "retried": [{"at": e["at"], "by": self.who(e["actor"], e.get("actor_kind")),
                                  "reason": (e.get("data") or {}).get("reason") or None}
@@ -629,6 +634,8 @@ class _Journey:
             elif c["kind"] == "relocated":
                 st["_lines"].append((c["seq"], {"kind": "relocated", "at": c["at"], "by": self.who(c["actor"]),
                                                 "from": c["from_label"], "to": c["to_label"]}))
+            elif c["kind"] in ("deleted", "restored"):
+                st["_lines"].append((c["seq"], {"kind": c["kind"], "at": c["at"], "by": self.who(c["actor"]), "why": c.get("comment")}))
             elif c["kind"] == "signature":
                 st["_lines"].append((c["seq"], {"kind": "signature", "at": c["at"], "by": self.who(c["actor"]),
                                                 "meaning": c["meaning"]}))
@@ -723,7 +730,7 @@ class _Journey:
                     line["level"] = int(data.get("level") or 1)
                 where_said["_lines"].append((ev["seq"], line))
         thoughts = [] if withheld else self.thought_lines(self.thoughts.get((run["id"], sid)) or [])
-        looked = [] if withheld else self.lookups.lines(self.looked.get((run["id"], sid)) or [])
+        looked = [] if withheld else self.lookups.lines(self.looked.get((run["id"], sid)) or [], self.cites.get((run["id"], sid)))
         opened = next((e for e in evs if e["action"] in ("step.activated", "step.waiting", "step.queued")), first)
         claimed = next((e for e in reversed(evs) if e["action"] == "item.claimed"), None)
         item = self.items.get(st.get("item")) if st.get("item") else None
@@ -756,7 +763,10 @@ class _Journey:
                 mark = (data.get("output") or {}).get("outside")
                 if isinstance(mark, dict) and not withheld:  # the hub's mark on a draft an agent wrote from outside words
                     line["outside"] = {"web": int(mark.get("web") or 0) if isinstance(mark.get("web"), int) else 0,
-                                       "kind": "web" if mark.get("kind") == "web" else "words"}
+                                       "kind": "web" if mark.get("kind") == "web" else "words",
+                                       # whether a call to the web brought anything back, and whether the web was switched off
+                                       "read": any((c["outside"] or {}).get("read") for c in looked),
+                                       **({"without": True} if mark.get("without") else {})}
                 if outcome and not withheld and (outcome in labels or step.kind == "gate"):
                     line["chose"] = labels.get(outcome) or schema.state_words(outcome)  # the way out it chose
                 # a task whose own move of the record was refused: its edge says so, once
@@ -832,7 +842,7 @@ class _Journey:
             if state == "done":
                 line.update(status="done", done_at=closing["at"] if closing else None)
             elif state == "failed":
-                line.update(status="failed", error=None if withheld else st.get("error"))
+                line.update(status="failed", error=None if withheld else self.view.step_error(wf, run, sid))
             elif state in _GOING:
                 line.update(status=state if running else undone)
                 self.busy = self.busy or running

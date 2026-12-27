@@ -239,6 +239,34 @@ def test_an_agent_that_sends_no_plan_leaves_the_document_and_the_record_says_in_
     assert len(versions(hub, ref)) == 1
 
 
+def test_a_plan_that_never_fit_is_refused_in_words_with_its_reason_not_as_no_plan(ed):
+    hub, w, ref = ed
+    install(hub)
+    move(hub, ref)
+    work(hub, [plan({"op": "delete", "find": "x"})])    # one bad plan, and the model sends no other
+    [(_, words)] = [c for c in said(hub, ref) if c[0] == AGENT]
+    assert words.startswith("I did not change the document: my plan did not fit:") and "no edit plan" not in words
+    assert "the plan has problems" not in words and "Send the whole plan" not in words
+    assert len(versions(hub, ref)) == 1
+
+
+def test_why_no_edit_was_made_is_the_last_plans_reason_or_what_stopped_the_reading_never_words_meant_for_the_model():
+    from nova.agents.runner import Reads
+    from nova.sources import MENTION_CALLS
+    why = AgentRunner._no_plan_why
+    read = {"tool": "mention_read", "text": "there is no such document among those you may read here", "error": True}
+    bad = {"tool": "edit_file", "text": "the plan has problems: step 1: op is 'delete'. Send the whole plan again, corrected.", "error": True}
+
+    def got(*reads, stopped=""):
+        out = Reads(reads)
+        out.stopped = stopped
+        return out
+    assert why(got()) == why(got(read)) == "I made no edit plan."
+    assert why(got(bad, read)) == why(got(bad)) == "my plan did not fit: step 1: op is 'delete'."
+    assert why(got(read, stopped="spent")) == f"I used all {MENTION_CALLS} of my calls and made no edit plan."
+    assert why(got(read, read, stopped="refused")) == "a read I asked for was refused, so I made no edit plan."
+
+
 def test_a_step_asks_the_agent_once(ed):
     hub, w, ref = ed
     install(hub)

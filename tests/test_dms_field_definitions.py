@@ -7,9 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from conftest import M, tree_org
+from conftest import M, item_for, tree_org
 from dmstree import decide, doc, office, output_of, package, proposal_template, read, ref, release, space, template, use
+from test_dms_pptx_fill import deck, para as slide_para, shape
 from test_dms_templates import dotx, para, sdt
+from test_dms_xlsx_fill import book as costs
 from nova import pack as packmod
 from nova.hub import Invalid
 
@@ -373,6 +375,149 @@ def test_a_tag_that_is_two_kinds_of_field_or_defined_as_a_kind_its_field_cannot_
     out, _ = refresh(h, tref)
     assert out["conflicts"] == 1 and re.search(
         r"intro__name is defined as choice, which a plain text field in DOC-\d+ Annex cannot take", out["summary"])
+
+
+def slides(*shapes: str) -> bytes:
+    """A PowerPoint template of one slide with these shapes."""
+    return deck(list(shapes), template=True)
+
+
+def test_a_presentations_fields_are_in_the_field_list(dms):
+    """A PowerPoint template's fill_ shapes are fields of the template as a Word field and a workbook's name are (dms 70 fills them by
+    their definitions). Undo: leave pptx out of ``_scan`` and none is listed, and the row a person wrote for one reads as unused."""
+    h = dms
+    tref, _ = template_of(h, Cover=[goal()])
+    deck_ref = ref(doc(h, "sam", "Briefing", tref, ("Briefing.potx", slides(
+        shape("fill_talk_title", slide_para("[Title]"), descr="The name of the talk"), shape("fill_points", slide_para("[Three points]"), ident=11),
+        shape("Footer", slide_para("Invented footer"), ident=12)))))
+    out, rows = refresh(h, tref)
+    assert out["fields"] == 3 and set(rows) == {"intro__goal", "talk_title", "points"}
+    title = rows["talk_title"]
+    assert (title["Title"], title["What goes in it"], title["Used in"]) == ("Talk title", "The name of the talk", h.key_of(deck_ref))
+    assert title["Kind"] == "narrative" and rows["points"]["What goes in it"] == "Three points"     # a shape takes several lines
+    assert (out["undefined"], out["unused"], out["conflicts"]) == (0, 0, 0)
+    n = 1 + list(rows).index("talk_title") + 1
+    edit_list(h, tref, {(n, "Kind"): "short text", (n, "Limit"): "40 characters"})
+    assert refresh(h, tref)[0]["conflicts"] == 0
+
+
+def test_a_field_shared_by_a_document_a_workbook_and_a_presentation_is_one_field_and_no_conflict(dms):
+    """One tag in a Word document, a workbook and a presentation is defined once: a cell and a shape are never the same kind of thing as a
+    Word control, so they conflict only when no one kind of answer fits them all. The kind guessed for the row fits them all too: a number
+    where the workbook's cell takes one. Undo: count the control names as before and client and rate are two conflicts."""
+    h = dms
+    tref, _ = template_of(h, Cover=[sdt(1, "client", "Client", "text", "Who it is for"), sdt(2, "rate", "Rate", "text", "The rate")])
+    doc(h, "sam", "Costs", tref, ("Costs.xltx", costs([("fill_client", "Inputs!$B$2"), ("fill_rate", "Inputs!$B$3")], template=True)))
+    doc(h, "sam", "Briefing", tref, ("Briefing.potx", slides(shape("fill_client", slide_para("[Client]")))))
+    out, rows = refresh(h, tref)
+    assert out["conflicts"] == 0, out["summary"]
+    assert set(rows) == {"client", "rate"} and rows["client"]["Kind"] in ("short text", "narrative") and rows["rate"]["Kind"] == "number"
+    assert len(rows["client"]["Used in"].split("; ")) == 3
+    n = 1 + list(rows).index("rate") + 1
+    edit_list(h, tref, {(n, "Kind"): "short text"})                # the document could take it, the workbook's cell cannot
+    out, _ = refresh(h, tref)
+    assert out["conflicts"] == 1 and re.search(r"rate is defined as short text, which a number cell in DOC-\d+ Costs cannot take", out["summary"])
+    edit_list(h, tref, {(n, "Kind"): "choice", (n, "Choices"): "low; high"})
+    assert re.search(r"which a plain text field in DOC-\d+ Cover and a number cell in DOC-\d+ Costs cannot take", refresh(h, tref)[0]["summary"])
+
+
+def test_words_own_prompt_is_no_definition(dms):
+    """A control nobody wrote guidance for shows Word's own prompt: its new row says nothing of what goes in it, and the check says it
+    lacks a definition. Undo: take the prompt as guidance and the field list says that every field is defined."""
+    h = dms
+    stock = ["Click or tap here to enter text.", "Click here to enter text.", "Click or tap to enter a date."]
+    tref, _ = template_of(h, Cover=[goal(9), *[sdt(i, f"stock_{i}", f"Stock {i}", "date" if "date" in w else "text", w) for i, w in enumerate(stock, 1)]])
+    out, rows = refresh(h, tref)
+    assert out["undefined"] == 3 and [rows[f"stock_{i}"]["What goes in it"] for i in (1, 2, 3)] == ["", "", ""]
+    assert rows["intro__goal"]["What goes in it"] == "What the work is for"
+    lines = mod(h).field_definitions.warning(h, tref)
+    assert any(re.fullmatch(r"stock_1 has no definition \(in DOC-\d+ Cover\)\.", x) for x in lines) and not any(x.startswith("intro__goal") for x in lines)
+
+
+def test_a_date_field_and_a_number_cell_of_one_tag_still_conflict(dms):
+    h = dms
+    tref, _ = template_of(h, Cover=[sdt(1, "rate", "Rate", "date", "When")])
+    doc(h, "sam", "Costs", tref, ("Costs.xltx", costs([("fill_rate", "Inputs!$B$3")], template=True)))
+    out, _ = refresh(h, tref)
+    assert out["conflicts"] == 1 and re.search(r"rate is a (date field|number cell) in DOC-\d+ \w+ and a (date field|number cell)", out["summary"])
+
+
+def test_a_row_that_gives_a_workbook_name_with_its_fill_is_that_fields_row(dms):
+    """Filling finds a field's row whatever its case and with or without ``fill_`` (``package_fields.definition_of``), so the field list
+    does too: refreshing adds no second row, which would say the agent answers a field the first says is a person's. Undo: compare the
+    tags as they are written and a second row appears, the field is said to lack a definition and the person's row to be unused."""
+    h = dms
+    t = template(h, "sam", "Costs template", space(h))
+    doc(h, "sam", "Costs", t, ("Costs.xltx", costs([("fill_rate", "Inputs!$B$3")], template=True)))
+    tref = ref(t)
+    row = ["Fill_Rate", "Rate", "The hourly rate.", "120", "number", "0 to 500", None, "no", "person", None, None, "ask the owner"]
+    file_defs(h, mod(h), [row], tref)
+    out, rows = refresh(h, tref)
+    assert list(rows) == ["Fill_Rate"] and (out["added"], out["undefined"], out["unused"], out["conflicts"]) == (0, 0, 0, 0)
+    assert rows["Fill_Rate"]["Used in"] and rows["Fill_Rate"]["Remark"] == "ask the owner"
+    assert mod(h).field_definitions.warning(h, tref) == []
+
+
+def test_a_new_row_goes_below_every_row_a_person_wrote_even_one_that_defines_nothing(dms):
+    """The last rows of the list may be a note with no tag, or a tag given again: a new field's row is written below them. Undo: count
+    only the rows that define a field and the new row is written over the first of them."""
+    h = dms
+    tref, _ = template_of(h, Cover=[goal(), name()])
+    file_defs(h, mod(h), [["intro__goal", "Goal", "The aim."], ["Intro__Goal", "Goal again", "To be merged."], [None, "ask the owner of the cover"]], tref)
+    out, _ = refresh(h, tref)
+    assert out["added"] == 1
+    _, rows = mod(h).xlsx_write.read_rows(h.db.get_file(read(h, tref)["field_definitions"]["blob"])[0])
+    assert [(n, c["Tag"], c["Title"]) for n, c in rows] == [
+        (2, "intro__goal", "Goal"), (3, "Intro__Goal", "Goal again"), (4, "", "ask the owner of the cover"), (5, "intro__name", "Name")]
+
+
+def test_two_rows_that_name_one_field_are_a_tag_defined_twice_and_the_first_is_kept(lib):
+    """``fill_rate`` and ``rate`` are one field's tag to filling. Undo: compare the tags as they are written and the last row wins."""
+    rows, bad = lib.field_definitions.read(book(lib, [
+        ["fill_rate", "Rate", "The rate.", None, "number", None, None, "yes", "person"], ["Rate", "Rate", None, None, None, None, None, "yes", "agent"]]))
+    assert list(rows) == ["fill_rate"] and rows["fill_rate"]["by"] == "person"
+    assert bad == ["Row 3 (Rate): the tag is defined again, as it is in row 2: each tag is defined once, so this row is left out."]
+
+
+def test_a_presentations_fill_shapes_are_in_the_field_list_and_what_it_says_reaches_the_form_and_the_agent(dms):
+    from test_dms_pptx_fill import deck, good, para as line, shape
+    h, pf = dms, mod(dms).package_fields
+    tref, docs = template_of(h, Cover=[goal()])
+    docs["Deck"] = ref(doc(h, "sam", "Deck", tref, ("Deck.potx", good(template=True))))
+    out, rows = refresh(h, tref)                     # a slide's shapes are fields as a Word document's are
+    assert list(rows) == ["intro__goal", "title", "owner", "summary", "Budget"] and out["added"] == 5 and out["unused"] == 0
+    assert (rows["title"]["Title"], rows["title"]["Kind"], rows["title"]["What goes in it"], rows["title"]["Used in"]) == (
+        "Title", "narrative", "The name of the project", h.key_of(docs["Deck"]))   # a new line starts a new paragraph on a slide
+    edit_list(h, tref, {(3, "Limit"): "40 characters", (4, "Kind"): "short text", (5, "What goes in it"): "Two sentences.", (6, "What goes in it"): "Dollars."})
+    assert refresh(h, tref)[0]["conflicts"] == 0     # a text shape may be held to one line too
+    release(h, tref)
+    _, got = use(h, tref, "Move the workshop", where=space(h, "Work"), keeper="sam", who="sam")
+    made = next(r for r in got["to_fill"] if read(h, r)["title"] == "Deck")
+    pkg = h.package_of(read(h, made)).ref
+    cover = next(r for r in got["to_fill"] if r != made)
+    pf.fill_document(h, M(h, "sam"), cover, read(h, cover), {"intro__goal": "To move it"})
+    chunk = pf.next_to_fill(h, pkg)                  # the agent is told what the list says of a shape
+    assert chunk["document"] == made and chunk["fields"][0]["key"] == "title" and chunk["fields"][0]["definition"]["limit"] == "40 characters"
+    pf.fill_document(h, M(h, "sam"), made, read(h, made), {"title": "Moving the workshop"})
+    form = mod(h).templates.act_document_fields(h.engine, {"record": made}, None, {}, None)["form"]
+    title = next(f for f in form if f["label"].startswith("Title"))
+    assert "The name of the project" in title["help"] and "Now 19 of 40 characters." in title["help"]   # its count, as a Word field says it
+    run = h.engine.start(M(h, "sam"), "dms-document-fill", record=made)
+    i = item_for(h, run, "supply")
+    h.engine.claim(M(h, "sam"), i)
+    with pytest.raises(Invalid, match="does not pass") as no:      # held to what the list says of it: the owner is one line
+        h.engine.complete(M(h, "sam"), i, {"owner": "Kim\nLee", "budget": "One.\nTwo."})
+    assert no.value.problems == ["owner is short text, which is one line, and this runs over several."]
+    h.engine.complete(M(h, "sam"), i, {"owner": "Kim", "budget": "One.\nTwo."})   # and a shape takes several lines unless the list says otherwise
+    held = h.read_file(M(h, "sam"), made, read(h, made)["file"]["blob"])[0]
+    assert mod(h).pptx_fill.field_words(held, lines=True) == {
+        "title": "Moving the workshop", "owner": "Kim", "summary": "Already written", "Budget": "One.\nTwo."}
+    new = h.add_file(M(h, "sam"), "Document", deck([shape("fill_title", line("[Project title]"))], template=True), "Deck.potx",
+                     "application/vnd.openxmlformats-officedocument.presentationml.template")
+    revise(h, tref)
+    h.update_record(M(h, "sam"), docs["Deck"], {"file": new})
+    out, rows = refresh(h, tref)                     # the shapes are gone from the deck: their rows are marked unused
+    assert out["unused"] == 3 and rows["title"]["Remark"] == "" and rows["Budget"]["Remark"] == mod(h).field_definitions.UNUSED
 
 
 def test_only_a_draft_templates_field_list_is_refreshed_and_a_row_with_nothing_in_it_lacks_a_definition(dms):

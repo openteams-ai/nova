@@ -69,7 +69,7 @@ CORPUS = [
     "- [ ] to do\n- [x] done\n- plain",
     "> [!note]\n> A note with **weight**.\n\n> [!warning]\n> Careful.\n\n> [!tip]\n> A tip.\n\n> A plain quote.",
     "| Task | Who |\n| --- | --- |\n| Backups | jo |\n| Fridge | noor |",
-    "| Topic | Proposal |\n| --- | --- |\n| DEMO-1 | [[ABC-1|ABC-1]] |\n| DEMO-2 | [[Note/abc|the page]] and [[Onboarding]] |",
+    "| Topic | Proposal |\n| --- | --- |\n| CALL-1 | [[ABC-1|ABC-1]] |\n| CALL-2 | [[Note/abc|the page]] and [[Onboarding]] |",
     "```\nssh nas\n  ls -la\n\nlast line\n```",
     "See [[Onboarding]] and [[Note/abc|the page]] and [a link](https://example.org/x) and @amara.",
     "Line one\nline two of the same paragraph.\n\n---\n\nAfter the rule.",

@@ -599,7 +599,7 @@ def history(hub, member, ref: str, query: dict | None = None) -> Export:
 
     def whole(r: dict, side: str) -> str:
         return r[f"full_{side}"] or ("" if r[side] == hist.NONE else r[side])
-    out = [[when(r["at"]), r["actor"]["name"], r["actor"]["kind"], r["kind"], r["change"], whole(r, "before"), whole(r, "after"),
+    out = [[when(r["at"]), hist.actor_line(r["actor"]), r["actor"]["kind"], r["kind"], r["change"], whole(r, "before"), whole(r, "after"),
             r["group"], r["note"]] for g in hist.arrange(rows, asked, zone) for r in g]
     _log(hub, member, [ref], "csv", what=ref, data={"history": True, "rows": len(out), **{k: v for k, v in asked.items() if v}})
     return Export(csv_bytes(HISTORY_COLUMNS, out), "csv", safe_filename(f"{rtype}-{rid}-history", FORMATS["csv"][2]), 1, 0)
@@ -620,11 +620,12 @@ def records_list(hub, member, rtype: str, fmt: str, *, text: str | None = None, 
     if every:
         hub.require(member, "policy_owner", "organization:main", f"export every {schema.mid_sentence(rt.label)} record (a bulk export)")
     hub.require_allowed(member, "view", ("scheme", rt.data_class), f"read {hub.records_words(rtype)}")
-    recs = hub.search_records(member, rtype, limit=None if every else limit, text=None if every else (text or None),
-                              aside=every)   # every record of them: with those put aside
+    recs = hub.search_records(member, rtype, limit=None if every else limit, text=None if every else (text or None))
+    # (not one put aside: what was deleted is in no list, so in no file of one)
     recs = _framed(hub, member, recs)
     # a bulk export says how many it left out for want of reach (a list's own page says nothing of them)
-    left = (hub.db.records.count({"type": {"$in": hub.family(rtype)}}) - hub.count_records(member, rtype, aside=True)) if every else 0
+    left = (hub.db.records.count({"$and": [{"type": {"$in": hub.family(rtype)}}, hub.there_filter(None, hub.family(rtype))]})
+            - hub.count_records(member, rtype)) if every else 0
     refs = [f"{r.get('resourceType') or rtype}/{r['id']}" for r in recs]
     stamp = utcnow()[:10]
     body = _list_file(hub, member, fmt, rt.plural, rt.plural + (f' matching "{text}"' if text and not every else ""),
@@ -699,7 +700,7 @@ def gather(hub, member, ref: str) -> tuple[list[dict], int]:
             hidden.add(r)
             return False
         rec = rec or hub.records.read(*r.split("/", 1))
-        if rec:
+        if rec and not hub.is_gone(rec):   # one put aside is not in the file
             shown = hub.redact(member, rec)
             if not hub.reachable([shown]):  # out of their reach under scopes: left out, and counted with the rest
                 hidden.add(r)
@@ -777,13 +778,18 @@ def everything(hub, member, fmt: str = "ndjson") -> tuple[dict[str, bytes], dict
     for t, rt in hub.record_types().items():
         if t in hub.member_types():
             continue
-        n = hub.db.records.count({"type": t})  # each type's own records (an abstract type's, kept from before)
-        if rt.abstract and not n:
+        n = hub.db.records.count({"$and": [{"type": t}, hub.there_filter(None, [t])]})  # each type's own records
+        if rt.abstract and not hub.db.records.count({"type": t}):  # (an abstract type's, kept from before)
             continue
         if not hub.may_read(member, t):
             if n:
                 left_out.append({"type": t, "count": n})
             continue
+        # what was put aside is in no export of the records, and that is said, of what they may reach (a backup or a seed has it all)
+        gone = hub.db.records.count({"$and": [{"type": t}, hub.reach_filter(member, [t]) or {}]}) \
+            - hub.db.records.count({"$and": [{"type": t}, hub.there_filter(member, [t])]})
+        if gone:
+            left_out.append({"type": t, "count": gone, "reason": "deleted"})
         recs = _framed(hub, member, hub.redact_all(member, hub.records.search(t, limit=None, **hub._reach_arg(member, [t]))))
         if n > len(recs):  # what is outside the scopes they are in: said by how many, never which
             left_out.append({"type": t, "count": n - len(recs), "reason": "outside what you may reach"})

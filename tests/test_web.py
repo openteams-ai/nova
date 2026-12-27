@@ -579,11 +579,11 @@ def _textarea(page, name):
 
 
 def test_the_type_builder_round_trips_through_json(hub, server):
-    """The form is the default editor; "Edit as JSON" gives the text the validator checks, and back to the form gives
+    """The form is the default editor; "Text" gives the text the validator checks, and back to the form gives
     the same form: nothing is lost either way."""
     rana = _modules(hub, server)
     code, page = call(server, "GET", "/define/types/Document/edit", rana)
-    assert code == 200 and 'id="type-builder"' in page and "Edit as JSON" in page
+    assert code == 200 and 'id="type-builder"' in page and 'name="op" value="json">Text</button>' in page
     # its workflow's edges are its moves too: said, with where they are changed, above the moves people make by hand
     assert page.index('href="/workflows/dms-document"') < page.index('id="b-lc-trans"')
     assert "Not by hand (a workflow or a signature)" in page
@@ -643,6 +643,8 @@ def test_the_editors_show_what_a_module_added_but_never_let_it_be_changed(hub, s
     assert "added_by" not in own and "From modules" in toml   # the organization's own part: what a module added is not in it
     full = next(v for v in hub.definition_versions("type", "Document") if v["status"] == "active")["source"]
     assert '"added_by": "dms-site"' in full and '"choices": ["north", "south"]' in full
+    draft = call(server, "POST", "/define/types/build", rana, form=form + [("op", "preview")])[1]
+    assert 'name="site"' in draft and "added_by" not in draft   # people meet the module's field in the preview, and it stays the module's
     altered = full.replace('"choices": ["north", "south"]', '"choices": ["north", "east"]')
     code, page = call(server, "POST", "/define/types/propose", rana, form={"source": altered, "note": "x"})
     assert code == 200 and "It was not saved" in page and "cannot be changed here" in html.unescape(page)
@@ -677,7 +679,7 @@ def test_the_privacy_officer_reports_who_accessed_a_file(hub, server):
     amara = M(hub, "amara")
     chart = hub.file_of(amara, subject)
     shown = [f"{r['resourceType']}/{r['id']}" for recs in chart["classes"].values() for r in recs]
-    assert shown, "the demo customer has records"
+    assert shown, "the customer has records"
     rana = token(hub, "rana")
     q = "/access?subject=" + urllib.parse.quote(subject)
     code, body = call(server, "GET", q, rana)
@@ -1763,7 +1765,7 @@ def test_a_part_page_reads_inside_its_owner(hub, server):
     part, owner_t, pat = _part_setup(hub)
     ref = f"{owner_t}/{pat['id']}"
     me = M(hub, "amara")
-    r = hub.parts(me, ref)[0][part.id][0]    # the demo has one
+    r = hub.parts(me, ref)[0][part.id][0]    # the workshop has one
     page = call(server, "GET", f"/records/{part.id}/{r['id']}", token(hub, "amara"))[1]
     crumbs = page.split('class="crumbs"')[1].split("</nav>")[0] if 'class="crumbs"' in page else page
     assert html.escape(hub.short_title(pat)) in crumbs and f'#part-{part.id}"' in crumbs and html.escape(part.plural) in crumbs
@@ -1794,7 +1796,7 @@ def test_work_about_a_record_starts_from_a_button_whose_form_opens_in_the_dialog
 
 
 # ------------------------------------------------------------------------------------------- the calendar
-DAY = "2030-01-07"  # a Monday, clear of the demo's bookings
+DAY = "2030-01-07"  # a Monday, clear of the workshop's bookings
 
 
 def _ellen(hub):
@@ -2630,7 +2632,7 @@ def test_the_front_desk_sees_no_step_of_a_branch_it_may_not_read(hub, server):
 
 # ------------------------------------------------------------------------- a customer's consent directive on the pages
 def _nadia(hub):
-    """The demo customer whose service information is withheld from all but her own technician (Liam)."""
+    """The workshop's customer whose service information is withheld from all but her own technician (Liam)."""
     p = next(r for r in hub.records.search("Customer", limit=None) if r["name"][0]["family"] == "Rahimi")
     cond = hub.records.search("Fault", subject=f"Customer/{p['id']}")[0]
     return p["id"], f"Fault/{cond['id']}"
@@ -2688,7 +2690,7 @@ def test_the_track_page_shows_one_page_at_a_time_and_verifies_only_what_is_new(h
     from nova.web.server import App
     rana = token(hub, "rana")
     total = hub.db.events.count({})
-    assert total > App.TRACK_PAGE, "the demo has more events than one page"
+    assert total > App.TRACK_PAGE, "the workshop has more events than one page"
     code, body = call(server, "GET", "/track", rana)
     assert code == 200 and "Older events" in body
     newest = hub.db.events.find_one({}, sort=[("seq", -1)])
@@ -2763,7 +2765,7 @@ def test_role_editors_say_why_a_role_waits_and_lead_with_those_given_at_once(hub
     rana = M(hub, "rana")
     page = html.unescape(app.page_member({"me": rana, "query": {}, "path": "/team/jo"}, "jo"))
     beyond = hub.beyond_roles(rana)
-    assert beyond, "the demo's workshop manager does not reach every class"
+    assert beyond, "the workshop manager does not reach every class"
     roles = page.split("Groups Jo Tremblay is in", 1)[1].split("</fieldset>", 1)[0]
     assert "which you do not" in roles and ("reads " in roles or "writes " in roles)
     head = roles.index("These wait for a second policy owner")
@@ -2923,7 +2925,7 @@ def test_the_setup_code_card_offers_the_button_exactly_when_issuing_is_allowed(h
     assert "nova member passphrase-link liam --as liam" in page or "they may issue it" in page
 
 
-def test_signing_out_clears_the_demo_sign_in_as_cookie_too(server):
+def test_signing_out_clears_the_dev_sign_in_as_cookie_too(server):
     import http.client
     host, port = server.removeprefix("http://").split(":")
     conn = http.client.HTTPConnection(host, int(port), timeout=60)

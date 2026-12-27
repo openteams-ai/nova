@@ -73,7 +73,8 @@ def _type() -> dict:
             "link": _list(_table(k["link"], closed=True)), "links": {"type": "object"},
             "check": _list(_table(k["check"], {"message": TEXT}, closed=True)),
             "also": {"type": "object"}, "summary": TEXT, "id": {"type": "string"}, "extends": {"type": "string"},
-            "abstract": {"type": "boolean"}, "one_file": {"type": "boolean"}}
+            "abstract": {"type": "boolean"}, "one_file": {"type": "boolean"},
+            "instead_of": {"type": "object"}}
     out = _table(k[""], root, closed=True, top=True, title="A Nova record type")
     out["required"] = ["id"]
     return out
@@ -162,19 +163,26 @@ def _access() -> dict:
 
 
 def _pack() -> dict:
-    keys = (packmod.BASE_KEYS | COMMON | {"organization", "subjects", "types", "connectors", "modules", "leave_out",
+    keys = (packmod.BASE_KEYS | COMMON | {"organization", "subjects", "types", "connectors", "modules", "leave_out", "hand_over",
                                           "requires", "base", "version"})
+    ids = _list({"type": "string"})
+    handed = _table(packmod.HAND_OVER_KEYS, {**dict.fromkeys(packmod.HAND_OVER, ids), "schemes": ids, "to": {"type": "string"},
+                                             "names": {"type": "object", "additionalProperties": {"type": "string"}}}, closed=True)
     return _table(keys, {"requires": _list({"type": "string"}), "organization": {"type": "object"},
                          "subjects": _list(_table(packmod.SUBJECT_KEYS, closed=True)),
                          "groups": {"type": "array"}, "schemes": {"type": "array"}, "access": _access(),
-                         "members": {"type": "array"}, "base": {"type": "string"}}, closed=False, top=True,
+                         "members": {"type": "array"}, "base": {"type": "string"},
+                         "hand_over": _list(handed)}, closed=False, top=True,
                   title="A Nova overlay (pack.json)")
 
 
 def _module() -> dict:
     return _table(COMMON | {"module", "requires"}, {"module": _table(
         {"id", "name", "version", "requires", "requires_core", "summary", "changes", "replaces", "replaces_types",
-         "shortcuts"}, {**_prose("summary", "changes"), "id": {"type": "string"}}, closed=False),
+         "shortcuts", "needs_groups"}, {**_prose("summary", "changes"), "id": {"type": "string"}, "needs_groups": _list(_table(
+             {"id", "name", "description", "people_only", "agents_only"},
+             {**_prose("description"), "id": {"type": "string"}, "name": {"type": "string"}, "people_only": {"type": "boolean"},
+              "agents_only": {"type": "boolean"}}, closed=True))}, closed=False),
         "groups": {"type": "array"}, "schemes": {"type": "array"}}, closed=False, top=True,
         title="A Nova module (module.json)")
 

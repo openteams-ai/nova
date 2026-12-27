@@ -7,6 +7,8 @@ Comments may be written in the file itself, in Collabora, by whoever opens it to
 by whoever the review is given to: their saves are kept as comments only, ``Wopi.may_comment``); the record's own comments section
 (``LivePages.comments_section``) stays beside them. An ``@`` in a Collabora comment asks the page for names (``UI_Mention``
 and ``Action_Mention`` in ``EDITOR_JS``), and a mention the saved file keeps is sent as a notice (``Wopi._tell_mentioned``).
+A file of a kind whose comments Nova does not read (``filecomments.reads``: a ``.doc``, ``.xls`` or ``.ppt``) sends none, and the
+editor page says so to whoever may comment in it (:data:`UNREAD_HINT`).
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ import json
 import re
 import urllib.parse
 
-from .. import schema
+from .. import filecomments, schema
 from ..hub import Invalid, NotFound
 from ..integrations import collabora as cool
 from ..integrations import tapas
@@ -150,6 +152,8 @@ EDITOR_JS = r"""(() => {
 """
 
 COMMENTS_HINT = "In review: your comments are kept; changes to the text are not."
+# said to whoever may write a comment in a file of a kind whose comments Nova does not read (``filecomments.reads``)
+UNREAD_HINT = "An @ in this file's comments tells no one: comment on the record instead."
 
 EDITOR_CSS = """
 html,body{height:100%;overscroll-behavior:none}body.office{display:flex;flex-direction:column;margin:0;overflow:hidden}
@@ -356,7 +360,7 @@ class OfficePages:
         name = att["name"]
         now = rec.get(path)
         value = [*now, att] if isinstance(now, list) else [att] if f["path"].endswith(".*") else att
-        hub.update_record(me, ref, {path: value}, comment=f"New {cool.BLANK_KINDS[kind].lower()}: {name}")
+        hub.update_record(me, ref, {path: value}, comment=f"New {cool.blank_words(kind)}: {name}")
         raise self._redirect(f"/records/{rtype}/{rid}/office/{field}/{att['blob']}")
 
     # ------------------------------------------------------------------------------------------ the editor page
@@ -433,6 +437,8 @@ class OfficePages:
         title = hub.short_title(rec)
         said = (f'<span class="muted" data-office-comments-hint>{e(COMMENTS_HINT)}</span>'
                 '<span class="office-note" id="office-refused" role="alert" hidden></span>') if commenting else ""
+        if write and not filecomments.reads(ext):   # (.ppt, .doc, .xls and every other kind it does not read)
+            said += f'<span class="muted" data-office-unread-hint>{e(UNREAD_HINT)}</span>'
         mark = ' data-comments="1"' if commenting else ""
         if embed:
             page = (f'<!doctype html><html lang="en"{theme}><head><meta charset="utf-8">'

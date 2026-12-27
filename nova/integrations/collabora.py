@@ -434,6 +434,13 @@ BLANK_KINDS = {"docx": "Word document", "xlsx": "Spreadsheet", "pptx": "PowerPoi
                "odp": "Presentation (OpenDocument)"}
 # which of them an organization offers is its setting (``Hub.blank_kinds``); every kind is always taken by name
 
+
+def blank_words(kind: str) -> str:
+    """What a kind of blank file is called in the middle of a sentence: Word and PowerPoint are names and keep their capitals."""
+    label = BLANK_KINDS[kind]
+    return label if label.startswith(("Word", "PowerPoint")) else label[:1].lower() + label[1:]
+
+
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _DOCX = {
     "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'

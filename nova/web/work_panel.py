@@ -287,10 +287,11 @@ class WorkPanel:
         except Exception:  # noqa: BLE001 - a role since removed
             return role
 
-    def _step_facts(self, run: dict, s, item: dict | None, rt, *, shaped: bool = False) -> list[str]:
+    def _step_facts(self, run: dict, s, item: dict | None, rt, wf, viewer: Viewer, *, shaped: bool = False) -> list[str]:
         """Who holds a step now, when it is due and who is told when it is late, whatever its state: a stopped step
         keeps its role, its due time and its escalation, and says who is fixing it. ``shaped``: of a workflow of
-        states and edges, where the state it puts the record in is said with the ways on, not here."""
+        states and edges, where the state it puts the record in is said with the ways on, not here. What went wrong is
+        said as ``viewer`` may know it."""
         sst = run["steps"].get(s.id) or {}
         out = []
         live = item and item.get("status") in ("open", "claimed", "held") and item.get("step_id") == s.id
@@ -305,8 +306,8 @@ class WorkPanel:
             out.append(("for " + e(role) + "; " if role else "")
                        + ("being fixed by " + e(", ".join(fixers)) if fixers else
                           '<span class="muted">a policy owner can try it again from its page</span>'))
-            if sst.get("error"):
-                out.append(f'<span class="muted small">{e(str(sst["error"])[:160])}</span>')
+            if error := viewer.step_error(wf, run, s.id):
+                out.append(f'<span class="muted small">{e(str(error)[:160])}</span>')
         elif s.role and sst.get("state") != "waiting":
             out.append(f'<span class="muted">for</span> {e(self._role_name(s.role))}')
         if not live and s.due:
@@ -435,7 +436,7 @@ class WorkPanel:
                                 f'see</span>')
                 bits.append(f'<span class="muted">{len(left)} of {len(each)} still to do:</span> ' + ", ".join(said))
             else:
-                bits += self._step_facts(run, s, item, rt, shaped=shaped)
+                bits += self._step_facts(run, s, item, rt, wf, viewer, shaped=shaped)
             if sst.get("state") == "waiting":  # a wait over several records: each, where it is, who has it
                 bits.append(self._wait_records_html(me, run, s))
             elif item and item.get("step_id") == s.id:  # nobody may take it: who is kept out, and why

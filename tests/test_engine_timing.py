@@ -1,5 +1,5 @@
 """Time in workflows: waits on a duration or a moment, waits that time out, run deadlines, and richer schedules.
-Every time is the organization's (America/Halifax in the demo pack), counted in real time from instants."""
+Every time is the organization's (America/Halifax in the workshop), counted in real time from instants."""
 
 import re
 from datetime import datetime, timedelta, timezone

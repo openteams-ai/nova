@@ -168,9 +168,9 @@ def test_searxng_answers_json(container):
 def test_an_empty_organization_is_set_up_and_the_self_check_line_is_in_the_log(container):
     logs = _docker("logs", container["name"], check=False)
     log = logs.stdout + logs.stderr
-    # the starting state: the overlay's definitions, no people (they come from Tapas) and no records or demo work
+    # the starting state: the overlay's definitions, no people (they come from Tapas) and no records or work
     assert re.search(r" is set up in the database \S+ .*overlay: 0 members, \d+ workflows\.$", log, re.M), log[-2000:]
-    assert "demo records and work" not in log and f"nova init --if-new --overlay {OVERLAY}\n" in log
+    assert f"nova init --if-new --overlay {OVERLAY}\n" in log
     line = re.search(r"^nova selfcheck: (passed|failed) \(commit (\S+)\)$", log, re.M)
     assert line, log[-2000:]
     # a failed outside host is the sandbox's network, not the image: only the checks of the image itself are asserted
@@ -182,8 +182,6 @@ def test_an_empty_organization_is_set_up_and_the_self_check_line_is_in_the_log(c
                          r"view .docx and .xlsx$", log, re.M), log[-2000:]
     assert container["secret"] not in log
     assert not re.search(r"mongodb://[^\s'\"]*:[^\s'\"@]+@", log)
-    # nothing wrote to the organization: no check walks a demo's pages or items
-    assert not re.search(r"^nova selfcheck: note: demo (pages|item)", log, re.M), log[-2000:]
 
 
 def test_the_anchors_are_in_mongo_and_nothing_was_written_under_home(container):

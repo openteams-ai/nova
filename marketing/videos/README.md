@@ -97,6 +97,9 @@ Its options:
 - `--files DIR`: where `attach` takes its files from (by default `out/v3/<slug>/files/`).
 - `--port N`: use another port. Never use 8080, 9980 or 11434. 8200 belongs to another dev hub.
 - `--install NAME` (with `--fresh` and `--drop`): record from a shared install, `scratch_video_<NAME>`, kept afterwards.
+- `--seed-cache DIR`: keep the organization as a seed once it is set up (`[org]`, `[[people]]`, `[load]`), and start the
+  next build with the same setup from it (`pipeline/seedcache.py`). A final build's seed holds the real documents it
+  loaded, so a folder inside a git repository is refused.
 - `--no-burn`: skip the burned-in copy.
 - `--pace P`: the video's pace (by default the directions' `pace`, else 1.5). It sets everything that isn't speech:
   each scene's lead and tail, the director's holds and waits, typing, the cursor's glide and how long words on screen

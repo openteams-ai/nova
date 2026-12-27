@@ -42,7 +42,7 @@ class Places:
             for r in hub.records.search(t, limit=None):
                 self.recs[f"{t}/{r['id']}"] = r
             if self.me is not None and hub.may_read(self.me, t):
-                for r in hub.records.search(t, limit=None, **hub._reach_arg(self.me, [t])):
+                for r in hub.records.search(t, limit=None, **hub._reach_arg(self.me, [t], aside=True)):
                     self.seen.add(f"{t}/{r['id']}")
         return self
 
@@ -174,7 +174,7 @@ class Places:
         hub = self.hub
         place = self.get(ref)
         pt = self.type_of(ref)
-        if place is None or pt is None:
+        if place is None or pt is None or hub.deleted_mark(place):
             return "There is no such place."
         name = hub.key_of(ref) or hub.title(place) or ref
         if rt is not None and rt.owner and not any(pt.is_a(x) for x in rt.owner["target"]):

@@ -156,6 +156,10 @@ shows one); the id must be one a module brings and not one the overlay defines. 
 reviewed overlay upgrade retires it and keeps runs, records and history (`nova overlay status` says what it would retire).
 `docs/overlays.md`, "Leaving out what a module brings".
 
+**Moving the overlay's own definitions into a module.** Say what the module brings now in `hand_over` (`requires_core` 1.94), so an
+organization already running them keeps its records and its work under way; stop Nova before that upgrade.
+`docs/overlays.md`, "Handing definitions over to a module".
+
 Say keys and number patterns before the first record: a type keeps the key its records were given. `overlays/openteams`
 (SBIR words for its own `SbirBatch` and `SbirPackage`) shows both; `docs/overlays.md`, "An organization's
 words for a module's type", has the refusals. Words in a module's workflows and letters are the module's:
@@ -183,15 +187,14 @@ A **connector** comes from outside Nova and is not in `requires`. Attach it by n
 {
   "connectors": {
     "<id>": {
-      "read_env": "<ID>_READ_TOKEN",
-      "stand_in": true
+      "read_env": "<ID>_READ_TOKEN"
     }
   }
 }
 ```
 
 The connector's code reads these settings. `read_env` and the other `*_env` keys are NAMES of environment variables,
-never a token. `stand_in` is only for tests and a temporary stand-in: no call is made to the outside service. A connector with no settings of its own may be
+never a token. A connector with no settings of its own may be
 named in a list instead, `"connectors": ["<id>"]`. No connector ships today; `docs/customizing.md` and `nova/connectors.py` say how one is written.
 
 The overlay must require the modules the connector `needs` (`connectors/<id>/connector.json`). Its token variables, and `NOVA_ALLOW_INTERNET`, must be set for every process that ticks or runs

@@ -1,4 +1,4 @@
-"""Answering work takes as long as it takes to write the answer, not to draw pages (what a walk of the demo showed: an answer
+"""Answering work takes as long as it takes to write the answer, not to draw pages (what a walk showed: an answer
 in a dialog took six to eleven seconds, the move itself under two). A dialog's own post is told where to go
 (204, ``X-Redirect``), and not sent there as a 303 that a fetch follows, which drew the whole next page for nothing before the
 browser asked for it again. And inside one request the same definition rows (a type's, a workflow's) are read from the

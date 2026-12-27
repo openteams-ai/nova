@@ -34,11 +34,11 @@ from nova.hub import Hub  # noqa: E402
 
 # ------------------------------------------------------------------------------------------ the clock the tests read
 # No result may depend on the day or the time a test happens to run: a test run across the organization's midnight (04:00
-# UTC for the test organization in Halifax) would compare two dates, a demo dated at build time would be a day old.
+# UTC for the test organization in Halifax) would compare two dates, data dated at build time would be a day old.
 # So every test reads one clock, ``clock.real`` (nova/clock.py, which every date and time the hub reads comes from): it
 # starts at ``CLOCK_AT``, a Tuesday morning in the test organization, and goes on at the real speed, so a sleep, an
-# expiry or the order of two writes still works. It is one clock per process, never started again by a test, and a
-# demo's setup reads it too, so a hub built by one process and read by another is dated the same.
+# expiry or the order of two writes still works. It is one clock per process, never started again by a test, and
+# the builders of test data read it too, so a hub built by one process and read by another is dated the same.
 #   NOVA_TEST_CLOCK        the instant it starts at (ISO, with a zone), to run the suite as of any day or time
 #   NOVA_TEST_CLOCK_SPEED  how many times faster than real it goes (default 1): 3600 reaches a midnight in seconds
 # A test that must not see any time pass (two dates it compares, a day's end) asks for ``frozen_clock``.
@@ -322,7 +322,7 @@ def store():
     return scratch_store()
 
 
-# Installing a pack (and its demo) takes seconds of database round trips; the result is the same every time. So the
+# Installing a pack (and building its test data) takes seconds of database round trips; the result is the same every time. So the
 # first test that asks for a given hub builds it for real, in a database this process keeps for it, and its
 # documents are kept (raw BSON, every collection and its indexes); after every test that used it, that database is
 # put back to them, and the next test gets a new Hub object over it.
@@ -335,7 +335,7 @@ def store():
 # build fresh). The fingerprint in the file name is what keeps a stale hub from being used: a hash of what building a
 # hub reads (see ``_fingerprint``), so any change to the code, the packs, the helpers or the test that builds the hub,
 # and the clock the tests run on (below) makes the old file unreachable, and the hub is built again. No day makes
-# one: every test reads the same fixed clock, so demo data written relative to today is the same on every day. Only the files that define a hub count, not the ones that
+# one: every test reads the same fixed clock, so test data written relative to today is the same on every day. Only the files that define a hub count, not the ones that
 # ask for it. Old files are never edited, only left to expire.
 _SNAPSHOTS: dict = {}
 _ROOT = Path(__file__).resolve().parent.parent
@@ -380,7 +380,7 @@ def _common_hash() -> bytes:
                                 if q.is_file() and "__pycache__" not in q.parts and q.suffix != ".pyc"):
                     h.update(p.relative_to(Path(where).resolve()).as_posix().encode() + b"\0" + _digest(p))
         h.update(sys.version.encode() + b"\0")
-        h.update(f"clock={CLOCK_AT.isoformat()}\0".encode())  # what a demo dates its history from
+        h.update(f"clock={CLOCK_AT.isoformat()}\0".encode())  # what a builder dates its data from
         _SHARED_HASH.append(h.digest())
     return _SHARED_HASH[0]
 
@@ -527,7 +527,7 @@ _TARGET: dict = {}   # snapshot_onto key -> dbHash of each collection once the c
 def workshop_overlay(dest: Path | None = None, requires=()) -> str:
     """The path of the workshop (tests/packs/workshop) as an overlay with only ``requires`` (by default no module): the
     test-only organization of a repair workshop (customers, visits, readings, parts orders, technicians, messages), never
-    shipped, with its settings, people, agents, portal, calendar and demo, and no module of its own: the types,
+    shipped, with its settings, people, agents, portal and calendar, and no module of its own: the types,
     workflows, skills, blocks and code are the overlay's. A minimal organization for tests that want nothing else
     installed. Written once into a directory named for what it holds,
     shared by every test process, or into ``dest`` (a directory the test owns and may edit: its ``workshop/`` is the
@@ -847,7 +847,7 @@ def run_on(hub, ref, workflow_id):
 
 
 def visit_run(hub):
-    """The demo's documented visit (Priya's): the appointment run whose visit has ended and is being written up."""
+    """The test data's documented visit (Priya's): the appointment run whose visit has ended and is being written up."""
     runs = [r for r in hub.engine.runs(limit=1000) if r["workflow_id"] == "workshop-appointment-request"
             and r["steps"].get("end", {}).get("state") == "done"]
     assert runs, "no visit being documented"

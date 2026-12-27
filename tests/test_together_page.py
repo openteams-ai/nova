@@ -104,7 +104,7 @@ def test_approving_on_the_page_puts_all_of_it_in_force(hub, server):  # noqa: F8
     code, _ = call(server, "POST", f"/define/together/{tid}/approve", token(hub, "amara"), form={})
     assert code == 303 and statuses(hub, tid) == ["active"] * 3
     html = page(hub, server, tid)
-    assert "Approved by" in html and not actions(html)
+    assert "Approved by" in html and "approved alone" not in html and not actions(html)
     assert [f'href="{OWN[k]}#v1"' in html for k, _ in KEYS] == [True] * 3
 
 
@@ -139,6 +139,7 @@ def test_the_owner_approves_alone_what_they_proposed_with_one_reason(hub, server
     assert owner("POST", where, {"alone": "", "passphrase": words})[0] == 403 and nothing_in_force(hub)
     assert owner("POST", where, {"alone": "nobody else is in", "passphrase": words})[0] == 303
     assert statuses(hub, tid) == ["active"] * 3
+    assert "approved alone by the owner" in owner("GET", f"/define/together/{tid}")[1]   # and its page says how
 
 
 def test_a_stale_change_names_what_changed_since_and_offers_no_approve(hub, server):  # noqa: F811

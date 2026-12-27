@@ -413,6 +413,13 @@ class FlowDetails:
             starts.append({"k": "On an event", "t": ctx.event_words(wf.event), "s": wf.event})
             if wf.when:
                 starts.append({"k": "Only when", "t": self._cond(ctx, wf.when, None)[5:]})
+        for rt in hub.record_types().values():   # a type that runs a workflow of its own in place of another (``instead_of``)
+            for old, new in rt.says_instead_of.items():
+                if old == wf.id and hub.runs_instead(rt, old):
+                    starts.append({"k": "Not for", "t": f"{rt.plural}: \u201c{ctx.workflow_title(new)}\u201d runs in its place"})
+                elif new == wf.id:
+                    starts.append({"k": "In place of", "t": f"\u201c{ctx.workflow_title(old)}\u201d, which does not start for "
+                                                            f"{_lower(rt.plural)}"})
         if wf.schedule:
             starts.append({"k": "On a schedule", "t": srv.schedule_text(wf.schedule), "s": wf.schedule})
             if wf.for_each:

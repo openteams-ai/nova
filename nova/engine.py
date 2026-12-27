@@ -39,6 +39,7 @@ from . import clock
 from . import ids as newid
 from . import expr
 from . import frames
+from . import reach as reachmod
 from . import schema
 from . import visibility
 from . import sources as srcs
@@ -346,11 +347,14 @@ def _move_by_signature(engine, run, ref: str, rec: dict, params: dict) -> dict:
 def act_workflow_start(engine, run, step, params, actor):
     """workflow.start: start ``workflow`` on the run's record (or ``record``) as a child of this run. ``optional``: when that
     workflow is not in force (an organization leaves it out of its modules: ``Pack.left_out``), nothing is started and the
-    step says so, rather than failing."""
-    if params.get("optional") is True and engine.hub._active_workflow(params["workflow"]) is None:
-        return {"started": False, "summary": f"{params['workflow']} is not run in this organization: nothing was started."}
-    named = schema.ref_text(params.get("record"))
-    child = engine.start(actor, params["workflow"], record=schema.record_named(named, "workflow.start", "record")
+    step says so, rather than failing. A record whose type says that a workflow of its own runs instead (``instead_of``) is
+    given that one."""
+    named, wid = schema.ref_text(params.get("record")), params["workflow"]
+    if about := named or run["record"]:
+        wid = engine.hub.runs_instead(engine.hub.record_type(about.split("/", 1)[0]), wid) or wid
+    if params.get("optional") is True and engine.hub._active_workflow(wid) is None:
+        return {"started": False, "summary": f"{wid} is not run in this organization: nothing was started."}
+    child = engine.start(actor, wid, record=schema.record_named(named, "workflow.start", "record")
                          if named else run["record"],
                          inputs=params.get("input") or {}, via_automation=True, parent=run["id"],
                          origin=_origin(step))
@@ -859,8 +863,8 @@ def bookings(hub, *, active_only: bool = True, since: str | None = None, until: 
         held = (rt.base_map.get("start") or {}).get("fields") or [] if rt else []
         start_path = rt.field(held[0])["path"] if len(held) == 1 else None
         ranged = bool((since or until) and start_path and "*" not in start_path and schema.FIELD_PATH.fullmatch(start_path))
-        for rec in hub.records.search(rtype, limit=None, field=start_path if ranged else None,
-                                      since=since if ranged else None, until=until if ranged else None):
+        for rec in hub.without_gone(hub.records.search(rtype, limit=None, field=start_path if ranged else None,
+                                                       since=since if ranged else None, until=until if ranged else None)):
             raw = schema.project(rt, rec, hub.member_types())
             if member is not None:
                 rec = hub.redact(member, rec)
@@ -1398,12 +1402,16 @@ class Engine:
             elif not record or not hub.is_a(record.split("/")[0], wf.record):
                 raise Invalid(f"{wf.title} is about {schema.a_an(wf.record)}; say which one")
             at = record or subject
+            if not via_automation and (new := hub.runs_instead(hub.record_type(at.split("/")[0]), wid)):
+                raise Invalid(f"{wf.title} is not for {schema.a_an(hub._label_of(at.split('/')[0]))}: "
+                              f"{hub.workflow(new)[0].title} runs in its place")
             # a run is started only on a record the starter reaches (as ``read_record`` refuses it), and one that is
             # not there is refused the same where it falls under a scope: the call says nothing of which ids exist
             got = hub.records.read(*at.split("/", 1)) if via_automation \
                 else hub.reached_record(actor, at, f"start work on this {hub._label_of(at.split('/')[0])}")
             if not got or not via_automation and acting.is_model(actor) and not acting.may_see_ref(hub, actor, at):
                 raise Invalid(f"there is no {at}")
+            hub.refuse_deleted(got, "worked on")
             if record:
                 subject = hub.subject_of(got)
         given = dict(inputs or {})
@@ -1599,7 +1607,11 @@ class Engine:
     def start_on(self, wf) -> list[str]:
         """The record types a person starts ``wf`` on: its record's type, or, for a workflow that makes its record
         (``[new_record]``), what such a record is about (its subject reference's targets); each with the types under
-        it that records are made as. None: about nothing."""
+        it that records are made as, less those that have a workflow of their own in its place (``instead_of``). None: about
+        nothing."""
+        return [t for t in self._started_on(wf) if not self.hub.runs_instead(self.hub.record_type(t), wf.id)]
+
+    def _started_on(self, wf) -> list[str]:
         if not wf.record:
             return []
         if wf.new_record:
@@ -1682,7 +1694,11 @@ class Engine:
         was. A record its own lifecycle locks (one released) is only read by work started on it, which goes on (a
         released template filled into a new document); a record that goes through no stages (a folder) too."""
         hub = self.hub
-        if not record or "/" not in record or not hub.package_types():
+        if not record or "/" not in record:
+            return None
+        if hub.deleted_mark(hub.records.read(*record.split("/", 1))):
+            return "It was deleted: no work is started on it unless it is restored first"
+        if not hub.package_types():
             return None
         rt = hub.record_type(record.split("/", 1)[0])
         rec = hub.records.read(*record.split("/", 1)) if rt is not None else None
@@ -2477,18 +2493,29 @@ class Engine:
         self._settling.setdefault(mine[0], []).append(later)
         return True
 
-    def _why_failed(self, run: dict, exc: Exception) -> str:
+    def _why_failed(self, run: dict, exc: Exception, wf=None, step=None) -> str:
         """``": <what went wrong>"`` for a notice of a failed step, or "" when the run names a record that falls under
         a limited scope other than its own record's (its input or what its steps made): the notice goes to whoever is on
         duty, who may be out of that scope's reach, and an error quotes what it was working on. The run's page says
-        it to who may read it."""
+        it to who may read it. The error of an own action (``step`` of ``wf``) that was given a value kept in a scheme other
+        than the record's may quote that value, so the notice says where the reason is instead."""
         db = self.hub.db.records
         own = (db.get(run["record"]) or {}).get("scope") if "/" in str(run.get("record") or "") else None
         for ref in visibility.refs_named(self.hub, [run.get("ctx"), run.get("input")]):
             scope = (db.get(ref) or {}).get("scope")
             if scope and scope != own and (db.get(scope) or {}).get("scope_closed"):  # a limited scope: not for all
                 return ""
+        if step is not None and self._is_own(step):
+            version = ((run.get("steps") or {}).get(step.id) or {}).get("action_version")
+            given = visibility.own_action_classes(self.hub, run, wf, step, version)
+            if given is None or len(given) > 1:  # the record's own scheme is always one of them
+                return f": the reason is on {self._shown_on(run)}"
         return f": {exc}"
+
+    @staticmethod
+    def _shown_on(run: dict) -> str:
+        """The page a run's failed step is shown on, in words."""
+        return "the record's page" if "/" in str(run.get("record") or "") else "the work's page"
 
     def _failed(self, run: dict, step, exc: Exception, seq: int) -> None:
         """Tell the organization's escalation role that a step failed, and each person who decided something in this
@@ -2497,7 +2524,7 @@ class Engine:
         hub = self.hub
         wf, _ = hub.workflow(run["workflow_id"], run["version"])
         fb = next((s for s in wf.steps if s.id == FAILED.format(step=step.id) and s.on_edge), None)
-        text = f"{step.title} failed{self._why_failed(run, exc)}".rstrip(". ")
+        text = f"{step.title} failed{self._why_failed(run, exc, wf, step)}".rstrip(". ")
         if fb is not None:  # on_fail: the record goes on without it, so it is not waited on and not retried
             where = next((x.get("label") for x in (wf.shape or {}).get("states", []) if x.get("id") == fb.state),
                          None) or fb.state
@@ -2510,8 +2537,7 @@ class Engine:
         moves = bool(step.on_edge and fb is None)
         if moves:  # an edge's automation: the record did not take the move
             text += " The record did not move."
-        where = "the record's page" if "/" in str(run.get("record") or "") else "the work's page"
-        fix = "" if fb is not None else f" Fix the cause, then try it again from {where}, where it shows as Stuck."
+        fix = "" if fb is not None else f" Fix the cause, then try it again from {self._shown_on(run)}, where it shows as Stuck."
         self.alert(run, step, text + fix, role=hub.organization.get("escalation_role"), cause=seq, priority="urgent")
         told = set()
         for sid, out in reversed(list((run.get("ctx") or {}).items())):  # the latest of theirs: what they decided last
@@ -3360,7 +3386,7 @@ class Engine:
         named by hand is refused in words (``pick_problems``). None when no one is left: it waits for its role, and
         says so. ``deciding``: ``mover`` ended a decision, not made a move (``default_to``'s "mover" is the one who makes
         a move: a decision judges what others wrote)."""
-        if s.kind not in ("task", "gate") or not s.role or s.assign_to or s.for_each:
+        if s.kind not in ("task", "gate") or not (s.role or self.hub.everyone_alone_takes(s)) or s.assign_to or s.for_each:
             return None
         holders = self.hub.step_holders(s)
         if not holders or (s.agents_may and any(m["kind"] != "person" for m in holders)):
@@ -3495,8 +3521,7 @@ class Engine:
                 continue
             if who not in {m["id"] for m in n["people"]}:
                 named = (self.hub.db.members.get(who) or {}).get("name") or who  # people, not ids
-                problems.append(f"“{n['title']}” is done by someone who is in the {self.hub.role_name(n['role'])}: "
-                                f"{named} does not")
+                problems.append(f"“{n['title']}” is done by {'someone who is in the ' + self.hub.role_name(n['role']) + f': {named} does not' if n['role'] else f'a person here, and {named} is not one'}")
                 continue
             picks.update(dict.fromkeys(keys, who))
         if problems:
@@ -3832,9 +3857,30 @@ class Engine:
         block.params = checked
         rt = hub.record_type(ref.split("/", 1)[0])
         block.read = {f["path"]: schema.first(rec, f["path"]) for n in a.set if rt and (f := rt.field(n))}
+        block.scope = self._limited_scope(ref)
         given = actionsmod.sandbox_input(hub, a, ref, rec, checked, self.now().date().isoformat(), utcnow())
         return block, actionsmod.OwnEngine, given, {"run": run["id"], "step": step.id, "version": block.version,
                                                     "params": checked}
+
+    def _limited_scope(self, ref: str) -> str | None:
+        """The scope a record falls under, when only its members reach it (``nova/reach.py``); None when it falls under none,
+        or under one that is open."""
+        db = self.hub.db.records
+        scope = (db.get(ref) or {}).get("scope")
+        return scope if scope and (db.get(scope) or {}).get("scope_closed") else None
+
+    def _own_scope_kept(self, run: dict, block, creates: list[dict]) -> None:
+        """What an own action read in a limited scope stays in it: each record it makes falls under the scope its run's
+        record was in when the code was given it. The automation reaches every scope, so nothing else refuses this."""
+        if not block.scope:
+            return
+        hub = self.hub
+        label = reachmod.plan_of(hub).labels.get(str(run["record"]).split("/", 1)[0]) or "scope"
+        for made in creates:
+            if reachmod.scope_ref(hub, {**made["data"], "resourceType": made["type"]}) != block.scope:
+                what = hub.record_type(made["type"]).label
+                raise ValueError(f"the action would make {schema.a_an(what)} outside the {label} of the record it works on, "
+                                 f"which is limited to its members: what it makes must be in the same {label}")
 
     def _own_result(self, run: dict, step, block, res: dict, actor: dict, cause) -> tuple[dict, dict]:
         """What an own action answered: its writes are checked against what it declared (a refusal keeps nothing) and
@@ -3854,6 +3900,7 @@ class Engine:
                 # (a copy of the step with no params of its own: a parameter the action declares, such as ``ref``, is
                 # not the record.update parameter of that name)
                 as_run(act_record_update, {"set": writes["set"]}, dataclasses.replace(step, params={}))
+            self._own_scope_kept(run, block, writes["create"])
             for made in writes["create"]:
                 as_run(act_record_create, made)
             if writes["comment"]:
@@ -4338,6 +4385,8 @@ class Engine:
         person's own work has none: the organization's), or, when nobody holds that either, with each policy owner on
         duty."""
         hub = self.hub
+        if hub.everyone_alone_takes(step):  # it waits in each person's inbox, held by no group: raised only where all are kept out
+            return self._nobody_may_take(run, step, item_id, cause)
         what = "Urgent: " if step.priority == "urgent" else ""
         text = (f"{what}nobody on duty is in the {hub.role_name(step.takers)}: \u201c{step.title}\u201d is waiting ({item_id})"
                 if step.role else  # no group may take its exits
@@ -4353,8 +4402,11 @@ class Engine:
     def blocked_holders(self, item: dict) -> list[tuple[dict, str]] | None:
         """When people on duty hold an open task's or decision's role but none of them may take it (separation of
         duties: each wrote the record, or did an earlier step), each of them with why; None when someone may (or
-        the role is held by nobody: ``_nobody_holds`` raises that)."""
-        if item.get("kind") not in ("task", "gate") or not item.get("role") or item.get("status") not in OPEN_WORK:
+        the role is held by nobody: ``_nobody_holds`` raises that). Work that everyone alone takes is held by every person."""
+        if item.get("kind") not in ("task", "gate") or item.get("status") not in OPEN_WORK:
+            return None
+        if not item.get("role") and (item.get("assignee") or not item.get("run_id")
+                                     or not self.hub.everyone_alone_takes(self.step_of(item)[2])):
             return None
         holders = self._item_holders(item, persons_only=bool(item.get("persons_only")))
         free = {**item, "status": "open", "claimed_by": None, "assignee": None}
@@ -4382,8 +4434,8 @@ class Engine:
                                f"item:{item_id}", run_id=run["id"], cause=cause,
                                data={"role": step.role, "kept_out": [{"member": m["id"], "why": why}
                                                                      for m, why in blocked]})
-        text = (f"Nobody may take \u201c{step.title}\u201d ({item_id}): everyone in the {self.hub.role_name(step.role)} is "
-                f"kept out: {who}. Give the group to someone else.")
+        text = (f"Nobody may take \u201c{step.title}\u201d ({item_id}): {'everyone in the ' + self.hub.role_name(step.role) if step.role else 'every person'} is "
+                f"kept out: {who}. {'Give the group to someone else.' if step.role else 'Someone else is needed to do it.'}")
         owners = [m["id"] for m in hub.members("person") if m.get("status") == "active" and hub.is_policy_owner(m)]
         for mid in owners:
             self._notice(run, step, text, assignee=mid, cause=seq, priority="urgent", about=f"item:{item_id}")
@@ -4648,7 +4700,8 @@ class Engine:
         if item["assignee"] and item["assignee"] != member["id"]:
             yield "it is assigned to someone else"
             return
-        if not item["role"] and item["kind"] in ("task", "gate") and (is_agent or item["assignee"] != member["id"]):
+        if not item["role"] and item["kind"] in ("task", "gate") and (is_agent or item["assignee"] != member["id"]) \
+                and not (not is_agent and not item["assignee"] and hub.everyone_alone_takes(self.step_of(item)[2])):
             # no role: no group may take it, or it is one person's own work (a step with no way out to take), done
             # by them alone; nobody takes it in their place
             yield ("it is one person's own work: only they do it" if item["assignee"]
@@ -5828,7 +5881,7 @@ class Engine:
                         recs.append(main)
                         seen.add(ref)
                 if about and not step.own_record_only:  # the others of that class about them
-                    for r in hub.records.search(subject=about, limit=None):
+                    for r in hub.without_gone(hub.records.search(subject=about, limit=None)):
                         ref = f"{r['resourceType']}/{r['id']}"
                         if hub.class_or_none(r["resourceType"]) == dc and ref not in seen:
                             recs.append(r)
@@ -6973,18 +7026,34 @@ class Engine:
         except expr.ExprError:
             return False
 
+    def _listening(self, event_type: str, record: str | None) -> list:
+        """The workflows that hear an event from outside: each whose trigger names it. About a record whose type runs a
+        workflow of its own in place of one of them (``instead_of``), that one; and a workflow that stands in for another is
+        only for the records of the type that says so."""
+        flows = {w["workflow"].id: w["workflow"] for w in self.hub.workflows()}
+        rt = self.hub.record_type(record.split("/", 1)[0]) if record and "/" in record else None
+        out = {}
+        for wf in [w for w in flows.values() if w.event == event_type]:
+            if rt is not None:
+                wf = flows.get(self.hub.runs_instead(rt, wf.id), wf)
+                if (wf.event or "").partition(":")[0] != event_type.partition(":")[0]:
+                    continue   # its own is there from the record's start: it walks the record
+                if not rt.is_a(wf.record or "") and self.hub.stands_in_for(wf.id):
+                    continue
+            out[wf.id] = wf
+        return list(out.values())
+
     def emit(self, actor: dict, event_type: str, *, record: str | None = None, data: dict | None = None) -> list[dict]:
-        """An event from outside (a feed, a client portal, a schedule) starts the workflows listening for it,
-        when their ``trigger.when`` holds. The emitter must be a member allowed to start them."""
+        """An event from outside (a feed, a client portal, a schedule) starts the workflows listening for it
+        (``_listening``), when their ``trigger.when`` holds. The emitter must be a member allowed to start them."""
         from .hub import Conflict, Invalid
         if record and "/" in record:  # an event about a record the sender does not reach is refused, as a start is
             self.hub.reached_record(actor, record, f"send an event about this {self.hub._label_of(record.split('/')[0])}")
         seq = self.hub.track.append(actor, "event.received", record or "", data={"type": event_type, **(data or {})})
         started, refused = [], []
         rec = self.hub.records.read(*record.split("/", 1)) if record and "/" in record else None
-        for w in self.hub.workflows():
-            wf = w["workflow"]
-            if self._starts_on(wf, event_type, {"event": data or {}, "record": rec or {}}):
+        for wf in self._listening(event_type, record):
+            if self._starts_on(wf, wf.event, {"event": data or {}, "record": rec or {}}):
                 try:
                     started.append(self.start(actor, wf.id, record=record, inputs=data or {}, cause=seq))
                 except Conflict:
@@ -7035,7 +7104,8 @@ class Engine:
                   event: dict | None = None) -> list[dict]:
         """A record was created, updated, moved through its lifecycle or signed: start the workflows listening for
         ``record.<change>:<Type>`` whose ``trigger.when`` holds: of its own type or any type above it (a change to an
-        individual is a change to a client). The record change is the cause; the workflow was approved to start this
+        individual is a change to a client), but for one its type has a workflow of its own in place of (``instead_of``).
+        The record change is the cause; the workflow was approved to start this
         way, so no starter role is needed. A run never restarts its own workflow. ``event``: what else the event
         carries for ``trigger.when`` and the run (a signature's ``meaning``, ``by`` and ``seq``); every event carries
         ``by`` (who made the change: a member's id), ``by_kind`` (``person``, ``agent``, ``service`` or
@@ -7060,7 +7130,7 @@ class Engine:
         started = []
         for w in self.hub.workflows():
             wf = w["workflow"]
-            if not wf.event or wf.event not in events:
+            if not wf.event or wf.event not in events or self.hub.runs_instead(rt, wf.id):
                 continue
             if str(actor.get("id", "")).startswith(f"workflow:{wf.id}@"):
                 continue
@@ -7322,9 +7392,11 @@ class Engine:
             actor = self.automation_actor_for(wf)
             seq = hub.track.append(actor, "schedule.fired", f"workflow:{wf.id}", data={"slot": slot})
             if wf.for_each:
-                for rec in hub.records.search(hub.family(wf.for_each), limit=None):
+                for rec in hub.without_gone(hub.records.search(hub.family(wf.for_each), limit=None)):
                     if wf.where and not expr.holds(wf.where, {**self.where_context(rec), "run": {"today": now.date().isoformat()}}):
                         continue
+                    if hub.runs_instead(hub.record_type(rec["resourceType"]), wf.id):
+                        continue   # its type has a workflow of its own in place of this one
                     ref = f"{rec['resourceType']}/{rec['id']}"
                     on = wf.record and hub.is_a(rec["resourceType"], wf.record)
                     try:

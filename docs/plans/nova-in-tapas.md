@@ -1,5 +1,9 @@
 # Plan: Nova as a Tapas app
 
+> Nova has no demo now (#83): what this plan says of `--demo`, `NOVA_DEMO`, the demo picker (`NOVA_DEMO_PICKER`, `/pick`),
+> `--fresh`, a demo's people or its data is how it was then. Everyone signs in as their own Tapas name, and a signature asks for
+> no passphrase. An organization starts empty, and Nova is shown from a saved one (README, "Showing Nova").
+
 Status: planned 2026-12-09, as requested. It replaces "Nova on Nebari, beside Tapas" (2026-12-08,
 `docs/plans/nova-on-nebari.md` until 033e15e1). Phases 1, 2, 6, 6B and 7 come from that plan almost unchanged; Phases 3,
 4, 5, 8 and 9 are written for Tapas. Phase 10 (Nova's agents in Hermes) was added later the same day, and Phase 4 was
@@ -1483,5 +1487,3 @@ data is on the laptop.
   - Real engines: a workflow walked on Hermes with local Ollama, then with Anthropic Opus.
 - **How tests run.** On `scripts/test-mongo.sh` Mongo with the standin model, and only the tests each change needs.
 - **End to end:** Phase 8's three stages.
-
-> Note (#83, phase 3a): the demo picker (`NOVA_DEMO_PICKER`, `/pick`) described above was removed; in Tapas mode everyone signs in as their own Tapas name, and a signature asks for no passphrase.

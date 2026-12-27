@@ -145,7 +145,8 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
   runner stops. Only a member admin can switch it back on.
 - **No puppets.** An agent's or service's token is issued only by its sponsor. Putting an agent or service into a group
   on the lists of a restricted scheme (every scheme, unless the module or overlay marks it `restricted = false`), or raising an
-  agent's `max_risk`, waits for a second policy owner, who is neither the one who asked nor the member. Lowering
+  agent's `max_risk`, waits for a second policy owner, who is neither the one who asked nor the member (or for the
+  organization's owner, who may approve alone what they asked for, with a reason). Lowering
   `max_risk`, taking skills away (nothing added) or taking a group away applies at once, as a version on the track.
 - **An agent changes records through its work.** An agent's skills, its `max_risk`, its sponsor's hold and who else
   must check its work are all checked on the work it is given, and the workflow writes what it answers. Its groups'
@@ -206,7 +207,8 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
   - A definition runs only as the track sealed it: its text must hash to what a sealed approval recorded, and the
     version marked active must be the one the track put in force. An approval written into the database without
     Nova's secret is ignored.
-  - Retiring a workflow, block, skill or record type is a proposal too: a second policy owner approves it.
+  - Retiring a workflow, block, skill or record type is a proposal too: a second policy owner approves it, or the
+    organization's owner alone, with a reason.
   - An event that no workflow takes is not dropped: the track records it (`event.unhandled`) and the escalation group
     gets an urgent notice. The same holds when the workflow that listens refuses to start on what the event carried
     (a payload its start form does not accept): the sender gets the refusal and the escalation group is told.

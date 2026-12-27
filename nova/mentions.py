@@ -214,14 +214,15 @@ class Mentions:
     # ------------------------------------------------------------------ mentioning
     def mention(self, author: dict, ref: str, text: str, *, anchor: str = "", quote: str = "", field: str = "",
                 file: str = "", cause: int | None = None, skip_refused: bool = False, source: str = "",
-                comment: str = "", thread: str = "", writer: str = "", passage: str = "") -> list[dict]:
+                comment: str = "", thread: str = "", writer: str = "", passage: str = "", follow_ups=()) -> list[dict]:
         """Record and send each mention in ``text`` (written by ``author`` on ``ref``). ``anchor`` is where it was
         written (a comment thread's id, or a field of the record); ``source`` the comment or reply it is in (so deleting that
         comment can be told to the one who is later given it); ``quote`` the passage it is about; ``file`` the name of
 the file in ``field`` it is about, when it is about a file rather than the field's text; ``comment`` and ``thread`` the
         key of the comment inside that file it was made in, and of the first comment of its thread; ``writer`` the id of the
         member who wrote the words when that is not ``author`` (who saved them), and is the one never told; ``passage`` the
-words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` characters). With
+words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` characters); ``follow_ups`` the ids told
+        of a reply in a file's thread they are in, which does not name them (as :meth:`follow_up` tells a record's). With
         ``skip_refused`` (text saved by several people at once), a member who may not read ``ref`` is left out and
         the refusal is tracked, instead of stopping the save."""
         if skip_refused:
@@ -237,15 +238,17 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                 continue
             out.append(self._send(author, ref, m, text=text, anchor=anchor, quote=quote, field=field, file=file,
                                   cause=cause, source=source, comment=comment, thread=thread,
-                                  writer=writer if writer and writer != author["id"] else "", passage=passage))
+                                  writer=writer if writer and writer != author["id"] else "", passage=passage,
+                                  follow_up=m["id"] in follow_ups))
         return out
 
-    def follow_up(self, author: dict, ref: str, c: dict, reply: dict, cause: int | None = None) -> list[dict]:
+    def follow_up(self, author: dict, ref: str, c: dict, reply: dict, cause: int | None = None,
+                  only: str = "") -> list[dict]:
         """A person's ``reply`` in the thread ``c`` reaches the agents already in it (one mentioned there, or one that
         wrote there), though it names none of them. Only a person's words do: an agent's reply tells no one. An ``@``
         in the reply names who it is for, so then nobody else is told. An agent with a notice still open in this thread
         gets no second one (it reads the whole thread when it answers); one that may no longer read the record, or that
-        only answers and is not let comment, is not told (the first on the track)."""
+        only answers and is not let comment, is not told (the first on the track). ``only``: tell just that agent."""
         if author.get("kind") != "person" or reply.get("mentions"):
             return []
         cid = c["id"]
@@ -254,6 +257,8 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             + [i for r in c.get("replies") or [] for i in [*(r.get("mentions") or []), *([r["by"]] if r.get("agent") else [])]]))
         told, refused = [], []
         for mid in ids:
+            if only and mid != only:
+                continue
             try:
                 m = self.hub.member(mid)
             except NotFound:
@@ -290,6 +295,10 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         mid = newid.new("mn-")
         rtype, rid = ref.split("/", 1)
         rec = hub.records.read(rtype, rid)
+        # the words around the name: all of a comment made inside a file (its first 500 characters, the quote), the
+        # instructions of a step, the start of a follow-up, else what stands beside the name in the text
+        around = (quote[:500] if comment else text.strip()[:2000 if step else 160] if (follow_up or step)
+                  else _around(text, m["id"]))
         with hub.reading_as(m):  # the title names what they may read of other records, and no more
             title = hub.short_title(rec) if rec else ref
         with self.db:
@@ -311,7 +320,7 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                    "kind": m["kind"], "by": author["id"], "anchor": anchor, "field": field, "file": file or "",
                    "comment": comment or "", "thread": thread or "", "quote": quote[:500], **({"passage": passage[:MAX_PASSAGE]} if passage else {}), **({"source": source} if source else {}),
                    **({"writer": writer} if writer else {}),
-                   "around": text.strip()[:2000 if step else 160] if (follow_up or step) else _around(text, m["id"]),
+                   "around": around,
                    **({"follow_up": True} if follow_up else {}), **({"step": step} if step else {}),
                    "at": utcnow(), "item": item_id, "run": run_id, "answered": False}
             self.db.mentions.insert(doc)
@@ -379,6 +388,69 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             out["body"], out["deleted"] = _live().DELETED_WORDS + ".", True
         return out
 
+    def file_thread(self, member: dict, ref: str, row: dict, rec: dict) -> dict | None:
+        """The thread a mention made in a comment inside an office file belongs to, from the comments of the file as it is
+        now (:meth:`_open_copy`, else the version the record holds; ``filecomments.threads``), in the shape :meth:`thread`
+        gives for a record comment: the first comment (``id`` its key, ``quote`` the passage it is on, ``body``, ``by``, ``at``, ``resolved``, ``field``,
+        ``file``) and its ``replies`` in the file's order, what ``member`` wrote marked ``yours`` and the replies cut as
+        :meth:`thread` cuts them (``left_out``). A comment's author is the member whose display name it carries when one
+        member has it, else the name as the file has it. The words are the file's: framed as the passage is, and none
+        when the file's words stay on the premises (:meth:`file_text`) or the file no longer holds the thread. What a web
+        agent wrote in it is marked ``outside`` and framed so, as in a record's thread."""
+        from . import filecomments
+        from .integrations import collabora as cool
+        from .integrations.wopi import OUTSIDE_NOTE
+        key = (row.get("thread") or row["anchor"].rsplit(":", 1)[-1]) if row.get("file") else ""
+        if not key or self.hub.kept_from_files(member):
+            return None
+        rt = self.hub.record_type_for_reading(ref.split("/", 1)[0])
+        f = rt.field(row["field"]) if rt and row.get("field") else None
+        a = self.attachment_named(rec, f["path"], row["file"]) if f and f["type"] == "attachment" else None
+        ext = cool.extension(row["file"], a.get("contentType") or "") if a else ""
+        if not filecomments.reads(ext):
+            return None
+        data = self._open_copy(member, ref, row["field"], a) or (self.hub.db.get_file(a["blob"]) or (b"",))[0]
+        try:
+            found = next((t for t in filecomments.threads(filecomments.comments_in(data, ext)) if t["key"] == key), None)
+        except Exception:  # noqa: BLE001 - a file that cannot be read gives no thread, never fails the answer
+            return None
+        if not found:
+            return None
+        names: dict[str, list[dict]] = {}
+        for m in self.hub.members():
+            names.setdefault(m["name"], []).append(m)
+
+        def told(c: dict) -> dict:
+            who = names.get(c["author"]) or []
+            by = who[0]["id"] if len(who) == 1 else c["author"]
+            outside = any(self.hub.is_web_agent(m) for m in who) or OUTSIDE_NOTE in c["text"]
+            return {"id": c["key"], "by": by, "body": c["text"], "at": c["date"],
+                    **({"yours": True} if by == member["id"] else {}), **({"outside": True} if outside else {})}
+
+        from . import keep
+
+        def framed(c: dict) -> dict:  # the file's words: content, framed as the passage is
+            return {**c, "body": framed_outside(c["body"]) if c.get("outside") else keep.framed_words(member, rec, c["body"])}
+        first, *rest = found["comments"]
+        out = {**framed(told(first)), "quote": keep.framed_words(member, rec, first.get("passage") or ""),
+               "resolved": found["resolved"], "field": row["field"], "file": row["file"]}
+        replies, left_out = _cut_replies([told(c) for c in rest])
+        if left_out:
+            out["left_out"] = left_out
+        out["replies"] = [framed(r) for r in replies]
+        return out
+
+    def _open_copy(self, member: dict, ref: str, field: str, a: dict) -> bytes | None:
+        """The file ``a`` as Nova last received it from the people who have it open: an autosave sends the comments in it at
+        once, and is no version of the record yet, so the comment that asks, and the words it is about, may be only there.
+        None when there is none, and for a member who is given only the revision in force (``Hub.only_in_force_files``)."""
+        from .integrations.wopi import DRAFTS
+        if self.hub.only_in_force_files(member, *ref.split("/", 1)):
+            return None
+        sess = self.hub.db[DRAFTS].find_one({"ref": ref, "field": field, "base": a["blob"], "in_force": {"$ne": True}})
+        got = self.hub.db.get_file(sess["working"]) if sess and sess.get("working") else None
+        return got[0] if got else None
+
     def deleted(self, ref: str, anchor: str, source: str, by: str) -> None:
         """The comment (or reply) ``source`` in the thread ``anchor`` was deleted: each mention made in it forgets the words
         around it, so whoever is given it later is told it was deleted. The notice already sent stays (deleting does not
@@ -397,9 +469,11 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                 return a
         return None
 
-    def file_text(self, member: dict, ref: str, field: str, name: str, rec: dict | None = None) -> dict:
+    def file_text(self, member: dict, ref: str, field: str, name: str, rec: dict | None = None, *,
+                  as_open: bool = False) -> dict:
         """The words of the file ``name`` in ``field`` of ``ref``, as ``member`` may read them: the record read as
-        theirs (a field of a class they may not read is not there, so neither is its file), then the stored file."""
+        theirs (a field of a class they may not read is not there, so neither is its file), then the stored file.
+        ``as_open``: as the people who have it open last saved it (:meth:`_open_copy`), for a comment made in it."""
         rt = self.hub.record_type_for_reading(ref.split("/", 1)[0])
         f = rt.field(field) if rt else None
         out = {"field": field, "name": name, "available": False, "text": "", "why": "text not available"}
@@ -414,6 +488,8 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             out["why"] = "the record does not hold this file now"
             return out
         data, meta = self.hub.read_file(member, ref, a["blob"])
+        if as_open:
+            data = self._open_copy(member, ref, field, a) or data
         text = filetext.text_of(data, name, a.get("contentType") or meta.get("contentType") or "")
         out["blob"] = a["blob"]
         if text is None:
@@ -446,13 +522,18 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         ref = row["ref"]
         self._reach_checks(member, ref)
         rec = self.hub.read_record(member, ref)  # asks again: a grant taken away since is respected (and redacted)
-        thread = self.thread(ref, row["anchor"], member)
+        thread = (self.file_thread(member, ref, row, rec) if (row["anchor"] or "").startswith("file:")
+                  else self.thread(ref, row["anchor"], member))
         mention = {k: row[k] for k in ("id", "ref", "by", "anchor", "field", "quote", "around", "at")}
         mention["file"] = row.get("file") or ""
         if row.get("follow_up"):  # a person's reply in a thread it is in, not a question that names it
             mention["follow_up"] = True
         if row.get("passage"):
             mention["passage"] = row["passage"]
+        if member.get("kind") == "agent" and thread and not row.get("answered"):
+            # what the thread held when the agent was given it: a person's reply after this is not what it answered
+            reps = thread["replies"] or []
+            self.db.mentions.set(mid, {"seen": reps[-1]["id"] if reps else ""})
         mention["edit"] = self.may_edit_for(member, row)
         if row.get("step"):  # given by a workflow step: what it asks is its instructions, and why not is said, not guessed
             mention["step"] = True
@@ -460,12 +541,12 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                 mention["edit_why"] = self.edit_refusal(member, row)
         if row.get("deleted"):  # the comment it was made in was deleted since: not what it said
             mention["around"] = _live().DELETED_WORDS + "."
-        rt = self.hub.record_type_for_reading(ref.split("/", 1)[0])
-        hidden = bool(row.get("field")) and any(f["name"] == row["field"] or f["path"] == row["field"]
-                                                for f in visibility.hidden_fields(self.hub, member, rt))
+        hidden = self._field_hidden(member, row)
         if hidden:
             mention["quote"], thread = "", None
             mention.pop("passage", None)  # a passage of a field they may not read is not theirs to see
+            if row.get("comment"):  # nor is what a comment inside its file says (all of it: ``_send``)
+                mention["around"] = ""
         from . import keep  # (here: keep imports the hub, as this module does; an agent's kept words are framed for it)
         for k in ("quote", "around", "passage"):  # words from the page: framed as the page's own text is
             if k in mention:
@@ -477,10 +558,17 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         if mention["file"]:
             out["document"] = ({"field": row["field"], "name": mention["file"], "available": False, "text": "",
                                 "why": "text not available"} if hidden
-                               else self.file_text(member, ref, row["field"], mention["file"], rec=rec))
+                               else self.file_text(member, ref, row["field"], mention["file"], rec=rec,
+                                                   as_open=(row["anchor"] or "").startswith("file:")))
             out["suggest_how"] = ("A suggestion on a file is words to replace (find, quoted from its text) and what "
                                   "to put instead (text). Nova never changes the file: a person makes the change.")
         return out
+
+    def _field_hidden(self, member: dict, row: dict) -> bool:
+        """Whether the field a mention was made on is of a data class ``member`` may not read."""
+        rt = self.hub.record_type_for_reading(row["ref"].split("/", 1)[0])
+        return bool(row.get("field")) and any(f["name"] == row["field"] or f["path"] == row["field"]
+                                              for f in visibility.hidden_fields(self.hub, member, rt))
 
     def may_edit_for(self, member: dict, row: dict) -> bool:
         """Whether ``member`` is offered ``edit_file`` for this mention: Collabora is set up here, the mention is open and
@@ -625,7 +713,7 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         self._keep_read(mid, sorted({h["doc"] for h in got["hits"]}))
         # what the search looked in and found, for the agent to say if it cannot answer (counts only, never a passage)
         return {"body": got["body"], "error": False, "searched": got["documents"], "found": len(got["hits"]),
-                "withheld": got.get("files_withheld") or 0}
+                "withheld": got.get("files_withheld") or 0, **({"late": got["late"]} if got.get("late") else {})}
 
     def _answer_sources(self, member: dict) -> list[dict]:
         """What the agent's profile in force lets it read beyond the record it was asked on (``answer_sources``), as sources.
@@ -693,8 +781,8 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         return out
 
     def _known_words(self, member: dict, row: dict) -> str:
-        """The words a web agent's answer may name addresses from: the record as it reads it, the passage and the thread
-        it was given (what the people reading the answer already hold)."""
+        """The words a web agent's answer may name addresses from: the record as it reads it, the passage, the file's text
+        and the thread it was given (what the people reading the answer already hold)."""
         ref = row["ref"]
         out: list[str] = [row.get("quote") or "", row.get("around") or ""]
 
@@ -707,8 +795,14 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             elif isinstance(v, (list, tuple)):
                 for x in v:
                     walk(x)
-        walk(self.hub.read_record(member, ref))
+        rec = self.hub.read_record(member, ref)
+        walk(rec)
         out += self._read_words(member, row)
+        if row.get("file") and not self._field_hidden(member, row):  # as :meth:`context` gave them
+            inside = (row["anchor"] or "").startswith("file:")
+            out += [row.get("passage") or "",
+                    self.file_text(member, ref, row["field"], row["file"], rec=rec, as_open=inside)["text"]]
+            walk(self.file_thread(member, ref, row, rec) if inside else None)
         c = self.db.live_comments.get(row["anchor"]) if row.get("anchor") else None
         c = _live().shown(c) if c else None
         if c and c["ref"] == ref:
@@ -740,21 +834,50 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                     return c
                 anchor = c["id"]
             if suggest is not None:
-                return live.suggest(member, ref, anchor, str(suggest.get("field") or row["field"] or ""),
-                                    str(suggest.get("find") or ""), str(suggest.get("text") or ""), body)
-            return live.reply(member, ref, anchor, body)
+                c = live.suggest(member, ref, anchor, str(suggest.get("field") or row["field"] or ""),
+                                 str(suggest.get("find") or ""), str(suggest.get("text") or ""), body)
+            else:
+                c = live.reply(member, ref, anchor, body)
+            self.answered(member, ref, anchor, only=row["id"])  # this is the one it answers, whatever it had read of the thread
+            return c
 
     def answered(self, member: dict, ref: str, anchor: str, cause: int | None = None, only: str = "") -> None:
         """``member`` answered in the thread at ``anchor``: its open mentions there are done, or only mention ``only``
-        (the others there were not what it answered)."""
-        flt = {"ref": ref, "anchor": anchor, "member": member["id"], "answered": False, **({"_id": only} if only else {})}
-        for row in self.db.mentions.find(flt):
+        (the others there were not what it answered). A mention put aside (``declined``) stays so: it was closed
+        without an answer, and a later answer in the thread is not an answer to it. What a person wrote in the thread after
+        an agent was given it was not answered: an ``@`` of it there stays open, and a reply that names nobody is told to
+        it as a follow-up (:meth:`_came_since`)."""
+        flt = {"ref": ref, "anchor": anchor, "member": member["id"], "answered": False, "declined": {"$ne": True},
+               **({"_id": only} if only else {})}
+        rows = list(self.db.mentions.find(flt))
+        newer = self._came_since(member, ref, anchor, rows)
+        unread = set() if only else {r["id"] for r in newer}
+        for row in rows:
+            if row.get("source") in unread:
+                continue
             self.db.mentions.set(row["_id"], {"answered": True, "answered_at": utcnow()})
             item = self.db.items.get(row["item"])
             if item and item["status"] in ("open", "claimed"):
                 self.db.items.set(row["item"], {"status": "done", "claimed_by": member["id"], "updated_at": utcnow()})
             self.hub.track.append(member, "mention.answered", ref, cause=cause, run_id=row["run"],
                                   data={"mention": row["_id"], "anchor": anchor})
+        # the newest reply that names nobody: told as any follow-up is, so not while a notice of the agent's is still open
+        last = next((r for r in reversed(newer) if not r.get("mentions")), None)
+        if last:
+            self.follow_up(self.hub.member(last["by"]), ref, self.db.live_comments.get(anchor), last, cause=cause,
+                           only=member["id"])
+
+    def _came_since(self, member: dict, ref: str, anchor: str, rows: list[dict]) -> list[dict]:
+        """What people wrote in the thread at ``anchor`` after ``member`` (an agent) was given it (``seen``, on the notices
+        ``rows`` it answers now: the newest reply then), oldest first: it answers without having read these. None where
+        no notice says what it was given (an agent that never asked for it)."""
+        seen = [row["seen"] for row in rows if "seen" in row]
+        c = self.db.live_comments.get(anchor) if seen and anchor else None
+        if member.get("kind") != "agent" or not c or c["ref"] != ref:
+            return []
+        replies = c.get("replies") or []
+        at = {r["id"]: n for n, r in enumerate(replies, 1)}
+        return [r for r in replies[max(at.get(s, 0) for s in seen):] if not r.get("agent") and not r.get("deleted")]
 
 
 def framed_kept(text: str) -> str:

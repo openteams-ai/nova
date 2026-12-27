@@ -293,7 +293,7 @@ class RecordWork:
                     continue  # failed with the record sent on without it (on_fail): not stuck, and not retried
                 shown = viewer.step_state(wf, run, sid) is not None
                 title = wf.step(sid).title if shown else ""
-                said = (viewer.run_withheld(run) or str(sst.get("error") or "")) if shown else ""
+                said = (viewer.run_withheld(run) or str(viewer.step_error(wf, run, sid) or "")) if shown else ""
                 retry = ""
                 if shown and hub.is_policy_owner(me):
                     lacks = eng.missing_for_move(run, sid)  # the move was stopped for want of a value: ask for it here
@@ -428,8 +428,8 @@ class RecordWork:
         reached = {to for a in acts for to, _ in a["buttons"] if to} | {to for a in acts for to in a.get("leads", ())}  # the states the steps' ways lead to
         aside = ""  # a record that goes through no stages has no strip: the move that puts it aside is a button of its own
         if rt is not None and rt.only_aside and rec and not editing:
-            offered, _ = self.move_buttons_by_state(rt, rec, screen["state"], url, screen["may"])
-            aside = "".join(b for v in offered.values() for b in v)
+            aside = "".join(f'<a class="btn danger-subtle" href="{url}/delete" data-modal>{e(m["label"])}…</a>'   # its dialog asks why
+                            for m in screen["may"] if m["to"] in rt.lifecycle["gone"])
             if hub.package_of(rec, rt) is None:   # nothing holds it: it has nowhere to be taken out of, and why is not said on every page
                 screen = {**screen, "may_not": []}
         for m in screen["may_not"]:  # a refusal that leads with what cannot be done is said as the dialog says it
@@ -568,6 +568,8 @@ class RecordWork:
             return (f"Written by {by or 'an agent'} without the web: internet access was off." if said else
                     f"{who} wrote this draft without the web: internet access was off on this server. No person has checked it. "
                     f"Read it before you decide.")
+        if said and web and mark.get("read") is False:
+            return f"Written by {by or 'an agent'}, which could read the web and read nothing there."
         if said:
             return f"Written by {by or 'an agent'} after reading {what}."
         # only a draft made after reading the web has pages (sources) to open

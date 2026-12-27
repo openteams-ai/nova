@@ -612,6 +612,27 @@ def test_open_now_names_each_person_once_and_reading_only_when_every_view_of_the
     assert "list.map(v => v.UserName" not in draw   # never one name for each view
 
 
+def test_an_old_powerpoint_word_or_excel_file_has_its_buttons_on_the_page_and_opens_on_the_editors_own(docs, mock_cool, monkeypatch):
+    """A kind of file the record's page does not frame (.ppt, .doc, .xls) is opened and edited from its buttons all the same."""
+    hub, _, _ = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    monkeypatch.setattr(cool.Collabora, "action", lambda self, ext, want="edit": "http://office.test/cool.html?")   # it edits them all
+    app, rana = App(hub, dev=True), M(hub, "rana")
+    for ext in ("ppt", "doc", "xls"):
+        att = hub.add_file(rana, "Document", b"invented", f"Old.{ext}", cool.mime_of(ext))
+        rec = make_doc(hub, rana, {"title": f"Old {ext}", "status": "draft", "file": att})
+        path = f"/records/Document/{rec['id']}"
+        page, reader = (_page(app, path, who)[2].decode() for who in ("rana", "jo"))
+        at = f"{path}/office/file/{att['blob']}"
+        assert f'href="{at}?view=1">Open<' in page and f'href="{at}">Edit together<' in page and "<iframe" not in page, ext
+        assert f'href="{at}?view=1">Open<' in reader and "Edit together" not in reader, ext
+        assert _page(app, at)[0] == 200
+        html = app._revision_files(hub.record_type("Document"), "Document", rec["id"], hub.read_record(rana, f"Document/{rec['id']}"), [], 3)
+        assert f"{at}?view=1&amp;revision=3" in html and "Open read only" in html and "<iframe" not in html, ext
+    monkeypatch.delenv("NOVA_COLLABORA_URL")   # no Collabora: only the download
+    assert "Open<" not in _page(App(hub, dev=True), path)[2].decode()
+
+
 def test_a_new_blank_document(docs, mock_cool, monkeypatch):
     hub, _, _ = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
@@ -1062,6 +1083,20 @@ def test_the_create_form_offers_one_drop_down_of_blank_kinds_then_attach_a_compl
     monkeypatch.delenv("NOVA_COLLABORA_URL")   # no Collabora: the file box only
     page = _page(App(hub, dev=True), "/records/Document/new")[2].decode()
     assert "data-attach" not in page and 'type="file" name="file"' in page
+
+
+def test_a_blank_word_or_powerpoint_file_keeps_the_capitals_of_its_name_in_a_sentence(docs, mock_cool, monkeypatch):
+    hub, _, _ = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    hub.set_organization(M(hub, "rana"), {"blank_kinds": ["docx", "pptx", "odt", "odp"]})
+    app = App(hub, dev=True)
+    box = _page(app, "/records/Document/new")[2].decode().split("data-attach>", 1)[1].split("</select>", 1)[0]
+    assert re.findall(r">(Blank [^<]+)<", box) == ["Blank Word document (.docx)", "Blank PowerPoint presentation (.pptx)",
+                                                   "Blank text document (.odt)", "Blank presentation (OpenDocument) (.odp)"]
+    rec = make_doc(hub, M(hub, "rana"), {"title": "Rota", "status": "draft"})
+    assert _page(app, f"/records/Document/{rec['id']}/office/file/new", method="POST", body=b"kind=pptx&name=Rota")[0] == 303
+    said = [ev["data"].get("comment") for ev in hub.db.events.find({"action": "record.updated", "subject": f"Document/{rec['id']}"})]
+    assert "New PowerPoint presentation: Rota.pptx" in said
 
 
 def test_creating_a_document_from_a_blank_names_it_after_the_title_and_opens_the_editor(docs, mock_cool, monkeypatch):

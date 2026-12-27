@@ -66,18 +66,19 @@ What a released or reviewed template holds is **locked**, and its page offers no
 kind, New document or add-under (the tree's "+" too). One banner says it: *Locked: part of the template TPL-1, which is released. Revise
 TPL-1 to change it.* (`Hub.package_lock`, `package_lock_words`).
 
-**Remove folder** (version 83) takes an empty folder out of a template or a document package that is a draft. It is a button on
-the folder's page and on its row in the tree, shown only to someone who may make the move: the Move and Delete lists of the
-`documents` scheme, as for Discard draft. By the API it is the change `{"status": "removed"}` of the `DocumentFolder`, and by the
-tools `move_documentfolder` with `to: "removed"`.
+**Remove folder** (version 83) takes away an empty folder: one in a space, or one in a template or a document package that is a draft. It
+is a button on the folder's page and on its row in the tree, and it is what **Delete…** in the folder's menu does. It is for the Delete
+list of the `documents` scheme, and it asks why. By the API it is `DELETE /api/records/DocumentFolder/<id>` with a `reason` (or the
+change `{"status": "removed", "_comment": "why"}`), and by the tools `delete_documentfolder`.
 
-- It is refused, saying why, while the folder holds something (*It still holds 2 document folders: move them out first.*), while
-  the template or the package is not a draft (*Locked: part of the template TPL-1, which is released. Revise TPL-1 to change it.*),
-  and for a folder that is in neither. A folder already removed, or a draft discarded, in it counts as nothing, so folders kept in one another
-  are removed from the inside out.
+- It is refused, saying why, while the folder holds something (*It still holds 2 document folders. Move or delete them first.*), and
+  while the template or the package it is in is not a draft (*Locked: part of the template TPL-1, which is released. Revise TPL-1 to
+  change it.*). A folder already removed, or a draft discarded, in it counts as nothing, so folders kept in one another are removed
+  from the inside out.
 - It is put aside, never erased (the lifecycle key `gone`, as for a discarded draft): it leaves the tree, the lists, the search, the
   places offered and what the next release signs, so a package made from that release does not have it. Its link still opens it, its
-  history says who removed it, and nothing is kept in it or made from it again. There is no way back: make a new folder.
+  history says who removed it and why, and nothing is kept in it or made from it again. An organization owner or a policy owner
+  restores it ([Deleting a record](overlays.md#deleting-a-record-and-restoring-it)), while what it was in is a draft.
 - A revision released before is not changed: read as it was signed, it has the folder, and until the next release a package is still
   made with it. What was made from the folder keeps its *made from* link.
 - Whoever removes a folder a released revision holds has changed the template, so they are not the one who releases the next one.
@@ -85,10 +86,31 @@ tools `move_documentfolder` with `to: "removed"`.
 To clear folders a template no longer needs: **Revise** the template, move the documents in them up (drag them, or *Move to…*; a move makes
 no new version of a document), remove the inner folders and then the outer ones, and send the template for review as usual.
 
+### Private spaces (version 88)
+
+A document space is open to whoever may read document spaces and documents, unless it is marked **Private**. A private space, and
+every folder, document, template and package kept in it at any depth, is seen only by the people it lists (**Also open to**) and
+by who holds a group it lists (**Groups that may see it**). For everyone else it is not there: not in the tree, a list, a search, a
+count, a link's name, an answer over MCP or what an agent is shown. (A document number held there is still taken: the refusal says
+that and nothing more.) This is the core's scoped access (`members` on the type, `nova/reach.py`), so it is asked in one place for all
+of them.
+
+- **It only narrows.** Someone it lists still needs the right to read documents (the View lists of `document-spaces` and `documents`), and
+  to write, move or approve there, the lists that say so. The form offers people only: an agent is let in by its group.
+- **Who marks a space private and changes its lists** is who may edit a space (the Edit list of `document-spaces`, in most
+  organizations the document controllers) and sees it: a controller a private space does not list cannot open it or add themselves.
+  No group reaches every private space. So a private space that lists nobody is refused, in words, since no one could open it again.
+- **At once, both ways.** Someone added sees everything in the space on their next request. Someone taken off, or whose group is
+  taken off, sees nothing of it, and the open work they had there goes back to be given to someone else. A record moved into the space
+  takes what it holds with it.
+- **On upgrade nothing changes.** The type's new version waits for a policy owner's approval as any changed definition does. A
+  space made before says nothing about being private, so it is open, and every member sees what they saw. An organization that has
+  replaced `DocumentSpace` keeps its own text (`nova overlay status` says a newer one is there).
+
 ## Its content is an office file
 
-The document's `file` field says `office = true` (docs/overlays.md, "A file edited in the office suite"): a Word file
-(`.docx`) or an OpenDocument file (`.odt`, `.ods`, `.odp`) is edited together in Collabora Online while the document is a draft, and each save is a
+The document's `file` field says `office = true` (docs/overlays.md, "A file edited in the office suite"): a Word, Excel or
+PowerPoint file, or an OpenDocument one (`.odt`, `.ods`, `.odp`), is edited together in Collabora Online while the document is a draft, and each save is a
 new version of the document. **New document** on a page makes a blank Word document, Excel workbook or presentation to
 write in (OpenDocument text and spreadsheet when the organization chose them, below). Once it is sent for review the file opens
 read-only. A PDF is kept as it was filed.
@@ -109,8 +131,8 @@ owner changes it, tracked). A file already made stays as it is, and both kinds a
 `?format=docx` both answer).
 
 **Blank files.** Which blank files a person may start a document from (New document) is the organization's `blank_kinds` setting:
-a checkbox for each kind Nova makes (Word, Excel, text, spreadsheet, presentation), under "Blank files offered". Until it is
-saved, it follows `office_format` (Word, Excel and a presentation, or the three OpenDocument kinds). A field offers only the
+a checkbox for each kind Nova makes (Word, Excel, PowerPoint, and OpenDocument text, spreadsheet and presentation), under "Blank
+files offered". Until it is saved, it follows `office_format` (Word, Excel and PowerPoint, or the three OpenDocument kinds). A field offers only the
 ticked kinds its `accept` lists and Collabora can edit; a kind not offered is refused. A file is never limited by this setting:
 anything a field accepts can still be attached.
 
@@ -151,10 +173,12 @@ keeping it, a decline of the proposal, is not signed).
   itself, and a reader sees them; Collabora's CODE build has no comment-only mode, so a reader comments on the record
   (the editor page says so), whose own Comments section is unchanged. An `@` in a Collabora comment lists the record's
   members who may read it, and a name picked is a link to that member's page in Nova. A member is told only when Nova keeps a
-  save (a version of the document): each member the saved `.docx` or `.odt`'s comments newly link to is mentioned, by the
+  save (a version of the document): each member the saved `.docx` or `.odt`'s comments newly link to, or a `.pptx`, `.xlsx`,
+  `.odp` or `.ods` comment newly names in words (`@Rana Haddad`: Collabora keeps no link in one), is mentioned, by the
   person who saved, with that comment as the quote, as in a comment on the record (someone who may not read the document is
-  not mentioned, and the same mention is not sent again on the next save). A comment written and left, or a spreadsheet's or
-  presentation's (which hold no link), sends no notice. The file is untrusted: what is read from it is limited as a file's
+  not mentioned, and the same mention is not sent again on the next save). A comment written and left sends no notice, and
+  neither does one in a file of any other kind (`.doc`, `.xls`, `.ppt`, `.rtf`, a template): Nova does not read its comments
+  (`filecomments.READ_KINDS`), and the editor page says so to whoever may comment in it. The file is untrusted: what is read from it is limited as a file's
   words are (`nova/filecomments.py`). A fill may also leave comments at a draft's fields (see **Comments left by a fill**).
   In review the document is locked, but whoever the approval is given to (or took) opens a Word, Excel, PowerPoint or
   OpenDocument file with editing so that they can comment in it (`comment_by`, core 1.43; the page says "In review: your
@@ -191,7 +215,7 @@ keeping it, a decline of the proposal, is not signed).
   a Word or Excel file carry an OBSOLETE watermark (the WOPI `WatermarkText`; the bytes Collabora is given are not changed). Each person asked to read it, and its owner, get a notice (the action `dms.notify`).
   Use this template and Make a template from this folder leave it out, as they leave out a discarded document.
 - discarded (version 16, **Discard draft**): a draft that was never released (no released revision anywhere in its history) is
-  put aside by its owner or a document controller, who says why (*Why discard it*). It is locked and nothing moves it again; it
+  put aside by its owner or a document controller, who says why (*Why discard it*). It is locked and nothing moves it again but restoring it (an administrator, from Settings, Deleted); it
   leaves the document tree, the navigator, the "Holds N documents" counts and a package's or template's contents (so it never
   blocks a release), and Use this template and Make a template from this folder do not make it again. It stays on record: its
   link opens it and its history shows. A document that was released once, even one revised back to a draft, is never discarded
@@ -257,7 +281,7 @@ or anyone who may write documents, starts **Fill in its fields** (`dms-document-
 while the document is a draft whose own Word file has a field still to fill, read from the file whatever way it came (made
 from a template, attached later, saved in the office editor), by the workflow's `offer_by_guard`: the page offers the start
 only where its start guard would let this person start it. A card on the page, **Fields still to fill**, names each field
-and how it is unfilled. Nothing is made if the document is not a draft, is a template, has no `.docx` or `.xlsx` file, has no field
+and how it is unfilled. Nothing is made if the document is not a draft, is a template, has no `.docx`, `.xlsx` or `.pptx` file, has no field
 left to fill, or (for a Word file) Collabora is not set up: the start is refused in a sentence.
 
 1. **Its fields are read** from the file each time the form is shown (the provider `dms-document-fields`): the same tag, name, kind, count and surrounding words as for a template,
@@ -281,7 +305,8 @@ an Excel copy keeps its mark.
 
 **Approving what is still to fill (version 22).** A document still marked to fill can be approved: nothing stops it, and the
 approval releases it with the template's guidance in those fields. Its approval says so above the decision, and a package's
-approval lists the documents in it still to fill, by key and title (the gate's `warn`, the provider `dms-still-to-fill`).
+approval lists the documents in it still to fill, by key and title (the gate's `warn`, the provider `dms-still-to-fill`), then
+the documents left blank and the figures drawn (both below).
 
 ## Figures under text fields (version 81)
 
@@ -332,6 +357,19 @@ The sources are kept in the file, not on the record: a custom XML part (namespac
 and the picture is found by its name, since an office program renumbers the ids when it saves. A source whose picture was
 deleted is dropped at the next fill.
 
+**A revision draws a figure again from its source.** `dms.document-fields` (and the provider `dms-document-fields`) gives, beside a
+Word draft's fields, `figures`: what each figure the draft shows was drawn from, by its field's tag, as `dms.fill-document`
+takes it. Whoever revises the document changes the source and gives it back. The new figure takes the old one's place, and the
+old picture's file leaves the document with it, unless something else in the file still shows that picture: the office editor
+keeps one file for pictures that look the same.
+
+**Whoever approves is told which figures were drawn.** Above the decision, the approval of a document, and of a package, says each
+figure Nova drew for this revision: its caption as the page has it, what it is (a diagram, a chart, a drawing), the field it is
+under, and "drawn again" where the revision in force had one there. A figure is new when the file last released does not show
+it, so both files are read and nothing is kept on a record. A package's lines begin with the document's key and title, and a
+document the approver may not read is left out. The lines come last in `dms-still-to-fill`; the `warn` `dms-figures-drawn` gives
+them alone, for a workflow of an organization's own.
+
 A picture control is ordinary content: never a field, never counted unfilled.
 
 ## Withdraw a package from a workflow (version 24)
@@ -372,7 +410,7 @@ A document package may say that every field of its documents is required (`every
 `dms.make-package` or `dms.use-template` with `"every_field_required": true`). Such a package is not sent for review, approved or
 released while any document in it has a field that is empty, still shows the template's guidance, or holds `{REQUIRES INPUT}`
 (the check `dms.package-filled`, on the moves **Send for review**, **Approve** and **Release**). A field is a Word content control
-with a tag (of a kind whose words are written) or a workbook's `fill_` name. The refusal is one sentence naming each document
+with a tag (of a kind whose words are written), a workbook's `fill_` name or a presentation's `fill_` shape. The refusal is one sentence naming each document
 by its key and title and each field by its title and how it is unfilled ("DOC-12 Cover sheet: Principal investigator (marked
 {REQUIRES INPUT})"), and says to write them in the office editor (**Edit**) or with **Fill in its fields**. The approval is
 checked as sending it is, before anyone signs: its dialog says first that approving it is refused, with the same words (in place
@@ -458,7 +496,19 @@ A workflow that has an agent fill a big package, such as one of 350 fields, hand
   document and cut at `cap`, so that what is written next agrees with what is written already.
 - **The context provider `dms-next-to-fill`**, for a run whose record is a document package or a kind of one, shows that chunk to a
   step: whether one was found, the package and document, the form as words, the tags, the digest and the number of fields left.
-- **`mark` is a set of tags** as well as a yes or no, in `fill_file` and `fill_document` (Word and Excel). With a set, only the fields it
+- **A table that is a list can take more rows.** `lib/word_rows.py` finds such a table in a Word document by its shape, with nothing
+  marked in the file: a row of column headings and, under it, rows whose every cell is one fill-in field and nothing else (a cell that is
+  empty or only counts the rows, `1` or `Task 1`, may be among them). A row with words of its own (`Total`) ends the list, so new rows go
+  above it, and a form of labels and answers is no list. The chunk names those of its tables that can take more (`tables`: the tag of the
+  first field in the table's last row, the headings, the rows it has and how many more), and `fill_document` takes `rows`,
+  `[{table, cells, from}]`, in the same version as the values. A new row is a copy of the row above it: its height, borders and type, a count
+  gone on by one, and fields of its own, tagged `<tag>.row3` and titled `<title> (row 3)`. So they are in the digest, the fill-in form, the score and
+  the limits like any other, and are held to the definition of the field above them. An empty cell, and one in a column a person answers, is
+  marked `{REQUIRES INPUT}`. A table grows once, to 20 rows in all, or to as many as a definition of one of its fields says (Limit: `6 rows`,
+  alone or after its other limit, `40 characters; 6 rows`). Rows with merged cells, a repeated heading, a table or a picture inside, or an
+  unsettled tracked change are not copied. `package_fields.sort_rows` parts the rows given into those that can go in and those that are wrong,
+  with why, and writes nothing. Workbooks and presentations do not grow.
+- **`mark` is a set of tags** as well as a yes or no, in `fill_file` and `fill_document`. With a set, only the fields it
   names are marked `{REQUIRES INPUT}` in red; with yes, every field still unfilled is, as before. A step that answers some of a chunk's
   fields can then mark just the ones it left empty.
 - **`dms.package-fields`** says `next`, true while a chunk is left to fill, so a workflow can go round again until it is not.
@@ -475,19 +525,28 @@ picked), and `paused`. It is a record of its own, so a released document stays l
 - **Nova reads it, not an agent.** The clock's `dms.watch-pages` (every 15 minutes) reads each page that is due through the core's
   `Hub.read_page`: public addresses only, every redirect checked again, scripts, menus and forms left out. A page is due a day after its
   last good read, or when Check now was chosen. At most five are read in one pass, the longest unread first. Each read is on the
-  track as `outside.called`.
+  track as `outside.called`. A watch that is paused, or put aside by a lifecycle an organization gives the type, is not read.
+- **What it refuses.** An address that is not https, on a port other than 443 or 80, or whose host has any address that is not public, at
+  the start and at each of at most five redirects; an answer that takes longer than 20 seconds, or goes silent for 10; one that is
+  not text (a picture, a scanned PDF, a PDF over 2 MB). Each is a failed read, and the record says why.
+- **A long page is read in part.** The first 2 MB of a page and 200,000 characters of its text, or a PDF's first 50 pages. The record
+  then says that a change past the part Nova reads is not noticed.
 - **What "changed" means.** The page's readable text, with its whitespace collapsed (`nova/pagewatch.py`). A changed word or date counts;
   a new tracking tag or a menu does not. The first read, and the first after the address is edited, only sets the baseline.
 - **A change is a task.** `dms-page-changed` gives the watcher a task, due in 7 days and escalated to a document controller, with the
   difference on the record's panel (`dms.page-watch`) and the linked document opening beside it. They revise it under document control
   (Revise, a reason, review, release), then choose **Updated** (signed), or **No change needed** (not signed; the comment is required).
-  A second change while the task is open updates the difference and starts no second task.
+  A second change while the task is open starts no second task; the difference then shows both, from the text the watcher last
+  dealt with.
 - **A page that cannot be read.** Each failed read is counted on the record and tried again after 1 hour, then 6 hours, then each
   day; the third in a row starts `dms-page-unreadable` for the watcher: **Fixed** (read again at once) or **Stop watching** (pauses it,
-  with a comment). A read that works clears the count.
+  with a comment). A read that works clears the count, and takes the task back if nobody has begun it. A stopped watch that is taken up
+  again counts from the start, so its watcher is told again if the page still cannot be read.
 - **Check now** (`dms-check-page-now`) asks for the page to be read at the clock's next pass.
 - **Who may use it.** The record is in the `documents` scheme. The organization says who starts Check now and who takes each exit.
-  An organization may replace a workflow by its id to word the task its own way, and may extend `WatchedPage` for its own kinds.
+  An organization may replace a workflow by its id to word the task its own way, and may extend `WatchedPage` for its own kinds. A
+  module that adds a kind with a workflow of its own for a changed page says which one it takes the place of
+  (`"instead_of": {"dms-page-changed": "<its own>"}`, core 1.94, [overlays.md](overlays.md)), or the watcher gets both tasks.
 
 ## Field definitions (version 64)
 
@@ -512,20 +571,29 @@ Tag, Title, What goes in it, Example, Kind (short text, narrative, number, date 
 ### Refresh and check (version 65)
 
 - **Refresh the field list** (`dms-template-definitions`, the action `dms.template-definitions`) is offered on a draft template. It
-  reads every document's fill-in fields (Word content controls with a tag, workbook `fill_` names) and writes the workbook as a new
-  version, or makes it when the template has none. A tag with no row gets one: its title, a Kind guessed from its control (a plain text
-  field is short text, a rich text field a narrative, a date field a date, a drop-down a choice, a cell by its number format), the
-  guidance it shows as What goes in it, Required yes, Answered by agent. **Used in** is written from the documents (their keys). A row
-  whose tag no document holds has its **Used in** emptied and "Unused: ..." put at the start of its **Remark** (taken off when the tag
-  comes back). Every other cell of an existing row, and every other part of the file, is kept as it is. Nothing is written when
-  nothing changes.
+  reads every document's fill-in fields (Word content controls with a tag, the `fill_` names of a workbook and the `fill_` text
+  shapes of a presentation) and writes the workbook as a new version, or makes it when the template has none. A tag with no row gets
+  one: its title, a Kind guessed from its control (a plain text field is short text, a rich text field or a text shape a narrative,
+  a date field a date, a drop-down a choice, a cell by its number format; a field in several files gets a kind all of them take),
+  the guidance it shows as What goes in it (left empty when all it shows is Word's own "Click or tap here to enter text."), Required
+  yes, Answered by agent. New rows go below everything a person wrote. **Used in** is written from the documents (their keys). A row
+  whose tag no document holds has its **Used in** emptied and "Unused: ..." put at the start of its **Remark** (taken off when the
+  tag comes back). Every other cell of an existing row, and every other part of the file, is kept as it is. Nothing is written when
+  nothing changes. Tags are matched as filling matches them: capitals, and a `fill_` in front, make no difference.
 - It comments on the template how many fields there are, how many lack a definition (no row, or a row that says nothing of what goes
-  in it), are unused or conflict. A **conflict** is a tag that is a different kind of field in different documents, or one defined
-  as a Kind its field cannot take (a choice in a plain text field, a number in a date field).
-- **`dms-template-undefined`** gives the same problems as lines. The step that sends a template for review (`revise`) warns with it in
-  its dialog; it warns and never refuses, so a template can be reviewed while its definitions are still being written.
+  in it), are unused or conflict. A **conflict** is a tag that is two kinds of field in files of one sort (a text field in one Word
+  document and a date field in another), one no Kind fits everywhere it is (a date field and a number cell), or one defined as a
+  Kind its field cannot take (a choice in a plain text field, a number in a date field). A fact a Word document, a workbook and a
+  presentation share under one tag is no conflict.
+- **`dms-template-undefined`** gives the same problems as lines. The step that sends a template for review (`revise`) warns with it
+  in its dialog, and so does Send for review on the template's own page; it warns and never refuses, so a template can be reviewed
+  while its definitions are still being written.
 
-Nothing in filling reads the definitions yet: their use in filling follows.
+**Filling uses them** (version 66), as they were at the revision the package was made from. An agent is given each field's
+definition with the fields it is to answer, and is not given the ones a person answers: those are marked `{REQUIRES INPUT}` for a
+person. The fill-in form shows the definition under each field. The checks of the answers (`dms-template-values`,
+`dms-document-values`) refuse one that does not fit its kind, limit or choices, in words that name the tag. A field the template
+says is not required does not keep a package from going on.
 
 ## Facts a package is filled from (version 67)
 
@@ -541,7 +609,8 @@ other Source stays words for a person. When `dms.use-template` makes a package i
 workbook as it was last released, and the document's history says "Filled by Nova from DOC-14 revision 3: ...". A later revision of
 the workbook reaches the next package made, never one already made. These are left for a person, as before: a row that is not there,
 an empty value, a row found twice with different values, and a value the field's own kind, limit or choices refuse. A workbook the
-person making the package may not read is not used; one that cannot be read is said in the package's summary.
+person making the package may not read is not used; one that cannot be read is said in the package's summary. An organization whose own
+action makes its packages fills them the same way by calling `facts.fill_package` last, after what it knows itself.
 
 ## PowerPoint templates (version 70)
 
@@ -557,6 +626,9 @@ else in the file changes; a blank value leaves the shape. Tables, charts and pic
 - **Use this template** makes a `.pptx` draft from a `.potx`, marked to fill. **Fill a document template**, **Fill in its
   fields** (`dms.fill-document`) and the agent's package fill (`package_fields`) fill it as they do a Word file; the agent's
   `{REQUIRES INPUT}` marks, in red, a shape it cannot fill.
+- **The field list.** Refresh the field list has a row for each `fill_` shape of the template's presentations, and what the
+  list says of a field (what goes in it, its limit) is beside it in the form and given to the agent, as for a Word field. An
+  agent's words in a shape can be written again by an agent (`scores.change_fields`); a person's cannot.
 - The templates' text says "Word, Excel or PowerPoint template" where it names the kinds.
 
 ## Comments left by a fill (version 74)

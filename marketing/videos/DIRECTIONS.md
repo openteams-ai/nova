@@ -35,7 +35,8 @@ track = ["Received", "Triage", "Reportability", "Investigation", "Reporting", "C
 track_name = "Complaint"         # optional: the strip's name, at its left
 lower_at = "top"                 # optional: where lower thirds go ("bottom", the default; "top"; or px up: see lower)
 pace = 1.5                       # optional: the video's pace (1.5 by default; see "Timing"); --pace overrides it
-final_org = {sbir = {stand_in = false}}   # optional: organization settings for a final build only (merged over the overlay's own)
+final_org = {sbir = {agencies = ["DOD"]}}   # optional: organization settings for a final build only (merged over the overlay's own)
+rehearsal_org = {sbir = {agencies = ["DOD"]}}   # optional: the same for a rehearsal only
 theme = "light"                  # optional: the video's look, "dark" (the series', the default) or "light"; see "Themes"
 
 [scene.4]
@@ -300,7 +301,7 @@ page with the strip up, `tools/page_shot.py ... --track "Received,Triage,Closed"
 
 **The hub itself (prep, or inside a cut)**
 
-- `agents`: one pass of the agents (`true`, or one agent's id). With the real model this takes minutes, so it goes
+- `agents`: the agents work until nothing is left for them (`true`), or one agent makes one visit (its id). With the real model this takes minutes, so it goes
   in prep or a cut, never as a bare step. `prep = [{agents = true}]`, or `{at = 2, cut = [{agents = true}, {reload = true}]}`
 - `expect`: the hub must hold this, or the take fails at once. Put one after every agent pass, so a model's other
   answer stops the build instead of being filmed. A list is any of its values.
@@ -316,7 +317,8 @@ page with the strip up, `tools/page_shot.py ... --track "Received,Triage,Closed"
   `"draft-rfp"` (a new closing date and a changed requirement), `"draft-rfp-reflowed"` (the same words, other
   whitespace and a changing script nonce: no change a reader would see) or `"final-rfp"`. In prep or in a cut. The hub must be served
   with `reach` (`hub.serve(reach=True)`), which starts the stand-in and runs `nova` through `pipeline/serve_reachable.py`
-  so that one loopback port, and no other, can be read as an outside page. `{at = 2, cut = [{page = "draft-rfp"}, {tick = true}, {reload = true}]}`
+  so that one loopback port, and no other, can be read as an outside page. The next `tick` or `clock` reads the watched pages
+  that are due (one Check now was chosen for, say), however short a time ago the last one did. `{at = 2, cut = [{page = "draft-rfp"}, {tick = true}, {reload = true}]}`
 - `clock`: the hub's timers and collections run once (`nova tick`), whether or not a schedule is due (`tick` fails a take
   when no scheduled run starts; this does not). A month's batch collects its topics there. In prep, or in a cut.
   `prep = [{clock = true}, {agents = true}]`
@@ -325,6 +327,8 @@ page with the strip up, `tools/page_shot.py ... --track "Received,Triage,Closed"
   `prep = [{clock = true}, {retry = true}, {clock = true}, {retry = true}, {clock = true}]`
 - `export`: the lead's export (a file in the files folder: the CSV SBIR.gov's topic search downloads) put on the batch's
   Export field, off camera (the record page has no box for that field). `{export = {batch = "SBIRB-1", file = "sbir-export.csv"}}`
+  (a rehearsal also finds the file in `fixtures/`, where the invented one is). Attached before the first `clock`, it is what the clock
+  reads: SBIR.gov is asked nothing, and nobody has to load it: `prep = [{export = {…}}, {clock = true}, {agents = true}]`
 - `only`: on any step, `only = "final"` plays it in a final build alone and `only = "rehearsal"` in a rehearsal alone.
 - `assign`: the lead's pick in the Assignee drop-downs of a batch's Word file, as the office editor saves it (a pick inside
   Collabora has no page element to click). `{assign = {batch = "SBIRB-1", topics = {"1" = "ethan"}}}`; a topic is its
@@ -764,14 +768,19 @@ Run these from `marketing/videos/` with `$VV`, the video venv's python, except `
 ```toml
 [load]
 documents = { env = "NOVA_VIDEO_DOCS", space = "Documents", keeper = "<id>", approver = "<id>" }
-template  = { env = "NOVA_VIDEO_TEMPLATE", starter = "<id>", release_by = "<id>" }
+template  = { env = "NOVA_VIDEO_TEMPLATE", starter = "<id>", release_by = "<id>", type = "SbirTemplate", values = {agency = "Agency:name=Navy", phase = "I"} }
+records   = [{type = "Agency", by = "<id>", values = {name = "Navy", part_of = "Agency:name=Department of Defense"}}]
 ```
 
 The organization starts with these loaded, once its people are there (`hubctl load`, which runs `scripts/laptop-dms-load.py`
 and `scripts/dms-template-load.py`; both are idempotent and hold no content). Each path comes from the environment variable
 the table names, never from the repository: a final build without the variable refuses, and `--rehearse` loads the small
 invented fixtures under `marketing/videos/fixtures/` instead. `template` takes an optional `space` and `title`, and `fixture` (a folder under `fixtures/`, for a rehearsal in place of
-`invented-template`). `{page}` in a `type` or `fill` is the stand-in agency page's address (`http://127.0.0.1:<port>/`).
+`invented-template`). `template` also takes `type` (a record type of the dms template family; default `Template`) and `values` (a table of that
+type's own fields, passed as `--value field=value`): a value written `Type:field=X` is the reference of the one `Type` record whose `field` is X
+(none, or several, stops the load, in words). `records` is a list of plain records made once, before the template, by the member `by`
+(`type`, `by`, `values`, with the same `Type:field=X` references): a record whose given values all match one that already exists is
+left alone, so a second load changes nothing. `{page}` in a `type` or `fill` is the stand-in agency page's address (`http://127.0.0.1:<port>/`).
 
 ## Office documents in a rehearsal
 

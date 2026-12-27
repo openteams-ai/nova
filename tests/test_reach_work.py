@@ -736,7 +736,7 @@ def test_the_title_endpoint_checks_reach_before_it_compares_the_title(hub, serve
 # ---------------------------------------------------------------------------------------------- G7: runs and events
 def _runs_world(hub):
     """The ``_world``, with a run of ``job-flow`` on each job (Alpha: Liam; Beta: Kim), both jobs about one customer
-    (so the customer's own pages are where their work might show). Other runs are the demo's own."""
+    (so the customer's own pages are where their work might show). Other runs are the workshop's own."""
     w = _world(hub)
     amara = M(hub, "amara")
     pid = hub.search_records(amara, "Customer", limit=1)[0]["id"]

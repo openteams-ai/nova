@@ -582,6 +582,57 @@ def test_a_person_s_own_pictures_stay_when_a_figure_is_redrawn(tree, fake):
         assert " Route" not in words(left) and "By road." in left
 
 
+def pictures(hub, data: bytes, tag: str) -> list[bytes]:
+    """The picture files shown under the field ``tag``, read through the body's relationships (a KeyError when one is gone)."""
+    z = zipfile.ZipFile(io.BytesIO(data))
+    files = dict(re.findall(r'<Relationship Id="([^"]*)"[^>]*Target="([^"]*)"', z.read("word/_rels/document.xml.rels").decode()))
+    return [z.read("word/" + files[rid]) for rid in re.findall(r'r:embed="([^"]*)"', figure_under(hub, data, tag)[0])]
+
+
+def media(data: bytes) -> list[str]:
+    return sorted(n for n in zipfile.ZipFile(io.BytesIO(data)).namelist() if n.startswith("word/media/"))
+
+
+def test_a_redrawn_figure_leaves_one_picture_in_the_file(tree, fake):
+    """Undo: leave the pictures taken out in the file and it grows with each redraw."""
+    wf = lib(tree).word_figures
+    png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + (120).to_bytes(4, "big") + (60).to_bytes(4, "big")   # its head: all that is read of it
+    once = wf.place(brief(), [svg_drawn("approach", "one") | {"png": png}])
+    twice = wf.place(once, [svg_drawn("approach", "two") | {"png": png}])
+    assert len(media(once)) == len(media(twice)) == 2                      # the SVG and its PNG
+    assert media(wf.strip(twice, {"approach"})) == []
+
+
+def test_a_picture_file_two_figures_or_a_header_show_stays_until_the_last_of_them_goes(tree, fake):
+    """An office program keeps one file for pictures that look the same. Undo: take the file out with the first figure that
+    showed it and the other one, or the header, shows a picture that is not there."""
+    hub = tree
+    wf, flat = lib(hub).word_figures, lib(hub).office_flip
+    data = wf.place(brief(), [svg_drawn("approach", "One"), svg_drawn("risks", "Other")])
+    rels = zipfile.ZipFile(io.BytesIO(data)).read("word/_rels/document.xml.rels").decode()
+    one, other = media(data)
+    shared = flat.rewrite(data, {"word/_rels/document.xml.rels": rels.replace(other[5:], "/" + one).encode()}, {other})  # an absolute target too
+    assert media(shared) == [one]
+    left = wf.strip(shared, {"approach"})
+    assert media(left) == [one] and rels_named(left, one) == 1 and figure_under(hub, left, "risks")
+    again = wf.place(shared, [svg_drawn("approach", "Again")])             # the new picture is not written over the shared file
+    assert len(media(again)) == 2 and rels_named(again, one) == 1
+    assert media(wf.strip(left, {"risks"})) == []
+
+    alone_ = wf.place(brief(), [svg_drawn("approach", "One")])
+    buf = io.BytesIO(alone_)
+    with zipfile.ZipFile(buf, "a") as z:                                   # a header that shows the same picture
+        z.writestr("word/_rels/header1.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   f'<Relationship Id="rId1" Type="t/image" Target="{media(alone_)[0][5:]}"/></Relationships>')
+    out = wf.strip(buf.getvalue(), {"approach"})
+    assert media(out) == media(alone_) and rels_named(out, media(alone_)[0]) == 0 and wf.sources(out) == []
+
+
+def rels_named(data: bytes, file: str) -> int:
+    """How many of the body's relationships name the picture file ``file``."""
+    return zipfile.ZipFile(io.BytesIO(data)).read("word/_rels/document.xml.rels").decode().count(file.split("/")[-1] + '"')
+
+
 def test_a_field_a_person_dragged_the_picture_into_is_not_taken_out_with_it(tree, fake):
     """Undo: take out a paragraph whose only words are none, with the field in it, and the field is gone."""
     hub = tree
@@ -702,6 +753,8 @@ def test_a_real_collabora_saves_a_file_with_figures_and_keeps_their_sources(tree
     assert saved and {e["tag"]: e["source"] for e in wf.sources(saved)} == {"approach": "src approach", "schedule": "src schedule"}
     assert "SEQ Figure" in xml_of(saved) and wf.tidy(saved) is not None
     assert {e["tag"] for e in wf.sources(wf.tidy(saved))} == {"approach", "schedule"}   # the pictures are still found
+    left = wf.strip(saved, {"approach"})                                   # Collabora kept one file for the two, which look the same
+    assert len(media(saved)) == 2 and pictures(hub, left, "schedule") == pictures(hub, saved, "schedule")
     assert not wf.sources(wf.strip(saved, {"approach", "schedule"})) and "<w:drawing" not in xml_of(wf.strip(saved, {"approach", "schedule"}))
     pdf = cool.convert(made, "docx", "txt", url=url, timeout=120).decode("utf-8", "replace")
     assert "Figure 1. Plan approach" in pdf and "Figure 2. Plan schedule" in pdf

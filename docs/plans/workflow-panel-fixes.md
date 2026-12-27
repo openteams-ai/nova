@@ -1,5 +1,8 @@
 # Plan: fixes from the workflow panel
 
+> Nova has no demo now (#83): what this plan says of `--demo`, a demo's people or its data is how it was then. An organization
+> starts empty, and Nova is shown from a saved one (README, "Showing Nova").
+
 Status: implemented on branch `plans-int` on 2026-12-11, except 6.2; the end walk is pending. Written for whoever implements it; read `AGENTS.md` first.
 
 On 2026-12-10 a panel of 17 walkers took Nova's workflows the way a person would, in the browser, each on its own

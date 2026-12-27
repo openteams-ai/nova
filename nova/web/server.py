@@ -25,7 +25,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 from .. import clock
+from .. import config_ops
 from .. import markup
+from .. import mcp
+from .. import policy
 from .. import remarks
 from .. import filetext
 from .. import hooks
@@ -102,6 +105,7 @@ from .type_preview import TypePreview
 from .search_pages import SearchPages
 from .policy_pages import PolicyPages
 from .access_pages import AccessPages
+from .deletion_pages import DeletionPages
 from . import flow_changes, source_words
 from ..groups import GROUP_TYPE
 from .tapas_pages import NotAdmitted, TapasPages
@@ -160,7 +164,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
+class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, FlowDetails,
           SearchPages, TapasPages, TypePreview):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -208,6 +212,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         R("GET", r"/api/records/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)", self.api_record)
         R("POST", r"/api/records/(?P<rtype>[A-Za-z]+)", self.api_create_record)
         R("PATCH", r"/api/records/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)", self.api_update_record)
+        R("DELETE", r"/api/records/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)", self.api_delete_record)
+        R("POST", r"/api/records/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)/restore", self.api_restore_record)
         R("GET", r"/api/records/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)/links", self.api_hand_links)
         R("POST", r"/api/records/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)/(?P<verb>link|unlink)", self.api_link)
         R("GET", r"/api/file/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)", self.api_file)
@@ -309,6 +315,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         self.live_routes(R)
         self.work_routes(R)
         self.record_routes(R)
+        self.deletion_routes(R)
         self.dashboard_routes(R)
         self.structure_routes(R)  # before /define/<kinds>/...
         self.policy_routes(R)
@@ -804,7 +811,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         """A run as the member may see it: step outputs only for steps whose data the member may read."""
         viewer = Viewer(self.hub, me)
         wf = viewer.workflow_of_run(run["id"])
-        steps = viewer.run_steps(wf, run) if wf else run["steps"]  # a step they may not see: not even which ran
+        steps = viewer.run_steps(wf, run)  # a step they may not see: not even which ran
         return {**{k: run[k] for k in ("id", "workflow_id", "version", "record", "status", "started_by",
                                        "created_at", "updated_at")}, "steps": steps, "title": self.hub.run_title(me, run),
                 "href": self.run_href(run)}  # where it is worked on: its record's page, else its own
@@ -891,12 +898,29 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
 
     def api_update_record(self, req, rtype, rid):
         """Change a record. The ``If-Match`` header (or ``_version`` in the body) names the version the caller read;
-        it is required, so one client never overwrites another's change unseen."""
+        it is required, so one client never overwrites another's change unseen. ``_comment``: why, kept with the version."""
         b = self.body_json(req)
         ver = (req.get("headers") or {}).get("if-match") or b.pop("_version", None)
         if not ver:
             raise Invalid("say which version you changed: the If-Match header, or _version in the body")
-        return self.hub.update_record(req["me"], f"{rtype}/{rid}", b, expected_version=str(ver).strip('"W/'))
+        comment = b.pop("_comment", None)
+        return self.hub.update_record(req["me"], f"{rtype}/{rid}", b, expected_version=str(ver).strip('"W/'),
+                                      comment=str(comment) if comment else None)
+
+    def api_delete_record(self, req, rtype, rid):
+        """Delete a record (``Hub.delete_record``: put aside, never erased): ``{"reason": why}``, and the version the caller read
+        (``If-Match``, or ``_version`` in the body), as for a change. The record as it is now, marked, is the answer."""
+        b = self.body_json(req)
+        ver = (req.get("headers") or {}).get("if-match") or b.get("_version")
+        if not ver:
+            raise Invalid("say which version you delete: the If-Match header, or _version in the body")
+        return self.hub.delete_record(req["me"], f"{rtype}/{rid}", str(b.get("reason") or ""),
+                                      expected_version=str(ver).strip('"W/'))
+
+    def api_restore_record(self, req, rtype, rid):
+        """Restore a deleted record (``Hub.restore_record``), for an organization owner or a policy owner: ``{"reason": why}``, which
+        may be left out."""
+        return self.hub.restore_record(req["me"], f"{rtype}/{rid}", str(self.body_json(req).get("reason") or ""))
 
     def api_hand_links(self, req, rtype, rid):
         """The links a record's type allows by hand (``[[link]]``), and what each links to now."""
@@ -1130,6 +1154,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         if self._may_review_access(me):   # the policy owners and the people who manage members
             audit.insert(2 if owner else 0, ("/settings/access", "Who may do what",
                                              "what each person and group may do, by person and by group", "rights"))
+        if me and self.hub.may_restore(me):
+            audit.append(("/settings/deleted", "Deleted", "what was deleted, by whom and why, to restore it", "deleted"))
         if me and (owner or self.hub.allowed(me, "view", ("scheme", self.hub.message_class))):
             audit.append(("/outbox", "Outbox", "messages waiting to go and those sent", "outbox"))
         # who does not own policy changes none of the rest at once (a policy owner installs and approves): they are
@@ -1881,13 +1907,24 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         return (f'<span class="at who" data-member="{e(mem["id"])}">{self._av(mem)}'
                 f'<a href="/team/{e(mem["id"])}">{e(mem["name"])}</a>{self._kind_tag(mem)}</span>')
 
+    # what is drawn in a comment's escaped words: a line break, a member named by ``@id``, and a document named as an
+    # agent's search named it to it (``Document DOC-12#file:<sha>``, the kind before it or not)
+    _IN_COMMENT = re.compile(r"\n|(?<![\w@/&#;])@(?P<who>[a-z0-9][a-z0-9_.-]*[a-z0-9])"
+                             r"|(?<![\w/&#.-])(?P<word>[A-Z][A-Za-z0-9_]* )?"
+                             r"(?P<cited>[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)#file:[0-9a-f]{8,64}\b")
+
     def mention_text(self, text: str) -> str:
         """Text someone wrote (a comment, a reply), escaped, with each ``@id`` of a member shown as that member: avatar,
-        name (a link to their page) and the agent badge. The stored text keeps the id; an ``@`` of nobody stays as written."""
+        name (a link to their page) and the agent badge. The stored text keeps the id; an ``@`` of nobody stays as written.
+        A document named with its file (``DOC-12#file:<sha>``) is a link to its record (:meth:`_cited`)."""
         cache: dict = {}
 
         def one(m):
-            mid = m.group(1)
+            if m["cited"]:
+                return self._cited(m)
+            mid = m["who"]
+            if mid is None:
+                return "<br>"
             if mid not in cache:
                 try:
                     cache[mid] = self.hub.member(mid)
@@ -1895,8 +1932,18 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                     cache[mid] = None
             mem = cache[mid]
             return m.group(0) if mem is None else self.member_at(mem)
-        out = e(text or "").replace("\n", "<br>")
-        return re.sub(r"(?<![\w@/&#;])@([a-z0-9][a-z0-9_.-]*[a-z0-9])", one, out)
+        return self._IN_COMMENT.sub(one, e(text or ""))
+
+    def _cited(self, m) -> str:
+        """A document an agent names as its search named it (``Type/id#file:<sha>`` or ``KEY#file:<sha>``), as ``record_link``
+        shows its record, for a reader who may open it; the kind written before it goes, any other word stays. One that
+        is no record, or not theirs to open, is as written: nothing is said of it."""
+        ref = self.hub.mention_ref(None, m["cited"])   # who may open it is asked below, as ``linked_words`` asks
+        rt = self.hub.record_type(ref.partition("/")[0]) if ref else None
+        if rt is None or self._record_closed(self.reader(), ref):
+            return m.group(0)
+        word = m["word"] or ""
+        return ("" if word.strip().casefold() in (rt.id.casefold(), rt.label.casefold()) else word) + self.record_link(ref)
 
     def _at(self, ts: str) -> str:
         """A time as pages show it: in the organization's time zone (``clock.shown``; the track keeps instants in UTC)."""
@@ -2073,20 +2120,54 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         mine = hub.waiting_approvals(me, alone=True)
         if mine:
             parts.append(f'<section class="waiting-alone"><h2>You may approve these alone, as the organization\'s owner '
-                         f'({len(mine)})</h2><p class="muted">No other policy owner could approve these: you asked for, wrote '
-                         f'or reviewed them yourself. Approving alone needs a reason, is signed, and is marked on the track.</p>'
+                         f'({len(mine)})</h2><p class="muted">You asked for, wrote or reviewed these yourself, so '
+                         f'another policy owner approves them, or you do so alone. Approving alone needs a reason, is signed, '
+                         f'and is marked on the track.</p>'
                          f'<table class="list"><tr><th>Change</th><th>Asked by</th><th>Asked</th></tr>{table(mine)}'
                          f'</table></section>')
         if hub.is_policy_owner(me) and me.get("kind") == "person":
             done = hub.approved_alone()
             if done:
                 rows_ = "".join(f'<tr><td><a href="/track/{d["seq"]}">{e(self._action_name(d["action"]))}</a></td>'
-                                f'<td>{e(d["subject"])}</td><td>{e(d["reason"])}</td>'
+                                f'<td>{e(self._subject_words(d["subject"], d["version"]))}</td><td>{e(d["reason"])}</td>'
                                 f'<td class="muted" style="white-space:nowrap">{self._at(d["at"])}</td></tr>' for d in done)
                 parts.append(f'<section class="approved-alone"><h2>Approved alone by the owner</h2>'
                              f'<table class="list"><tr><th>Approval</th><th>What</th><th>Reason</th><th>When</th></tr>{rows_}'
                              f'</table></section>')
         return "".join(parts)
+
+    def _subject_words(self, subject: str, version: int | None = None) -> str:
+        """What an approval was about, in words: a member by name, a definition by its title (with its ``version``), a change
+        to a setting or a list by what it did, a module or a connector by its name. What nothing here has any more keeps the
+        name the track gives it."""
+        hub, (kind, _, rest) = self.hub, str(subject).partition(":")
+        if kind == "member":
+            return (hub.db.members.get(rest) or {}).get("name") or rest
+        if kind in hub.KINDS:
+            table, col = hub.KINDS[kind]
+            row = hub.db[table].find_one({col: rest}, sort=[("version", -1)], fields=["source"])
+            name = hub._definition_name(kind, rest, row["source"]) if row else rest
+            return (f"The {name.removeprefix('The ')} {'record type' if kind == 'type' else kind}"
+                    + (f", version {version}" if version else ""))
+        if kind == "policy":
+            of, _, key = rest.partition(":")
+            row = hub.db.policy_changes.get(f"{of}|{key}@{version}")
+            try:
+                return str(hub.policy_words(row)["title"])
+            except (HubError, KeyError, TypeError):   # what it changed is gone since: the kind of change it was
+                return f"A change to the {policy.KINDS.get(of, of)}"
+        if kind == "mcp":
+            return f"Who may connect to the {next((s['name'] for s in mcp.servers(hub) if s['id'] == rest), rest)} MCP server"
+        if kind in ("module", "connector"):
+            return f"The {rest.replace('-', ' ')} {kind}"
+        return "The organization's overlay" if kind in ("organization", "practice") else str(subject)
+
+    def _approved_by(self, v: dict, alone: set[int]) -> str:
+        """Who approved a version, for a table of versions; ``alone``: those the organization's owner approved alone
+        (``Hub.versions_approved_alone``), which say so."""
+        if not v.get("approved_by"):
+            return ""
+        return self.who(v["approved_by"]) + (f" {self.ALONE_BADGE}" if v["version"] in alone else "")
 
     # ------------------------------------------------------------------------------------------ urgent work
     def _overdue(self, it) -> bool:
@@ -3611,11 +3692,12 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             return {**f, "_agents": fit} if fit is not None else f
         return f
 
+    ALONE_BADGE = '<span class="badge alone">approved alone by the owner</span>'
+
     def _signed_badge(self, ev) -> str:
         """A person's signature, or an agent's attested decision, which is never a signature. An approval the
         organization's owner made alone (``data.alone``) says so beside it."""
-        alone = (' <span class="badge alone">approved alone by the owner</span>'
-                 if (ev.get("data") or {}).get("alone") == "owner" else "")
+        alone = f" {self.ALONE_BADGE}" if (ev.get("data") or {}).get("alone") == "owner" else ""
         return alone + self._signature_badge(ev)
 
     def _signature_badge(self, ev) -> str:
@@ -3656,6 +3738,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         def say(k, v, depth=0) -> str:
             if v is None or v == "" or v == [] or v == {}:
                 return ""
+            if k == "answer_sources" and isinstance(v, list):  # what an agent may read to answer a mention, as its page says it
+                return e(source_words.list_words(self.hub, me, v))
             if k == "passages" and isinstance(v, list):  # the documents an agent searched: each by its record's title
                 return ", ".join(x for x in (self._passage_words(me, d) for d in v[:6] if isinstance(d, str)) if x)
             if isinstance(v, bool):
@@ -3697,7 +3781,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                     if f is not None:
                         return e(f["label"])
                 if (k in ("role", "escalate_to", "to_role") or k in self.GROUP_KEYS
-                        and str(ev.get("action") or "").startswith("member.roles_")) and self.hub._role_known(v):
+                        and str(ev.get("action") or "").startswith(("member.roles_", "member.added", "access."))) and self.hub._role_known(v):
                     return e(self.hub.role(v)["name"])
                 if k in ("step", "step_id") and wf is not None:
                     try:
@@ -3868,6 +3952,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         "hold.decided": "decided on the held work", "notice.acknowledged": "read a notice",
         "record.created": "created", "record.updated": "changed", "record.transitioned": "moved on",
         "record.signed": "signed", "record.attested": "attested", "record.viewed": "opened",
+        "record.deleted": "deleted", "record.restored": "restored",
         "file.added": "added a file", "file.commented": "added comments in a file", "booking.overbooked": "overbooked a slot", "event.received": "received an event",
     }
 
@@ -4259,14 +4344,17 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         return self.layout(req, "Workflows", body, crumbs=[("/", "Organization"), ("", "Workflows")],
                            actions='<a class="btn" href="/workflows/new">Create workflow</a>' + self.bpmn_import_form())
 
-    def _propose_form(self, source, note="", problems=None) -> str:
+    def _propose_form(self, source, note="", problems=None, unnamed=None) -> str:
         probs = ("<div class='error'><ul>" + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         actions = ", ".join(sorted(self._actions()))
         return (f'{probs}<form method="post" action="/workflows/propose" class="card"><label>Workflow (JSON)'
                 f'<textarea name="source" rows="28" class="code" spellcheck="false">{e(source)}</textarea></label>'
                 f'<label>What changes, and why<input name="note" value="{e(note)}" required></label>'
                 f'<small>Actions available to automations: {e(actions)}. Groups: '
-                f'{e(", ".join(sorted(self.hub.pack.role_ids())))}.</small><button>Propose</button></form>')
+                f'{e(", ".join(sorted(self.hub.pack.role_ids())))}.</small>'
+                + (f'<p class="ed-type">{e(unnamed["says"])}</p>' if unnamed else "") + '<button>Propose</button>'
+                + ('<button class="secondary" name="both" value="1">Propose both</button>' if unnamed and unnamed["both"] else "")
+                + '</form>')
 
     def _actions(self):
         from ..engine import CORE_ACTIONS
@@ -4382,7 +4470,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             else:
                 source = self._new_workflow(req["me"])
         if req["query"].get("plain"):
-            return self.layout(req, "Edit workflow", self._propose_form(source, note, problems))
+            return self.layout(req, "Edit workflow", self._propose_form(source, note, problems, self._draft_unnamed(source)))
         try:
             data = remarks.raw(source)  # with its remarks: the diagram carries them as any key it has no control for
         except remarks.TextError:
@@ -4393,6 +4481,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                            "places": self._places(req["me"], data, problems or []),
                            "words": condition_words(data) if visual else {}, "old": old,
                            "agent_work": self._draft_agent_work(source) if visual else [],
+                           "unnamed": self._draft_unnamed(source),
                            "locked_id": bool(wid), "graph": f"nova.graph-edit.{wid or ''}"},  # dragged places, the editor's own
                           default=str).replace("</", "<\\/")
         title = "Create workflow"
@@ -4425,7 +4514,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             '<form method="post" action="/workflows/propose" id="wf-propose" class="ed-bar">'
             '<input type="hidden" name="source"><input type="hidden" name="model"><div class="status" id="wf-status"></div>'
             f'<input name="note" value="{e(note)}" placeholder="What changes, and why" required aria-label="What changes, and why">'
-            '<button>Propose change</button></form></div>'
+            '<button>Propose change</button><button name="both" value="1" hidden>Propose both</button></form></div>'
             f'<noscript><p>The diagram editor needs JavaScript. <a href="?plain=1">Edit the text instead.</a></p></noscript>'
             f'<script type="application/json" id="wf-boot">{boot}</script>')
         return self.layout(req, title, body, crumbs=crumbs, scripts=("nodegraph.js",))
@@ -4433,7 +4522,11 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     def post_propose(self, req):
         f = self.form(req)
         source = source_of(f)  # the text editor's text, or the visual editor's model written out
+        items = self._with_its_type(source) if f.get("both") else []
         try:
+            if items:
+                out = self.hub.propose_together(req["me"], items, f.get("note", ""))
+                raise Redirect(f"/define/together/{out['together']}")
             out = self.hub.propose_workflow(req["me"], source, f.get("note", ""))
         except Invalid as exc:
             try:
@@ -4442,7 +4535,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 wid = None
             wid = wid if isinstance(wid, str) and self.hub.versions(wid) else None
             return self.page_workflow_edit(req, wid, source=source, note=f.get("note", ""),
-                                           problems=exc.problems)
+                                           problems=self._own_problems(exc.problems, items))
         raise Redirect(f"/workflows/{out['workflow_id']}#v{out['version']}")
 
     def api_check_workflow(self, req):
@@ -4467,7 +4560,59 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             problems = exc.problems
         return {"ok": not problems, "problems": problems, "places": self._places(req["me"], data, problems, model),
                 "data": data, "source": source, "old": is_old_form(data), "words": condition_words(data),
-                "agent_work": self._draft_agent_work(source), "ends": self._draft_ends(source)}
+                "agent_work": self._draft_agent_work(source), "ends": self._draft_ends(source),
+                "unnamed": self._draft_unnamed(source)}
+
+    def _draft_unnamed(self, source: str) -> dict | None:
+        """What the editor says when the record type a workflow's text is about does not name it as the one its records follow:
+        ``says``, in words, with what naming it would stop, and ``both``: whether "Propose both" can change the type with it
+        (not where a scope record chooses the workflow). None when the type names it, and for one that only runs beside the
+        type's own (it moves no record). It says no more than the type's page does, which every member may open."""
+        try:
+            wf = wfmod.parse(source)
+            rt = self.hub.type_not_naming(wf)
+        except Exception:  # noqa: BLE001 - a text that cannot be read: its problems are said by the check, not here
+            return None
+        if rt is None:
+            return None
+        other = (rt.workflow or {}).get("id")
+        if not any(s.state in rt.states() for s in wf.steps if s.state) and (other or wf.event or wf.schedule):
+            return None
+        records = schema.mid_sentence(rt.plural)
+        if scope := schema.scope_of(rt):
+            return {"both": False, "says": f"Which workflow {records} follow is chosen by their "
+                                           f"{schema.mid_sentence(rt.field(scope[0])['label'])}: add this one to its choices."}
+        if not other:
+            return {"both": True, "says": f"The {rt.label} record type names no workflow, so its records do not follow this one. "
+                                          f"Propose both changes the type to name it, and one approval puts the two in force."}
+        now = self.hub._workflow_in_force(other)
+        named = now.title if now else other
+        return {"both": True, "says": f"The {rt.label} record type names another workflow, {named}. If you propose both, {records} "
+                                      f"follow this one instead, and any open work of {named} on them stops when it is approved."}
+
+    def _with_its_type(self, source: str) -> list[dict]:
+        """The workflow's text and its record type's, changed to name it, as ``Hub.propose_together`` takes them. Only the id of
+        the workflow the type names changes: when its records start one (``when``, ``again``) stays the type's to say. Empty when
+        the type names it already, or cannot be changed so: the workflow is proposed alone."""
+        if not (self._draft_unnamed(source) or {}).get("both"):
+            return []
+        wf = wfmod.parse(source)
+        text = schema.own_text(self._in_force("type", wf.record))
+        had = remarks.raw(text).get("workflow")
+        name = {**had, "id": wf.id} if isinstance(had, dict) else wf.id
+        ops = [{"op": "set_key", "set": {"workflow": v}} for v in ([None, name] if isinstance(had, dict) else [name])]
+        return [{"kind": "type", "id": wf.record, "source": config_ops.apply_ops("type", text, ops)},
+                {"kind": "workflow", "id": wf.id, "source": source}]
+
+    @staticmethod
+    def _own_problems(problems: list[str], items: list[dict]) -> list[str]:
+        """The problems of definitions proposed together, as the workflow's editor lists them: the workflow's own as its check
+        says them, then those of the type that are not the same thing said again."""
+        if not items:
+            return problems
+        its, mine = f"record type {items[0]['id']}: ", f"workflow {items[1]['id']}: "
+        own = [p.removeprefix(mine) for p in problems if p.startswith(mine)]
+        return own + [p for p in problems if not p.startswith(mine) and p.removeprefix(its) not in own]
 
     def _places(self, me, data, problems, model=None) -> list:
         """``workflow_editor.places``, with the record type's page for who may read the type."""
@@ -4554,6 +4699,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 dl.append(("Deadline", e(f"done within {duration_text(wf.deadline)}"
                                          + (f"; if not, {names.get(who, who)} is told" if who else ""))))
         rows, proposals = [], []  # a proposal stands under the table: in a cell, a phone cut its words off
+        alone = hub.versions_approved_alone("workflow.approved", f"workflow:{wid}")
         for v in versions:
             if v["status"] == "proposed" and v.get("together"):   # decided on the page of all of them, not here
                 proposals.append(self._part_of_set("workflow", v))
@@ -4579,7 +4725,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                                  f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div></div>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'
                         f'{e(v["status"])}</span></td><td>{self.who(v["author"])}</td><td>{e(v["note"])}</td>'
-                        f'<td>{self.who(v["approved_by"]) if v["approved_by"] else ""}</td></tr>')
+                        f'<td>{self._approved_by(v, alone)}</td></tr>')
         main.append(f'<div class="section"><h2>Versions</h2><table><tr><th></th><th>Status</th><th>Author</th><th>Note</th>'
                     f'<th>Approved by</th></tr>{"".join(rows)}</table>{"".join(proposals)}</div>')
         main.append(self.retire_section(req, "workflows", wid, wf is not None))
@@ -5240,7 +5386,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         return reason
 
     def _alone_form(self, me, action: str, hidden: str = "", label: str = "Approve alone, as the organization's owner") -> str:
-        """The form offering "approve alone, as the organization's owner": a reason, and the signer's confirmation."""
+        """The form offering "approve alone, as the organization's owner": a reason, and the signer's confirmation. It stands
+        only where the page has asked ``Hub.may_approve_alone``."""
         return (f'<form method="post" action="{action}" class="card alone-form">{hidden}'
                 f'<label>Reason for approving alone *<textarea name="alone" rows="2" maxlength="{self.hub.ALONE_REASON_MAX}" '
                 f'required></textarea></label>{self._sign_prompt(me)}'
@@ -5337,7 +5484,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     def page_subjects(self, req, sp):
         sc = self._subject_at(sp)
         me, st, label = req["me"], sc["type"], sc["label"].lower()
-        found = self.hub.find_key(me, req["query"].get("q", ""))  # the search box takes a key too: ENG-12 opens it
+        found = self.hub.find_listed(me, req["query"].get("q", ""))  # the search box takes a key too: ENG-12 opens it
         if found:
             raise Redirect(self._key_href(found))
         if not self.hub.may_read(me, st):
@@ -5565,7 +5712,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     # events whose stored name keeps an older word (history is never rewritten): said with the word on screen today
     ACTION_WORDS = {"member.roles_changed": "Member groups changed", "member.roles_requested": "Member groups requested",
                     "member.roles_withdrawn": "Member groups withdrawn"}
-    GROUP_KEYS = frozenset({"added", "removed", "roles", "needs_approval"})   # what such an event lists: groups by id
+    # what an event about a member's groups lists (asked for, given, added or admitted with): groups by id
+    GROUP_KEYS = frozenset({"added", "removed", "roles", "needs_approval"})
 
     def _events(self, events, me, raw: bool = True) -> str:
         """The track as a table; ``raw`` (policy owners reading the whole track) adds each event's data as written,
@@ -5683,7 +5831,10 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             '(<code>code</code>, <code>prompt</code>, <code>engine</code>) before the first <code>[[input]]</code>.</li>'
             f'<li><b>Python</b>: <code>def run(input):</code> returns a dict. Imports allowed: '
             f'{e(", ".join(ALLOWED_IMPORTS))}. No files, network, processes, <code>open</code>, <code>eval</code> or '
-            f'dunder attributes. It runs in its own process with {SANDBOX_TIMEOUT:g}s to finish.</li>'
+            f'dunder attributes. <code>type</code> is only for asking the class of one value, as <code>type(x)</code>. '
+            f'In a <code>match</code>, <code>case int(n)</code> and Python\'s other built-in kinds take a value; for '
+            f'any other class name the attribute, as in <code>case Point(x=a)</code>. It runs in its own process with '
+            f'{SANDBOX_TIMEOUT:g}s to finish.</li>'
             '<li><b>Prompt</b>: what an agent should do; <code>{{input.name}}</code> fills in an input. Values a '
             'workflow reads from the run stay data: the prompt points at them instead of quoting them. Give it '
             '<code>[[output]]</code> fields or <code>extends</code> an existing skill.</li>'
@@ -5764,7 +5915,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 dl.append(("Agents need", f"<code>{e(blk.capability)}</code> in their profile"))
             dl.append(("Used by", ", ".join(f'<a href="/workflows/{e(w.id)}">{e(w.title)}</a>'
                                             for w in hub.block_users(bid)) or "no workflow yet"))
-        rows = []
+        rows, alone = [], hub.versions_approved_alone("block.approved", f"block:{bid}")
         for v in versions:
             extra = ""
             if v["status"] == "proposed":
@@ -5797,7 +5948,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                          f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div></div>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'
                         f'{e(v["status"])}</span></td><td>{self.who(v["author"])}</td><td>{e(v["note"])}</td>'
-                        f'<td>{self.who(v["approved_by"]) if v["approved_by"] else ""}</td></tr>'
+                        f'<td>{self._approved_by(v, alone)}</td></tr>'
                         + (f'<tr><td colspan="5">{extra}</td></tr>' if extra else ""))
         main.append(f'<div class="section"><h2>Versions</h2><table><tr><th></th><th>Status</th><th>Author</th><th>Note</th>'
                     f'<th>Approved by</th></tr>{"".join(rows)}</table></div>')
@@ -5891,7 +6042,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         return self.hub.role_wait_reasons(me, kind, sponsor)
 
     def _role_boxes(self, have=(), pending=(), held: set[str] | None = None,
-                    reasons: dict[str, str] | None = None, kind: str | None = None) -> str:
+                    reasons: dict[str, str] | None = None, kind: str | None = None,
+                    me: dict | None = None) -> str:
         """The role checkboxes: the roles the viewer gives at once first, then those that wait, each saying why. A group
         for agents only is not offered to a person (``kind`` "person"), nor one for people only to an agent or a service;
         where the kind is not known yet (the form that adds a member) each is marked, and the page's script hides it while
@@ -5907,7 +6059,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         out = []
         for i, r in enumerate(roles):
             if waiting and r["id"] in reasons and (i == 0 or roles[i - 1]["id"] not in reasons):
-                out.append('<p class="muted role-wait-head">These wait for a second policy owner:</p>')
+                out.append('<p class="muted role-wait-head">These wait for a second policy owner'
+                           + (" (or you, as the organization's owner, may approve alone)"
+                              if me and self.hub.may_approve_alone(me, "you asked for it") else "") + ':</p>')
             why = reasons.get(r["id"])
             out.append(
                 f'<label class="radio multi"{" data-agents-only" if r.get("agents_only") else ""}'
@@ -5948,7 +6102,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 f'services)</span><span class="req" aria-hidden="true" hidden> *</span><select name="sponsor"{sids}>'
                 f'<option value=""></option>{self._person_options(kept.get("sponsor"))}</select></label>'
                 f'<small id="{sid}-help" class="help">The person accountable for it.</small></div>'
-                f'<fieldset class="choices options"><legend>Groups</legend>{self._role_boxes(roles, reasons=self._role_reasons(me))}</fieldset>'
+                f'<fieldset class="choices options"><legend>Groups</legend>{self._role_boxes(roles, reasons=self._role_reasons(me), me=me)}</fieldset>'
                 '<div class="filters"><button class="primary">Add</button>'
                 '<a class="btn secondary" href="/team" data-modal-close>Cancel</a></div></form>')
 
@@ -6043,13 +6197,17 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         sponsored = [x for x in hub.members() if x["sponsor"] == mid]
         sp = ("<h2>Agents and services it owns</h2><ul class='plain'>" + "".join(f"<li>{self.who(x['id'])} · {e(x['status'])}</li>"
                                                               for x in sponsored) + "</ul>") if sponsored else ""
-        # what a member did lists only for them and for those who administer members or policy
+        # what a member did, and what was done to them (groups, credentials, a switch-off and why), lists only for them and
+        # for those who administer members or policy
         may_see_actions = mid == me["id"] or can_admin or hub.is_policy_owner(me)
         events = hub.track.list(actor=mid, limit=50) if may_see_actions else []
+        about = Viewer(hub, me).events(hub.track.list(subject=member_ref(mid), limit=50)) if may_see_actions else []
         own = ""
         if mid == me["id"] and m["kind"] == "person" and not self.tapas:  # your own profile holds it
             own = self._own_passphrase(me, *passphrase)
         body = (self._values(info) + self._member_groups(m) + own + token + "".join(actions) + off_form + sp
+                + (f'<section class="member-history"><h2>History</h2>{self._events(about, me, raw=False)}</section>'
+                   if about else "")
                 + ("<h2>Recent actions</h2>" + self._events(events, me, raw=False) if may_see_actions else ""))
         return self.layout(req, m["name"], body, crumbs=[("/team", "Team"), (None, m["name"])], actions=(f'<a class="btn" href="/me/settings">Your settings</a>'
                                                           if mid == me["id"] else ""))
@@ -6450,6 +6608,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                        f'<button>Propose the change</button></form>')
         versions = hub.agent_profile_versions(mid)
         if versions:
+            alone = hub.versions_approved_alone("agent.profile_approved", member_ref(mid))
             rows = "".join(
                 f'<tr><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">{e(v["status"])}</span></td>'
                 f'<td>{e(v["profile"].get("model", ""))}'
@@ -6463,7 +6622,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 f'{" · reads " + e(source_words.list_words(hub, me, v["profile"]["answer_sources"])) + " to answer a mention" if v["profile"].get("answer_sources") else ""}'
                 f'{" · Frames: " + e(self.frames_words(v["profile"]["frames"])) if v["profile"].get("frames") else ""}</td>'
                 f'<td>{self.who(v["author"]) if hub.db.members.get(v["author"]) else e(v["note"])}</td>'
-                f'<td>{self.who(v["approved_by"]) if v["approved_by"] else ""}</td></tr>' for v in versions)
+                f'<td>{self._approved_by(v, alone)}</td></tr>' for v in versions)
             out.append(f'<details><summary>Profile versions ({len(versions)})</summary><div class="tablewrap"><table>'
                        f'<thead><tr><th scope="col"></th><th scope="col">Status</th><th scope="col">Profile</th>'
                        f'<th scope="col">Proposed by</th><th scope="col">Approved by</th></tr></thead><tbody>{rows}'
@@ -6509,7 +6668,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                     if owner_path else "")
             out.append(f'<h2>Change groups</h2><form method="post" action="/team/{e(mid)}/roles" class="card">{note}'
                        f'<fieldset class="choices options"><legend>Groups {e(m["name"])} is in</legend>'
-                       f'{self._role_boxes(m["roles"], pending["roles"] if pending else (), reasons=self._role_reasons(me, m["kind"], hub.db.members.get(m["sponsor"] or "") if m["kind"] != "person" else None), kind=m["kind"])}</fieldset>'
+                       f'{self._role_boxes(m["roles"], pending["roles"] if pending else (), reasons=self._role_reasons(me, m["kind"], hub.db.members.get(m["sponsor"] or "") if m["kind"] != "person" else None), kind=m["kind"], me=me)}</fieldset>'
                        f'<button>{"Ask for these groups" if owner_path else "Save groups"}</button></form>')
         owner = me.get("kind") == "person" and hub.is_policy_owner(me)
         if ((admin or owner) and m["kind"] == "person" and mid != me["id"] and m["status"] == "active"
@@ -7350,7 +7509,7 @@ def make_handler(app, only: bool = False, *, max_body=MAX_BODY, timeout: float |
             self.end_headers()
             self.wfile.write(payload)
 
-        do_GET = do_POST = do_PATCH = _do
+        do_GET = do_POST = do_PATCH = do_DELETE = _do
 
         def log_message(self, fmt, *args):  # no request lines with tokens or record ids in logs
             pass

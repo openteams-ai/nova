@@ -112,20 +112,21 @@ SHAPES = {
     "setup_codes": ("code_hash", "code_hash member issued_by created_at expires_at used_at"),
     "sessions": ("session_hash", "session_hash member created_at expires_at revoked"),
     "signin_failures": ("member, or the portal's key", "member count first_at locked_until"),
-    # definitions under change control: one document per version. together: on a record type's, workflow's or view's version
+    # definitions under change control: one document per version. was: on a version an overlay handed over to a module
+    # (nova/handover.py), what it was before: its id and its text as approved, where it was renamed, and whose it was. together: on a record type's, workflow's or view's version
     # proposed with others, the id they all share (``Hub.propose_together``): approved, declined and withdrawn as one
     "workflow_versions": ('"workflow_id@version"', "workflow_id version status source author note created_at "
-                                                   "approved_by approved_at module based_on replaced_by together"),
+                                                   "approved_by approved_at module based_on replaced_by together was"),
     "block_versions": ('"block_id@version"', "block_id version status source author note created_at approved_by "
-                                             "approved_at module based_on replaced_by"),
+                                             "approved_at module based_on replaced_by was"),
     "type_versions": ('"type_id@version"', "type_id version status source author note created_at approved_by "
-                                           "approved_at module based_on replaced_by together"),
+                                           "approved_at module based_on replaced_by together was"),
     "view_versions": ('"view_id@version"', "view_id version status source author note created_at approved_by "
-                                           "approved_at module based_on replaced_by together"),
+                                           "approved_at module based_on replaced_by together was"),
     "action_versions": ('"action_id@version"', "action_id version status source author note created_at approved_by "
-                                               "approved_at module based_on replaced_by"),
+                                               "approved_at module based_on replaced_by was"),
     "skill_versions": ('"skill_id@version"', "skill_id version status source author note created_at approved_by "
-                                             "approved_at module based_on replaced_by"),
+                                             "approved_at module based_on replaced_by was"),
     "agent_profile_versions": ('"agent_id@version"', "agent_id version status profile source author note created_at "
                                                      "approved_by approved_at based_on reduction"),
     # the models off the premises the organization listed for an agent itself: one policy owner's proposal of the agent's
@@ -143,12 +144,12 @@ SHAPES = {
     "source_passages": ('"doc:n"', "doc ref n where text terms tf len"),
     # records
     "records": ('"Type/id"', "type id key kn workflow number number_of subject scope scope_members scope_roles scope_closed data "
-                             "version updated_at words search_parts ix by_model"),
+                             "version updated_at words search_parts ix by_model links_kept"),   # links_kept: a deleted one's links made by hand
     "record_versions": ('"Type/id@version"', "type id version data refs actor run_id via at comment comment_links authors commented"),
     "links": ('"from_ref|rel|to_ref"', "from_ref rel to_ref hand"),
     "titles": ('"Type/id"', "type key"),                 # the title folded, for types with formatted text
     "mention_names": ('"Type/id|key"', "from_ref type key"),   # a title, key or identifier named by [[...]] in it
-    "mentions": ("id", "id ref who member kind by anchor field file comment thread quote passage around at item run answered answered_at declined declined_at source deleted follow_up tool_calls read_docs writer edited step"),
+    "mentions": ("id", "id ref who member kind by anchor field file comment thread quote passage around at item run answered answered_at declined declined_at source deleted follow_up tool_calls read_docs writer edited step seen"),
     # a person's own choice about a record (nova/following.py): asked (they chose to follow), commented (following
     # came with their comment) or off (they stopped, which also stops a type's ``followers`` naming them); a person a
     # type's ``followers`` names and who never chose has no row

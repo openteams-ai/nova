@@ -19,6 +19,7 @@ document is dropped (:func:`tidy`). An office program may also give the part ano
 Only the standard library; the Word part is edited as text, as ``word_controls`` does."""
 
 import io
+import posixpath
 import re
 import struct
 import uuid
@@ -110,6 +111,39 @@ def _rel_ids(parts: dict) -> set:
     return set(re.findall(r'\bId="([^"]*)"', _text(parts, _RELS)))
 
 
+def _used(parts: dict) -> set:
+    """The relationship ids the body uses."""
+    return set(re.findall(r'\br:(?:embed|link|id)="([^"]*)"', _text(parts, _DOC)))
+
+
+def _targets(parts: dict, name: str) -> list[tuple[str, str, str]]:
+    """``(the relationship as written, its id, the file of the package it names)`` for each one in ``name`` (a ``.rels``)."""
+    folder, out = name.split("_rels/")[0], []
+    for rel in re.findall(r"<Relationship\b[^>]*/>", _text(parts, name)):
+        rid, target = re.search(r'\bId="([^"]*)"', rel), re.search(r'\bTarget="([^"]*)"', rel)
+        if rid and target:
+            out.append((rel, rid.group(1), posixpath.normpath(posixpath.join("/", folder, target.group(1))).lstrip("/")))
+    return out
+
+
+def _let_go(parts: dict, unwanted) -> None:
+    """Take out the body's relationships for which ``unwanted(id, file)`` holds, and each one's file when nothing else in the
+    package names it: an office program that saves the document keeps one file for pictures that look the same, whether two
+    figures or a copy in a header show it."""
+    rels, files = _text(parts, _RELS), set()
+    for rel, rid, file in _targets(parts, _RELS):
+        if unwanted(rid, file):
+            rels = rels.replace(rel, "")
+            files.add(file)
+    if not files:
+        return
+    parts[_RELS] = rels.encode("utf-8")
+    for name in [n for n in parts if n.endswith(".rels")]:
+        files -= {file for _, _, file in _targets(parts, name)}
+    for file in files:
+        parts.pop(file, None)
+
+
 # ----------------------------------------------------------------------------------------------- the sources in the file
 def _source_part(parts: dict) -> tuple[str, list[dict]]:
     """``(the part's name, its entries)``; ``("", [])`` when the file keeps no figure sources."""
@@ -197,15 +231,8 @@ def _tidy(parts: dict) -> None:
             _keep(parts, now)
             if len(now) < len(entries):
                 _renumber(parts)
-    used = set(re.findall(r'\br:(?:embed|link|id)="([^"]*)"', _text(parts, _DOC)))
-    rels = _text(parts, _RELS)
-    for rel in re.findall(r"<Relationship\b[^>]*/>", rels):
-        rid, target = re.search(r'\bId="([^"]*)"', rel), re.search(r'\bTarget="([^"]*)"', rel)
-        if rid and target and f"word/{target.group(1)}".startswith(MEDIA) and rid.group(1) not in used:
-            rels = rels.replace(rel, "")
-            parts.pop(f"word/{target.group(1)}", None)
-    if _RELS in parts:
-        parts[_RELS] = rels.encode("utf-8")
+    used = _used(parts)
+    _let_go(parts, lambda rid, file: file.startswith(MEDIA) and rid not in used)
 
 
 def shows(xml: str) -> bool:
@@ -217,6 +244,27 @@ def shows(xml: str) -> bool:
 def sources(data: bytes) -> list[dict]:
     """The figure sources the file keeps: ``[{id, name, tag, kind, caption, source}]``."""
     return _source_part(_parts(data))[1]
+
+
+def drawn(data: bytes) -> list[dict]:
+    """The figures Nova drew that the document shows, in its order: ``[{name, tag, kind, title, caption}]``: ``title`` that of
+    the field it was drawn for, ``caption`` the words under the picture now, its number first (``""`` when it has none)."""
+    parts = _parts(data)
+    xml, wc = _text(parts, _DOC), lib.word_controls   # noqa: F821
+    kept = {e["name"]: e for e in _source_part(parts)[1]}
+    titles = {c.tag: (c.alias or c.tag).strip() for c in reversed(wc.scan(xml)) if c.tag}
+    out, after = [], -1
+    for m in _PARAGRAPH.finditer(xml):
+        para = m.group(0)
+        found = re.findall(rf'<wp:docPr\b[^>]*\bname="({NAME}[^"]*)"', para)
+        if not found and after >= 0 and _SEQ.search(para) and not _MARKS.sub("", xml[after:m.start()]).strip():
+            out[-1]["caption"] = wc._plain(para)
+        for name in found:
+            e = kept.get(name, {})
+            out.append({"name": name, "tag": e.get("tag", ""), "kind": e.get("kind", ""),
+                        "title": titles.get(e.get("tag"), ""), "caption": ""})
+        after = m.end() if found else -1
+    return out
 
 
 def tidy(data: bytes) -> bytes:
@@ -536,14 +584,8 @@ def _with_at_start(paragraph: str, marks: str) -> str:
 
 def _drop_pictures(parts: dict, gone: set) -> None:
     """The pictures just taken out, and their files, when nothing else shows them."""
-    used = set(re.findall(r'\br:(?:embed|link|id)="([^"]*)"', _text(parts, _DOC)))
-    rels = _text(parts, _RELS)
-    for rel in re.findall(r"<Relationship\b[^>]*/>", rels):
-        rid, target = re.search(r'\bId="([^"]*)"', rel), re.search(r'\bTarget="([^"]*)"', rel)
-        if rid and target and rid.group(1) in gone - used:
-            rels = rels.replace(rel, "")
-            parts.pop(f"word/{target.group(1)}", None)
-    parts[_RELS] = rels.encode("utf-8")
+    used = _used(parts)
+    _let_go(parts, lambda rid, file: rid in gone - used)
 
 
 def _take(parts: dict, tags: set) -> bool:

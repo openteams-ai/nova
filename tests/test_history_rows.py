@@ -9,7 +9,7 @@ import pytest
 
 from conftest import M
 from nova.hub import Denied
-from nova.history import row_diff, short_form
+from nova.history import actor_line, arrange, row_diff, short_form
 from nova.live import live_of
 from test_dms_revision import dms  # noqa: F401 - the fixture
 from test_groups_access import a_yard, new_keys
@@ -115,7 +115,8 @@ def test_a_move_says_its_state_labels_and_its_note_and_the_fields_it_wrote_share
         ("State", "Open", "In review", "Over to you"), ("State", "In review", "Open", "Needs a photo")]
     wrote = rows(hub, "ann", ref, field="weather")[0]
     assert wrote["group"] == moves[0]["group"] and wrote["note"] == "Over to you"
-    assert moves[0]["actor"] == {"id": "ann", "name": "Ann Lowe", "kind": "person", "via": None, "authors": []}
+    assert moves[0]["actor"] == {"id": "ann", "name": "Ann Lowe", "kind": "person", "via": None, "authors": [],
+                                 "members": {"ann": "Ann Lowe"}}
 
 
 def test_a_signed_move_carries_its_signature_in_its_group_and_a_signature_alone_is_its_own_group(yard):
@@ -164,6 +165,10 @@ def test_a_comment_a_reply_and_a_deleted_comment_are_rows_of_their_own(yard):
         ("Comment added", "—", "This comment was deleted", "ann"), ("Comment deleted", "—", "—", "ann")]
     assert all(r["group"] == r["seq"] for r in got) and len({r["group"] for r in got}) == 4
     assert got[0]["links"] == [{"anchor": cm["id"]}] and "Never mind" not in str(got)   # what was deleted is not told
+    assert got[1]["links"] == [{"anchor": cm["id"]}] and got[2]["links"] == got[3]["links"] == []   # a thread that is gone is nowhere to open
+    live_of(hub).delete(ann(hub), ref, cm["id"])   # the first words go, the reply stays: the thread is still on the page
+    assert all(r["links"] == [{"anchor": cm["id"]}] for r in rows(hub, "vic", ref, kind="comment") if r["links"]) and \
+        [bool(r["links"]) for r in rows(hub, "vic", ref, kind="comment")] == [True, True, False, False, True]
 
 
 def test_a_field_with_its_own_scheme_is_hidden_from_a_reader_who_may_not_read_it_and_shown_to_one_who_may(yard):
@@ -488,3 +493,143 @@ def test_a_reader_given_only_the_files_in_force_is_linked_to_no_file_of_a_draft(
     for f in [f for r in h.history_rows(liam, d) for f in r.get("before_files", []) + r.get("after_files", []) if not f["href"]]:
         with pytest.raises(Exception):
             h.read_file(liam, d, f["blob"])               # and the one left out would be refused
+
+
+def test_a_write_of_hidden_fields_among_others_names_the_same_classes_as_one_of_hidden_fields_alone(yard):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"code": "4417", "weather": "fair"})   # (a field of its own scheme, saved with a shown one)
+    hub.update_record(ann(hub), ref, {"code": "9902"})
+    first, later = rows(hub, "vic", ref, hidden=True)
+    assert first["change"] == later["change"] == "A field you may not read changed (Private logbooks)"   # the scheme by its name, not its id
+    assert "9902" not in str(rows(hub, "vic", ref)) and "4417" not in str(rows(hub, "vic", ref))
+
+
+def _returned_then_revised(h):
+    """A document returned to its author (a decision with no signature), sent again, approved, then revised by its author."""
+    sam = M(h, "sam")
+    d = ref_of(doc(h, "sam", "Sharps", space(h, "Policies"), ("Sharps.pdf", pdf("sharps")), keeper="sam"))
+    h.update_record(sam, d, {"status": "review"})
+    decide(h, d, "return", "amara", note="Say who signs it", workflow="dms-document")
+    h.update_record(sam, d, {"status": "review"})
+    decide(h, d, "approve", "amara", workflow="dms-document")
+    h.update_record(sam, d, {"status": "draft", "revision_reason": "Gloves"})
+    assert read(h, d)["revision"] == 2
+    return d
+
+
+def test_a_return_which_nobody_signs_says_whose_decision_it_was_and_is_one_group_with_what_its_edge_wrote(dms):
+    h = dms
+    got = h.history_rows(M(h, "sam"), _returned_then_revised(h))
+    back = next(r for r in got if r["kind"] == "move" and (r["before"], r["after"]) == ("In review", "Draft"))
+    assert back["actor"]["kind"] == "automation" and back["actor"]["name"] == "the Control a document workflow"
+    assert (back["actor"]["via"]["id"], back["actor"]["via"]["name"]) == ("amara", "Amara Okafor")
+    group = [r for r in got if r["group"] == back["group"]]
+    assert group[0] is back and [(r["change"], r["after"]) for r in group[1:]] == [("Returned because", "Say who signs it")]
+    assert group[1]["actor"]["via"] == back["actor"]["via"]
+    assert not [r for r in got if r["kind"] == "signature" and r["group"] == back["group"]]
+
+
+def test_every_automatic_write_of_a_decision_or_a_move_says_whose_it_was_however_many_steps_lie_between(dms):
+    h = dms
+    got = h.history_rows(M(h, "sam"), _returned_then_revised(h))
+    out = next(r for r in got if r["kind"] == "move" and r["after"] == "Released")
+    wrote = {r["change"]: r["actor"]["via"]["id"] for r in got if r["group"] == out["group"] and r["kind"] == "field"}
+    assert wrote.keys() >= {"Revision", "Released on", "Review by"} and set(wrote.values()) == {"amara"}   # the second step's too
+    revise = next(r for r in got if r["kind"] == "move" and r["before"] == "Released")
+    group = [r for r in got if r["group"] == revise["group"]]
+    assert group[0] is revise and revise["actor"]["id"] == "sam" and revise["actor"]["via"] is None   # sam moved it, by hand
+    auto = {r["change"]: (r["before"], r["after"], r["actor"]["via"]["id"]) for r in group if r["actor"]["kind"] == "automation"}
+    assert auto["Revision"] == ("1", "2", "sam") and auto["Released on"][1:] == ("—", "sam")   # what the move set going is with it
+
+
+def test_what_a_wait_that_ended_set_going_is_said_to_be_no_ones_move(yard):
+    from nova.history import _Build
+    hub = yard
+    ref = made(hub)
+    flow = {"id": "workflow:yard-job@v1", "kind": "automation", "name": "Yard job"}
+
+    def told(actor, action, cause):
+        return hub.track.append(actor, action, ref, cause=cause, data={"step": "x"})
+    decided = told(ann(hub), "gate.decided", None)
+    one = told(flow, "action.ran", decided)
+    two = told(flow, "action.ran", one)
+    waited = told(flow, "step.done", two)     # its time came
+    late = told(flow, "action.ran", waited)
+    b = _Build(hub, ann(hub), hub.type_at(hub._type("Entry"), ref), ref)
+    begun = b._begun({decided, one, two, waited, late, 10 ** 9})
+    assert [(begun[s] or {}).get("seq") for s in (decided, one, two)] == [decided] * 3
+    assert begun[waited] is None and begun[late] is None and begun[10 ** 9] is None
+
+
+def test_whose_move_set_the_automations_going_is_read_once_for_each_step_of_the_way_not_for_each_write(yard, monkeypatch):
+    from nova import store
+    from nova.history import _Build
+    hub = yard
+    ref = made(hub)
+    flow = {"id": "workflow:yard-job@v1", "kind": "automation", "name": "Yard job"}
+    vias = set()
+    for _ in range(12):
+        seq = hub.track.append(ann(hub), "gate.decided", ref, data={})
+        for _ in range(2):
+            seq = hub.track.append(flow, "action.ran", ref, cause=seq, data={})
+        vias.add(seq)
+    b = _Build(hub, ann(hub), hub.type_at(hub._type("Entry"), ref), ref)
+    asked, find = [], store.Collection.find
+    monkeypatch.setattr(store.Collection, "find", lambda self, *a, **k: (asked.append(self.name), find(self, *a, **k))[1])
+    begun = b._begun(vias)
+    assert {e["actor"] for e in begun.values()} == {"ann"} and len({e["seq"] for e in begun.values()}) == 12
+    assert asked == ["events"] * 3   # the step, the one before it, and the decision
+
+
+def test_a_save_of_several_names_the_others_and_never_the_one_who_saved_it_again(yard):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"log": "one"}, authors=["ann"])
+    hub.update_record(ann(hub), ref, {"log": "two"}, authors=["ann", "eli"])
+    alone, both = rows(hub, "ann", ref, field="log")
+    assert alone["actor"]["authors"] == [] and alone["actor"]["members"] == {"ann": "Ann Lowe"}
+    assert both["actor"]["authors"] == ["Eli Munro"] and both["actor"]["members"] == {"ann": "Ann Lowe", "eli": "Eli Munro"}
+    assert actor_line(both["actor"]) == "Ann Lowe with Eli Munro" and actor_line(alone["actor"]) == "Ann Lowe"
+
+
+def test_a_member_is_found_by_every_row_that_names_them_and_a_kind_of_actor_by_who_did_it(dms):
+    h = dms
+    got = h.history_rows(M(h, "sam"), _returned_then_revised(h))
+
+    def found(actor):
+        return [r for g in arrange(got, {"actor": actor}, h.engine.zone()) for r in g]
+    hers = found("amara")   # her signature, and what her two decisions set going
+    assert {r["kind"] for r in hers} == {"signature", "move", "field"} and all("amara" in r["actor"]["members"] for r in hers)
+    assert ("Status", "Draft") in [(r["change"], r["after"]) for r in hers]   # her return is found
+    assert {r["actor"]["kind"] for r in found("people")} == {"person"} and {r["actor"]["kind"] for r in found("automations")} == {"automation"}
+    assert len(found("people")) + len(found("automations")) == len(got)
+
+
+def test_a_file_saved_again_under_its_name_is_a_row_of_its_own_saying_which_version_and_by_whom(yard, monkeypatch):
+    """What a save in Collabora does: the attachment names a new blob and keeps its name (issue #193). (A real save of comments
+    only, by an agent's seat: tests/test_coedit_authors.py.)"""
+    from nova.integrations.wopi import COMMENTED_BY, EDITED_BY
+    hub = yard
+    hub.authz.write([("group:can-all", "member", "member:yard-agent")])
+    one = hub.add_file(ann(hub), "Entry", b"first photo", "dock.jpg", "image/jpeg")
+    two = hub.add_file(ann(hub), "Entry", b"second photo", "dock.jpg", "image/jpeg")
+    three = hub.add_file(ann(hub), "Entry", b"third photo", "dock.jpg", "image/jpeg")
+    four = hub.add_file(ann(hub), "Entry", b"fourth photo", "dock.jpg", "image/jpeg")
+    ref = made(hub)
+    monkeypatch.setattr(hub, "writes_directly", lambda member: True)   # (the agent's save is made through a run: not what is tried here)
+    hub.update_record(ann(hub), ref, {"photo": one})
+    hub.update_record(ann(hub), ref, {"photo": two}, comment=EDITED_BY + "Ann Lowe")
+    hub.update_record(M(hub, "yard-agent"), ref, {"photo": three}, comment=EDITED_BY + "Estimating agent", _files=(three["blob"],))
+    hub.update_record(ann(hub), ref, {"photo": four}, comment=COMMENTED_BY + "Ann Lowe")
+    hub.db.record_versions.update({"_id": f"{ref}@5"}, {"$set": {"commented": True}})   # (as ``_commented`` marks it, in review)
+    got = rows(hub, "ann", ref, kind="file")
+    assert [r["version"] for r in got] == [2, 3, 4, 5]
+    assert got[0]["after"] == "dock.jpg" and "saved" not in got[0]      # its first file: nothing to tell apart
+    assert [r["after"] for r in got[1:]] == ["dock.jpg (version 3)", "dock.jpg (version 4)", "dock.jpg (version 5, comments only)"]
+    assert [r["before"] for r in got[1:]] == ["dock.jpg"] * 3 and [r["full_after"] for r in got] == [r["after"] for r in got]
+    assert [(r["actor"]["kind"], r["actor"]["name"]) for r in got[1:]] == [("person", "Ann Lowe"), ("agent", "Estimating agent"), ("person", "Ann Lowe")]
+    assert [f["blob"] for f in got[2]["before_files"]] == [two["blob"]] and [f["blob"] for f in got[2]["after_files"]] == [three["blob"]]
+    again = rows(hub, "ann", ref, kind="file")      # saved with the very same file: nothing changed, no row
+    hub.update_record(ann(hub), ref, {"photo": four, "note": "Rounds, again"})
+    assert len(rows(hub, "ann", ref, kind="file")) == len(again)

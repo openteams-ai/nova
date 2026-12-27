@@ -244,20 +244,46 @@ REPLY_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["b
                 "properties": {"body": {"type": "string", "maxLength": 5000}}}
 
 
-def reply_prompt(agent: dict, ctx: dict, organization: str = "the organization", rules=(), feedback=()) -> tuple[str, str]:
+_ENVELOPE_LINE = re.compile(r"""^\s*(?:[{}\]"'`,]*|["'*_`]*(reason|escalate)["'*_`]*\s*[:=].*)$""", re.I)
+_ESCALATE_LINE = re.compile(r"""^\s*["'*_`]*escalate["'*_`]*\s*[:=]\s*["']?(true|false)\b""", re.I)
+
+
+def clean_reply_body(text: str) -> str:
+    """A reply's ``body`` without the answer's own envelope, which a small model sometimes writes into it as lines at
+    its end (``Reason: ...`` and ``Escalate: false``, with a stray brace or blank lines after). The lines are cut
+    only when they include an ``Escalate: true|false`` line, so a reply that merely ends with the word "Reason:" is left
+    as written. Cut, not asked again: what is left is the model's own answer, and a second ask costs a call for nothing."""
+    lines = str(text or "").strip().splitlines()
+    i = len(lines)
+    while i and _ENVELOPE_LINE.match(lines[i - 1]):
+        i -= 1
+    if any(_ESCALATE_LINE.match(ln) for ln in lines[i:]):
+        lines = lines[:i]
+    return "\n".join(lines).strip()
+
+
+def reply_prompt(agent: dict, ctx: dict, organization: str = "the organization", rules=(), feedback=(),
+                 system: str = REPLY_SYSTEM) -> tuple[str, str]:
     """The system prompt and the prompt for answering a mention: ``ctx`` is what the agent was given
-    (:meth:`nova.mentions.Mentions.context`). ``feedback``: why its last reply was not accepted."""
+    (:meth:`nova.mentions.Mentions.context`). ``feedback``: why its last reply was not accepted. ``system``: the system prompt's
+    text when it is not the answer's (what the agent reads first has its own, with the same places to fill)."""
     extra = "".join(f"\n- {str(r).strip()}" for r in rules or () if str(r).strip())
-    system = REPLY_SYSTEM.format(name=agent.get("name", agent.get("id", "an agent")), organization=organization,
-                                 sponsor=agent.get("sponsor") or "a person", rules=extra)
+    system = system.format(name=agent.get("name", agent.get("id", "an agent")), organization=organization,
+                           sponsor=agent.get("sponsor") or "a person", rules=extra)
     m = ctx.get("mention") or {}
     follow_up = bool(m.get("follow_up"))  # a person's reply in a thread the agent is in, with no @ to it
+    inside = str(m.get("anchor") or "").startswith("file:")  # a comment written inside an office file
     parts = [f"{m.get('by') or 'A member'} " + ("replied in a thread you are in on" if follow_up else "mentioned you on")
              + f" the record {m.get('ref') or ''}"
              + (f", on its field {m['field']}" if m.get("field") else "")
              + (f", about its file {m['file']}" if m.get("file") else "") + ".",
              ("This is a follow-up in a thread you answered before. Your earlier replies are marked as yours.\n"
-              "Their reply:\n" if follow_up else "The words around your name:\n") + (m.get("around") or "(none)")]
+              "Their reply:\n" if follow_up else "Their comment:\n" if inside else "The words around your name:\n")
+             + (m.get("around") or "(none)")]
+    if inside:
+        parts.append("The comment is written inside the file, " + (
+            "on what the context gives as the mention's passage." if m.get("passage") else
+            "on no marked words of it: if the part it is about matters, look for it in the file."))
     data = {k: ctx[k] for k in ("mention", "record", "thread", "document", "read") if ctx.get(k) is not None}
     parts.append("<context>\n" + json.dumps(data, indent=1, default=str) + "\n</context>")
     if feedback:
@@ -1344,8 +1370,8 @@ def _said(exc: Exception) -> str:
 
 
 class ModelGateway:
-    """``scripted=True``: every agent answers from the pack's stand-ins, whatever its profile names. For building a
-    past without a model, never for live work."""
+    """``scripted=True``: every agent answers from the pack's stand-ins, whatever its profile names. For tests and
+    a scratch instance, never for live work."""
 
     OFFERED_FOR = 60  # seconds a list of the models offered is kept before the servers are asked again
 
@@ -1704,14 +1730,15 @@ class ModelGateway:
             out = {**out, "answer": {**out["answer"], **given, **said}}
         return {**out, "model": spec}
 
-    def reply_system(self, agent: dict, ctx: dict, organization: str = "the organization", feedback=()) -> tuple[str, str]:
-        """The system prompt and the prompt of an answer to a mention (:func:`reply_prompt`) with the organization's rules
-        and, for a web agent, the rules of one (what it reads here may be words from outside)."""
+    def reply_system(self, agent: dict, ctx: dict, organization: str = "the organization", feedback=(),
+                     system: str = REPLY_SYSTEM) -> tuple[str, str]:
+        """The system prompt and the prompt of an answer to a mention (:func:`reply_prompt`, ``system`` as there) with the
+        organization's rules and, for a web agent, the rules of one (what it reads here may be words from outside)."""
         pack = getattr(self.hub, "pack", None)
         rules = list((pack.organization.get("agent_rules") if pack else None) or [])
         if self.hub is not None and self.hub.is_web_agent(agent):
             rules += web_access.reply_rules(self.hub, agent)
-        return reply_prompt(agent, ctx, organization, rules, feedback)
+        return reply_prompt(agent, ctx, organization, rules, feedback, system)
 
     def reply(self, agent: dict, ctx: dict, organization: str = "the organization", feedback=(), thinking=None,
               audit=None) -> dict:
@@ -1736,6 +1763,8 @@ class ModelGateway:
             self._told(audit, sent, "reply", error=exc)
             raise
         self._told(audit, sent, "reply", out)
+        if isinstance(out.get("answer"), dict) and isinstance(out["answer"].get("body"), str):
+            out = {**out, "answer": {**out["answer"], "body": clean_reply_body(out["answer"]["body"])}}
         return {**out, "model": spec}
 
     def chat(self, agent: dict, system: str, messages: list[dict], tools: list[dict], ctx: dict | None = None,

@@ -208,3 +208,45 @@ def test_a_chain_of_over_a_thousand_replies_listed_child_first_is_still_read_who
     assert len({x["key"] for x in c}) == n
     (t,) = filecomments.threads(c)
     assert len(t["comments"]) == n
+
+
+def _odt_file(body: str) -> bytes:
+    ns = " ".join(f'xmlns:{k}="{v}"' for k, v in {
+        "office": "urn:oasis:names:tc:opendocument:xmlns:office:1.0", "text": "urn:oasis:names:tc:opendocument:xmlns:text:1.0",
+        "dc": "http://purl.org/dc/elements/1.1/", "xlink": "http://www.w3.org/1999/xlink"}.items())
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("content.xml", f"<office:document-content {ns}><office:body><office:text>{body}</office:text></office:body>"
+                                  "</office:document-content>")
+    return out.getvalue()
+
+
+def test_the_blanks_collabora_writes_as_elements_are_in_an_odt_comments_words_and_its_sent_key_is_as_it_was():
+    """Collabora writes the blank after a mention as ``<text:s/>``: read without it, "@Tom Reid" and "is" run together, and
+    the comment is not found again in the editor's own list. The sent key is still made of the words without the blanks: a
+    comment noted as sent before Nova read them is not sent once more."""
+    note = ('<office:annotation><dc:creator>Avery Tremblay</dc:creator><dc:date>2026-12-15T09:00:00</dc:date>\n'
+            '<text:p><text:a xlink:href="http://h/team/tom">@Tom Reid</text:a><text:s/>is it right?<text:tab/>Or<text:s text:c="3"/>'
+            'not?</text:p>\n<text:p>Please<text:line-break/>say</text:p></office:annotation>')
+    (c,) = filecomments.comments_in(_odt_file(f"<text:p>One.{note}</text:p>"), "odt")
+    assert c["text"] == "@Tom Reid is it right?\tOr   not?\nPlease\nsay"
+    assert c["sent_key"] == filecomments._hash(c["key"], "@Tom Reidis it right?Ornot?\nPleasesay") and "_told" not in c
+
+
+def test_a_passage_over_several_paragraphs_keeps_its_lines_tabs_and_blanks_in_both_formats():
+    odt = _odt_file(
+        '<text:p>Before. <office:annotation office:name="n"><dc:creator>A</dc:creator><dc:date>2026-12-15T09:00:00</dc:date>'
+        '<text:p>why<text:s/>so?</text:p></office:annotation>The pump<text:tab/>runs.</text:p><text:p>The<text:s text:c="2"/>valve'
+        '<text:line-break/>closes<office:annotation-end office:name="n"/> here.</text:p>')
+    assert filecomments.comments_in(odt, "odt")[0]["passage"] == "The pump\truns.\nThe  valve\ncloses"
+    ref = '<w:commentRange%s w:id="0"/>'
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("word/comments.xml", f'<w:comments xmlns:w="{W}"><w:comment w:id="0" w:author="A" w:date="2026-12-15T09:00:00Z">'
+                                        "<w:p><w:r><w:t>why?</w:t></w:r></w:p></w:comment></w:comments>")
+        z.writestr("word/document.xml", (
+            f'<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>Before. </w:t></w:r>{ref % "Start"}<w:r><w:t>The pump</w:t><w:tab/>'
+            '<w:t>runs.</w:t></w:r></w:p><w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr><w:r><w:t>The valve'
+            f'</w:t><w:br/><w:t>closes</w:t></w:r>{ref % "End"}<w:r><w:t> here.</w:t></w:r></w:p></w:body></w:document>'))
+    # the tab stop in the second paragraph's properties is no tab of its words
+    assert filecomments.comments_in(out.getvalue(), "docx")[0]["passage"] == "The pump\truns.\nThe valve\ncloses"

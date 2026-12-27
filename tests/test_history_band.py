@@ -8,6 +8,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from chrome_helper import app_css, chrome_json
+
 from conftest import M
 from nova.web import assets, history_band
 from test_history_page import history, web  # noqa: F401 - the fixture
@@ -56,6 +58,22 @@ def test_a_tick_stands_where_its_change_happened_and_changes_of_a_kind_in_one_pl
     assert field["count"] == 2 and "2 changes" in field["words"] and comment["count"] == 1 and comment["shape"] == "ring"
     assert len({t["shape"] for t in lay["ticks"]}) == 4   # a shape for each kind, so none is told by colour alone
     assert history_band.layout([], [tick(1)])["ticks"] == []
+
+
+def test_ticks_of_two_kinds_in_one_place_go_down_a_row_each_so_no_shape_lies_on_another():
+    stages = [stage("Open", 10, now=True)]
+    lay = history_band.layout(stages, [tick(5, "signature"), tick(5, "field"), tick(5.001, "move"), tick(9, "comment")])
+    at = {t["kind"]: (round(t["x"]), t["row"]) for t in lay["ticks"]}
+    assert [at[k][1] for k in ("field", "move", "signature")] == [0, 1, 2] and at["comment"][1] == 0   # one apart starts at the top again
+    one = history_band.layout(stages, [tick(5, "field"), tick(5.1, "field"), tick(9, "move")])
+    assert [t["row"] for t in one["ticks"]] == [0, 0, 0] and lay["height"] == one["height"] + 2 * history_band.ROW_H   # a kind may touch itself
+    svg = history_band.draw(lay, say=str, kinds=[(k, "", k.title()) for k in history_band.SHAPES], title="t")
+    top = {k: float(y) for k, y in re.findall(r'<g class="hist-tick (\w+)"><(?:circle [^>]*cy="|rect [^>]* y="|polygon points="[\d.]+,)([\d.]+)', svg)}
+    row = lambda n: history_band.TICK_Y + n * history_band.ROW_H  # noqa: E731
+    assert (top["field"], top["move"], top["signature"]) == (row(0), row(1) - history_band.MARK, row(2) - history_band.MARK)   # drawn there too
+    # the legend is under the last row, inside the drawing
+    legend = [float(y) for y in re.findall(r'hist-key \w+">.*?<text x="[\d.]+" y="([\d.]+)">', svg)]
+    assert len(legend) == 4 and min(legend) > history_band.TICK_Y + 2 * history_band.ROW_H + 2 * history_band.MARK and max(legend) < lay["height"]
 
 
 # ------------------------------------------------------------------------------------------------ the page
@@ -117,8 +135,8 @@ def test_a_narrow_screen_gets_the_same_stages_as_a_strip_in_place_of_the_drawing
         ("Open", "2026-12-01 13:00"), ("In review", "2026-12-03 13:00"), ("Open", "2026-12-08 13:00")]
     assert "<li class=now>" in strip
     css = assets.CSS
-    assert ".hist-strip{display:none}" in css
-    assert "@media (max-width:640px){.hist-band .hist-svg{display:none}.hist-strip{display:flex}}" in css
+    assert ".hist-band .hist-strip{display:none" in css
+    assert "@media (max-width:640px){.hist-band .hist-svg{display:none}.hist-band .hist-strip{display:flex}}" in css
 
 
 def test_a_record_of_a_type_with_no_lifecycle_has_no_band(yard, web):
@@ -128,3 +146,29 @@ def test_a_record_of_a_type_with_no_lifecycle_has_no_band(yard, web):
     page = history(web, hub, "una", vessel)
     assert "history-table" in page and "hist-band" not in page and "hist-svg" not in page
     assert "hist-band" in history(web, hub, "ann", made(hub))
+
+
+@pytest.mark.parametrize("width, svg, strip", [(1440, "block", "none"), (390, "none", "flex")])
+def test_a_wide_screen_shows_only_the_drawing_and_a_narrow_one_only_the_strip_as_the_browser_computes_it(yard, web, width, svg, strip):
+    hub = yard
+    page = history(web, hub, "ann", _two_stages(hub))
+    band = re.search(r'<section class="hist-band".*?</section>', page, re.S).group(0)   # (the later .jr-strip rule must not win)
+    script = ("document.getElementById('out').textContent = JSON.stringify({"
+              "svg: getComputedStyle(document.querySelector('.hist-band .hist-svg')).display,"
+              "strip: getComputedStyle(document.querySelector('.hist-band .hist-strip')).display});")
+    doc = (f"<!doctype html><meta charset=utf-8><style>{app_css()}</style><body>{band}<pre id=out></pre>"
+           f"<script>window.addEventListener('load', () => {{ {script} }});</script></body>")
+    assert chrome_json(doc=doc, window=(width, 800)) == {"svg": svg, "strip": strip}
+
+
+def test_the_strip_keeps_a_stage_its_mark_and_its_date_apart(yard, web):
+    """On a narrow screen a stage's name used to touch its date, and the ring of the current one to lie over it; the mark before
+    the next stage stands as far from the date before it."""
+    hub = yard
+    page = history(web, hub, "ann", _two_stages(hub))
+    band = re.search(r'<section class="hist-band".*?</section>', page, re.S).group(0)
+    script = """[getComputedStyle(document.querySelector('.hist-strip')).columnGap].concat([...document.querySelectorAll('.hist-strip li')].map(li => {
+      const [loz, date] = [...li.children].map(c => c.getBoundingClientRect()); return Math.round(date.left - loz.right); }))"""
+    doc = (f"<!doctype html><meta charset=utf-8><style>{app_css()}</style><body>{band}<pre id=out></pre><script>"
+           f"window.addEventListener('load', () => {{ document.getElementById('out').textContent = JSON.stringify({script}); }});</script></body>")
+    assert chrome_json(doc=doc, window=(390, 800)) == ["6px", 6, 6, 6]

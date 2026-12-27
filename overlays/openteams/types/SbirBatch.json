@@ -372,14 +372,14 @@
       "type": "text",
       "by": "workflow",
       "show": true,
-      "help": "said in words when SBIR.gov could not be read three times in a row: attach the month's export instead"
+      "help": "what SBIR.gov's website and its public API each said, when neither could be read three times in a row: attach the month's export instead"
     },
     {
       "name": "export",
       "label": "The month's export",
       "type": "attachment",
       "accept": ["json", "csv"],
-      "help": "when the API does not answer: the file the Download button on SBIR.gov's topic search (www.sbir.gov/topics) gives (a CSV with a topic on each row; JSON in the API's shape also reads). Attach it, then choose Load the export. Attached before the topics are collected, it is read in place of SBIR.gov: the way in for a topic SBIR.gov does not list yet"
+      "help": "when SBIR.gov does not answer: the file the Download button on SBIR.gov's topic search (www.sbir.gov/topics) gives (a CSV with a topic on each row; JSON in the API's shape also reads). Attach it, then choose Load the export. Attached before the topics are collected, it is read in place of SBIR.gov: the way in for a topic SBIR.gov does not list yet"
     },
     {
       "remark": "show: the collector's own copy, kept on the record for checking the month later; not a thing a reader needs on the page",

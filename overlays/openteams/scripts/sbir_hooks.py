@@ -1,4 +1,4 @@
-"""SBIR opportunities: a monthly batch of new SBIR and STTR topics (collected by the clock from SBIR.gov's public API, or read
+"""SBIR opportunities: a monthly batch of new SBIR and STTR topics (collected by the clock from SBIR.gov, its website first and then its public API, or read
 from an export a person attaches), an analyst agent's review of them against the company's own controlled documents (read through the step's sources), and the submissions the lead
 picks from it: each accepted topic becomes an SBIR submission, a package of the submission template's documents that the analyst agent
 fills field by field before the SME finishes it, a manager signs it off, document control releases it and the lead submits it to the agency. Which agencies,
@@ -10,7 +10,7 @@ submission's documents with the analyst's answers, write the closed batch's summ
 or the agency's answer),
 ``PROVIDERS`` (what the analyst is shown: the topics, framed as words from outside, and a submission's kept review; what the researcher is shown: the topics alone), ``GUARDS`` (the hard
 rules on its drafts and on a person's decisions on them, and the monthly start's own words), ``STANDINS`` (the model-free analyst),
-``TICKS`` (the collection, every 60 seconds, one page at a time), ``OUTSIDE`` and ``UNREAD``. The other ``sbir_*.py`` scripts
+``TICKS`` (the collection, every 60 seconds, one ask at a time), ``OUTSIDE`` and ``UNREAD``. The other ``sbir_*.py`` scripts
 hold what these call.
 
 The agent only drafts. What it reads of a stranger's words reaches it through ``OUTSIDE`` (below), so the core checks that every
@@ -80,6 +80,7 @@ ACTION_PARAMS = {
     ],
     "openteams.sbir-fill-document": [
         {"name": "fields", "label": "Answers", "type": "json", "help": "the analyst's answers, one line each, TAG | value, with [[DOC-12]] citations; text or a list of lines, {{<step>.fields}}"},
+        {"name": "rows", "label": "More rows of its tables", "type": "json", "help": "one line for each item beyond the rows a table has, TAG | cell | cell, with [[DOC-12]] citations, {{<step>.rows}}; added after the table's last row, a wrong one left out and named in a comment"},
         {"name": "gaps", "label": "What it could not establish", "type": "text", "help": "what the analyst could not establish, {{<step>.gaps}}; kept as a comment on the submission"},
         {"name": "notes", "label": "Why fields are blank", "type": "json", "help": "one line for each question about a field, TAG | missing, decision or check | the words, {{<step>.notes}}; written into the document as comments at the fields"},
         {"name": "figures", "label": "Figures", "type": "json", "help": "figures the analyst drew, as data, {{<step>.figures}}; checked by document control and ignored when a person did the step"},
@@ -207,11 +208,14 @@ UNREAD = {"openteams.sbir-write-draft": {
                        "address it had not opened taken out, and keeps the same words on the batch by topic, for the lead to read while assigning "
                        "the topics"},
           "openteams.sbir-fill-document": {
-              "params": ["fields", "notes", "gaps", "figures", "left_blank", "by", "agent", "by_kind", "outside"],
+              "params": ["fields", "rows", "notes", "gaps", "figures", "left_blank", "by", "agent", "by_kind", "outside"],
               "words": "writes the fields the analyst agent answered, as it answered them, into the one draft document of the submission "
                        "its chunk is of, while the submission is drafting (each field it left empty marked {REQUIRES INPUT} in red, "
                        "the document's history saying the analyst agent filled them and, beside each field, which of the documents it was shown the "
-                       "answer cited, the citations taken out of the words), and its notes on those fields (what is missing, what a person has "
+                       "answer cited, the citations taken out of the words); rows it gave for a table of that document that is a list of "
+                       "items, as it gave them: plain rows, not tracked changes, each a copy of the table's last row with its own words, added after it "
+                       "once, at most 20 rows in a table or as many as its template says, an empty cell marked the same way (only a table with a "
+                       "field of the chunk; a wrong row is left out and named in a comment); and its notes on those fields (what is missing, what a person has "
                        "to decide, what to check) as comments in that document at the fields, under its name; what concerns the chunk as "
                        "a whole, any document it cited that it was not shown and any note that could not be placed, as a comment on the "
                        "submission, and, when nothing is left to fill, a count of what is left for a person, for the SME to read, finish "

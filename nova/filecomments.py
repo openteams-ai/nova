@@ -70,9 +70,11 @@ def reads(ext: str) -> bool:
 
 def comments_in(data: bytes, ext: str) -> list[dict]:
     """The comments of an office file (a Word or OpenDocument text, a spreadsheet, a presentation), in file order, each
-    as ``{"key", "author", "date", "parent", "sent_key", "resolved", "text", "links"}``: the words and the addresses of
-    the links in them, and where the comment sits in its thread. ``parent`` is the ``key`` of the comment it replies to
-    ('' for the first of a thread). ``[]`` for any other kind of file, and for a file that is not read. A spreadsheet's
+    as ``{"key", "author", "date", "parent", "sent_key", "resolved", "text", "links", "passage"}``: the words and the
+    addresses of the links in them, and where the comment sits in its thread. ``passage`` is what the comment is attached
+    to: the words of the document in its range ('' for a comment at a point, and for a reply), a workbook's cell
+    (``sheet \u201cRates\u201d, cell B2``) or a deck's slide (``slide 3``), named as ``filetext`` names them in the file's
+    text. ``parent`` is the ``key`` of the comment it replies to ('' for the first of a thread). ``[]`` for any other kind of file, and for a file that is not read. A spreadsheet's
     and a presentation's comments have no ``links`` and no parent (Collabora writes neither); an Excel note's identity
     is its author and words (not its cell, which moves; two notes of one author with the same words are one). A Word file's comments come in the order of their references in
     the document (then by date), an OpenDocument text's in document order.
@@ -120,7 +122,7 @@ def _keyed(rows: list[dict], parents: list[int | None]) -> list[dict]:
     for i, r in enumerate(rows):
         r.setdefault("passage", "")
         r["key"] = keys[i]
-        r["sent_key"] = _hash(r["key"], r["text"])
+        r["sent_key"] = _hash(r["key"], r.pop("_told", r["text"]))
     return rows
 
 
@@ -240,18 +242,23 @@ def _docx_ranges(doc) -> dict[str, str]:
     """The words each comment is attached to, by its ``w:id``: what lies between its ``commentRangeStart`` and its
     ``commentRangeEnd`` in ``word/document.xml``. A point comment (a reference only) has none."""
     W = "{%s}" % _W
+    # as ``filetext._docx_text`` reads the document: its words, tabs and breaks, and a line for each paragraph
+    said = {W + "t": None, W + "tab": "\t", W + "br": "\n", W + "cr": "\n", W + "p": "\n"}
     open_: dict[str, list[str]] = {}
     out: dict[str, str] = {}
+    styling = 0  # depth within a paragraph's properties, whose ``w:tab`` is a tab stop and not a tab
     for kind, el in _walk(doc):
-        if kind != "start":
+        if kind != "text" and el.tag == W + "pPr":
+            styling += 1 if kind == "start" else -1
+        if kind != "start" or styling:
             continue
         if el.tag == W + "commentRangeStart" and el.get(W + "id") is not None:
             open_[el.get(W + "id")] = []
         elif el.tag == W + "commentRangeEnd" and el.get(W + "id") in open_:
             out[el.get(W + "id")] = "".join(open_.pop(el.get(W + "id"))).strip()[:MAX_PASSAGE]
-        elif el.tag == W + "t" and open_ and el.text:
+        elif open_ and el.tag in said:
             for words in open_.values():
-                words.append(el.text)
+                words.append(el.text or "" if said[el.tag] is None else said[el.tag])
     return out
 
 
@@ -259,7 +266,7 @@ def _odt_ranges(root) -> dict[str, str]:
     """The words each named annotation is attached to, by its ``office:name``: what lies between the annotation and its
     ``office:annotation-end``. An annotation with no name or no end (a point comment) has none. The words of the
     annotations themselves are not part of any range."""
-    O = "{%s}" % _OFFICE
+    O, T = "{%s}" % _OFFICE, "{%s}" % _TEXT
     open_: dict[str, list[str]] = {}
     out: dict[str, str] = {}
     inside = 0  # depth within an annotation, whose own words are not the document's
@@ -272,9 +279,73 @@ def _odt_ranges(root) -> dict[str, str]:
             inside -= 1
         elif kind == "start" and el.tag == O + "annotation-end" and el.get(O + "name") in open_:
             out[el.get(O + "name")] = "".join(open_.pop(el.get(O + "name"))).strip()[:MAX_PASSAGE]
-        if kind == "text" and not inside:
-            for words in open_.values():
-                words.append(el)
+        if inside or not open_ or kind == "end":
+            continue
+        if kind == "text":
+            said = el
+        elif el.tag in (T + "p", T + "h", T + "line-break"):
+            said = "\n"
+        elif el.tag in (T + "s", T + "tab"):
+            said = _odt_space(el)
+        else:
+            continue
+        for words in open_.values():
+            words.append(said)
+    return out
+
+
+def _odt_space(el) -> str:
+    """The blanks an OpenDocument ``text:s`` (its count is the file's: bounded) or ``text:tab`` stands for."""
+    if el.tag == "{%s}tab" % _TEXT:
+        return "\t"
+    n = el.get("{%s}c" % _TEXT) or "1"
+    return " " * (min(int(n), 100) if n.isdecimal() and len(n) < 9 else 1)
+
+
+def _odt_words(p) -> str:
+    """The words of one paragraph of an annotation, the blanks written as elements (``text:s``, as Collabora writes the
+    one after a mention) among them."""
+    T = "{%s}" % _TEXT
+    out = []
+    for kind, el in _walk(p):
+        if kind == "end" and el is p:
+            break  # what follows is the paragraph's tail
+        if kind == "text":
+            out.append(el)
+        elif kind == "start" and el.tag in (T + "s", T + "tab"):
+            out.append(_odt_space(el))
+        elif kind == "start" and el.tag == T + "line-break":
+            out.append("\n")
+    return "".join(out)
+
+
+def _cell_place(sheet: str, cell: str) -> str:
+    """Where a workbook's comment is, in words, as ``filetext`` names the sheets, rows and columns of its text."""
+    return f"sheet \u201c{sheet[:100]}\u201d, cell {cell[:12]}" if sheet else f"cell {cell[:12]}"
+
+
+def _odf_places(root) -> dict:
+    """Where each annotation of an OpenDocument spreadsheet or presentation is, by its element: its cell, or its slide."""
+    O, D, T = "{%s}" % _OFFICE, "{%s}" % filetext._ODF_DRAW, "{%s}" % filetext._ODF_TABLE
+    out: dict = {}
+
+    def times(el, what: str) -> int:
+        n = el.get(T + what) or "1"
+        return max(int(n), 1) if n.isdecimal() and len(n) < 9 else 1
+    for table in root.iterfind(f"{O}body/{O}spreadsheet/{T}table"):
+        row_no = 1
+        for row in filetext._odf_rows(table):
+            col = 0
+            for cell in row:
+                if cell.tag not in (T + "table-cell", T + "covered-table-cell"):
+                    continue
+                for a in cell.iterfind(O + "annotation"):
+                    out[a] = _cell_place(table.get(T + "name") or "", f"{filetext._col_letters(col)}{row_no}")
+                col += times(cell, "number-columns-repeated")
+            row_no += times(row, "number-rows-repeated")
+    for n, page in enumerate(root.iterfind(f"{O}body/{O}presentation/{D}page"), 1):
+        for tag in (O + "annotation", "{%s}annotation" % _OOO):
+            out.update({a: f"slide {n}" for a in page.iterfind(tag)})
     return out
 
 
@@ -283,13 +354,14 @@ def _odt(zf: zipfile.ZipFile) -> list[dict]:
     if root is None:
         return []
     ranges = _odt_ranges(root)
+    places = _odf_places(root)
     O, L = "{%s}" % _OFFICE, "{%s}" % _LOEXT
     out, names, wanted = [], [], []
     notes = {O + "annotation", "{%s}annotation" % _OOO}  # a text's and a sheet's, and a slide's (Impress writes its own)
     for a in (el for el in root.iter() if el.tag in notes):
         if len(out) >= MAX_COMMENTS:
             break
-        paras = ["".join(p.itertext()) for p in a.iter("{%s}p" % _TEXT)]
+        paras = list(a.iter("{%s}p" % _TEXT))
         links = [x.get("{%s}href" % _XLINK) for x in a.iter("{%s}a" % _TEXT) if x.get("{%s}href" % _XLINK)]
         who, when = a.find("{%s}creator" % _DC), a.find("{%s}date" % _DC)
         names.append(a.get(O + "name") or "")
@@ -299,9 +371,12 @@ def _odt(zf: zipfile.ZipFile) -> list[dict]:
                 "author": (who.text or "") if who is not None else "",
                 "date": (when.text or "") if when is not None else "",
                 "resolved": (a.get(L + "resolved") or "") == "true",
-                "text": "\n".join(paras).strip()[:MAX_WORDS],
+                "text": "\n".join(map(_odt_words, paras)).strip()[:MAX_WORDS],
+                # the words the sent key is made of: without the blanks written as elements, as they were read when the
+                # comments already told were noted (else each would be told again)
+                "_told": "\n".join("".join(p.itertext()) for p in paras).strip()[:MAX_WORDS],
                 "links": links[:MAX_LINKS],
-                "passage": ranges.get(a.get(O + "name") or "", ""),
+                "passage": places.get(a) or ranges.get(a.get(O + "name") or "", ""),
                 "_n": len(out),  # which annotation it is, for ``add_reply``
                 "_name": a.get(O + "name") or "",
             }
@@ -382,7 +457,7 @@ def _xlsx(zf: zipfile.ZipFile) -> list[dict]:
     pages = [(sh.get("{%s}id" % _R), sh.get("name") or "")
              for sh in (wb.iter(S + "sheet") if wb is not None else ())][:filetext.MAX_SHEETS]
     out = []
-    for root, _name in _read_parts(budget, _comment_parts(budget, "xl/workbook.xml", pages)):
+    for root, name in _read_parts(budget, _comment_parts(budget, "xl/workbook.xml", pages)):
         authors = [(a.text or "") for a in root.iter(S + "author")]
         for c in root.iter(S + "comment"):
             if len(out) >= MAX_COMMENTS:
@@ -390,7 +465,8 @@ def _xlsx(zf: zipfile.ZipFile) -> list[dict]:
             who = c.get("authorId") or ""
             words = "".join(t.text or "" for t in c.iter(S + "t")).strip()[:MAX_WORDS]
             out.append({"author": authors[int(who)] if who.isdigit() and int(who) < len(authors) else "",
-                        "date": _hash(words), "resolved": False, "text": words, "links": []})
+                        "date": _hash(words), "resolved": False, "text": words, "links": [],
+                        "passage": _cell_place(name, c.get("ref") or "") if c.get("ref") else ""})
     return _keyed(out, [None] * len(out))
 
 
@@ -403,15 +479,17 @@ def _pptx(zf: zipfile.ZipFile) -> list[dict]:
     names = {a.get("id"): a.get("name") or "" for a in root.iter(P + "cmAuthor")} if root is not None else {}
     budget = _Inflate(zf)
     pres = budget.xml("ppt/presentation.xml")
-    pages = [(i.get("{%s}id" % _R), "") for i in (pres.iter(P + "sldId") if pres is not None else ())][:filetext.MAX_SLIDES]
+    pages = [(i.get("{%s}id" % _R), f"slide {n}")
+             for n, i in enumerate(pres.iter(P + "sldId") if pres is not None else (), 1)][:filetext.MAX_SLIDES]
     out = []
-    for cm, _name in _read_parts(budget, _comment_parts(budget, "ppt/presentation.xml", pages)):
+    for cm, name in _read_parts(budget, _comment_parts(budget, "ppt/presentation.xml", pages)):
         for c in cm.iter(P + "cm"):
             if len(out) >= MAX_COMMENTS:
                 return _keyed(out, [None] * len(out))
             t = c.find(P + "text")
             out.append({"author": names.get(c.get("authorId") or "", ""), "date": c.get("dt") or "", "resolved": False,
-                        "text": ("".join(t.itertext()) if t is not None else "").strip()[:MAX_WORDS], "links": []})
+                        "text": ("".join(t.itertext()) if t is not None else "").strip()[:MAX_WORDS], "links": [],
+                        "passage": name})
     return _keyed(out, [None] * len(out))
 
 

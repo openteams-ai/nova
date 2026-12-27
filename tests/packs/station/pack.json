@@ -8,7 +8,7 @@
   ],
   "version": "1",
   "base": "base",
-  "requires": ["dms>=66"],
+  "requires": ["dms>=88"],
   "leave_out": {
     "workflows": [
       "dms-training",

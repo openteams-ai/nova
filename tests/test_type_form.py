@@ -1,4 +1,4 @@
-"""The type form (``/define/types/<id>/edit``) says what a process needs without "Edit as JSON": the lifecycle's locked and
+"""The type form (``/define/types/<id>/edit``) says what a process needs without its text: the lifecycle's locked and
 end states, a field's decimal places, unit, default and identifier, a table's columns and rows, unique keys and checks; it
 names types by their labels; and a type under another sends back only its own part."""
 
@@ -70,7 +70,7 @@ def test_the_form_shows_every_setting_a_process_needs_and_sends_back_the_same_ty
     want = {k: v for k, v in JOB.items()}
     assert out["field"] == want["field"] and out["lifecycle"] == want["lifecycle"]
     assert out["unique"] == want["unique"] and out["check"] == want["check"]
-    # and the text editor's own button goes back to the form, the same form
+    # and the text's button "Form" goes back to the form, the same form
     again = call(server, "POST", "/define/types/build", rana,
                  form=[("source", remarks.dumps(out)), ("did", "Job"), ("note", ""), ("op", "form")])[1]
     assert _BuilderForm(again).pairs == form
@@ -129,7 +129,7 @@ def test_the_form_names_types_by_their_labels_and_a_type_page_is_headed_by_its_l
     assert '<option value="Document">Controlled document</option>' in kinds
     assert "<h1>Propose a change: Work order</h1>" in page or "Propose a change: Work order" in page
     assert "Work order" in call(server, "GET", "/define/types/Job", rana)[1].split("</h1>")[0]
-    # "Edit as JSON" sends `json`; the older `toml` is still understood
+    # "Text" sends `json`; the older `toml` is still understood
     assert 'name="op" value="json"' in page and 'value="toml"' not in page
     form = _BuilderForm(page).pairs
     for op in ("json", "toml"):

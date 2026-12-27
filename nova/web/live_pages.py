@@ -15,9 +15,9 @@ import html
 import json
 import urllib.parse
 
-from .. import keep, schema
+from .. import history, keep, schema
 from ..hub import Denied, Invalid, NotFound
-from ..live import live_fields, live_of, names, word_diff
+from ..live import live_fields, live_of, names
 from .. import markup
 from .. import decimals
 
@@ -253,6 +253,18 @@ class LivePages:
         except NotFound:
             return str(mid)
 
+    def _actor_name(self, aid) -> str:
+        """Who saved a version, in the History tab's words: a member by name, a workflow (``workflow:<id>@v<n>``) by its title (its
+        id when it is gone), the clock's work and Nova's own by theirs."""
+        aid = str(aid)
+        if aid.startswith("workflow:"):
+            wid, _, ver = aid[len("workflow:"):].partition("@v")
+            try:
+                return f"the {self.hub.workflow(wid, int(ver) if ver.isdigit() else None)[0].title or wid} workflow"
+            except Exception:  # noqa: BLE001 - a workflow since removed
+                return f"the {wid} workflow"
+        return self.hub.actor_words(aid) or self._member_name(aid)
+
     # ------------------------------------------------------------------ comments
     def _comments_panel(self, me, rt, rec, ref) -> str:
         """The comments on a page-layout record, all in one section below its text: the open threads on words (each
@@ -263,15 +275,17 @@ class LivePages:
                          for v in schema.get(rec, f["path"]) if isinstance(v, str))
         url = f"/records/{e(rt.id)}/{e(rec['id'])}"
         may_write = self.hub.may_write(me, rt.id)
+        closed = self.hub.deleted_mark(rec) is not None   # deleted: no comment is made on it until it is restored
 
         def threads(some):
             return ('<ul class="plain threads">' + "".join(
-                self._thread_html(me, c, ref=ref, url=url, may_write=may_write, plain=plain) for c in some) + "</ul>")
+                self._thread_html(me, c, ref=ref, url=url, may_write=may_write, plain=plain, closed=closed) for c in some) + "</ul>")
         opened = [c for c in cs if not c["resolved"]]
         done = [c for c in cs if c["resolved"]]
         on_text = [c for c in opened if c["quote"] and not c.get("file")]
         on_page = [c for c in opened if not (c["quote"] and not c.get("file"))]
-        new = (f'<form method="post" action="{url}/comments" class="stack c-new" id="c-new">'
+        new = "" if closed else (
+               f'<form method="post" action="{url}/comments" class="stack c-new" id="c-new">'
                f'<input type="hidden" name="quote" value=""><input type="hidden" name="before" value="">'
                f'<input type="hidden" name="after" value="">'
                f'<p class="c-on muted" hidden></p>'
@@ -283,8 +297,8 @@ class LivePages:
                f'</div></form>')
         return ('<section class="page-comments" id="comments" aria-labelledby="c-page-h"><h2 id="c-page-h">Comments</h2>'
                 + (threads(on_text + on_page) if opened else "")
-                + ('<p class="muted c-none">No comments yet. Select words in the text and choose Comment, or write '
-                   'below.</p>' if not cs else "")
+                + ('<p class="muted c-none">No comments yet.' + ("" if closed else " Select words in the text and choose Comment, or write "
+                                                                 "below.") + '</p>' if not cs else "")
                 + (f'<details><summary>Resolved ({len(done)})</summary>{threads(done)}</details>' if done else "")
                 + new + '</section>')
 
@@ -305,13 +319,15 @@ class LivePages:
                          for v in schema.get(rec, f["path"]) if isinstance(v, str))
         url = f"/records/{e(rt.id)}/{e(rec['id'])}"
         may_write = self.hub.may_write(me, rt.id)
+        closed = self.hub.deleted_mark(rec) is not None   # deleted: no comment is made on it until it is restored
 
         def threads(some):
             return ('<ul class="plain threads">' + "".join(
-                self._thread_html(me, c, ref=ref, url=url, may_write=may_write, plain=plain) for c in some) + "</ul>")
+                self._thread_html(me, c, ref=ref, url=url, may_write=may_write, plain=plain, closed=closed) for c in some) + "</ul>")
         opened = [c for c in items if not c["resolved"]]
         done = [c for c in items if c["resolved"]]
-        form = (f'<form method="post" action="{url}/comments" class="stack c-new">'
+        form = "" if closed else (
+                f'<form method="post" action="{url}/comments" class="stack c-new">'
                 f'<label>Comment<textarea name="body" rows="3" required data-at="{e(ref)}" '
                 f'aria-describedby="c-rec-help"></textarea></label><small id="c-rec-help">'
                 f'{e(self.mention_help(ref, "record"))}</small>'
@@ -320,7 +336,7 @@ class LivePages:
                 'aria-labelledby="c-rec-h"><h2 id="c-rec-h">Comments</h2>'
                 + self._held_replies_html(ref)
                 + (threads(opened) if opened else "")
-                + ('<p class="muted c-none">No comments yet. Write one below.</p>' if not items else "")
+                + (f'<p class="muted c-none">No comments yet.{" Write one below." if form else ""}</p>' if not items else "")
                 + (f'<details><summary>Resolved ({len(done)})</summary>{threads(done)}</details>' if done else "")
                 + form + '</section>')
 
@@ -369,10 +385,11 @@ class LivePages:
             head = '<p class="muted">Suggested change to the text, waiting for a person to accept it:</p>'
         return f'<div class="c-sug" aria-label="Suggested change">{head}{change}{act}</div>'
 
-    def _thread_html(self, me, c, *, ref, url, may_write, plain="", back="") -> str:
+    def _thread_html(self, me, c, *, ref, url, may_write, plain="", back="", closed=False) -> str:
         """One comment thread: its quote, the comment, replies (an agent's marked), suggestions and the forms.
         ``back``: where its forms return to (the record page when empty). A thread stored on a file (before a comment
-        was always on the record) says which file it was about, in a muted line first, and its quote is only words."""
+        was always on the record) says which file it was about, in a muted line first, and its quote is only words.
+        ``closed``: the record is deleted, so the thread is only read."""
         nxt = f'<input type="hidden" name="next" value="{e(back)}">' if back else ""
         on = str(c.get("file") or "")
         gone = c["quote"] and not on and not self.live.anchored(c, plain)
@@ -389,9 +406,9 @@ class LivePages:
                           f'</span></p><p>{self._comment_text(r["body"], bool(r.get("outside")))}</p>'
                           f'{self._outside_note(r)}'
                           f'{self._suggestion_html(me, c, r, url=url, may_write=may_write, back=back)}'
-                          f'{self._delete_form(me, r, f"{url}/comments/{e(c["id"])}/replies/{e(r["id"])}/delete", nxt)}</li>'
+                          f'{"" if closed else self._delete_form(me, r, f"{url}/comments/{e(c["id"])}/replies/{e(r["id"])}/delete", nxt)}</li>'
                           for r in c["replies"])
-        may_resolve = c["by"] == me["id"] or may_write
+        may_resolve = (c["by"] == me["id"] or may_write) and not closed
         verb = "reopen" if c["resolved"] else "resolve"
         act = (f'<form method="post" action="{url}/comments/{e(c["id"])}/{verb}" class="inline">{nxt}'
                f'<button class="subtle">{"Reopen" if c["resolved"] else "Resolve"}</button></form>'
@@ -409,12 +426,13 @@ class LivePages:
                    # it stay words); a person's comment is plain text
                    + (self.markdown_html(c["body"], None, me) if c.get("kept") else f'<p>{self._comment_text(c["body"], bool(c.get("outside")))}</p>')
                    + self._outside_note(c)
-                   + self._delete_form(me, c, f"{url}/comments/{e(c['id'])}/delete", nxt))
+                   + ("" if closed else self._delete_form(me, c, f"{url}/comments/{e(c['id'])}/delete", nxt)))
                 + (f'<ul class="plain replies">{replies}</ul>' if replies else "")
-                + f'<details class="c-reply"><summary>Reply</summary><form method="post" '
-                  f'action="{url}/comments/{e(c["id"])}/reply" class="stack">{nxt}<label>Reply<textarea name="body" '
-                  f'rows="2" required data-at="{e(ref)}"></textarea></label><button>Reply</button></form></details>'
-                  f'{act}</li>')
+                + ("" if closed else
+                   f'<details class="c-reply"><summary>Reply</summary><form method="post" '
+                   f'action="{url}/comments/{e(c["id"])}/reply" class="stack">{nxt}<label>Reply<textarea name="body" '
+                   f'rows="2" required data-at="{e(ref)}"></textarea></label><button>Reply</button></form></details>')
+                + f'{act}</li>')
 
     DELETE_ASK = "Delete this comment? It is removed from the page; the record keeps it."
 
@@ -543,7 +561,7 @@ class LivePages:
                 cands[ref][0] = min(cands[ref][0], rank)
                 cands[ref][2] = cands[ref][2] or target
 
-        found = hub.find_key(me, q)
+        found = hub.find_listed(me, q)
         if found and found.get("ref"):  # named exactly: offered whatever kind it is, as it was named
             rec = hub.redact(me, hub.records.read(*found["ref"].split("/", 1)))
             if rec:
@@ -592,7 +610,8 @@ class LivePages:
 
     # ------------------------------------------------------------------ versions
     def page_compare(self, req, rtype, rid):
-        """Two versions of a record side by side, as one text: what was taken out, and what was put in."""
+        """Two versions of a record side by side, as one text: what was taken out, and what was put in, each value in the words the
+        History tab says it in (a name, a title, a label, a file by its name), a record the viewer may not read never by its ref."""
         me, hub = req["me"], self.hub
         ref = f"{rtype}/{rid}"
         rt = hub.record_type(rtype)
@@ -616,12 +635,19 @@ class LivePages:
         def pick(name, cur):
             return (f'<label>{"From" if name == "a" else "To"} <select name="{name}">' + "".join(
                 f'<option value="{v["version"]}"{" selected" if v["version"] == cur else ""}>v{v["version"]} · '
-                f'{self._at(v["at"])} · {e(self._member_name(v["actor"]) if v["actor"] else "")}'
+                f'{self._at(v["at"])} · {e(self._actor_name(v["actor"]) if v["actor"] else "")}'
                 f'{(" · " + e(v["comment"])) if v.get("comment") else ""}</option>' for v in versions)
                 + "</select></label>")
-        out = [f'<form method="get" class="filters" action="{url}/compare">{pick("a", a)}{pick("b", b)}'
+        out = [f'<form method="get" class="filters compare-picks" action="{url}/compare">{pick("a", a)}{pick("b", b)}'
                f'<button>Compare</button></form>']
         any_change = False
+        reads, state = history._Reads(hub, me), (rt.lifecycle or {}).get("path")
+
+        def lines(rec, f) -> list[str]:
+            if f["path"] == state:
+                return [rt.state_label(v) for v in schema.get(rec, state) if v not in (None, "")]
+            return history.value_lines(hub, me, rec, {**f, "path": schema.locate(rec, f["path"], f.get("with"))}, rt, strict=True,
+                                       reads=reads)
         for f in rt.fields:
             if f.get("show", True) is False:
                 continue
@@ -630,11 +656,16 @@ class LivePages:
             if x == y:
                 continue
             any_change = True
-            sx = "\n".join(str(v) if not isinstance(v, (dict, list)) else json.dumps(v, default=decimals.jsonable) for v in x)
-            sy = "\n".join(str(v) if not isinstance(v, (dict, list)) else json.dumps(v, default=decimals.jsonable) for v in y)
-            runs = "".join(f"<del>{e(t)}</del>" if k == "del" else f"<ins>{e(t)}</ins>" if k == "ins" else e(t)
-                           for k, t in word_diff(sx, sy))
-            out.append(f'<section class="diff"><h2>{e(f["label"])}</h2><div class="diff-text">{runs}</div></section>')
+            old, new = lines(va["data"], f), lines(vb["data"], f)
+            # word by word in what a person writes; any other value (a name, a choice, a date, a row of a table) is taken out and put in whole
+            by_line = (f.get("type") or "string") not in ("string", "text", "markdown") or len(old) > 1 or len(new) > 1
+            runs = history.row_diff({"long": True, "by_line": by_line, "full_before": "\n".join(old), "full_after": "\n".join(new)})
+            same = ""
+            if old == new:   # it reads the same: a file saved again under its name, say
+                same = ('<p class="muted small">Another file of the same name.</p>' if f.get("type") == "attachment"
+                        else '<p class="muted small">It is kept differently, and reads the same.</p>')
+            out.append(f'<section class="diff"><h2>{e(f["label"])}</h2>'
+                       f'<div class="diff-text">{self._diff_html(runs, by_line)}</div>{same}</section>')
         if not any_change:
             out.append("<p class='muted'>These two versions say the same.</p>")
         out.insert(0, '<p class="muted diff-key">Taken out: <del>like this</del>. Put in: <ins>like this</ins>.</p>')

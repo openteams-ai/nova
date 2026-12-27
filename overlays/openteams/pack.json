@@ -1,7 +1,7 @@
 {
-  "version": "53",
+  "version": "54",
   "base": "base",
-  "requires": ["dms>=85"],
+  "requires": ["dms>=89"],
   "leave_out": {
     "remark": [
       "What this organization does not run of the modules it uses: never installed (not active, not offered, started by nothing),",
@@ -52,8 +52,9 @@
     "id": "openteams",
     "name": "OpenTeams",
     "escalation_role": "director",
-    "requires_core": "1.93",
+    "requires_core": "1.95",
     "changes": [
+      "54: four changes (needs core 1.95 and dms 89). Topics come from SBIR.gov alone (#125, #83): the stand-in feed and its stand_in setting are gone, the website's file is asked for before the API at every try, and a topic is known again by its page. A submission's documents are filled from the company's bid workbook when they are made, where a field's definition names a fact, with the workbook's key and revision in the history (#273). The analyst's fill gives a table the rows it lacks, one for each item the sources support, written as plain rows before the score (#229). The director group may delete what documents, document-spaces and sbir hold, saying why, and may view the agencies; it is on no Move list, and what is deleted is put aside, never erased (#126, #231). No stored data changes.",
       "53: the strip on a submission's page shows a few stages in place of its workflow's 28 states (#91, needs core 1.93). The workflow's states name their phase: Template, Research, Writing, Agent review, Document control and Agency's answer; With the SME, Management review and Released, to submit stand by themselves. The way a submission takes, its work and its groups are as they were, and a submission under way shows the stages too. No stored data changes.",
       "52: a reviewer agent that scores a filled submission and says how to raise the score (#477, needs dms 85). A solicitation's profile has a table of the criteria the agency scores by, drafted by the analyst and checked by the lead with the rest; a solicitation that gives only an order is weighed by organization.sbir.criteria_weights, and the score says that the weights are the organization's own. The new SBIR reviewer agent (its own group, model and skill; no web tool) scores one criterion at a time from 1 to 5, given only the submission's documents, the topic, what the solicitation asks and that criterion: never the research, the fill's notes, the company's documents or another score. In a step of its own it then checks the statements that cite a company document against that document, the figures and names between the documents, the solicitation's limits and rules, and the documents left blank. A quoted passage that is not in its document and a suggestion whose place is not there are refused once and then left out, and counted. The total is worked out by code. The owner approved on 2026-12-23 that the scores and suggestions are saved with no person's approval in between; they are an agent's estimate, stop nothing and are never sent to the agency. In the submission's workflow this comes between the fill and the SME. After the first score the analyst agent makes, once, the suggested changes that are for an agent: the new action openteams.sbir-save-changes writes only in fields an agent filled that no person has changed since, whatever the agent answers, and keeps what was done about each suggestion. When something was changed the criteria are scored again, as blind as before; both scores are shown side by side, and one that went down is said to have. What is still open is left as comments in the documents, and the manager's approval shows the score in short. With no reviewer agent, no approved criteria or an error in the scoring, the submission goes to its SME and says what is missing; a late agent's step is the SME's to take over. A document marked as left blank is not scored, and a check judges whether its reason holds. The SME may ask for one more score while the submission is with them (Score again on its page, a new workflow openteams-sbir-score-again), which changes nothing in the documents but their comments. The analyst agent needs the new skill openteams-sbir-improve for the changes; without it every suggestion is left for a person. Submissions under way keep the workflow they started with. At the restart the reviewer's group is added to the SBIR Documents space. No other stored data changes.",
       "51: a document of a submission that does not apply is left blank, not filled or deleted (#476). The submission template holds every document an agency may take; one that is not always needed says when it is, at its field Needed only when. When the analyst agent comes to such a document and nobody has written in it, it decides first whether it applies, from the topic, what the solicitation's approved profile asks for (the new provider openteams-sbir-asks), the deep research and the company's documents. When it is plain that it does not, the agent says why in the new answer left_blank, and the same automation that writes its answers marks the document as intentionally left blank, with that reason; when it is not sure, it fills what it can and leaves the question to the subject-matter expert. It never leaves blank a document that is always needed, one a person changed or one with a field filled in. The fields of a marked document are not asked for, no page limit is held against it, and the deep research does not look for them. The subject-matter expert, the manager, the document controller and the lead who submits are shown which documents are left blank and why. A document author marks one, or takes a mark off, on its page (Leave it blank, Needed after all). No agent's words are written in a field that signs or certifies in somebody's name (a tag or title with signature, signed by, date signed, certify or attest): it is marked for a person, whatever the template says of who answers it. A template that says of no document when it is needed is filled as before. Submissions under way keep the version of the workflow they started with. Needs dms 84. No stored data changes.",
@@ -105,7 +106,6 @@
     "shortcuts": ["Agency"],
     "sbir": {
       "name": "SBIR",
-      "stand_in": true,
       "api": "https://api.www.sbir.gov/public/api",
       "agencies": ["DOE", "NSF", "NASA"],
       "programs": ["SBIR", "STTR"],
@@ -465,7 +465,7 @@
         "view": ["everyone", "sbir-analyst", "sbir-reviewer", "document-controller"],
         "create": ["document-controller"],
         "edit": ["document-controller"],
-        "delete": ["document-controller"],
+        "delete": ["document-controller", "director"],
         "move": ["document-controller"]
       },
       "documents": {
@@ -478,14 +478,14 @@
         ],
         "create": ["document-controller", "document-author"],
         "edit": ["document-controller", "document-author"],
-        "delete": ["document-controller", "document-author"],
+        "delete": ["document-controller", "document-author", "director"],
         "move": ["document-controller", "document-author"]
       },
       "sbir": {
-        "view": ["sbir-lead", "sbir-manager", "sbir-sme"],
+        "view": ["sbir-lead", "sbir-manager", "sbir-sme", "director"],
         "create": ["sbir-lead", "sbir-manager", "sbir-sme"],
         "edit": ["sbir-lead", "sbir-manager", "sbir-sme"],
-        "delete": ["sbir-lead", "sbir-manager", "sbir-sme"],
+        "delete": ["sbir-lead", "sbir-manager", "sbir-sme", "director"],
         "move": ["sbir-lead", "sbir-manager", "sbir-sme"]
       }
     },

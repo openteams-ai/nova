@@ -453,6 +453,9 @@ def cmd_token(args):
     print(hub.issue_token(actor, args.member, args.label or "cli", scope="portal" if args.portal else "api"))
 
 
+OR_ALONE = "the organization's owner may approve it alone instead, with --alone \"<reason>\""
+
+
 def _alone(hub, args) -> str:
     """``--alone "<reason>"``: the organization's owner (``--as``) approves alone; the track says it was the command line."""
     reason = getattr(args, "alone", None) or ""
@@ -501,7 +504,7 @@ def cmd_frames(args):
     elif args.sub == "propose":
         row = hub.propose_frames(actor, args.frame, args.note or "")
         print(f"proposed version {row['version']}: another policy owner approves it with nova frames approve {row['version']} "
-              f"--as <policy owner>")
+              f"--as <policy owner>; {OR_ALONE}")
     elif args.sub == "approve":
         row = hub.db.policy_changes.get(f"frames|everyone@{args.version}")
         if not row:
@@ -579,7 +582,7 @@ def cmd_member(args):
         else:
             hub.request_switch_off(actor, args.id, args.reason, hand_over=hand, stop=stop)
             print(f"asked: a second policy owner approves with nova member approve-disable {args.id} "
-                  f"--as <another policy owner>")
+                  f"--as <another policy owner>; {OR_ALONE}")
     elif args.sub == "approve-disable":
         out = hub.approve_switch_off(actor, args.id, _alone(hub, args))
         print(f"{out['name']} is switched off")
@@ -605,7 +608,8 @@ def cmd_member(args):
                   f"approval (it is on the track)")
         else:
             print(f"proposed version {out['version']} of {args.id}'s profile; it takes effect when another policy "
-                  f"owner approves it: nova member approve-profile {args.id} {out['version']} --as <policy owner>")
+                  f"owner approves it: nova member approve-profile {args.id} {out['version']} --as <policy owner>; "
+                  f"{OR_ALONE}")
     elif args.sub == "approve-profile":
         row = next((v for v in hub.agent_profile_versions(args.id) if v["version"] == args.version), {"profile": {}})
         read = _read_first(hub, hub.member(args.id)["profile"].get("frames"), row["profile"].get("frames"), args,
@@ -636,7 +640,7 @@ def cmd_member(args):
             print(f"{hub.group_words(r)} waits for a second policy owner" + (f": {why}" if why else ""))
         if not waiting:
             print("this change waits for a second policy owner")
-        print(f"nova member approve-groups {args.id} --as <another policy owner>")
+        print(f"nova member approve-groups {args.id} --as <another policy owner>; {OR_ALONE}")
 
 
 def cmd_selfcheck(args):
@@ -1028,14 +1032,23 @@ def cmd_owners_approve_switch_off(args):
     if not os.environ.get("NOVA_SECRET") and not (sd / ".secret").exists():
         raise SystemExit("approving as the server holder needs the secret that sealed the track: set NOVA_SECRET")
     hub = build_hub(args)
+    asked = hub.db.members.get((hub.off_request(args.member) or {}).get("by") or "")
     out = hub.holder_approves_switch_off(args.member)
     print(f"{out['name']} is switched off; the track records that the server holder approved it")
+    if asked and hub.is_organization_owner(asked):
+        print(f"{asked['name']}, who asked, is the organization's owner and may approve one alone, without the server "
+              f"holder: on the member's page, or nova member approve-disable <member> --as {asked['id']} --alone \"<reason>\"")
     if hub.policy_owner_count() < hub.MIN_POLICY_OWNERS:
-        print("Fewer than two policy owners are left, so nothing can be approved: "
-              "nova owners recover --grant <person>")
+        if hub.organization_owners():
+            print("Fewer than two policy owners are left: the organization's owner approves changes alone, giving a reason, "
+                  "until there is a second")
+        else:
+            print("Fewer than two policy owners are left, so nothing can be approved: "
+                  "nova owners recover --grant <person>")
     if not hub.member_admins():
         print("Nobody switched on manages members now (adds people, changes groups, switches someone off) until two "
-              "policy owners put someone in that group: one asks, the other approves.")
+              "policy owners put someone in that group: one asks, the other approves (or the organization's owner does "
+              "both, alone).")
     if out.get("roles_left_empty"):
         names = [hub.role(r)["name"] if hub._role_known(r) else r for r in out["roles_left_empty"]]
         print(f"Nobody switched on now holds: {', '.join(names)}")
@@ -1145,7 +1158,7 @@ def cmd_module_review(args):
         _say_unread(unread)
     out = hub.approve_module_code(me, args.name)
     print(f"reviewed {out['module']} {out['version']} ({out['digest'][:12]}): another policy owner can install or "
-          f"upgrade it now")
+          f"upgrade it now; the organization's owner may on their own review, with --alone \"<reason>\"")
 
 
 def _need_overlay(args) -> None:
@@ -1205,7 +1218,8 @@ def cmd_overlay_review(args):
         if c["changed"] and c.get("digest"):
             out = hub.approve_connector_code(me, c["id"])
             print(f"reviewed the {out['connector']} connector {out['version']} ({out['digest'][:12]}): another "
-                  f"policy owner can upgrade to it now")
+                  f"policy owner can upgrade to it now; the organization's owner may on their own review, with "
+                  f"--alone \"<reason>\"")
 
 
 def cmd_overlay_upgrade(args):
@@ -1328,6 +1342,17 @@ def cmd_pack_upgrade(args):
         print("  the folder it came from has changed since the review: what was reviewed is in force; review again for "
               "the newer files")
     _say_unread(out.get("unread"))
+    given = out.get("handed_over") or {}
+    for mid, got in (given.get("modules") or {}).items():
+        if got["took"]:
+            print(f"  handed over to the {mid} module: {', '.join(got['took'])}")
+        if got["back"]:
+            print(f"  the {mid} module's own again: {', '.join(got['back'])}")
+    if given.get("retired"):
+        print(f"  still retired, as they were here: {', '.join(given['retired'])}")
+    if given.get("renamed"):
+        print(f"  {given['renamed']} renamed; {given.get('runs', 0)} run(s), {given.get('lists', 0)} access list(s) and "
+              f"{given.get('agents', 0)} agent(s) now say the new names")
     for label in out.get("added", []):
         print(f"  added, active: {label}")
     for d in out.get("proposed", []):

@@ -6,7 +6,7 @@ from conftest import M, make_doc
 from dmstree import decide
 from nova import keep
 from nova.live import live_of
-from notes import notes  # noqa: F401 - a fixture: dms and its demo
+from notes import notes  # noqa: F401 - a fixture: dms and its test data
 from test_dms_spaces import _old, _space
 from test_web import server  # noqa: F401 - a fixture
 

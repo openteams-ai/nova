@@ -51,6 +51,27 @@ def test_the_owner_alone_check_refuses_a_group_policy_owner_an_agent_a_switched_
     assert hub.may_approve_alone(hub.db.members.get("rana"), "you asked for it") is False
 
 
+def test_a_model_acting_for_the_owner_never_passes_the_check_however_it_names_them(hub):
+    from nova import acting
+    rana = M(hub, "rana")
+    with acting.acting_for(hub, rana, "a-chat") as held:
+        for actor in (held, rana, {k: v for k, v in rana.items() if k != "via_model"}):
+            with pytest.raises(Denied, match="only the organization's owner"):
+                hub._owner_alone(actor, "the chat says so")
+        assert hub.may_approve_alone(rana, "you asked for it") is False
+    assert hub.may_approve_alone(rana, "you asked for it") is True   # and is theirs again when it has done
+
+
+def test_an_agent_is_told_a_group_change_is_not_for_agents_even_one_with_a_policy_owners_group(hub):
+    ask_director(hub)
+    agent = hub.members("agent")[0]["id"]
+    hub.authz.write([("group:workshop-director", "member", f"member:{agent}")])
+    for reason in ("", "I run the place"):
+        with pytest.raises(Denied, match="approved by a person, never an agent"):
+            hub.approve_roles(M(hub, agent), "liam", reason)
+    assert hub.role_request("liam")
+
+
 # ------------------------------------------------------------------------------------------- the minimum of two
 def test_with_the_owner_and_one_other_director_the_other_may_lose_the_group_and_the_owner_stays_alone(hub):
     assert hub.policy_owner_count() == 2
@@ -236,3 +257,53 @@ def test_no_mcp_tool_approves_and_no_mcp_code_gives_a_reason_to_approve_alone(hu
     for name in ("mcp_setup.py", "mcp_bridge.py", "mcp_client.py"):
         text = (root / name).read_text()
         assert not re.search(r"\.approve\w*\(|_owner_alone|alone\s*=", text), name
+
+
+@pytest.mark.parametrize("who, gone, says, not_says", [
+    ("rana", "amara", "the organization's owner approves changes alone", "nothing can be approved"),
+    ("amara", "rana", "so nothing can be approved: nova owners recover", "approves changes alone")])
+def test_the_server_holder_is_told_what_is_left_after_a_switch_off(hub, monkeypatch, capsys, who, gone, says, not_says):
+    """One policy owner left is enough to go on when it is the organization's owner, who approves alone; any other is not."""
+    from nova import cli
+    monkeypatch.setattr(cli, "build_hub", lambda args, pack=None: hub)
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    hub.request_switch_off(M(hub, who), gone, "left the yard", stop=[m["id"] for m in hub.members() if m["sponsor"] == gone])
+    cli.main(["owners", "approve-switch-off", "--member", gone])
+    out = capsys.readouterr().out
+    assert says in out and not_says not in out
+    assert ("nova member approve-disable <member> --as rana --alone" in out) is (who == "rana")   # they need not have asked
+
+
+def test_the_command_line_names_the_owners_way_where_it_asks_for_another_policy_owner(hub, monkeypatch, capsys):
+    """Every command that ends by asking for another policy owner says what the organization's owner may do instead."""
+    from nova import cli
+    monkeypatch.setattr(cli, "build_hub", lambda args, pack=None: hub)
+
+    def said(*argv) -> str:
+        cli.main([*argv, "--as", "rana"])
+        return " ".join(capsys.readouterr().out.split())
+    alone = "the organization's owner may approve it alone instead, with --alone \"<reason>\""
+    out = said("member", "groups", "liam", "--group", "workshop-director")
+    assert "nova member approve-groups liam --as <another policy owner>; " + alone in out
+    out = said("member", "ask-disable", "liam", "--reason", "left the workshop", "--stop-all")
+    assert "nova member approve-disable liam --as <another policy owner>; " + alone in out
+    agent = next(a for a in hub.members("agent") if (a["profile"] or {}).get("max_risk") == "low")["id"]
+    out = said("member", "profile", agent, "--max-risk", "medium")
+    assert f"nova member approve-profile {agent} 2 --as <policy owner>; " + alone in out
+    monkeypatch.setattr(hub, "propose_frames", lambda actor, frames, note: {"version": 3})   # no registry in this test
+    out = said("frames", "propose", "house-words@1")
+    assert "nova frames approve 3 --as <policy owner>; " + alone in out
+    review = "the organization's owner may on their own review, with --alone \"<reason>\""
+    assert "another policy owner can install or upgrade it now; " + review in said("module", "review", "dms")
+    monkeypatch.setattr(cli, "cmd_pack_review", lambda args: None)   # the overlay's own review is not what is read here
+    monkeypatch.setattr(cli, "_need_overlay", lambda args: None)
+    monkeypatch.setattr(hub, "connector_status", lambda: [{"id": "mail", "changed": True, "digest": "d" * 64}])
+    monkeypatch.setattr(hub, "approve_connector_code",
+                        lambda actor, cid: {"connector": cid, "version": "2", "digest": "d" * 64})
+    assert "another policy owner can upgrade to it now; " + review in said("overlay", "review")
+
+
+def test_the_server_holder_is_told_the_owners_way_where_the_recovery_path_does_not_apply(hub):
+    with pytest.raises(Denied, match="approves .*the organization's owner may approve alone, with --alone"):
+        hub.recover_policy_owner("liam", "we want a third")
+    assert not hub.is_policy_owner(M(hub, "liam"))

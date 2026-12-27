@@ -250,7 +250,9 @@ def _in_force(rt, rec) -> bool:
 def _retired(rt, rec) -> bool:
     """A record in a state its lifecycle ends it in is no longer a source: one it puts aside (``gone``), is final
     in, or marks with the tone done or ended (superseded, discarded...), unless it is the state in use. The
-    lifecycle says it, not the words of any language."""
+    lifecycle says it, not the words of any language. So is a deleted one."""
+    if ((rec or {}).get("meta") or {}).get("deleted"):
+        return True
     lc = getattr(rt, "lifecycle", None) or {}
     st = schema.first(rec, lc.get("path") or lc.get("field") or "") if lc else None
     in_use = lc.get("in_use")
@@ -294,7 +296,7 @@ def _children(hub, ref: str) -> list[str]:
         rel = krt.field(krt.parent)["rel"] or krt.parent
         out += [r["from_ref"] for r in hub.db.links.find({"to_ref": ref, "rel": rel,
                                                           "from_ref": {"$regex": f"^{re.escape(kt)}/"}})]
-    return sorted(out)
+    return sorted(set(out) - hub.gone_among(out))
 
 
 def _marked_pattern(hub, rec: dict) -> bool:
@@ -307,7 +309,7 @@ def _marked_pattern(hub, rec: dict) -> bool:
 def _refs(hub, spec: dict, limit: int) -> list[str]:
     kind = spec["kind"]
     if kind == "type":
-        rows = hub.without_patterns(hub.records.search(hub.family(spec["type"]), limit=limit + 1))
+        rows = hub.without_gone(hub.without_patterns(hub.records.search(hub.family(spec["type"]), limit=limit + 1)))
         return [f"{r['resourceType']}/{r['id']}" for r in rows if not _marked_pattern(hub, r)]
     if kind != "tree":
         return [spec["ref"]]

@@ -323,6 +323,8 @@ ul.admin-cards a:hover,ul.admin-cards a:focus-visible{background:var(--raised-ho
 .pagehead{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 16px}
 .pagehead h1{flex:1;min-width:min(420px,100%)}
 .pagehead .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+/* its menu hangs from the heading's right edge, not from its button, which is at the left where the actions wrap (a phone) */
+.pagehead{position:relative}.pagehead .actions details.menu-pop{position:static}.pagehead .actions details.menu-pop>ul{top:auto;margin-top:4px}
 #proposed-profile .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 #proposed-profile td{overflow-wrap:anywhere}#proposed-profile tbody th{vertical-align:top}
 @media (max-width:640px){main .tablewrap table.fates,main #proposed-profile table{white-space:normal}main #proposed-profile table{display:table}table.fates thead{display:none}table.fates,table.fates tbody,table.fates tr,table.fates td{display:block}table.fates td{border:0;padding:4px 0}table.fates tr{padding:8px 0;border-bottom:1px solid var(--border)}table.fates select{width:100%}}
@@ -736,6 +738,7 @@ fieldset.choices.inline label{display:inline-flex;margin-right:16px}
 /* a single choice is a row of option cards, several are chips: the native input stays (keyboard, screen
    readers, required, posting) but is hidden; the card around it shows the choice */
 fieldset.options{display:flex;flex-wrap:wrap;gap:8px}
+fieldset.options .role-wait-head{flex:0 0 100%;margin:8px 0 0}
 fieldset.options>legend{width:100%;float:left}
 input.opt-input{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
 fieldset.options label.radio,label.radio:has(>input.opt-input){position:relative;display:inline-flex;flex-direction:column;
@@ -1147,7 +1150,9 @@ margin-bottom:-2px;box-shadow:inset 0 -2px 0 transparent}
 flex-wrap:wrap;gap:8px 12px;align-items:center;box-shadow:var(--shadow-overlay)}
 .ed-bar:has(.ed-problems){position:static}
 .ed-bar .status{flex:1;min-width:min(220px,100%)}.ed-bar input{width:auto;flex:1;min-width:min(200px,100%);margin:0}
-.ed-problems{margin:4px 0 0;padding-left:16px;color:var(--danger-fg)}
+.ed-problems{margin:4px 0 0;padding-left:16px;color:var(--danger-fg)}.ed-type{margin:4px 0 0}
+.ed-bar:has(.ed-type) .status{flex:2}
+@media (max-width:640px){.ed-bar:has(.ed-type){position:static}}
 .ed-go{all:unset;cursor:pointer;vertical-align:top;text-decoration:underline;overflow-wrap:anywhere}
 .ed-go:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .bad-json{border-color:var(--danger)!important}
@@ -1159,9 +1164,9 @@ flex-wrap:wrap;gap:8px 12px;align-items:center;box-shadow:var(--shadow-overlay)}
 .fb-module{border-top:1px solid var(--border);padding-top:8px;margin-top:8px}.fb-module h3{font-size:14px;margin:0 0 4px}
 .fb-mod-fields{margin:0 0 8px;padding-left:16px}.fb-mod-fields li{margin:2px 0}
 .fb-module pre.code{max-height:240px;overflow:auto;font-size:12px}
-.fb-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
-.fb-head h2,form.fb h2.fb-h{margin:8px 0 0;font-size:16px;line-height:20px}
+form.fb h2.fb-h{margin:8px 0 0;font-size:16px;line-height:20px}
 form.fb h3.fb-h3{margin:4px 0 0;font-size:14px}
+#type-draft~.card .actions{margin-top:12px}
 .fb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(180px,100%),1fr));gap:8px 12px;align-items:start}
 .fb-grid>.field{margin:0}.fb-req{align-self:end;padding-bottom:6px}
 .fb-fd{border:1px solid var(--border);border-radius:var(--radius);padding:4px 12px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;scroll-margin-top:72px}
@@ -1275,6 +1280,7 @@ MARK_DIR = Path(__file__).parent / "mark"
 ICON_SVG = (MARK_DIR / "nova.svg").read_text()
 
 ICONS = {
+    "deleted": '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>',
     "inbox": '<path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v6H3v-6z"/>',
     "board": '<rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/>'
              '<rect x="17" y="4" width="4" height="7" rx="1"/>',
@@ -2650,7 +2656,7 @@ function editor(root, boot) {
         if (!agentWork || now.size !== agentWork.size || [...now].some((x) => !agentWork.has(x))) { agentWork = now; fresh = true; }
       }
       if (fresh) { showGraph(); for (const [n, get] of sayers) n.textContent = get(); }
-      showProblems(res.problems || [res.error || "could not check"], res.ends, res.places);
+      showProblems(res.problems || [res.error || "could not check"], res.ends, res.places, res.unnamed);
       return res;
     } catch (e) {
       checked.textContent = "Could not reach Nova to check the workflow.";
@@ -2679,8 +2685,8 @@ function editor(root, boot) {
       const now = about(where.at);  // the list may be a moment behind the model: never lead to another part
       if (now && now.obj === there.obj) lead(where); } }, words));
   }
-  function showProblems(problems, ends, where) {
-    lastShown = [problems, ends, where];
+  function showProblems(problems, ends, where, unnamed) {  // unnamed: the record type does not name this workflow
+    lastShown = [problems, ends, where, unnamed];
     where = where || [];
     const was = bad;
     bad = new Set(tab === "visual" && wf ? where.map((w) => w && w.at && (about(w.at) || {}).obj).filter(Boolean) : []);
@@ -2695,6 +2701,8 @@ function editor(root, boot) {
       checked.append(el("span", { class: "loz removed" }, problems.length + (problems.length === 1 ? " problem" : " problems")),
         el("ul", { class: "ed-problems" }, problems.map((p, i) => problemItem(p, where[i]))));
     }
+    if (unnamed) checked.append(el("p", { class: "ed-type" }, el("span", { class: "loz moved" }, "its record type"), " " + unnamed.says));
+    form.querySelector("[name=both]").hidden = !(unnamed && unnamed.both);
     if (was.size !== bad.size || [...bad].some((o) => !was.has(o))) showGraph();
   }
 
@@ -3413,7 +3421,7 @@ function editor(root, boot) {
   });
   showGraph(); renderPanel(); restart();
   if (boot.problems && boot.problems.length) {
-    showProblems(boot.problems, null, boot.places);
+    showProblems(boot.problems, null, boot.places, boot.unnamed);
     lastSent = JSON.stringify(tab === "toml" || !wf ? { source: tomlBox.value } : { model: wf });
   } else check();
 }
@@ -6311,6 +6319,7 @@ border-radius:var(--radius);box-shadow:var(--shadow-overlay)}
 /* a thread stored on a file reads as a comment on the record, with a muted line naming the file */
 ul.threads li.thread{padding:8px 10px}.c-on-file{margin:0 0 4px;font-size:12px}
 .live-menu li{padding:6px 12px;cursor:pointer}.live-menu li[aria-selected=true]{background:var(--selected-bg);color:var(--selected-fg)}
+.diff+form.card{margin-top:16px}
 .diff-text{white-space:pre-wrap;font-size:14px;line-height:22px;padding:12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--raised)}
 .diff ins,.diff-key ins{background:var(--success-bg);color:var(--success-fg);text-decoration:none;border-bottom:1px solid var(--success-icon)}
 .diff del,.diff-key del{background:var(--danger-bg);color:var(--danger-fg)}
@@ -7200,13 +7209,14 @@ RECWORK_CSS = r"""
 ol.timeline{list-style:none;padding:0;margin:0}
 ol.timeline li{padding:6px 0;border-bottom:1px solid var(--line)}
 .tl-at{display:inline-block;min-width:9em;font-size:13px}
-.hist-views{margin:0 0 8px}.hist-filters{margin:0 0 8px}.hist-pages{margin:8px 0}
+.hist-views{margin:0 0 8px}.rw-activity+.hist-views{margin-top:12px}.hist-filters{margin:0 0 8px}.hist-filters,.compare-picks{align-items:flex-end}.hist-pages{margin:8px 0}
 table.history-table tbody.hist-group{border-top:2px solid var(--border)}
-table.history-table td{vertical-align:top}table.history-table .hist-kind{white-space:nowrap}
+table.history-table td{vertical-align:top}table.history-table .hist-kind,table.history-table td.hist-date,table.history-table .hist-change>a{white-space:nowrap}
+table.history-table :is(.hist-before,.hist-after)>.muted{white-space:nowrap}table.history-table .hist-actor .who{align-items:flex-start}
 table.history-table .hist-diff{margin:6px 0 0}table.history-table .hist-diff summary{cursor:pointer}
 table.history-table .hist-diff .diff-text{padding:6px 8px;font-size:13px;line-height:20px;overflow-wrap:anywhere}
 .hist-band{margin:0 0 12px}.hist-band .hist-svg{display:block;width:100%;height:auto;max-width:900px}
-.hist-strip{display:none}
+.hist-band .hist-strip{display:none;gap:6px}.hist-band .hist-strip li{gap:6px}.hist-band .hist-strip li+li::before{margin:0}
 .hist-seg rect{stroke:var(--sunken);stroke-width:1;fill:var(--loz-default-bg)}.hist-seg text{fill:var(--loz-default-fg);font-size:12px;font-weight:700}
 .hist-seg.inprogress rect{fill:var(--loz-inprogress-bg)}.hist-seg.inprogress text{fill:var(--loz-inprogress-fg)}
 .hist-seg.success rect{fill:var(--loz-success-bg)}.hist-seg.success text{fill:var(--loz-success-fg)}
@@ -7218,7 +7228,8 @@ table.history-table .hist-diff .diff-text{padding:6px 8px;font-size:13px;line-he
 .hist-tick{fill:var(--fg);stroke:none}.hist-tick text{fill:var(--fg);font-size:12px}
 .hist-tick .hist-ring{fill:none;stroke:var(--fg);stroke-width:2}.hist-tick .hist-line{fill:none;stroke:var(--fg);stroke-width:2.5}
 .hist-stages{margin:4px 0 0}.hist-stages summary{cursor:pointer}
-@media (max-width:640px){.hist-band .hist-svg{display:none}.hist-strip{display:flex}}
+@media (max-width:640px){.hist-band .hist-svg{display:none}.hist-band .hist-strip{display:flex}}
+@media (max-width:640px){main table.history-table.stacked:not(.kv) td:empty{display:none}}
 table.history-table .hist-note{margin:2px 0 0}table.history-table .hist-ran{margin:2px 0 0;font-size:.9em}
 .filters.when{display:inline-flex;gap:4px;margin-left:8px}.filters.when .btn.selected{background:var(--selected-bg);color:var(--selected-fg)}
 .rw-activity{border-top:1px solid var(--line);padding-top:12px}
@@ -7289,6 +7300,16 @@ border:2px solid var(--line);border-top-color:var(--brand);border-radius:50%;ani
 .jr-think{flex-basis:100%;margin:0 0 2px 32px;min-width:0}
 .jr-think>summary{cursor:pointer;color:var(--subtle);font-size:13px}
 .jr-think.going>summary{color:var(--brand);font-weight:600}.jr-think.looped>summary{color:var(--danger-fg)}
+.jr-looked{flex-basis:100%;margin:0 0 2px 32px;min-width:0}
+.jr-looked>summary{cursor:pointer;color:var(--subtle);font-size:13px}
+.jr-looked-list{margin:4px 0 0;padding-left:18px;font-size:13px;overflow-wrap:anywhere;max-height:320px;overflow-y:auto;
+/* a list longer than its box shows a shadow on the edge that has more, as .tablewrap does */
+background:linear-gradient(to bottom,var(--bg) 30%,transparent) center top/100% 40px no-repeat local,
+linear-gradient(to top,var(--bg) 30%,transparent) center bottom/100% 40px no-repeat local,
+radial-gradient(farthest-side at 50% 0,rgba(0,0,0,.35),transparent) center top/100% 12px no-repeat scroll,
+radial-gradient(farthest-side at 50% 100%,rgba(0,0,0,.35),transparent) center bottom/100% 12px no-repeat scroll}
+@media print{.jr-looked-list{max-height:none;overflow:visible;background:none}}
+.jr-looked-list li{margin:0 0 4px}.jr-looked>p{margin:4px 0 0}
 .jr-think-text{max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.45;
 margin:4px 0 0;padding:8px 10px;background:var(--sunken);border:1px solid var(--line);border-radius:var(--radius);color:var(--subtle)}
 """

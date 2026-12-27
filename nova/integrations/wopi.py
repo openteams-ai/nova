@@ -101,6 +101,7 @@ EDITED_BY = "Edited in Collabora Online while open to edit by "
 COMMENTED_BY = "Comments added in Collabora Online by "
 REPLIED_BY = "Replied in a comment in the file, in Collabora Online, by "
 REPLIES = "office_replies"
+NO_THREADS = "replies are written into Word and text documents only"  # (Collabora writes no reply in a sheet or a slide)
 OUTSIDE_NOTE = "(Written by an agent that reads the web: check it before you rely on it.)"
 COMMENTS_ONLY = ("In review, only comments are kept. Undo the change to the text, or return the document to its author "
                  "to change it.")
@@ -177,8 +178,8 @@ class Wopi:
         mac = _b64(hmac.new(self.key, f"token|{body}".encode(), hashlib.sha256).digest())
         return f"{body}.{mac}", exp
 
-    def verify(self, token: str, file_id: str) -> dict | None:
-        """The token's claims, if it is ours, unexpired, and for this file; else None."""
+    def _claims(self, token: str, file_id: str) -> dict | None:
+        """What a token says, if it is ours, unexpired, and for this file; else None. Whether it still holds: :meth:`verify`."""
         body, _, mac = (token or "").partition(".")
         want = _b64(hmac.new(self.key, f"token|{body}".encode(), hashlib.sha256).digest())
         if not body or not hmac.compare_digest(mac.encode(), want.encode()):
@@ -189,7 +190,12 @@ class Wopi:
             return None
         if not isinstance(claims, dict) or claims.get("f") != file_id or claims.get("exp", 0) <= time.time() * 1000:
             return None
-        if claims.get("a"):  # an agent's edit token: a kill switch ends it at once, not at the next call that reads the member
+        return claims
+
+    def verify(self, token: str, file_id: str) -> dict | None:
+        """The token's claims, if it is ours, unexpired, and for this file; else None."""
+        claims = self._claims(token, file_id)
+        if claims and claims.get("a"):  # an agent's edit token: a kill switch ends it at once, not at the next call that reads the member
             who = self.hub.db.members.get(str(claims.get("m")))
             if not who or who.get("status") != "active":
                 return None
@@ -612,6 +618,7 @@ class Wopi:
                                 saver, ref, " ".join(f"@{m}" for m in ids) + " " + c["text"].replace("@", ""),
                                 anchor=f"file:{field}:{t['key']}", quote=c["text"][:500], field=field, file=sess["name"],
                                 skip_refused=True, comment=c["key"], thread=t["key"], writer=writer,
+                                follow_ups=set(present) - set(named) if c["parent"] else (),
                                 passage=c.get("passage") or t["comments"][0].get("passage") or "")
                             to = [r["member"] for r in sent]
                             self.hub.db.file_comments.insert(
@@ -728,6 +735,9 @@ class Wopi:
             a = self._named(rec, field, name)
             if not a or not parent:
                 return {"where": "record", "why": "the record does not hold that file now"}
+            why = self._never_replies(agent, ref.split("/", 1)[0], a)
+            if why:  # not now, and not when the file is closed: said on the record at once, never held
+                return {"where": "record", "why": why}
             sess = self.db.find_one({"ref": ref, "field": field, "base": a["blob"], "in_force": {"$ne": True}})
             if self._open_now(sess):
                 seat = self._reply_live(reply)
@@ -741,6 +751,16 @@ class Wopi:
         except HubError as exc:
             why = str(exc)
         return {"where": "record", "why": why} if why else {"where": "file", "id": reply["_id"]}
+
+    def _never_replies(self, agent: dict, rtype: str, a: dict) -> str:
+        """Why ``agent``'s answer goes into this file neither while it is open nor when it is closed ('' when it may): a file
+        whose comments hold no reply, or an agent that may not change records of this type (a web agent the pack lets comment
+        holds no write: its reply is let through on its own, ``_replying``)."""
+        if cool.extension(a.get("name") or "", a.get("contentType") or "") not in filecomments.LINK_KINDS:
+            return NO_THREADS
+        if not (self.hub.is_web_agent(agent) or self.hub.allowed(agent, "edit", ("type", rtype))):
+            return f"{agent['name']} may read the document but not change it"
+        return ""
 
     reply_seconds = 60.0   # a live reply, from the first join to the leave
     reply_transport = None   # a stand-in for Collabora's socket (tests); None is the real one
@@ -775,12 +795,13 @@ class Wopi:
             a = self._named(rec, field, reply["name"])
             if not a:
                 return "the record does not hold that file now"
+            why = self._never_replies(agent, rtype, a)
+            if why:
+                return why
             ext = cool.extension(a.get("name") or reply["name"], a.get("contentType") or "")
-            if ext not in filecomments.LINK_KINDS:
-                return "replies are written into Word and text documents only"
             web = hub.is_web_agent(agent)  # it holds no write: it may reply only as ``_replying`` lets it
-            if self.locked(rec) or not f.get("office") or not (web or hub.allowed(agent, "edit", ("type", rtype))):
-                return "the document is locked, or the agent may not change it"
+            if self.locked(rec) or not f.get("office"):
+                return "the document is locked"
             data, meta = hub.read_file(agent, ref, a["blob"])
             ctype = a.get("contentType") or meta.get("contentType") or cool.mime_of(ext)
             when = _now().strftime("%Y-%m-%dT%H:%M:%S")
@@ -938,7 +959,10 @@ class Wopi:
                 return self._json(401, {"error": "the WOPI proof is not valid"})
         claims = self.verify(token, fid)
         if not claims:
-            return self._json(401, {"error": "the access token is not valid, or has expired"})
+            off = self._claims(token, fid)   # (an agent's seat, and the agent switched off since: its lock goes, no more)
+            sess = self.db.get(fid) if off else None
+            gone = self._seat_gone(off, sess, method, contents, headers) if sess else None
+            return gone or self._json(401, {"error": "the access token is not valid, or has expired"})
         sess = self.db.get(fid)
         if not sess:
             return self._json(404, {"error": "no such file"})
@@ -952,9 +976,8 @@ class Wopi:
             try:
                 acting, run_id = self._acting(member, claims, sess)
             except Denied:
-                # an agent's seat that has left: Collabora releases the lock it took with the seat's token only now
-                if claims.get("a") and method == "POST" and not contents and headers.get("x-wopi-override", "").upper() == "UNLOCK":
-                    return self._release(sess, headers)
+                if gone := self._seat_gone(claims, sess, method, contents, headers):
+                    return gone
                 raise
             if method == "GET" and not contents:
                 return self._json(200, self.check_file_info(member, claims, sess, acting))
@@ -1179,8 +1202,21 @@ class Wopi:
             self.db.update({"_id": sess["_id"]}, {"$set": {"save_result": {"ok": True, "why": ""}}})
         return self._json(200, {"LastModifiedTime": modified}, {"X-WOPI-ItemVersion": att["blob"]})
 
+    def _seat_gone(self, claims: dict, sess: dict, method: str, contents: bool, headers: dict):
+        """What Collabora still asks with the token of an agent's seat that has left, or whose agent was switched off: only now
+        does it release the lock it took with that token, and that is answered (else None: the call is refused). A session
+        the seat changed and did not save (track changes on and off, steps undone) with nobody else in it is saved on the way
+        out: that save is refused, and Collabora then gives the file up without unlocking, so the lock goes with the refusal."""
+        if not claims.get("a") or method != "POST":
+            return None
+        if contents:
+            if headers.get("x-cool-wopi-isexitsave", headers.get("x-lool-wopi-isexitsave", "")).lower() == "true":
+                self._release(sess, headers)
+            return None
+        return self._release(sess, headers) if headers.get("x-wopi-override", "").upper() == "UNLOCK" else None
+
     def _release(self, sess: dict, headers: dict):
-        """Release the lock the call names, for an agent's token whose edit is over (``handle``); refused, a kept lock would
+        """Release the lock the call names, for an agent's token whose edit is over (``_seat_gone``); refused, a kept lock would
         stand for ``LOCK_TTL`` and the next to join the file would be given it read only. Nothing is saved and no version
         is made here: a working copy left behind waits for ``settle``, as any does."""
         held = self._lock_of(sess)

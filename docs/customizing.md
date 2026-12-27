@@ -28,6 +28,9 @@ Two things hold at every level:
   waiting, never from the version in force, so it does not drop it.
   A record type, its workflow and a view may be proposed together. They then wait as one entry, on one page that shows
   what each of them changes as if all were in force, and are approved or declined once. The page of each links there.
+  The workflow editor offers this too: when the record type does not name the workflow, so that its records would not
+  follow it, the editor says so and has **Propose both**, which changes the type to name it. If the type names another
+  workflow, the editor warns that the other one's open work on those records stops.
 - **The rules are not configurable.** Every agent has an owner, agents never sign, high-risk agent work is held for
   its owner, and every event is on the signed track. A module or overlay decides *what* is high risk and *who* signs. It cannot
   switch the rule off. The README lists the rules.
@@ -57,7 +60,8 @@ restart. What still needs a file, or the command line, is listed after the table
 
 A scheme's lists, a workflow's lists, the organization's lists (policy owner, member admin, break glass), the law, the overlay's own
 settings, listed models and internet addresses are **proposed by one policy owner and approved, signed, by another**, as a record
-type is: the page says in words what approving does, and a second policy owner approves it there or in Your work. Who is in a
+type is: the page says in words what approving does, and a second policy owner approves it there or in Your work (or the
+organization's owner alone, with a reason, as above). Who is in a
 group is changed by a member admin; putting someone into a group on the policy owner or member admin list, or an agent into a group
 on a restricted scheme's lists, waits for a second policy owner. A group is the overlay's own: a module names none, and the
 approved change to a list is the organization's own version, which a later upgrade of the overlay never overwrites (when the upgrade
@@ -185,7 +189,7 @@ Useful `organization` settings:
 | `name`, `timezone`, `jurisdiction`, `data_residency` | who the organization is, and whose clock "today" follows |
 | `escalation_role` | the group that gets work nobody else can take, and events no workflow took |
 | `office_format` | `word` (the default) or `opendocument`: what an exported record or list is made as (Word and Excel, or OpenDocument); Settings > Organization > Office files, "Exports are made as" |
-| `blank_kinds` | the blank files offered to start a document from: a list of extensions (`docx`, `xlsx`, `odt`, `ods`, `odp`), at least one. A new organization starts with `odt`, `ods` and `odp`; an older one without the key follows `office_format` (Word and Excel and a presentation, or the OpenDocument three). Only kinds the field `accept`s and Collabora can edit are offered; Settings > Organization > Office files, "Blank files offered" |
+| `blank_kinds` | the blank files offered to start a document from: a list of extensions (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`), at least one. A new organization starts with `odt`, `ods` and `odp`; an older one without the key follows `office_format` (Word, Excel and PowerPoint, or the OpenDocument three). Only kinds the field `accept`s and Collabora can edit are offered; Settings > Organization > Office files, "Blank files offered" |
 | `search_seconds` | the longest one advanced search may take, in seconds, from 1 to 30 (2 when it is not set); Settings > Organization, "Advanced search" |
 | `shortcuts` | record types listed first in the sidebar; `"start:<workflow>"` puts a workflow on the top bar |
 | `agent_rules` | sentences said to every agent of the organization in its system prompt, such as "You never give legal advice" (but not to a skill that says `"organization_rules": false`: a module's, whose work is in no trade's words) |
@@ -243,7 +247,8 @@ Nova holds you to these while you do it:
 
 - The owner is someone other than whoever adds the agent, and must themselves reach whatever the agent's groups
   reach.
-- A group on a restricted scheme's lists waits for a second policy owner when it is given to an agent (`nova member approve-groups`).
+- A group on a restricted scheme's lists waits for a second policy owner when it is given to an agent (`nova member approve-groups`;
+  the organization's owner may approve alone, with `--alone "<reason>"`).
 - Taking a group, a skill or risk away applies at once.
 
 **Design the schemes first.** Permissions are per scheme, never per record type, so the schemes decide what
@@ -291,8 +296,15 @@ Write `@` and an agent's name in a comment on any record, or in a page's text, a
 with its profile's model. A comment on the record is always on the record, never on a file it holds: the record's page has
 the one Comments section, and a document's editor page links back to it. (Comments written inside an office file, in
 Collabora, are the file's own: see [dms.md](dms.md); an `@` in one names a member, who is told when Nova keeps the save; in a locked state a type's `comment_by` lets whoever holds its review comment in the file, [overlays.md](overlays.md).) It reads only what its groups' lists let it: the
-record, redacted for it, the thread and the words quoted. When it cannot answer (its model fails, or it escalates), it says so in the thread, so a person sees
-it. Only a person brings an agent into a thread: an agent's own `@` names wake only people, so two agents never
+record, redacted for it, the thread and the words quoted. Before it answers it may search and read the record's text and files,
+and the documents its profile's answer sources name, each only as far as both it and the person who asked may read it. When it
+cannot answer (its model fails, or it escalates), it says so in the thread, with what it searched and why, so a person sees
+it.
+
+Reply in the thread without an `@` and the agent already in it answers that too. A reply that names someone with `@` is for
+them alone. What is written while the agent is still answering is not lost: it answers that next, once.
+
+Only a person brings an agent into a thread: an agent's own `@` names wake only people, so two agents never
 answer each other in a loop. Nobody can mention an agent on a record it may not read, or one a subject's directive
 keeps from it.
 
@@ -335,7 +347,8 @@ A Frame steers an agent, so a list changes as a skill does:
 
 1. A policy owner (or, for one agent, whoever may change its profile) picks a Frame at one version. Nova reads its text and keeps it.
 2. A second policy owner sees the whole text, and what changed since the version given before, and approves it. Taking a Frame
-   away waits for approval too: it may hold a limit.
+   away waits for approval too: it may hold a limit. The organization's owner may approve alone, with a reason, once they have
+   read the text.
 3. From the next step an agent takes, it is given Nova's copy of that text. A step already taken goes on with the Frames it was
    taken with, and the track names each one and its version.
 
@@ -558,8 +571,10 @@ addresses it used) are what it works from in a step that names the web.
 
 Every call is on the track as `agent.internet`: the agent, the step it was made for, the kind
 (`search`, `fetch` or `mcp`), the query, the address (and the `start` of a part), or the server and tool with a digest of the arguments, the status (`ok`,
-`blocked`, `refused`, `failed`) and the bytes that came back. A refused call (a blocked address, a domain not allowed, an
-internet tool it was not given, an address the step had not seen) is written too. The page itself never is.
+`blocked`, `refused`, `failed`, `error`) and the bytes that came back; of a page that held nothing to read (an error page, one
+with no words, a file that is not text) also `read` false. A refused call (a blocked address, a domain not allowed, an
+internet tool it was not given, an address the step had not seen) is written too. The page itself never is. A record's History
+lists these calls under the work they were made for (`docs/workflows.md`, "Looked up").
 
 ## 4. Records, workflows and views
 
@@ -735,7 +750,11 @@ its `email` field is narrowed here: write only what changes):
   narrows or leaves to its workflow, and its own checks. The parent's fields show read only, marked "from" the parent;
   its lifecycle's states and moves are the parent's, and a move its own workflow makes with a check
   (`"by": "workflow"`) is kept as written.
-- The builder also holds what a process needs, without "Edit as JSON": a lifecycle's locked states and, shown as final,
+- A record type is changed in three views, **Form**, **Preview** and **Text**, a button for each on top of the page. Each
+  carries what you have so far to the next, and nothing is stored until you propose it. The preview is the one its
+  approver reads: the states, the create form, and what changes from the version in force marked on the fields. A draft
+  with problems lists them there. A text in a shape the form cannot show stays in **Text**, with the reason.
+- The builder also holds what a process needs, without going to **Text**: a lifecycle's locked states and, shown as final,
   its end states (a state no move leaves: it is an end by itself, and nothing is written into the type for it); a
   field's decimal places and unit, whether it names a record (`identifier`), what a new record's form starts it with
   (`default`: today for a date, "me" for a member, yes or no for a yes-or-no field, one of its choices for a choice
@@ -1204,7 +1223,8 @@ To bring a running hub up to an overlay that has gained modules, a connector and
 attaches a `mailbox` connector and has a new agent, `mail-reader`, that sorts what the connector brings):
 
 1. `nova overlay review --as <owner>`, then `nova overlay upgrade --as <another owner>`. Approve what it proposes in the web app, each by
-   a policy owner other than the one who upgraded.
+   a policy owner other than the one who upgraded. (The organization's owner may do both, with `--alone "<reason>"` on the
+   command line or the reason on the page.)
 2. For each module the hub already has that moved on (`nova module plan <id>` says; here `dms`):
    `nova module review`, then `nova module upgrade` by another owner, and approve everything it proposes (the changed types,
    workflows and views it lists) before going on.

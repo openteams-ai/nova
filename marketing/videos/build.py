@@ -86,6 +86,7 @@ from pipeline import loading as LOAD  # noqa: E402
 from pipeline import narration as N  # noqa: E402
 from pipeline import pace as P  # noqa: E402
 from pipeline import script as S  # noqa: E402
+from pipeline import seedcache as SEED  # noqa: E402
 from pipeline import sheets as SH  # noqa: E402
 from pipeline import split as SP  # noqa: E402
 from pipeline import themes as T  # noqa: E402
@@ -212,6 +213,9 @@ def main():
     ap.add_argument("--prepared", action="store_true", help="with --install: it already holds what the scenes' `once` "
                     "prep steps do (a restored state, or an earlier take): leave those steps out")
     ap.add_argument("--drop", action="store_true", help="with --install: drop it after this video")
+    ap.add_argument("--seed-cache", metavar="FOLDER", help="keep the organization, once it is set up ([org], people, [load]), as a "
+                    "seed in this folder, outside any repository, and start the next build with the same setup from it "
+                    "(pipeline/seedcache.py)")
     ap.add_argument("--no-burn", action="store_true", help="no burned-in captions copy")
     ap.add_argument("--loose", action="store_true", help="a rehearsal goes on after a failed scene; a final build "
                     "shows a callout's label alone when its target is not on the page")
@@ -233,6 +237,8 @@ def main():
     a = ap.parse_args()
     if a.rehearse and a.install:
         raise SystemExit("a rehearsal installs its own demo (scratch_rehearse_<slug>); --install is for final builds")
+    if a.seed_cache and a.install:
+        raise SystemExit("--install keeps a whole install and is used as it stands: no --seed-cache with it")
     if a.live and (a.pace or a.voiced):
         raise SystemExit("--live is the old path at the pilot's pace: no --pace or --voiced with it")
     if a.voiced and not a.rehearse:
@@ -371,7 +377,9 @@ def main():
         rec = None
         shots, results, fitted = {}, {}, {}
         try:
-            fresh = hub.init(fresh=a.fresh)
+            cache = SEED.Cache(Path(a.seed_cache), directions, load, org["overlay"]) if a.seed_cache else None
+            kept = cache.found() if cache else None
+            fresh = hub.init(fresh=a.fresh, seed=kept)
             if not fresh and unseen:
                 log(f"[hub] scenes {', '.join(str(s.n) for s in unseen)} are not played again: the shared install "
                     "stands as the earlier recordings left it")
@@ -379,8 +387,10 @@ def main():
             listed = D.people(directions)
             if listed or directions.get("theme"):
                 hub.people(listed, directions.get("theme"))
-            if fresh:
+            if fresh and not kept:  # (a kept setup holds them)
                 hub.load(load)  # [load]: local documents and the template, once the people are there (never on a shared install that stands)
+                if cache:
+                    cache.keep(hub)
             if directions.get("final_org"):   # a final take's organization settings (the real feed, not the overlay's stand-in)
                 log(f"[hub] organization settings for the final take: {hub.ctl('settings', json.dumps(directions['final_org']))}")
             if a.rehearse:
