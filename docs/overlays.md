@@ -446,7 +446,8 @@ waits. Other files under the same version number wait the same way. An older ver
 (the page says which one came with Nova), unless the one in force does not run.
 
 The copy in force and the one before it are kept, and travel in backups and exports; those of a module that was removed are
-dropped, for its records are read without them. What holds for an overlay's folder holds for a module's: a hidden file or a
+dropped, for its records are read without them. A module file that was added and waits (below) is kept too, until it is put in
+force or dropped. What holds for an overlay's folder holds for a module's: a hidden file or a
 link refuses it, and 8 MB is the most. Nova compares the copy with what the signed track says was put into force each time it
 starts, and never runs any other. A database set up before this keeps its copies the next time Nova opens it, when the files
 that come with that Nova are the ones in force; **so open it once with the Nova it runs on before you update that Nova's
@@ -460,11 +461,40 @@ is dropped, the version before the one in force and a package that waits among t
 module what would run and why; [tapas.md](tapas.md), "Starting from a seed", has what happens without the copy. A copy
 that a seed carries runs only if it is what the seed's own track says was put into force, pinned or not.
 
+**Add a module from a file.** A module can also come as one signed file, `<id>-<version>.nova-module`, from a publisher this Nova
+trusts (customizing.md, "Ship a module on its own", says how one is made, and whom Nova trusts). It takes no new Nova and no
+restart:
+
+1. A policy owner adds the file: **Add a module** at the foot of the Modules page, or
+   `nova module add sbir-13.nova-module --as <policy owner>`. Nova checks it and keeps it. Nothing of it runs yet.
+2. One policy owner reads the module's page and reviews it ("I have reviewed it", or `nova module review sbir --as <them>`). The
+   page says who signed the file, who added it and when, its sha256, what the version changes, and warns when another publisher
+   made it than the version in force.
+3. Another policy owner puts it in force ("Install" or "Upgrade", or `nova module install sbir --as <them>`, `nova module upgrade sbir
+   --as <them>`), as any version. The organization's owner may do both alone, with a reason.
+
+Until step 3 the file can be taken back: **Drop it** on the module's page, or `nova module drop sbir --as <policy owner>`. While a file
+waits it comes before the version that came with Nova, which is offered again once the file is dropped or in force. Adding
+another file of the same module replaces the one that waits, and it needs its own review. Files are added and dropped by a person
+signed in, never by an agent or with a token.
+
+**To go back** to the version you had, add its file and put it in force the same way: the page says that it is older than the one
+in force. What an upgrade already changed in your records is not undone by that, so take a backup before an upgrade you may want
+to leave.
+
+Nova refuses, and changes nothing for: a file that is not signed by a trusted publisher, or was damaged or changed; one over 10 MB;
+one for a newer Nova, or whose libraries this Nova does not have; the very files that are in force or wait already; other files under
+the version number that is in force; and a module that goes by the id of a connector or of the overlay. If the copy kept of the
+version in force was lost, adding its own file puts it back, and the module runs again at once.
+
+An overlay that names a module you do not have is not upgraded to until that module is installed: add and install the module first.
+
 **A module that stops running.** An installed module's definitions stay in force when the server cannot run its code: no copy
 of it is left that is what was reviewed (the one kept is gone or damaged, and the files that come with Nova are others), the copy
-does not load on this Nova, or it was written for a core older than this one still runs. Its records still open, but
-its work and actions have stopped. Nova says so where people look: the home page, the module's page (with what to do:
-review and upgrade to the version that came with Nova, or restart Nova after fixing the files), the list of modules
+does not load on this Nova, it needs a library this Nova does not have, or it was written for a core older than this one still
+runs. Its records still open, but its work and actions have stopped. Nova says so where people look: the home page, the module's page
+(with what to do: review and upgrade to the version that waits, add its file again, restart Nova after fixing the files, or ask
+whoever runs Nova for an image with the library), the list of modules
 ("installed, not running"), and the record pages of that module's kinds, with a link to put it right for a policy owner.
 
 **Removing a module** takes two policy owners (or the organization's owner alone, with a reason), as every retirement does: one asks (`nova module remove`, or "Ask to remove

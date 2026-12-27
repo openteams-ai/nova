@@ -525,7 +525,8 @@ A module adds record types, views, workflows and schemes to any organization, wi
 policy owner reviews a module's code and another installs it (`nova module review --as rana dms`, then
 `nova module install --as <another policy owner> dms`, or from the Modules page). Nova runs the copy of it the organization
 keeps, so an update of Nova that brings a newer version leaves the one in force running until the newer one is reviewed and
-upgraded to. These ship in `modules/`:
+upgraded to. A module can also be added to a running Nova as one signed file (`nova module add`, or **Add a module** on the Modules
+page; `docs/overlays.md`). These ship in `modules/`:
 
 - **dms**, document control: every controlled document (policies, SOPs, forms).
   - **A page in the page tree:** a `Document` extends the core's `Page` (title, body, parent, keeper), so it sits in the

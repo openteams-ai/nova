@@ -79,8 +79,9 @@ used at all is the server's own switch, which whoever looks after the server tur
   declares, its connectors) and its `scripts/` are files, set up with `nova init --overlay` and changed by an overlay
   upgrade that is reviewed like a module's. Settings changes the values the overlay declared; it does not edit the overlay.
 - **A module's own files.** A module (types, workflows, views and skills as files, and `pack.py` code) is written on
-  disk. The browser installs, upgrades and removes the modules that come with Nova, with one policy owner reviewing its code and
-  another installing it; it does not write them. An installed one runs from a copy the organization keeps.
+  disk. The browser installs, upgrades and removes the modules that come with Nova and those a policy owner adds as a signed file
+  (overlays.md, "Add a module from a file"), with one policy owner reviewing its code and another installing it; it does not write
+  them. An installed one runs from a copy the organization keeps.
 - **Code.** Python blocks are written in the browser, but they only compute: they write no record. Code that does more
   (actions, guards, stand-in answers, clock work, pages) is a module's `pack.py` or an overlay's `scripts/`.
 - **A connector,** and what the server itself decides: the keys and addresses of the models it reaches, and whether
@@ -1108,15 +1109,16 @@ nova module check dist/visitors-1.nova-module
 `build` refuses a module that does not read, one with a link or a hidden file in its folder, and one of 8 MB or more. The same
 files always make the same file, byte for byte, so anyone can build it again and compare its sha256. Without `--key` the
 file is not signed, and no Nova takes it. `check` says what the file is, what it needs, who signed it and whether this Nova would
-take it; it exits with 1 when it would not.
+take it; it exits with 1 when it would not. A policy owner of a running Nova then adds the file (overlays.md, "Add a module from a
+file"). Give each file you hand out a new version: a Nova refuses other files under the version it has in force.
 
 For a module in this repository, `pixi run build-module sbir` builds it into `dist/` with the commit it is from, and
 `pixi run build-module sbir <private key file>` signs it as The Nova project.
 
 **Say what it needs.** `requires_core` and `requires` say which Nova and which modules it stands on. A module whose code imports a
 library that is not part of Python names it too, as it is imported: `"libraries": ["h5py"]` in the `module` table of
-`module.json`. Nova never installs a library: a module file that names one this Nova does not have is refused, and the
-library has to be put in Nova's image.
+`module.json`. Nova never installs a library: a module file that names one this Nova does not have is refused, a module in force
+that names one does not run there, and the library has to be put in Nova's image.
 
 **Make a key.** A publisher signs with an RSA key of 3072 to 8192 bits. The private half stays with the publisher, never on a server
 that runs Nova and never in a repository:
@@ -1256,7 +1258,7 @@ nova overlay status                         # does the overlay's folder differ f
 nova overlay review [<folder>] --as rana    # one policy owner signs that they reviewed it
 nova overlay upgrade --as dr-amara          # another puts it in force
 
-nova module plan dms                        # how the version that came with Nova differs from the one in force
+nova module plan dms                        # how the version that waits differs from the one in force
 nova module review --as rana dms
 nova module upgrade --as dr-amara dms
 ```
