@@ -437,11 +437,29 @@ A module may itself `requires` other modules (`"requires": ["dms>=15"]`), and it
 own, and those of the modules it requires. A group, scheme or code id a module brings that already exists refuses the module, and
 the organization stays unchanged.
 
-**A module that stops running.** An installed module's definitions stay in force when the server cannot run its code: the
-code is not loaded, or it changed after it was reviewed and waits for its review and upgrade. Its records still open, but
+**Where an installed module lives.** Installing or upgrading a module keeps its files in the organization's database, as the
+overlay's are, and Nova runs that copy from then on: exactly the files that were reviewed. An update of Nova that comes with
+another version of the module, or without it, changes nothing by itself. **The version in force goes on running; the newer
+one waits** until a policy owner reviews it and another upgrades to it. The Modules page, `nova module list`,
+`nova module plan <id>`, `nova overlay status`, the log as Nova starts and `nova selfcheck` say which version runs and which
+waits. Other files under the same version number wait the same way. An older version than the one in force is not offered
+(the page says which one came with Nova), unless the one in force does not run.
+
+The copy in force and the one before it are kept, and travel in backups and exports; those of a module that was removed are
+dropped, for its records are read without them. What holds for an overlay's folder holds for a module's: a hidden file or a
+link refuses it, and 8 MB is the most. Nova compares the copy with what the signed track says was put into force each time it
+starts, and never runs any other. A database set up before this keeps its copies the next time Nova opens it, when the files
+that come with that Nova are the ones in force; **so open it once with the Nova it runs on before you update that Nova's
+modules**. A module whose files changed before then does not run until it is reviewed and upgraded.
+
+A **seed** carries the copies too, but loading one drops them, and the modules that come with that Nova are used, as before.
+
+**A module that stops running.** An installed module's definitions stay in force when the server cannot run its code: no copy
+of it is left that is what was reviewed (the one kept is gone or damaged, and the files that come with Nova are others), the copy
+does not load on this Nova, or it was written for a core older than this one still runs. Its records still open, but
 its work and actions have stopped. Nova says so where people look: the home page, the module's page (with what to do:
-review and upgrade it there, or restart Nova after fixing the files), the list of modules ("installed, not running"), and
-the record pages of that module's kinds, with a link to put it right for a policy owner.
+review and upgrade to the version that came with Nova, or restart Nova after fixing the files), the list of modules
+("installed, not running"), and the record pages of that module's kinds, with a link to put it right for a policy owner.
 
 **Removing a module** takes two policy owners (or the organization's owner alone, with a reason), as every retirement does: one asks (`nova module remove`, or "Ask to remove
 the module" on its page, with a reason), another approves it. It is refused while another module or the organization
@@ -2693,7 +2711,7 @@ below and none other). Everything is optional. These module-level names are pick
 | `register(form) -> dict` | the subject record built from the registration form |
 | `facts(rec) -> dict` | the headline facts on a subject's page; a value `"member:<id>"` shows that member's name. A module's `facts` is asked as well (each module's, then the organization's): return `None` for a subject that is not yours, and the first answer that is not `None` is the one shown |
 | `ACTIONS = {"name": fn(engine, run, step, params, actor)}` | deterministic actions for automation steps. What one returns is its output: `summary`, a sentence saying what it did ("Asked 2 people to read it."), is what the record's page and a task reading it say of it (a record in it written as its reference, so each reader sees it named as far as they may read it); it is never data the action carries, which goes under its own key (`call_summary`, say), and each record it made and names there (as a reference or a list of them, under any key) is listed under it, linked |
-| `PROVIDERS = {"name": fn(engine, run, step, member)}` | computed context (`provider:<name>`). A module's are loaded with its code, however the hub is made (an overlay that lists the module, `module install`, `serve`, `agents`, the command line). A module whose files changed after it was reviewed does not run, so its providers are not loaded: a step that reads one is refused in words ("data provider 'x' is not loaded: the m module is not running (...)"), its record page still opens and says so, and every command that opens the hub prints a warning naming the module (`nova module review`, then `module upgrade`) |
+| `PROVIDERS = {"name": fn(engine, run, step, member)}` | computed context (`provider:<name>`). A module's are loaded with its code, however the hub is made (an overlay that lists the module, `module install`, `serve`, `agents`, the command line). A module that does not run ("A module that stops running", above) has no providers loaded: a step that reads one is refused in words ("data provider 'x' is not loaded: the m module is not running (...)"), its record page still opens and says so, and every command that opens the hub prints a warning naming the module (`nova module review`, then `module upgrade`) |
 | `GUARDS = {"skill-id": fn(values, ctxview) -> [problems]}` | extra checks on any answer for that skill, from a person or an agent. `ctxview` is what the answerer was shown (`context`, `run`, `step`, `item`), and `by`: who answers (`id`, and `kind`, `person` or `agent`), for a rule that holds an agent only. A guard that takes `hub` is given the `Hub`, to check against what the organization has on file (its rates, its settings); it reads, never writes. A problem may be marked for a person, or to be refused only once (below). A prompt block is guarded by `"block:<id>"`, or by its `extends` skill's guard |
 | `TICKS = {"<module>.<verb>": {"every": seconds, "run": fn(hub, now), "name": "words"}}` | clock work a module brings (the optional `name`, 60 characters or fewer, is what a person reads where this work acted, "SBIR topics collection"; without it they read "Scheduled work (<module>)", never the id): `run(hub, now)` is called from the engine's tick, each at most once in `every` seconds (30 or more; a module's ids start with its own id and a dot; the last run of each is claimed with one atomic compare-and-set on its stamp, so two tickers, a served hub and a cron `nova tick`, never both run it in one period), outside any database transaction, so it may reach an outside service first (`hub.outside(...)`, below) and write through the hub after. `now` is the tick's time, an aware UTC datetime. A function that raises stops nothing: the track has `tick.failed` once for each different thing it says (its exception's words must hold no secret), and the third failure in a row gives the organization's escalation role one notice, which the next success closes. Code that is not running runs none. A `trigger.schedule` cannot go below 15 minutes and starts a run each time, which is why this exists |
 | `PANELS = {"<module>.<name>": {"of": "Type", "show": fn(hub, member, ref, record)}}` | side panels a module brings to the page of a record of that type (or one under it), drawn as compact cards after the record's content (the page has no side column). `show` returns `None` (no panel) or `{"title", "tags": [{"text", "tone"}], "lines": [text], "link": {"href", "text"}, "rows": [{"ref", "text", "tags", "detail", "link"}], "copy": [{"label", "text"}], "note": text or [text]}`. It is called for the person looking and must read only as they may (`hub.linked`, `hub.read_record`, `hub.may_read`); it writes nothing. Every word is escaped, a row's `ref` becomes a link to that record, a `link` is shown only when it is an `http` or `https` address with a host and opens in a new tab, and a `copy` is a button that copies its text (nothing is written). A function that raises is logged and shows no panel; the page is drawn without it. Code that is not running shows none |
@@ -2777,10 +2795,12 @@ order, as a module of its own, and sees `pack` (pack.py's module, for its helper
 runs last and reaches them as `lib.<name>`, so its `ACTIONS`, `GUARDS` and `CHECKS` may name their functions
 (`"ledger.post": lib.ledger.post`). One hash covers pack.py and every `lib/` file. Only the bytes that were hashed
 run, and a change to any of them is reviewed as a change to pack.py is. An overlay brings neither: its code is `scripts/`.
+While a changed `pack.py` (or a `lib/` file) waits for its review and upgrade, Nova runs none of the change and goes on with
+the copy it keeps of the one in force ("Where an installed module lives", above).
 
-Guards are where an organization's hard rules live. A guard is code, and a module's code runs only as reviewed: while a
-changed `pack.py` (or a `lib/` file) waits for its review and upgrade, Nova runs none of it, and every step whose skill or block came
-with that module takes no answer until it does (its guard cannot run, so the answer is not taken unchecked).
+Guards are where an organization's hard rules live. A guard is code, and a module's code runs only as reviewed: while
+no reviewed copy of a module runs here, every step whose skill or block came with that module takes no answer until one does
+(its guard cannot run, so the answer is not taken unchecked).
 An agent's answer a guard (or the step's fields, or a check) refuses is on the track as `item.answer_refused`, with
 the step, which answer it was and Nova's reasons, never the answer itself; Nova writes it, so an agent on a
 remote runner has it too, and the record's History says "Nova refused … first answer: …" above the answer taken.

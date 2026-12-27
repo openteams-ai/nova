@@ -310,7 +310,10 @@ loads it (`nova seed load`) in place of `nova init`.
   whatever whoever wrote the seed put there, so an unpinned seed with code is refused. Only a seed that carries no overlay
   (saved before Nova kept it) is run on `NOVA_OVERLAY`, or on the image's overlay of the same name. The load never takes
   a place or a module from the seed: only Nova's own modules and connectors, by name, and no file the seed's manifest
-  does not name.
+  does not name. (The copies of modules a seed holds are dropped. A module the image brings at a newer version than the seed's
+  therefore does not run until it is reviewed and upgraded, as before.)
+- **An image with a newer module, on a database that is kept,** changes nothing by itself: the version in force goes on
+  running, the newer one waits on the Modules page, and the log says so as Nova starts.
 - The seed keeps the source's people as they were, unless an owner is named for it (below). The self-check writes
   nothing to a seeded organization.
 - A load seals the track under this app's `NOVA_SECRET`. A seed holds real records and files: treat it as you would a
@@ -494,9 +497,9 @@ log. At the first start, and every hour after (a tick of `nova serve --agents`, 
 The checks: Nova answers on its port; a request with no viewer is a 401; MongoDB is a replica set and completes a
 transaction; the anchors store answers; each secret Nova expects is set (named, never shown); the prefix (whether a request
 has come through the gateway yet, and whether its prefix matched `NOVA_PUBLIC_URL`: a difference fails); the installed
-modules match their reviewed digests; SearXNG answers JSON; when Collabora is in the pod, coolwsd answers on loopback and
-its discovery offers to view `.docx` and `.xlsx`; Anthropic's host answers a TLS handshake (no key
-sent). The server tells the check its prefix and its modules on `/api/selfcheck`. That endpoint exists only in Tapas mode,
+modules run as they were reviewed (a newer version that waits for review is a note, not a failure); SearXNG answers JSON;
+when Collabora is in the pod, coolwsd answers on loopback and its discovery offers to view `.docx` and `.xlsx`; Anthropic's
+host answers a TLS handshake (no key sent). The server tells the check its prefix and its modules on `/api/selfcheck`. That endpoint exists only in Tapas mode,
 and answers only a request from the same machine that carries this start's token: `nova serve` makes a random token at
 each start and writes it to `selfcheck.token` in the state folder (mode 0600), and the self-check, the same user in the same
 pod, reads it and sends it in `X-Nova-Selfcheck` (compared in constant time; anything else gets a 404, as if there were no

@@ -153,6 +153,8 @@ clock or runs agents (`nova serve`, `nova tick` from cron, `nova agents run`), n
 
 To change what is installed once the organization is running (a newer overlay or module, a module or agent an overlay now names), see
 "Change what is already installed" in [Customizing Nova](customizing.md): an overlay upgrade adds no member and installs no module.
+An update of Nova itself changes neither: the overlay and the modules in force run from the copies the organization keeps, and
+a newer version waits until a policy owner reviews it and another upgrades to it.
 
 The first member admin issues their own one-time setup code from the command line, and sets a passphrase with it at
 `/setup`. After that, they issue codes for everyone else from the Team page (a member's page also offers **Issue a passphrase**: Nova

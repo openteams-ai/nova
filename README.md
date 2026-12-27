@@ -219,7 +219,7 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
 - **Model output is data.**
   - An agent's answer is validated against the step's fields and the guards of the modules, exactly like a person's form.
   - A guard lives in its module's (or overlay's) code, which runs only as reviewed. While that code waits for review
-    (it changed on disk, or the module was left out), the steps it guards take no answer: a guard fails closed, as
+    and no reviewed copy of it runs (or the module was left out), the steps it guards take no answer: a guard fails closed, as
     an action does.
   - Nothing a model returns is executed, and conditions use a small safe expression language, not `eval`.
   - An unsure agent escalates to people instead of guessing.
@@ -514,7 +514,9 @@ most 20,000 runs of the period and says so when there were more.
 
 A module adds record types, views, workflows and schemes to any organization, without the core knowing what it is for. One
 policy owner reviews a module's code and another installs it (`nova module review --as rana dms`, then
-`nova module install --as <another policy owner> dms`, or from the Modules page). These ship in `modules/`:
+`nova module install --as <another policy owner> dms`, or from the Modules page). Nova runs the copy of it the organization
+keeps, so an update of Nova that brings a newer version leaves the one in force running until the newer one is reviewed and
+upgraded to. These ship in `modules/`:
 
 - **dms**, document control: every controlled document (policies, SOPs, forms).
   - **A page in the page tree:** a `Document` extends the core's `Page` (title, body, parent, keeper), so it sits in the

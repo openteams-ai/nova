@@ -79,8 +79,8 @@ used at all is the server's own switch, which whoever looks after the server tur
   declares, its connectors) and its `scripts/` are files, set up with `nova init --overlay` and changed by an overlay
   upgrade that is reviewed like a module's. Settings changes the values the overlay declared; it does not edit the overlay.
 - **A module's own files.** A module (types, workflows, views and skills as files, and `pack.py` code) is written on
-  disk. The browser installs, upgrades and removes modules found on disk, with one policy owner reviewing its code and another
-  installing it; it does not write them.
+  disk. The browser installs, upgrades and removes the modules that come with Nova, with one policy owner reviewing its code and
+  another installing it; it does not write them. An installed one runs from a copy the organization keeps.
 - **Code.** Python blocks are written in the browser, but they only compute: they write no record. Code that does more
   (actions, guards, stand-in answers, clock work, pages) is a module's `pack.py` or an overlay's `scripts/`.
 - **A connector,** and what the server itself decides: the keys and addresses of the models it reaches, and whether
@@ -538,7 +538,7 @@ The check runs when a workflow is proposed, when an overlay or module is loaded 
 agent is put in a group and when the work is taken, so a workflow that fails it is never in force for such an agent. Each refusal says why. The
 module's `OUTSIDE` and `UNREAD` tables that it reads are written in pack.py as **literal tables** and are read from the file
 without running it (`ast`), from the same bytes that are hashed, so the check holds where a part's code is not running (a hub
-that has not yet reviewed a module's code, or a plan of an upgrade). A pack.py whose run tables differ from its literal ones,
+that runs no reviewed copy of a module, or a plan of an upgrade). A pack.py whose run tables differ from its literal ones,
 or that builds one in code, is refused when its code runs. A table that is only read never makes an action runnable or a
 provider loaded: with the code not running, an action is "no such action" and its step fails to its `on_fail`. A
 web agent put in a group whose work would not pass is refused.
@@ -1070,7 +1070,10 @@ nova module review --as rana visitors
 nova module install --as dr-amara visitors
 ```
 
-A running Nova install picks it up on its next request. To have an organization start with it, name it in the overlay:
+A running Nova install picks it up on its next request. What it runs is a copy of these files, kept in the organization's
+database: **a change you make to them after that is not used until it is reviewed and upgraded to** (section 8), and the
+module goes on running as it was. While you write a module, review and upgrade after each change, or start again on a new
+database. To have an organization start with it, name it in the overlay:
 `"requires": ["visitors"]` (or `"visitors>=1"`).
 
 Modules are looked up in `modules/`, or in the directory `NOVA_MODULES` names.
@@ -1244,14 +1247,16 @@ What holds, whichever way you import:
 ## 8. Change what is already installed
 
 Once an overlay or module is installed, the organization owns its definitions. The files on disk are first versions, and the
-organization's own later versions win. To ship a newer overlay or module to a Nova install that is running:
+organization's own later versions win. The files themselves are kept in the database, and Nova runs that copy: a newer version on
+disk waits, and the one in force goes on until the steps below are done. To ship a newer overlay or module to a Nova install
+that is running:
 
 ```sh
 nova overlay status                         # does the overlay's folder differ from what is in force?
 nova overlay review [<folder>] --as rana    # one policy owner signs that they reviewed it
 nova overlay upgrade --as dr-amara          # another puts it in force
 
-nova module plan dms                        # how the module on disk differs from what the organization runs
+nova module plan dms                        # how the version that came with Nova differs from the one in force
 nova module review --as rana dms
 nova module upgrade --as dr-amara dms
 ```
@@ -1289,12 +1294,13 @@ policy owner. A hub set up fresh has them already, because `init` does all of it
 To bring a running hub up to an overlay that has gained modules, a connector and agents (say it now requires a newer `dms`,
 attaches a `mailbox` connector and has a new agent, `mail-reader`, that sorts what the connector brings):
 
-1. `nova overlay review --as <owner>`, then `nova overlay upgrade --as <another owner>`. Approve what it proposes in the web app, each by
-   a policy owner other than the one who upgraded. (The organization's owner may do both, with `--alone "<reason>"` on the
-   command line or the reason on the page.)
-2. For each module the hub already has that moved on (`nova module plan <id>` says; here `dms`):
-   `nova module review`, then `nova module upgrade` by another owner, and approve everything it proposes (the changed types,
-   workflows and views it lists) before going on.
+1. For each module the hub already has that moved on (`nova module list` says which wait, and `nova module plan <id>` what
+   each changes; here `dms`): `nova module review`, then `nova module upgrade` by another owner, and approve everything it
+   proposes (the changed types, workflows and views it lists) before going on, each by a policy owner other than the one who
+   upgraded. (The organization's owner may do both, with `--alone "<reason>"` on the command line or the reason on the page.)
+2. `nova overlay review --as <owner>`, then `nova overlay upgrade --as <another owner>`, and approve what it proposes the same
+   way. The overlay comes after those modules: it is read on the modules in force, and one that needs a newer version than
+   the one in force is refused, saying which to upgrade first.
 3. For each module the overlay names that the hub does not have (`nova module list` shows what is installed), builds-on
    modules first: `nova module review --as <owner> <id>`, then
    `nova module install --as <another owner> <id>`. An install is refused while a module it
