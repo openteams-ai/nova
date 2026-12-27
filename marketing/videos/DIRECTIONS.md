@@ -785,7 +785,7 @@ left alone, so a second load changes nothing. `{page}` in a `type` or `fill` is 
 ## Office documents in a rehearsal
 
 A rehearsal records Word files inside Collabora when one runs on this machine: set `NOVA_COLLABORA_URL` (the test one,
-`scripts/test-collabora.sh`, is on `http://127.0.0.1:19981`) before the build. The hub is then served with `--wopi-host`
+`scripts/test-collabora.sh`, is on `http://127.0.0.1:19981`) before the build. The hub is then served with `--route-host`
 (`NOVA_VIDEO_WOPI_HOST`, 172.17.0.1 by default: the docker bridge) and `NOVA_WOPI_BASE` for its port. The recorder marks
 Collabora's first-run tour seen in the browser, so its dialog does not sit over the file. A document is `inert` until its
 "Work in the document" is clicked; typing into it is `type` with `into = "css=iframe.doc-office"`.

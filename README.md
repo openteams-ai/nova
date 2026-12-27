@@ -379,7 +379,8 @@ Searches ignore accents and case: "cote" and "helene" find "Hélène Côté". Re
 ### Office documents
 
 Nova can open office documents (ODF: .odt, .ods, .odp, .odg; and .docx, .xlsx, .pptx, plus .csv and .txt
-where Collabora offers them) in **Collabora Online**, so several people edit one document at the same time. It is
+where Collabora offers them) in **Collabora Online**, so several people edit one document at the same time. The document
+control module (**dms**) brings it: without that module an office file is there to download. It is
 optional and off until you point Nova at a Collabora server; nothing about it is bundled.
 
 - Set `NOVA_COLLABORA_URL` (Collabora as browsers reach it), `NOVA_WOPI_BASE` (Nova as Collabora

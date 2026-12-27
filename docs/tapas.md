@@ -434,9 +434,10 @@ on a command line or in the log. It is downloaded under `/scratch`, and removed 
 
 The document page shows a `.docx`, `.xlsx` (and the other office files) live, with no download, in Collabora Online
 (CODE) running inside Nova's own pod. `coolwsd` listens on `127.0.0.1:9982` only; the browser reaches it through Nova at
-`<prefix>/cool/...` (`nova/web/coolpass.py`: a checked pass-through, websockets included), so the app still has the one
+`<prefix>/cool/...` (document control's `lib/coolpass.py`: a checked pass-through, websockets included), so the app still has the one
 port and the one address Tapas gives it. It takes WOPI calls from Nova on loopback. Viewing is what is in: a field is
-edited together only where its type says `office = true`.
+edited together only where its type says `office = true`. The pages and the pass-through are the document control module's
+([dms.md](dms.md)): an organization without it, or whose new version of it is not approved yet, offers the file to download.
 
 - **The build argument.** `docker build --build-arg NOVA_COLLABORA=0 .` leaves Collabora out entirely: nothing is
   fetched or installed, there is no `/etc/passwd` link, and the start script and the self-check say nothing of it. The
@@ -445,7 +446,7 @@ edited together only where its type says `office = true`.
 - **The switch.** `NOVA_COLLABORA_IN_POD=0` turns it off in an image that has it. It also needs `NOVA_PUBLIC_URL`, whose path
   is coolwsd's service root. If coolwsd cannot start or does not answer within 90 s, the log says why
   (`nova start: Collabora is off: ...`), Nova starts without it, and its office buttons stay off. The self-check says the
-  same as a note, and, when Collabora is in the pod, checks that coolwsd answers on loopback and that its discovery offers
+  same as a note (the check is document control's), and, when Collabora is in the pod, checks that coolwsd answers on loopback and that its discovery offers
   to view `.docx` and `.xlsx`.
 - **How it runs under Tapas's limits.** As the pod's uid, with no capabilities, `no-new-privileges`, a read-only root and
   tmpfs only on `/tmp` and `/scratch`: coolwsd keeps documents apart with Landlock and seccomp (`security.capabilities=false`).
