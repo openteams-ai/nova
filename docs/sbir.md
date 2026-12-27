@@ -552,6 +552,20 @@ the model for the agent under Settings, hosted models, or the server has no key)
 a setting or environment variable name: whoever looks after the server is the one who changes it. To show it with data in it, load a
 saved organization (README, "Showing Nova").
 
+### A Nova that does not come with the module
+
+The module is also one signed file, `sbir-<version>.nova-module`, on Nova's
+[releases page](https://github.com/openteams-ai/nova/releases). It needs a Nova with **Add a module** on its Modules page (core 1.106) and the
+version of document control the release names, in force.
+
+1. A policy owner adds the file (overlays.md, "Add a module from a file"). Nothing of it runs yet.
+2. The organization upgrades to an overlay with the groups and the `access` lists above, which does not name `sbir` yet.
+3. One policy owner reviews the module and another installs it.
+4. The organization upgrades to an overlay that says `"requires": ["dms", "sbir"]` and has `organization.sbir`. The agents are added by hand,
+   for an overlay upgrade adds no member (customizing.md, "What an overlay upgrade puts in force, and what it does not").
+
+An organization that has the module already adds a newer file and upgrades to it: steps 1 and 3.
+
 ### An organization whose overlay had this work
 
 Before it was a module the work was the openteams overlay's own (up to its version 54). Its version 55 requires the module and hands its definitions over (`hand_over` in its

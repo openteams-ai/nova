@@ -1115,6 +1115,10 @@ file"). Give each file you hand out a new version: a Nova refuses other files un
 For a module in this repository, `pixi run build-module sbir` builds it into `dist/` with the commit it is from, and
 `pixi run build-module sbir <private key file>` signs it as The Nova project.
 
+**Publish it.** Any place people can download it from will do: the signature says who made it, wherever it lay. The Nova project puts each
+version of a module on a release of its own in this repository, tagged `<id>-<version>` (`sbir-5`) at the commit it was built from,
+with the file's sha256 in the text. A published version is never replaced: a change is a new version.
+
 **Say what it needs.** `requires_core` and `requires` say which Nova and which modules it stands on. A module whose code imports a
 library that is not part of Python names it too, as it is imported: `"libraries": ["h5py"]` in the `module` table of
 `module.json`. Nova never installs a library: a module file that names one this Nova does not have is refused, a module in force

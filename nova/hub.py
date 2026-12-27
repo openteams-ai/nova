@@ -562,9 +562,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return store.unpack(self._overlay_tmp / under, folder, files)
 
     def _load_overlay(self, where, **kwargs) -> packmod.Pack:
-        """An overlay read on the modules this organization has in force (``_modules_at``), whatever this Nova came with."""
+        """An overlay read on the modules this organization has in force (``_modules_at``), whatever this Nova came with. One
+        that is not in force yet may list the groups of a module that waits to be installed."""
         if "modules_at" not in kwargs:
             kwargs["modules_at"] = self._modules_at() if self._places is None else self._places
+        if not kwargs.get("in_force"):
+            here = self.installed_modules()
+            kwargs["waiting_at"] = {mid: package.folder for mid in self.packages_waiting()
+                                    if mid not in here and (package := self.package_offered(mid)[0]) is not None}
         return packmod.load(str(where), **kwargs)
 
     def _load_staged(self, where: Path, **kwargs) -> packmod.Pack:
@@ -707,6 +712,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if waits := self._named_and_waiting(where):
                 raise Invalid(f"{exc}: the overlay builds on {', '.join(waits)}, which is not installed here, and a package of "
                               f"it waits: review and install it first, then the overlay") from None
+            if absent := self._named_and_absent(where):
+                raise Invalid(f"the overlay builds on {', '.join(absent)}, which is not installed here and did not come with this "
+                              f"Nova: add its module file first (the Modules page, or nova module add), and install it") from None
             if isinstance(exc, FileNotFoundError):
                 raise
             # it is read on the modules in force: it may name what only a newer one brings
@@ -724,6 +732,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except Exception:  # noqa: BLE001 - loading the overlay says what is wrong with it
             return []
         return [mid for mid in named if mid not in self.installed_modules() and self.waiting_package(mid)]
+
+    def _named_and_absent(self, overlay: Path) -> list[str]:
+        """The modules an overlay names that are neither installed here nor came with this Nova."""
+        try:
+            named = packmod.modules_named(overlay)
+        except Exception:  # noqa: BLE001 - loading the overlay says what is wrong with it
+            return []
+        return [mid for mid in named if mid not in self.installed_modules() and self._module_on_disk(mid) is None]
 
     def overlay_for_review(self, source: str | None = None, *, in_force: bool = False) -> OverlayTarget:
         """What a review looks at: ``source`` (a folder, or an overlay's name), else the folder the overlay came from when
@@ -4845,6 +4861,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         access = (getattr(p, "access", None) or {}) if p is not None else {}
         out: list[str] = []
         for sid in sorted(access.get("schemes") or {}):
+            if self.db.data_classes.get(sid) is None:
+                out.append(f"The access lists name the scheme {sid}, which no module installed here has.")
+                continue
             name = self._class_label(sid)
             for action, relation in SCHEME_RELATIONS.items():
                 # viewing is implied by every other list: a scheme only some create, edit, delete or move is viewed by them

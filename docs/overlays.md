@@ -489,7 +489,20 @@ version in force was lost, adding its own file puts it back, and the module runs
 again until it is put in force: when whoever runs Nova stops trusting its publisher's key, it is no longer offered, and the page
 says so.
 
-An overlay that names a module you do not have is not upgraded to until that module is installed: add and install the module first.
+**Before you install it, say who does its work.** A module's workflows are refused while no group may take their steps, and those
+lists are the organization's (`access` in its overlay). So for a module that needs groups of yours:
+
+1. Add the module's file.
+2. Review and upgrade to an overlay that has the groups the module names and the `access` lists for its schemes and workflows, and does
+   not name the module yet. While the file waits, Nova takes lists for its schemes; without it they are refused as unknown.
+3. Review and install the module.
+4. If the overlay is to name the module (`requires`, its table of settings), upgrade to a version of it that does. An overlay that
+   names a module you do not have is refused until that module is installed.
+
+An organization whose overlay already has those lists goes straight from step 1 to step 3.
+
+The Nova project's own module files are on Nova's [releases page](https://github.com/openteams-ai/nova/releases), one release for each
+version of a module, with the file's sha256.
 
 **A module that stops running.** An installed module's definitions stay in force when the server cannot run its code: no copy
 of it is left that is what was reviewed (the one kept is gone or damaged, and the files that come with Nova are others), the copy

@@ -16,7 +16,7 @@ from nova import cli, contract, module_store
 from nova import module_package as mp
 from nova import pack as packmod
 from nova import seed as seedmod
-from nova.hub import Denied, Hub, Invalid
+from nova.hub import SCHEME_RELATIONS, Denied, Hub, Invalid
 from oldhub import lose_copies
 from test_module_kept import _copies, _digest, _events, _loaded, _organization, _overlay, _pump, _put_in, _says, _seed, _stopped, mods  # noqa: F401
 from test_module_package import Key, listing, package, rsa
@@ -592,6 +592,53 @@ def test_an_overlay_that_names_a_module_that_waits_says_to_install_it_first(tmp_
         hub.overlay_for_review(str(d))
     _put_in(hub, "siren")
     assert hub.overlay_for_review(str(d)).pack.organization["requires"] == ["kit", "siren"]
+
+
+def _listing(tmp_path, version, **organization) -> str:
+    """The overlay at ``version``, whose access lists say who may do what with siren's records."""
+    d = _overlay(tmp_path)
+    doc = json.loads((d / "pack.json").read_text())
+    doc["version"] = version
+    doc["organization"].update(organization)
+    doc["access"]["schemes"]["siren-data"] = {a: ["kit-lead"] for a in ("view", "create", "edit", "delete", "move")}
+    (d / "pack.json").write_text(json.dumps(doc))
+    return str(d)
+
+
+def _put_overlay_in(hub, d):
+    hub.review_pack(M(hub, "lee"), d)
+    hub.upgrade_pack(M(hub, "kai"))
+
+
+def test_an_overlay_lists_the_groups_of_a_module_that_waits_and_names_it_once_it_is_installed(tmp_path, mods, made, monkeypatch):
+    """What a module's workflows need of the organization is in force before it is installed: its groups' lists."""
+    state, hub = _organization(tmp_path, mods)
+    d = _listing(tmp_path, "2")
+    with pytest.raises(ValueError, match="there is no scheme 'siren-data'"):
+        hub.review_pack(M(hub, "lee"), d)
+    _add(hub, made("5", "siren"))
+    _put_overlay_in(hub, d)
+    warned = "The access lists name the scheme siren-data, which no module installed here has."
+    hub.drop_module_package(M(hub, "lee"), "siren")   # what is in force opens and runs all the same
+    hub = Hub(state)
+    assert hub.pack_problem is None and hub.pack.version == "2" and warned in hub.access_warnings()
+    pytest.importorskip("h5py")
+    loaded = _loaded(tmp_path, monkeypatch, _seed(tmp_path, state))   # and so it does from a seed
+    assert loaded.pack_problem is None and loaded.pack.version == "2"
+    monkeypatch.setenv("NOVA_DATABASE_NAME", hub.db.name)
+    _add(hub, made("5", "siren"))
+    _put_in(hub, "siren")
+    assert warned not in hub.access_warnings() and _says(hub, "siren") == "version 5"
+    creates = SCHEME_RELATIONS["create"]   # the lists that came first hold
+    assert hub.can(M(hub, "lee"), creates, "scheme:siren-data") and not hub.can(M(hub, "dale"), creates, "scheme:siren-data")
+    _put_overlay_in(hub, _listing(tmp_path, "3", requires=["kit", "siren"]))
+    assert Hub(state).pack.version == "3"
+
+
+def test_an_overlay_that_names_a_module_nobody_has_says_to_add_its_file(tmp_path, mods):
+    _, hub = _organization(tmp_path, mods)
+    with pytest.raises(Invalid, match="builds on siren, which is not installed here and did not come with this Nova: add its module file"):
+        hub.review_pack(M(hub, "lee"), _listing(tmp_path, "2", requires=["kit", "siren"]))
 
 
 # ------------------------------------------------------------------------------------------- what waits for a second person

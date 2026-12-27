@@ -962,7 +962,8 @@ def access_groups(access: dict | None) -> set[str]:
 def shipped_schemes(modules_at: dict[str, Path] | None = None) -> set[str]:
     """The ids of the schemes (access classes) the modules Nova ships, and those in the modules directory in use, declare,
     installed or not: an organization's ``access`` may list the groups of a scheme whose module it installs later.
-    ``modules_at``: the modules the organization has in force too (``load``): one of them may be in neither place."""
+    ``modules_at``: the modules the organization has in force too, and the packages that wait (``load``): one of them may be
+    in neither place."""
     out: set[str] = set()
     paths = [path for root in {MODULES_DIR, Path(__file__).resolve().parent.parent / "modules"} if root.is_dir()
              for path in sorted(root.glob("*/module.json"))]
@@ -975,10 +976,11 @@ def shipped_schemes(modules_at: dict[str, Path] | None = None) -> set[str]:
     return out
 
 
-def check_access(pack: Pack, modules_at: dict[str, Path] | None = None) -> list[str]:
+def check_access(pack: Pack, modules_at: dict[str, Path] | None = None, in_force: bool = False) -> list[str]:
     """What an organization's ``access`` names that no part of it defines: a group, or a scheme (an access class). The
     workflows and edges it names are not checked here (a workflow may be made after the files are read): ``Hub.access_warnings``
-    says one that is not in force."""
+    says one that is not in force. ``in_force``: an overlay put into force stays readable whatever module went since, so of one
+    a scheme that is not here is only warned of there."""
     import difflib
     access = pack.access or {}
     groups = {r["id"] for p in pack.all_parts() for r in p.roles} | {"everyone"}
@@ -987,6 +989,8 @@ def check_access(pack: Pack, modules_at: dict[str, Path] | None = None) -> list[
     for gid in sorted(access_groups(access) - groups):
         near = difflib.get_close_matches(gid, sorted(groups), 1)
         problems.append(f"there is no group {gid!r}" + (f" (did you mean {near[0]!r}?)" if near else ""))
+    if in_force:
+        return problems
     later = shipped_schemes(modules_at)   # a module installed later brings its own
     for sid in sorted(set(access.get("schemes") or {}) - schemes - later):
         near = difflib.get_close_matches(sid, sorted(schemes | later), 1)
@@ -1202,18 +1206,20 @@ def _digest(pack_dir: Path, of_files) -> str:
 
 def load(name_or_path: str, kind: str = "organization", expect_sha256: str | None = None, *, run_modules: bool | None = None,
          run_code: bool = True, in_force: bool = False, leave_out_change: dict | None = None,
-         modules_at: dict[str, Path] | None = None) -> Pack:
+         modules_at: dict[str, Path] | None = None, waiting_at: dict[str, Path] | None = None) -> Pack:
     """``in_force``: read for a hub that already has the pack installed (``Hub``'s open), where an ``[[internet.mcp]]``
     server that names no tool, as an earlier core allowed, opens and gives none (``web_access.parse``).
     ``modules_at``: for an organization, where the modules it runs are read from (module id -> folder: the copies the hub
     keeps of those in force, ``Hub._modules_at``); any other module it names is found by name in the modules directory. Whether
     one of those is as new as the organization asks is the hub's to say (``Hub.upgrade_pack``), for only another version of the
     module, put in force first, would change it.
+    ``waiting_at``: where the modules are that were added and wait to be installed: the organization may list the groups of
+    their schemes, as of a module Nova ships, and may not name them yet.
     ``leave_out_change``: what the organization changed in the browser of the overlay's own ``leave_out`` (``left_out_merged``):
     the overlay is read with its list as changed."""
     pack_dir = find(name_or_path, kind)
     try:
-        return _load(pack_dir, kind, expect_sha256, run_code, run_modules, in_force, leave_out_change, modules_at)
+        return _load(pack_dir, kind, expect_sha256, run_code, run_modules, in_force, leave_out_change, modules_at, waiting_at)
     except (KeyError, TypeError, AttributeError, remarks.TextError, UnicodeDecodeError) as exc:
         # a file without an id, or not JSON or TOML at all: named, so the organization can say which module is broken
         raise ValueError(f"the {kind} {pack_dir.name} has a file that does not read: {type(exc).__name__} {exc}") \
@@ -1234,7 +1240,7 @@ def _unit_path(d: Path, kind: str) -> Path:
 
 def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
           run_modules: bool | None = None, in_force: bool = False, leave_out_change: dict | None = None,
-          modules_at: dict[str, Path] | None = None) -> Pack:
+          modules_at: dict[str, Path] | None = None, waiting_at: dict[str, Path] | None = None) -> Pack:
     layers = _layers(pack_dir, kind)
     code = _code(pack_dir) if kind != "organization" else None  # a module's pack.py; an overlay's code is its scripts/
     scripts = overlay_scripts.files(pack_dir) if kind == "organization" else None
@@ -1423,7 +1429,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                                  f"name is defined by the organization or by any module it requires or names"
                                  + (f" (did you mean {near[0]!r}?)" if near else ""))
     if kind == "organization":
-        problems = check_access(pack, modules_at)
+        problems = check_access(pack, {**(waiting_at or {}), **(modules_at or {})}, in_force)
         if problems:
             raise ValueError(f"the organization {pack_dir.name}: access: " + "; ".join(problems))
     if kind == "organization":  # [portal] names roles, workflows and members of the organization and its modules: checked

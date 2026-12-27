@@ -429,7 +429,7 @@ def _admit(src: Path, own: _Carried, pinned: bool, at: dict[str, Path]) -> None:
     with tempfile.TemporaryDirectory(prefix="nova-seed-overlay-") as tmp:
         try:
             where = overlay_store.unpack(Path(tmp), own.folder, own.files)
-            p = packmod.load(str(where), run_code=False, run_modules=False, modules_at=at)
+            p = packmod.load(str(where), run_code=False, run_modules=False, in_force=True, modules_at=at)
         except (FileNotFoundError, ValueError) as exc:
             raise SystemExit(f"the overlay {said(src)} carries does not read: {exc}") from None
         let_in = {d.resolve() for d in at.values()}
