@@ -18,6 +18,9 @@ before it looks at what the package says. Whom it trusts is ``publishers``: ``no
 ``NOVA_MODULE_PUBLISHERS`` names. Nova holds no private key: ``build`` signs with a key file its caller names, through the
 ``openssl`` program, and only ``nova module build`` calls it.
 
+A copy of a module that came in a package keeps the package's two notes beside its files (``nova/module_store.py``), so who
+signed it can be shown again wherever the copy goes: ``read_kept``, for a seed.
+
 Every refusal is a ``Refused``, one sentence a person can act on.
 """
 from __future__ import annotations
@@ -222,6 +225,13 @@ def _is_name(value) -> bool:
     return isinstance(value, str) and 0 < len(value) <= 200 and value.isprintable() and bool(value.strip())
 
 
+def _signed(body: bytes, signature: bytes | None, files: list[tuple[str, bytes]], data: bytes,
+            keys: dict[str, TrustedKey] | None) -> Package:
+    """The package, once one of ``keys`` (by default ``publishers()``) is shown to have signed it: that comes before its own
+    words are read."""
+    return _package(body, files, _signer(body, signature, publishers() if keys is None else keys), data)
+
+
 def _package(body: bytes, files: list[tuple[str, bytes]], publisher: Publisher | None, data: bytes) -> Package:
     """The package, once its manifest reads and says exactly what its files are."""
     manifest = _json(body, MANIFEST)
@@ -379,28 +389,47 @@ def _signer(body: bytes, source: bytes | None, keys: dict[str, TrustedKey]) -> P
 
 # ------------------------------------------------------------------------------------------- read
 def missing_libraries(names) -> list[str]:
-    """Those of a module's ``libraries`` this Nova does not have. They are looked for, not imported."""
-    return [n for n in names if importlib.util.find_spec(n) is None]
+    """Those of a module's ``libraries`` this Nova does not have. They are looked for, not imported: a name that is not one of
+    its own (``os.path``) counts as missing, since looking for it would import what it starts with."""
+    return [n for n in names if not _is(n, _LISTS["libraries"][0]) or importlib.util.find_spec(n) is None]
+
+
+def without_libraries(mid: str, names) -> str:
+    """The sentence about a module that needs a library this Nova does not have; "" when it has them all."""
+    missing = missing_libraries(names if isinstance(names, list) else [names] if names else [])
+    return (f"the module {mid} needs {', '.join(map(str, missing))}, which this Nova does not have: ask whoever runs this Nova "
+            f"for one with {'it' if len(missing) == 1 else 'them'} in its image") if missing else ""
 
 
 def read(data: bytes, publishers: dict[str, TrustedKey] | None = None) -> Package:
     """A package a trusted publisher signed and this Nova can run, or ``Refused``. ``publishers``: whom to trust, when not
-    ``publishers()``. The signature is checked before the package's own words are read."""
+    ``publishers()``."""
     body, signature, files = _unzip(data)
-    package = _package(body, files, _signer(body, signature, _trusted_here() if publishers is None else publishers), data)
+    package = _signed(body, signature, files, data, publishers)
     said = package.manifest
     try:
         contract.check_requires(f"the module {package.folder}", said["requires_core"])
     except ValueError as exc:
         raise Refused(f"{exc} (update Nova first, or ask for a package made for this one)") from None
-    missing = missing_libraries(said["libraries"])
-    if missing:
-        raise Refused(f"the module {package.folder} needs {', '.join(missing)}, which this Nova does not have: ask whoever "
-                      f"runs this Nova for one with {'it' if len(missing) == 1 else 'them'} in its image")
+    if why := without_libraries(package.folder, said["libraries"]):
+        raise Refused(why)
     return package
 
 
-_trusted_here = publishers      # (``read`` has an argument of the same name)
+def read_kept(said, files: list[tuple[str, bytes]], publishers: dict[str, TrustedKey] | None = None) -> Package:
+    """The package that a kept copy of a module came in, or ``Refused``: a trusted publisher signed exactly these ``files``.
+    ``said``: the ``"package"`` of the copy's document, ``{"manifest": <bytes>, "signature": <bytes>, "sha256": ...}``, the exact
+    bytes of the package's two notes. The files and the notes make the one file they came in again, so they are held to what
+    ``read`` holds it to; whether this Nova can run the module is the caller's to ask."""
+    notes = [said.get(k) for k in ("manifest", "signature")] if isinstance(said, dict) else [None]
+    if not all(isinstance(n, bytes) and len(n) <= MAX_NOTE for n in notes):
+        raise Refused(f"what is kept of the package is not its {MANIFEST} and its {SIGNATURE}")
+    with _of_a_module():
+        files = overlay_store.check_files(files, MODULE)
+    package = _signed(*notes, files, _zip(*notes, files), publishers)
+    if package.sha256 != said.get("sha256"):
+        raise Refused("the sha256 kept of the package is not that of the package these files came in")
+    return package
 
 
 def look(data: bytes) -> Package:

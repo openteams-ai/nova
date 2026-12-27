@@ -552,6 +552,60 @@ def test_a_private_key_is_named_by_its_file_and_never_said(tmp_path, keys, monke
         mp.build(d, key=keys["acme"].file, publisher="acme")
 
 
+# ------------------------------------------------------------------------------------------- a copy that came in a package
+def notes(data: bytes) -> tuple[dict, list]:
+    """``(what a kept copy says of the package it came in, the module's files)``."""
+    body, signature, files = mp._unzip(data)
+    return {"manifest": body, "signature": signature, "sha256": hashlib.sha256(data).hexdigest()}, files
+
+
+def test_a_kept_copy_shows_who_signed_it(keys, trust):
+    data = package(keys["acme"])
+    said, files = notes(data)
+    assert mp.read_kept(said, files, trust) == mp.read(data, trust)
+    assert mp.read_kept(said, files[::-1], trust).sha256 == said["sha256"]     # in whatever order they were kept
+    # whether this Nova can run it is asked by whoever is about to
+    said, files = notes(package(keys["acme"], requires_core="1.9999", held=files_of(
+        {**MODULE, "module": {**MODULE["module"], "requires_core": "1.9999"}})))
+    assert mp.read_kept(said, files, trust).publisher.id == "acme"
+
+
+@pytest.mark.parametrize("harm,words", [
+    ("a file changed", "not the ones its manifest names"), ("a file more", "not the ones its manifest names"),
+    ("a hostile path", "not a path inside the module"), ("the manifest", "does not fit it"),
+    ("another package's notes", "not the ones its manifest names"), ("the sha256", "sha256 kept of the package"),
+    ("no sha256", "sha256 kept of the package"), ("nobody signed", "not its manifest.json and its signature.json"),
+    ("notes that are text", "not its manifest.json and its signature.json"), ("a long note", "not its manifest.json and its"),
+    ("no notes", "not its manifest.json and its signature.json"), ("another key", "does not trust")])
+def test_a_kept_copy_that_is_not_what_was_signed_is_refused(harm, words, keys, trust):
+    said, files = notes(package(keys["other" if harm == "another key" else "acme"]))
+    if harm == "a file changed":
+        files = [(p, d + b"\n" if p == "pack.py" else d) for p, d in files]
+    elif harm in ("a file more", "a hostile path"):
+        files = [*files, ("lib/more.py" if harm == "a file more" else "../more.py", b"x = 1\n")]
+    elif harm == "another package's notes":
+        said = notes(package(keys["acme"], files_of(**{"lib/more.py": b"x = 1\n"})))[0]
+    elif harm == "no notes":
+        said = "signed by acme"
+    said = {"the manifest": lambda: {**said, "manifest": said["manifest"] + b" "}, "the sha256": lambda: {**said, "sha256": "0" * 64},
+            "no sha256": lambda: {k: said[k] for k in ("manifest", "signature")}, "nobody signed": lambda: {**said, "signature": None},
+            "notes that are text": lambda: {**said, "manifest": said["manifest"].decode()},
+            "a long note": lambda: {**said, "manifest": said["manifest"] + b" " * mp.MAX_NOTE}}.get(harm, lambda: said)()
+    with pytest.raises(mp.Refused, match=words):
+        mp.read_kept(said, files, trust)
+
+
+def test_a_library_is_looked_for_by_its_own_name_and_never_imported(tmp_path, monkeypatch):
+    """Looking for ``nosy.part`` would import ``nosy``: a module's word for what it needs never runs anything."""
+    (tmp_path / "nosy").mkdir()
+    (tmp_path / "nosy" / "__init__.py").write_text("raise RuntimeError('imported')\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    assert mp.missing_libraries(["json", "nosy", "nosy.part", "", 5, "no_such_library"]) == ["nosy.part", "", 5, "no_such_library"]
+    assert mp.without_libraries("pump", ["json"]) == mp.without_libraries("pump", None) == ""
+    assert mp.without_libraries("pump", "no_such_library") == (
+        "the module pump needs no_such_library, which this Nova does not have: ask whoever runs this Nova for one with it in its image")
+
+
 # ------------------------------------------------------------------------------------------- the commands
 @pytest.fixture
 def no_database(monkeypatch):

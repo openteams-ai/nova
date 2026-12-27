@@ -3,8 +3,9 @@ into force goes on running when an update of Nova brings another, or none. The o
 the same functions (``nova/overlay_store.py``).
 
 One document per distinct contents of a module: ``{"_id": "<module>@<files digest>", "module": ..., "version": ...,
-"kept_at": ..., "kept_by": ..., "files": [{"path": "types/Notice.json", "data": <bytes>}, ...]}``. The files digest is taken
-over every path and its bytes; it is what the signed track names (``module.installed``, ``upgraded`` and ``files_kept``),
+"kept_at": ..., "kept_by": ..., "files": [{"path": "types/Notice.json", "data": <bytes>}, ...]}``, and for a copy that came
+in a signed package ``"package": {"manifest": <bytes>, "signature": <bytes>, "sha256": ...}``, by which a seed shows who signed
+it (``module_package.read_kept``). The files digest is taken over every path and its bytes; it is what the signed track names (``module.installed``, ``upgraded`` and ``files_kept``),
 and it is worked out from the stored bytes every time they are read: neither the ``_id`` nor the ``module`` is taken at its
 word. No setting says which copy is in force: only the track does.
 
@@ -20,7 +21,7 @@ from pathlib import Path
 from . import overlay_store
 from .overlay_store import Refused, digest_of
 
-__all__ = ["COLLECTION", "Refused", "contents", "digest_of", "find", "keep", "prune", "read_folder", "unpack"]
+__all__ = ["COLLECTION", "Refused", "contents", "digest_of", "files_of", "find", "keep", "prune", "read_folder", "unpack"]
 COLLECTION = "module_files"
 
 
@@ -39,9 +40,13 @@ def find(db, mid: str, digest) -> dict | None:
 
 
 def contents(db, mid: str, digest: str) -> list[tuple[str, bytes]]:
-    """``[(path, bytes)]`` of the copy of ``mid`` whose files digest is ``digest``, every path checked again. Refused unless it
-    is there, is this module's, and its bytes make exactly that digest."""
-    doc = find(db, mid, digest)
+    """``[(path, bytes)]`` of the copy of ``mid`` whose files digest is ``digest`` (``files_of``)."""
+    return files_of(find(db, mid, digest), mid, digest)
+
+
+def files_of(doc, mid: str, digest: str) -> list[tuple[str, bytes]]:
+    """``[(path, bytes)]`` of a kept copy, every path checked again. Refused unless it is there, is the module ``mid``'s, and its
+    bytes make exactly ``digest``."""
     files = overlay_store.files_in(doc, _of(mid))
     if doc.get("module") != mid or digest_of(files) != digest:
         raise Refused("its files are not those put into force")
