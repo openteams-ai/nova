@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.100"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.101"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -146,6 +146,7 @@ CORE_CONTRACT = "1.100"  # 1.1: a decimal field (exact text) and a table field (
 # 1.98: an input of a start form that may hold the value of a field kept in a scheme of its own (its default reads the field, the record's change fills it, or ``new_record`` or a step writes it there: ``visibility.input_classes``) is kept as the field is: the run's input (whoever typed it still sees it), work given it (taken only by who may read the scheme) and what an automation given it says; a work item at no step is read as its own words, no longer an error; nothing stored is changed.
 # 1.99: where a gateway signs people in, the groups a person is in there give them groups here, by one list (``organization.sign_in_groups``: ``{"<group there>": ["<group here>"]}``; an overlay may bring it, Settings > Groups from signing in proposes the organization's own, a second policy owner approves: ``policy_changes`` kind ``sign_in``); read at every visit (``Hub.follow_sign_in_groups``; ``sign_in`` on a member: what they are in there and which groups here came that way), never taking what was given by hand nor the last policy owner; a model's token only takes away (#516).
 # 1.100: one sign-in on a cluster: with ``NOVA_AUTH=gateway`` Nova takes the sign-in of a cluster's gateway, which signs people in with Keycloak and passes their access token on (``nova/integrations/gateway.py``): checked at every request against the realm's keys, the issuer and the gateway's own client; it is a page's sign-in, never an API caller's, and opens no MCP server; passphrases, ``/login`` and ``/setup`` are off; a signature's ``through`` is ``{"how": "gateway", "name", "issuer", "client"}``; joining, asking first and the groups from signing in are as behind Tapas (1.97, 1.99); ``NOVA_GATEWAY_OWNER`` names a fresh install's first owner; the chart's ``gatewaySignIn``. Off unless set (#516).
+# 1.101: a seed's owner may be a member of their own (``nova seed load --new-owner``, ``NOVA_SEED_NEW_OWNER``; ``nova/seed_owner.py``): the seed's people are switched off and keep their names on what they did, their open work, the records they keep and their agents go to the owner, every sign-in the seed carried is ended, and ``member.owner_at_seed`` says all of it; who came in by themselves stays as they were; a seed that has the owner as a member of their own already is loaded as it is; the installer may cancel a run, and ``Engine.release_claims_of`` gives one person's own work to whoever is named for it (#516).
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

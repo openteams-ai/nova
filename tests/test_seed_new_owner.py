@@ -195,9 +195,15 @@ def test_the_owner_is_a_member_of_their_own_who_runs_the_organization(org, tapas
     assert hub.verify()["ok"] and not hub.db.events.exists({"action": "member.linked_at_seed", "subject": f"member:{MID}"})
     # signed in through Tapas, they are that member, and act alone on what the organization's own rules let an owner decide alone
     app = App(hub)
-    code, page, _ = Viewer(app, who=OWNER).get("/api/me")
+    ana = Viewer(app, who=OWNER, **{"x-tapas-name": "Ana Maria Ng", "x-tapas-email": "ana.ng@example.org"})
+    code, page, _ = ana.get("/api/me")
     assert code == 200 and MID in page
-    assert Viewer(app, who=OWNER).get("/team")[0] == 200
+    assert ana.get("/team")[0] == 200
+    now = M(hub, MID)   # the first visit gave their own name, and took nothing
+    assert (now["name"], now["email"], now["roles"]) == ("Ana Maria Ng", "ana.ng@example.org", me["roles"])
+    # whoever had a name the seed knew is somebody new here: never the member it was, nor their groups
+    again = json.loads(Viewer(app, who=JO, **{"x-tapas-name": "Jo Roy"}).get("/api/me")[1])
+    assert again["id"] != "jo" and again["roles"] == [] and hub.member("jo")["status"] == "disabled"
     hub.add_member(me, {"id": "ben", "kind": "person", "name": "Ben Clark", "roles": []})
     hub.set_roles(me, "ben", ["document-author"])
     row = hub.propose_setting(me, "desk", {"lead": "ben", "phone": "902 555 0111"})
@@ -222,7 +228,7 @@ def test_the_seeds_people_are_off_sign_in_nowhere_and_their_history_reads_as_bef
     hub = loaded
     assert _status_of(hub) == {**dict.fromkeys(SEEDS, "disabled"), GRACE: "active", MID: "active"}
     app = App(hub)
-    assert Viewer(app, who=JO).get("/api/me")[0] != 200 and hub.member_by_tapas(JO) is None
+    assert hub.member_by_tapas(JO) is None
     assert Viewer(app, who=None).get("/api/me", headers={"authorization": f"Bearer {org['token']}"})[0] == 401
     assert _event(hub)["data"]["ended"]["tokens"] == 1 and not hub.db.members.get("jo").get("tapas_hash")
     # nothing written or signed is changed, and the names are theirs
