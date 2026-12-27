@@ -710,6 +710,7 @@ The changes below are from before, when the work was in the openteams overlay: t
 Tests, on the invented company of `tests/packs/dunmarrow`: `tests/test_sbir.py` (the collection, the batch, accept, the web pages, the space, the settings),
 `tests/test_sbir_submission.py` (a submission from its analyst fill to the agency's answer),
 `tests/test_sbir_submission_screen.py` (what is still open in a submission),
+`tests/test_sbir_seed.py` (an organization with the module comes back whole from its export, and its submission goes on),
 `tests/test_sbir_templates.py` (the monthly summary template), `tests/test_sbir_export.py` (reading SBIR.gov's
 file), `tests/test_sbir_start.py` (what Start offers and what only a workflow makes),
 `tests/test_sbir_month_screen.py` (the page of topics and submissions), `tests/test_step_sources.py` (what the
