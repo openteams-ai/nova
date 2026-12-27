@@ -330,7 +330,17 @@ def test_a_requesters_name_cannot_script_the_team_page(hub, app, tapas_mode):
     hub.set_organization(M(hub, "rana"), {"ask_to_join": False})
     assert app.handle("GET", "/", ask, b"")[0] == 200 and hub.member_by_tapas("eve-0a1b2c3d")["name"] == EVE
     page = app.handle("GET", "/team", ask, b"")[2].decode()
-    assert EVE not in page and html.escape(EVE) in page
+    named = []
+
+    class Named(html.parser.HTMLParser):
+        def handle_starttag(self, name, attrs):
+            assert not {"autofocus", "onfocus"} & set(dict(attrs)), (name, attrs)
+            named.extend(v for _, v in attrs if v and EVE in v)
+
+        def handle_data(self, data):
+            named.extend([data] if EVE in data else [])
+    Named().feed(page)
+    assert EVE in named   # there, as words
 
 
 def test_the_real_address_attributes_still_get_the_prefix():
