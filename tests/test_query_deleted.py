@@ -165,7 +165,12 @@ NOT_NAMED = ["type = Document", 'type = Document AND text ~ "marigold"', "type =
              "type = Document AND title = discarded", 'type = Document AND title = "Discarded" AND status is not empty',
              'text ~ "discarded"', "type in (Document, DocumentFolder) AND NOT state in (removed, discarded)",
              "type = DocumentFolder", "type = DocumentFolder AND state != active", "type = Document AND (status = draft OR title = Discarded)",
-             "type = Document AND ((status = discarded AND title = Nothing) OR title = Discarded)"]
+             "type = Document AND ((status = discarded AND title = Nothing) OR title = Discarded)",
+             # (these leave the state out, and what stands beside that names no state: it brings nothing back)
+             'type = Document AND (status != discarded OR title in (Discarded, "Marigold lost"))',
+             'type = Document AND (state != discarded OR title = Discarded)', 'type = Document AND (NOT status = discarded OR title = Discarded)',
+             "type = Document AND (status not in (discarded) OR title = Discarded)",
+             "type = Document AND NOT (status = discarded AND title != Discarded)"]
 
 
 def test_nothing_put_aside_is_found_by_a_query_that_does_not_name_its_state(library):
