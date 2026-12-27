@@ -1886,7 +1886,7 @@ SETTING_FIELD_KEYS = {"name", "label", "kind", "help", "choices", "min", "max", 
 SETTING_GROUP_KEYS = {"key", "label", "description", "fields", "remark"}
 CORE_ORGANIZATION_KEYS = {"id", "name", "code", "kind", "timezone", "phone", "email", "address", "website", "escalation_role",
                           "shortcuts", "office_format", "blank_kinds", "search_seconds", "ask_to_join", "sign_in_groups", "jurisdiction", "privacy_law", "data_residency", "logo", "requires_core", "requires",
-                          "version", "replaces", "replaces_types", "needs", "needs_groups"}
+                          "version", "replaces", "replaces_types", "needs", "needs_groups", "libraries"}
 
 
 def settings_schema(doc, where: str) -> list[dict]:

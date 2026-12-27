@@ -30,6 +30,12 @@
         "id": {
           "type": "string"
         },
+        "libraries": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "name": {},
         "needs_groups": {
           "type": "array",
