@@ -1,17 +1,19 @@
 """The files of the modules in force, kept in the organization's database (collection ``module_files``), so the version put
-into force goes on running when an update of Nova brings another, or none. The overlay's files are kept the same way, and by
-the same functions (``nova/overlay_store.py``).
+into force goes on running when an update of Nova brings another, or none; and those of a module's package that was added and
+waits to be put in force. The overlay's files are kept the same way, and by the same functions (``nova/overlay_store.py``).
 
 One document per distinct contents of a module: ``{"_id": "<module>@<files digest>", "module": ..., "version": ...,
-"kept_at": ..., "kept_by": ..., "files": [{"path": "types/Notice.json", "data": <bytes>}, ...]}``, and for a copy that came
-in a signed package ``"package": {"manifest": <bytes>, "signature": <bytes>, "sha256": ...}``, by which a seed shows who signed
-it (``module_package.read_kept``). The files digest is taken over every path and its bytes; it is what the signed track names (``module.installed``, ``upgraded`` and ``files_kept``),
-and it is worked out from the stored bytes every time they are read: neither the ``_id`` nor the ``module`` is taken at its
-word. No setting says which copy is in force: only the track does.
+"kept_at": ..., "kept_by": ..., "files": [{"path": "types/Notice.json", "data": <bytes>}, ...]}``, and for files that came in a
+package (``nova/module_package.py``) ``"package": {"manifest": <bytes>, "signature": <bytes>, "sha256": "<of the package>"}``:
+the exact bytes of its ``manifest.json`` and ``signature.json``, so who signed these files can be checked again where they go.
+The files digest is taken over every path and its bytes; it is what the signed track names (``module.installed``,
+``upgraded`` and ``files_kept``, and ``module.added`` for a package), and it is worked out from the stored bytes every time
+they are read: neither the ``_id`` nor the ``module`` is taken at its word. No setting says which copy is in force or waits:
+only the track does.
 
 The hub unpacks a copy into ``<state>/modules/<files digest>/<module>/`` (``overlay_store.unpack``) and reads and runs it from
-there. The copy in force and the one before it are kept; a removed module's are dropped, for nothing reads them: its
-records are read by the definitions in the database.
+there. The copy in force, the one before it and the package that waits are kept (``Hub._prune_module``); a removed module's
+are dropped, for nothing reads them: its records are read by the definitions in the database.
 """
 from __future__ import annotations
 
@@ -53,11 +55,12 @@ def files_of(doc, mid: str, digest: str) -> list[tuple[str, bytes]]:
     return files
 
 
-def keep(db, mid: str, files: list[tuple[str, bytes]], version: str, by: str) -> str:
-    """Keep these files (in the caller's transaction, ``overlay_store.put``) and return their digest."""
+def keep(db, mid: str, files: list[tuple[str, bytes]], version: str, by: str, package: dict | None = None) -> str:
+    """Keep these files (in the caller's transaction, ``overlay_store.put``) and return their digest. ``package``: what is kept
+    of the package they came in; files kept already without it are written again with it."""
     digest = digest_of(files)
-    overlay_store.put(db, COLLECTION, f"{overlay_store.check_folder(mid, _of(mid))}@{digest}", files, {"module": mid},
-                      version, by)
+    overlay_store.put(db, COLLECTION, f"{overlay_store.check_folder(mid, _of(mid))}@{digest}", files,
+                      {"module": mid, **({"package": package} if package else {})}, version, by)
     return digest
 
 

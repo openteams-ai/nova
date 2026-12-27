@@ -86,7 +86,7 @@ SHAPES = {
     # files: a list of {path, data}; source: the folder a reviewed candidate was read from
     "overlay_files": ("the files digest", "folder version kept_at kept_by source files"),
     # the modules in force as Nova keeps and runs them (nova/module_store.py): one document per distinct contents of each;
-    # files: as above; package: of one that came in a signed package, that package's manifest.json, signature.json and sha256
+    # files: as above; package: of files that came in a signed package, {manifest, signature, sha256}
     "module_files": ('"module@files digest"', "module version kept_at kept_by files package"),
     "locks": ('"writer": the lease of the one writer (store.py); "seed-load": the mark of a seed load not finished',
               "owner until host pid token at"),

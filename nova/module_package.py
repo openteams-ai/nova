@@ -102,6 +102,8 @@ class Package:
     manifest: dict
     publisher: Publisher | None
     sha256: str                                 # of the whole package
+    manifest_bytes: bytes = field(default=b"", repr=False)      # ``manifest.json`` as it is in the package, which is signed
+    signature_bytes: bytes | None = field(default=None, repr=False)     # ``signature.json``; None where nobody signed it
 
 
 # ------------------------------------------------------------------------------------------------------- the zip
@@ -229,10 +231,11 @@ def _signed(body: bytes, signature: bytes | None, files: list[tuple[str, bytes]]
             keys: dict[str, TrustedKey] | None) -> Package:
     """The package, once one of ``keys`` (by default ``publishers()``) is shown to have signed it: that comes before its own
     words are read."""
-    return _package(body, files, _signer(body, signature, publishers() if keys is None else keys), data)
+    return _package(body, files, _signer(body, signature, publishers() if keys is None else keys), data, signature)
 
 
-def _package(body: bytes, files: list[tuple[str, bytes]], publisher: Publisher | None, data: bytes) -> Package:
+def _package(body: bytes, files: list[tuple[str, bytes]], publisher: Publisher | None, data: bytes,
+             signature: bytes | None = None) -> Package:
     """The package, once its manifest reads and says exactly what its files are."""
     manifest = _json(body, MANIFEST)
     _check_manifest(manifest)
@@ -243,7 +246,7 @@ def _package(body: bytes, files: list[tuple[str, bytes]], publisher: Publisher |
     wrong = ["id" if key == "module" else key for key, value in _says(files).items() if manifest[key] != value]
     if wrong:
         raise Refused(f"the package's manifest and the module's own {OWN} do not say the same {' and '.join(wrong)}: {AGAIN}")
-    return Package(manifest["module"], files, digest, manifest, publisher, hashlib.sha256(data).hexdigest())
+    return Package(manifest["module"], files, digest, manifest, publisher, hashlib.sha256(data).hexdigest(), body, signature)
 
 
 # ------------------------------------------------------------------------------------------- publishers
@@ -435,8 +438,8 @@ def read_kept(said, files: list[tuple[str, bytes]], publishers: dict[str, Truste
 def look(data: bytes) -> Package:
     """What a package says of itself, whoever signed it, if anybody: to show a person (``nova module check``), and never
     for a module that is put in."""
-    body, _, files = _unzip(data)
-    return _package(body, files, None, data)
+    body, signature, files = _unzip(data)
+    return _package(body, files, None, data, signature)
 
 
 # ------------------------------------------------------------------------------------------- build
