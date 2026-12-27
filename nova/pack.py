@@ -774,6 +774,24 @@ def digest_is(recorded: str, now: str, now_bytes: str, aliases: dict | None = No
     return bool(recorded) and (recorded in (now, now_bytes) or (aliases or {}).get(recorded) == now)
 
 
+ASK_FOR_IMAGE = "ask whoever runs Nova for an image with"
+
+
+class LibraryMissing(ValueError):
+    """A module whose ``libraries`` names one this Nova does not have: its code is not run."""
+
+
+def check_libraries(name: str, libraries) -> None:
+    """Refuse a module whose code needs a library that is not in this Nova's image, before any of it runs: a sentence a person can
+    act on, not the import error it would end in."""
+    from .module_package import missing_libraries
+    if not isinstance(libraries, list) or not all(isinstance(x, str) and x.isidentifier() for x in libraries):
+        raise ValueError(f"{name}: libraries is a list of names Python imports, the first part only (\"h5py\")")
+    if missing := missing_libraries(libraries):
+        raise LibraryMissing(f"{name} needs {', '.join(missing)}, which this Nova does not have: {ASK_FOR_IMAGE} "
+                             f"{'it' if len(missing) == 1 else 'them'}")
+
+
 def load_module(name_or_path: str, expect_sha256: str | None = None, *, run_code: bool = True,
                 expect_digest: str | None = None, aliases: dict | None = None, leave_out: dict | None = None,
                 in_force: bool = False) -> Pack:
@@ -784,7 +802,7 @@ def load_module(name_or_path: str, expect_sha256: str | None = None, *, run_code
     running its pack.py. ``leave_out``: what the organization leaves out of its modules (``Pack.left_out``): the module is
     returned without those definitions, as it is installed and upgraded here. ``in_force``: a module put into force before,
     about to run; one written for a core older than this one still runs is refused before its code runs
-    (``contract.check_still_runs``)."""
+    (``contract.check_still_runs``). Code that needs a library this Nova does not have is never run (``check_libraries``)."""
     if expect_digest:
         pack_dir = find(name_or_path, "module")
         now = digest(pack_dir)
@@ -1262,6 +1280,8 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     check_requires(f"the {kind} {pack_dir.name}", doc["organization"].get("requires_core"))
     if kind == "module" and in_force and run_code:
         check_still_runs(f"the {kind} {pack_dir.name}", doc["organization"].get("requires_core"))
+    if kind == "module" and run_code:
+        check_libraries(f"the module {pack_dir.name}", doc["organization"].get("libraries") or [])
     if kind == "organization":  # its "now" and "today" (``clock``): a pack that does not say would date notes in UTC
         from .clock import zone
         if not str(doc["organization"].get("timezone") or "").strip():
