@@ -740,9 +740,11 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         hub.sync_modules()
         return {"tapas": self.tapas, "prefix": prefixmod.prefix_status() if self.tapas else None,
                 # what runs, by what was loaded: ``nova selfcheck`` runs a module's SELFCHECKS only from the same files
-                "modules": {m.id: {"digest": m.digest, "sha256": m.module_sha256}
+                "modules": {m.id: {"digest": m.digest, "sha256": m.module_sha256, "folder": str(m.dir)}
                             for m in getattr(hub.pack, "modules", None) or [] if m.id not in hub.module_problems},
                 "modules_not_running": dict(hub.module_problems),
+                "modules_waiting": {mid: other["words"] for mid in hub.installed_modules()
+                                    if (other := hub.module_other_version(mid)) and other["waits"]},
                 "connectors_not_running": dict(hub.connector_problems),
                 "organization_not_running": hub.pack_problem or ""}
 

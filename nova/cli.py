@@ -106,8 +106,8 @@ def say_access_warnings(hub: Hub) -> None:
 def build_hub(args, pack: str | None = None, access_warnings: bool = True) -> Hub:
     """The hub on the database. ``access_warnings=False``: the caller says them itself, once it has installed
     (``nova init``: before the install nothing is in force and every list would be warned of). ``args.reads_only``: a
-    command that only reads, so no copy of the overlay is kept for a database that has none yet. ``args.overlay_source``:
-    the folder about to be reviewed."""
+    command that only reads, so no copy of the overlay or of a module is kept for a database that has none yet.
+    ``args.overlay_source``: the folder about to be reviewed."""
     sd = state_dir(args)
     authorizer = records = None
     if os.environ.get("OPENFGA_URL"):
@@ -123,6 +123,9 @@ def build_hub(args, pack: str | None = None, access_warnings: bool = True) -> Hu
     if hub.overlay_not_kept:
         print(f"warning: no copy of the overlay is kept in the database, so its folder must stay where it is: "
               f"{hub.overlay_not_kept}", file=sys.stderr)
+    for mid, why in hub.modules_not_kept.items():
+        print(f"warning: no copy of the {mid} module is kept in the database, so only the files that came with Nova run: "
+              f"{why}", file=sys.stderr)
     for what, why in ([("the organization pack", hub.pack_problem)] if hub.pack_problem else []) + \
             [(f"the {m} module", w) for m, w in hub.module_problems.items()]:
         # its code is not run, so its actions, guards and data providers are not loaded: said where it is seen first
@@ -259,7 +262,10 @@ def cmd_serve(args):
     try:  # an image with a newer overlay would else look as if it had taken effect
         if words := _folder_not_used(hub.overlay_state()):
             print(f"warning: overlay: {words}")
-    except Exception:  # noqa: BLE001 - only a line to the log: it never stops the start
+        for mid in hub.installed_modules():  # the same for a newer module
+            if (other := hub.module_other_version(mid)) and other["waits"]:
+                print(f"the {mid} module: {other['words']}")
+    except Exception:  # noqa: BLE001 - only lines to the log: they never stop the start
         pass
     # a hub set up before a rule, or grants widened by a reviewed upgrade, can hold a credential whose issuer or
     # sponsor does not reach as far as its holder: end it now, and say which agents need a new sponsor
@@ -1060,14 +1066,25 @@ def cmd_module_list(args):
     hub = build_hub(args)
     for mid, why in hub.module_problems.items():
         print(f"{mid:12} {'refused':10} {why}")
-    for d in sorted(packmod.MODULES_DIR.iterdir()):
-        if not definitions.has_unit_file(d, "module"):
-            continue
-        m = packmod.load_module(d.name, run_code=False)
-        st = hub.module_status(m.id)["state"]
-        mark = {"running": "installed", "not_running": "not run"}.get(st, "available")
+    for mid in hub.modules_here():
+        st = hub.module_status(mid)
+        try:
+            m = hub.module_read(mid)
+        except (FileNotFoundError, ValueError) as exc:
+            if not st["installed"]:
+                print(f"{mid:12} {'unreadable':10} {exc}")
+            continue  # (an installed one: said above)
+        mark = {"running": "installed", "not_running": "not run"}.get(st["state"], "available")
         needs = f" (needs {', '.join(packmod.needs_words(m))})" if m.requires else ""
-        print(f"{m.id:12} {mark:10} {m.organization.get('name', m.id)}: {m.organization.get('summary', '')}{needs}")
+        version = hub.module_version(mid) if st["installed"] else m.version
+        print(f"{mid:12} {mark:10} {m.organization.get('name', mid)} {version}: {m.organization.get('summary', '')}{needs}")
+        _say_other_version(hub, mid)
+
+
+def _say_other_version(hub, mid: str) -> None:
+    """What came with this Nova, where that is not the version of the module in force (``Hub.module_other_version``)."""
+    if other := hub.module_other_version(mid):
+        print(f"  {other['words']}")
 
 
 LIVE_HINT = ("Nova, running on this database, picks the change up on its next request (no restart needed); its modules "
@@ -1271,6 +1288,10 @@ def cmd_pack_status(args):
     if missing := hub.names_not_given():
         print(f"  {hub.NAMES_NOT_GIVEN}: {'; '.join(missing)}")
     _say_overlay_state(state)
+    for mid in hub.installed_modules():
+        st = hub.module_status(mid)
+        print(f"module {mid} {hub.module_version(mid)}: {'running' if st['running'] else 'not running: ' + st['why']}")
+        _say_other_version(hub, mid)
     if not target:
         return
     reviewers = hub.pack_reviewers(p)
@@ -1376,6 +1397,7 @@ def cmd_module_plan(args):
     print(f"{plan['module']} {plan['version']}: pack.py {'changed' if plan['code_changed'] else 'unchanged'}; "
           + (f"reviewed by {', '.join(plan['reviewed_by'])}" if plan["reviewed_by"] else
              "needs a review by a policy owner" if plan["needs_review"] else "as installed"))
+    _say_other_version(hub, args.name)
     _say_unread(plan.get("unread"))
     for key, what in (("clashes", "refused: not this module's"), ("new", "added, active"),
                       ("remarked", "remarks only: put in force, no approval"),
@@ -1925,7 +1947,7 @@ def main(argv=None):
     p.add_argument("name")
     p.add_argument("--as", dest="as_member", required=True)
     p.set_defaults(fn=cmd_module_review)
-    p = mo.add_parser("plan", help="how the module on disk differs from what the organization runs")
+    p = mo.add_parser("plan", help="how the version of a module there is to put in force differs from the one in force")
     p.add_argument("name")
     p.set_defaults(fn=cmd_module_plan, reads_only=True)
     p = mo.add_parser("upgrade", help="run the module's new code; new definitions arrive, changed ones are proposed")

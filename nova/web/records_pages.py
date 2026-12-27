@@ -13,7 +13,7 @@ import logging
 import re
 import urllib.parse
 
-from .. import definitions, hooks, markup
+from .. import hooks, markup
 from .. import pack as packmod
 from .. import export as exportmod
 from .. import defaults, keep, keylinks, listing, schema, visibility
@@ -5568,23 +5568,36 @@ class RecordPages:
         may = me["kind"] == "person" and hub.is_policy_owner(me)
         reasons = self.module_reasons()  # why each installed one is here: the pack, its overlay, another module
         rows = []
-        for d in sorted(x for x in packmod.MODULES_DIR.iterdir() if definitions.has_unit_file(x, "module")):
-            try:  # read what it says it is; its code is not run to list it
-                m = packmod.load_module(d.name, run_code=False)
+        for mid in hub.modules_here():
+            st = hub.module_status(mid)
+            here = st["installed"]
+            try:  # read what it says it is (an installed one as it is in force); its code is not run to list it
+                m = hub.module_read(mid)
+            except FileNotFoundError:
+                m = None   # installed, and neither its copy nor its files are here
             except Exception as exc:  # noqa: BLE001 - a broken module on disk is shown, not fatal
-                rows.append(f"<tr><td>{e(d.name)}</td><td colspan=4 class='error'>{e(str(exc))}</td></tr>")
+                if not here:
+                    rows.append(f"<tr><td>{e(mid)}</td><td colspan=4 class='error'>{e(str(exc))}</td></tr>")
+                    continue
+                m = None
+            other = hub.module_other_version(mid) if here else None
+            if m is None:
+                rows.append(f'<tr><td><b>{e(mid)}</b><br><span class="muted">v{e(str(hub.module_version(mid)))}</span></td>'
+                            f'<td colspan=3 class="error">{e(st["why"])}: {e(st["next"])}.</td><td>'
+                            f'<span class="loz removed">installed, not running</span>'
+                            + (f' <a href="/modules/{e(mid)}">Manage</a>' if may else "") + '</td></tr>')
                 continue
-            st = hub.module_status(m.id)
             missing = [r for r in m.requires if hub.module_status(r)["state"] != "running"]
             if st["state"] == "not_running":
                 act = (f'<span class="loz removed">installed, not running</span><br><span class="muted">'
                        f'{e(st["why"])}: {e(st["next"])}.</span>'
                        + (f' <a href="/modules/{e(m.id)}">Review</a>' if may else ""))
             elif st["state"] == "running":
-                changed = not hub._digest_ok(hub._module_digest(m.id), m)
                 act = ('<span class="loz success">installed, running</span>'
-                       + (f' <a href="/modules/{e(m.id)}">{"Upgrade to version " + e(m.version) if changed else "Manage"}'
-                          f'</a>' if may else ""))
+                       + (f' <a href="/modules/{e(m.id)}">'
+                          f'{"Upgrade to version " + e(other["version"]) if other and other["waits"] else "Manage"}</a>' if may else "")
+                       + (f'<br><span class="muted module-other">{e(other["words"][0].upper() + other["words"][1:])}.</span>'
+                          if other else ""))
             elif not may:
                 act = '<span class="muted">a policy owner installs it</span>'
             elif missing:
@@ -5600,7 +5613,7 @@ class RecordPages:
             said = ([f"Installed by {self.who(by['by'])}, {self._at(by['at'])}"] if by else []) + (
                 ["Reviewed by " + ", ".join(self.who(r) for r in revs)] if revs else [])
             rows.append(f'<tr><td><b>{e(m.organization.get("name", m.id))}</b><br><span class="muted">{e(m.id)} '
-                        f'v{e(str(m.version))}</span>'
+                        f'v{e(str(hub.module_version(m.id) if here else m.version))}</span>'
                         + (f'<br><span class="muted module-who">{". ".join(said)}.</span>' if said else "")
                         + f'</td><td>{e(m.organization.get("summary", ""))}</td>'
                         f'<td>{e(", ".join(adds))}</td><td>{e(", ".join(packmod.needs_words(m)) or "—")}</td><td>{act}</td></tr>')
@@ -5636,19 +5649,25 @@ class RecordPages:
             raise Denied("a policy owner manages modules")
         st = hub.module_status(mid)
         installed = st["installed"]
-        try:
-            plan = hub.module_plan(mid)
-        except FileNotFoundError:
-            raise NotFound(f"there is no module {mid} in the modules directory") from None
-        except ValueError as exc:
-            plan = None
-            hub.module_problems.setdefault(mid, str(exc))
         out = []
         if st["state"] == "not_running":
             out.append(f'<div class="flash error" role="alert"><p><b>Installed, not running.</b> {e(st["why"])}: '
                        f'{e(st["next"])}.</p></div>')
-        if plan is None:
-            return self.layout(req, f"Module {mid}", "".join(out), crumbs=[("/modules", "Modules")])
+        look = None   # the version there is to put in force, else the one in force
+        try:
+            look = hub.module_looked_at(mid)
+        except FileNotFoundError:
+            if not installed:
+                raise NotFound(f"there is no module {mid} in the modules directory") from None
+        except ValueError as exc:
+            if st["running"]:
+                look = hub.module_as_in_force(mid)   # what came with Nova does not read: said below, with what runs
+            elif not installed:
+                out.append(f'<div class="flash error" role="alert"><p><b>It does not read.</b> {e(str(exc))}</p></div>')
+        if look is None:   # nothing to say of it but that; an installed one can still be removed
+            return self.layout(req, f"Module {mid}", "".join(out) + (self._module_removal_html(me, mid) if installed else ""),
+                               crumbs=[("/modules", "Modules")])
+        plan = hub.module_plan(mid, look)
         rows = [("unread", "Its code sends an agent's words unread, or reads words strangers wrote"),
                 ("clashes", "Refused: these belong to someone else, so the module cannot change them"),
                 ("new", "Arrive active"),
@@ -5669,20 +5688,23 @@ class RecordPages:
         same_version = installed and str(have) == str(plan["version"])
         again = (not installed) and bool(hub.track.trusted({"action": "module.removed", "subject": f"module:{mid}"}, limit=1))
         heading = (f"Install version {e(plan['version'])}" + (" again" if again else "") if not installed else
-                   f"Version {e(plan['version'])} has changed since it was put in force" if plan["needs_review"] and same_version else
+                   f"Other files of version {e(plan['version'])} came with this Nova" if plan["needs_review"] and same_version else
                    (f"Upgrade from version {e(have)} to version {e(plan['version'])}" if have else
                     f"Upgrade to version {e(plan['version'])}") if plan["needs_review"] else
                    f"Version {e(plan['version'])} is running" if st["running"] else
                    f"Version {e(plan['version'])} is installed, not running")
         out.append(f"<div class='section'><h2>{heading}</h2>")
-        needs = hub.module_needs(mid)
+        other = hub.module_other_version(mid)
+        if other:  # which version runs, and what became of the one that came with Nova
+            out.append(f"<p class='module-other'>{e(other['words'][0].upper() + other['words'][1:])}.</p>")
+        needs = hub.module_needs(mid, look.requires)
         if needs:  # what must be installed first, and whether it is
             said = {"running": "installed and running", "not_running": "installed, but not running here",
                     "available": "not installed: install it first"}
             out.append("<p>It builds on " + ", ".join(
                 f"<b>{e(n['module'])}</b> ({e(said[n['state']])})" for n in needs) + ".</p>")
         if installed and not plan["needs_review"]:
-            out.append("<p class='muted'>" + ("The organization runs this module as it is on disk: there is nothing to "
+            out.append("<p class='muted'>" + ("The organization runs the copy of this module it keeps: there is nothing to "
                        "upgrade." if st["running"] else "Its files are the ones put into force, but this server is not "
                        "running its code.") + "</p>")
         else:
@@ -5729,7 +5751,7 @@ class RecordPages:
             out.append(f"<div class='filters'>{buttons}</div>")
         out.append("</div>")
         unheld = hub.module_roles_unheld(mid) if installed else hub.module_roles_unheld(mid, offered=[
-            {"id": r["id"], "name": r.get("name")} for r in packmod.load_module(mid, run_code=False).roles])
+            {"id": r["id"], "name": r.get("name")} for r in look.roles])
         if unheld:
             people = [m for m in hub.members("person") if m["status"] == "active" and m["id"] != me["id"]]
             opts = "".join(f'<option value="{e(m["id"])}">{e(m["name"])}</option>' for m in people)
@@ -5747,11 +5769,15 @@ class RecordPages:
                            "from this page once it is installed.</p><ul>" + "".join(
                                f"<li>{e(r['name'])}</li>" for r in unheld) + "</ul></div>")
         if installed:
-            asked = hub.module_removal_request(mid)
-            if asked:
-                mine = asked["by"] == me["id"]
-                out.append(
-                    f'<div class="section"><h2>Removal is asked for</h2><p>{e(self.who(asked["by"]))} asked to remove '
+            out.append(self._module_removal_html(me, mid))
+        return self.layout(req, f"Module {mid}", "".join(out), crumbs=[("/modules", "Modules")])
+
+    def _module_removal_html(self, me: dict, mid: str) -> str:
+        """The part of an installed module's page that asks for its removal, or settles the ask."""
+        hub, asked = self.hub, self.hub.module_removal_request(mid)
+        if asked:
+            mine = asked["by"] == me["id"]
+            return (f'<div class="section"><h2>Removal is asked for</h2><p>{e(self.who(asked["by"]))} asked to remove '
                     f'this module ({e(asked.get("reason") or "no reason given")}). A second policy owner approves it.</p>'
                     + ("" if mine else f'<form method="post" action="/modules/{e(mid)}/approve-removal" class="inline">'
                        f'<button class="danger" data-confirm="Remove {e(mid)}? You sign it.">Approve removing it</button>'
@@ -5760,15 +5786,13 @@ class RecordPages:
                        if mine and hub.may_approve_alone(me, "you asked for it") else "")
                     + f'<form method="post" action="/modules/{e(mid)}/withdraw-removal" class="inline">'
                       f'<button class="secondary">Withdraw the ask</button></form></div>')
-            else:
-                out.append(f'<div class="section"><h2>Remove</h2><p class="muted">Its workflows, views and types are '
-                           f'retired, and what it added to other definitions is taken out. Records stay, to read, with '
-                           f'their history and signatures, and cannot be changed. Access it gave is taken back; people keep their groups, and '
-                           f'have them again if it is installed again. A second policy owner approves the removal.</p>'
-                           f'<form method="post" action="/modules/{e(mid)}/remove"><label>Why *<input name="reason" '
-                           f'required></label><button class="danger" data-confirm="Ask to remove {e(mid)}?">Ask to '
-                           f'remove the module</button></form></div>')
-        return self.layout(req, f"Module {mid}", "".join(out), crumbs=[("/modules", "Modules")])
+        return (f'<div class="section"><h2>Remove</h2><p class="muted">Its workflows, views and types are '
+                f'retired, and what it added to other definitions is taken out. Records stay, to read, with '
+                f'their history and signatures, and cannot be changed. Access it gave is taken back; people keep their groups, and '
+                f'have them again if it is installed again. A second policy owner approves the removal.</p>'
+                f'<form method="post" action="/modules/{e(mid)}/remove"><label>Why *<input name="reason" '
+                f'required></label><button class="danger" data-confirm="Ask to remove {e(mid)}?">Ask to '
+                f'remove the module</button></form></div>')
 
     def post_module(self, req):
         f = self.form(req)

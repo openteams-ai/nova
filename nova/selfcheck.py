@@ -359,8 +359,10 @@ def prefix_seen(ctx: Context):
 
 @check("modules")
 def modules_match(ctx: Context):
-    """The installed modules and connectors are the files their reviewers signed in: one that is not running (changed
-    on disk since, or never signed in) is named with why, and so is the organization's own pack."""
+    """The installed modules and connectors run as their reviewers signed them in: one that is not running (a connector
+    changed on disk since, a module of which no good copy is left, one never signed in) is named with why, and so is the
+    organization's own pack. A newer version of a module that waits for review is said, and fails nothing: the one in force
+    goes on running."""
     status = ctx.status()
     bad = [f"the {what} {name} is not running: {why}"
            for key, what in (("modules_not_running", "module"), ("connectors_not_running", "connector"))
@@ -369,13 +371,14 @@ def modules_match(ctx: Context):
         bad.insert(0, f"the organization pack is not running: {status['organization_not_running']}")
     if bad:
         raise CheckFailed("; ".join(bad)[:600])
+    return "; ".join(f"the {mid} module: {words}" for mid, words in (status.get("modules_waiting") or {}).items())[:600] or None
 
 
 # ----------------------------------------------------------------------------------------------------- running them
 def module_checks(ctx: Context, modules=None) -> list[tuple[str, Callable]]:
     """The checks the installed modules add (``SELFCHECKS`` in a module's pack.py, ``nova/hooks.py``). ``modules``: the parts
-    to ask; none given, the modules the running server names (``/api/selfcheck``, in Tapas mode), read from the files only
-    when they are still the ones the server runs (by both digests: no other code is run here)."""
+    to ask; none given, the modules the running server names (``/api/selfcheck``, in Tapas mode), read from the folder it
+    runs each from, and only when the files are still the ones it runs (by both digests: no other code is run here)."""
     broken = []
     if modules is None:
         modules = []
@@ -388,7 +391,8 @@ def module_checks(ctx: Context, modules=None) -> list[tuple[str, Callable]]:
             try:
                 if not seal.get("digest"):
                     raise ValueError("the server gave no digest to check its files by")
-                modules.append(packmod.load_module(mid, expect_sha256=seal.get("sha256"), expect_digest=seal["digest"]))
+                modules.append(packmod.load_module(seal.get("folder") or mid, expect_sha256=seal.get("sha256"),
+                                                   expect_digest=seal["digest"]))
             except Exception as exc:  # noqa: BLE001 - said, not run
                 broken.append((f"module {mid}", _failing(f"its checks were not run: {exc}")))
     return broken + [(name, _scrubbed(ctx, fn)) for m in modules
