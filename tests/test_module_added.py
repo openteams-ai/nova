@@ -15,9 +15,10 @@ from conftest import M, remove_module
 from nova import cli, contract, module_store
 from nova import module_package as mp
 from nova import pack as packmod
+from nova import seed as seedmod
 from nova.hub import Denied, Hub, Invalid
 from oldhub import lose_copies
-from test_module_kept import _copies, _digest, _events, _organization, _overlay, _pump, _put_in, _says, _stopped, mods  # noqa: F401
+from test_module_kept import _copies, _digest, _events, _loaded, _organization, _overlay, _pump, _put_in, _says, _seed, _stopped, mods  # noqa: F401
 from test_module_package import Key, listing, package, rsa
 
 NAMES = {"acme": "Acme Software", "maple": "Maple Tools"}
@@ -331,6 +332,63 @@ def test_a_package_that_an_updated_nova_does_not_take_any_more_is_said_and_not_o
     hub.drop_module_package(M(hub, "lee"), "pump")
 
 
+def test_a_package_whose_key_is_not_trusted_any_more_is_not_offered(tmp_path, mods, made, monkeypatch, keys):
+    state, hub = _organization(tmp_path, mods)
+    data = made("2")
+    _add(hub, data)
+    hub.approve_module_code(M(hub, "lee"), "pump")
+    seen = packmod.load_module(str(hub.offered_module("pump").folder), run_code=False).digest
+    here = tmp_path / "publishers.json"
+    trusted = here.read_text()
+    here.write_text(json.dumps(listing(keys["maple"], pid="maple", name="Maple Tools")))   # acme's key is taken off the list
+    assert hub.offered_module("pump") is None and not hub.modules_waiting()
+    assert ("version 2, added by Lee Fraser, signed by Acme Software, is not offered, for the package is signed with a key this "
+            "Nova does not trust") in _words(hub)
+    with pytest.raises(Invalid, match="changed since you opened the page"):
+        hub.upgrade_module(M(hub, "kai"), "pump", seen=seen)
+    assert _says(Hub(state)) == "version 1"
+    here.write_text(trusted)
+    hub.upgrade_module(M(hub, "kai"), "pump")
+    here.write_text(json.dumps(listing(keys["maple"], pid="maple", name="Maple Tools")))
+    assert _says(Hub(state)) == "version 2"   # what two people put in force goes on running
+
+
+def test_a_package_that_waits_goes_on_waiting_in_a_pinned_seed_and_is_said_to_be_gone_in_another(
+        tmp_path, mods, made, monkeypatch, capsys):
+    pytest.importorskip("h5py")
+    state, hub = _organization(tmp_path, mods)
+    data = made("2")
+    _add(hub, data)
+    seed = _seed(tmp_path, state)
+    loaded = _loaded(tmp_path, monkeypatch, seed, "--sha256", seedmod.pin_of(seed))
+    assert loaded.offered_module("pump").origin == "package" and "version 2, added by Lee Fraser" in capsys.readouterr().out
+    loaded.approve_module_code(M(loaded, "lee"), "pump")
+    loaded.upgrade_module(M(loaded, "kai"), "pump")
+    assert _says(loaded) == "version 2"
+    shutil.rmtree(tmp_path / "loaded")
+    loaded = _loaded(tmp_path, monkeypatch, seed)   # not pinned: only the copies in force that were let in stay
+    assert _copies(loaded) == {_digest(mods)} and _says(loaded) == "version 1"
+    assert loaded.offered_module("pump") is None and "is not offered, for" in _words(loaded)
+    assert "drop it, or add the package again" in capsys.readouterr().out
+    _add(loaded, data)
+    assert loaded.offered_module("pump").version == "2"
+    loaded.drop_module_package(M(loaded, "lee"), "pump")
+    assert loaded.waiting_package("pump") is None and loaded.track.verify()["ok"]
+
+
+def test_a_seed_runs_a_module_that_was_added_as_a_package_by_its_signature(tmp_path, mods, made, monkeypatch):
+    pytest.importorskip("h5py")
+    state, hub = _organization(tmp_path, mods)
+    _add(hub, made("7", "siren"))   # one that comes with no Nova
+    hub.approve_module_code(M(hub, "lee"), "siren")
+    hub.install_module(M(hub, "kai"), "siren")
+    seed = _seed(tmp_path, state)
+    loaded = _loaded(tmp_path, monkeypatch, seed)   # not pinned
+    assert _says(loaded, "siren") == "version 7" and not loaded.module_problems
+    said = loaded.db.events.find_one({"action": "seed.loaded"}, sort=[("seq", -1)])["data"]["copies"]["siren"]
+    assert said["by"] == "signature" and said["publisher"] == "acme"
+
+
 def test_a_shipped_module_that_does_not_read_stops_no_page_from_saying_so(tmp_path, mods, made):
     _, hub = _organization(tmp_path, mods)
     (mods / "pump" / "module.json").write_text("{")
@@ -421,7 +479,7 @@ def test_the_signature_is_kept_beside_the_files(tmp_path, mods, made, keys):
         got = doc.get("package")
         return got and {k: v if isinstance(v, str) else bytes(v) for k, v in got.items()}
     assert kept(held.digest) == parts
-    assert mp._signer(parts["manifest"], parts["signature"], mp._trusted_here()).id == "acme"   # and can be checked again
+    assert mp.read_kept(kept(held.digest), held.files).publisher.id == "acme"   # and can be checked again
     _put_in(hub, "pump")
     assert kept(held.digest) == parts   # put in force, it stays
     hub.upgrade_module(M(hub, "kai"), "pump")   # and put in again it is still a package's
@@ -481,7 +539,7 @@ def test_another_publisher_than_the_one_in_force_is_said(tmp_path, mods, made, m
 
 def test_a_package_of_the_nova_project_is_novas_own(tmp_path, mods, made, keys, monkeypatch):
     _, hub = _organization(tmp_path, mods)
-    monkeypatch.setattr(mp, "_trusted_here", lambda: mp.trusted(listing(keys["acme"], pid="nova", name="The Nova project"), "a list"))
+    monkeypatch.setattr(mp, "publishers", lambda: mp.trusted(listing(keys["acme"], pid="nova", name="The Nova project"), "a list"))
     _add(hub, made("2", by="nova", key="acme"))
     assert hub.module_other_publisher("pump") is None and "signed by The Nova project" in _words(hub)
 

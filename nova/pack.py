@@ -781,15 +781,14 @@ class LibraryMissing(ValueError):
     """A module whose ``libraries`` names one this Nova does not have: its code is not run."""
 
 
-def check_libraries(name: str, libraries) -> None:
+def check_libraries(mid: str, libraries) -> None:
     """Refuse a module whose code needs a library that is not in this Nova's image, before any of it runs: a sentence a person can
-    act on, not the import error it would end in."""
-    from .module_package import missing_libraries
+    act on (``module_package.without_libraries``), not the import error it would end in."""
+    from .module_package import without_libraries
     if not isinstance(libraries, list) or not all(isinstance(x, str) and x.isidentifier() for x in libraries):
-        raise ValueError(f"{name}: libraries is a list of names Python imports, the first part only (\"h5py\")")
-    if missing := missing_libraries(libraries):
-        raise LibraryMissing(f"{name} needs {', '.join(missing)}, which this Nova does not have: {ASK_FOR_IMAGE} "
-                             f"{'it' if len(missing) == 1 else 'them'}")
+        raise ValueError(f"the module {mid}: libraries is a list of names Python imports, the first part only (\"h5py\")")
+    if why := without_libraries(mid, libraries):
+        raise LibraryMissing(why)
 
 
 def load_module(name_or_path: str, expect_sha256: str | None = None, *, run_code: bool = True,
@@ -1281,7 +1280,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     if kind == "module" and in_force and run_code:
         check_still_runs(f"the {kind} {pack_dir.name}", doc["organization"].get("requires_core"))
     if kind == "module" and run_code:
-        check_libraries(f"the module {pack_dir.name}", doc["organization"].get("libraries") or [])
+        check_libraries(pack_dir.name, doc["organization"].get("libraries") or [])
     if kind == "organization":  # its "now" and "today" (``clock``): a pack that does not say would date notes in UTC
         from .clock import zone
         if not str(doc["organization"].get("timezone") or "").strip():

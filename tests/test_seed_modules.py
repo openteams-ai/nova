@@ -516,7 +516,7 @@ def test_a_copy_that_needs_a_library_this_nova_does_not_have_is_loaded_and_the_l
     seed = _seed(tmp_path, state)
     shutil.rmtree(mods / "pump")
     monkeypatch.setattr(module_package, "missing_libraries", list)   # an image without any
-    needs = "the module pump needs json, which this Nova does not have: ask whoever runs this Nova for one with it in its image"
+    needs = "the module pump needs json, which this Nova does not have: ask whoever runs Nova for an image with it"
     assert f"But {needs}" in checked(seed, capsys) and "needs" not in checked(seed, capsys, "kit")
     hub = _loaded(tmp_path, monkeypatch, seed, *pin(seed))
     said = capsys.readouterr()

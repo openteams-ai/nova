@@ -485,7 +485,9 @@ to leave.
 Nova refuses, and changes nothing for: a file that is not signed by a trusted publisher, or was damaged or changed; one over 10 MB;
 one for a newer Nova, or whose libraries this Nova does not have; the very files that are in force or wait already; other files under
 the version number that is in force; and a module that goes by the id of a connector or of the overlay. If the copy kept of the
-version in force was lost, adding its own file puts it back, and the module runs again at once.
+version in force was lost, adding its own file puts it back, and the module runs again at once. A file that waits is checked
+again until it is put in force: when whoever runs Nova stops trusting its publisher's key, it is no longer offered, and the page
+says so.
 
 An overlay that names a module you do not have is not upgraded to until that module is installed: add and install the module first.
 

@@ -603,7 +603,7 @@ def test_a_library_is_looked_for_by_its_own_name_and_never_imported(tmp_path, mo
     assert mp.missing_libraries(["json", "nosy", "nosy.part", "", 5, "no_such_library"]) == ["nosy.part", "", 5, "no_such_library"]
     assert mp.without_libraries("pump", ["json"]) == mp.without_libraries("pump", None) == ""
     assert mp.without_libraries("pump", "no_such_library") == (
-        "the module pump needs no_such_library, which this Nova does not have: ask whoever runs this Nova for one with it in its image")
+        "the module pump needs no_such_library, which this Nova does not have: ask whoever runs Nova for an image with it")
 
 
 # ------------------------------------------------------------------------------------------- the commands

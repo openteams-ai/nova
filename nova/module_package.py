@@ -400,8 +400,8 @@ def missing_libraries(names) -> list[str]:
 def without_libraries(mid: str, names) -> str:
     """The sentence about a module that needs a library this Nova does not have; "" when it has them all."""
     missing = missing_libraries(names if isinstance(names, list) else [names] if names else [])
-    return (f"the module {mid} needs {', '.join(map(str, missing))}, which this Nova does not have: ask whoever runs this Nova "
-            f"for one with {'it' if len(missing) == 1 else 'them'} in its image") if missing else ""
+    return (f"the module {mid} needs {', '.join(map(str, missing))}, which this Nova does not have: "
+            f"{packmod.ASK_FOR_IMAGE} {'it' if len(missing) == 1 else 'them'}") if missing else ""
 
 
 def read(data: bytes, publishers: dict[str, TrustedKey] | None = None) -> Package:

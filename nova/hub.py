@@ -942,17 +942,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return sorted(mid for s in added if self.waiting_package(mid := s.partition(":")[2]))
 
     def package_offered(self, mid: str) -> tuple[OfferedModule | None, str | None]:
-        """``(the package of a module that waits, ready to be read, what is wrong with it)``; ``(None, None)``: none waits."""
+        """``(the package of a module that waits, ready to be read, what is wrong with it)``; ``(None, None)``: none waits. Its
+        signature is checked again each time: a key this Nova no longer trusts stops what waits."""
         waiting = self.waiting_package(mid)
         if waiting is None:
             return None, None
         try:
-            files = module_store.contents(self.db, mid, waiting["files"])
+            doc = module_store.find(self.db, mid, waiting["files"])
+            files = module_store.files_of(doc, mid, waiting["files"])
+            module_package.read_kept(doc.get("package"), files)
             where = self._unpack(mid, files, module_store)
             m = packmod.load_module(str(where), run_code=False)
             check_still_runs(f"the module {mid}", m.organization.get("requires_core"))
             return OfferedModule(mid, where, m.version, "package", files, waiting), None
-        except (ValueError, OSError) as exc:   # (its copy is gone or damaged, or this Nova, updated since, does not take it)
+        except (ValueError, OSError) as exc:   # (its copy is gone or damaged, or this Nova, changed since, does not take it)
             return None, str(exc)
 
     def _module_id_taken(self, mid: str) -> str | None:
