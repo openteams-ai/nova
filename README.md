@@ -56,9 +56,10 @@ its MongoDB together. **[docs/getting-started.md](docs/getting-started.md)** wal
 organization, giving an agent a real model, and running it for real.
 
 A new organization starts empty: its overlay's definitions are in force, and it has no people and no records. Sign in
-as the owner you named. Everyone else comes from Tapas (see [docs/tapas.md](docs/tapas.md): `NOVA_TAPAS_OWNER` names the
-first owner there), asks to be admitted, and a member admin puts them into groups. Then load the documents and templates
-the work needs. To see Nova with data in it, see "Showing Nova" below.
+as the owner you named. Where a gateway signs people in (Tapas, or a cluster's with Keycloak), nobody is added by hand:
+whoever can open Nova is a member from their first visit, and their groups come with their sign-in, by a list two policy
+owners approve (Settings > Groups from signing in; [docs/tapas.md](docs/tapas.md), where `NOVA_TAPAS_OWNER` names the first
+owner). Elsewhere a member admin adds them. Then load the documents and templates the work needs. To see Nova with data in it, see "Showing Nova" below.
 
 Run an agent as a separate process, with its own token, through the API:
 
@@ -262,7 +263,7 @@ not yet been run against live servers:
 |---|---|---|
 | Back office | The organization's own records | **ERPNext/Frappe** through an engine block (a webhook); no flow on the ERPNext side ships yet. Nova stays the system of record for work, not for accounts |
 | Permissions | Local tuples, OpenFGA-shaped | **OpenFGA** (`nova openfga init`). The model has `agent → sponsor`, groups as usersets, schemes, workflows and exits with lists of groups |
-| Identity | Passphrases for people (scrypt; sessions and setup codes kept as hashes); API tokens (hashed) for agents, services and API clients | **Keycloak**: `nova keycloak realm` exports every member. Each agent is a confidential client with a service account, and tokens are exchanged (RFC 8693) for Nova's audience. Or, on a cluster whose gateway signs people in with Keycloak, **that sign-in** (`NOVA_AUTH=gateway`): people sign in once, and their first visit makes them a member |
+| Identity | Passphrases for people (scrypt; sessions and setup codes kept as hashes); API tokens (hashed) for agents, services and API clients | **Keycloak**: `nova keycloak realm` exports every member. Each agent is a confidential client with a service account, and tokens are exchanged (RFC 8693) for Nova's audience. Or, on a cluster whose gateway signs people in with Keycloak, **that sign-in** (`NOVA_AUTH=gateway`): people sign in once, their first visit makes them a member, and their Keycloak groups give them groups here. As a Tapas app the same comes from Tapas's sign-in (`NOVA_AUTH=tapas`) |
 | Orchestration | The run engine; Python blocks in a sandbox | **Engine blocks** run on Kestra (`KESTRA_URL`) or any JSON webhook (`NOVA_ENGINE_WEBHOOK_URL`: Activepieces, an in-house service); the Kestra adapter is not yet run against a live server. Engines can also call `POST /api/events` and `POST /api/runs` as a `service` member. Either way Nova keeps the gates, eligibility and the track. Where Nova is served, a block runs as a job outside the request that made it ready (queued, running, done), and the record's History shows it as it happens |
 | Agent plumbing | `GET /api/inbox`, `/context`, `/complete` | **agentgateway** in front of the API. A2A Agent Cards per agent are *not built yet* (each agent's profile has what a card needs) |
 | Models | Ollama (a new agent's default, `NOVA_DEFAULT_MODEL`, else `ollama/qwen3.5:4b`); stand-in answers for tests | **LiteLLM** (`litellm/<model>`) in front of Ollama or vLLM, traced in **Langfuse** with the agent, run and item |

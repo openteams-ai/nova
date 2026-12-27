@@ -201,6 +201,9 @@ def test_the_owner_is_a_member_of_their_own_who_runs_the_organization(org, tapas
     assert ana.get("/team")[0] == 200
     now = M(hub, MID)   # the first visit gave their own name, and took nothing
     assert (now["name"], now["email"], now["roles"]) == ("Ana Maria Ng", "ana.ng@example.org", me["roles"])
+    told = ana.get(f"/team/{MID}")[1].split("Made the owner as this Nova was loaded", 1)[1].split("</tr>", 1)[0]
+    first = ev["data"]["groups"][0]
+    assert f"Groups:</span> {hub.role(first)['name']}" in told and first not in told   # in words, not by id
     # whoever had a name the seed knew is somebody new here: never the member it was, nor their groups
     again = json.loads(Viewer(app, who=JO, **{"x-tapas-name": "Jo Roy"}).get("/api/me")[1])
     assert again["id"] != "jo" and again["roles"] == [] and hub.member("jo")["status"] == "disabled"

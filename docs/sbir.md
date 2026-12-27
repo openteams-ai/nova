@@ -541,8 +541,8 @@ it saves, and asks the person what to keep.
 ## Starting it
 
 `nova init --overlay <organization>` starts empty (`openteams`, for the overlay in this repository): the definitions are in force, and there are no people, no records, no spaces and no
-agencies. The first owner comes from Tapas (`NOVA_TAPAS_OWNER`) or `--owner "Name"`; a member admin admits everyone else into the
-groups. The two private SBIR document spaces, SBIR Documents (the month's folders are made with the month's batch) and SBIR Templates, are made when the lead
+agencies. The first owner comes from Tapas (`NOVA_TAPAS_OWNER`) or `--owner "Name"`. Everyone else is a member from their first
+visit, and needs the groups below: from their sign-in (Settings > Groups from signing in), or given on their page. The two private SBIR document spaces, SBIR Documents (the month's folders are made with the month's batch) and SBIR Templates, are made when the lead
 opens the first month; the agencies come from the `agencies` setting until Agency records exist; the company's documents and the
 templates are loaded by people. With no released monthly template the batch is a plain document. The lead
 starts the month's batch, and it runs as a real month does, collected from SBIR.gov. It needs

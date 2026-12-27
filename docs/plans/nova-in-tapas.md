@@ -86,7 +86,8 @@ topics and pages.
   index, and the Google client is internal to the Workspace. Drive search in chat is dropped: Tapas has its own Drive
   connector.
 - **People.** An admin adds people in Nova; nobody else gets in. In Tapas a person's first visit becomes a request the
-  admin admits (Phase 3A).
+  admin admits (Phase 3A). *Changed by #516 (2026-12-27): whoever Tapas lets through is a member from their first visit,
+  and their groups come with their sign-in; asking first is an option (`docs/tapas.md`).*
 - **Web search.** Nova hosts its own SearXNG, inside its pod (Phase 4A). Nova's `web_search` already speaks to it.
 - **SBIR agents are split.** A **scout** searches the web with only the public topic text. The **analyst** reads the
   wiki and GitHub, and may only open web addresses; with Drive (later) it also reads Drive and searches only inside the

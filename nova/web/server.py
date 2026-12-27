@@ -3824,8 +3824,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                     f = field_of(over.group(1)) if over and rt is not None else None
                     if f is not None:
                         return e(f["label"])
-                if (k in ("role", "escalate_to", "to_role") or k in self.GROUP_KEYS
-                        and str(ev.get("action") or "").startswith(("member.roles_", "member.added", "access."))) and self.hub._role_known(v):
+                if (k in ("role", "escalate_to", "to_role") or k in self.GROUP_KEYS and str(ev.get("action") or "").startswith(
+                        ("member.roles_", "member.added", "member.owner_at_seed", "member.sign_in_group_kept", "access."))) and self.hub._role_known(v):
                     return e(self.hub.role(v)["name"])
                 if k in ("step", "step_id") and wf is not None:
                     try:
@@ -5755,9 +5755,12 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
 
     # events whose stored name keeps an older word (history is never rewritten): said with the word on screen today
     ACTION_WORDS = {"member.roles_changed": "Member groups changed", "member.roles_requested": "Member groups requested",
-                    "member.roles_withdrawn": "Member groups withdrawn"}
+                    "member.roles_withdrawn": "Member groups withdrawn",
+                    "member.owner_at_seed": "Made the owner as this Nova was loaded",
+                    "member.linked_at_seed": "Linked to the owner's sign-in as this Nova was loaded",
+                    "member.sign_in_group_kept": "Group kept, though their sign-in no longer gives it"}
     # what an event about a member's groups lists (asked for, given, added or admitted with): groups by id
-    GROUP_KEYS = frozenset({"added", "removed", "roles", "needs_approval"})
+    GROUP_KEYS = frozenset({"added", "removed", "roles", "groups", "needs_approval", "kept"})
 
     def _events(self, events, me, raw: bool = True) -> str:
         """The track as a table; ``raw`` (policy owners reading the whole track) adds each event's data as written,
