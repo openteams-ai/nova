@@ -13,12 +13,12 @@ e = html.escape
 
 
 class NotAdmitted(Denied):
-    """A viewer Tapas signed in who is no member here (``request``: what they left for an admin), or whose member is
-    switched off (``off``)."""
+    """A viewer Tapas signed in who is no member here (``request``: what they left for an admin; ``early``: the
+    organization has no owner yet), or whose member is switched off (``off``)."""
 
-    def __init__(self, message: str, request: dict | None = None, off: bool = False):
+    def __init__(self, message: str, request: dict | None = None, off: bool = False, early: bool = False):
         super().__init__(message)
-        self.request, self.off = request, off
+        self.request, self.off, self.early = request, off, early
 
 
 class TapasPages:
@@ -34,19 +34,21 @@ class TapasPages:
         return who
 
     def tapas_authenticate(self, headers: dict) -> dict:
-        """The member for a request Tapas's gateway forwarded: the member whose Tapas name it is; on a fresh install, the first owner; else a request an admin answers.
+        """The member for a request Tapas's gateway forwarded: the member whose Tapas name it is; on a fresh install, the
+        first owner; else a member made now, or a request an admin answers where the organization asks first.
         The headers are trusted whatever the peer's address: only Tapas's gateway reaches the pod."""
-        from .server import Unauthenticated
         who, hub = self.tapas_viewer(headers), self.hub
-        member = hub.member_by_tapas(who.id)
+        member = hub.member_by_tapas(who.id) or hub.first_tapas_owner(who)
         if member is None:
-            member = hub.first_tapas_owner(who)
-        if member is not None:
-            if member["status"] != "active":
-                raise NotAdmitted(f"{member['name']} is switched off here", off=True)
-            return member
-        raise NotAdmitted("you are not a member here yet: ask an admin to add you",
-                          request=hub.record_access_request(who))
+            if hub.asks_to_join():
+                raise NotAdmitted("you are not a member here yet: ask an admin to add you",
+                                  request=hub.record_access_request(who))
+            if not hub.policy_owner_count():  # whoever is to be the first owner must not become a plain member first
+                raise NotAdmitted("this Nova has no owner yet: its owner opens it first", early=True)
+            member = hub.join_from_sign_in(who)
+        if member["status"] != "active":
+            raise NotAdmitted(f"{member['name']} is switched off here", off=True)
+        return hub.follow_sign_in(member, who)
 
     def page_not_admitted(self, req, exc: NotAdmitted) -> str:
         """What a viewer sees who is signed in through Tapas and is no member (yet)."""
@@ -54,6 +56,10 @@ class TapasPages:
             body = (f'<div class="error" role="alert"><p>{e(str(exc))}.</p></div><p>{self._admins_who_help()} can '
                     f'switch you on again.</p>')
             return self.layout(req, "Your access is switched off", body)
+        if exc.early:
+            return self.layout(req, "Nova is not set up yet",
+                               '<p>You are signed in, but this Nova has no owner yet. Its owner opens it first. Come back '
+                               'after that, and you are in.</p>')
         r = exc.request or {}
         who = e(r.get("display") or r.get("username") or r.get("id") or "")
         body = (f'<p>You are signed in through Tapas as <b>{who}</b> '
@@ -81,10 +87,15 @@ class TapasPages:
         return got if isinstance(got, list) else [got] if got else []
 
     def tapas_team_section(self, me) -> str:
-        """Who asked to be added, and the invites, for someone who manages members."""
+        """How people get in, for someone who manages members: by signing in; or, where the organization asks first, who
+        asked to be added, and the invites."""
         hub = self.hub
         if not hub.can(me, "member_admin", "organization:main"):
             return ""
+        if not hub.asks_to_join():
+            return ('<p class="muted" id="access">Whoever can open Nova is a member from their first visit, by the name they '
+                    'sign in with and in no group. Give them their groups on their page; switch someone off to keep them '
+                    'out.</p>')
         reasons = self._role_reasons(me)
         rows = []
         for r in hub.access_requests(me):

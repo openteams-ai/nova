@@ -2,6 +2,7 @@
 Tapas name; with an owner named, the owner's Tapas name is linked to that member, every other name is cleared and every
 credential the seed carried is ended."""
 
+import json
 import os
 import secrets
 from pathlib import Path
@@ -143,8 +144,9 @@ def test_the_named_owner_signs_in_as_that_member_and_the_old_names_sign_no_one_i
     code, me, _ = Viewer(app, who=NEW).get("/api/me")
     assert code == 200 and '"rana"' in me, me
     for old in (ALICE, BOB):
-        assert Viewer(app, who=old).get("/api/me")[0] != 200
         assert hub.member_by_tapas(old) is None
+        code, me, _ = Viewer(app, who=old).get("/api/me")   # a member of their own, like anyone new
+        assert code == 200 and json.loads(me)["id"] not in ("jo", "sam", "rana") and json.loads(me)["roles"] == []
 
 
 def test_the_owner_is_linked_while_the_database_is_marked_as_loading(people, monkeypatch, tmp_path):

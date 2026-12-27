@@ -3658,7 +3658,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     # what a policy owner may change on the organization settings page; who the organization is (its id, kind, jurisdiction,
     # privacy law, where its data stays) comes from its pack, and changes only by a reviewed pack upgrade
     ORGANIZATION_EDITABLE = ("name", "code", "timezone", "phone", "email", "address", "website", "escalation_role",
-                         "shortcuts", "office_format", "blank_kinds", "search_seconds")
+                         "shortcuts", "office_format", "blank_kinds", "search_seconds", "ask_to_join")
     # the kinds of office file Nova makes (a new document, an export): Word and Excel, or OpenDocument (U3, the default is Word)
     OFFICE_FORMATS = {"word": "Word and Excel (.docx, .xlsx)", "opendocument": "OpenDocument (.odt, .ods)"}
 
@@ -3714,6 +3714,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               f"page under Settings")
             if k not in self.organization_editable():
                 raise Invalid(f"{k!r} is not an organization setting that can be changed here")
+            if k == "ask_to_join":  # whether someone new waits for an admin (``TapasMixin.asks_to_join``)
+                if not isinstance(v, bool):
+                    raise Invalid("ask_to_join: yes or no")
+                if v != self.asks_to_join():
+                    clean[k] = v
+                continue
             if k == "shortcuts":
                 v = [str(x).strip() for x in (v or []) if str(x).strip()]
                 for t in v:

@@ -1,12 +1,15 @@
 """People in a Nova that runs as a Tapas app (``docs/plans/nova-in-tapas.md``, Phase 3A).
 
 Tapas's gateway signs a person in and names them (``nova/integrations/tapas.py``). This is what the hub keeps of
-that: which member a Tapas name is (``external_id``), the one open **access request** a name that is nobody yet leaves,
-the **invites** an admin made ahead by email, the first owner (``NOVA_TAPAS_OWNER``), the same person found over MCP
-by the hash Tapas puts in their name.
+that: which member a Tapas name is (``external_id``), the member a first visit makes (``join_from_sign_in``), the first
+owner (``NOVA_TAPAS_OWNER``), the same person found over MCP by the hash Tapas puts in their name.
 
-Nothing here admits anyone by itself: an email is Tapas's word for who someone is only if its provider verified it, and
-Tapas says it may not have, so an invite only fills in what an admin meant, and an admin still admits."""
+Whoever the gateway lets through is a member from their first visit, in no group: who gets that far is decided where
+people sign in. An organization that would rather be asked says so (``ask_to_join``): then a name that is nobody yet
+leaves one open **access request**, which an admin admits, and an admin may make **invites** ahead by email.
+
+Nothing here goes by an email: it is Tapas's word for who someone is only if its provider verified it, and Tapas says it
+may not have. A person is their sign-in name; an invite only fills in what an admin meant, and an admin still admits."""
 
 from __future__ import annotations
 
@@ -25,6 +28,11 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:56]
 
 
+def _spaced(text: str) -> str:
+    """A name on one line, with single spaces."""
+    return " ".join(str(text or "").split())
+
+
 class TapasMixin:
     """The Tapas side of members, mixed into the Hub."""
 
@@ -39,31 +47,112 @@ class TapasMixin:
         ``<readable part>-<hex>``, the hex the start of ``sha256(iss + "\\n" + sub)`` (8 characters, 12 on a clash).
         One member whose Tapas name ends in a hex the hash starts with is that person, and the whole hash is kept on
         them: they are found by it from then on. No member, or more than one, is refused: this is how Tapas forms
-        names, which it does not promise, so a change there refuses calls, never gives them to someone else."""
+        names, which it does not promise, so a change there refuses calls, never gives them to someone else.
+        A call makes nobody a member: a token of the realm does not say that Nova was shared with whoever holds it, as
+        opening Nova does."""
         from .hub import Denied
         if not issuer or not subject:
             raise Denied("the token names no issuer and subject")
-        full = tapas.subject_hash(issuer, subject)
-        row = self.db.members.find_one({"tapas_hash": full}, fields=["id"])
-        if row:
-            found = self.member(row["id"])
-        else:  # a member who has a hash of their own is another person with the same start, never this one
-            rows = [r for r in self.db.members.find({"external_id": {"$type": "string"}, "kind": "person"},
-                                                    fields=["id", "external_id", "tapas_hash"])
-                    if not r.get("tapas_hash") and (part := tapas.hex_part(r["external_id"])) and full.startswith(part)]
-            if not rows:
-                raise Denied("no one here is that Tapas account: an admin adds them when they first open Nova")
-            if len(rows) > 1:
-                raise Denied("more than one member could be that Tapas account, so none is chosen: an admin sorts it "
-                                 "out")
-            found = self.member(rows[0]["id"])
-            with self.db:
-                self.db.members.set(found["id"], {"tapas_hash": full})
-                self.track.append(found, "member.tapas_linked", f"member:{found['id']}",
-                                  data={"tapas_id": found.get("external_id"), "hash": full})
+        found = self._member_by_hash(tapas.subject_hash(issuer, subject))
+        if found is None:
+            raise Denied("no one here is that Tapas account: " + (
+                "an admin adds them when they first open Nova" if self.asks_to_join()
+                else "open Nova once in a browser, and it is a member from then on"))
         if found["status"] != "active":
             raise Denied(f"{found['name']} is switched off")
         return found
+
+    def _member_by_hash(self, full: str) -> dict | None:
+        """The member whose sign-in has this whole hash: the one it is kept on, else the only one whose Tapas name ends in
+        its start and who has none kept yet (it is kept on them now). None when there is no such member; refused when
+        there is more than one."""
+        from .hub import Denied
+        row = self.db.members.find_one({"tapas_hash": full}, fields=["id"])
+        if row:
+            return self.member(row["id"])
+        # a member who has a hash of their own is another person with the same start, never this one
+        rows = [r for r in self.db.members.find({"external_id": {"$type": "string"}, "kind": "person"},
+                                                fields=["id", "external_id", "tapas_hash"])
+                if not r.get("tapas_hash") and (part := tapas.hex_part(r["external_id"])) and full.startswith(part)]
+        if not rows:
+            return None
+        if len(rows) > 1:
+            raise Denied("more than one member could be that Tapas account, so none is chosen: an admin sorts it out")
+        found = self.member(rows[0]["id"])
+        with self.db:
+            self.db.members.set(found["id"], {"tapas_hash": full})
+            self.track.append(found, "member.tapas_linked", f"member:{found['id']}",
+                              data={"tapas_id": found.get("external_id"), "hash": full})
+        return found
+
+    # ------------------------------------------------------------------ joining by signing in
+    def asks_to_join(self) -> bool:
+        """Whether someone who is nobody here yet waits for an admin (the organization's ``ask_to_join``), rather than
+        being a member from their first visit."""
+        return self.organization.get("ask_to_join") is True
+
+    def _member_signed_in(self, who: tapas.Viewer, subject_hash: str) -> dict | None:
+        """The member who signed in, or None. With the whole hash of their identity (``subject_hash``) they are found by
+        it; a member of the same name with another hash is someone else, and is never handed over."""
+        from .hub import Denied
+        if not subject_hash:
+            return self.member_by_tapas(who.id)
+        found = self._member_by_hash(subject_hash)
+        if found is None and self.member_by_tapas(who.id):
+            raise Denied("another person here signs in by that name: an admin sorts it out")
+        return found
+
+    def join_from_sign_in(self, who: tapas.Viewer, *, subject_hash: str = "") -> dict:
+        """The member the signed-in person is, made now when they are nobody here yet: a person by the name the sign-in
+        gives, in no group, so with what everyone in the organization has and nothing else. Two first visits at once make
+        one member. They are never matched by a name or an email, which are not proof of anything.
+
+        Their id ends in the hash of their sign-in: people choose the name they are shown by, and it must not give them
+        the id of an agent, of the hub's own work, or of anyone the organization knows."""
+        found = self._member_signed_in(who, subject_hash)
+        if found is not None:
+            return found
+        name = _spaced(who.name) or _spaced(who.user) or who.id
+        tail = (tapas.hex_part(who.id) or subject_hash)[:12]
+        base = f"{(_slug(name) or 'member')[:40].strip('-')}-{tail}" if tail else f"member-{who.id}"[:56].strip("-")
+        with self.db:
+            found = self._member_signed_in(who, subject_hash)
+            if found is not None:  # another visit of theirs got there first
+                return found
+            mid = self._free_member_id(base)
+            me = {"id": mid, "kind": "person"}
+            self._create_member(me, {"id": mid, "kind": "person", "name": name, "email": who.email, "roles": [],
+                                     "external_id": who.id})
+            if subject_hash:
+                self.db.members.set(mid, {"tapas_hash": subject_hash})
+            asked = self.db.access_requests.delete({"_id": who.id})  # left while the organization asked first
+            self.track.append(me, "member.joined", f"member:{mid}",
+                              data={"tapas_id": who.id, "by": "signing in", **({"request_closed": True} if asked else {})})
+        return self.member(mid)
+
+    def follow_sign_in(self, member: dict, who: tapas.Viewer) -> dict:
+        """The member, with the name and the email their sign-in gives now: they are kept where people sign in, not here.
+        What the sign-in leaves out stays as it was. A member a seed's load linked to whoever runs this host
+        (``seed.link_owner``) keeps their name: what they did before was done by the person of that name."""
+        said = {"name": _spaced(who.name), "email": str(who.email or "").strip()}
+        if not any(v and v != member.get(k) for k, v in said.items()) or member["id"] in self._linked_at_seed():
+            return member
+        with self.db:
+            row = self.db.members.get(member["id"]) or {}
+            changed = {k: {"from": row.get(k), "to": v} for k, v in said.items() if v and v != row.get(k)}
+            if changed:
+                self.db.members.set(member["id"], {k: c["to"] for k, c in changed.items()})
+                self.track.append(member, "member.details_changed", f"member:{member['id']}",
+                                  data={"changed": changed, "by": "their sign-in"})
+        return self.member(member["id"])
+
+    def _linked_at_seed(self) -> frozenset:
+        """The members a seed's load linked to a sign-in. Kept: a load ends before the hub that serves opens."""
+        got = getattr(self, "_seed_linked", None)
+        if got is None:
+            got = self._seed_linked = frozenset(
+                str(s).removeprefix("member:") for s in self.db.events.distinct("subject", {"action": "member.linked_at_seed"}))
+        return got
 
     # ------------------------------------------------------------------ the first owner
     FIRST_OWNER = "first-owner"   # what a pack member's ``sponsor`` says for "whoever is made the first owner"

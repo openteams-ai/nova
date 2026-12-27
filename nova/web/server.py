@@ -1359,6 +1359,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 f'<h2>When work is stuck</h2><div class="field"><label>Who hears<select name="escalation_role" '
                 f'aria-describedby="h-esc">{roles}</select></label><small class="help" id="h-esc">the group told when a '
                 f'step fails, is overdue with no one to escalate to, or a message cannot be sent</small></div>'
+                + self._joining_field((kept or p).get("ask_to_join")) +
                 f'<h2>Office files</h2><div class="field"><label>Exports are made as<select name="office_format" '
                 f'aria-describedby="h-office">{fmts}</select></label><small class="help" id="h-office">an exported '
                 f'record and an exported list are made as Word and Excel or as OpenDocument; a file already made stays as it is</small>'
@@ -1385,6 +1386,18 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                    if mods else "") + '</section>')
         return self.layout(req, "Organization", body, crumbs=[("/settings", "Settings"), (None, "Organization")])
 
+    def _joining_field(self, asks) -> str:
+        """Whether someone new waits for an admin: asked only where a gateway signs people in (elsewhere an admin adds
+        everyone)."""
+        if not self.tapas:
+            return ""
+        return ('<h2>New people</h2><div class="field"><label class="radio multi"><input type="checkbox" class="opt-input" '
+                f'name="ask_to_join" value="1" aria-describedby="h-join"{" checked" if asks else ""}> <span>Ask before '
+                'joining</span></label><small class="help" id="h-join">Ticked, someone new waits on the Team page until a '
+                'member admin adds them. Not ticked, whoever can open Nova is a member from their first visit, in no group: '
+                'they see what everyone in the organization sees.</small></div>'
+                '<input type="hidden" name="_ask_to_join" value="1">')
+
     def post_organization(self, req):
         f = self.form(req)
         changes = {k: f.get(k, "") for k, *_ in self.ORGANIZATION_FIELDS}
@@ -1393,6 +1406,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             changes["office_format"] = f["office_format"]
         if "search_seconds" in f:
             changes["search_seconds"] = f["search_seconds"]
+        if self.tapas and f.get("_ask_to_join"):
+            changes["ask_to_join"] = f.get("ask_to_join") == "1"
         if f.get("_blank_kinds"):
             got = f.get("blank_kinds", [])
             changes["blank_kinds"] = got if isinstance(got, list) else [got]
@@ -5971,6 +5986,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
     # ------------------------------------------------------------------------------------------ team
     def page_team(self, req):
         me, hub = req["me"], self.hub
+        # people choose the name they are shown by: who manages members can tell two of one name apart
+        tell = self.tapas and hub.can(me, "member_admin", "organization:main")
         groups = {"person": "People", "agent": "Agents", "service": "Services"}
         parts = ["<p>Everyone who works here is a member: people, agents and services. Every agent and service has a "
                  "person as its owner, who answers for what it does and can switch it off.</p>"]
@@ -5982,6 +5999,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                          f'{e(", ".join(prof.get("skills", [])))}') if kind == "agent" else e(m["title"])
                 mark = (' <span class="badge owner">organization owner</span>'
                         if kind == "person" and hub.is_organization_owner(m) else "")
+                if tell and m.get("external_id"):
+                    extra = " · ".join(x for x in (extra, f'signs in as {e(m["external_id"])}') if x)
                 rows.append(f'<tr><td>{self.who(m["id"])}{mark}</td><td>{self._group_links(m["roles"])}</td>'
                             f'<td>{self.who(m["sponsor"]) if m["sponsor"] else ""}</td>'
                             f'<td class="{"" if m["status"] == "active" else "off"}">{e(m["status"])}</td>'
@@ -6018,11 +6037,12 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             parts.insert(1, self.tapas_team_section(me))
         add = ""
         if hub.can(me, "member_admin", "organization:main"):
-            add = '<a class="btn primary" href="/team/new" data-modal>Add people</a>'
+            add = (f'<a class="btn primary" href="/team/new" data-modal>'
+                   f'{"Add an agent or service" if self.tapas else "Add people"}</a>')
         else:
             admins = [m for m in hub.members("person") if m["status"] == "active"
                       and hub.can(m, "member_admin", "organization:main")]
-            parts.insert(0, '<p class="muted">To add someone, ask '
+            parts.insert(0, f'<p class="muted">{"For a group you need" if self.tapas else "To add someone"}, ask '
                          + (", ".join(self.who(m["id"]) for m in admins[:5]) or "a policy owner") + ".</p>")
         return self.layout(req, "Team", "".join(parts), actions=add)
 
@@ -6030,8 +6050,9 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         if not self.hub.can(req["me"], "member_admin", "organization:main"):
             raise Denied(f"{req['me']['name']} may not add members")
         err = f'<div class="flash error" role="alert"><p>{e(str(error))}</p></div>' if error else ""
-        return self.layout(req, "Add people", f'<div data-modal-body>{err}{self._add_member_form(kept or {}, req["me"])}</div>',
-                           crumbs=[("/team", "Team"), (None, "Add people")])
+        title = "Add an agent or service" if self.tapas else "Add people"
+        return self.layout(req, title, f'<div data-modal-body>{err}{self._add_member_form(kept or {}, req["me"])}</div>',
+                           crumbs=[("/team", "Team"), (None, title)])
 
     def _role_reach(self, roles: set[str], actor: dict | None, many: bool = False) -> dict[str, str]:
         """What each group reaches that ``actor`` does not, in words (``Hub.role_reach``)."""
@@ -6079,9 +6100,12 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
 
     def _add_member_form(self, kept: dict, me: dict | None = None) -> str:
         k = lambda n: e(str(kept.get(n, "") or ""))
+        # where a gateway signs people in, a person comes by signing in: one added here could never open Nova
+        offered = [x for x in (("person", "Person"), ("agent", "Agent"), ("service", "Service (a feed or connector)"))
+                   if not (self.tapas and x[0] == "person")]
         kinds = "".join(f'<label class="radio"><input type="radio" class="opt-input" name="kind" value="{v}"'
-                        f'{" checked" if kept.get("kind", "person") == v else ""}> {t}</label>'
-                        for v, t in (("person", "Person"), ("agent", "Agent"), ("service", "Service (a feed or connector)")))
+                        f'{" checked" if kept.get("kind", offered[0][0]) == v else ""}> {t}</label>'
+                        for v, t in offered)
         roles = kept.get("roles") or []
         cid, ids = self._control_id("id", True)
         sid, sids = self._control_id("sponsor", True)
@@ -6114,6 +6138,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         if m["kind"] != "person":
             m["sponsor"] = str(f.get("sponsor", "")) or None
         try:
+            if self.tapas and m["kind"] == "person":
+                raise Invalid("people are not added here: they are members once they sign in")
             if not m["id"]:  # made from the name: "Dr. Lee Chen" -> lee-chen, then lee-chen-2 if taken
                 base = re.sub(r"[^a-z0-9]+", "-", re.sub(r"^(dr|mr|mrs|ms|mx)\.?\s+", "", m["name"].lower())).strip("-")[:56]
                 base, n, m["id"] = base or m["kind"], 1, base or m["kind"]

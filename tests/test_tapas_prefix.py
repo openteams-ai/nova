@@ -305,6 +305,7 @@ def test_a_requesters_name_cannot_script_the_team_page(hub, app, tapas_mode):
     ask = {"x-tapas-id": "eve-0a1b2c3d", "x-tapas-user": "eve", "x-tapas-email": "eve@example.org",
            "x-tapas-name": EVE, "x-tapas-groups": "staff", pfx.HEADER: PREFIX, "host": "apps.example.org",
            "x-forwarded-proto": "https"}
+    hub.set_organization(M(hub, "rana"), {"ask_to_join": True})
     code, _, _ = app.handle("GET", "/", ask, b"")
     assert code == 403 and hub.db.access_requests.get("eve-0a1b2c3d")
     hub.db.members.set(M(hub, "rana")["id"], {"external_id": "rana-0a1b2c3d"})
@@ -325,6 +326,11 @@ def test_a_requesters_name_cannot_script_the_team_page(hub, app, tapas_mode):
     assert set(seen[0]) == {"name", "value"}, seen[0]  # no autofocus, no onfocus
     # the real addresses of the page still carry the prefix
     assert (("form", "action", f"{PREFIX}/team/access/eve-0a1b2c3d/admit") in addresses(page))
+    # nor once they are a member, whose name is on the page for everyone
+    hub.set_organization(M(hub, "rana"), {"ask_to_join": False})
+    assert app.handle("GET", "/", ask, b"")[0] == 200 and hub.member_by_tapas("eve-0a1b2c3d")["name"] == EVE
+    page = app.handle("GET", "/team", ask, b"")[2].decode()
+    assert EVE not in page and html.escape(EVE) in page
 
 
 def test_the_real_address_attributes_still_get_the_prefix():

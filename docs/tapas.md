@@ -48,22 +48,34 @@ whatever the peer's address. `X-Tapas-Id` is the person's Tapas name: unique, ne
 The others are for display. A request without it is a 401, and so is a name that is not one Tapas makes.
 
 - **A name Nova knows** is that member. A member who is switched off is refused, not asked again.
-- **A name Nova does not know** is told to ask an admin, and Nova records one **access request** for that name (with the
-  username, email, display name and groups Tapas sent). It shows on the Team page, where someone who manages members
-  admits it, choosing roles, or declines it. Either is on the track. Tapas's groups give no role: who reaches Nova at all
-  is the app's sharing.
-- **An invite** is an email an admin adds ahead, with roles. A request with that email is shown to the admin as "email
+- **A name Nova does not know** is made a member at once, by the name and email Tapas sends, in no group: they have what
+  everyone in the organization has. Who reaches Nova at all is the app's sharing, so nobody is added by hand; an admin
+  gives groups on the member's page, and switches someone off to keep them out. It is on the track (`member.joined`). A
+  person is never matched by a name or an email, so two people of one name are two members: the Team page shows an admin
+  the Tapas name each signs in as.
+- **The name and the email** are Tapas's: when they change there, they change here at the next visit
+  (`member.details_changed`). A member a seed's load linked to a Tapas name (below) keeps their name: what they did
+  before was done by the person of that name.
+- **Before the organization has an owner** nobody joins: whoever is to be the first owner must not become a plain member
+  first.
+- **An organization that asks first** (Settings > Organization, "Ask before joining"; `ask_to_join`) makes nobody a member
+  by itself. A name Nova does not know is told to ask an admin, and Nova records one **access request** for that name (with
+  the username, email, display name and groups Tapas sent). It shows on the Team page, where someone who manages members
+  admits it, choosing roles, or declines it. Either is on the track. A request still open when the setting is turned off is
+  closed by that person's next visit.
+- **An invite** (only where the organization asks first) is an email an admin adds ahead, with roles. A request with that email is shown to the admin as "email
   matches an invite from <admin> (email not verified)", with the invite's roles suggested in words and none ticked; the
   person asking is told nothing of it. It is never admitted by itself, because Tapas says an email may be unverified and
   someone may put another's on their own account. The card warns when another open request or a member has the same
   email. Admitting leaves the invite in place until it is withdrawn, or the admin ticks "use this invite".
 - **The first owner** is the name in `NOVA_TAPAS_OWNER`: on a fresh install, their first visit makes them the owner. Later
-  owners are admitted the usual way.
+  owners join like anyone and are given the groups.
 - **Signing** asks for no passphrase. The signature event itself records the person's Tapas name and that they signed in
   through Tapas (`through`), and the signature covers it. Nova holds no token of theirs to check, so this is what it can
   say.
 - **The same person over MCP** (below) is found by the hash Tapas puts on a name; if that stops matching, MCP calls
-  are refused, never given to someone else.
+  are refused, never given to someone else. A call makes nobody a member: a token of the realm does not say that Nova was
+  shared with whoever holds it, so they open Nova once in a browser first.
 
 Nova's own `/login`, `/setup`, dev sign-in and passphrases are off in Tapas mode.
 
@@ -194,7 +206,7 @@ and so one card: the first one's `text` is a row, and `together_with` is a row h
    reason). No client connects to a server until it
    is named there.
 5. **Each person connects their account once**, in Tapas, Settings, Connected accounts. They must be a member of Nova
-   already (an admin added them, or they were admitted through Tapas).
+   already: opening Nova once in a browser makes them one.
 
 **On powershift** these are asks of its admins: connectors switched on (`connectors.enabled`); Nova's Service host in
 `connectors.internalHosts`; a connector rules file (`connectorPolicy`: with none, Tapas refuses every call); the OAuth
@@ -303,9 +315,9 @@ Tapas, or a seed from a Nova that was not on Tapas) name an owner:
   does, if only one member has it (the log says who was linked).
 - **Every other member's Tapas name is cleared** (and the hash kept of it for MCP calls, the owner's own old one
   included): those names no longer sign anyone in.
-- **A cleared person cannot be given their old record back.** When they ask and an admin admits them, that makes a
-  **new** member (for Jo Tremblay, whose seeded record is `jo`, the new one is `jo-tremblay`), with the groups chosen
-  then. The old record keeps its history, its groups and whatever is assigned to it, has no Tapas name, and no page or
+- **A cleared person cannot be given their old record back.** When they open Nova they are a **new** member (for Jo
+  Tremblay, whose seeded record is `jo`, the new one is `jo-tremblay-1a2b3c4d`), in no group until an admin gives them
+  one. The old record keeps its history, its groups and whatever is assigned to it, has no Tapas name, and no page or
   command links a Tapas name to it. Hand its work on to the new member, and switch the old one off. To keep people on
   their own records, load on the same Tapas with no owner named.
 - **Everything the seed carried that signs someone in is ended,** the owner's own too: every API and MCP token is
@@ -351,7 +363,7 @@ Two cautions:
   app since the last start is gone, and each cycle ends tokens and passphrases again. Export before any restart. Changing
   `NOVA_SEED` is itself a restart, so the order is: export, upload, set `NOVA_SEED` and `NOVA_SEED_SHA256`, restart.
 - **Remove `NOVA_SEED_OWNER` when `NOVA_SEED` names an export from that same app.** Naming an owner clears every other
-  member's Tapas name, so they no longer reach their own records, and an admin could admit them only as new members.
+  member's Tapas name, so they no longer reach their own records, and come in as new members.
   Without it, everyone signs in to their own record as before. (An export carries no tokens or sessions: they are
   written empty, so nothing is ended by the load.)
 

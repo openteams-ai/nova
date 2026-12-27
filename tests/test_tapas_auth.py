@@ -1,5 +1,6 @@
 """Nova as a Tapas app, sign-in from the gateway's headers (``docs/plans/nova-in-tapas.md``, Phase 3A): the headers
-decoded and trusted, a name nobody here knows leaving one access request, invites that never admit, the first owner,
+decoded and trusted, a first visit that makes a member in no group, the name that follows the sign-in, a name nobody here
+knows leaving one access request where the organization asks first, invites that never admit, the first owner,
 the same person found over MCP by Tapas's hash, Nova's own sign-in off, a signature with no passphrase
 and the same-origin check on a header-authenticated browser."""
 
@@ -33,6 +34,12 @@ def tapas_env(monkeypatch, tapas_runtime):
     monkeypatch.setenv("NOVA_AUTH", "tapas")
     monkeypatch.setenv("NOVA_PUBLIC_URL", "https://apps.example.org/u/nova-owner/nova")
     monkeypatch.delenv("NOVA_TAPAS_OWNER", raising=False)
+
+
+@pytest.fixture
+def asks(hub):
+    """An organization that asks before anyone joins."""
+    hub.set_organization(M(hub, "rana"), {"ask_to_join": True})
 
 
 class Viewer:
@@ -97,7 +104,7 @@ def test_bearer_tokens_keep_working_with_or_without_the_tapas_headers(hub, tapas
     assert code == 401
 
 
-def test_header_values_are_percent_decoded_and_the_name_is_the_key(hub, tapas_env):
+def test_header_values_are_percent_decoded_and_the_name_is_the_key(hub, tapas_env, asks):
     app = App(hub)
     v = Viewer(app, who=ALICE, **{"x-tapas-name": "%C3%89milie%20Roy%20%28Qu%C3%A9bec%29",
                                   "x-tapas-user": "emilie.roy", "x-tapas-email": "emilie%40example.org",
@@ -107,8 +114,12 @@ def test_header_values_are_percent_decoded_and_the_name_is_the_key(hub, tapas_en
     row = hub.db.access_requests.get(ALICE)
     assert row["display"] == "Émilie Roy (Québec)" and row["username"] == "emilie.roy"
     assert row["email"] == "emilie@example.org" and row["groups"] == ["staff", "Ops, East", "équipe"]
-    # Tapas's own groups never give a role
     assert not hub.member_by_tapas(ALICE)
+    # and as they are kept on the member a first visit makes
+    hub.set_organization(M(hub, "rana"), {"ask_to_join": False})
+    assert v.get("/")[0] == 200
+    assert (hub.member_by_tapas(ALICE)["name"], hub.member_by_tapas(ALICE)["email"]) == (
+        "Émilie Roy (Québec)", "emilie@example.org")
 
 
 def test_the_headers_are_believed_from_any_peer_address(hub, tapas_env, monkeypatch):
@@ -161,7 +172,184 @@ def test_a_switched_off_member_is_refused_not_asked_again(hub, tapas_env):
     assert code == 403 and "switched off" in page and not hub.db.access_requests.get(ALICE)
 
 
-def test_an_unknown_name_leaves_one_access_request_an_admin_admits(hub, tapas_env):
+# ------------------------------------------------------------------------------------------- joining by signing in
+def test_a_first_visit_makes_a_member_in_no_group(hub, tapas_env):
+    app, owners = App(hub), hub.policy_owner_count()
+    code, said, _ = Viewer(app).get("/api/me")
+    alice = hub.member_by_tapas(ALICE)
+    assert code == 200 and json.loads(said)["id"] == alice["id"]
+    assert (alice["name"], alice["email"], alice["kind"], alice["status"]) == (
+        "Alice Example", "alice@example.org", "person", "active")
+    assert alice["roles"] == [] and hub.policy_owner_count() == owners   # what everyone has, and nothing else
+    assert ("group:everyone", "member", f"member:{alice['id']}") in hub.authz.read(obj="group:everyone")
+    assert not hub.can(alice, "member_admin", "organization:main")
+    (ev,) = hub.db.events.find({"action": "member.joined"})
+    assert ev["actor"] == alice["id"] and ev["subject"] == f"member:{alice['id']}" and ev["data"]["tapas_id"] == ALICE
+    assert not hub.db.access_requests.find()
+    for _ in range(3):   # and once only
+        assert Viewer(app).get("/")[0] == 200
+    assert hub.db.members.count({"external_id": ALICE}) == 1 and hub.db.events.count({"action": "member.joined"}) == 1
+    assert hub.track.verify()["ok"]
+
+
+def test_two_first_visits_at_once_make_one_member(hub, tapas_env, monkeypatch):
+    import threading
+    app, both, find = App(hub), threading.Barrier(2, timeout=20), hub._member_signed_in
+    met = threading.local()
+
+    def meet(who, subject_hash):  # both have found nobody before either takes the transaction
+        found = find(who, subject_hash)
+        if not getattr(met, "done", False):
+            met.done = True
+            assert found is None
+            both.wait()
+        return found
+    monkeypatch.setattr(hub, "_member_signed_in", meet)
+    got = []
+
+    def visit():
+        try:
+            got.append(app.tapas_authenticate({"x-tapas-id": ALICE, "x-tapas-name": "Alice Example"}))
+        except Exception as exc:  # noqa: BLE001: the test says what it was
+            got.append(exc)
+    threads = [threading.Thread(target=visit) for _ in range(2)]
+    [th.start() for th in threads]
+    [th.join(30) for th in threads]
+    assert len(got) == 2 and all(isinstance(g, dict) for g in got), got
+    assert got[0]["id"] == got[1]["id"] and hub.db.events.count({"action": "member.joined"}) == 1
+    assert hub.track.verify()["ok"]
+
+
+def test_a_name_or_an_email_never_gives_someone_elses_account(hub, tapas_env):
+    app = App(hub)
+    hub.db.members.set("jo", {"email": "jo@example.org"})
+    jo = hub.member("jo")
+    code, said, _ = Viewer(app, **{"x-tapas-name": jo["name"], "x-tapas-email": "jo@example.org"}).get("/api/me")
+    mine = json.loads(said)["id"]
+    assert code == 200 and mine != "jo" and hub.member(mine)["roles"] == []
+    # and someone else again by the same name
+    other = Viewer(app, who=BOB, **{"x-tapas-name": jo["name"]}).get("/api/me")[1]
+    assert json.loads(other)["id"] not in ("jo", mine) and hub.member("jo") == jo
+    # an admin can tell the three apart
+    admit_as(hub, "rana", tapas_id("rana", "sub-rana"))
+    team = Viewer(app, who=tapas_id("rana", "sub-rana")).get("/team")[1]
+    assert f"signs in as {ALICE}" in team and f"signs in as {BOB}" in team
+    assert "signs in as" not in Viewer(app).get("/team")[1]
+
+
+@pytest.mark.parametrize("shown", ["Hub", "installer", "", "李雷"])
+def test_a_chosen_name_never_picks_the_members_id(hub, tapas_env, shown):
+    """The hub's own work is done as ``hub``, and an agent of an overlay is made by its id: no one gets either by calling
+    themselves that."""
+    Viewer(App(hub), **{"x-tapas-name": shown, "x-tapas-user": shown}).get("/")
+    got = hub.member_by_tapas(ALICE)
+    assert got["id"].endswith("-" + tapas.hex_part(ALICE)) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", got["id"])
+    assert got["name"] == (shown or ALICE)
+
+
+def test_the_name_and_the_email_follow_the_sign_in(hub, tapas_env):
+    app = App(hub)
+    Viewer(app).get("/")
+    alice = hub.member_by_tapas(ALICE)["id"]
+    Viewer(app, **{"x-tapas-name": "Alice  Example-Roy", "x-tapas-email": "roy@example.org"}).get("/")
+    now = hub.member(alice)
+    assert (now["name"], now["email"]) == ("Alice Example-Roy", "roy@example.org")
+    (ev,) = hub.db.events.find({"action": "member.details_changed"})
+    assert ev["actor"] == alice and ev["data"]["changed"] == {
+        "name": {"from": "Alice Example", "to": "Alice Example-Roy"},
+        "email": {"from": "alice@example.org", "to": "roy@example.org"}}
+    # what a sign-in leaves out is no change, and a visit that says the same writes nothing
+    Viewer(app, **{"x-tapas-name": "", "x-tapas-email": ""}).get("/")
+    Viewer(app, **{"x-tapas-name": "Alice Example-Roy", "x-tapas-email": "roy@example.org"}).get("/")
+    assert hub.member(alice)["name"] == "Alice Example-Roy" and hub.db.events.count({"action": "member.details_changed"}) == 1
+
+
+def test_a_member_linked_when_a_seed_was_loaded_keeps_their_name(hub, tapas_env):
+    """What they did before was done by the person of that name: it is not to be read as done by whoever runs this host."""
+    from nova.seed import link_owner
+    link_owner(hub, "rana", ALICE)
+    code, said, _ = Viewer(App(hub)).get("/api/me")
+    assert code == 200 and json.loads(said)["id"] == "rana" and hub.member("rana")["name"] == "Rana Haddad"
+    assert not hub.db.events.exists({"action": "member.details_changed"})
+
+
+def test_a_member_who_joined_and_is_switched_off_stays_out(hub, tapas_env):
+    app = App(hub)
+    Viewer(app).get("/")
+    alice = hub.member_by_tapas(ALICE)["id"]
+    hub.set_status(M(hub, "rana"), alice, "disabled", "left the team")
+    code, page, _ = Viewer(app, **{"x-tapas-name": "Alice Again"}).get("/")
+    assert code == 403 and "switched off" in page and hub.member(alice)["name"] == "Alice Example"
+    assert hub.db.members.count({"external_id": ALICE}) == 1
+
+
+def test_a_request_left_from_before_is_closed_by_joining(hub, tapas_env, asks):
+    app = App(hub)
+    assert Viewer(app).get("/")[0] == 403 and hub.db.access_requests.get(ALICE)
+    hub.set_organization(M(hub, "rana"), {"ask_to_join": False})
+    assert Viewer(app).get("/")[0] == 200 and not hub.db.access_requests.find()
+    assert hub.db.events.find_one({"action": "member.joined"})["data"]["request_closed"] is True
+
+
+def test_whether_to_ask_first_is_the_organizations_setting(hub, tapas_env):
+    app = App(hub)
+    admin = Viewer(app, who=tapas_id("rana", "sub-rana"), **{"x-tapas-name": "Rana Haddad", "x-tapas-email": ""})
+    admit_as(hub, "rana", admin.who)
+    kept = {k: hub.organization.get(k) or "" for k in ("name", "timezone", "escalation_role")}
+    page = admin.get("/settings/organization")[1]
+    assert "Ask before joining" in page and "checked" not in page.split('name="ask_to_join"')[1].split(">")[0]
+    assert "Asking to join" not in admin.get("/team")[1] and "a member from their first visit" in admin.get("/team")[1]
+    code, page, _ = admin.post("/settings/organization", {**kept, "_ask_to_join": "1", "ask_to_join": "1"})
+    assert code == 200 and hub.asks_to_join() and "checked" in page.split('name="ask_to_join"')[1].split(">")[0]
+    assert "Asking to join" in admin.get("/team")[1] and Viewer(app).get("/")[0] == 403
+    admin.post("/settings/organization", {**kept, "_ask_to_join": "1"})
+    assert not hub.asks_to_join()
+    changed = [e["data"]["changed"]["ask_to_join"]["to"] for e in hub.db.events.find({"action": "organization.changed"})]
+    assert changed == [True, False]
+    with pytest.raises(Invalid, match="yes or no"):
+        hub.set_organization(M(hub, "rana"), {"ask_to_join": "false"})
+    with pytest.raises(Denied):
+        hub.set_organization(M(hub, "liam"), {"ask_to_join": True})
+
+
+def test_a_person_is_not_added_by_hand_where_a_gateway_signs_people_in(hub, tapas_env, monkeypatch):
+    app = App(hub)
+    admin = Viewer(app, who=tapas_id("rana", "sub-rana"))
+    admit_as(hub, "rana", admin.who)
+    page = admin.get("/team/new")[1]
+    assert 'value="person"' not in page and re.search(r'value="agent" checked', page)
+    people = len(hub.members("person"))
+    code, page, _ = admin.post("/team", {"kind": "person", "name": "Sarah Martin"})
+    assert code == 422 and "members once they sign in" in page and len(hub.members("person")) == people
+    code, _, out = admin.post("/team", {"kind": "service", "name": "Parts feed", "sponsor": "amara"})
+    assert code == 303 and hub.member("parts-feed")["kind"] == "service"
+    monkeypatch.delenv("NOVA_AUTH")   # with Nova's own sign-in an admin adds people, as before
+    assert 'value="person" checked' in App(hub)._add_member_form({}, M(hub, "rana"))
+
+
+def test_the_whole_hash_finds_the_person_whatever_they_are_called(hub):
+    """A sign-in that carries the token itself gives the whole hash: it finds the member a name of Tapas's made, keeps the
+    hash, and never takes over a member of the same name who has another."""
+    alice, full = hub.join_from_sign_in(tapas.Viewer(ALICE, name="Alice Example")), tapas.subject_hash(ISS, "sub-alice")
+    again = hub.join_from_sign_in(tapas.Viewer(f"a-example-{full[:8]}", name="A. Example"), subject_hash=full)
+    assert again["id"] == alice["id"] and hub.db.members.get(alice["id"])["tapas_hash"] == full
+    with pytest.raises(Denied, match="another person"):
+        hub.join_from_sign_in(tapas.Viewer(ALICE), subject_hash=tapas.subject_hash(ISS, "sub-someone"))
+    new = hub.join_from_sign_in(tapas.Viewer(BOB, name="Bob Example"), subject_hash=tapas.subject_hash(ISS, "sub-bob"))
+    assert hub.member_by_tapas_hash(ISS, "sub-bob")["id"] == new["id"]
+
+
+def test_a_call_over_mcp_makes_nobody_a_member(hub):
+    with pytest.raises(Denied, match="open Nova once in a browser"):
+        hub.member_by_tapas_hash(ISS, "sub-alice")
+    hub.set_organization(M(hub, "rana"), {"ask_to_join": True})
+    with pytest.raises(Denied, match="an admin adds them"):
+        hub.member_by_tapas_hash(ISS, "sub-alice")
+    assert not hub.db.events.exists({"action": "member.joined"})
+
+
+# --------------------------------------------------------------------------- an organization that asks before anyone joins
+def test_an_unknown_name_leaves_one_access_request_an_admin_admits(hub, tapas_env, asks):
     app, rana = App(hub), M(hub, "rana")
     before = hub.policy_owner_count()
     for _ in range(3):
@@ -198,7 +386,7 @@ def test_an_unknown_name_leaves_one_access_request_an_admin_admits(hub, tapas_en
         hub.add_member(rana, {"id": "alice-two", "name": "Alice Two", "roles": [], "external_id": ALICE})
 
 
-def test_the_owner_who_admits_a_second_director_is_told_they_may_approve_it_alone_and_does(hub, tapas_env):
+def test_the_owner_who_admits_a_second_director_is_told_they_may_approve_it_alone_and_does(hub, tapas_env, asks):
     """The organization's owner starts as the only policy owner under Tapas (issue 121): both group pickers say what they may do
     alone, and the approval is made on the page, signed through Tapas. An admin who is not the owner is told no such thing."""
     app, clause = App(hub), "(or you, as the organization's owner, may approve alone)"
@@ -222,7 +410,7 @@ def test_the_owner_who_admits_a_second_director_is_told_they_may_approve_it_alon
     assert signed["data"]["alone"] == "owner" and signed["data"]["through"]["tapas_id"] == owner.who
 
 
-def test_a_request_can_be_declined_and_it_is_on_the_track(hub, tapas_env):
+def test_a_request_can_be_declined_and_it_is_on_the_track(hub, tapas_env, asks):
     app = App(hub)
     Viewer(app).get("/")
     admin = Viewer(app, who=tapas_id("rana", "sub-rana"))
@@ -239,7 +427,7 @@ def test_a_request_can_be_declined_and_it_is_on_the_track(hub, tapas_env):
     assert code == 403 and hub.db.access_requests.get(ALICE)
 
 
-def test_an_invite_suggests_roles_in_words_and_admits_no_one(hub, tapas_env):
+def test_an_invite_suggests_roles_in_words_and_admits_no_one(hub, tapas_env, asks):
     app = App(hub)
     admin = Viewer(app, who=tapas_id("rana", "sub-rana"))
     admit_as(hub, "rana", admin.who)
@@ -272,7 +460,7 @@ def test_an_invite_suggests_roles_in_words_and_admits_no_one(hub, tapas_env):
         hub.invite_email(M(hub, "rana"), "x@example.org", ["no-such-role"])
 
 
-def test_admitting_a_request_keeps_the_invite_unless_the_admin_uses_it(hub, tapas_env):
+def test_admitting_a_request_keeps_the_invite_unless_the_admin_uses_it(hub, tapas_env, asks):
     """Someone can put an invitee's email on their own account. Admitting that account must not use up the invite
     meant for the real person: it stays until withdrawn, or until the admin ticks that it was for this one."""
     app = App(hub)
@@ -291,7 +479,7 @@ def test_admitting_a_request_keeps_the_invite_unless_the_admin_uses_it(hub, tapa
     assert hub.db.events.find({"action": "access.admitted"})[-1]["data"]["invite_used"] is True
 
 
-def test_the_team_page_warns_of_an_email_that_is_not_only_one_requests(hub, tapas_env):
+def test_the_team_page_warns_of_an_email_that_is_not_only_one_requests(hub, tapas_env, asks):
     app = App(hub)
     admin = Viewer(app, who=tapas_id("rana", "sub-rana"))
     admit_as(hub, "rana", admin.who)
@@ -327,7 +515,7 @@ def test_the_first_visit_by_the_named_owner_makes_them_the_owner(fresh, monkeypa
     assert hub.policy_owner_count() == 0
     monkeypatch.setenv("NOVA_TAPAS_OWNER", ALICE)
     app = App(hub)
-    # someone else is asked to wait; the named one is made the owner, once
+    # someone else is told to come back; the named one is made the owner, once
     code, _, _ = Viewer(app, who=BOB).get("/")
     assert code == 403 and not hub.member_by_tapas(BOB)
     code, said, _ = Viewer(app).get("/api/me")
@@ -346,8 +534,10 @@ def test_the_first_visit_by_the_named_owner_makes_them_the_owner(fresh, monkeypa
 
 def test_the_owner_name_does_nothing_once_there_is_an_owner(hub, tapas_env, monkeypatch):
     monkeypatch.setenv("NOVA_TAPAS_OWNER", ALICE)
-    code, page, _ = Viewer(App(hub)).get("/")
-    assert code == 403 and not hub.member_by_tapas(ALICE) and hub.db.access_requests.get(ALICE)
+    before = hub.policy_owner_count()
+    assert Viewer(App(hub)).get("/")[0] == 200
+    alice = hub.member_by_tapas(ALICE)   # one who joined, like anyone
+    assert alice["roles"] == [] and not hub.is_organization_owner(alice) and hub.policy_owner_count() == before
 
 
 def test_two_first_visits_by_the_owner_make_one_owner_and_no_request(fresh, monkeypatch):
@@ -449,8 +639,8 @@ def test_nova_s_own_sign_in_is_off_in_tapas_mode(hub, tapas_env):
         assert code in (404, 405), (method, path, code)
     # a dev cookie or a session cookie says nothing
     sess = hub.start_session(M(hub, "jo"))
-    code, _, _ = v.get("/api/me", headers={"cookie": f"nova_session={sess}; nova_as=jo"})
-    assert code == 403  # Tapas says who she is: nobody here
+    code, said, _ = v.get("/api/me", headers={"cookie": f"nova_session={sess}; nova_as=jo"})
+    assert code == 200 and json.loads(said)["id"] == hub.member_by_tapas(ALICE)["id"] != "jo"  # Tapas says who they are
     code, _, _ = Viewer(app, who=None).get("/api/me", headers={"cookie": f"nova_session={sess}; nova_as=jo"})
     assert code == 401
 
@@ -600,11 +790,10 @@ def test_there_is_no_pick_page_and_no_one_acts_as_another_person(hub, tapas_env,
     v = Viewer(app)
     assert v.get("/pick")[0] == 404 and v.post("/pick", {"member": "rana"})[0] == 404
     assert v.get("/logout")[0] == 404 and v.post("/logout")[0] == 404   # Tapas signs people out, not Nova
-    code, page, _ = v.get("/")   # nobody here yet: a request for an admin, never a list of people to pick from
-    assert code == 403 and "Who are you acting as" not in page and 'action="/pick"' not in page
-    assert hub.db.access_requests.get(ALICE)
+    code, page, _ = v.get("/")   # nobody here yet: a member of their own, never a list of people to pick from
+    assert code == 200 and "Who are you acting as" not in page and 'action="/pick"' not in page
     admit_as(hub, "amara", BOB)
-    assert Viewer(app).get("/api/me")[0] == 403   # one name is never another's member
+    assert json.loads(Viewer(app).get("/api/me")[1])["id"] == hub.member_by_tapas(ALICE)["id"] != "amara"   # one name is never another's member
     assert json.loads(Viewer(app, who=BOB).get("/api/me")[1])["id"] == "amara"
     assert not hasattr(tapas, "picker_enabled")
     assert not any(hasattr(hub, n) for n in ("demo_pick", "set_demo_pick", "clear_demo_pick", "demo_picks", "demo_people",
@@ -689,13 +878,26 @@ def test_the_first_visit_by_the_named_owner_makes_the_owner_with_the_owner_relat
     assert len(hub.members()) == 2 and hub.db.events.count({"action": "member.owner_first"}) == 1
 
 
+def test_nobody_joins_before_the_owner_and_anyone_after(empty_team):
+    """Someone who came before the owner would be a plain member, the owner to be among them, and never made the owner."""
+    hub, app = empty_team, App(empty_team)
+    bob = Viewer(app, who=BOB, **{"x-tapas-name": "Bob Example", "x-tapas-user": "bob"})
+    code, page, _ = bob.get("/")
+    assert code == 403 and "has no owner yet" in page and not hub.members() and not hub.db.access_requests.find()
+    assert "no owner yet" in json.loads(bob.get("/api/me")[1])["error"]
+    Viewer(app).get("/")   # the owner's first visit
+    assert bob.get("/")[0] == 200
+    assert hub.member_by_tapas(BOB)["name"] == "Bob Example" and not hub.is_policy_owner(hub.member_by_tapas(BOB))
+    assert hub.is_organization_owner(hub.member_by_tapas(ALICE)) and hub.track.verify()["ok"]
+
+
 def test_anyone_else_leaves_a_request_that_the_owner_admits_into_groups(empty_team):
     hub, app = empty_team, App(empty_team)
-    code, page, _ = Viewer(app, who=BOB, **{"x-tapas-name": "Bob Example", "x-tapas-user": "bob"}).get("/")
-    assert code == 403 and "Ask an admin to add you" in page and not hub.members()   # no owner yet: nobody is made by asking
-    assert hub.db.access_requests.get(BOB)
     Viewer(app).get("/")   # the owner's first visit
     owner = hub.member_by_tapas(ALICE)
+    hub.set_organization(owner, {"ask_to_join": True})
+    code, page, _ = Viewer(app, who=BOB, **{"x-tapas-name": "Bob Example", "x-tapas-user": "bob"}).get("/")
+    assert code == 403 and "Ask an admin to add you" in page and hub.db.access_requests.get(BOB)
     hub.admit_access_request(owner, BOB, [station.LEAD, "document-author"])
     bob = hub.member_by_tapas(BOB)   # (the groups the owner does not reach alone wait for a second approval, as ever)
     assert bob["name"] == "Bob Example" and bob["external_id"] == BOB and bob["status"] == "active" and bob["kind"] == "person"
