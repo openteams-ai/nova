@@ -612,6 +612,7 @@ Without steps 2 and 3 all else works, and each submission says that no score was
 
 ## Changes
 
+- 2026-12-27 (figures at the approval, #210; module version 4, needs the dms module at version 90): whoever approves a submission is also told which figures Nova drew in its documents, see "What whoever approves is told" above. It changes nothing by itself.
 - 2026-12-26 (what is still open, #489; module version 3): a submission says whether it will be ready in time, on its own page and on a page of all of them, see "What is still open" above. To show the price, name the two cells `total_price` and `price_cap` in the template's cost workbook; until then it says that the price is not known.
 - 2026-12-26 (topics and submissions by closing date, #489; module version 2): a page of the open topics and of each submission, see "Topics and submissions by closing date" above. It changes nothing by itself.
 - 2026-12-26 (a module of its own, #489; module version 1, needs core 1.95 and the dms module at version 89): see "An organization whose overlay had this work" above. Nothing a person does or sees changes.
