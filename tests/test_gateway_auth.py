@@ -45,32 +45,8 @@ def name_of(readable: str, sub: str) -> str:
 SARAH = name_of("sarah-martin", "sub-sarah")
 
 
-# Stand-ins for what phase 1 of #516 gives the hub, used only while it has none of its own.
-def _found(hub, who, subject_hash):
-    row = (hub.db.members.find_one({"tapas_hash": subject_hash}, fields=["id"])
-           or hub.db.members.find_one({"external_id": who.id}, fields=["id"]))
-    return hub.member(row["id"]) if row else None
-
-
-def _join(hub, who, *, subject_hash=""):
-    found = _found(hub, who, subject_hash)
-    if found:
-        return found
-    with hub.db:
-        row = hub._create_member({"id": "signing-in", "kind": "visitor"}, {
-            "id": hub._free_member_id(re.sub(r"[^a-z0-9]+", "-", who.name.lower())), "kind": "person", "name": who.name,
-            "email": who.email, "external_id": who.id})
-        hub.db.members.set(row["id"], {"tapas_hash": subject_hash})
-    return hub.member(row["id"])
-
-
 @pytest.fixture
 def realm(monkeypatch):
-    if not hasattr(Hub, "join_from_sign_in"):
-        monkeypatch.setattr(Hub, "_member_signed_in", _found, raising=False)
-        monkeypatch.setattr(Hub, "asks_to_join", lambda h: h.organization.get("ask_to_join") is True, raising=False)
-        monkeypatch.setattr(Hub, "join_from_sign_in", _join, raising=False)
-        monkeypatch.setattr(Hub, "follow_sign_in", lambda h, member, who: member, raising=False)
     p = Provider()
     monkeypatch.setattr(oidc, "fetch_json", p.fetch)
     for k in (*oidc.SETTINGS, *gateway.OWN_SETTINGS, "NOVA_OIDC_JWKS_URL", "KEYCLOAK_URL", "NOVA_PUBLIC_URL"):
@@ -156,7 +132,7 @@ def test_what_the_token_says_of_a_person_and_an_email_that_is_not_verified_is_le
 
 
 def test_the_member_is_asked_for_and_kept_up_to_date_by_the_shared_calls(hub, realm, monkeypatch):
-    """Phase 1's two calls say who a person is; the groups go with them, and give nothing here."""
+    """The same two calls as in a Tapas app say who a person is; the groups go with them, and give nothing that no list says."""
     seen = []
     join, follow = Hub.join_from_sign_in, Hub.follow_sign_in
     monkeypatch.setattr(Hub, "join_from_sign_in", lambda h, who, **k: seen.append((who, k)) or join(h, who, **k))
@@ -165,6 +141,48 @@ def test_the_member_is_asked_for_and_kept_up_to_date_by_the_shared_calls(hub, re
     who = gateway.viewer(said())
     assert seen == [(who, {"subject_hash": tapas.subject_hash(ISS, "sub-sarah")}), (mid, who)]
     assert who.groups and hub.roles_of(mid) == []
+
+
+def test_the_groups_keycloak_puts_a_person_in_give_what_the_list_says_and_are_taken_away_again(hub, realm):
+    hub.authz.write([("group:workshop-director", "member", "member:liam")])
+    row = hub.propose_sign_in_groups(M(hub, "rana"), {"/finance/analysts": ["workshop-front-desk"], "/analysts": ["workshop-manager"]})
+    hub.approve_policy(M(hub, "liam"), "sign_in", "sign_in_groups", row["version"])
+    app = App(hub)
+    mid = Browser(app).me()
+    assert hub.roles_of(mid) == ["workshop-front-desk"]   # by the whole path: /analysts is another group
+    assert Browser(app, jwt(said(groups=["/nova-users"]))).me() == mid and hub.roles_of(mid) == []
+    assert Browser(app, jwt(said(groups=None))).me() == mid and hub.roles_of(mid) == []
+
+
+def test_the_pages_for_people_and_settings_are_as_behind_tapas_and_never_name_it(hub, realm):
+    is_(hub, "rana", "sub-rana", "rana")
+    app = App(hub)
+    admin, sarah = Browser(app, jwt(said(sub="sub-rana", preferred_username="rana"))), Browser(app).me()
+    hub.db.members.set(sarah, {"external_id": "s-martin-0a1b2c3d"})   # (a name of theirs that is not also their member id)
+    team, seen_by_sarah = admin.get("/team")[1], Browser(app).get("/team")[1]
+    assert "Add an agent or service" in team and "Add people" not in team
+    assert "s-martin-0a1b2c3d" in team and "s-martin-0a1b2c3d" not in seen_by_sarah   # who manages members sees who signs in as whom
+    assert "For a group you need, ask" in seen_by_sarah and "To add someone" not in seen_by_sarah
+    add = admin.get("/team/new")[1]
+    assert "Add an agent or service" in add and 'value="person"' not in add and 'value="agent"' in add
+    before = people(hub)
+    code, said_, _ = admin.post("/team", {"kind": "person", "name": "Mark Roy"})
+    assert "people are not added here" in said_ and people(hub) == before, code
+    assert "/settings/sign-in-groups" in admin.get("/settings")[1]
+    groups = admin.get("/settings/sign-in-groups")[1]
+    assert "Propose the change" in groups and "signs people in itself" not in groups
+    assert '<option value="finance/analysts">' in groups   # a group someone was in is offered, as the list spells it
+    assert "signs people in itself" not in Browser(app).get("/settings/sign-in-groups")[1]   # nor to who may only look
+    code, page, _ = admin.post("/settings/sign-in-groups", {"group-0": "/finance/analysts", "gives-0": ["workshop-front-desk"]})
+    assert code == 200 and hub.policy_pending("sign_in", "sign_in_groups")["payload"]["map"] == {"finance/analysts": ["workshop-front-desk"]}
+    settings = admin.get("/settings/organization")[1]
+    assert 'name="ask_to_join"' in settings and not hub.asks_to_join()
+    kept = {k: hub.organization.get(k) or "" for k in ("name", "timezone", "escalation_role")}
+    assert admin.post("/settings/organization", {**kept, "_ask_to_join": "1", "ask_to_join": "1"})[0] == 200 and hub.asks_to_join()
+    theirs = admin.get(f"/team/{sarah}")[1]
+    assert f'<span class="muted">Signs in as:</span> {SARAH}</li>' in theirs   # their history: who they are at Keycloak
+    for page in (team, add, groups, theirs, admin.get("/settings/organization")[1], admin.get("/me/settings")[1]):
+        assert "Tapas" not in page, re.findall(r".{80}Tapas.{80}", page)
 
 
 def test_an_organization_that_asks_first_lets_nobody_new_in_until_an_admin_admits_them(hub, realm):

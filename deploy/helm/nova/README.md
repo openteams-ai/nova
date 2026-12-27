@@ -48,6 +48,10 @@ member admin adds them. In an organization that has people already, someone who 
 without the groups or the history of the member they were. Whoever holds the server gives them their groups (`nova member
 groups` and `approve-groups`).
 
+**Groups.** Settings > Groups from signing in says which groups here each Keycloak group gives, by its full path
+(`/finance/analysts`, written there as `finance/analysts`). A policy owner proposes the list and a second one approves it. It is
+read at every visit: who leaves a group at Keycloak loses here what only it gave. A group that is not on the list gives nothing.
+
 **Passphrases, setup codes and `/login` are off**, and Sign out goes to the gateway, which signs the person out of Keycloak.
 A signature asks for no passphrase: it records that the person was signed in through the gateway, who they are there, and the
 realm and client of the token Nova checked.

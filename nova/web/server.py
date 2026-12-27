@@ -1161,7 +1161,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                  *([("/settings/frames", "Frames", "the context every agent is given, from the Frames registry", "skill")]
                    if self.hub.frames_offered() else []),
                  *([("/settings/sign-in-groups", "Groups from signing in", "what the groups people are in where they sign in "
-                     "give them here", "team")] if self.tapas else []),
+                     "give them here", "team")] if self.signed_in_by else []),
                  *[(f"/settings/declared/{g['key']}", g["label"], g["description"] or "this organization's own settings",
                     "sliders") for g in self.hub.declared_groups().values()],
                  ("/settings/connections", "Connections (MCP)", "servers agents and tools connect to", "plug")]
@@ -1407,7 +1407,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
     def _joining_field(self, asks) -> str:
         """Whether someone new waits for an admin: asked only where a gateway signs people in (elsewhere an admin adds
         everyone)."""
-        if not self.tapas:
+        if not self.signed_in_by:
             return ""
         return ('<h2>New people</h2><div class="field"><label class="radio multi"><input type="checkbox" class="opt-input" '
                 f'name="ask_to_join" value="1" aria-describedby="h-join"{" checked" if asks else ""}> <span>Ask before '
@@ -1424,7 +1424,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             changes["office_format"] = f["office_format"]
         if "search_seconds" in f:
             changes["search_seconds"] = f["search_seconds"]
-        if self.tapas and f.get("_ask_to_join"):
+        if self.signed_in_by and f.get("_ask_to_join"):
             changes["ask_to_join"] = f.get("ask_to_join") == "1"
         if f.get("_blank_kinds"):
             got = f.get("blank_kinds", [])
@@ -3749,6 +3749,9 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         return ""
 
     EVENT_FILE_KIND = ("content_type", "contentType")   # an event's data names a file's kind by its MIME type
+    EVENT_LABELS = {"content_type": "Kind of file", "contentType": "Kind of file", "roles": "Groups", "role": "Group", "to_role": "Group",
+                    "alone_reason": "Reason for approving alone", "tapas_id": "Signs in as",   # (the name, behind any gateway)
+                    "sign_in_groups": "Groups where they sign in"}
     EVENT_QUIET = {"signed", "attested", "refs", "refs_sha256", "hash", "mac", "signature", "version", "parent",
                    "blocks", "skills", "cause", "credential", "token", "jti", "token_id", "wrote"}
 
@@ -3785,6 +3788,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 return "Yes" if v else "No"
             if isinstance(v, (int, float)):
                 return e(str(v))
+            if k == "tapas_id" and isinstance(v, str):  # the name itself, not the member it is
+                return e(v)
             if isinstance(v, str):
                 lc = (rt.lifecycle or {}) if rt is not None else {}
                 f = field_of(k)
@@ -3868,9 +3873,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 continue  # the step it is on, named once (``_event_on``)
             text = say(k, v)
             if text:
-                name = ("Kind of file" if k in self.EVENT_FILE_KIND else "Groups" if k == "roles" else "Group" if k in ("role", "to_role")
-                        else "Reason for approving alone" if k == "alone_reason" else self.human(k))
-                lines.append(f'<li><span class="muted">{e(name)}:</span> {text}</li>')
+                lines.append(f'<li><span class="muted">{e(self.EVENT_LABELS.get(k) or self.human(k))}:</span> {text}</li>')
         plain = f'<ul class="plain ev-lines">{"".join(lines[:10])}</ul>' if lines else ""
         if not raw:
             return plain
@@ -6013,7 +6016,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
     def page_team(self, req):
         me, hub = req["me"], self.hub
         # people choose the name they are shown by: who manages members can tell two of one name apart
-        tell = self.tapas and hub.can(me, "member_admin", "organization:main")
+        tell = self.signed_in_by and hub.can(me, "member_admin", "organization:main")
         groups = {"person": "People", "agent": "Agents", "service": "Services"}
         parts = ["<p>Everyone who works here is a member: people, agents and services. Every agent and service has a "
                  "person as its owner, who answers for what it does and can switch it off.</p>"]
@@ -6064,11 +6067,11 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         add = ""
         if hub.can(me, "member_admin", "organization:main"):
             add = (f'<a class="btn primary" href="/team/new" data-modal>'
-                   f'{"Add an agent or service" if self.tapas else "Add people"}</a>')
+                   f'{"Add an agent or service" if self.signed_in_by else "Add people"}</a>')
         else:
             admins = [m for m in hub.members("person") if m["status"] == "active"
                       and hub.can(m, "member_admin", "organization:main")]
-            parts.insert(0, f'<p class="muted">{"For a group you need" if self.tapas else "To add someone"}, ask '
+            parts.insert(0, f'<p class="muted">{"For a group you need" if self.signed_in_by else "To add someone"}, ask '
                          + (", ".join(self.who(m["id"]) for m in admins[:5]) or "a policy owner") + ".</p>")
         return self.layout(req, "Team", "".join(parts), actions=add)
 
@@ -6076,7 +6079,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         if not self.hub.can(req["me"], "member_admin", "organization:main"):
             raise Denied(f"{req['me']['name']} may not add members")
         err = f'<div class="flash error" role="alert"><p>{e(str(error))}</p></div>' if error else ""
-        title = "Add an agent or service" if self.tapas else "Add people"
+        title = "Add an agent or service" if self.signed_in_by else "Add people"
         return self.layout(req, title, f'<div data-modal-body>{err}{self._add_member_form(kept or {}, req["me"])}</div>',
                            crumbs=[("/team", "Team"), (None, title)])
 
@@ -6135,7 +6138,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         k = lambda n: e(str(kept.get(n, "") or ""))
         # where a gateway signs people in, a person comes by signing in: one added here could never open Nova
         offered = [x for x in (("person", "Person"), ("agent", "Agent"), ("service", "Service (a feed or connector)"))
-                   if not (self.tapas and x[0] == "person")]
+                   if not (self.signed_in_by and x[0] == "person")]
         kinds = "".join(f'<label class="radio"><input type="radio" class="opt-input" name="kind" value="{v}"'
                         f'{" checked" if kept.get("kind", offered[0][0]) == v else ""}> {t}</label>'
                         for v, t in offered)
@@ -6171,7 +6174,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         if m["kind"] != "person":
             m["sponsor"] = str(f.get("sponsor", "")) or None
         try:
-            if self.tapas and m["kind"] == "person":
+            if self.signed_in_by and m["kind"] == "person":
                 raise Invalid("people are not added here: they are members once they sign in")
             if not m["id"]:  # made from the name: "Dr. Lee Chen" -> lee-chen, then lee-chen-2 if taken
                 base = re.sub(r"[^a-z0-9]+", "-", re.sub(r"^(dr|mr|mrs|ms|mx)\.?\s+", "", m["name"].lower())).strip("-")[:56]
