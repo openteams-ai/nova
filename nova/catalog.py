@@ -1694,6 +1694,9 @@ class CatalogMixin:
         (``linked.<type>.<field>``), and a period is closed by a type that closes one (``[closing]``) over the same
         scope. A type named but not readable yet (a pack installing its types one by one) is checked when it is."""
         out = []
+        if rt.part_of and rt.slug in hooks.segments(self.pack):
+            out.append(f"slug: {rt.slug!r} already follows a record's address here (pages a module answers): give this part "
+                       f"another one")
         for t in rt.covers:
             prt = self.record_type(t) if t != rt.id else None
             if t not in known:

@@ -20,7 +20,7 @@ import re
 import zipfile
 from html import unescape
 
-from nova import clock, filecomments, keylinks, schema
+from nova import clock, keylinks, schema
 from nova.store import ASC
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -438,10 +438,10 @@ def _section_problems(hub, pkg_docs: list, sections: dict) -> list[str]:
 def pdf_pages(data: bytes, ext: str) -> int | None:
     """How many pages a Word document comes to, by having Collabora make it a PDF and counting its pages; None when
     Collabora is not set up or the conversion fails. A test puts its own in place of this."""
-    from nova.integrations import collabora
-    if not collabora.convert_url():
+    from nova.integrations import convert
+    if not convert.convert_url():
         return None
-    pdf = collabora.convert(data, ext, "pdf")
+    pdf = convert.convert(data, ext, "pdf")
     if not pdf:
         return None
     from nova import filetext
@@ -753,13 +753,13 @@ def _note_field(key, fields: dict, ext: str) -> str | None:
 def _comment_text(words: str, others: list[str]) -> str:
     """A comment's words, with a last line naming the other fields it is about (at most :data:`LISTED`, then how many
     more); the words are cut, never that line, when both do not fit one comment."""
-    words = filecomments.clean(words)
+    words = lib.filecomments.clean(words)   # noqa: F821
     if not words or not others:
         return words
     more = len(others) - LISTED
     also = "Also: " + ", ".join(others[:LISTED]) + (f" and {more} more" if more > 0 else "")
-    also = also[:filecomments.MAX_WORDS // 2]
-    return words[:filecomments.MAX_WORDS - len(also) - 1].rstrip() + "\n" + also
+    also = also[:lib.filecomments.MAX_WORDS // 2]   # noqa: F821
+    return words[:lib.filecomments.MAX_WORDS - len(also) - 1].rstrip() + "\n" + also   # noqa: F821
 
 
 def _asked(note, fields: dict, ext: str) -> tuple[list[str], str]:
@@ -769,7 +769,7 @@ def _asked(note, fields: dict, ext: str) -> tuple[list[str], str]:
     keys = note.get("keys")
     keys = [keys] if isinstance(keys, str) else keys if isinstance(keys, (list, tuple)) else []
     found = list(dict.fromkeys(k for k in (_note_field(x, fields, ext) for x in keys) if k))
-    return found, filecomments.clean(note.get("text"))
+    return found, lib.filecomments.clean(note.get("text"))   # noqa: F821
 
 
 def _word_notes(data: bytes, asked: list, by: str, when: str) -> tuple[bytes, int, list[int], list[dict]]:
@@ -795,12 +795,12 @@ def _word_notes(data: bytes, asked: list, by: str, when: str) -> tuple[bytes, in
     if not placed:
         return data, 0, lost, []
     initials = "".join(w[0] for w in by.split()[:2]).upper()
-    changed, ids = filecomments.docx_comments(zf, by, initials, when, [t for _, t, _ in placed])
+    changed, ids = lib.filecomments.docx_comments(zf, by, initials, when, [t for _, t, _ in placed])   # noqa: F821
     for (index, _, _), cid in zip(placed, ids):
         xml = wc.add_comment(xml, wc.scan(xml)[index], cid)   # a mark adds no control, so each keeps its place
     changed[main] = xml.encode("utf-8")
-    made = filecomments.rewrite(data, changed)
-    got = [{"key": key, "keys": keys} for key, (_, _, keys) in zip(filecomments.keys_of(made, ids), placed) if key]
+    made = lib.filecomments.rewrite(data, changed)   # noqa: F821
+    got = [{"key": key, "keys": keys} for key, (_, _, keys) in zip(lib.filecomments.keys_of(made, ids), placed) if key]   # noqa: F821
     return made, len(placed), lost, got
 
 
@@ -812,7 +812,7 @@ def _sheet_notes(data: bytes, asked: list, by: str) -> tuple[bytes, int, list[in
     for fd in xf.Book(data).fields:
         if not fd.problem and fd.rect:
             cells.setdefault(fd.alias, (fd.part, xf.cell_ref(fd.rect[0], fd.rect[1])))
-    taken = filecomments.noted_cells(data, [part for part, _ in cells.values()])
+    taken = lib.filecomments.noted_cells(data, [part for part, _ in cells.values()])   # noqa: F821
     mine: dict[tuple[str, str], str] = {}
     at, lost = {}, []
     for i, (keys, words, titles) in enumerate(asked):
@@ -823,7 +823,7 @@ def _sheet_notes(data: bytes, asked: list, by: str) -> tuple[bytes, int, list[in
             text = _comment_text(words, [titles[k] for k in keys if k != key])
             if cell in mine:
                 text = f"{mine[cell]}\n\n{text}"
-                if len(text) > filecomments.MAX_WORDS:
+                if len(text) > lib.filecomments.MAX_WORDS:   # noqa: F821
                     continue
             mine[cell], at[i] = text, cell
             break
@@ -831,7 +831,7 @@ def _sheet_notes(data: bytes, asked: list, by: str) -> tuple[bytes, int, list[in
             lost.append(i)
     if not mine:
         return data, 0, lost
-    made, skipped = filecomments.add_cell_notes(data, [(part, ref, text) for (part, ref), text in mine.items()], by)
+    made, skipped = lib.filecomments.add_cell_notes(data, [(part, ref, text) for (part, ref), text in mine.items()], by)   # noqa: F821
     lost += [i for i, cell in at.items() if cell in skipped]
     return made, len(mine) - len(skipped), sorted(lost)
 

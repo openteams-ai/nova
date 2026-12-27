@@ -9,9 +9,8 @@ import zipfile
 import pytest
 
 from conftest import M
+from dmslib import collabora as cool, opened
 from nova.hub import member_ref
-from nova.integrations import collabora as cool
-from nova.integrations.wopi import Wopi
 
 from test_office import _call, _open, docs, mock_cool  # noqa: F401 - the fixtures of the office tests
 from test_office_comments import HOST, _kept, _notices
@@ -51,7 +50,7 @@ def _reply(words="And the badges?", ids=(), name="b", parent="a", author="Jo", d
 def wopi_docs(docs):
     hub, ref, blob = docs
     hub.authz.write([("scheme:documents", "viewer", member_ref(AGENT))])
-    return hub, ref, blob, Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
+    return hub, ref, blob, opened(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
 
 
 def test_a_second_comment_mentioning_the_same_agent_is_sent_again(wopi_docs):

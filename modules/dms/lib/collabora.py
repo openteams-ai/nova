@@ -1,6 +1,6 @@
 """Collabora Online, the organization's own office suite (optional): open and edit documents in the browser, together.
 
-Collabora is a separate, self-hosted service; the hub is its **WOPI host** (``integrations/wopi.py``). This module
+Collabora is a separate, self-hosted service; the hub is its **WOPI host** (``wopi.py``). This file
 holds what the hub knows about Collabora:
 
 * **Configuration**, by environment. Without ``NOVA_COLLABORA_URL`` there is no Collabora, and nothing on any
@@ -22,8 +22,9 @@ holds what the hub knows about Collabora:
   over SHA-256). RSA verification is modular exponentiation, so it is done here with ``pow`` and ``hashlib``, no
   crypto library. When discovery has a proof key, a WOPI call without a valid proof is refused.
 
-* **Conversion** (``convert``, ``convert_target``, ``extension``, ``mime_of``) lives in ``integrations/convert.py``, which
-  ``filetext`` and ``sources`` import; the names are still imported here for the editor's callers.
+* **Conversion** (``convert``, ``convert_target``, ``extension``, ``mime_of``) is the core's (``nova/integrations/convert.py``),
+  which reads office files for people and agents whether or not this module is installed; the names are imported here for
+  the editor's callers.
 
 * **Document templates** (``structure``, ``fill``): a Word file with fill-in fields (content controls) is read with
   ``/cool/extract-document-structure`` and filled with ``/cool/transform-document-structure``, by the control's index
@@ -33,6 +34,7 @@ holds what the hub knows about Collabora:
 * **Blank documents**: minimal valid OpenDocument files (text, spreadsheet, presentation), made with ``zipfile``.
 """
 
+# ruff: noqa: F821 - ``lib`` is this module's own code, put here when it is loaded
 from __future__ import annotations
 
 import base64
@@ -49,20 +51,22 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
-from dataclasses import dataclass, field
 
-from .rsa import PublicKey as ProofKey
-from . import convert as _convert
-from .convert import (OFFICE_EXTENSIONS, convert, convert_target, convert_url, extension, mime_of,  # noqa: F401 (what the
-                      reset_conversion)                                              # editor's callers still import here)
-from .rsa import rsa_verify
+from nova import office_write
+from nova.integrations import convert as _convert
+from nova.integrations.convert import (OFFICE_EXTENSIONS, convert, convert_target, convert_url, extension,   # noqa: F401 (the
+                                       mime_of, reset_conversion)                                       # editor's callers read them here)
+from nova.integrations.rsa import PublicKey as ProofKey
+from nova.integrations.rsa import rsa_verify
 
 # ---------------------------------------------------------------------------------------------------- discovery
-@dataclass
 class Discovery:
-    actions: dict[str, dict[str, str]] = field(default_factory=dict)  # ext -> {"view"|"edit"|...: urlsrc}
-    proof: ProofKey | None = None
-    proof_old: ProofKey | None = None
+    """What Collabora says of itself. A plain class: a module's lib/ code is not an importable module, which dataclasses need."""
+
+    def __init__(self):
+        self.actions: dict[str, dict[str, str]] = {}   # ext -> {"view"|"edit"|...: urlsrc}
+        self.proof: ProofKey | None = None
+        self.proof_old: ProofKey | None = None
 
     def action(self, ext: str, want: str = "edit") -> str | None:
         acts = self.actions.get(ext.lower()) or {}
@@ -464,11 +468,9 @@ def blank_document(kind: str) -> bytes:
     """An empty office file: a Word file (``docx``), or an OpenDocument file (``odt``, ``ods`` or ``odp``: its ``mimetype``
     entry comes first, uncompressed, as the OpenDocument package format requires), an Excel workbook (``xlsx``) or a PowerPoint presentation (``pptx``)."""
     if kind == "xlsx":
-        from .. import office_write
         return office_write.blank("xlsx")
     if kind == "pptx":
-        from . import pptx_blank
-        return pptx_blank.blank()
+        return lib.pptx_blank.blank()
     if kind == "docx":
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:

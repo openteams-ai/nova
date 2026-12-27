@@ -19,7 +19,7 @@ nor a subject's path of the organization's, a segment none of ``schema.RESERVED_
 two parts claim the same one. A ``record`` route is asked only for a person who may read the record: the core checks
 before the handler runs. These tables belong to a module or a connector (an organization is an overlay, which
 has no pack.py, and its scripts/ are not read for them), and
-no id starts with ``core.`` (the built-in entries'). Routes are looked up for each request, because modules are installed and taken out
+no id starts with ``core.``, which is no module's. Routes are looked up for each request, because modules are installed and taken out
 while Nova runs.
 
 ``VIEWERS``  ``{"<module>.<name>": spec}``, how a kind of file is shown in a record's page: ``"extensions"`` (each
@@ -57,17 +57,16 @@ server says which modules it runs (``/api/selfcheck``): a plain ``nova selfcheck
 
 ``ENV``  ``{"NOVA_NAME": words}``, an environment variable the module reads, listed in ``nova --help``.
 
-``BUILTIN_*`` are the same tables for what the core itself still serves, so one path runs both."""
+The core has no entry of its own in any of them: where no part gives one, its addresses are not there, a file is a box to
+download, and nothing edits a file. The office editor is document control's (``modules/dms/lib/editor.py``)."""
 
 from __future__ import annotations
 
 import logging
 import re
-import urllib.parse
 from typing import Callable
 
 from . import remarks, schema
-from .integrations import collabora as cool
 
 log = logging.getLogger(__name__)
 
@@ -79,127 +78,25 @@ _ID = re.compile(r"[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*\Z")
 _ENV = re.compile(r"NOVA_[A-Z0-9_]+\Z")
 
 
-# ------------------------------------------------------------------------------------------------ built-in entries
-def _wopi(app, method, raw_path, headers, body):
-    return app.handle_wopi(method, raw_path, headers, body)
-
-
-def _cool_wants(path: str) -> bool:
-    from .web import coolpass
-    return coolpass.wants(path)
-
-
-def _cool_handle(handler) -> None:
-    from .web import coolpass
-    coolpass.pass_through(handler)
-
-
-def _office(app, req, rtype, rid, rest):
-    return app.office_record(req, rtype, rid, rest)
-
-
-BUILTIN_ROUTES = {
-    "core.wopi": {"kind": "own", "prefix": "/wopi/", "handle": _wopi, "side": True},
-    "core.cool": {"kind": "pass", "prefix": "/cool/", "wants": _cool_wants, "handle": _cool_handle, "side": False},
-    "core.office": {"kind": "record", "segment": "office", "handle": _office, "methods": ["GET", "POST"]},
-}
-
-
-def _revision(app, base: str, field: str, a: dict, version: int):
-    ext = cool.extension(str(a.get("name") or ""), str(a.get("contentType") or ""))
-    if not (getattr(app, "wopi", None) and app.office_ready() and app.collabora.action(ext, "view")):
-        return None
-    link = f"{base}/office/{urllib.parse.quote(field)}/{a['blob']}?view=1&revision={version}"
-    return link, link + "&embed=1"
-
-
-def _edited_by() -> str:
-    from .integrations.wopi import EDITED_BY
-    return EDITED_BY
-
-
-def _commit(hub, member, ref) -> None:
-    if hub.office_commit is not None:  # set by the WOPI host (``Wopi``), and unset where there is none
-        hub.office_commit(member, ref)
-
-
-BUILTIN_VIEWERS = {"core.office": {
-    "extensions": sorted(cool.OFFICE_EXTENSIONS),
-    "shown": ["docx", "xlsx", "pptx", "odt", "ods", "odp", "dotx", "xltx", "potx", "ott", "ots", "otp"],
-    "extension": cool.extension,
-    "embed": lambda app, rec, a: app.office_embed_src(rec, a),
-    "buttons": lambda app, rec, a: app.office_buttons(rec, a),
-    "refused": lambda app, rec, a: app.refused_save_html(rec, a),
-    "without": "The live view of an office document comes with Collabora. Until it is set up, download the file to read it.",
-    "revision": _revision,
-    "commit": _commit,
-    "edited_by": _edited_by,
-}}
-BUILTIN_ENV = {
-    "NOVA_COLLABORA_URL": "office documents (Collabora): the address of the editor, with NOVA_WOPI_BASE and "
-                          "NOVA_COLLABORA_DISCOVERY_URL",
-    "NOVA_WOPI_BASE": "the address Collabora calls Nova back on",
-    "NOVA_COLLABORA_DISCOVERY_URL": "Collabora's discovery, as Nova reaches it",
+# the converter's own settings are the core's: it reads office files whether or not a part edits them (nova/integrations/convert.py)
+CORE_ENV = {
     "NOVA_COLLABORA_CONVERT_URL": "Collabora as the hub reaches it, to read office files for agents (no editing buttons)",
 }
-
-
-def _host(hub):
-    from .integrations.wopi import Wopi
-    collabora = cool.Collabora.from_env()
-    return Wopi(hub, collabora) if collabora else None
-
-
-def _coedit():
-    from .integrations import coedit
-    return coedit
-
-
-def _edit(hub, mention_id: str, steps: list) -> dict:
-    ce = _coedit()
-    try:
-        got = ce.Coedit(hub.editor).edit(mention_id, {"steps": steps})
-    except ce.EditRefused as exc:
-        return {"refused": str(exc)}
-    return {"saved": bool(got["saved"]), "applied": got["applied"], "report": ce.report_words(steps, got)}
-
-
-def _threads(data: bytes, name: str, content_type: str) -> list[dict]:
-    from . import filecomments
-    ext = cool.extension(name, content_type)
-    return filecomments.threads(filecomments.comments_in(data, ext)) if filecomments.reads(ext) else []
-
-
-BUILTIN_EDITING = {"core.office": {
-    "host": _host,
-    "without": "documents are not edited here: Collabora is not set up",
-    "refusal": lambda hub, mention_id: _coedit().Coedit(hub.editor).offer(mention_id),
-    "check_plan": lambda args: _coedit().check_plan(args),
-    "edit": _edit,
-    "file_of": lambda hub, mention, rec, rtype: _coedit().file_of(hub, mention, rec, rtype),
-    "threads": _threads,
-    "reply": lambda hub, agent, mention, words: hub.editor.reply_in_file(agent, mention, words),
-    "blanks": {k: (label, cool.blank_words(k)) for k, label in cool.BLANK_KINDS.items()},
-    "offered": lambda app, f: app.blank_kinds_for(f),
-    "make_blank": lambda app, member, rtype, kind, name: app.make_blank(member, rtype, kind, name),
-    "page": lambda rtype, rid, field, blob: f"/records/{rtype}/{rid}/office/{field}/{blob}",
-    "new_html": lambda app, rt, rec, files: app.office_new_html(rt, rec, files),
-}}
 NO_EDITING: dict = {}
 
 
 def routes(pack) -> dict:
-    """The built-in routes and those of the organization's modules, by id."""
-    return {**BUILTIN_ROUTES, **(getattr(pack, "routes", None) or {})}
+    """The routes of the organization's modules, by id."""
+    return dict(getattr(pack, "routes", None) or {})   # a copy: a module may come or go while a request looks
 
 
 def viewers(pack) -> dict:
-    return {**BUILTIN_VIEWERS, **(getattr(pack, "viewers", None) or {})}
+    return dict(getattr(pack, "viewers", None) or {})
 
 
 def editing(pack) -> dict:
-    """The one entry that edits office files here, the built-in one or a module's: ``NO_EDITING`` (empty) where there is none."""
-    return next(iter({**BUILTIN_EDITING, **(getattr(pack, "editing", None) or {})}.values()), NO_EDITING)
+    """The one entry that edits office files here, a module's: ``NO_EDITING`` (empty) where there is none."""
+    return next(iter(dict(getattr(pack, "editing", None) or {}).values()), NO_EDITING)
 
 
 def open_editor(hub) -> None:
@@ -235,8 +132,8 @@ def blank_kinds(pack) -> dict[str, tuple[str, str]]:
 
 
 def env_help(parts) -> dict:
-    """Every environment variable the core's built-in entries and ``parts`` (modules) name, with its words."""
-    out = dict(BUILTIN_ENV)
+    """Every environment variable listed in ``nova --help``: the core's converter's and those ``parts`` (modules) name."""
+    out = dict(CORE_ENV)
     for p in parts:
         out.update(getattr(p, "env", None) or {})
     return dict(sorted(out.items()))
@@ -341,7 +238,7 @@ def _id_of(key, module: str | None, table: str, where: str) -> str:
         raise ValueError(f"{where}: {table}: {key!r} is not an id like \"<module>.<name>\" (lower-case letters, digits "
                          f"and dashes, one dot)")
     if key.startswith("core."):
-        raise ValueError(f"{where}: {table}: {key!r}: ids that start with core. are the built-in entries'")
+        raise ValueError(f"{where}: {table}: {key!r}: ids that start with core. are no module's")
     if module and not key.startswith(module + "."):
         raise ValueError(f"{where}: {table}: {key!r} must start with the module's id and a dot ({module}.)")
     return key
@@ -482,7 +379,7 @@ def read_env(table, where: str) -> dict:
 
 # --------------------------------------------------------------------------------------------------- clashes
 def check_clash(pack, part, who: str) -> None:
-    """What one part (a module or connector) claims is not already claimed by the core or another part: a prefix or a
+    """What one part (a module or connector) claims is not already claimed by another part: a prefix or a
     record segment, a file extension, editing office files. The same id twice is the code-table check's."""
     mine = getattr(part, "routes", None) or {}
     subjects = {sd["path"] for sd in getattr(pack, "subjects", None) or []}
@@ -491,7 +388,7 @@ def check_clash(pack, part, who: str) -> None:
             if p.split("/")[1] in subjects:
                 raise ValueError(f"{who}: ROUTES {key}: {p} is where this organization's subjects are")
     _check_part_slugs(pack, part, who)
-    held = [(k, s) for k, s in {**BUILTIN_ROUTES, **(getattr(pack, "routes", None) or {})}.items() if k not in mine]
+    held = [(k, s) for k, s in routes(pack).items() if k not in mine]
     for key, spec in mine.items():
         for other_key, other in held:
             if spec["kind"] == "record" and other["kind"] == "record" and spec["segment"] == other["segment"]:
@@ -503,14 +400,13 @@ def check_clash(pack, part, who: str) -> None:
                         if a.startswith(b) or b.startswith(a):
                             raise ValueError(f"{who}: ROUTES {key}: {a} clashes with {b}, which {other_key} serves")
     own = getattr(part, "viewers", None) or {}
-    taken = {x: k for k, s in {**BUILTIN_VIEWERS, **(getattr(pack, "viewers", None) or {})}.items() if k not in own
-             for x in s["extensions"]}
+    taken = {x: k for k, s in viewers(pack).items() if k not in own for x in s["extensions"]}
     for key, spec in own.items():
         for x in spec["extensions"]:
             if x in taken:
                 raise ValueError(f"{who}: VIEWERS {key}: .{x} is already shown by {taken[x]}")
     edits = getattr(part, "editing", None) or {}
-    for other_key in {**BUILTIN_EDITING, **(getattr(pack, "editing", None) or {})}:
+    for other_key in getattr(pack, "editing", None) or {}:
         if edits and other_key not in edits:
             raise ValueError(f"{who}: EDITING {next(iter(edits))}: office files are already edited by {other_key}, and one "
                              f"part of an organization edits them")
@@ -529,6 +425,12 @@ def _part_slugs(part) -> set[str]:
 
 def _segments(routes: dict) -> set[str]:
     return {s["segment"] for s in routes.values() if s["kind"] == "record"}
+
+
+def segments(pack) -> set[str]:
+    """What follows a record's address for the pages a module answers there: no part type made on the web takes one as its slug
+    (``Hub.check_type``); a type a part brings is held to it when the part is loaded (:func:`check_clash`)."""
+    return _segments(routes(pack))
 
 
 def _check_part_slugs(pack, part, who: str) -> None:

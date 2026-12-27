@@ -9,8 +9,9 @@ from pathlib import Path
 
 import pytest
 
+from dmslib import collabora as cool
 from nova import pack as packmod
-from nova.integrations import collabora as cool
+from nova.integrations import convert
 
 ROOT = Path(__file__).resolve().parents[1]
 X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
@@ -435,9 +436,9 @@ def test_recalculate_makes_one_pass_through_collabora_when_it_is_set_up_and_othe
     assert lib.xlsx_fill.recalculate(None, data) is data
     calls = []
     monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", "http://127.0.0.1:9")
-    monkeypatch.setattr(cool, "convert", lambda d, ext, to, **kw: calls.append((ext, to)) or b"CALCULATED")
+    monkeypatch.setattr(convert, "convert", lambda d, ext, to, **kw: calls.append((ext, to)) or b"CALCULATED")
     assert lib.xlsx_fill.recalculate(None, data) == b"CALCULATED" and calls == [("xlsx", "xlsx")]
-    monkeypatch.setattr(cool, "convert", lambda *a, **kw: None)  # Collabora did not answer: the data as it is
+    monkeypatch.setattr(convert, "convert", lambda *a, **kw: None)  # Collabora did not answer: the data as it is
     assert lib.xlsx_fill.recalculate(None, data) is data
 
 

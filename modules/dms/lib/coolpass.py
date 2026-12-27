@@ -41,8 +41,8 @@ import socket
 import threading
 import urllib.parse
 
-from . import prefix as prefixmod
-from ..integrations import gateway, tapas
+from nova.integrations import gateway, tapas
+from nova.web import prefix as prefixmod
 
 ROOT = "/cool"
 CONNECT_TIMEOUT = 5.0      # seconds to reach coolwsd
@@ -201,7 +201,7 @@ def _pump(read, dst) -> None:
 def _refused_by_the_gateways_token(command: str, headers) -> int:
     """The status to refuse with where a cluster's gateway signs people in, or 0: nobody it signed in, or a websocket or a
     ``POST`` that no page of Nova's own address made."""
-    from .server import PROXIED_HEADER, App
+    from nova.web.server import PROXIED_HEADER, App
     try:
         gateway.verified(headers.get("Authorization"))
     except gateway.Refused:

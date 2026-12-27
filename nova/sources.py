@@ -430,12 +430,12 @@ def _blocks(hub, d: dict):
     return (out, "") if out else (None, "it has no words Nova can read (a picture or a scan)")
 
 
-RETRY_EMPTY = 300.0  # seconds before a file that had no words is read again, when Collabora could now read it
+RETRY_EMPTY = 300.0  # seconds before a file that had no words is read again, when the converter could now read it
 
 
 def _read_again(row: dict, d: dict) -> bool:
-    """Whether a file indexed with no words should be read again though its content is the same: it is a kind Collabora
-    converts, Collabora is configured, and the last try was a while ago (Collabora may have been down then, and an
+    """Whether a file indexed with no words should be read again though its content is the same: it is a kind the
+    document converter reads, one is configured, and the last try was a while ago (it may have been down then, and an
     empty index must not be kept for good)."""
     if not row.get("note") or d["kind"] == "text":
         return False
@@ -873,8 +873,8 @@ MENTION_READ_TOOL = {**STEP_READ_TOOL, "name": "mention_read", "schema": READ_SC
                                     "documents you have been given to answer from: the passage you name and the ones "
                                     "beside it. ref and part are as mention_search gave them."}
 MENTION_TOOLS = (MENTION_SEARCH_TOOL, MENTION_READ_TOOL)
-# Offered besides them only where the mention may be acted on (``Coedit.offer``): the agent writes an edit plan, Nova's code
-# checks it and makes the change (tracked, in Collabora); the model never sends a command.
+# Offered besides them only where the mention may be acted on (``refusal`` of ``EDITING``): the agent writes an edit plan, Nova's code
+# checks it and makes the change (tracked, in the office editor); the model never sends a command.
 EDIT_SCHEMA = {"type": "object", "properties": {
     "steps": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "object", "properties": {
         "op": {"type": "string", "enum": ["replace", "insert", "comment", "add_row", "set"]},

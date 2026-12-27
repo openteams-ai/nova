@@ -17,10 +17,10 @@ import pytest
 
 from chrome_helper import chrome_json
 from conftest import M, dms_org, make_doc, a_document_space
+from dmslib import EDITED_BY, SCRIPT, collabora as cool, of, opened
 from nova import filetext
 from nova.hub import Denied, Invalid
-from nova.integrations import collabora as cool, rsa
-from nova.integrations.wopi import EDITED_BY, Wopi
+from nova.integrations import rsa
 from nova.web.server import App, make_handler
 
 DISCOVERY = """<?xml version="1.0" encoding="utf-8"?>
@@ -78,7 +78,7 @@ def docs(hub):
 @pytest.fixture
 def wopi(docs, mock_cool):
     hub, ref, blob = docs
-    return Wopi(hub, cool.Collabora(mock_cool, "http://hub.test")), hub, ref, blob
+    return opened(hub, cool.Collabora(mock_cool, "http://hub.test")), hub, ref, blob
 
 
 def _call(w, method, fid, token, body=b"", **headers):
@@ -315,7 +315,7 @@ def test_a_save_that_cannot_be_made_a_version_is_said_and_not_left_as_a_working_
     refused save (the track and the page's words), and the text is not left as a working copy a later move would commit."""
     w, hub, ref, blob = wopi
     fid, token = _open(w, hub, ref, blob, "rana")
-    hub.office_commit = None   # the race: the move got in first, without making a version of what was saved
+    hub.editor = None   # the race: the move got in first, without making a version of what was saved
     hub.update_record(M(hub, "rana"), ref, {"status": "review"})
     assert hub.records.read(*ref.split("/", 1))["status"] == "review"
     monkeypatch.setattr(w, "may_edit", lambda *a, **kw: True)   # the save was let in while the record still read as a draft
@@ -341,7 +341,7 @@ def test_a_working_copy_made_from_a_file_the_record_replaced_is_never_committed_
         w.commit(M(hub, "rana"), w.db.get(fid))
     assert hub.records.read(*ref.split("/", 1))["file"]["blob"] == newer
     # a move: the copy is set aside and said, the move goes on, and the record keeps the newer file
-    hub.office_commit = w.commit_pending
+    hub.editor = w
     hub.update_record(M(hub, "rana"), ref, {"status": "review"})
     assert hub.records.read(*ref.split("/", 1))["status"] == "review"
     assert hub.records.read(*ref.split("/", 1))["file"]["blob"] == newer
@@ -392,7 +392,7 @@ def test_a_document_closed_after_the_record_locked_is_said_not_kept_and_closing_
     fid, token = _open(w, hub, ref, blob, "rana")
     assert _call(w, "POST", fid, token, override="LOCK", x_wopi_lock="L1")[0] == 200
     assert _call(w, "POST", fid, token, _odt("typed"), x_wopi_lock="L1", x_cool_wopi_isautosave="true")[0] == 200
-    hub.office_commit = None   # the record moved on without making a version of the working copy
+    hub.editor = None   # the record moved on without making a version of the working copy
     hub.update_record(M(hub, "rana"), ref, {"status": "review"})
     assert _call(w, "POST", fid, token, override="UNLOCK", x_wopi_lock="L1")[0] == 200
     assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 1
@@ -430,7 +430,7 @@ def test_the_page_reads_the_save_count_at_the_editors_address_for_whoever_may_re
     assert _page(app, f"/records/{ref}/office/file/{blob}?view=1&embed=1")[0] == 200   # the editor page opens the session
     code, headers, body = _page(app, url)
     assert code == 200 and headers["Content-Type"] == "application/json" and json.loads(body) == {"saves": 0, "ok": True, "why": ""}
-    assert _save(app.wopi, hub, ref, blob, "typed", exit_save=True)[0] == 200
+    assert _save(hub.editor, hub, ref, blob, "typed", exit_save=True)[0] == 200
     assert json.loads(_page(app, url, "jo")[2])["saves"] == 1   # a reader of the record may read it
     code, _, _ = app.handle("GET", url, {"host": "127.0.0.1:8204"}, b"")   # nobody signed in
     assert code != 200
@@ -567,7 +567,7 @@ def test_collabora_opens_in_the_theme_nova_shows(docs, mock_cool, monkeypatch):
         hub.set_preferences(me, {"theme": "system"})
         page, action = forms(suffix)
         assert "data-theme" not in page.split("<body")[0] and "ui_defaults" not in action and "darkTheme" not in action
-    js = _page(app, "/static/office.js")[2].decode()
+    js = _page(app, SCRIPT)[2].decode()
     assert "prefers-color-scheme: dark" in js and "UITheme=" in js and js.index("UITheme=") < js.index("form.submit()")
 
 
@@ -578,7 +578,7 @@ def test_the_editor_page_marks_collaboras_first_run_tour_seen_before_it_opens_th
     where nothing is stored, and before the form that opens the document is submitted."""
     hub, _, _ = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
-    js = _page(App(hub, dev=True), "/static/office.js")[2].decode()
+    js = _page(App(hub, dev=True), SCRIPT)[2].decode()
     assert "origin === location.origin" in js
     for kind in ("text", "spreadsheet", "presentation", "drawing"):
         assert f"'{kind}'" in js
@@ -591,7 +591,7 @@ def test_the_editor_page_leaves_every_comment_control_in_collabora_on(docs, mock
     """Comments may be written in the file: the page's script hides nothing, and answers Collabora's @ in a comment."""
     hub, _, _ = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
-    js = _page(App(hub, dev=True), "/static/office.js")[2].decode()
+    js = _page(App(hub, dev=True), SCRIPT)[2].decode()
     for gone in ("HIDDEN", "hideComments", "Hide_Command", "Remove_Button", "Hide_Menu_Item", "Remove_Statusbar_Element",
                  ".uno:InsertAnnotation"):
         assert gone not in js
@@ -605,7 +605,7 @@ def test_open_now_names_each_person_once_and_reading_only_when_every_view_of_the
     The views Collabora reports are told by person (its UserId), each named once."""
     hub, _, _ = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
-    js = _page(App(hub, dev=True), "/static/office.js")[2].decode()
+    js = _page(App(hub, dev=True), SCRIPT)[2].decode()
     draw = js.split("const draw = () => {")[1].split("};", 1)[0]
     assert "const k = v.UserId || v.UserName" in draw and "who.set(k," in draw   # one entry for each person
     assert "was.reads && reads" in draw   # reading only when every view of theirs reads
@@ -616,7 +616,7 @@ def test_an_old_powerpoint_word_or_excel_file_has_its_buttons_on_the_page_and_op
     """A kind of file the record's page does not frame (.ppt, .doc, .xls) is opened and edited from its buttons all the same."""
     hub, _, _ = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
-    monkeypatch.setattr(cool.Collabora, "action", lambda self, ext, want="edit": "http://office.test/cool.html?")   # it edits them all
+    monkeypatch.setattr(of(hub).collabora.Collabora, "action", lambda self, ext, want="edit": "http://office.test/cool.html?")   # it edits them all
     app, rana = App(hub, dev=True), M(hub, "rana")
     for ext in ("ppt", "doc", "xls"):
         att = hub.add_file(rana, "Document", b"invented", f"Old.{ext}", cool.mime_of(ext))
@@ -744,10 +744,11 @@ def test_a_blank_kind_the_field_does_not_accept_is_not_offered(docs, mock_cool, 
     hub, _, _ = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
     app = App(hub, dev=True)
+    pages = of(hub).office_pages.OfficePages(app)
     f = dict(hub.record_type("Document").field("file"))
-    assert [k for k, _ in app.blank_kinds_for(f)] == ["odt", "ods", "odp"]
-    assert [k for k, _ in app.blank_kinds_for({**f, "accept": ["ods", "pdf"]})] == ["ods"]
-    assert app.blank_kinds_for({**f, "office": False}) == []
+    assert [k for k, _ in pages.blank_kinds_for(f)] == ["odt", "ods", "odp"]
+    assert [k for k, _ in pages.blank_kinds_for({**f, "accept": ["ods", "pdf"]})] == ["ods"]
+    assert pages.blank_kinds_for({**f, "office": False}) == []
 
 
 def test_the_blank_kinds_setting_is_checked_and_tracked(docs):
@@ -810,8 +811,8 @@ def test_a_signed_file_saved_again_is_said_to_be_unsigned(docs, mock_cool, monke
     hub.update_record(M(hub, "amara"), ref, {"status": "draft", "revision_reason": "Revised"})  # Revise: numbered as the next revision
     assert hub.records.read(*ref.split("/", 1))["revision"] == 1
     assert "This version is signed" not in _page(app, f"/records/{ref}/office/file/{blob}")[2].decode()  # the signature is the last revision's
-    fid, token = _open(app.wopi, hub, ref, blob, "rana")
-    assert _call(app.wopi, "POST", fid, token, _odt("changed"), x_cool_wopi_isexitsave="true")[0] == 200
+    fid, token = _open(hub.editor, hub, ref, blob, "rana")
+    assert _call(hub.editor, "POST", fid, token, _odt("changed"), x_cool_wopi_isexitsave="true")[0] == 200
     assert "this version is not signed" in _page(app, f"/records/{ref}")[2].decode()
 
 
@@ -875,7 +876,7 @@ def test_after_the_author_saves_a_revision_the_file_in_force_still_opens_to_a_re
     monkeypatch.setenv("NOVA_WOPI_BASE", "http://172.17.0.1:8204")
     app = App(hub, dev=True)
     _revised(hub, ref)
-    assert _save(app.wopi, hub, ref, blob, "the revision")[0] == 200
+    assert _save(hub.editor, hub, ref, blob, "the revision")[0] == 200
     now = hub.records.read(*ref.split("/", 1))["file"]["blob"]
     assert now != blob   # the draft's file moved on; the released version still holds the first
     for who, query in (("jo", "?view=1"), ("rana", "?view=1&embed=1"), ("rana", "?embed=1")):
@@ -888,18 +889,18 @@ def test_after_the_author_saves_a_revision_the_file_in_force_still_opens_to_a_re
 def test_a_save_not_yet_a_version_is_made_one_before_the_record_moves_and_a_refused_save_is_not_lost(docs, mock_cool, monkeypatch):
     hub, ref, blob = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
-    app = App(hub, dev=True)
+    App(hub, dev=True)
     rana = M(hub, "rana")
-    assert _save(app.wopi, hub, ref, blob, "typed last", exit_save=False)[0] == 200   # kept as a working copy, no version yet
+    assert _save(hub.editor, hub, ref, blob, "typed last", exit_save=False)[0] == 200   # kept as a working copy, no version yet
     assert hub.records.read(*ref.split("/", 1))["file"]["blob"] == blob
     hub.update_record(rana, ref, {"status": "review"})   # Send for review, from the same page
     held = hub.records.read(*ref.split("/", 1))
     assert held["status"] == "review" and held["file"]["blob"] != blob
     assert b"typed last" in zipfile.ZipFile(io.BytesIO(hub.db.get_file(held["file"]["blob"])[0])).read("content.xml")
     with pytest.raises(Denied):   # a save that comes after it locked is refused, and not dropped silently
-        _save(app.wopi, hub, ref, held["file"]["blob"], "too late")
+        _save(hub.editor, hub, ref, held["file"]["blob"], "too late")
     assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 1
-    assert any((s.get("refused") or {}).get("blob") for s in app.wopi.db.find({"ref": ref}))
+    assert any((s.get("refused") or {}).get("blob") for s in hub.editor.db.find({"ref": ref}))
 
 
 def test_someone_who_may_not_edit_a_draft_is_given_a_read_only_frame_on_its_page(docs, mock_cool, monkeypatch):
@@ -927,12 +928,12 @@ def test_a_move_after_the_persons_own_save_of_the_open_document_is_not_a_conflic
     from nova.hub import Conflict
     hub, ref, blob = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
-    app = App(hub, dev=True)
+    App(hub, dev=True)
     rana = M(hub, "rana")
     amara = M(hub, "amara")
     # another person's save of the document, or any other change of theirs, since the form was drawn: still the guard's
     opened = _version_of(hub, ref)
-    assert _save(app.wopi, hub, ref, blob, "by amara", who="amara")[0] == 200
+    assert _save(hub.editor, hub, ref, blob, "by amara", who="amara")[0] == 200
     with pytest.raises(Conflict, match="Amara Okafor changed this record"):
         hub.update_record(rana, ref, {"status": "review"}, expected_version=opened)
     opened = _version_of(hub, ref)
@@ -943,7 +944,7 @@ def test_a_move_after_the_persons_own_save_of_the_open_document_is_not_a_conflic
     # the person's own save, then the move from the form drawn before it: goes through
     opened = _version_of(hub, ref)   # the version the page's form holds
     now = hub.records.read(*ref.split("/", 1))["file"]["blob"]
-    assert _save(app.wopi, hub, ref, now, "typed first")[0] == 200   # the page's save before the move: a new version
+    assert _save(hub.editor, hub, ref, now, "typed first")[0] == 200   # the page's save before the move: a new version
     assert _version_of(hub, ref) != opened
     hub.update_record(rana, ref, {"status": "review"}, expected_version=opened)   # not refused
     assert hub.records.read(*ref.split("/", 1))["status"] == "review"
@@ -957,7 +958,7 @@ def test_a_save_the_record_refused_is_said_on_its_page_to_the_person_whose_text_
     hub.update_record(M(hub, "rana"), ref, {"status": "review"})   # locks the record
     held = hub.records.read(*ref.split("/", 1))["file"]["blob"]
     with pytest.raises(Denied):
-        _save(app.wopi, hub, ref, held, "too late")
+        _save(hub.editor, hub, ref, held, "too late")
     page = _page(app, f"/records/{ref}")[2].decode()
     assert "data-save-refused" in page and "Your last changes to this file were not kept: the record was locked" in page
     assert "data-save-refused" not in _page(app, f"/records/{ref}", "amara")[2].decode()   # not her text
@@ -984,7 +985,7 @@ def test_the_editor_page_asks_collabora_to_answer_its_save_and_tells_the_record_
     its move always went ahead on a timer, saved or not. The answer is relayed as saved or as a failure."""
     hub, ref, blob = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
-    js = _page(App(hub, dev=True), "/static/office.js")[2].decode()
+    js = _page(App(hub, dev=True), SCRIPT)[2].decode()
     assert re.search(r"post\('Action_Save', \{[^}]*DontSaveIfUnmodified: true[^}]*Notify: true[^}]*\}\)", js)
     resp = js[js.index("MessageId === 'Action_Save_Resp'"):]
     resp = resp[:resp.index("});")]
@@ -1198,13 +1199,13 @@ def test_a_save_that_changes_the_file_moves_the_stamp_the_open_page_watches_and_
     app = App(hub, dev=True)
     _, url, first = _watched(app, hub, ref)
     assert url == f"/records/{ref}/files-stamp" and _asked(app, url, first) == (304, first)
-    assert _save(app.wopi, hub, ref, blob, "typed", exit_save=False)[0] == 200   # a working copy: the record is as it was
+    assert _save(hub.editor, hub, ref, blob, "typed", exit_save=False)[0] == 200   # a working copy: the record is as it was
     assert _asked(app, url, first) == (304, first)
-    assert _save(app.wopi, hub, ref, blob, "typed")[0] == 200
+    assert _save(hub.editor, hub, ref, blob, "typed")[0] == 200
     code, second = _asked(app, url, first)
     assert code == 200 and second != first
     held = hub.records.read(*ref.split("/", 1))["file"]["blob"]
-    assert _save(app.wopi, hub, ref, held, "typed")[0] == 200   # saved again with the same bytes
+    assert _save(hub.editor, hub, ref, held, "typed")[0] == 200   # saved again with the same bytes
     assert hub.records.read(*ref.split("/", 1))["file"]["blob"] == held
     assert _asked(app, url, second) == (304, second) and _watched(app, hub, ref)[2] == second
     code, _, _ = app.handle("GET", url, {"host": "127.0.0.1:8204"}, b"")   # nobody signed in
@@ -1220,7 +1221,7 @@ def test_the_open_page_redraws_its_parts_after_a_save_and_leaves_the_document_fr
     monkeypatch.setenv("NOVA_WOPI_BASE", "http://172.17.0.1:8204")
     app = App(hub, dev=True)
     before, url, first = _watched(app, hub, ref)
-    assert _save(app.wopi, hub, ref, blob, "typed")[0] == 200
+    assert _save(hub.editor, hub, ref, blob, "typed")[0] == 200
     after, _, second = _watched(app, hub, ref)
     # the open tab as it comes back holds parts that need the page's script: tabbed form parts, a slot picker, a row
     # grid, a markdown box and a list's filter

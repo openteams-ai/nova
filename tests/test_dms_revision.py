@@ -121,10 +121,10 @@ def test_a_reader_is_given_the_released_file_of_a_document_being_revised_and_not
 # ----------------------------------------------------------------------------- the draft is not a reader's, in the office suite too
 def test_a_reader_cannot_open_the_draft_of_a_document_being_revised_in_the_office_suite(dms):
     from nova.hub import Denied, NotFound
-    from nova.integrations.wopi import Wopi
+    from dmslib import opened
     h = dms
     d, first, draft = _released_then_revised(h)
-    w = Wopi(h, None)
+    w = opened(h, None)
     liam, sam = M(h, "liam"), M(h, "sam")
     with pytest.raises(NotFound):                                    # the draft's file, by its blob, as a download refuses it
         w.open(liam, d, "file", draft)
@@ -229,10 +229,10 @@ def _revising_with_the_same_file(h, title: str = "Sharps"):
 
 
 def test_a_reader_has_a_read_only_session_of_the_released_file_of_their_own_while_the_author_works_on_it(dms):
-    from nova.integrations.wopi import Wopi
+    from dmslib import opened
     h = dms
     d, first = _revising_with_the_same_file(h)
-    w = Wopi(h, None)
+    w = opened(h, None)
     sam, liam = M(h, "sam"), M(h, "liam")
     author = w.open(sam, d, "file", first)                           # the author's session, on the blob both hold
     assert not author.get("in_force")
@@ -295,7 +295,7 @@ def test_the_draft_s_file_is_not_attached_cited_or_given_to_an_agent_for_someone
 
 
 def test_someone_with_work_on_the_draft_and_no_write_on_the_type_opens_the_draft_file(dms):
-    from nova.integrations.wopi import Wopi
+    from dmslib import opened
     h = dms
     d, first, draft = _released_then_revised(h)
     liam = M(h, "liam")
@@ -308,7 +308,7 @@ def test_someone_with_work_on_the_draft_and_no_write_on_the_type_opens_the_draft
     assert h.sees_draft(liam, d)
     assert h.read_record(liam, d)["file"]["blob"] == draft
     assert h.may_read_file(liam, d, draft) and h.read_file(liam, d, draft)[0]
-    w = Wopi(h, None)
+    w = opened(h, None)
     sess = w.open(liam, d, "file", draft)
     claims = w.verify(w.issue(liam, sess["_id"], write=False, origin="")[0], sess["_id"])
     assert sess["base"] == draft and not sess.get("in_force")
@@ -443,10 +443,10 @@ def test_a_reader_s_revisions_never_name_the_draft_and_no_address_opens_it(dms, 
 
 def test_the_office_viewer_opens_an_earlier_revision_read_only(dms):
     from nova.hub import NotFound
-    from nova.integrations.wopi import Wopi
+    from dmslib import opened
     h = dms
     d, first, second = _released_twice(h)
-    w = Wopi(h, None)
+    w = opened(h, None)
     liam, sam = M(h, "liam"), M(h, "sam")
     older = h.revisions(liam, d)[1]["version"]
     for who in (liam, sam):                                                  # a writer too: it is never written
@@ -469,10 +469,10 @@ def test_the_office_viewer_opens_an_earlier_revision_read_only(dms):
 
 def test_an_earlier_revision_opens_while_the_next_is_drafted_and_the_draft_never_as_one(dms):
     from nova.hub import NotFound
-    from nova.integrations.wopi import Wopi
+    from dmslib import opened
     h = dms
     d, first, draft = _released_then_revised(h)
-    w = Wopi(h, None)
+    w = opened(h, None)
     liam = M(h, "liam")
     released = h.revisions(liam, d)[0]["version"]
     sess = w.open(liam, d, "file", first, past=released)

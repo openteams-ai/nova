@@ -8,10 +8,9 @@ import pathlib
 import pytest
 
 from conftest import M
-from nova import filecomments, filetext
+from dmslib import collabora as cool, filecomments
+from nova import filetext
 from nova.hub import Denied, HubError
-from nova.integrations import collabora as cool
-from nova.integrations.wopi import Wopi
 from nova.mentions import mentions_of
 
 from test_file_comment_store import AGENT, _first, _kept, _notices, _thread, wopi_docs  # noqa: F401 - wopi_docs is a fixture

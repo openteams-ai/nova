@@ -7,11 +7,11 @@ from pathlib import Path
 import pytest
 
 from conftest import M
+from dmslib import filecomments
 from dmstree import doc, package, read, ref, release, space, template
 from test_dms_next_to_fill import pf, run_on
 from test_dms_required_fields import DEF_HEAD, MARK, XLSX_TYPE, dlib, dms, file_of  # noqa: F401 - dms is a fixture
 from test_dms_templates import PLACEHOLDER, document_xml, docx, dotx, para, sdt
-from nova import filecomments
 from nova import pack as packmod
 
 ROOT = Path(__file__).resolve().parents[1]

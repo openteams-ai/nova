@@ -225,7 +225,7 @@ def save_open_edits(hub, ref: str) -> None:
     as the editor's own save would be), so the write that follows starts from it and none of their words are lost. It never
     fails: a copy that cannot be saved here stays for the editor to save (which then finds the file changed, and asks)."""
     from nova.hub import HubError
-    from nova.integrations import wopi
+    wopi = next(m.module for m in hub.pack.modules if m.id == "dms").lib.wopi   # the office editor is document control's
     w = None
     for sess in list(hub.db[wopi.DRAFTS].find({"ref": ref, "working": {"$ne": None}})):
         who = sess.get("editors") or sess.get("joined") or []

@@ -255,7 +255,7 @@ answer that becomes a record, an engine calling the API.
     name = "file"
     type = "attachment"
     office = true                 # an OpenDocument file here (.odt, .ods, .odp) is edited together in the browser,
-                                  #   in the office suite (Collabora), by people who may write the record and while
+                                  #   in the office suite, by people who may write the record and while
                                   #   its lifecycle does not lock it; each save is a new version of the record. A
                                   #   file in an attachment field without it opens to read only
     # attach = false              # its file is not attached, or made blank, by hand on the record's page: its workflow
@@ -793,9 +793,10 @@ class RecordType:
 
 
 # A part's address is its owner's, then its slug and its id, to any depth (/clients/7f3a/visits/91c2/notes/44de).
-# A slug is never one of the words that follow a record's address for its own pages and actions.
+# A slug is never one of the words that follow a record's address for its own pages and actions, nor one a module's pages follow
+# it with (``hooks.segments``).
 SLUG = re.compile(r"[a-z][a-z0-9-]*")
-RESERVED_SEGMENTS = frozenset({"new", "export", "edit", "move", "sign", "attach", "override", "files", "workflow", "office",
+RESERVED_SEGMENTS = frozenset({"new", "export", "edit", "move", "sign", "attach", "override", "files", "workflow",
                                "reschedule", "everything", "link", "unlink", "links"})
 
 
@@ -2408,7 +2409,7 @@ def _comment_by(v, states: list, edit_by: dict | None, problems: list) -> dict |
     """A lifecycle's ``comment_by``: ``{ states, work }``. While a record is in one of ``states`` (locked ones: nobody edits
     its words there), a member who holds open work of one of ``work`` (step ids of the record's workflow: given to them or
     taken by them) may open its office file with editing to comment in it; a save is kept only when the file's words
-    are unchanged (``Wopi.comments_only``). None when the lifecycle says nothing."""
+    are unchanged (checked by what edits office files here, ``EDITING`` in nova/hooks.py). None when the lifecycle says nothing."""
     if v is None:
         return None
     ok = (isinstance(v, dict) and set(v) <= {"states", "work"} and _strings(v.get("states") or [])

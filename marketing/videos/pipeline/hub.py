@@ -269,7 +269,7 @@ class ScratchHub:
                 host = os.environ.get("NOVA_VIDEO_WOPI_HOST", "172.17.0.1")
                 self.env["NOVA_WOPI_BASE"] = f"http://{host}:{port}"
                 self.env.setdefault("NOVA_COLLABORA_CONVERT_URL", self.env["NOVA_COLLABORA_URL"])
-                wopi = ["--wopi-host", host]
+                wopi = ["--route-host", host]
             return ["--state", str(self.state), "serve", *(["--dev"] if dev else []), "--port", str(port),
                     "--tick-interval", "0", *wopi]
         self.proc, self.port = self._start(

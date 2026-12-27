@@ -7,8 +7,8 @@ A document made from a template (a package's copy) is filled where it stands: th
 workflow reads the draft's own fields, a person or an agent holding document-author gives their values, and
 ``dms.fill-document`` writes them into the draft's own file, which any workflow's edge may also call.
 
-Collabora is the core's (``nova.integrations.collabora``); what a template is, who may fill one and where the result
-goes is this module's."""
+Collabora's side of it is ``collabora.py``, beside this file; what a template is, who may fill one and where the result
+goes is said here."""
 
 import io
 import json
@@ -36,8 +36,7 @@ _KEPT = frozenset({SHOWN, "values", "outcome", "comment", "by", "by_kind", "by_n
 
 
 def _cool():
-    from nova.integrations import collabora
-    return collabora
+    return lib.collabora   # noqa: F821
 
 
 def _ref(v) -> str:

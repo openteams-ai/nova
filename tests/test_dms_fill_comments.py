@@ -1,5 +1,5 @@
 """Comments a fill leaves in a file (dms 74, core 1.80): new comments at a Word file's fields and notes on a workbook's cells,
-by a member, written by Nova into the closed file (``nova/filecomments.py``, ``package_fields.fill_document`` with ``notes``).
+by a member, written by Nova into the closed file (``modules/dms/lib/filecomments.py``, ``package_fields.fill_document`` with ``notes``).
 Also that writing a field keeps the comments at it, and that the fill-in form says how long a field's words are against its
 limit. The files are built here from nothing, with invented words; one test asks a real Collabora
 (``NOVA_TEST_COLLABORA_URL``) and is skipped without one."""
@@ -14,9 +14,10 @@ from pathlib import Path
 import pytest
 
 from conftest import M
+from dmslib import collabora as cool, filecomments
 from dmstree import read
-from nova import clock, filecomments, filetext
-from nova.integrations import collabora as cool, convert
+from nova import clock, filetext
+from nova.integrations import convert
 from test_dms_fields_from_file import brief, open_fill
 from test_dms_required_fields import BID_DEFINITIONS, XLSX_TYPE, dlib, dms, docs_of, file_of, form_of, made, sources  # noqa: F401 - dms is a fixture
 from test_dms_templates import document_xml, docx, fake, para, sdt, sdt_block  # noqa: F401 - fake is a fixture
@@ -276,7 +277,7 @@ def test_the_fill_in_form_writes_a_commented_field_itself_and_leaves_the_rest_to
     def collabora_fill(doc, ext, todo):
         asked.append(dict(todo))
         return doc
-    monkeypatch.setattr(cool, "fill", collabora_fill)
+    monkeypatch.setattr(lib.collabora, "fill", collabora_fill)
     controls = [{"index": 0, "tag": "approach", "type": "plain-text"}, {"index": 1, "tag": "client", "type": "plain-text"}]
     out = lib.templates._fill_controls(data, controls, {"approach": "First.\nThen.", "client": "Acme (invented)"})
     assert asked == [{1: "Acme (invented)"}]
@@ -483,7 +484,7 @@ def test_the_also_line_names_twelve_fields_and_counts_the_rest_and_is_never_cut(
 def test_a_presentation_takes_no_comment_and_says_so(dms):
     """Every note is unplaced for a presentation, and with nothing else to change no version is written. Undo: answer None
     (the notes are lost without a word) and this fails."""
-    from nova.integrations import pptx_blank
+    from dmslib import pptx_blank
     h = dms
     ref_ = cover_doc(h)
     attach(h, ref_, pptx_blank.blank(), "Deck.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation")

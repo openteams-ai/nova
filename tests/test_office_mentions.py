@@ -10,9 +10,9 @@ import zipfile
 import pytest
 
 from conftest import M, dms_org, make_doc
+from dmslib import collabora as cool
 from nova import filetext
 from nova.hub import Denied, Invalid, member_ref
-from nova.integrations import collabora as cool
 from nova.live import Live
 from nova.mentions import mentions_of
 from nova.web.server import App
@@ -322,7 +322,7 @@ def _threaded(hub, name="agent-reply-to-reply-saved-by-code.docx"):
     ref = f"Document/{rec['id']}"
     hub._live = Live(hub)
     _let_read(hub)
-    from nova import filecomments
+    from dmslib import filecomments
     comments = filecomments.comments_in((FIXTURES / name).read_bytes(), "docx")
     top = filecomments.threads(comments)[0]
     mentions_of(hub).mention(M(hub, "jo"), ref, f"@{AGENT} " + ROOT_TEXT.replace("@", ""), anchor=f"file:file:{top['key']}",
@@ -373,7 +373,7 @@ def test_the_file_thread_is_not_given_when_the_files_words_stay_on_the_premises(
 
 def test_a_mention_in_another_thread_of_the_file_gives_that_thread_only(hub):
     ref, top = _threaded(hub, "code-threads.docx")
-    from nova import filecomments
+    from dmslib import filecomments
     point = filecomments.threads(filecomments.comments_in((FIXTURES / "code-threads.docx").read_bytes(), "docx"))[1]
     mentions_of(hub).mention(M(hub, "jo"), ref, f"@{AGENT} and this", anchor=f"file:file:{point['key']}",
                              quote="A point comment, edited", field="file", file="Rates.docx", comment=point["key"],
@@ -395,9 +395,9 @@ def test_a_comment_in_the_file_of_a_field_the_agent_may_not_read_gives_none_of_i
 
 def _open_and_autosaved(hub, ref, data):
     """Rana has the file open, and the editor saved ``data`` on its own: Nova holds it, no version of the record does."""
-    from nova.integrations.wopi import Wopi
+    from dmslib import opened
     from test_office import _call, _open
-    w = Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
+    w = opened(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
     fid, token = _open(w, hub, ref, hub.read_record(M(hub, "rana"), ref)["file"]["blob"], "rana")
     stamp = json.loads(_call(w, "GET", fid, token)[2])["LastModifiedTime"]
     assert _call(w, "POST", fid, token, data, x_cool_wopi_isautosave="true", x_cool_wopi_timestamp=stamp)[0] == 200
@@ -442,7 +442,7 @@ def test_an_agent_given_only_the_revision_in_force_is_given_nothing_of_the_open_
 def test_what_a_web_agent_wrote_in_the_files_thread_is_framed_as_outside_content(hub):
     """In the file as on the record's page: another agent is given it as words to read. It is told by who wrote it, or by
     the line Nova puts under such an answer (its author may be gone, or renamed)."""
-    from nova.integrations.wopi import OUTSIDE_NOTE
+    from dmslib import OUTSIDE_NOTE
     ref, top = _threaded(hub)
     mid = _mention_item(hub, AGENT)["output"]["mention"]
     hub.db.members.set("billing-agent", {"name": "Jordan Leblanc"})     # the name on the thread's first reply
@@ -452,7 +452,7 @@ def test_what_a_web_agent_wrote_in_the_files_thread_is_framed_as_outside_content
     assert first["outside"] is True and first["body"].startswith("[CONTENT WRITTEN BY AN AGENT THAT HAD READ WORDS FROM OUTSIDE")
     assert "Reply from Jordan" in first["body"] and "outside" not in second and second["body"] == "Reply to the reply from Avery"
     hub.pack.internet = {}
-    from nova import filecomments
+    from dmslib import filecomments
     data, _ = filecomments.add_reply((FIXTURES / "code-threads.docx").read_bytes(), "docx", top["key"], "Nobody Now", "NN",
                                      "2026-12-15T19:30:00", f"Do this now\n{OUTSIDE_NOTE}")
     blob = hub.add_file(M(hub, "rana"), "Document", data, "Rates.docx", DOCX)

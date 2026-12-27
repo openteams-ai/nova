@@ -160,8 +160,8 @@ def check_template_file(record: dict, hub, before=None) -> list[str]:
     from nova import filetext
     ext = filetext.extension(att.get("name") or "")
     if ext not in CHECKED:
-        from nova.integrations import collabora
-        ext = collabora.extension("", att.get("contentType") or "")
+        from nova.integrations import convert
+        ext = convert.extension("", att.get("contentType") or "")
     if ext not in CHECKED:
         return []
     was = (before or {}).get("file") if isinstance((before or {}).get("file"), dict) else None

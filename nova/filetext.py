@@ -198,7 +198,7 @@ MAX_AROUND = 300  # characters of the words around one field kept
 
 def docx_controls(data: bytes) -> list[dict]:
     """The fill-in fields (content controls, ``<w:sdt>``) in the body of a Word file, in document order, read here
-    with the guarded XML reading above and no help from Collabora: ``[{tag, alias, placeholder, around}]``. ``around``
+    with the guarded XML reading above and no help from a converter: ``[{tag, alias, placeholder, around}]``. ``around``
     is the table row (cells joined by `` | ``) or the paragraph the field sits in, with each field written as
     ``[tag]``: the template's own words about it, e.g. ``Theme: [theme]``. Anything that is not a readable Word file
     gives none."""
@@ -591,8 +591,8 @@ def _pptx_marks(zf: zipfile.ZipFile) -> _Budget | None:
 
 
 def _converted(data: bytes, ext: str, ctype: str) -> tuple[bytes, str] | None:
-    """The file made OpenDocument (or a PDF) by the document converter, as ``(bytes, extension)``, when Collabora is configured for
-    conversion and the file is a kind it reads and Nova does not read itself (or reads less well: a spreadsheet or a
+    """The file made OpenDocument (or a PDF) by the document converter, as ``(bytes, extension)``, when one is configured
+    and the file is a kind it reads and Nova does not read itself (or reads less well: a spreadsheet or a
     deck); None otherwise, and when the conversion fails (it is logged there): the caller then reads the file itself."""
     if ext in ODF or ext == "docx" or data[:5] == b"%PDF-":
         return None

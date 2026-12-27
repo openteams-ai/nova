@@ -1608,7 +1608,7 @@ def cmd_mcp(args):
 
 
 def _env_help(argv) -> str:
-    """What ``nova --help`` ends with: the environment variables the core's built-in entries and the shipped modules read
+    """What ``nova --help`` ends with: the environment variables the core's converter and the shipped modules read
     (``ENV`` in a pack.py, ``nova/hooks.py``). The modules are read only when help is asked for."""
     if not any(a in ("-h", "--help") for a in (sys.argv[1:] if argv is None else argv)):
         return ""
@@ -1652,9 +1652,9 @@ def main(argv=None):
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8200)
     p.add_argument("--dev", action="store_true", help="sign in as any member without a token (local only)")
-    p.add_argument("--route-host", "--wopi-host", action="append", dest="route_host", metavar="ADDRESS",
+    p.add_argument("--route-host", action="append", metavar="ADDRESS",
                    help="also listen here, for the routes a module marks side only (a document editor's calls back, on "
-                        "the docker bridge, say: 172.17.0.1); --wopi-host is the older name")
+                        "the docker bridge, say: 172.17.0.1)")
     p.add_argument("--agents", action="store_true", help="also run the agents in this process, as work appears")
     p.add_argument("--agent-interval", type=float, default=30.0, help="seconds between agent rounds when idle")
     p.add_argument("--selfcheck-interval", type=float, default=3600.0,

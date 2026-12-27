@@ -1,8 +1,8 @@
 """Who edits office files here is one entry of a module's pack.py (``EDITING``, ``nova/hooks.py``), walked over the desk module of
 tests/packs/edit-modules (invented and neutral): each of its functions is reached from the core, a second part that edits
-files is refused in words, and an organization where nothing edits files works without. The core's own office editor goes
-through the same table as a built-in entry (its own tests, tests/test_office*.py and tests/test_coedit*.py, are unchanged but
-for the name of the handle, ``hub.editor``); it is taken out here, as it will be when it is a module's."""
+files is refused in words, and an organization where nothing edits files works without. The office editor Nova ships is
+document control's entry in the same table (tests/test_dms_editor.py, and its own tests, tests/test_office*.py and
+tests/test_coedit*.py)."""
 
 import copy
 import json
@@ -25,8 +25,8 @@ from nova.web.server import App
 from test_office import _page
 
 HERE = Path(__file__).parent / "packs"
+MODULES = packmod.MODULES_DIR
 AGENT = "desk-agent"
-BUILT_IN = hooks.BUILTIN_EDITING
 
 
 @pytest.fixture(autouse=True)
@@ -34,7 +34,6 @@ def places(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv("NOVA_COLLABORA_URL", raising=False)
     monkeypatch.setattr(packmod, "MODULES_DIR", HERE / "edit-modules")
-    monkeypatch.setattr(hooks, "BUILTIN_EDITING", {})
 
 
 @pytest.fixture
@@ -392,18 +391,17 @@ def test_a_second_part_that_edits_files_is_refused_and_changes_nothing(quay):
     assert {k: dict(getattr(quay.pack, k)) for k in packmod.CODE_TABLES} == before
 
 
-def test_the_built_in_entry_is_one_too(monkeypatch):
-    monkeypatch.setattr(hooks, "BUILTIN_EDITING", BUILT_IN)       # the core as it is, with its own entry
-    assert set(hooks.editing(None)) == {*hooks._EDITING_FNS, "blanks", "without"}
-    built = {"x." + k.split(".")[1]: v for k, v in BUILT_IN.items()}
-    assert hooks.read_editing(built, "x", "module x") == built     # it is as a module's has to be
-    with pytest.raises(ValueError, match="office files are already edited by core.office"):
-        packmod.load(overlay_on(str(HERE / "edit-root")))
+def test_the_core_has_no_entry_of_its_own_and_document_controls_is_one_like_any_other(quay):
+    assert hooks.editing(None) == {} and hooks.routes(None) == {} and hooks.viewers(None) == {}
+    dms = packmod.load_module(str(MODULES / "dms"))
+    assert list(dms.editing) == ["dms.office"] and set(dms.editing["dms.office"]) == {*hooks._EDITING_FNS, "blanks", "without"}
+    with pytest.raises(ValueError, match="module dms: EDITING dms.office: office files are already edited by desk.files, and one"):
+        hooks.check_clash(quay.pack, dms, "module dms")
 
 
 @pytest.mark.parametrize("old, new, words", [
     ('"desk.files": {', '"other.files": {', "must start with the module's id"),
-    ('"desk.files": {', '"core.office": {', "built-in entries"),
+    ('"desk.files": {', '"core.office": {', "ids that start with core. are no module's"),
     ('"host": host, ', '', "EDITING desk.files: host is a function fn(hub)"),
     ('"edit": edit,', '"edit": "edit",', "EDITING desk.files: edit is a function"),
     ('"without": "the desk is not set up"', '"without": 7', "without is words"),

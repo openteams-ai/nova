@@ -8,9 +8,9 @@ import zipfile
 import pytest
 
 from conftest import tree_org
+from dmslib import collabora as cool
 from dmstree import decide, doc, proposal_template, read, ref, release, space
 from nova.hub import Invalid
-from nova.integrations import collabora as cool
 from nova.web.server import App
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 

@@ -11,9 +11,7 @@ import zipfile
 import pytest
 
 from conftest import M, make_doc
-from nova import filecomments
-from nova.integrations import collabora as cool
-from nova.integrations.wopi import Wopi
+from dmslib import SCRIPT, collabora as cool, filecomments, of, opened
 from nova.web.server import App
 
 from test_office import _call, _open, _page, docs, mock_cool, wopi  # noqa: F401 - the fixtures of the office tests
@@ -146,7 +144,7 @@ def test_a_passage_stops_at_the_end_of_the_range_and_is_cut():
 # ------------------------------------------------------------------------------------------ a save Nova keeps
 def test_a_kept_save_mentions_each_member_the_comments_newly_link_to_once(word):
     hub, ref, blob = word
-    w = Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
+    w = opened(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
     words = "Please check the badges. " + "x" * 600
     after = _kept(w, hub, ref, blob, "rana", _docx((words, ["amara"])))
     got = _notices(hub, "amara")
@@ -161,7 +159,7 @@ def test_a_kept_save_mentions_each_member_the_comments_newly_link_to_once(word):
 
 def test_a_kept_save_sends_the_passage_the_comment_is_attached_to(word):
     hub, ref, blob = word
-    w = Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
+    w = opened(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
     _kept(w, hub, ref, blob, "rana", _ranged_docx("the ratio " + "p" * 1500))
     got = _notices(hub, "amara")
     assert len(got) == 1 and got[0]["passage"].startswith("the ratio p") and len(got[0]["passage"]) == 1000
@@ -169,7 +167,7 @@ def test_a_kept_save_sends_the_passage_the_comment_is_attached_to(word):
 
 def test_a_second_member_in_a_later_save_is_told_and_the_first_is_not_told_again(word):
     hub, ref, blob = word
-    w = Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
+    w = opened(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
     after = _kept(w, hub, ref, blob, "rana", _docx(("one", ["amara"])))
     _kept(w, hub, ref, after, "rana", _docx(("one", ["amara"]), ("two", ["jo"])))
     assert len(_notices(hub, "amara")) == 1 and len(_notices(hub, "jo")) == 1
@@ -177,7 +175,7 @@ def test_a_second_member_in_a_later_save_is_told_and_the_first_is_not_told_again
 
 def test_a_member_who_may_not_read_the_record_is_not_mentioned(word):
     hub, ref, blob = word
-    w = Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
+    w = opened(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
     assert not hub.may_read(M(hub, "billing-agent"), "Document")
     _kept(w, hub, ref, blob, "rana", _docx(("see this", ["billing-agent", "amara"])))
     assert _notices(hub, "billing-agent") == [] and len(_notices(hub, "amara")) == 1  # the save is kept, the others told
@@ -186,7 +184,7 @@ def test_a_member_who_may_not_read_the_record_is_not_mentioned(word):
 
 def test_a_comment_that_names_the_saver_sends_nothing(word):
     hub, ref, blob = word
-    w = Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
+    w = opened(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
     fid, token = _open(w, hub, ref, blob, "rana")
     stamp = json.loads(_call(w, "GET", fid, token)[2])["LastModifiedTime"]
     _call(w, "POST", fid, token, _docx(("draft", ["amara"])), x_cool_wopi_isautosave="true", x_cool_wopi_timestamp=stamp)
@@ -197,7 +195,7 @@ def test_a_comment_that_names_the_saver_sends_nothing(word):
 
 def test_a_text_document_saved_with_a_comment_mentions_too(docs):
     hub, ref, blob = docs
-    w = Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
+    w = opened(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
     after = _kept(w, hub, ref, blob, "rana", _odt(("Look at this", ["amara"])))
     got = _notices(hub, "amara")
     assert len(got) == 1 and "Look at this" in got[0]["quote"] and got[0]["anchor"].startswith("file:file:")
@@ -213,7 +211,7 @@ def test_the_editor_page_answers_collaboras_at_list_and_says_where_a_reader_comm
     hub, ref, blob = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
     app = App(hub, dev=True)
-    js = _page(app, "/static/office.js")[2].decode()
+    js = _page(app, SCRIPT)[2].decode()
     assert "'UI_Mention'" in js and "type === 'autocomplete'" in js and "'Action_Mention'" in js
     assert "/api/mentions/candidates?ref=" in js and "filter(m => m.may_read)" in js
     assert "pfx.url('/team/'" in js and "n !== asked" in js  # the page's address, under the prefix; the latest ask only
@@ -243,7 +241,7 @@ def _file_document(hub, ext: str):
 def test_the_editor_says_an_at_tells_no_one_in_exactly_the_kinds_whose_comments_nova_does_not_read(docs, mock_cool, monkeypatch):
     hub, _, _ = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
-    monkeypatch.setattr(cool.Collabora, "action", lambda self, ext, want="edit": "http://office.test/cool.html?")   # it edits them all
+    monkeypatch.setattr(of(hub).collabora.Collabora, "action", lambda self, ext, want="edit": "http://office.test/cool.html?")   # it edits them all
     app = App(hub, dev=True)
 
     def shown(path, who="rana"):
@@ -255,5 +253,5 @@ def test_the_editor_says_an_at_tells_no_one_in_exactly_the_kinds_whose_comments_
     for path in (at["ppt"], at["ppt"] + "?embed=1", at["ppt"] + "?view=1"):       # who only reads writes no comment in it
         assert not shown(path, "jo")
     assert not shown(at["ppt"] + "?view=1")
-    monkeypatch.setattr(filecomments, "READ_KINDS", (*filecomments.READ_KINDS, "ppt"))   # one list: what Nova reads is said nowhere else
+    monkeypatch.setattr(of(hub).filecomments, "READ_KINDS", (*filecomments.READ_KINDS, "ppt"))   # one list: what Nova reads is said nowhere else
     assert not shown(at["ppt"]) and shown(at["doc"])

@@ -186,7 +186,7 @@ REAL = os.environ.get("NOVA_TEST_COLLABORA_URL", "").strip()
 
 @pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
 def test_the_note_survives_a_round_trip_through_collabora(ww):
-    from nova.integrations import collabora
+    from dmslib import collabora
     data = ww.document(MD, note=["Drafted by the analyst agent.", "No person has checked it."], link=link)
     back = collabora.convert(data, "docx", "docx", url=REAL, timeout=120)
     assert back, "Collabora did not convert the file"

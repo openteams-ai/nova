@@ -11,9 +11,9 @@ import io
 import pytest
 
 from conftest import M, dms_org, make_doc
+from dmslib import EDITED_BY, collabora as cool, pptx_blank, opened
 from nova import filetext
-from nova.integrations import collabora as cool, convert, pptx_blank
-from nova.integrations.wopi import EDITED_BY, Wopi
+from nova.integrations import convert
 
 REAL = os.environ.get("NOVA_TEST_COLLABORA_URL", "").strip()
 pytestmark = pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
@@ -69,7 +69,7 @@ def cooler():
 @pytest.fixture
 def wopi(hub, cooler):
     dms_org(hub)
-    return Wopi(hub, cooler), hub
+    return opened(hub, cooler), hub
 
 
 def draft(hub, ext: str, text: str = "Quarterly review", status: str = "draft", who: str = "rana"):

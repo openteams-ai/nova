@@ -6,8 +6,8 @@ import re
 import pytest
 
 from conftest import M, tree_org
+from dmslib import filecomments
 from dmstree import NOVA, doc, read, ref, release, space, template
-from nova import filecomments
 from test_dms_fill_comments import attach
 from test_dms_required_fields import dlib, docs_of, file_of
 from test_dms_templates import document_xml, dotx, para, sdt

@@ -7233,7 +7233,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     # ------------------------------------------------------------------ files (attachments), in GridFS
     MAX_FILE = 25 * 1024 * 1024
     editor = editor_of = None  # what edits office files here, and the ``EDITING`` entry that built it (``hooks.open_editor``)
-    office_commit = None  # set by the office host: ``(member, ref)`` saves what an editor has kept but not made a version (the built-in viewer's ``commit``)
 
     _CTYPE = re.compile(r"[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*")
 
@@ -9939,7 +9938,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         makes is marked so (``_write_version``: ``commented``): it makes its member no author of the revision.
 
         ``_reply`` (with ``_commented``): the save is an agent's reply written into a comment thread of the file
-        (``Wopi.reply_in_file``, which checked that the words are as they were). It is allowed outside review, for an agent
+        (``reply`` of ``EDITING``, which checked that the words are as they were). It is allowed outside review, for an agent
         only, and then only if its grant lets it edit this type, and a locked record refuses it. An agent with internet access
         holds no such grant: its reply is let through only while the office host writes it (``web_file_reply``)."""
         rtype, rid = ref.split("/", 1)

@@ -14,7 +14,7 @@ from test_sbir_submission import (  # noqa: F401
     AGENT, PERSONS, _given_up, accepted, accepted_defined, analyst_leaving, chunks_of, comments_on, documents_of, fill_loop, left_of,
     package_docs, pf, read, running, states_of, word_field,
 )
-from nova import filecomments
+from dmslib import filecomments
 from nova.fields import ONCE
 
 

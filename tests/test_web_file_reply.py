@@ -7,10 +7,9 @@ import json
 import pytest
 
 from conftest import M
-from nova import filecomments, filetext, visibility, web_access
+from dmslib import OUTSIDE_NOTE, collabora as cool, filecomments
+from nova import filetext, visibility, web_access
 from nova.hub import Denied
-from nova.integrations import collabora as cool
-from nova.integrations.wopi import OUTSIDE_NOTE
 from nova.mentions import mentions_of
 
 from test_file_comment_store import AGENT, _first, _kept, _reply, _thread, wopi_docs  # noqa: F401 - wopi_docs is a fixture

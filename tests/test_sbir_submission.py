@@ -20,7 +20,8 @@ import pytest
 
 import defs
 from conftest import item_for, quiet, snapshot_onto
-from nova import engine as engmod, filecomments, remarks, schema, web_access, workflows
+from dmslib import filecomments
+from nova import engine as engmod, remarks, schema, web_access, workflows
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, member_ref
 from nova.web.server import App

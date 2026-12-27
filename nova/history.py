@@ -234,7 +234,7 @@ def _refs_in_value(reads: _Reads, rec, f) -> list[str]:
 
 
 def _saved_words(v: dict) -> str:
-    """What tells two files of one name apart, for a file saved again under its name (a save in Collabora): the version of the
+    """What tells two files of one name apart, for a file saved again under its name (a save in the office editor): the version of the
     record it is, and that a save of comments only changed no words. Who saved it is the row's actor."""
     return f"version {v['version']}" + (", comments only" if v.get("commented") else "")
 

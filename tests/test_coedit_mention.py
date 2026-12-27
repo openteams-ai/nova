@@ -11,10 +11,10 @@ import re
 import pytest
 
 from conftest import M, make_doc, quiet
+from dmslib import coedit as ce, of
 from nova import office_write
 from nova.agents.runner import AgentRunner, LocalClient
 from nova.models import ModelGateway
-from nova.integrations import coedit as ce
 from nova.mentions import mentions_of
 
 from test_coedit import AGENT, DOCX, NEW, OLD, PERSON, TEXT, asked, add_row, docx_parts, events, replace, stage, stage_grid, table_rows, versions  # noqa: F401 - stage, stage_grid are fixtures
@@ -179,17 +179,18 @@ def test_a_plan_that_applies_nothing_says_so_and_makes_no_version(ed):
 
 def test_a_refused_edit_is_told_in_words(ed):
     hub, w, ref, row = ed
-    real = ce.Coedit.allow
+    mine = of(hub).coedit                      # the copy the agent's round goes through
+    real = mine.Coedit.allow
 
     def allow(self, mid, *, quiet=False):
         if quiet:
             return real(self, mid, quiet=True)
-        raise ce.EditRefused("the document was sent to review a moment ago")
-    ce.Coedit.allow = allow
+        raise mine.EditRefused("the document was sent to review a moment ago")
+    mine.Coedit.allow = allow
     try:
         run(hub, [plan(replace())])
     finally:
-        ce.Coedit.allow = real
+        mine.Coedit.allow = real
     assert thread_of(hub, row) == ["I did not change the document: the document was sent to review a moment ago"]
     assert len(versions(hub, ref)) == 1
 

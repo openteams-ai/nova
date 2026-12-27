@@ -412,7 +412,7 @@ def act_agent_edit(engine, run, step, params, actor):
     it after the move, where every rule of the edit is asked of the mover then (an active person who may edit this
     draft; the document is a draft, not the revision in force; the agent is active and no web agent). What cannot be asked
     at all (nothing here edits files, no such agent, a web agent, no person's move, no unique file) never raises: it is
-    written on the record as the workflow's own note and put on the track as ``coedit.refused``, and the output says ``queued`` false and why.
+    written on the record as the workflow's own note and put on the track as refused, and the output says ``queued`` false and why.
     Returns ``{"queued": bool, "why": str, "mention": id}``."""
     from .hub import Denied, HubError
     from .mentions import mentions_of

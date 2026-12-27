@@ -435,10 +435,10 @@ def test_a_pdf_longer_than_the_stamping_cap_is_returned_whole_with_its_name_mark
 
 
 def test_collabora_is_told_to_watermark_a_superseded_document_and_only_that(dms):
-    from nova.integrations.wopi import Wopi
+    from dmslib import opened
     h = dms
     sp = space(h, "Policies")
-    w = Wopi(h, None)
+    w = opened(h, None)
     word = ref(doc(h, "sam", "Old form", sp, ("Form.docx", office("docx")), keeper="sam"))
     sam = M(h, "sam")
 
@@ -485,9 +485,9 @@ def test_a_person_who_makes_a_document_is_its_keeper_by_any_route_and_what_a_wor
 
 
 def test_a_draft_is_read_only_in_the_office_suite_for_someone_who_may_not_edit_it_and_their_save_leaves_nothing(dms):
-    from nova.integrations.wopi import Wopi
+    from dmslib import opened
     h = dms
-    w = Wopi(h, None)
+    w = opened(h, None)
     sp = space(h, "Policies")
     d = ref(doc(h, "sam", "Form", sp, ("Form.docx", office("docx")), keeper="sam"))
     a = read(h, d)["file"]
@@ -556,9 +556,9 @@ def test_dms_notify_tells_only_people_who_may_read_the_document_and_falls_back_w
 
 
 def test_opening_a_draft_in_the_office_suite_without_saving_makes_nobody_an_author_and_saving_does(dms):
-    from nova.integrations.wopi import Wopi
+    from dmslib import opened
     h = dms
-    w = Wopi(h, None)
+    w = opened(h, None)
     d = ref(doc(h, "sam", "Form", space(h, "Policies"), ("Form.docx", office("docx")), keeper="sam"))
     a = read(h, d)["file"]
     rana, sam, noor = M(h, "rana"), M(h, "sam"), M(h, "noor")

@@ -93,7 +93,7 @@ def test_the_words_under_a_heading_are_counted_to_the_next_heading_of_the_same_o
 def test_pages_over_are_refused_and_collabora_absent_is_a_note_only(dms, monkeypatch):
     from pypdf import PdfWriter
 
-    from nova.integrations import collabora
+    from nova.integrations import convert as converter
     h = dms
     pkg = pkg_with(h, {"pages": {"plan": 3}}, ("Plan", docx(para("Words"))))
     for var in ("NOVA_COLLABORA_URL", "NOVA_COLLABORA_CONVERT_URL", "NOVA_COLLABORA_DISCOVERY_URL"):
@@ -112,15 +112,15 @@ def test_pages_over_are_refused_and_collabora_absent_is_a_note_only(dms, monkeyp
             w.write(b)
             return b.getvalue()
         return convert
-    monkeypatch.setattr(collabora, "convert_url", lambda: "http://office.invalid")
+    monkeypatch.setattr(converter, "convert_url", lambda: "http://office.invalid")
     pkg2 = pkg_with(h, {"pages": {"Plan": 3}}, ("Plan", docx(para("Words"))))
-    monkeypatch.setattr(collabora, "convert", pdf_of(5))
+    monkeypatch.setattr(converter, "convert", pdf_of(5))
     said = refused(h, pkg2)
     assert "is 5 pages, 2 more than the 3" in said and " Plan " in said + " "
-    monkeypatch.setattr(collabora, "convert", pdf_of(3))
+    monkeypatch.setattr(converter, "convert", pdf_of(3))
     send(h, pkg2)
     assert status(h, pkg2) == "review"
-    monkeypatch.setattr(collabora, "convert", lambda *a, **k: None)     # a conversion that fails: a note, not a refusal
+    monkeypatch.setattr(converter, "convert", lambda *a, **k: None)     # a conversion that fails: a note, not a refusal
     assert dlib(h).package_fields.limit_problems(h, read(h, pkg2))[0] == []
 
 

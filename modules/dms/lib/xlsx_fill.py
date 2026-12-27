@@ -811,10 +811,10 @@ def recalculate(hub, data: bytes) -> bytes:
     """The workbook after one pass through Collabora (``convert(data, "xlsx", "xlsx")``), which calculates a workbook
     that has no cached values, so the numbers its formulas make are in the file; the file as it is when Collabora is not
     set up or does not answer."""
-    from nova.integrations import collabora
-    if not collabora.convert_url():
+    from nova.integrations import convert
+    if not convert.convert_url():
         return data
-    return collabora.convert(data, "xlsx", "xlsx") or data
+    return convert.convert(data, "xlsx", "xlsx") or data
 
 
 # ------------------------------------------------------------------------------------- what a field holds, and the mark

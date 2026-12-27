@@ -33,7 +33,7 @@ import urllib.parse
 import zipfile
 from xml.sax.saxutils import escape as xml_escape
 
-from . import filetext
+from nova import filetext
 
 LINK_KINDS = ("docx", "odt")  # a mention in a comment is a link to the member's page
 PLAIN_KINDS = ("xlsx", "ods", "pptx", "odp")  # a mention in a comment is the words "@<name>"

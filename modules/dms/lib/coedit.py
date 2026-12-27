@@ -78,6 +78,7 @@ fields of one whose header holds a field it does not show, which the file is aft
 are undone in the session, and the socket closes. An edit has a time limit (``EDIT_SECONDS``); past it the same happens.
 """
 
+# ruff: noqa: F821 - ``lib`` is this module's own code, put here when it is loaded
 from __future__ import annotations
 
 import json
@@ -86,15 +87,11 @@ import time
 import unicodedata
 import urllib.parse
 from contextlib import contextmanager
-from dataclasses import dataclass, field
 from html import unescape
 
-from .. import filecomments
-from .. import filetext
-from .. import ids as newid
-from ..hub import Denied, HubError, Invalid, NotFound
-from . import collabora as cool
-from . import coolws
+from nova import filetext
+from nova import ids as newid
+from nova.hub import Denied, HubError, Invalid, NotFound
 
 MAX_STEPS = 20           # steps in one plan
 MAX_QUOTE = 300          # characters of a quoted passage
@@ -345,16 +342,14 @@ def _one_line(v: str) -> str:
     return "".join(c for c in v if unicodedata.category(c) not in ("Cc", "Cs") and c not in "\ufffe\uffff").strip()
 
 
-@dataclass
 class Blank:
-    """One fill-in field to write, as :meth:`Coedit.fill_blank` was asked, checked (:func:`check_blank`)."""
-    tag: str
-    value: str
-    mark: str
-    title: str
-    choices: tuple[str, ...]
-    outside: set = field(default_factory=set)  # (tag, id) of the fields that are not in the body
-    colours: dict = field(default_factory=dict)  # (tag, id) -> the colour of a field's words, as the file has it
+    """One fill-in field to write, as :meth:`Coedit.fill_blank` was asked, checked (:func:`check_blank`). A plain class: a module's
+    lib/ code is not an importable module, which dataclasses need."""
+
+    def __init__(self, tag: str, value: str, mark: str, title: str, choices: tuple[str, ...]):
+        self.tag, self.value, self.mark, self.title, self.choices = tag, value, mark, title, choices
+        self.outside: set = set()    # (tag, id) of the fields that are not in the body
+        self.colours: dict = {}      # (tag, id) -> the colour of a field's words, as the file has it
 
 
 def check_blank(tag, value, mark, title="", choices=()) -> Blank:
@@ -416,7 +411,7 @@ class CoolSocket:
 
     def __init__(self, base: str, origin: str, *, deadline: float):
         self.base, self.origin, self.deadline = base.rstrip("/"), origin, deadline
-        self.sock: coolws.Socket | None = None
+        self.sock: lib.coolws.Socket | None = None
         self.log: list[str] = []
         self.kind = ""     # what Collabora opened the document as: "text", "spreadsheet", ...
 
@@ -452,11 +447,11 @@ class CoolSocket:
         host = self.base.split("://", 1)[1]
         at = self.mark()
         try:
-            self.sock = coolws.Socket(f"{scheme}://{host}/cool/{urllib.parse.quote(docurl, safe='')}/ws?WOPISrc={src}&compat=/ws",
+            self.sock = lib.coolws.Socket(f"{scheme}://{host}/cool/{urllib.parse.quote(docurl, safe='')}/ws?WOPISrc={src}&compat=/ws",
                                       headers={"Origin": self.origin}, timeout=self._left(JOIN_SECONDS))
             self.sock.send("coolclient 0.1")
             self.sock.send(f"load url={docurl} accessibilitystate=false lang=en timezone=UTC deviceFormFactor=desktop")
-        except (OSError, coolws.Closed) as exc:
+        except (OSError, lib.coolws.Closed) as exc:
             raise Stopped("socket", f"Collabora could not be joined: {exc}") from exc
         return self.wait(lambda m: m.startswith("status:") or (m.startswith("error:") and "kind=docunloading" in m), JOIN_SECONDS,
                          "the document to load", since=at)
@@ -468,7 +463,7 @@ class CoolSocket:
         """Read one message (kept in ``log``) within ``seconds``; None when none came."""
         try:
             msg = self.sock.recv(seconds)
-        except coolws.Closed as exc:
+        except lib.coolws.Closed as exc:
             raise Stopped("socket", f"Collabora closed the session: {exc}") from exc
         if isinstance(msg, str):
             self.log.append(msg)
@@ -505,7 +500,7 @@ class CoolSocket:
         at = self.mark()
         try:
             self.sock.send(f"uno {command}" + (" " + json.dumps(args) if args else ""))
-        except (OSError, coolws.Closed) as exc:
+        except (OSError, lib.coolws.Closed) as exc:
             raise Stopped("socket", f"Collabora closed the session: {exc}") from exc
         return at
 
@@ -513,7 +508,7 @@ class CoolSocket:
         at = self.mark()
         try:
             self.sock.send(line)
-        except (OSError, coolws.Closed) as exc:
+        except (OSError, lib.coolws.Closed) as exc:
             raise Stopped("socket", f"Collabora closed the session: {exc}") from exc
         return at
 
@@ -539,20 +534,14 @@ FIND, REPLACE = 0, 2   # SvxSearchCmd: the search item's commands that are used 
 
 
 # ------------------------------------------------------------------------------------------------ one edit
-@dataclass
 class Edit:
     """What one edit is, once it is allowed: the mention, the agent, the one whose comment it is, the file."""
-    id: str
-    mention: dict
-    agent: dict
-    writer: dict
-    ref: str
-    field: str
-    sess: dict
-    deadline: float
-    token: str = ""
-    ttl: int = 0
-    steps: list[dict] = field(default_factory=list)
+
+    def __init__(self, id: str, mention: dict, agent: dict, writer: dict, ref: str, field: str, sess: dict, deadline: float):
+        self.id, self.mention, self.agent, self.writer = id, mention, agent, writer
+        self.ref, self.field, self.sess, self.deadline = ref, field, sess, deadline
+        self.token, self.ttl = "", 0
+        self.steps: list[dict] = []
 
 
 class Coedit:
@@ -612,7 +601,7 @@ class Coedit:
         try:
             rec = hub.read_record(writer, ref)
             fld, att = self._file_of(row, rec, rtype)
-            ext = cool.extension(att.get("name") or "", att.get("contentType") or "")
+            ext = lib.collabora.extension(att.get("name") or "", att.get("contentType") or "")
             if ext not in TEXT_KINDS | SHEET_KINDS:
                 refuse(f"{att.get('name') or 'this file'} is not a text document or a workbook: the agent edits Word and Excel files")
             if w.only_in_force(writer, ref):
@@ -633,7 +622,7 @@ class Coedit:
             hub.read_record(agent, ref)
             if not hub.allowed(agent, "edit", ("type", rtype)):
                 refuse(f"{agent['name']} may not change {hub.records_words(rtype)}, so it cannot edit this document")
-            from ..mentions import mentions_of
+            from nova.mentions import mentions_of
             mentions_of(hub)._reach_checks(agent, ref)
         except EditRefused:
             raise
@@ -800,7 +789,7 @@ class Coedit:
         hub, w = self.hub, self.wopi
         who, run = ed.agent, ed.mention.get("run")
         base = {"mention": mention_id, "edit": ed.id, **_step_of(ed.mention)}
-        if cool.extension(ed.sess["name"], ed.sess.get("contentType") or "") != "docx":
+        if lib.collabora.extension(ed.sess["name"], ed.sess.get("contentType") or "") != "docx":
             why = f"{ed.sess['name']} is not a Word file (.docx): only a Word file's fill-in fields are filled"
             hub.db.surviving(lambda: hub.track.append(who, "coedit.refused", ed.ref, run_id=run, data={**base, "why": why[:300]}))
             raise EditRefused(why)
@@ -938,7 +927,7 @@ class Coedit:
                     sock.settle(SETTLE_SECONDS)
                     if not self._read_state(sock)["track"]:
                         self._set_track(sock, True)
-                except (Stopped, OSError, coolws.Closed):
+                except (Stopped, OSError, lib.coolws.Closed):
                     pass
             raise
         if was:
@@ -1050,7 +1039,7 @@ class Coedit:
                 for i in ours:
                     before[i] = {**before[i], "content": blank.mark}
                 return self._blank_again(sock, blank, before, ours)
-        except (Stopped, OSError, coolws.Closed):
+        except (Stopped, OSError, lib.coolws.Closed):
             return False
 
     # -------------------------------------------------------------------------------------------- a reply in a comment thread
@@ -1085,7 +1074,7 @@ class Coedit:
         try:
             rec = hub.read_record(writer, ref)
             fld, att = self._file_of(row, rec, rtype)
-            ext = cool.extension(att.get("name") or "", att.get("contentType") or "")
+            ext = lib.collabora.extension(att.get("name") or "", att.get("contentType") or "")
             if ext not in TEXT_KINDS:
                 raise EditRefused(f"{att.get('name') or 'this file'} is not a text document: a reply is sent live in Word and text documents")
             if w.only_in_force(writer, ref):
@@ -1095,7 +1084,7 @@ class Coedit:
             hub.require_allowed(agent, "view", ("type", rtype), "read this record")
             hub.read_record(agent, ref)
             hub.require_allowed(agent, "edit", ("type", rtype), f"reply in a comment of {hub.records_words(rtype)}")
-            from ..mentions import mentions_of
+            from nova.mentions import mentions_of
             mentions_of(hub)._reach_checks(agent, ref)
         except EditRefused:
             raise
@@ -1195,8 +1184,8 @@ class Coedit:
         it is not in the file, or the editor's list does not tell it apart."""
         w = self.wopi
         got = self.hub.db.get_file(w.current_blob(w.db.get(ed.sess["_id"])))
-        ext = cool.extension(ed.sess["name"], ed.sess.get("contentType") or "")
-        mine = next((c for c in filecomments.comments_in(got[0], ext) if c["key"] == key), None) if got else None
+        ext = lib.collabora.extension(ed.sess["name"], ed.sess.get("contentType") or "")
+        mine = next((c for c in lib.filecomments.comments_in(got[0], ext) if c["key"] == key), None) if got else None
         if not mine:
             raise Stopped("gone", "the comment this answers is not in the document now")
         listed: list[dict] = []
@@ -1222,17 +1211,16 @@ class Coedit:
     def _noted(self, ed: Edit, reply: dict) -> None:
         """The reply, as the saved file holds it, is noted as sent (to its own author only), so no later save of the file
         sends its words on to anyone: as ``Wopi._write_reply`` does."""
-        from . import wopi as wopi_mod
         w, hub = self.wopi, self.hub
         sess = w.db.get(ed.sess["_id"])
         got = hub.db.get_file(w.current_blob(sess))
-        ext = cool.extension(sess["name"], sess.get("contentType") or "")
-        for c in filecomments.comments_in(got[0], ext) if got else []:
+        ext = lib.collabora.extension(sess["name"], sess.get("contentType") or "")
+        for c in lib.filecomments.comments_in(got[0], ext) if got else []:
             if c["author"] == ed.agent["name"] and c["parent"] == reply["parent"] and _plain(c["text"]) == _plain(reply["text"]):
                 hub.db.file_comments.insert({
                     "_id": f"{ed.ref}|{ed.field}|{c['sent_key']}", "ref": ed.ref, "field": ed.field, "key": c["key"],
                     "sent_key": c["sent_key"], "thread": "", "by": ed.agent["id"], "sent_to": [ed.agent["id"]],
-                    "at": wopi_mod._iso(wopi_mod._now())})
+                    "at": lib.wopi._iso(lib.wopi._now())})
                 return
 
     def _alive(self, ed: Edit, sock) -> None:
@@ -1535,7 +1523,7 @@ class Coedit:
                 self._set_track(sock, False)
             sock.wait(lambda m: False, 0.5, "", required=False)
             return hasattr(sock, "first") and self._words(sock).replace(ZWJ, "") == sock.first
-        except (Stopped, OSError, coolws.Closed):
+        except (Stopped, OSError, lib.coolws.Closed):
             return False
 
     # -------------------------------------------------------------------------------------------- saving

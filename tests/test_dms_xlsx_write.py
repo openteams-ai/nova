@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from dmslib import collabora as cool
 from nova import pack as packmod
-from nova.integrations import collabora as cool
 
 ROOT = Path(__file__).resolve().parents[1]
 COLUMNS = [{"header": "Topic", "width": 18}, {"header": "Title", "width": 40, "wrap": True},

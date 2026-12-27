@@ -16,11 +16,8 @@ import pytest
 
 import coedit_host as H
 from conftest import M
-from nova import filecomments
+from dmslib import coedit as ce, collabora as cool, filecomments, opened
 from nova import pack as packmod
-from nova.integrations import coedit as ce
-from nova.integrations import collabora as cool
-from nova.integrations.wopi import Wopi
 from nova.live import Live
 from test_coedit_blank import MARK, _sdt, fill as fill_live, person_saves, saved_bytes, staged, type_over
 from test_dms_templates import W, dms, docx, document_xml, fake, para, release as release_template, sdt, tree  # noqa: F401 - fixtures
@@ -691,7 +688,7 @@ def test_five_fills_in_a_row_with_a_real_collabora_keep_every_figure_as_it_was_p
 def editor_save(hub, ref: str, find: str, type_instead: str) -> None:
     """A person opens the document in the editor, types ``type_instead`` over ``find`` and saves."""
     hub._live = Live(hub)
-    w = Wopi(hub, cool.Collabora(H.CODE_URL, f"http://{H.BRIDGE}:{H.free_port()}"))
+    w = opened(hub, cool.Collabora(H.CODE_URL, f"http://{H.BRIDGE}:{H.free_port()}"))
     host = H.WopiHost(w, ref)
     try:
         sam = M(hub, "sam")

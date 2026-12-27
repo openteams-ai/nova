@@ -13,7 +13,7 @@ Configuration is by environment (the names are Collabora's, and stay):
 
 ``extension`` and ``mime_of`` say what kind of office file a name or content type is. The limits and the pause after the
 converter could not be reached are module values (``MAX_UPLOAD``, ``MAX_CONVERTED``, ``CONVERT_TIMEOUT``, ``DOWN_FOR``), and
-the editor's template calls (``collabora.py``) share them and the pause."""
+the editor's template calls share them and the pause."""
 
 from __future__ import annotations
 

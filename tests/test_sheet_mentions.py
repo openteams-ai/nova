@@ -11,10 +11,8 @@ import zipfile
 import pytest
 
 from conftest import M, make_doc
+from dmslib import SCRIPT, collabora as cool, filecomments, opened
 from nova.hub import member_ref
-from nova import filecomments
-from nova.integrations import collabora as cool
-from nova.integrations.wopi import Wopi
 from nova.web.server import App
 
 from test_office import _page, docs, mock_cool  # noqa: F401 - the fixtures of the office tests
@@ -68,7 +66,7 @@ def sheets(docs):
     hub, _, _ = docs
     for mid, name in (("jo", "Sarah Martin"), ("liam", "Avery Tremblay")):
         hub.db.members.update({"_id": mid}, {"$set": {"name": name}})
-    return hub, Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
+    return hub, opened(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
 
 
 def _record(hub, ext: str, data: bytes) -> tuple[str, str]:
@@ -341,7 +339,7 @@ def test_the_editor_of_a_sheet_and_a_deck_answers_collabora_with_names_and_shows
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
     ref, blob = _record(hub, ext, _fixture(ext))
     app = App(hub, dev=True)
-    js = _page(app, "/static/office.js")[2].decode()
+    js = _page(app, SCRIPT)[2].decode()
     assert "'UI_Mention'" in js and "'Action_Mention'" in js and "filter(m => m.may_read)" in js
     assert "holds_no_links" not in js and "Mentions work in text documents" not in js and "document.body.dataset.kind" not in js
     page = _page(app, f"/records/{ref}/office/file/{blob}")[2].decode()

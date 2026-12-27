@@ -1,4 +1,4 @@
-"""Collabora passed through Nova under the app's address (nova/web/coolpass.py): the refused paths in every spelling, the
+"""Collabora passed through Nova under the app's address (modules/dms/lib/coolpass.py): the refused paths in every spelling, the
 headers that are not sent on, the framing a request may have, the prefix, a websocket, and the one header changed."""
 
 import socket
@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from nova.web import coolpass
+from dmslib import coolpass
 
 PREFIX = "/u/owner/nova"
 DOC = "http%3A%2F%2F127.0.0.1%3A8200%2Fwopi%2Ffiles%2Fabc123%3Faccess_token%3Dx"  # a document, as coolwsd names it

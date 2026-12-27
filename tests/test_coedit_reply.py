@@ -18,11 +18,9 @@ import urllib.parse
 import pytest
 
 from conftest import M, make_doc, dms_org
-from nova import filecomments, filetext
+from dmslib import REPLIED_BY, coedit as ce, collabora as cool, filecomments, opened
+from nova import filetext
 from nova.hub import member_ref
-from nova.integrations import collabora as cool
-from nova.integrations import coedit as ce
-from nova.integrations.wopi import Wopi, REPLIED_BY
 from nova.live import Live
 from nova.mentions import mentions_of
 
@@ -49,7 +47,7 @@ def stage_file(hub, ext):
     ref = f"Document/{rec['id']}"
     hub.authz.write([("group:document-author", "member", member_ref(AGENT))])
     hub._live = Live(hub)
-    w = Wopi(hub, cool.Collabora(H.CODE_URL, f"http://{H.BRIDGE}:{H.free_port()}"))
+    w = opened(hub, cool.Collabora(H.CODE_URL, f"http://{H.BRIDGE}:{H.free_port()}"))
     host = H.WopiHost(w, ref)
     try:
         yield hub, w, ref, asked(hub, ref)
@@ -230,7 +228,7 @@ def ready(docs, mock_cool):
     """A draft document of rana's, a Wopi with a stand-in socket, and the agent let change documents (its grant)."""
     hub, ref, blob = docs
     hub.authz.write([("scheme:documents", "editor", member_ref(AGENT))])
-    w = Wopi(hub, cool.Collabora(mock_cool, "http://hub.test"))
+    w = opened(hub, cool.Collabora(mock_cool, "http://hub.test"))
     hub.editor = w
     w.reply_transport = Seats(w)
     yield hub, ref, blob, w

@@ -885,7 +885,7 @@ def _long_odt_with_comment(agent_id, words):
     the agent (as Collabora writes a mention) on its first line."""
     import io
     import zipfile
-    from nova.integrations import collabora as cool
+    from dmslib import collabora as cool
     from test_office_comments import HOST
     note = ('<office:annotation office:name="a"><dc:creator>Jo</dc:creator><dc:date>2026-12-15T09:00:00</dc:date><text:p>'
             f'<text:a xlink:href="{HOST}/team/{agent_id}">@{agent_id}</text:a> {words}</text:p></office:annotation>')

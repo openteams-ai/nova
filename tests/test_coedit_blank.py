@@ -13,12 +13,9 @@ from html import unescape
 import pytest
 
 from conftest import M, make_doc, dms_org
-from nova import filecomments
+from dmslib import coedit as ce, collabora as cool, filecomments, opened
 from nova import pack as packmod
 from nova.hub import Denied, Invalid, member_ref
-from nova.integrations import collabora as cool
-from nova.integrations import coedit as ce
-from nova.integrations.wopi import Wopi
 from nova.live import Live
 
 import coedit_host as H
@@ -123,7 +120,7 @@ def staged(hub, data):
     ref = f"Document/{make_doc(hub, M(hub, PERSON), {'title': 'Visit', 'number': 'SOP-092', 'status': 'draft', 'file': att})['id']}"
     hub.authz.write([("group:document-author", "member", member_ref(AGENT))])
     hub._live = Live(hub)
-    w = Wopi(hub, cool.Collabora(H.CODE_URL, f"http://{H.BRIDGE}:{H.free_port()}"))
+    w = opened(hub, cool.Collabora(H.CODE_URL, f"http://{H.BRIDGE}:{H.free_port()}"))
     host = H.WopiHost(w, ref)
     try:
         yield hub, w, host, ref, asked(hub, ref)
@@ -328,7 +325,7 @@ def test_only_a_word_file_is_filled(hub, name, kind):
     ref = f"Document/{make_doc(hub, M(hub, PERSON), {'title': 'Sheet', 'number': 'SOP-093', 'status': 'draft', 'file': att})['id']}"
     hub.authz.write([("group:document-author", "member", member_ref(AGENT))])
     hub._live = Live(hub)
-    w = Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
+    w = opened(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
     row = asked(hub, ref)
     with pytest.raises(ce.EditRefused) as exc:
         ce.Coedit(w, transport=never).fill_blank(row["id"], "host", "Ann", mark=MARK, title="Host")

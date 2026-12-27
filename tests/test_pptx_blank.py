@@ -1,4 +1,4 @@
-"""The blank .pptx (``nova/integrations/pptx_blank.py``, issue #120 phase 0): a valid package with the parts PowerPoint and
+"""The blank .pptx (``modules/dms/lib/pptx_blank.py``, issue #120 phase 0): a valid package with the parts PowerPoint and
 Impress need, the same bytes every time. The last test asks a real Collabora (NOVA_TEST_COLLABORA_URL) to open it and
 make a PDF, and is skipped without one."""
 
@@ -11,7 +11,7 @@ import zipfile
 
 import pytest
 
-from nova.integrations import pptx_blank
+from dmslib import pptx_blank
 
 REQUIRED = ["[Content_Types].xml", "_rels/.rels", "ppt/presentation.xml", "ppt/_rels/presentation.xml.rels",
             "ppt/slideMasters/slideMaster1.xml", "ppt/slideLayouts/slideLayout1.xml", "ppt/slides/slide1.xml",
@@ -65,6 +65,6 @@ REAL = os.environ.get("NOVA_TEST_COLLABORA_URL", "").strip()
 @pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
 def test_collabora_opens_the_blank_and_makes_a_pdf():
     from nova import filetext
-    from nova.integrations import collabora
+    from dmslib import collabora
     pdf = collabora.convert(pptx_blank.blank(), "pptx", "pdf", url=REAL, timeout=120)
     assert pdf and pdf[:5] == b"%PDF-" and filetext.pdf_page_count(pdf) == 1

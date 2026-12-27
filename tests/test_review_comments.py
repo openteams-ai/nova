@@ -8,10 +8,10 @@ import zipfile
 import pytest
 
 from conftest import M
+from dmslib import COMMENTS_ONLY, SCRIPT, opened
 from dmstree import decide, doc, read, ref, space, status
 from nova import filetext, schema
 from nova.hub import Denied
-from nova.integrations.wopi import COMMENTS_ONLY, Wopi
 from nova.web.server import App
 from nova.workflows import DefinitionError
 
@@ -88,7 +88,7 @@ class Review:
 
     def __init__(self, h, name="Sign-in.docx", raw=None, who="liam"):
         self.h = h
-        self.w = Wopi(h, None)
+        self.w = opened(h, None)
         self.d = ref(doc(h, "sam", "Sign-in", space(h, "Policies"), (name, raw if raw is not None else docx()), keeper="sam"))
         h.update_record(M(h, "sam"), self.d, {"status": "review"})
         h.engine.claim(M(h, who), approval(h, self.d)["id"])
@@ -181,7 +181,7 @@ def test_comments_an_autosave_holds_become_a_version_before_the_move_that_follow
     code, _, _ = review.w.put_file(m, claims, sess, {"x-cool-wopi-isautosave": "true", "x-cool-wopi-timestamp": sess["modified"]},
                                    docx(comments=["Autosaved note"]))
     assert code == 200 and review.file()["blob"] == review.blob   # a working copy, no version yet
-    review.w.commit_pending(M(h, "rana"), review.d)               # what a move asks first (``office_commit``), made a version as liam
+    review.w.commit_pending(M(h, "rana"), review.d)               # what a move asks first (the viewer's ``commit``), made a version as liam
     assert review.file()["blob"] != review.blob and h.revision_authors(review.d) == {"sam"}
     last = h.db.record_versions.find_one({"type": "Document", "id": review.d.split("/")[1]}, sort=[("version", -1)])
     assert last["actor"] == "liam" and last["commented"] is True
@@ -320,7 +320,7 @@ def test_the_editor_page_says_the_reviewer_comments_and_a_reader_is_pointed_to_t
         page = _page(app, path, who)[2].decode()
         assert hint not in page and "data-comments" not in page and "To comment, use the comments on this record." in page
         assert hint not in _page(app, path + "?embed=1", who)[2].decode()
-    js = _page(app, "/static/office.js")[2].decode()
+    js = _page(app, SCRIPT)[2].decode()
     assert "/saves" in js and "office-refused" in js and "s.why" in js   # the page asks how the last save went and says it
     record = _page(app, f"/records/{review.d}", "liam")[2].decode()
     assert "?embed=1" in record and "view=1&amp;embed=1" not in record   # the frame on the record's page is the editable one

@@ -1,8 +1,8 @@
 """What a module's pack.py may add to the web server, a record's page and the install's checks (``nova/hooks.py``), walked over
 the stage module of tests/packs/hook-modules (invented and neutral): one route of each kind (``ROUTES``: an address with
 its own access, a pass-through, a segment under a record), a viewer for the invented extension .nvw (``VIEWERS``), a
-self-check (``SELFCHECKS``) and an environment variable (``ENV``). The core's own office editor goes through the same
-tables (its own tests, tests/test_office*.py and tests/test_coolpass.py, are unchanged)."""
+self-check (``SELFCHECKS``) and an environment variable (``ENV``). The office editor Nova ships is document control's, in the
+same tables (tests/test_dms_editor.py)."""
 
 import copy
 import json
@@ -171,7 +171,7 @@ def stage_copy(tmp_path, old: str, new: str) -> Path:
     ('"NOVA_STAGE_URL"', '"STAGE_URL"', "names start with NOVA_"),
     ('"kind": "pass"', '"kind": "tunnel"', "kind is one of"),
     ('"segment": "stage-note"', '"segment": "files"', "an address of the hub's own"),
-    ('"segment": "stage-note"', '"segment": "office"', "an address of the hub's own"),
+    ('"segment": "stage-note"', '"segment": "workflow"', "an address of the hub's own"),
 ])
 def test_a_route_a_viewer_or_a_name_that_is_not_allowed_is_refused_at_install(tmp_path, old, new, words):
     with pytest.raises(ValueError, match=re.escape(words)):
@@ -194,11 +194,9 @@ def test_a_module_may_not_take_what_another_part_serves(pier):
     for tables, words in [
         ({"routes": {"stage2.x": {**own, "prefix": ["/stage-own/more/"]}}}, "clashes with /stage-own/"),    # under another's
         ({"routes": {"stage2.x": {**own, "prefix": ["/stage/"]}}}, None),                                        # its own, free
-        ({"routes": {"stage2.x": {**own, "prefix": ["/wopi/"]}}}, "clashes with /wopi/"),                       # a built-in one
         ({"routes": {"stage2.x": {"kind": "record", "segment": "stage-note", "handle": own["handle"], "methods": ["GET"]}}},
          "stage-note is already served"),
         ({"viewers": {"stage2.v": {**stage.viewers["stage.viewer"]}}}, ".nvw is already shown by stage.viewer"),
-        ({"viewers": {"stage2.v": {**stage.viewers["stage.viewer"], "extensions": ["docx"]}}}, ".docx is already shown"),
     ]:
         m = other(**tables)
         if words is None:
@@ -208,11 +206,11 @@ def test_a_module_may_not_take_what_another_part_serves(pier):
         assert {k: dict(getattr(pier.pack, k)) for k in packmod.CODE_TABLES} == before   # a refused module changes nothing
 
 
-def test_no_id_is_the_built_in_entries(tmp_path):
+def test_no_id_starts_with_the_cores_name(tmp_path):
     dest = stage_copy(tmp_path, '"stage.note"', '"core.office"')
-    with pytest.raises(ValueError, match="built-in entries"):
+    with pytest.raises(ValueError, match="are no module's"):
         packmod.load_module(str(dest))
-    with pytest.raises(ValueError, match="built-in entries"):
+    with pytest.raises(ValueError, match="are no module's"):
         hooks.read_viewers({"core.office": {}}, None, "x")
 
 
@@ -364,9 +362,11 @@ def test_a_modules_environment_is_listed_in_the_help(capsys):
     with pytest.raises(SystemExit):
         cli.main(["--help"])
     out = capsys.readouterr().out
-    assert "NOVA_STAGE_URL  where the stage answers" in out and "NOVA_COLLABORA_URL" in out
+    assert "NOVA_STAGE_URL  where the stage answers" in out
+    assert "NOVA_COLLABORA_CONVERT_URL" in out and "NOVA_COLLABORA_URL " not in out   # the core's converter; the editor is no module here
 
 
 def test_an_edited_by_that_raises_is_left_out(pier, monkeypatch):
     monkeypatch.setitem(pier.pack.viewers["stage.viewer"], "edited_by", lambda: _broken())
-    assert hooks.edited_by(pier.pack) and "Edited on the stage by " not in hooks.edited_by(pier.pack)
+    monkeypatch.setitem(pier.pack.viewers, "pit.viewer", {"extensions": ["nvq"], "edited_by": "Edited in the pit by "})
+    assert hooks.edited_by(pier.pack) == ["Edited in the pit by "]

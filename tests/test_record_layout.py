@@ -10,6 +10,7 @@ import re
 import pytest
 
 from conftest import M, make_doc
+from dmslib import SCRIPT
 from nova.web.server import App
 from test_office import docs, mock_cool, _page  # noqa: F401 - fixtures
 from test_rules import _in_force
@@ -315,17 +316,17 @@ def test_the_frame_is_kept_from_taking_focus_and_skip_links_stand_before_and_aft
 def test_back_from_the_editor_the_embedded_view_opens_the_file_as_it_is_now(docs, mock_cool, monkeypatch):
     """An address drawn before the editor saved names the file as it was: it is sent to the record's file now, whichever
     way it came (a page left open, the way back from "Edit together")."""
-    from nova.integrations import collabora as cool
+    from dmslib import collabora as cool
     hub, ref, blob = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
     monkeypatch.setenv("NOVA_WOPI_BASE", "http://172.17.0.1:8204")
     app = App(hub, dev=True)
     old = f"/records/{ref}/office/file/{blob}?view=1&embed=1"
     assert _page(app, old)[0] == 200
-    sess = app.wopi.open(M(hub, "rana"), ref, "file", blob)
+    sess = hub.editor.open(M(hub, "rana"), ref, "file", blob)
     new = hub.add_file(M(hub, "rana"), "Document", cool.blank_document("odt") + b" ", "Visitors.odt", cool.mime_of("odt"))
-    app.wopi.db.update({"_id": sess["_id"]}, {"$set": {"working": new["blob"]}})
-    app.wopi.commit(M(hub, "rana"), app.wopi.open(M(hub, "rana"), ref, "file", blob))   # the editor saved a new version
+    hub.editor.db.update({"_id": sess["_id"]}, {"$set": {"working": new["blob"]}})
+    hub.editor.commit(M(hub, "rana"), hub.editor.open(M(hub, "rana"), ref, "file", blob))   # the editor saved a new version
     assert hub.records.read(*ref.split("/", 1))["file"]["blob"] == new["blob"]
     code, headers, _ = _page(app, old)
     assert code == 303 and headers["Location"] == f"/records/{ref}/office/file/{new['blob']}?view=1&embed=1"
@@ -399,7 +400,7 @@ def test_the_office_pages_carry_the_prefix_and_say_same_origin_in_tapas_mode(doc
             if value.startswith("/") and not value.startswith("//"):
                 assert value.startswith(PREFIX + "/"), (query, tag, attr, value)
         assert f'href="{PREFIX}/static/app.css"' in text or "embed" in query
-        assert f'src="{PREFIX}/static/office.js"' in text
+        assert f'src="{PREFIX}{SCRIPT}"' in text
         assert f'data-back="{PREFIX}/records/' in text
         # the page script is there, and the policy lets exactly that script run
         script = re.search(r"<script>(.*?)</script>", text, re.S).group(1)

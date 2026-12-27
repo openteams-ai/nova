@@ -786,7 +786,7 @@ def test_the_two_person_rule_covers_whatever_was_written_below_since_the_last_si
 
 # ------------------------------------------------------------------------------------------------ office, page, tree
 def test_the_office_opens_what_a_package_holds_locked_or_frozen_read_only(yard):
-    from nova.integrations import wopi
+    from dmslib import wopi
     h = yard
     b = binder(h)
     a = leaf(h, b)

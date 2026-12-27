@@ -11,7 +11,7 @@ Three kinds of source:
   point inside the file, and outside ``url()`` references. A document type declaration is refused, so no entity can expand.
 
 Every SVG that comes back, whatever its source, has been through the cleaner. Standard library only; the PNG comes from
-Collabora's conversion (nova.integrations.collabora.convert), sized for print.
+Collabora's conversion (nova.integrations.convert), sized for print.
 
 :data:`GUIDE` says how a figure should look, and is what an agent reads before it writes one; :func:`check` says what is
 wrong with a figure's source (:func:`problems`, with a drawn one)."""
@@ -1238,8 +1238,8 @@ def _converter(hub_or_collabora):
     ``convert``), else Nova's Collabora integration."""
     if hub_or_collabora is not None and callable(getattr(hub_or_collabora, "convert", None)):
         return hub_or_collabora
-    from nova.integrations import collabora
-    return collabora
+    from nova.integrations import convert
+    return convert
 
 
 def _drawn(kind: str, source, timeout: float | None) -> bytes:

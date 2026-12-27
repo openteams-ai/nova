@@ -69,9 +69,9 @@ def sound(server, monkeypatch):
     return env, server
 
 
-def run(env, port):
+def run(env, port, modules=None):
     out = io.StringIO()
-    code = selfcheck.main(port=port, env=env, out=out)
+    code = selfcheck.main(port=port, env=env, out=out, modules=modules)
     return code, out.getvalue()
 
 
@@ -351,7 +351,7 @@ def test_anchors_that_are_not_a_database_or_do_not_answer_are_named(live, monkey
 def test_no_check_writes_and_none_asks_as_a_person(live, server):
     """The self-check only reads: it writes no record, event, request or pick, and sends no ``X-Tapas-*`` header."""
     hub, app, port = live
-    assert [n for n, _ in selfcheck.CHECKS] == ["nova answers", "mongo", "secrets", "search", "frames", "collabora", "outside hosts",
+    assert [n for n, _ in selfcheck.CHECKS] == ["nova answers", "mongo", "secrets", "search", "frames", "outside hosts",
                                                 "no viewer is refused", "anchors", "sandbox", "prefix", "modules"]
     assert not [n for n, fn in selfcheck.CHECKS if getattr(fn, "writes", False)]
     import inspect
@@ -437,43 +437,50 @@ def _with_cool(env, port):
             "NOVA_COLLABORA_DISCOVERY_URL": f"http://{local}/u/o/nova/cool"}
 
 
-def test_collabora_in_the_pod_is_checked_for_docx_xlsx_and_pptx_viewing(sound, cool_server):
+@pytest.fixture
+def editor():
+    """The module whose check this is (document control's office editor), as the server names it to the self-check."""
+    from nova import pack as packmod
+    return [packmod.load_module("dms")]
+
+
+def test_collabora_in_the_pod_is_checked_for_docx_xlsx_and_pptx_viewing(sound, cool_server, editor):
     env, port = sound
     served, cport = cool_server
-    code, text = run(_with_cool(env, cport), port)
+    code, text = run(_with_cool(env, cport), port, editor)
     assert code == 0, text
     assert "nova selfcheck: note: collabora: coolwsd answers on 127.0.0.1:" in text
     assert ".docx, .xlsx and .pptx" in text
     assert "AQAB" not in text and "https://apps.example.org" not in text  # it prints no key and no address of the app
 
 
-def test_collabora_that_does_not_answer_or_cannot_view_is_named(sound, cool_server):
+def test_collabora_that_does_not_answer_or_cannot_view_is_named(sound, cool_server, editor):
     env, port = sound
     served, cport = cool_server
     served["xlsx"] = ""
-    code, text = run(_with_cool(env, cport), port)
+    code, text = run(_with_cool(env, cport), port, editor)
     assert code == 1 and "  collabora: coolwsd's discovery does not offer to view .xlsx" in text
     served["code"] = 404
-    code, text = run(_with_cool(env, cport), port)
+    code, text = run(_with_cool(env, cport), port, editor)
     assert code == 1 and "  collabora: coolwsd does not answer on 127.0.0.1:" in text
     bad = {**_with_cool(env, cport), "NOVA_COLLABORA_LOCAL": "10.0.0.5:9982"}
-    code, text = run(bad, port)
+    code, text = run(bad, port, editor)
     assert code == 1 and "is not a loopback address" in text
 
 
-def test_collabora_whose_discovery_lacks_pptx_is_named_as_lacking_it(sound, cool_server):
+def test_collabora_whose_discovery_lacks_pptx_is_named_as_lacking_it(sound, cool_server, editor):
     env, port = sound
     served, cport = cool_server
     served["pptx"] = ""
-    code, text = run(_with_cool(env, cport), port)
+    code, text = run(_with_cool(env, cport), port, editor)
     assert code == 1 and "  collabora: coolwsd's discovery does not offer to view .pptx\n" in text
     served["xlsx"] = ""
-    code, text = run(_with_cool(env, cport), port)
+    code, text = run(_with_cool(env, cport), port, editor)
     assert code == 1 and "does not offer to view .xlsx and .pptx" in text
 
 
-def test_without_collabora_nothing_is_said_unless_the_start_turned_it_off(sound):
+def test_without_collabora_nothing_is_said_unless_the_start_turned_it_off(sound, editor):
     env, port = sound
-    assert run(env, port)[1] == "nova selfcheck: passed (commit abc123def456)\n"
-    code, text = run({**env, "NOVA_COLLABORA_OFF": "coolwsd did not answer in 90 s"}, port)
+    assert run(env, port, editor)[1] == "nova selfcheck: passed (commit abc123def456)\n"
+    code, text = run({**env, "NOVA_COLLABORA_OFF": "coolwsd did not answer in 90 s"}, port, editor)
     assert code == 0 and "note: collabora: Collabora is off in this pod: coolwsd did not answer in 90 s" in text

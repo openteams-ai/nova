@@ -467,7 +467,8 @@ def test_no_page_but_the_office_page_sets_a_referrer_policy(hub, app, tapas_mode
     (internal/gateway/proxy/proxy.go), so a policy that drops or cuts it breaks every fetch Nova's pages make."""
     root = Path(pfx.__file__).parent
     pattern = re.compile(r"referrer-?policy|name=[\"']referrer|referrerpolicy", re.I)
-    found = {f.name for f in root.glob("*.py") if f.name != "prefix.py" and pattern.search(f.read_text())}
+    editor = root.parent.parent / "modules" / "dms" / "lib"   # document control's pages are Nova's too
+    found = {f.name for f in [*root.glob("*.py"), *editor.glob("*.py")] if f.name != "prefix.py" and pattern.search(f.read_text())}
     assert found == {"office_pages.py", "portal_app.py", "coolpass.py"}, found  # the portal is a process of its own
     for path in PAGES:
         code, h, page = get(app, hub, path)

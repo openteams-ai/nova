@@ -372,7 +372,7 @@ def test_a_width_query_never_applies_more_widely_than_it_was_written():
     assert snap("@media (min-width:700px){.a{}}") == "@media (min-width:901px){.a{}}"       # min goes up
     assert snap("@media (min-width:641px){.a{}}") == "@media (min-width:641px){.a{}}"
     assert snap("@media (max-width:300px){.a{}}") == "@media (max-width:300px){.a{}}"       # under the first: as written
-    from nova.web import office_pages
+    from dmslib import office_pages
     assert "@media (max-width:640px){body.embed" in office_pages.EDITOR_CSS and "760" not in office_pages.EDITOR_CSS
 
 

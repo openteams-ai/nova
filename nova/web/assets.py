@@ -4306,7 +4306,7 @@ function wideTables() {
   new MutationObserver(later).observe(art, { childList: true, subtree: true });
 }
 
-// A record page that embeds Collabora's viewer (iframe.doc-office) stays where the person put it. Collabora takes
+// A record page that embeds an office viewer (iframe.doc-office) stays where the person put it. An editor takes
 // keyboard focus about a second after it loads, and the browser then scrolls the page to show the frame, which cuts the
 // record's title and workflow strip off the top. Until the person first touches the page (pointer, key, wheel, or the
 // pointer over a viewer), a scroll that comes while a viewer holds focus is undone, back to where the page was last
@@ -4328,7 +4328,7 @@ function holdOfficeScroll() {
 }
 
 // A frame of an office file in a record's page takes focus only on a click, or on Enter on "Work in the document":
-// until then it is inert (no focus, no keys, no pointer), so Collabora cannot take focus as the page loads and the
+// until then it is inert (no focus, no keys, no pointer), so the editor cannot take focus as the page loads and the
 // first Tab goes to the page's skip link. A click on it (it lands on the box round it while it is inert) or the
 // button wakes it and, for the button, puts focus in it. A browser that has no inert leaves the frame as it was (the
 // scroll hold above keeps the page where it is).
@@ -4355,16 +4355,16 @@ function docFocus() {
 }
 
 // A move (or an answer, a decision, a hand-over: SAVES_FIRST) made from a record page that holds an editable office frame saves the document first: the frame is asked to save
-// (Collabora's Action_Save with Notify, through the editor page inside the frame) and the move goes on only when Nova
-// holds the save. Collabora answers "saved" as soon as it has saved on its side, before its PutFile reaches Nova (seen:
-// 40 ms; the PutFile a second later, and refused or kept after the move had run), so that answer is not enough: the page
+// (a message to the editor page inside the frame) and the move goes on only when Nova
+// holds the save. An editor answers "saved" as soon as it has saved on its side, before its save reaches Nova (seen:
+// 40 ms; the save a second later, and refused or kept after the move had run), so that answer is not enough: the page
 // reads how many saves of the file Nova has answered (the editor page's /saves) before it asks, and goes on when the count
 // has moved and the last save was kept. Nothing to save ("unmodified") needs no wait. An answer that it did not, a save Nova
 // refused, or none within SAVE_WAIT_MS, stops the move and says so in words: the text typed last is not saved yet, and the
 // person can try again (a save still owed from an earlier try is waited for then too).
 // Every form on a record's page that moves the record, answers or decides its work, hands it on, or signs what is
 // written (a move, a task's answer, a decision, taking or giving up work, a run's cancel or retry, a signature) saves
-// first: each of them can lock the record, or change who may write it, before Collabora's own exit save arrives.
+// first: each of them can lock the record, or change who may write it, before the editor's own exit save arrives.
 const SAVES_FIRST = /[/](?:move|sign|(?:items|runs)[/][\w-]+[/](?:complete|decide|claim|release|take-over|ask-again|cancel|move-to-version-in-force)|runs[/][\w-]+[/]steps[/][\w-]+[/]retry)$/;
 const SAVE_WAIT_MS = 15000;
 function saveBeforeMove() {

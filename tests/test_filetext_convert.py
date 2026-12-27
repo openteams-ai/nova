@@ -7,8 +7,8 @@ import zipfile
 
 import pytest
 
+from dmslib import collabora as cool
 from nova import filetext, pdf, sources
-from nova.integrations import collabora as cool
 from nova.integrations import convert as conv
 from test_filetext_office import deck, small_xlsx, slide
 

@@ -7,7 +7,7 @@ import zipfile
 
 import pytest
 
-from nova import filecomments
+from dmslib import filecomments
 
 DATA = pathlib.Path(__file__).parent / "data" / "file-comments"
 W15 = "http://schemas.microsoft.com/office/word/2012/wordml"

@@ -1288,10 +1288,10 @@ def test_an_office_document_saved_in_collabora_becomes_a_new_version_by_its_edit
         docs):
     """An office document saved in Collabora becomes a new version of the record, by the people who edited it; a
     released document opens read-only."""
-    from nova.integrations import collabora as cool
-    from nova.integrations.wopi import EDITED_BY, Wopi
+    from dmslib import collabora as cool
+    from dmslib import EDITED_BY, opened
     hub, rana, amara = docs, M(docs, "rana"), M(docs, "amara")
-    w = Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub"))  # no Collabora: no proof keys to check
+    w = opened(hub, cool.Collabora("http://127.0.0.1:9", "http://hub"))  # no Collabora: no proof keys to check
     att = hub.add_file(rana, "Document", cool.blank_document("odt"), "Rota.odt", cool.mime_of("odt"))
     ref = f"Document/{make_doc(hub, rana, {'title': 'Rota', 'status': 'draft', 'file': att})['id']}"
     sess = w.open(rana, ref, "file", att["blob"])
@@ -2198,10 +2198,10 @@ def test_only_whoever_saved_a_change_in_collabora_is_an_author_who_does_not_appr
     """An author never approves their own document. Collabora does not say who typed, so the authors of a sitting are
     everyone whose save changed the file; someone who only had it open to edit (even with a write token) made no change
     of their own and is no author (Wopi's ``joined``: a PutFile that changed the file)."""
-    from nova.integrations import collabora as cool
-    from nova.integrations.wopi import Wopi
+    from dmslib import collabora as cool
+    from dmslib import opened
     hub, rana, amara = docs, M(docs, "rana"), M(docs, "amara")
-    w = Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub"))  # no Collabora: no proof keys to check
+    w = opened(hub, cool.Collabora("http://127.0.0.1:9", "http://hub"))  # no Collabora: no proof keys to check
     att = hub.add_file(amara, "Document", cool.blank_document("odt"), "Rota.odt", cool.mime_of("odt"))
     ref = f"Document/{make_doc(hub, amara, {'title': 'Rota', 'status': 'draft', 'file': att})['id']}"
     sess = w.open(amara, ref, "file", att["blob"])
@@ -5879,7 +5879,7 @@ def test_a_suggestion_on_a_file_is_never_applied_by_the_hub(docs):
     person with write access saying they made the change themselves (tests/test_office_mentions.py has the rest)."""
     hub = docs
     from nova.hub import member_ref
-    from nova.integrations import collabora as cool
+    from dmslib import collabora as cool
     from nova.live import Live
     lv = hub._live = Live(hub)
     rana, agent = M(hub, "rana"), M(hub, "scribe-agent")

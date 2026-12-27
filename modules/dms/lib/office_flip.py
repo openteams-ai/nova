@@ -14,7 +14,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 
-MAX_PART = 20 * 1024 * 1024   # bytes of one part read (the same bound nova.integrations.collabora keeps)
+MAX_PART = 20 * 1024 * 1024   # bytes of one part read (the same bound the template reader in ``collabora.py`` keeps)
 MAX_PARTS = 5000              # parts in one package
 MAX_TOTAL = 400 * 1024 * 1024  # bytes of every part together once unpacked
 OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # the first bytes of an encrypted package, and of a pre-2007 binary file

@@ -46,7 +46,7 @@ h.authz.write([(f"group:{g}", "member", member_ref("ui-tester")) for g in ("sbir
 EOF2
     if [ -n "${NOVA_UI_TEMPLATE:-}" ]; then "$PY" "$NOVA_UI_TEMPLATE" --starter ui-tester --release-by ui-reviewer; fi ;;
   serve)
-    exec "$PY" -m nova.cli serve --dev --host 127.0.0.1 --port "$port" --wopi-host "$host" --tick-interval 0 ;;
+    exec "$PY" -m nova.cli serve --dev --host 127.0.0.1 --port "$port" --route-host "$host" --tick-interval 0 ;;
   agents)
     # The office host is wired as `nova agents run` has it (`hooks.open_editor`, from NOVA_COLLABORA_URL, exported above), so an agent
     # can join an open file in Collabora; the serve process answers its WOPI calls. NOVA_UI_MODEL=real runs the agents on

@@ -12,7 +12,8 @@ from datetime import timedelta
 import pytest
 
 from conftest import item_for, quiet, snapshot_onto
-from nova import filecomments, web_access
+from dmslib import filecomments
+from nova import web_access
 from nova.agents.runner import AgentRunner, LocalClient, run_all_local
 from nova.fields import ONCE
 from nova.fields import ONCE

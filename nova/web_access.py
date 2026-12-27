@@ -46,10 +46,10 @@ Where the isolation is enforced (a tool list is not enough; the core refuses, wh
   is marked ``outside``, the page says so, and an agent later given the thread reads it framed as content
   (``nova.mentions.framed_outside``). A document agent never comments, whatever the pack lists. Without the table, no
   web agent comments. When the mention is in a comment inside an office file, the answer is a reply in that comment's
-  thread in the file: the one thing written to a record in its name. The office host writes it (``Wopi._write_reply``)
+  thread in the file: the one thing written to a record in its name. What edits office files here writes it (``reply`` of ``EDITING``)
   after checking that no word of the document changed, the reply says in the file that an agent that reads the web wrote
   it, and ``Hub.web_barred`` lets only that write's events through (``FILE_REPLY_ACTIONS``), on that record and file, while
-  ``Wopi._replying`` holds. It sends nobody a notice, and a locked record refuses it.
+  ``Hub.mentions_now.file_reply`` names them. It sends nobody a notice, and a locked record refuses it.
 * The pack: a pack that gives a web agent a write role, or a workflow that does not lead its drafts to a person, is
   refused when it is loaded.
 
@@ -101,7 +101,7 @@ WORK_ACTIONS = frozenset({"item.claimed", "item.completed", "item.released", "it
 # agent's), and its reads of the record it was asked about (``agent.sources``, ``Mentions.read_tool``). Never a suggestion, a resolved thread or a mention of anyone: its own ``@``s name nobody.
 MENTION_ACTIONS = frozenset({"comment.added", "comment.replied", "mention.answered", "follow.told", "agent.sources"})
 # the events of the one write a web agent may make in a file: its reply in the thread of a comment that mentions it
-# (``Hub.web_file_reply``: only while ``Wopi._replying`` holds, on that record and that file)
+# (``Hub.web_file_reply``: only while ``Hub.mentions_now.file_reply`` names that record and that file)
 FILE_REPLY_ACTIONS = frozenset({"file.added", "record.updated", "file.commented", "follow.told"})
 # written under such a reply in the file, and what marks it as an agent's outside words when the thread is read again
 FILE_REPLY_NOTE = "(Written by an agent that reads the web: check it before you rely on it.)"

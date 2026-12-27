@@ -609,7 +609,7 @@ def test_a_member_is_found_by_every_row_that_names_them_and_a_kind_of_actor_by_w
 def test_a_file_saved_again_under_its_name_is_a_row_of_its_own_saying_which_version_and_by_whom(yard, monkeypatch):
     """What a save in Collabora does: the attachment names a new blob and keeps its name (issue #193). (A real save of comments
     only, by an agent's seat: tests/test_coedit_authors.py.)"""
-    from nova.integrations.wopi import COMMENTED_BY, EDITED_BY
+    from dmslib import COMMENTED_BY, EDITED_BY
     hub = yard
     hub.authz.write([("group:can-all", "member", "member:yard-agent")])
     one = hub.add_file(ann(hub), "Entry", b"first photo", "dock.jpg", "image/jpeg")

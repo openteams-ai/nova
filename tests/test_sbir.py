@@ -26,6 +26,7 @@ import defs
 from builders import sbir as ob
 from builders.sbir import ORG, sbir_code, sbir_org
 from conftest import item_for, make_doc, quiet, snapshot_hub
+from dmslib import Wopi
 from sbir_people import install_with_people
 from nova import engine as engmod, keep, mcp_client, pack as packmod, remarks, schema, web_access, workflows
 from nova.agents.runner import run_all_local
@@ -1454,9 +1455,9 @@ def test_keeping_the_review_says_who_kept_it_in_the_note_keeps_the_lead_s_edits_
 def test_what_the_lead_is_still_typing_in_collabora_is_saved_before_the_note_is_stamped(firm):
     """Keep finds the lead still typing in the batch's Word document in Collabora (an autosave: a working copy, not yet a version):
     that copy is saved first, as the lead's, and the note is stamped on it, so none of the lead's words are lost."""
-    from nova.integrations.wopi import EDITED_BY, Wopi
+    from dmslib import EDITED_BY, opened
     ref = reviewed(firm)
-    priya, w = firm.member("priya"), Wopi(firm, None)
+    priya, w = firm.member("priya"), opened(firm, None)
     sess = w.open(priya, ref, "file", read(firm, ref)["file"]["blob"])
     typed = word(firm).insert_after_note(file_of(firm, ref), "Still being typed when the lead kept it.")
     w.put_file(priya, {"w": True}, sess, {"x-cool-wopi-isautosave": "true"}, typed)
@@ -1470,9 +1471,9 @@ def test_what_the_lead_is_still_typing_in_collabora_is_saved_before_the_note_is_
 def test_the_table_is_written_into_what_the_lead_left_open_in_the_office_editor_and_a_second_draft_kept_has_it_too(firm, monkeypatch):
     """Keep finds the lead's words in the Word document open in Collabora (a working copy, not yet a version): the table is written into
     that copy, so the lead's words stay. A review asked for again and kept has its table as well, with its own fit and reason."""
-    from nova.integrations.wopi import Wopi
+    from dmslib import opened
     ref = reviewed(firm)
-    priya, w = firm.member("priya"), Wopi(firm, None)
+    priya, w = firm.member("priya"), opened(firm, None)
     sess = w.open(priya, ref, "file", read(firm, ref)["file"]["blob"])
     typed = word(firm).insert_after_note(file_of(firm, ref), "A line the lead is typing.")
     w.put_file(priya, {"w": True}, sess, {"x-cool-wopi-isautosave": "true"}, typed)
@@ -2246,9 +2247,9 @@ def test_accept_reads_the_drop_downs_as_they_stand_and_leaves_out_the_topics_wit
 def test_accept_takes_the_assignees_still_open_in_the_office_editor(firm):
     """The lead picked the assignees in Collabora and accepted without closing the document: what Collabora holds is saved, as the
     lead's, and accepted."""
-    from nova.integrations.wopi import Wopi
+    from dmslib import opened
     ref = kept(firm)
-    priya, w = firm.member("priya"), Wopi(firm, None)
+    priya, w = firm.member("priya"), opened(firm, None)
     sess = w.open(priya, ref, "file", read(firm, ref)["file"]["blob"])
     typed = edit_table(firm, ref, {("DEMO-C01-01", "Assignee"): "ethan"}, save=False)
     w.put_file(priya, {"w": True}, sess, {"x-cool-wopi-isautosave": "true"}, typed)
@@ -2294,7 +2295,6 @@ def file_bytes(h, rec):
 
 
 def test_a_closed_batch_is_sealed_with_its_word_document_and_the_topics_table_in_it(firm):
-    from nova.integrations.wopi import Wopi
     ref = kept(firm)
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
     lee = firm.member("priya")
@@ -3243,7 +3243,6 @@ def test_the_batch_s_topics_are_in_its_word_document_from_keeping_to_assigning_a
 
 @pytest.mark.parametrize("path", ["selected", "not-selected", "withdrawn"])
 def test_a_submission_that_reaches_a_final_state_seals_its_documents(firm, path):
-    from nova.integrations.wopi import Wopi
     fielded_submission_template(firm)
     proposed(firm, ("DEMO-C01-01",), ("ethan",))
     ref = pref(firm, "DEMO-C01-01")

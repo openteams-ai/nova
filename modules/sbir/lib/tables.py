@@ -88,7 +88,7 @@ def save_open_edits(hub, ref: str) -> None:
     it, as the editor's own save would be), so what is written next starts from it. It never fails: a copy that cannot be saved
     here stays for the editor to save."""
     from nova.hub import HubError
-    from nova.integrations import wopi
+    wopi = dms(hub).wopi
     w = None
     for sess in list(hub.db[wopi.DRAFTS].find({"ref": ref, "working": {"$ne": None}})):
         who = sess.get("editors") or sess.get("joined") or []
@@ -115,7 +115,7 @@ def file_as_left(hub, ref: str, file_field: str) -> tuple[dict, bytes | None]:
 def current_file(hub, ref: str, rec: dict, file_field: str) -> bytes | None:
     """The record's Word file as people have it now, for a read that writes nothing: the copy open in the office editor that is
     not yet a version (what has been written but not saved), else the file the record holds; None when it holds none."""
-    from nova.integrations import wopi
+    wopi = dms(hub).wopi
     att = rec.get(file_field)
     blob = att.get("blob") if isinstance(att, dict) else None
     if not (isinstance(blob, str) and blob):

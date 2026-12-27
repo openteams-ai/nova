@@ -3481,9 +3481,9 @@ class RecordPages:
     def files_html(self, me, rt, rec: dict, ref: str, unseen=(), *, waiting: str | None = None,
                    attach_below: bool = False) -> str:
         """The record's files, shown in its page: a PDF in a frame (the file's own address, which serves a PDF inline),
-        an image as an image, an office file in Collabora's frame (the one the person may edit when they may edit
-        it, else a read only one; when Collabora is set up, else a box with its name, its size and a link to download
-        it, saying the live view comes with Collabora), any other file as such a box. Each file once. Nothing for a
+        an image as an image, an office file in its viewer's frame (``VIEWERS`` in nova/hooks.py: the one the person may edit when they may
+        edit it, else a read only one; where there is a viewer and it can show the file, else a box with its name, its size and
+        a link to download it, with the viewer's ``without`` words), any other file as such a box. Each file once. Nothing for a
         record that holds none, unless ``waiting`` is given (a sentence on who it waits for, "" for none: the record
         page gives none, as its workflow strip says who it waits for once): then a box in place of its main file (the
         first of its attachment fields) says it is not here yet, and where the person attaches it (``attach_below``: the
@@ -3584,7 +3584,7 @@ class RecordPages:
     def files_stamp(self, me, ref: str) -> str:
         """What changes when a file of the record does: a hash of its attachment values as the member reads them. A save
         from the office editor that changed the file makes a version naming other bytes; one that changed nothing does
-        not (``Wopi._put_file``), so the stamp stays."""
+        not, so the stamp stays."""
         import hashlib
         rec = self.hub.read_record(me, ref)
         rt = self.hub.record_type(ref.split("/", 1)[0]) or self.hub.record_type_for_reading(ref.split("/", 1)[0])

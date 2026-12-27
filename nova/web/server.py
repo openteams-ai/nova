@@ -115,7 +115,6 @@ from .work_panel import WorkPanel
 from .workflow_editor import condition_words, editor_text, is_old_form, places, source_of
 from .mcp_pages import McpPages
 from .passes import PassPages
-from .office_pages import OfficePages
 from .live_pages import LivePages
 from .action_pages import ActionPages
 from .module_pages import ModulePages
@@ -165,7 +164,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
+class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -324,7 +323,6 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         self.access_routes(R)
         self.definition_routes(R)
         hooks.open_editor(self.hub)
-        self.office_routes(R)
         self.mcp_routes(R)
         self.analytics_routes(R)
         self.bpmn_routes(R)
@@ -7586,14 +7584,14 @@ def make_handler(app, only: bool = False, *, max_body=MAX_BODY, timeout: float |
 
 
 def serve(hub, host: str = "127.0.0.1", port: int = 8200, *, dev: bool = False, oidc=None,
-          route_hosts: tuple[str, ...] = (), wopi_hosts: tuple[str, ...] = ()) -> None:
-    """``route_hosts`` (``wopi_hosts`` is the older name): more addresses to listen on, on the same port, for the routes
+          route_hosts: tuple[str, ...] = ()) -> None:
+    """``route_hosts``: more addresses to listen on, on the same port, for the routes
     a module marks ``side`` only (a docker bridge address, say): nothing else, dev sign-in included, is served there."""
     if port in FORBIDDEN_PORTS:
         raise SystemExit(f"port {port} is reserved on this machine; pick another (default 8200)")
     app = App(hub, dev=dev, oidc=oidc)
     httpd = ThreadingHTTPServer((host, port), make_handler(app))
-    for extra in (*route_hosts, *wopi_hosts):
+    for extra in route_hosts:
         side = ThreadingHTTPServer((extra, port), make_handler(app, only=True))
         threading.Thread(target=side.serve_forever, daemon=True).start()
         print(f"Routes marked side on http://{extra}:{port}/")

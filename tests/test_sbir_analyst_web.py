@@ -8,7 +8,8 @@ from datetime import timedelta
 import pytest
 
 from conftest import item_for
-from nova import filecomments, internet, mcp_client, public_data, web_access
+from dmslib import filecomments
+from nova import internet, mcp_client, public_data, web_access
 from nova.hub import Denied
 from test_dms_templates import fake  # noqa: F401 - a Collabora that reads and fills
 from test_sbir import AGENT, MODULE, WF, company_documents, decide, firm, opened, package_docs, read, run_of, settings_with, stop, words_of  # noqa: F401

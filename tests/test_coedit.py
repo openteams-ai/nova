@@ -1,4 +1,4 @@
-"""An agent edits a document live in Collabora, as tracked changes (``nova/integrations/coedit.py``, issue #193 phase P1).
+"""An agent edits a document live in Collabora, as tracked changes (``modules/dms/lib/coedit.py``, issue #193 phase P1).
 
 These run against the test Collabora (``scripts/test-collabora.sh``, CODE on 127.0.0.1:19981) and real Mongo: the hub's own
 WOPI endpoint is served over HTTP on a port the container can reach (``coedit_host.py``), the agent joins over Collabora's
@@ -15,11 +15,9 @@ import zipfile
 import pytest
 
 from conftest import M, make_doc, dms_org
+from dmslib import coedit as ce, collabora as cool, coolws, opened
 from nova import office_write
 from nova.hub import Denied, Invalid, member_ref
-from nova.integrations import collabora as cool
-from nova.integrations import coedit as ce
-from nova.integrations.wopi import Wopi
 from nova.live import Live
 from nova.mentions import mentions_of
 
@@ -46,7 +44,7 @@ def staged(hub, blocks):
     hub.authz.write([("group:document-author", "member", member_ref(AGENT))])
     assert not hub.writes_directly(M(hub, AGENT))
     hub._live = Live(hub)
-    w = Wopi(hub, cool.Collabora(H.CODE_URL, f"http://{H.BRIDGE}:{H.free_port()}"))
+    w = opened(hub, cool.Collabora(H.CODE_URL, f"http://{H.BRIDGE}:{H.free_port()}"))
     host = H.WopiHost(w, ref)
     try:
         yield hub, w, host, ref, asked(hub, ref)
@@ -376,11 +374,11 @@ def test_a_file_collabora_is_just_closing_is_asked_for_again_until_it_has_closed
             pass
         def recv(self, seconds):
             if not self.says:
-                raise ce.coolws.Closed("closed by the other side")
+                raise coolws.Closed("closed by the other side")
             return self.says.pop(0)
         def close(self):
             pass
-    monkeypatch.setattr(ce.coolws, "Socket", Cool)
+    monkeypatch.setattr(coolws, "Socket", Cool)
     monkeypatch.setattr(ce, "time", Clock())
     sock = ce.CoolSocket("http://cool.example", "http://nova.example", deadline=600)
     sock.join("http://nova.example/wopi/files/f?access_token=t")

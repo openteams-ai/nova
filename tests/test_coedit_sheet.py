@@ -1,4 +1,4 @@
-"""An agent edits a workbook live in Collabora (``nova/integrations/coedit.py``, issue #193 phase P5).
+"""An agent edits a workbook live in Collabora (``modules/dms/lib/coedit.py``, issue #193 phase P5).
 
 Calc has no change tracking over the socket (``docs/plans/coedit-workbooks.md``), so a cell the agent sets carries a comment
 that says what it held, what it holds now and why. These run against the test Collabora (``scripts/test-collabora.sh``) and
@@ -14,11 +14,9 @@ import zipfile
 import pytest
 
 from conftest import M, make_doc, dms_org
+from dmslib import coedit as ce, collabora as cool, opened
 from nova import office_write
 from nova.hub import Invalid, member_ref
-from nova.integrations import collabora as cool
-from nova.integrations import coedit as ce
-from nova.integrations.wopi import Wopi
 from nova.live import Live
 
 import coedit_host as H
@@ -67,7 +65,7 @@ def stage_book(hub):
     ref = f"Document/{rec['id']}"
     hub.authz.write([("group:document-author", "member", member_ref(AGENT))])
     hub._live = Live(hub)
-    w = Wopi(hub, cool.Collabora(H.CODE_URL, f"http://{H.BRIDGE}:{H.free_port()}"))
+    w = opened(hub, cool.Collabora(H.CODE_URL, f"http://{H.BRIDGE}:{H.free_port()}"))
     host = H.WopiHost(w, ref)
     try:
         yield hub, w, host, ref, asked(hub, ref, text=f"@{AGENT} please update the budget")

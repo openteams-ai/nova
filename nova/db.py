@@ -161,12 +161,12 @@ SHAPES = {
     "follows": ('"member|Type/id"', "member ref how at"),
     "office_drafts": ("the file's id (signed, opaque)", "ref field origin base working name contentType modified "
                                                         "editors lock joined was refused updated_at in_force past saves save_result conflict words coedit left"),
-    # a comment written inside an office file that Nova has sent on (nova/integrations/wopi.py ``_tell_mentioned``): one
+    # a comment written inside an office file that Nova has sent on (by what edits files here, ``EDITING``): one
     # row per comment text, so a saved file sends each new comment or reply once; ``key``, ``sent_key`` and ``thread``
-    # (the first comment's ``key``) are those of nova/filecomments.py, ``sent_to`` the members it was sent to
-    # an agent's answer to a comment in an office file, waiting for the file to be closed (``Wopi.reply_in_file``): it is
+    # (the first comment's ``key``) are the editor's names for them, ``sent_to`` the members it was sent to
+    # an agent's answer to a comment in an office file, waiting for the file to be closed (``reply`` of ``EDITING``): it is
     # written into the file's own comment thread when the sitting ends (``applied``), or said not to fit (``why``); one sent live
-    # through the agent's seat (``Coedit.reply``) is ``live`` (and ``saved`` when it is the agent's version), ``seat`` the
+    # through the agent's seat in the open file is ``live`` (and ``saved`` when it is the agent's version), ``seat`` the
     # words of why a reply was not sent live (and of why a live one was not saved)
     "office_replies": ("or-<id>", "ref field name parent author mention text at applied applied_at why live saved seat"),
     "file_comments": ('"Type/id|field|sent_key", or "Type/id|field|*" once the file was first seen', "ref field key sent_key thread by sent_to at baseline"),

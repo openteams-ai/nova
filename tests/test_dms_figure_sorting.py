@@ -11,7 +11,7 @@ from conftest import M
 from dmstree import doc, package, ref, space
 from nova import pack as packmod
 from nova.agents.runner import fit_context
-from nova.integrations import collabora as cool
+from nova.integrations import convert
 from test_dms_fill_figures import SQUARE, rich
 from test_dms_required_fields import dlib, dms  # noqa: F401 - dms is a fixture
 from test_dms_templates import docx, para, sdt
@@ -134,7 +134,7 @@ def test_sorting_makes_no_png_and_writes_nothing(lib, monkeypatch):
     def never(*a, **kw):
         raise AssertionError("sorting converts nothing")
     monkeypatch.setenv("NOVA_COLLABORA_URL", "http://127.0.0.1:1")
-    monkeypatch.setattr(cool, "convert", never)
+    monkeypatch.setattr(convert, "convert", never)
     assert lib.templates.sort_figures({"a": CHART}, ["a"]) == ({"a": CHART}, [])
 
 

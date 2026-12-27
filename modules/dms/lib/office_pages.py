@@ -1,5 +1,5 @@
 """Office documents in Collabora Online: the record page's Open and Edit together buttons, the editor page, blank
-documents, and the WOPI endpoints Collabora calls (``integrations/wopi.py`` does the work).
+documents, and the WOPI endpoints Collabora calls (``wopi.py`` does the work). ``editor.py`` registers them.
 
 Nothing here shows unless ``NOVA_COLLABORA_URL`` is set and Collabora's discovery answers.
 
@@ -11,6 +11,7 @@ A file of a kind whose comments Nova does not read (``filecomments.reads``: a ``
 editor page says so to whoever may comment in it (:data:`UNREAD_HINT`).
 """
 
+# ruff: noqa: F821 - ``lib`` is this module's own code, put here when it is loaded
 from __future__ import annotations
 
 import html
@@ -18,17 +19,15 @@ import json
 import re
 import urllib.parse
 
-from .. import filecomments, schema
-from ..hub import Invalid, NotFound
-from ..integrations import collabora as cool
-from ..integrations import tapas
-from ..integrations.wopi import Wopi
-from .assets import on_tokens
-from .. import decimals
-from . import prefix as prefixmod
+from nova import decimals, schema
+from nova.hub import Invalid, NotFound
+from nova.integrations import tapas
+from nova.web import prefix as prefixmod
+from nova.web.assets import on_tokens
 
 e = html.escape
 _FIELD = r"(?P<field>[A-Za-z_][A-Za-z0-9_]*)"
+SCRIPT = "/dms/office.js"   # where the editor page's script is served: an address of this module's own (``editor.py``)
 
 EDITOR_JS = r"""(() => {
   const form = document.getElementById('office-form'), frame = document.getElementById('office-frame');
@@ -173,12 +172,13 @@ EDITOR_CSS = on_tokens(EDITOR_CSS)   # sizes and widths on the page's tokens, li
 
 
 class OfficePages:
-    def office_routes(self, R):
-        host = self.hub.editor
-        self.wopi = host if isinstance(host, Wopi) else None  # what the built-in ``EDITING`` entry opened (nova/hooks.py), none of a module's
+    """The office editor's side of the web server ``app``. One is made for each question asked of it (``editor.py``), so it
+    goes by what edits files here at that moment (``hub.editor``), which may come and go while Nova runs."""
+
+    def __init__(self, app):
+        self.app, self.hub = app, app.hub
+        self.wopi = self.hub.editor                                 # this module's ``Wopi``, None where Collabora is not set up
         self.collabora = self.wopi.cool if self.wopi else None
-        R("GET", r"/static/office.js", self.office_js, auth=False)
-        # the record's own ``office`` segment is a built-in route (``hooks.BUILTIN_ROUTES``), asked after the core's: ``office_record``
 
     _OFFICE_ROUTES = (("GET", re.compile(rf"{_FIELD}/(?P<blob>[0-9a-f]{{64}})/?"), "page_office"),
                       ("POST", re.compile(rf"{_FIELD}/new/?"), "post_office_new"),
@@ -192,15 +192,11 @@ class OfficePages:
                 return getattr(self, name)(req, rtype, rid, **got.groupdict())
         raise NotFound("there is no such page")
 
-    def office_js(self, req):
-        from .records_pages import Download
-        return Download(({"Content-Type": "text/javascript; charset=utf-8"}, EDITOR_JS.encode()))
-
     def office_saves(self, req, rtype, rid, field, blob):
         """How many saves of this open file Nova has answered, and how the last went, as JSON: the record's page reads it
         after it asks the editor to save, and goes on with a move only when the count has moved (Collabora answers before
         its save reaches Nova). Open to whoever may read the record, like the editor page."""
-        from .records_pages import Download
+        from nova.web.records_pages import Download
         if not self.wopi or not self.office_ready():
             raise NotFound("office documents are not set up here")
         ref = f"{rtype}/{rid}"
@@ -227,8 +223,8 @@ class OfficePages:
         configured, cannot be reached, or does not open this kind of file."""
         if not self.wopi or not rec.get("id") or not rec.get("resourceType"):
             return ""
-        me = self.reader()
-        ext = cool.extension(str(a.get("name") or ""), str(a.get("contentType") or ""))
+        me = self.app.reader()
+        ext = lib.collabora.extension(str(a.get("name") or ""), str(a.get("contentType") or ""))
         if not me or not ext or not self.office_ready():
             return ""
         view, edit = self.collabora.action(ext, "view"), self.collabora.action(ext, "edit")
@@ -256,8 +252,8 @@ class OfficePages:
         file."""
         if not self.wopi or not rec.get("id") or not rec.get("resourceType"):
             return ""
-        me = self.reader()
-        ext = cool.extension(str(a.get("name") or ""), str(a.get("contentType") or ""))
+        me = self.app.reader()
+        ext = lib.collabora.extension(str(a.get("name") or ""), str(a.get("contentType") or ""))
         if not me or not ext or not self.office_ready() or not self.collabora.action(ext, "view"):
             return ""
         rt = self.hub.record_type(rec["resourceType"])
@@ -272,7 +268,7 @@ class OfficePages:
     def refused_save_html(self, rec: dict, a: dict) -> str:
         """In words, to the person whose last changes to this file the record refused (it locked, or moved on, while
         they typed): their text is not in the file."""
-        me = self.reader()
+        me = self.app.reader()
         rt = self.hub.record_type(rec.get("resourceType") or "")
         f = self._office_field_of(rt, rec, a["blob"]) if me and rt and self.wopi else None
         why = self.wopi.refusal(me, rec, f["name"], a["blob"]) if f else None
@@ -306,7 +302,7 @@ class OfficePages:
         (``Hub.blank_kinds``), that the field accepts (``accept``, when it lists any), and that Collabora can edit."""
         if not self.wopi or not self.office_ready() or not f.get("office"):
             return []
-        return [(k, cool.BLANK_KINDS[k]) for k in self.hub.blank_kinds()
+        return [(k, lib.collabora.BLANK_KINDS[k]) for k in self.hub.blank_kinds()
                 if (not f.get("accept") or k in f["accept"]) and self.collabora.action(k, "edit")]
 
     def office_new_html(self, rt, rec: dict, files: list[dict]) -> str:
@@ -335,13 +331,13 @@ class OfficePages:
         of ``rtype``: the attachment to put in a field. A new document and a record created from a blank both make it here."""
         name = re.sub(r"[\x00-\x1f\x7f/\\]", "", name).strip()[:120 - len(kind) - 1] or "Untitled"
         name = name if name.lower().endswith("." + kind) else f"{name}.{kind}"
-        return self.hub.add_file(me, rtype, cool.blank_document(kind), name, cool.mime_of(kind))
+        return self.hub.add_file(me, rtype, lib.collabora.blank_document(kind), name, lib.collabora.mime_of(kind))
 
     def post_office_new(self, req, rtype, rid, field):
         me, hub = req["me"], self.hub
         if not self.wopi or not self.office_ready():
             raise NotFound("office documents are not set up here")
-        form = self.form(req)
+        form = self.app.form(req)
         field = str(form.get("field") or field)
         kind = str(form.get("kind") or "")
         ref = f"{rtype}/{rid}"
@@ -360,8 +356,8 @@ class OfficePages:
         name = att["name"]
         now = rec.get(path)
         value = [*now, att] if isinstance(now, list) else [att] if f["path"].endswith(".*") else att
-        hub.update_record(me, ref, {path: value}, comment=f"New {cool.blank_words(kind)}: {name}")
-        raise self._redirect(f"/records/{rtype}/{rid}/office/{field}/{att['blob']}")
+        hub.update_record(me, ref, {path: value}, comment=f"New {lib.collabora.blank_words(kind)}: {name}")
+        raise self.app._redirect(f"/records/{rtype}/{rid}/office/{field}/{att['blob']}")
 
     # ------------------------------------------------------------------------------------------ the editor page
     def _origin(self, req) -> str:
@@ -383,7 +379,7 @@ class OfficePages:
                 + "&ui_defaults=" + urllib.parse.quote(f"UITheme={theme};SavedUIState=false", safe=""))
 
     def page_office(self, req, rtype, rid, field, blob):
-        from .records_pages import Download
+        from nova.web.records_pages import Download
         me, hub = req["me"], self.hub
         if not self.wopi or not self.office_ready():
             raise NotFound("office documents are not set up here")
@@ -399,11 +395,11 @@ class OfficePages:
             else self.wopi.successor(hub.read_record(me, ref), field, blob)
         if now:
             ask = urllib.parse.urlencode({k: v for k, v in req["query"].items()})
-            raise self._redirect(f"/records/{urllib.parse.quote(rtype)}/{urllib.parse.quote(rid)}/office/"
+            raise self.app._redirect(f"/records/{urllib.parse.quote(rtype)}/{urllib.parse.quote(rid)}/office/"
                                  f"{urllib.parse.quote(field)}/{now}" + (f"?{ask}" if ask else ""))
         sess = self.wopi.open(me, ref, field, blob, past=past)
         rec = hub.read_record(me, ref)
-        ext = cool.extension(sess["name"], sess.get("contentType") or "")
+        ext = lib.collabora.extension(sess["name"], sess.get("contentType") or "")
         embed = bool(req["query"].get("embed"))  # only the document, for a record's page to frame
         want_view = past is not None or bool(req["query"].get("view"))  # (an embedded one edits where the person may)
         write = not want_view and self.wopi.may_edit(me, rec, field, name=sess["name"], ctype=sess.get("contentType") or "") \
@@ -437,14 +433,14 @@ class OfficePages:
         title = hub.short_title(rec)
         said = (f'<span class="muted" data-office-comments-hint>{e(COMMENTS_HINT)}</span>'
                 '<span class="office-note" id="office-refused" role="alert" hidden></span>') if commenting else ""
-        if write and not filecomments.reads(ext):   # (.ppt, .doc, .xls and every other kind it does not read)
+        if write and not lib.filecomments.reads(ext):   # (.ppt, .doc, .xls and every other kind it does not read)
             said += f'<span class="muted" data-office-unread-hint>{e(UNREAD_HINT)}</span>'
         mark = ' data-comments="1"' if commenting else ""
         if embed:
             page = (f'<!doctype html><html lang="en"{theme}><head><meta charset="utf-8">'
                     f'<meta name="viewport" content="width=device-width, initial-scale=1">'
                     f'<title>{e(sess["name"])} · {e(title)}</title><link rel="stylesheet" href="/static/app.css">'
-                    f'<style>{EDITOR_CSS}</style><script src="/static/office.js" defer></script></head>'
+                    f'<style>{EDITOR_CSS}</style><script src="{SCRIPT}" defer></script></head>'
                     f'<body class="office embed"{mark} data-ref="{e(ref)}" data-origin="{e(self.collabora.origin)}" data-back="{e(prefixmod.put(back, pfx))}">'
                     + (f'<div class="office-bar office-bar-slim">{said}</div>' if said else "")
                     + f'<div class="office-main">'
@@ -459,7 +455,7 @@ class OfficePages:
                 f'<title>{e(sess["name"])} · {e(title)}</title><link rel="icon" type="image/svg+xml" href="/static/nova.svg">'
                 f'<link rel="stylesheet" href="/static/app.css">'
                 f'<style>{EDITOR_CSS}</style><script src="/static/app.js" defer></script>'
-                f'<script src="/static/office.js" defer></script></head>'
+                f'<script src="{SCRIPT}" defer></script></head>'
                 f'<body class="office"{mark} data-ref="{e(ref)}" data-origin="{e(self.collabora.origin)}" data-back="{e(prefixmod.put(back, pfx))}">'
                 f'<header class="office-bar"><a class="btn secondary" href="{e(back)}">&larr; Back to the record</a>'
                 f'<span class="title">{e(title)} <span class="muted">· {e(sess["name"])}</span></span>'
@@ -479,7 +475,7 @@ class OfficePages:
 
     def _office_response(self, page: str, pfx: str):
         """The editor page, with the policy that lets it frame Collabora and nothing else, and only same-origin referrers."""
-        from .records_pages import Download
+        from nova.web.records_pages import Download
         o = self.collabora.origin
         scripts = "'self'"
         if tapas.enabled():

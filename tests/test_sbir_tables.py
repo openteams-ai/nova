@@ -390,7 +390,6 @@ def test_what_people_are_writing_is_saved_as_the_last_of_them_before_the_workflo
     """``save_open_edits``: each open copy with words of its own is committed as its last editor, while they are active; one
     that cannot be saved is left for the editor, and the write goes on."""
     from nova.hub import HubError
-    from nova.integrations import wopi
     saved = []
 
     class Editor:
@@ -402,7 +401,7 @@ def test_what_people_are_writing_is_saved_as_the_last_of_them_before_the_workflo
                 raise HubError("cannot be saved here")
             saved.append((member["id"], sess["working"], reason))
 
-    monkeypatch.setattr(wopi, "Wopi", Editor)
+    monkeypatch.setattr(DMS["lib"].wopi, "Wopi", Editor)
     h = Stub(template(), [])
     sessions = [{"working": "w1", "editors": ["ana", "bo"]}, {"working": "w2", "joined": ["cy"]},   # cy is switched off
                 {"working": "w3", "editors": ["ana"]}, {"working": "w4"}, {"working": "w5", "joined": ["dee"]}]

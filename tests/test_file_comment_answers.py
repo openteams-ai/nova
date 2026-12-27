@@ -11,11 +11,8 @@ import time
 import pytest
 
 from conftest import M, dms_org, make_doc
-from nova import filecomments
+from dmslib import coedit as ce, collabora as cool, filecomments, opened as host_of
 from nova.hub import member_ref
-from nova.integrations import coedit as ce
-from nova.integrations import collabora as cool
-from nova.integrations.wopi import Wopi
 from nova.live import Live
 from nova.mentions import mentions_of
 
@@ -39,9 +36,8 @@ def staged(hub, ext):
     ref = f"Document/{rec['id']}"
     hub.authz.write([("group:document-author", "member", member_ref(AGENT))])
     hub._live = Live(hub)
-    w = Wopi(hub, cool.Collabora(H.CODE_URL, f"http://{H.BRIDGE}:{H.free_port()}"))
+    w = host_of(hub, cool.Collabora(H.CODE_URL, f"http://{H.BRIDGE}:{H.free_port()}"))
     w.reply_seconds = 90.0
-    hub.editor = w
     host = H.WopiHost(w, ref)
     try:
         yield w, ref

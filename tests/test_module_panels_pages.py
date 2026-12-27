@@ -326,7 +326,7 @@ def test_the_words_a_page_shows_as_done_are_nova_s_own_and_shown_once_never_take
 
 
 def test_no_page_takes_a_success_message_from_the_address():
-    hits = [f"{p.name}:{n}" for p in (ROOT / "nova" / "web").glob("*.py") for n, line in enumerate(p.read_text().splitlines(), 1)
+    hits = [f"{p.name}:{n}" for p in [*(ROOT / "nova" / "web").glob("*.py"), *(ROOT / "modules").glob("*/lib/*.py")] for n, line in enumerate(p.read_text().splitlines(), 1)
             if re.search(r"""query.*["'](said|proposed)["']|[?&](said|proposed)=""", line)]
     assert not hits, hits
 

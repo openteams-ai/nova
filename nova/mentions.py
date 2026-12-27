@@ -7,7 +7,7 @@ here knows what kind of record it is on: a page, a document, anything with text.
 An anchor is one of two kinds. *Text*: a passage of a field of the record (``field``, with the ``quote``), or the record
 as a whole. *File*: a file the record holds in an attachment field (``field`` and the file's name, ``file``), with an
 optional quote of its words; the mentioned member is given the file's text (:func:`nova.filetext.text_of`), read as they
-may read it. A comment written inside an office file (``Wopi._tell_mentioned``) is a file anchor too: ``file:<field>:<key of the
+may read it. A comment written inside an office file (sent on by what edits files here, ``EDITING``) is a file anchor too: ``file:<field>:<key of the
 thread's first comment>``, with the file's name, the comment's ``key`` and the thread's.
 
 Mentioning someone gives them a notice in their inbox, on a run of its own (the built-in ``mention`` workflow), so a
@@ -333,7 +333,7 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         """A workflow step gives ``agent`` the edit of ``ref``'s file, for ``mover`` (the person whose move entered the state):
         the same kind of work a comment that mentions the agent assigns, with the same notice and row (``step`` says which
         step of which run it came from, and ``instructions`` are what the agent is asked, held as the words around its name),
-        so the agent reads, plans and answers as for a mention, and every rule of ``Coedit.allow`` is asked of ``mover`` when
+        so the agent reads, plans and answers as for a mention, and every rule of an agent's edit (``refusal`` of ``EDITING``) is asked of ``mover`` when
         it starts. Nothing here edits. One is made for a step of a run: asking again is :class:`~nova.hub.Invalid`. Refused
         in words (:class:`~nova.hub.Denied` or ``Invalid``) when ``agent`` is no active agent that answers, cannot read the
         record, or ``mover`` is no active person."""

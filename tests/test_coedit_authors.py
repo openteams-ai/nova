@@ -13,7 +13,7 @@ import zipfile
 import pytest
 
 from conftest import M
-from nova.integrations import coedit as ce
+from dmslib import coedit as ce, filecomments
 
 from test_coedit import AGENT, NEW, OLD, PERSON, events, replace, stage, versions  # noqa: F401 - stage is a fixture
 from test_coedit_blank import MARK, person_saves, plan  # noqa: F401 - plan is a fixture
@@ -24,7 +24,7 @@ from test_dms_control import approval
 from test_file_comment_store import _thread
 from test_office import _call, _open, docs, mock_cool  # noqa: F401 - fixtures
 from test_office_comments import _notices
-from nova import filecomments, filetext
+from nova import filetext
 
 
 def closed(w, ref):
@@ -183,10 +183,10 @@ def test_a_mention_in_an_unsaved_comment_is_told_on_the_agents_save_and_only_onc
 def test_a_seats_save_tells_what_people_wrote_and_never_what_its_agent_wrote(docs, mock_cool):
     """Undo: drop the ``persons`` test in ``_tell_mentioned`` (liam is told), or the row noted for the agent's own comment
     (the person's later save tells liam)."""
-    from nova.integrations import collabora as cool
-    from nova.integrations.wopi import Wopi
+    from dmslib import collabora as cool
+    from dmslib import opened
     hub, ref, blob = docs
-    w = Wopi(hub, cool.Collabora(mock_cool, "http://hub.test"))
+    w = opened(hub, cool.Collabora(mock_cool, "http://hub.test"))
     hub.add_member(M(hub, "rana"), {"id": "amara2", "kind": "person", "name": PEOPLE["amara"], "roles": []})
     agent = M(hub, AGENT)
     fid, _ = _open(w, hub, ref, blob, "rana")

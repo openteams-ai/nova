@@ -257,7 +257,8 @@ def _nothing_remembered(monkeypatch):
     the Mongo clients and the lease table (``store``, ``anchors``)."""
     from nova import internet, mcp_client, models, remarks, restrictions, web_access
     from nova.engine import Engine
-    from nova.integrations import collabora, convert
+    from nova import pack as packmod
+    from nova.integrations import convert
     from nova.web import module_pages, portal_app, prefix
     convert.reset_conversion()    # the 30 s memo that Collabora could not be reached
     web_access.forget_tools()       # what an outside server listed, kept for a while
@@ -271,10 +272,20 @@ def _nothing_remembered(monkeypatch):
     # until the code that changes what it holds says so, or the test that wants it to run out sets its own duration.
     forever = 1e9
     for owner, name in [(restrictions, "_TTL"), (Hub, "OFF_PREMISES_FOR"), (Hub, "INTERNET_FRESH"), (Engine, "ZONE_FOR"),
-                        (convert, "DOWN_FOR"), (collabora.Collabora, "TTL"), (collabora.Collabora, "RETRY"),
+                        (convert, "DOWN_FOR"),
                         (web_access, "KEEP_SECONDS"), (web_access, "KEEP_FAILED_SECONDS"), (models.ModelGateway, "OFFERED_FOR"),
                         (models.LiteLLM, "ROUTES_FOR"), (module_pages, "SAID_FOR"), (portal_app, "CONFIG_SECONDS")]:
         monkeypatch.setattr(owner, name, forever)
+    # the editor's discovery is kept by a class of the document control module, and each organization loads its own copy
+    load = packmod._load_module
+
+    def loaded(*a, **k):
+        got = load(*a, **k)
+        cool = getattr(getattr(got, "lib", None), "collabora", None)
+        if cool is not None:
+            cool.Collabora.TTL = cool.Collabora.RETRY = forever
+        return got
+    monkeypatch.setattr(packmod, "_load_module", loaded)
 
 
 def one_item_per_run(db) -> None:
@@ -497,6 +508,8 @@ def _as_built(h, modules) -> None:
     from nova import pack as packmod
     for name in modules:  # what install_module did in memory: the module's code runs in this hub
         packmod.add_module(h.pack, packmod.load_module(name))
+    if modules:
+        h._modules_noted(*modules)  # it runs what was installed: its first request loads no second copy of a module
     _cooled(h)
 
 

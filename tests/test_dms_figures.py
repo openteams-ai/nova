@@ -13,8 +13,9 @@ from pathlib import Path
 import pytest
 
 import coedit_host as H
+from dmslib import collabora as cool
 from nova import pack as packmod
-from nova.integrations import collabora as cool
+from nova.integrations import convert
 
 ROOT = Path(__file__).resolve().parents[1]
 SVG = "{http://www.w3.org/2000/svg}"
@@ -731,7 +732,7 @@ def test_check_sends_nothing_to_collabora(fig, monkeypatch):
     def never(*a, **kw):
         raise AssertionError("a check converts nothing")
     monkeypatch.setenv("NOVA_COLLABORA_URL", "http://127.0.0.1:1")
-    monkeypatch.setattr(cool, "convert", never)
+    monkeypatch.setattr(convert, "convert", never)
     assert fig.check("chart", BAR) == []
     with pytest.raises(AssertionError, match="converts nothing"):
         fig.draw("chart", BAR)

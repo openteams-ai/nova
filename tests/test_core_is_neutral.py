@@ -234,7 +234,6 @@ def yard(monkeypatch, tmp_path):
 
 SKIP = {  # GET routes the walk does not ask for, and why
     r"/logout": "signs the member out",
-    r"/static/office.js": "a script: the source guard reads it",
     r"/modules/(?P<mid>[a-z][a-z0-9-]*)": "the neutral organization installs no module",
     r"/pages/(?P<mod>[a-z0-9-]+)/(?P<name>[a-z0-9-]+)": "the neutral organization installs no module, so brings no page",
     r"/api/mentions/(?P<mid>mn-[0-9a-f]+)": "nobody was mentioned",
