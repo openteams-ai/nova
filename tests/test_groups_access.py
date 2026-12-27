@@ -22,7 +22,7 @@ from nova import authz
 from nova import pack as packmod
 from nova import schema
 from nova.authz import AUTHZ_MODEL_DSL, IMPLIED, LocalAuthorizer, model_json, newer
-from nova.hub import Denied, Hub
+from nova.hub import Denied, Hub, Invalid
 from test_core_is_neutral import NEUTRAL
 
 ACTIONS = ("view", "create", "edit", "delete", "move")
@@ -375,7 +375,8 @@ def test_a_field_may_name_a_scheme_and_only_its_view_and_edit_lists_apply(tmp_pa
 
 
 # ----------------------------------------------------------------------------------------------------------- Delete
-def test_delete_is_a_move_into_a_gone_state_that_needs_the_delete_list_besides_the_move_list(tmp_path, monkeypatch):
+def test_a_move_into_a_gone_state_is_for_the_delete_list_alone_and_says_why(tmp_path, monkeypatch):
+    """Putting aside is deleting (issue #231): it asks the Delete list and not Move, and a reason; every other move asks Move."""
     def edit(doc):
         new_keys(doc)
         doc["access"]["schemes"]["logbooks"]["delete"] = ["can-delete"]
@@ -389,20 +390,29 @@ def test_delete_is_a_move_into_a_gone_state_that_needs_the_delete_list_besides_t
     gone = next(t for t in rt.lifecycle["transition"] if t["to"] == "set-aside")
     close = next(t for t in rt.lifecycle["transition"] if t["to"] == "closed")
     raw = hub.records.read("Logbook", rec["id"])
-    # max may move it and not delete it: closing is a move, putting it aside is a delete as well
+    # max may move it and not delete it: closing is a move, putting it aside is deleting
     max_, dee = M(hub, "max"), M(hub, "dee")
     assert hub.move_refusal(max_, rt, ref, raw, close) is None
     assert hub.move_refusal(max_, rt, ref, raw, gone) == "putting a logbook entry aside is for the Can delete group"
-    assert hub.move_refusal(dee, rt, ref, raw, gone) is None   # dee deletes, and is on the move list as well
+    assert hub.move_refusal(dee, rt, ref, raw, gone) is None
     with pytest.raises(Denied):
-        hub.move_record(max_, ref, "set-aside")
-    hub.move_record(dee, ref, "set-aside")
+        hub.move_record(max_, ref, "set-aside", comment="Written twice")
+    with pytest.raises(Invalid, match="Say why it is deleted"):
+        hub.move_record(dee, ref, "set-aside")
+    assert hub.records.read("Logbook", rec["id"])["state"] == "open"
+    hub.move_record(dee, ref, "set-aside", comment="Written twice")
     assert hub.records.read("Logbook", rec["id"])["state"] == "set-aside"
-    # a member on the delete list who may not move records may not put one aside either: it is a move
+    # a member on the delete list who may not move records may put one aside, and nothing else
     hub.authz.delete([("scheme:logbooks", "mover", "group:can-delete#member")])
     rec2 = hub.create_record(ann, "Logbook", {"note": "More tides", "state": "open"})
     raw2 = hub.records.read("Logbook", rec2["id"])
-    assert hub.move_refusal(dee, rt, f"Logbook/{rec2['id']}", raw2, gone) == "moving a logbook entry is for the Can all or Can move groups"
+    ref2 = f"Logbook/{rec2['id']}"
+    assert hub.move_refusal(dee, rt, ref2, raw2, close) == "moving a logbook entry is for the Can all or Can move groups"
+    with pytest.raises(Denied):
+        hub.move_record(dee, ref2, "closed")
+    assert hub.move_refusal(dee, rt, ref2, raw2, gone) is None
+    hub.move_record(dee, ref2, "set-aside", comment="Written twice")
+    assert hub.records.read("Logbook", rec2["id"])["state"] == "set-aside"
 
 
 # ---------------------------------------------------------------------------------------------------- Start and exits

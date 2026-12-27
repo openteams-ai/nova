@@ -494,8 +494,9 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
 def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_submissions_are_controlled_documents_in_a_private_space():
     doc = defs.meaning(OVERLAY / "pack")
     lists = doc["access"]["schemes"]
-    readers = sorted({g for a in ("view", "create", "edit", "delete", "move") for g in lists["sbir"][a]})
-    assert readers == ["sbir-lead", "sbir-manager", "sbir-sme"]            # the scheme sbir is the agencies' now
+    ours = ["sbir-lead", "sbir-manager", "sbir-sme"]                       # the scheme sbir is the agencies' now
+    assert {a: sorted(lists["sbir"][a]) for a in ("create", "edit", "move")} == dict.fromkeys(("create", "edit", "move"), ours)
+    assert sorted(lists["sbir"]["view"]) == sorted(lists["sbir"]["delete"]) == ["director", *ours]   # a director sees and deletes them, no more (#126)
     assert "sbir-analyst" in lists["documents"]["view"] and "sbir-analyst" not in lists["documents"]["edit"]   # the company's own controlled documents: read only
     assert not [a for a in ("create", "delete", "move") if "sbir-analyst" in lists["documents"][a]]
     assert {r["id"] for r in doc["groups"]} >= {"sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"}
