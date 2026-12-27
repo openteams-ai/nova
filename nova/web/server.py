@@ -6080,6 +6080,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         if reasons is None:
             reasons = {r: "a second policy owner approves"
                        for r in (self.hub.privileged_roles() if held is None else held)}
+        reasons = {r: why for r, why in reasons.items() if r not in (fixed or {})}   # nothing of those waits
         roles = sorted(self.hub.roles(), key=lambda r: r["id"] in reasons)  # stable: the organization's order within
         if kind:
             hidden = "agents_only" if kind == "person" else "people_only"

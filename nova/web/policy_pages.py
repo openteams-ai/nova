@@ -191,9 +191,12 @@ class PolicyPages:
         form = ""
         if owner:
             seen = "".join(f'<option value="{e(g)}"></option>' for g in hub.sign_in_groups_seen())
-            rows = kept if kept is not None else [*now.items()] + [("", [])] * self.NEW_ROWS
+            waits = hub.policy_pending("sign_in", hub.SIGN_IN_GROUPS)   # a new proposal replaces it: it starts from it
+            start = waits["payload"]["map"] if waits else now
+            rows = kept if kept is not None else [*start.items()] + [("", [])] * self.NEW_ROWS
             form = (f'<form method="post" action="/settings/sign-in-groups" class="settings stack" style="max-width:760px">'
-                    f'<h2>Change the list</h2><p class="muted">Empty a name to take its row away.</p>{self._sign_in_rows(rows)}'
+                    f'<h2>Change the list</h2><p class="muted">Empty a name to take its row away.'
+                    f'{" This starts from what waits for approval, and replaces it." if waits else ""}</p>{self._sign_in_rows(rows)}'
                     f'<datalist id="groups-seen">{seen}</datalist>{NOTE}<div class="filters"><button class="primary">Propose the '
                     f'change</button></div></form>')
         body = (f'{self._flash(error, done, req)}<p class="muted">People are in groups where they sign in. This list says what '

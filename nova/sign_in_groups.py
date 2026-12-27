@@ -54,6 +54,8 @@ def check_map(given, where: str = "sign_in_groups") -> dict[str, list[str]]:
 
 
 class SignInGroupsMixin:
+    SIGN_IN_GROUPS = KEY
+
     # ------------------------------------------------------------------ the list
     def sign_in_map(self) -> dict[str, list[str]]:
         """What each group of the sign-in gives here, as approved."""

@@ -107,6 +107,17 @@ def test_a_group_comes_and_goes_with_the_sign_in(owners, tapas_env):
     assert visit(hub, "ops")["roles"] == [DESK] and hub.track.verify()["ok"]   # by its name alone it is the same group
 
 
+def test_the_request_that_takes_a_group_away_is_answered_without_it(owners, tapas_env):
+    hub = owners
+    approve(hub, {"ops": [DESK]})
+    app, alice = App(hub), visit(hub, "ops")["id"]
+    for groups, holds in (("staff", False), ("ops", True), ("staff", False)):   # (one app: what it kept from the visit before is there)
+        page = Viewer(app, **{"x-tapas-groups": groups}).get(f"/team/{alice}")[1]
+        said = page.split('<h2 id="groups">')[1].split("</p>")[0]
+        assert (DESK in said) is holds, (groups, said)
+        assert json.loads(Viewer(app, **{"x-tapas-groups": groups}).get("/api/me")[1])["roles"] == ([DESK] if holds else [])
+
+
 def test_a_group_nobody_listed_gives_nothing(owners, tapas_env):
     approve(owners, {"ops": [DESK]})
     assert visit(owners, "staff,op,ops2,OPS,x%2Fops,workshop-director")["roles"] == []
@@ -249,6 +260,9 @@ def test_the_list_is_proposed_and_approved_on_its_page(owners, admin):
     code, page, _ = admin.post("/settings/sign-in-groups", {"group-0": "ops", "gives-0": [DESK], "group-1": "", "gives-1": [DIRECTOR],
                                                             "group-2": "boss", "gives-2": [DIRECTOR, DESK], "note": "as in ops"})
     assert code == 200 and "Waiting for approval" in page and "Whoever is in boss" in page
+    # another proposal replaces the one that waits, so the form starts from that one: no row of it is lost unseen
+    form = page.split("Change the list")[1]
+    assert "and replaces it" in form and 'value="boss" maxlength' in form and 'value="ops" maxlength' in form
     liam = Viewer(admin.app, who=tapas_id("liam", "sub-liam"), **{"x-tapas-name": "", "x-tapas-email": "", "x-tapas-groups": ""})
     admit_as(hub, "liam", liam.who)
     version = hub.policy_pending("sign_in", "sign_in_groups")["version"]

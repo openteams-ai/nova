@@ -109,6 +109,23 @@ def test_a_transaction_that_wrote_a_collection_reads_its_own_write_and_the_proce
         assert b.roles.get("r")["v"] == 3
 
 
+def test_a_request_that_writes_in_a_transaction_reads_what_it_wrote_and_not_what_was_kept_before(two):
+    """A page is a request that only reads, but its sign-in may write (the groups a person has now): the rest of it must not
+    go by the copy the process kept of the rows before."""
+    a, _ = two
+    with a:
+        a.roles.insert({"_id": "r", "v": 1})
+    with a.reads_once():
+        assert a.roles.find({"v": 1}) and a.roles.get("r")["v"] == 1   # kept by the process, under the counter as it is
+    with a.reads_once():
+        assert a.roles.find({"v": 1})
+        with a:
+            a.roles.update({"_id": "r"}, {"$set": {"v": 2}})
+        assert not a.roles.find({"v": 1}) and a.roles.get("r")["v"] == 2
+    with a.reads_once():   # and so does the next one
+        assert not a.roles.find({"v": 1})
+
+
 def test_an_older_snapshot_never_gets_newer_rows(two):
     a, b = two
     with a:

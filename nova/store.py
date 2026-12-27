@@ -781,7 +781,7 @@ class Store:
                 if coll not in self._bumped:
                     self._bump(coll, self._session)
                     self._bumped.add(coll)
-            elif once is not None:
+            if once is not None:  # in a transaction too: once it ends, the request reads what it wrote, not what was kept before
                 self._request.dirty.add(coll)
         for fn in self.on_write:
             fn(coll)
