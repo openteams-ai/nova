@@ -10,7 +10,7 @@ import pytest
 from conftest import snapshot_hub
 from nova import pack as packmod
 from nova import web_access, workflows
-from openteams_people import install_with_people
+from sbir_people import install_with_people
 from test_rules import _stops_that_decide_on_a_draft
 
 LEFT_OUT = ("dms-training", "dms-training-ask", "dms-training-due", "dms-read-signed", "dms-periodic-review",
@@ -50,7 +50,7 @@ def test_the_openteams_overlay_installs_without_the_six_and_keeps_the_review_and
     assert firm.pack.left_out["workflows"] == sorted(LEFT_OUT)
     for wid in LEFT_OUT:
         assert not firm.db.workflow_versions.exists({"workflow_id": wid}), wid
-    assert {"dms-document", "openteams-sbir-monthly"} <= ids("workflow")
+    assert {"dms-document", "sbir-monthly"} <= ids("workflow")
     assert "TrainingRecord" not in ids("type") and "dms-training" not in ids("view")
     assert {"Document", "DocumentSpace", "DocumentFolder"} <= ids("type") and "dms-documents" in ids("view")
     assert firm.view("base-trainingrecord-list") is None and firm.record_type("TrainingRecord") is None
@@ -62,7 +62,7 @@ def test_only_the_stops_where_a_person_reads_the_analyst_s_draft_are_stops_outsi
     fills the package's documents, and a person reads them only after Nova has looked at what is left."""
     p = packmod.load("openteams", run_code=False)
     flows = {wf.id: wf for wf in map(workflows.parse, p.workflow_sources.values())}
-    for wid, stops in (("openteams-sbir-batch", {"to-keep", "to-keep-again"}), ("openteams-sbir-submission", set())):
+    for wid, stops in (("sbir-batch", {"to-keep", "to-keep-again"}), ("sbir-submission", set())):
         wf = flows[wid]
         for st in wf.steps:
             st._resolve = p.step_takers

@@ -1,4 +1,4 @@
-"""The skeletons of an SBIR submission's supporting documents (``scripts/openteams-supporting-skeletons.py``): each is a Word file dms
+"""The skeletons of an SBIR submission's supporting documents (``scripts/sbir-supporting-skeletons.py``): each is a Word file dms
 reads, says when it is needed, and leaves to a person every field in which somebody signs, certifies or promises."""
 import importlib.util
 import io
@@ -26,7 +26,7 @@ def _script(path: Path, name: str):
 
 @pytest.fixture(scope="module")
 def script():
-    return _script(ROOT / "scripts" / "openteams-supporting-skeletons.py", "supporting_skeletons")
+    return _script(ROOT / "scripts" / "sbir-supporting-skeletons.py", "supporting_skeletons")
 
 
 @pytest.fixture(scope="module")
@@ -78,7 +78,7 @@ def test_a_skeleton_can_be_filled_and_what_is_not_answered_is_marked(script, lib
 
 
 def test_only_a_person_answers_a_field_that_signs_certifies_or_promises(script, lib, made):
-    signs = _script(ROOT / "overlays" / "openteams" / "scripts" / "sbir_fill.py", "sbir_fill_alone").signs
+    signs = _script(ROOT / "modules" / "sbir" / "lib" / "fill.py", "sbir_fill_alone").signs
     rows = lib.field_definitions.read((made / "Field definitions.xlsx").read_bytes())[0]
     persons = {t for t, r in rows.items() if r["by"] == "person"}
     assert {t for t, r in rows.items() if signs(t, r["title"])} <= persons

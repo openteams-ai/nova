@@ -1,6 +1,6 @@
 """Making a record takes one path (UI 5.7): a type a workflow makes (the SBIR batch and submission, ``made_by``) is started only by that
 workflow, so Start and a folder's "+" never offer it bare; Start lists only what can be started from there, with whole descriptions,
-and is hidden when there is nothing; and the quality manual is never offered an SBIR batch. Built on the OpenTeams overlay."""
+and is hidden when there is nothing; and the quality manual is never offered an SBIR batch. Built on the SBIR module."""
 import re
 
 import pytest
@@ -10,15 +10,15 @@ from nova import schema
 from nova.hub import Denied
 from nova.web.outline import adder
 from nova.web.server import App
-from test_openteams_sbir import firm, opened, web  # noqa: F401 - fixtures and a helper
+from test_sbir import firm, opened, web  # noqa: F401 - fixtures and a helper
 from test_web import call, token
 
 
 def test_the_sbir_types_name_the_workflow_that_makes_them(firm):
-    assert firm.record_type("SbirBatch").made_by["workflow"] == "openteams-sbir-monthly"
-    assert firm.record_type("SbirPackage").made_by["workflow"] == "openteams-sbir-batch"
+    assert firm.record_type("SbirBatch").made_by["workflow"] == "sbir-monthly"
+    assert firm.record_type("SbirPackage").made_by["workflow"] == "sbir-batch"
     assert schema.made_only_by_workflow(firm.record_type("SbirBatch")) == firm.record_type("SbirBatch").made_by["says"]
-    assert firm.workflow("openteams-sbir-monthly") and firm.workflow("openteams-sbir-batch")   # each names a workflow that is there
+    assert firm.workflow("sbir-monthly") and firm.workflow("sbir-batch")   # each names a workflow that is there
     assert firm.record_type("Document").made_by is None                                         # a document is made by hand
 
 
@@ -58,7 +58,7 @@ def test_start_offers_no_bare_sbir_batch_or_submission_and_nothing_made_by_hand_
 def test_start_lists_only_what_can_be_started_from_it_with_each_description_whole(firm, web):
     tok = token(firm, "priya")
     page = call(web, "GET", "/start", tok)[1]
-    wf = firm.workflow("openteams-sbir-monthly")[0]
+    wf = firm.workflow("sbir-monthly")[0]
     said = " ".join(wf.summary.split())
     assert wf.title in page and 0 < len(said) <= 200 and said.startswith("Opens a batch of new solicitation topics")   # short: says what it does
     shown = " ".join(" ".join(wf.summary.split()).split())
@@ -120,11 +120,11 @@ def test_only_a_run_of_its_own_workflow_makes_a_record_that_names_one(firm):
     space = firm.records.search("DocumentSpace", limit=None)[0]
     folder = firm.create_record(priya, "DocumentFolder", {"title": "Submissions", "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
     ref = opened(firm)                                                   # the monthly run made the batch
-    other = next(r for r in firm.engine.runs(record=ref, limit=50) if r["workflow_id"] == "openteams-sbir-batch")
+    other = next(r for r in firm.engine.runs(record=ref, limit=50) if r["workflow_id"] == "sbir-batch")
     fref = f"DocumentFolder/{folder['id']}"
     data = {"title": "Sensor topic", "topic_number": "DEMO-1", "batch": {"reference": ref}, "parent": {"reference": fref}, "owned_by": {"reference": fref}, "keeper": "ethan"}
     firm.create_record(NOVA, "SbirPackage", data, run_id=other["id"], start_workflow=False)          # its workflow's own run: fine
-    monthly = next(r for r in firm.engine.runs(limit=50) if r["workflow_id"] == "openteams-sbir-monthly")
+    monthly = next(r for r in firm.engine.runs(limit=50) if r["workflow_id"] == "sbir-monthly")
     with pytest.raises(Denied):                                          # a run of any other workflow is not
         firm.create_record(NOVA, "SbirPackage", data, run_id=monthly["id"], start_workflow=False)
     with pytest.raises(Denied):
@@ -139,7 +139,7 @@ def test_a_template_made_from_a_folder_holding_a_batch_holds_a_plain_document_an
     batch = firm.records.read(*ref.split("/", 1))
     mref = batch["parent"]["reference"]
     sref = firm.owner_chain(batch)[-1]
-    runs = lambda: sorted(r["id"] for r in firm.engine.runs(limit=500) if r["workflow_id"].startswith("openteams-"))   # noqa: E731
+    runs = lambda: sorted(r["id"] for r in firm.engine.runs(limit=500) if r["workflow_id"].startswith("sbir-"))   # noqa: E731
     before = runs()
     run = firm.engine.start(priya, "dms-folder-to-template", record=mref, inputs={"where": sref, "title": "December as a template"})
     assert firm.engine.run(run["id"])["status"] == "completed"

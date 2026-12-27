@@ -1,5 +1,5 @@
 {
-  "id": "openteams-sbir-batch",
+  "id": "sbir-batch",
   "title": "Review a month's new topics",
   "summary": [
     "A month's batch of new topics, from collected to released. The clock collects the topics (or, when SBIR.gov does not",
@@ -47,7 +47,7 @@
           "title": "Attach the month's export to the batch, then load it",
           "kind": "gate",
           "assign_to": "{{record.keeper}}",
-          "skill": "openteams-sbir-review",
+          "skill": "sbir-review",
           "due": "3d",
           "escalate_to": "sbir-manager",
           "instructions": [
@@ -76,15 +76,15 @@
           "title": "Review the month's topics against what the company has done",
           "kind": "task",
           "assign_to": "{{record.keeper}}",
-          "skill": "openteams-sbir-review",
+          "skill": "sbir-review",
           "risk": "low",
           "internet": ["search", "fetch", "mcp:public-data"],
           "internet_optional": true,
           "sources": ["type:Document@in_use"],
           "sources_for": "{{record.keeper}}",
-          "context": ["provider:openteams-sbir-batch"],
+          "context": ["provider:sbir-batch"],
           "in_parts": {
-            "over": "provider:openteams-sbir-batch.topics",
+            "over": "provider:sbir-batch.topics",
             "key": "section",
             "notes": [
               "asks",
@@ -169,7 +169,7 @@
           "kind": "task",
           "persons_only": true,
           "assign_to": "{{record.keeper}}",
-          "skill": "openteams-sbir-review",
+          "skill": "sbir-review",
           "context": ["review"],
           "context_note": "The draft review is in this batch's Word document, under a note that says who drafted it and whether a person has checked it.",
           "due": "3d",
@@ -209,15 +209,15 @@
           "title": "Review the month's topics again, with what the lead asked to change",
           "kind": "task",
           "assign_to": "{{record.keeper}}",
-          "skill": "openteams-sbir-review",
+          "skill": "sbir-review",
           "risk": "low",
           "internet": ["search", "fetch", "mcp:public-data"],
           "internet_optional": true,
           "sources": ["type:Document@in_use"],
           "sources_for": "{{record.keeper}}",
-          "context": ["provider:openteams-sbir-batch", "look.changes"],
+          "context": ["provider:sbir-batch", "look.changes"],
           "in_parts": {
-            "over": "provider:openteams-sbir-batch.topics",
+            "over": "provider:sbir-batch.topics",
             "key": "section",
             "notes": [
               "asks",
@@ -292,7 +292,7 @@
           "kind": "task",
           "persons_only": true,
           "assign_to": "{{record.keeper}}",
-          "skill": "openteams-sbir-review",
+          "skill": "sbir-review",
           "context": ["redo"],
           "context_note": "The second draft review is in this batch's Word document, under a note that says who drafted it and whether a person has checked it; the first is in its History.",
           "due": "3d",
@@ -319,7 +319,7 @@
           "id": "pick",
           "title": "See which topics are worth looking up on the web",
           "kind": "automation",
-          "action": "openteams.sbir-pick-research",
+          "action": "sbir.pick-research",
           "params": {}
         }
       ]
@@ -335,12 +335,12 @@
           "title": "Look up on the web the topics worth a closer look",
           "kind": "task",
           "assign_to": "{{record.keeper}}",
-          "skill": "openteams-sbir-research",
+          "skill": "sbir-research",
           "risk": "low",
           "internet": ["search", "fetch", "mcp:public-data"],
-          "context": ["provider:openteams-sbir-research-topics"],
+          "context": ["provider:sbir-research-topics"],
           "in_parts": {
-            "over": "provider:openteams-sbir-research-topics.topics",
+            "over": "provider:sbir-research-topics.topics",
             "key": "section",
             "notes": [
               "questions",
@@ -397,7 +397,7 @@
           "title": "Assign the topics in the batch's Word document, then accept the batch",
           "kind": "gate",
           "assign_to": "{{record.keeper}}",
-          "skill": "openteams-sbir-review",
+          "skill": "sbir-review",
           "context": ["research"],
           "context_note": "The topics are in the table in this batch's Word document. When the researcher agent looked some of them up on the web, what it found is at the end of that document, under a note that no person has checked it.",
           "due": "7d",
@@ -432,7 +432,7 @@
         {
           "id": "stop",
           "title": "Stop asking SBIR.gov for this batch",
-          "action": "openteams.sbir-stop-collecting"
+          "action": "sbir.stop-collecting"
         }
       ]
     },
@@ -458,7 +458,7 @@
         {
           "id": "none-summary",
           "title": "Write the month's summary as the batch's Word document",
-          "action": "openteams.sbir-write-summary",
+          "action": "sbir.write-summary",
           "after": ["none-said"],
           "params": {
             "how": "nothing"
@@ -481,7 +481,7 @@
         {
           "id": "load-export",
           "title": "Read the export attached to the batch",
-          "action": "openteams.sbir-load-export",
+          "action": "sbir.load-export",
           "on_fail": "to-load"
         }
       ]
@@ -509,7 +509,7 @@
         {
           "id": "close-summary",
           "title": "Write the month's summary as the batch's Word document",
-          "action": "openteams.sbir-write-summary",
+          "action": "sbir.write-summary",
           "after": ["close-said"],
           "params": {
             "how": "closed",
@@ -528,7 +528,7 @@
         {
           "id": "write-draft",
           "title": "Write the draft review into the batch's Word document",
-          "action": "openteams.sbir-write-draft",
+          "action": "sbir.write-draft",
           "unread": true,
           "params": {
             "title": "{{review.title}}",
@@ -552,7 +552,7 @@
         {
           "id": "file",
           "title": "Say in the Word document who kept the review, and give each topic the analyst's fit and reason",
-          "action": "openteams.sbir-keep-review",
+          "action": "sbir.keep-review",
           "params": {
             "title": "{{review.title}}",
             "body": "{{review.body}}",
@@ -566,7 +566,7 @@
         {
           "id": "file-table",
           "title": "Write the month's topics as a table in the batch's Word document, with the analyst's fit, recommendation and reason",
-          "action": "openteams.sbir-write-table",
+          "action": "sbir.write-table",
           "after": ["file"],
           "params": {
             "field": "topics",
@@ -649,7 +649,7 @@
         {
           "id": "table",
           "title": "Make the batch's Word document the month's topics, in place of the review",
-          "action": "openteams.sbir-keep-review",
+          "action": "sbir.keep-review",
           "params": {
             "blank": true,
             "person": "{{look.by_name}}"
@@ -658,7 +658,7 @@
         {
           "id": "topics-table",
           "title": "Write the month's topics as a table in the batch's Word document",
-          "action": "openteams.sbir-write-table",
+          "action": "sbir.write-table",
           "after": ["table"],
           "params": {
             "field": "topics",
@@ -735,7 +735,7 @@
         {
           "id": "write-draft-again",
           "title": "Write the second draft review into the batch's Word document, in place of the first",
-          "action": "openteams.sbir-write-draft",
+          "action": "sbir.write-draft",
           "unread": true,
           "params": {
             "title": "{{redo.title}}",
@@ -759,7 +759,7 @@
         {
           "id": "file-again",
           "title": "Say in the Word document who kept the review, and give each topic the analyst's fit and reason",
-          "action": "openteams.sbir-keep-review",
+          "action": "sbir.keep-review",
           "params": {
             "title": "{{redo.title}}",
             "body": "{{redo.body}}",
@@ -773,7 +773,7 @@
         {
           "id": "file-again-table",
           "title": "Write the month's topics as a table in the batch's Word document, with the analyst's fit, recommendation and reason",
-          "action": "openteams.sbir-write-table",
+          "action": "sbir.write-table",
           "after": ["file-again"],
           "params": {
             "field": "topics",
@@ -850,7 +850,7 @@
         {
           "id": "table-again",
           "title": "Make the batch's Word document the month's topics, in place of the review",
-          "action": "openteams.sbir-keep-review",
+          "action": "sbir.keep-review",
           "params": {
             "blank": true,
             "person": "{{look-again.by_name}}"
@@ -859,7 +859,7 @@
         {
           "id": "topics-again-table",
           "title": "Write the month's topics as a table in the batch's Word document",
-          "action": "openteams.sbir-write-table",
+          "action": "sbir.write-table",
           "after": ["table-again"],
           "params": {
             "field": "topics",
@@ -950,7 +950,7 @@
         {
           "id": "write-research",
           "title": "Add what the researcher agent found to the batch's Word document",
-          "action": "openteams.sbir-write-research",
+          "action": "sbir.write-research",
           "unread": true,
           "params": {
             "overview": "{{research.overview}}",
@@ -972,7 +972,7 @@
         {
           "id": "read-choices",
           "title": "Read who each topic is assigned to from the table in the batch's Word document",
-          "action": "openteams.sbir-read-assignees",
+          "action": "sbir.read-assignees",
           "on_fail": "under-review",
           "params": {
             "field": "topics",
@@ -989,7 +989,7 @@
         {
           "id": "make",
           "title": "Make a submission for each topic assigned in the table of the batch's Word document, given to its assignee: its own workflow finds the template of its agency and phase",
-          "action": "openteams.sbir-accept-batch",
+          "action": "sbir.accept-batch",
           "after": ["read-choices"],
           "params": {
             "by": "{{assign.by}}"
@@ -999,7 +999,7 @@
         {
           "id": "keys-table",
           "title": "Write each submission's key into the table",
-          "action": "openteams.sbir-write-table",
+          "action": "sbir.write-table",
           "after": ["make"],
           "params": {
             "field": "topics",
@@ -1034,7 +1034,7 @@
         {
           "id": "accept-summary",
           "title": "Put the month's summary into the batch's Word document: what the analyst recommended, what the lead kept, and who was given which topic",
-          "action": "openteams.sbir-write-summary",
+          "action": "sbir.write-summary",
           "after": ["keys-table"],
           "params": {
             "how": "accepted",
@@ -1064,7 +1064,7 @@
         {
           "id": "reject-summary",
           "title": "Put the month's summary into the batch's Word document, with who rejected it and why",
-          "action": "openteams.sbir-write-summary",
+          "action": "sbir.write-summary",
           "after": ["rejected-said"],
           "params": {
             "how": "rejected",

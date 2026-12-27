@@ -17,7 +17,6 @@ told once (:func:`guard_dossier`). And a submission that was not researched says
 import json
 import math
 import re
-import types
 from difflib import get_close_matches
 
 STEP = "dossier"                 # the work's id in the submission's workflow
@@ -55,8 +54,8 @@ KEEP_OPEN, KEEP_CLOSE = "\u27e6", "\u27e7"   # hold a confirmed citation while t
 
 
 def _lb():
-    """The overlay's SBIR scripts by their short names (``config``, ``source``...)."""
-    return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})   # noqa: F821
+    """The module\'s own code by name (``config``, ``source``...)."""
+    return lib   # noqa: F821
 
 
 def _one(text) -> str:
@@ -241,7 +240,7 @@ def _brief(engine, run, step) -> str:
 
 
 def provide_areas(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-research-areas"]``: the areas to research for this submission, one element for each (the step says ``in_parts``
+    """``PROVIDERS["sbir-research-areas"]``: the areas to research for this submission, one element for each (the step says ``in_parts``
     over ``areas``, keyed by ``section``): ``{"areas": [{"section", "area", "questions", "before", "opened", "topic", "brief", "requirements",
     "asks"}], "count"}``. The topic, the brief and the solicitation's requirements are framed as words from outside. The topic stands in each
     element because an element is given whole and what is beside the list is cut.
@@ -301,7 +300,7 @@ def _say(engine, run, actor, ref: str, words: str) -> None:
 
 
 def act_check(engine, run, step, params, actor):
-    """``openteams.sbir-check-dossier``: whether the submission goes to the deep research, ``{"research": bool, "summary"}``. When it does not, the
+    """``sbir.check-dossier``: whether the submission goes to the deep research, ``{"research": bool, "summary"}``. When it does not, the
     submission says so and why (:data:`NOTE_FIELD`). One that has its research already keeps it. It never fails: settings that cannot be
     used are a reason too."""
     ref, pkg = _submission(engine.hub, run)
@@ -318,7 +317,7 @@ def act_check(engine, run, step, params, actor):
 
 
 def act_without(engine, run, step, params, actor):
-    """``openteams.sbir-without-dossier``: the SME goes on to the fill though the research could not be saved, and the submission says so."""
+    """``sbir.without-dossier``: the SME goes on to the fill though the research could not be saved, and the submission says so."""
     ref, pkg = _submission(engine.hub, run)
     if pkg.get(FILE_FIELD):
         return {"summary": "The submission has its deep research."}
@@ -372,7 +371,7 @@ def shown_in(engine, run) -> dict[str, str]:
 
 def confirmed(text, opened: dict[str, str], shown: dict[str, str]) -> tuple[str, list[str], list[str]]:
     """The agent's words as the document may hold them: ``(words, [addresses taken out], [documents taken out])``. Addresses, headings,
-    pictures and tags are treated as the topic research treats them (``sbir_research.clean``); a cited document stays by its key when
+    pictures and tags are treated as the topic research treats them (``research.clean``); a cited document stays by its key when
     it was shown, else :data:`NO_DOCUMENT` stands in its place."""
     lost: list[str] = []
 
@@ -413,7 +412,7 @@ def kept(engine, run, opened: dict[str, str], shown: dict[str, str]) -> list[dic
 
 
 def guard_dossier(values, ctx, hub=None) -> list[str]:
-    """``GUARDS["openteams-sbir-dossier"]``: the agent's last answer. Each problem is said once (``fields.ONCE``): the agent corrects what it
+    """``GUARDS["sbir-dossier"]``: the agent's last answer. Each problem is said once (``fields.ONCE``): the agent corrects what it
     can, and what is still wrong then is taken out when Nova writes the document. A person who finishes the step is refused nothing."""
     from nova.fields import ONCE
     ctx, values = ctx or {}, values or {}
@@ -467,7 +466,7 @@ def dossier_text(listed: list[dict], overall: dict[str, str]) -> str:
 
 
 def act_write(engine, run, step, params, actor):
-    """``openteams.sbir-write-dossier``: the unread automation of the edge out of the research (:data:`UNREAD`). What the agent kept for each area, as it
+    """``sbir.write-dossier``: the unread automation of the edge out of the research (:data:`UNREAD`). What the agent kept for each area, as it
     wrote it, becomes one Word document in the submission's own ``dossier`` file, under a note that no person has checked it, and the
     submission says the same beside it. Every address it had not opened and every document it was not shown is taken out. An area that
     was not finished is listed. When an agent answered and kept nothing at all, it raises, so ``on_fail`` takes the submission to its SME; when
@@ -558,7 +557,7 @@ def _constant(got: dict, about: str = "") -> dict:
 
 
 def provide_dossier(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-dossier"]``: the submission's deep research in short, the same at every chunk of the fill, so that it stands with
+    """``PROVIDERS["sbir-dossier"]``: the submission's deep research in short, the same at every chunk of the fill, so that it stands with
     what a model's prompt cache keeps: ``{"found", "note", "about", "overall", "areas": [{"area", "summary"}], "unfinished"}``. ``found`` is false
     for a submission with none, and ``about`` says why. The areas that match the chunk, in full, are :func:`provide_notes`'s."""
     pkg = _submission(engine.hub, run)[1]
@@ -567,7 +566,7 @@ def provide_dossier(engine, run, step, member) -> dict:
 
 
 def provide_notes(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-dossier-notes"]``: the notes in full of the areas that best match the fields of the chunk being filled, new at each
+    """``PROVIDERS["sbir-dossier-notes"]``: the notes in full of the areas that best match the fields of the chunk being filled, new at each
     chunk (``per_visit``): ``{"found", "areas": [{"area", "notes"}]}``. At most :data:`FULL_AREAS` areas, in what :func:`provide_dossier` leaves of
     :data:`FILL_CAP`; what does not fit is cut, with a mark that says so."""
     from nova import web_access
@@ -605,7 +604,7 @@ provide_notes.per_visit = True
 
 
 def addresses_of(hub, ref: str) -> dict[str, str]:
-    """The addresses the submission's saved research names, each by the ways it may be written again (``sbir_research.known``): what a note of
+    """The addresses the submission's saved research names, each by the ways it may be written again (``research.known``): what a note of
     the fill may give as the page a fact rests on."""
     from nova import web_access
     pkg = hub.records.read(*ref.split("/", 1)) if hub is not None and ref.startswith("SbirPackage/") else None
@@ -631,7 +630,7 @@ def _standin_notes(element: dict, title: str, page: str, doc: dict | None, asked
 
 
 def area_standin(ctx):
-    """``STANDINS["research:openteams-sbir-dossier"]``: the work on one area with no model: its questions, one web search in the topic's public words, the
+    """``STANDINS["research:sbir-dossier"]``: the work on one area with no model: its questions, one web search in the topic's public words, the
     first page it gave (or the first an earlier area handed on), one search of the company's documents, then each note still missing."""
     from nova import web_access
     element = (ctx.get("context") or {}).get("element") or {}
@@ -671,41 +670,10 @@ def area_standin(ctx):
 
 
 def answer_standin(ctx):
-    """``STANDINS["openteams-sbir-dossier"]``: the overall summary, scripted."""
+    """``STANDINS["sbir-dossier"]``: the overall summary, scripted."""
     got = ctx.get("context") or {}
     done, lost = got.get("parts:sections") or [], got.get("parts:not_assessed") or []
     return {"answer": {"argument": f"{len(done)} area(s) were looked at, each apart from the others. Written without a model (the stand-in): nothing was weighed.",
                        "risks": "No risk was weighed.", "contradictions": "The areas were not compared.",
                        "decisions": "A person reads the pages and decides what to use." + (f" {len(lost)} area(s) were not finished." if lost else "")},
             "reason": "written from the sections kept for each area"}
-
-
-GUARDS = {"openteams-sbir-dossier": guard_dossier}
-STANDINS = {"openteams-sbir-dossier": answer_standin, "research:openteams-sbir-dossier": area_standin}
-PROVIDERS = {"openteams-sbir-research-areas": provide_areas, "openteams-sbir-dossier": provide_dossier, "openteams-sbir-dossier-notes": provide_notes}
-ACTIONS = {"openteams.sbir-check-dossier": act_check, "openteams.sbir-write-dossier": act_write, "openteams.sbir-without-dossier": act_without}
-
-# Literal tables, read with ``ast`` and never run, as in ``sbir_hooks.py``: what each action takes, the providers whose words strangers had a
-# hand in, and the one automation that carries this step's answer before a person has read it.
-ACTION_PARAMS = {
-    "openteams.sbir-check-dossier": [],
-    "openteams.sbir-without-dossier": [],
-    "openteams.sbir-write-dossier": [
-        {"name": "argument", "label": "Strongest argument", "type": "text", "help": "the strongest argument for this proposal, {{<step>.argument}}; each area's own part is written from the agent's scratchpad"},
-        {"name": "risks", "label": "Main risks", "type": "text", "help": "the main risks, {{<step>.risks}}"},
-        {"name": "contradictions", "label": "Where the areas disagree", "type": "text", "help": "what one area says against another, {{<step>.contradictions}}"},
-        {"name": "decisions", "label": "What a person must decide", "type": "text", "help": "what is left for a person to decide, {{<step>.decisions}}"},
-        {"name": "agent", "label": "Written by", "type": "string", "help": "the agent's name, normally {{<step>.by_name}}; said in the note on the document"},
-        {"name": "by_kind", "label": "Written by (kind)", "type": "string", "help": "{{<step>.by_kind}}: \"person\" when a person finished the step in the agent's place: what the agent had kept by then is saved, and nothing when it had kept nothing"},
-        {"name": "comment", "label": "The SME's note", "type": "text", "help": "{{<step>.comment}}: what a person who finished the step in the agent's place wrote as they went on; said on the submission, and so to the fill"},
-        {"name": "outside", "label": "Read outside words", "type": "json", "help": "{{<step>.outside}}: the mark the hub put on the answer when its agent read words from outside (kind web or words)"},
-    ],
-}
-OUTSIDE = {"openteams-sbir-research-areas": "the topic, its solicitation's requirements and the first web research on it, for each area to research, written by the agency and by an agent that read the web",
-           "openteams-sbir-dossier": "the deep research made for one submission, in short, written by an agent after it read pages on the web",
-           "openteams-sbir-dossier-notes": "the deep research made for one submission, the areas that match the fields being filled, written by an agent after it read pages on the web"}
-UNREAD = {"openteams.sbir-write-dossier": {
-    "params": ["argument", "risks", "contradictions", "decisions", "agent", "by_kind", "comment", "outside"],
-    "words": "saves the analyst agent's deep research, as it wrote it, as one internal Word document on the submission, under a note that no person has "
-             "checked it, every address it had not opened and every document it was not shown taken out; the fill of the submission's draft "
-             "documents uses it at once, and nothing of it is sent to the agency"}}

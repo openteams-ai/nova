@@ -103,7 +103,7 @@ Nova's: `overlays/` here holds examples, which you can read and copy:
 
 | Overlay (in `overlays/`) | What it is |
 |---|---|
-| `openteams` | a company that builds and supports open-source software, for now with SBIR opportunities of its own ([docs/openteams-sbir.md](openteams-sbir.md)) and the agencies they come from, its people and its SBIR analyst agent (on hosted Opus, a web agent that only drafts). It runs on document control (`dms`); relationships were left out of it for now |
+| `openteams` | a company that builds and supports open-source software, for now with SBIR opportunities of its own ([docs/sbir.md](sbir.md)) and the agencies they come from, its people and its SBIR analyst agent (on hosted Opus, a web agent that only drafts). It runs on document control (`dms`); relationships were left out of it for now |
 
 This is a complete overlay (`northside/pack.json`, in your own repository). `requires` lists the modules this organization
 runs (id and least version), installed first, and `Client` is a type of its own (`northside/types/Client.json`):

@@ -17,10 +17,9 @@ goes on: nothing here holds one up."""
 
 import functools
 import json
-import types
 
 SCORE, CHECK, RESCORE = "score", "verify", "rescore"   # the work's ids in the submission's workflow
-SKILL = "openteams-sbir-reviewer"
+SKILL = "sbir-reviewer"
 MAX_SHOWN = 300000          # characters of the documents one visit is shown, whatever the model could hold: about 90,000 tokens
 KEPT_FREE = 6000            # of the room, for the criterion or check itself and what the hub adds
 RULES_CAP = 40000           # characters of what the solicitation asks for
@@ -44,8 +43,8 @@ TITLES = {AGREE: "Cost, hours, schedule, staff and names agree between the docum
 
 
 def _lb():
-    """The overlay's SBIR scripts by their short names (``config``, ``solicitation``...)."""
-    return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})   # noqa: F821
+    """The module\'s own code by name (``config``, ``source``...)."""
+    return lib   # noqa: F821
 
 
 def _dms(hub):
@@ -124,7 +123,7 @@ def shown(engine, run, step, member, beside: int = 0, blanks: bool = True) -> tu
 
 
 def provide_documents(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-scoring-documents"]``: what every criterion is scored from, the same at each visit of a round (so a model may keep it
+    """``PROVIDERS["sbir-scoring-documents"]``: what every criterion is scored from, the same at each visit of a round (so a model may keep it
     in its cache): the documents, the topic, what the solicitation asks and what each score means. Nothing of the research, the fill's notes, the company's
     documents or any score is in it."""
     from nova import web_access
@@ -179,7 +178,7 @@ def checks_for(hub, ref: str) -> list[dict]:
 
 
 def provide_next(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-scoring-next"]``: the one thing this visit is about: a criterion (its name and what it asks: no weight, no score), or a check with
+    """``PROVIDERS["sbir-scoring-next"]``: the one thing this visit is about: a criterion (its name and what it asks: no weight, no score), or a check with
     what it is made on. It changes with each visit (``per_visit``)."""
     from nova import web_access
     hub = engine.hub
@@ -211,13 +210,13 @@ provide_next.per_visit = True
 
 def _dossier_wide(engine, run, step, member) -> int:
     """The characters the saved research takes beside a check, when the step is given it."""
-    name = "openteams-sbir-dossier"
+    name = "sbir-dossier"
     return _wide(_lb().dossier.provide_dossier(engine, run, step, member)) if step is not None and f"provider:{name}" in step.context else 0
 
 
 # ------------------------------------------------------------------------------------------------------ its answers
 def guard_scores(values, ctx, hub=None) -> list[str]:
-    """``GUARDS["openteams-sbir-reviewer"]``: a score is a whole number from 1 to 5, said why, and rests on a passage that is really in the document it
+    """``GUARDS["sbir-reviewer"]``: a score is a whole number from 1 to 5, said why, and rests on a passage that is really in the document it
     names; a suggestion's place is there. A score that is none is refused; the rest is refused once (``fields.ONCE``), and what is still wrong
     then is left out when the answer is saved. A person who does the step is refused nothing."""
     from nova.fields import ONCE
@@ -241,7 +240,7 @@ def guard_scores(values, ctx, hub=None) -> list[str]:
 
 @goes_on()
 def act_save(engine, run, step, params, actor):
-    """``openteams.sbir-save-score``: the unread automation of the edge out of the reviewer's step (:data:`UNREAD`): its answer on the criterion or the check that was
+    """``sbir.save-score``: the unread automation of the edge out of the reviewer's step (:data:`UNREAD`): its answer on the criterion or the check that was
     next, kept on the submission. A person who finishes the step with no score ends the scoring there, and the submission says so. ``{"summary"}``."""
     from nova import keep
     hub = engine.hub
@@ -276,7 +275,7 @@ def _next(hub, ref: str) -> str:
 
 @goes_on(next="")
 def act_start(engine, run, step, params, actor):
-    """``openteams.sbir-start-scoring``: start a round, or say on the submission why there is none. Without params: a full review, the criteria and then the checks, once
+    """``sbir.start-scoring``: start a round, or say on the submission why there is none. Without params: a full review, the criteria and then the checks, once
     for a submission (``again``: one more, asked for by a person). ``after_changes``: the criteria alone, to see what the changes did, and only when a suggestion
     was acted on. ``{"next": "score", "verify" or "", "summary"}``. It never fails: whatever is missing is a reason to go on without a score."""
     hub = engine.hub
@@ -318,7 +317,7 @@ def act_start(engine, run, step, params, actor):
 
 @goes_on(next="")
 def act_next(engine, run, step, params, actor):
-    """``openteams.sbir-scoring-next``: what the reviewer does next in the open round: ``{"next": "score", "verify" or "", "summary"}``. When nothing is left it ends the round:
+    """``sbir.scoring-next``: what the reviewer does next in the open round: ``{"next": "score", "verify" or "", "summary"}``. When nothing is left it ends the round:
     the total is worked out and the suggestions are put in order."""
     hub = engine.hub
     ref, pkg = _submission(hub, run)
@@ -334,7 +333,7 @@ def act_next(engine, run, step, params, actor):
 
 @goes_on(placed=0)
 def act_leave(engine, run, step, params, actor):
-    """``openteams.sbir-leave-suggestions``: each suggestion still open becomes a comment in its document, by the reviewer's name, at its place."""
+    """``sbir.leave-suggestions``: each suggestion still open becomes a comment in its document, by the reviewer's name, at its place."""
     hub = engine.hub
     ref, pkg = _submission(hub, run)
     lib = _dms(hub).scores
@@ -348,19 +347,19 @@ def act_leave(engine, run, step, params, actor):
 
 
 def guard_again(values, ctx, hub=None) -> list[str]:
-    """``GUARDS["openteams.sbir-score-again"]``: whether one more score may be asked for now: while the submission is with its SME, who works on it, and is not
+    """``GUARDS["sbir.score-again"]``: whether one more score may be asked for now: while the submission is with its SME, who works on it, and is not
     being scored already."""
     ref = str((ctx.get("run") or {}).get("record") or "") if hub is not None else ""
     if not ref.startswith("SbirPackage/"):
         return ["Only a submission is scored"]
-    run = next((r for r in hub.engine.runs(record=ref, status="running") if r["workflow_id"] == "openteams-sbir-submission"), None)
+    run = next((r for r in hub.engine.runs(record=ref, status="running") if r["workflow_id"] == "sbir-submission"), None)
     if run is None or not hub.db.items.find_one({"run_id": run["id"], "step_id": "finish", "kind": {"$ne": "notice"}, "status": {"$in": ["open", "claimed"]}}):
         return ["A submission is scored again only while it is with its SME"]
     return []
 
 
 def provide_before_approval(engine, run, step, member) -> list[str]:
-    """``PROVIDERS["openteams-sbir-before-approval"]``: what whoever approves a submission is told beside the decision, which it does not stop: the
+    """``PROVIDERS["sbir-before-approval"]``: what whoever approves a submission is told beside the decision, which it does not stop: the
     documents left blank, and the reviewer agent's score in short, as document control says each."""
     given = engine.hub.pack.providers
     return [*given["dms-left-blank"](engine, run, step, member), *given["dms-package-score"](engine, run, step, member)]
@@ -372,10 +371,10 @@ def _lines_of(document: dict) -> list[str]:
 
 
 def standin(ctx):
-    """``STANDINS["openteams-sbir-reviewer"]``: the model-free reviewer: a middling score resting on the first line it is shown, and one suggestion at the first field."""
+    """``STANDINS["sbir-reviewer"]``: the model-free reviewer: a middling score resting on the first line it is shown, and one suggestion at the first field."""
     got = ctx.get("context") or {}
-    now = got.get("provider:openteams-sbir-scoring-next") or {}
-    documents = (got.get("provider:openteams-sbir-scoring-documents") or now).get("documents") or []
+    now = got.get("provider:sbir-scoring-next") or {}
+    documents = (got.get("provider:sbir-scoring-documents") or now).get("documents") or []
     if now.get("check"):
         return {"answer": {"why": "Written without a model (the stand-in): nothing was compared.", "suggestions": []}, "reason": "scripted"}
     line = next(((d["document"], x) for d in documents for x in _lines_of(d)), None)
@@ -387,42 +386,8 @@ def standin(ctx):
 
 
 def reading_standin(ctx):
-    """``STANDINS["research:openteams-sbir-reviewer"]``: one search of the company's documents for the check at hand."""
-    now = (ctx.get("context") or {}).get("provider:openteams-sbir-scoring-next") or {}
+    """``STANDINS["research:sbir-reviewer"]``: one search of the company's documents for the check at hand."""
+    now = (ctx.get("context") or {}).get("provider:sbir-scoring-next") or {}
     if "sources_search" in (ctx.get("tools") or []) and not ctx.get("results"):
         return {"calls": [{"name": "sources_search", "args": {"query": str(now.get("check") or "past performance")[:200]}}]}
     return {"text": "I have read what the check needs."}
-
-
-GUARDS = {"openteams-sbir-reviewer": guard_scores, "openteams.sbir-score-again": guard_again}
-STANDINS = {"openteams-sbir-reviewer": standin, "research:openteams-sbir-reviewer": reading_standin}
-PROVIDERS = {"openteams-sbir-scoring-documents": provide_documents, "openteams-sbir-scoring-next": provide_next,
-             "openteams-sbir-before-approval": provide_before_approval}
-ACTIONS = {"openteams.sbir-start-scoring": act_start, "openteams.sbir-save-score": act_save, "openteams.sbir-scoring-next": act_next,
-           "openteams.sbir-leave-suggestions": act_leave}
-
-# Literal tables, read with ``ast`` and never run, as in ``sbir_hooks.py``.
-ACTION_PARAMS = {
-    "openteams.sbir-start-scoring": [
-        {"name": "again", "label": "Again", "type": "boolean", "help": "a full review once more, when a person asks for one; left out, a submission that has a score is not scored again"},
-        {"name": "after_changes", "label": "After the changes", "type": "boolean", "help": "score the criteria alone, to see what the changes to the documents did; nothing is scored when nothing was changed"},
-    ],
-    "openteams.sbir-scoring-next": [],
-    "openteams.sbir-leave-suggestions": [],
-    "openteams.sbir-save-score": [
-        {"name": "score", "label": "Score", "type": "json", "help": "a whole number from 1 to 5, {{<step>.score}}; a check has none"},
-        {"name": "why", "label": "Why", "type": "text", "help": "what keeps the score from the next level, or what the check found, {{<step>.why}}"},
-        {"name": "passages", "label": "Passages", "type": "json", "help": "the lines it rests on, {{<step>.passages}}: document | heading | the words quoted; one that is not in its document is left out"},
-        {"name": "suggestions", "label": "Suggestions", "type": "json", "help": "{{<step>.suggestions}}: document | heading or field | wrong or better | level, some or none | agent or person | what to change; one whose place is not there is left out"},
-        {"name": "agent", "label": "Scored by", "type": "string", "help": "the agent's name, normally {{<step>.by_name}}; the scores and comments carry it"},
-        {"name": "by_kind", "label": "Scored by (kind)", "type": "string", "help": "{{<step>.by_kind}}: \"person\" when a person finished the step in the agent's place: with no score, the scoring ends there"},
-        {"name": "outside", "label": "Read outside words", "type": "json", "help": "{{<step>.outside}}: the mark the hub put on the answer when its agent read words from outside (kind web or words)"},
-    ],
-}
-OUTSIDE = {"openteams-sbir-scoring-documents": "the documents of one submission, written by an agent that read the web, with the topic and the solicitation, written by the agency",
-           "openteams-sbir-scoring-next": "what the reviewer looks at next in one submission: a criterion in the agency's words, or statements and documents written by an agent that read the web"}
-UNREAD = {"openteams.sbir-save-score": {
-    "params": ["score", "why", "passages", "suggestions", "agent", "by_kind", "outside"],
-    "words": "saves the reviewer agent's score of a submission's draft documents and its suggestions on the submission, labelled as an agent's estimate, every quoted "
-             "passage that is not in its document and every suggestion whose place is not there left out; it changes no document, stops nothing, and nothing of it is "
-             "sent to the agency"}}

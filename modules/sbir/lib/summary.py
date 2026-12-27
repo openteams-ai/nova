@@ -1,8 +1,8 @@
 """The batch's summary of the month: when a batch closes, its Word document opens with the month's summary.
 
-The batch is a controlled document whose text is its own Word file, made from the monthly summary template (``sbir_templates.py``).
+The batch is a controlled document whose text is its own Word file, made from the monthly summary template (``lib/templates.py``).
 At each edge of its workflow that closes it (accepted, rejected, no new topics found, closed without topics;
-``openteams.sbir-write-summary``), the template's summary fields are filled: the month, how many new topics there are, their programs,
+``sbir.write-summary``), the template's summary fields are filled: the month, how many new topics there are, their programs,
 the lead, the date and two or three plain sentences about what people decided. The analyst's review, as the lead kept it (or the
 month's topics, when the lead dropped it), is in the template's own place for it and stays as it was. A file that has no such fields
 (a plain document: there was no released template when it was written) has a section, "Monthly summary", put right after its note,
@@ -23,8 +23,8 @@ CAP = 300   # characters of a person's own note or reason quoted in the summary
 
 
 def _lb():
-    import types
-    return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})   # noqa: F821
+    """The module\'s own code by name (``config``, ``source``...)."""
+    return lib   # noqa: F821
 
 
 def _ref(v) -> str:
@@ -154,7 +154,7 @@ def section(values: dict) -> str:
 
 
 def act_write_summary(engine, run, step, params, actor):
-    """``openteams.sbir-write-summary``: on each edge that closes the batch, put the month's summary into its Word document. A file
+    """``sbir.write-summary``: on each edge that closes the batch, put the month's summary into its Word document. A file
     made from the monthly summary template has its summary fields (the month, the number of new topics, the programs, the lead, the
     date and the summary) filled: a field a person wrote in stays. A file that has none (a plain document, or one whose fields were
     taken out) has a section put right after its note, as before. A batch with no Word document gets the template with those

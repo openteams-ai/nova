@@ -1,5 +1,5 @@
 """A record's table field written into its Word file as a table with a drop-down of people, and the choices read back
-(``openteams.sbir-write-table`` and ``openteams.sbir-read-assignees``, overlays/openteams/scripts/sbir_tables.py, over the Word
+(``sbir.write-table`` and ``sbir.read-assignees``, modules/sbir/lib/tables.py, over the Word
 primitives of the dms module). The record and the people are invented and held by a small stand-in for the hub; the files are built in code."""
 import importlib.util
 import io
@@ -15,10 +15,10 @@ from nova import pack as packmod
 ROOT = Path(__file__).resolve().parents[1]
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
-_spec = importlib.util.spec_from_file_location("sbir_tables_under_test", ROOT / "overlays" / "openteams" / "scripts" / "sbir_tables.py")
+_spec = importlib.util.spec_from_file_location("sbir_tables_under_test", ROOT / "modules" / "sbir" / "lib" / "tables.py")
 T = importlib.util.module_from_spec(_spec)   # the script as the overlay runs it, apart from its sibling scripts (it uses none)
 _spec.loader.exec_module(T)
-ACTIONS = {"openteams.sbir-write-table": T.act_write_table, "openteams.sbir-read-assignees": T.act_read_table_choices}
+ACTIONS = {"sbir.write-table": T.act_write_table, "sbir.read-assignees": T.act_read_table_choices}
 DMS = {}   # the dms module's lib, set by the ``lib`` fixture: what the stand-in hub's ``pack`` hands the script
 
 
@@ -186,10 +186,10 @@ def test_a_cell_is_set_in_the_row_its_field_marks_by_the_column_head_wherever_th
         T.set_row_cells(lib, data, "code:Z", {"title": "x"})
 
 
-# ----------------------------------------------------------------------------------------------- openteams.sbir-write-table
+# ----------------------------------------------------------------------------------------------- sbir.write-table
 def test_a_table_field_is_written_as_a_table_with_a_drop_down_of_the_people_who_hold_the_role(lib):
     h = Stub(template(), [dict(r, url="https://example.org/" + r["code"]) for r in ROWS])
-    out = run(h, lib, "openteams.sbir-write-table", WRITE)
+    out = run(h, lib, "sbir.write-table", WRITE)
     assert out["written"] is True and h.writes[-1][1] == ["file"]
     data = h.files[h.rec["file"]["blob"]]
     lists = [f for f in T.fields(lib, data) if f["kind"] == "drop-down-list"]
@@ -205,25 +205,25 @@ def test_a_table_field_is_written_as_a_table_with_a_drop_down_of_the_people_who_
 
 def test_a_file_with_no_place_gets_the_table_at_its_end_and_a_record_with_no_file_is_said_not_failed(lib):
     h = Stub(template(False), ROWS)
-    assert run(h, lib, "openteams.sbir-write-table", WRITE)["written"] is True
+    assert run(h, lib, "sbir.write-table", WRITE)["written"] is True
     x = xml_of(h.files[h.rec["file"]["blob"]])
     assert x.index("Signed") < x.index("Items</w:t>") < x.index("<w:tbl>")
     none = Stub(None, ROWS)
-    out = run(none, lib, "openteams.sbir-write-table", WRITE)
+    out = run(none, lib, "sbir.write-table", WRITE)
     assert out["written"] is False and "no Word file" in out["summary"] and none.writes == []
     empty = Stub(template(), [])
-    assert run(empty, lib, "openteams.sbir-write-table", WRITE)["written"] is False and empty.writes == []
+    assert run(empty, lib, "sbir.write-table", WRITE)["written"] is False and empty.writes == []
 
 
 def test_called_again_it_updates_the_table_in_place_by_row_key_and_never_clears_a_choice(lib):
     h = Stub(template(), ROWS)
-    run(h, lib, "openteams.sbir-write-table", WRITE)
+    run(h, lib, "sbir.write-table", WRITE)
     h.pick("A-2", "bo", lib)                                      # a person's choice in the Word file
     h.rec["items"] = [{**r} for r in h.rec["items"]]
     h.rec["items"][1].update(state="open", title="Second, renamed")
     h.rec["items"][2].update(maker="ana")                         # a value in the record for a row nobody chose in
     before_tables = xml_of(h.files[h.rec["file"]["blob"]]).count("<w:tbl>")
-    out = run(h, lib, "openteams.sbir-write-table", WRITE)
+    out = run(h, lib, "sbir.write-table", WRITE)
     data = h.files[h.rec["file"]["blob"]]
     assert out["written"] is True and "Updated 3 row(s)" in out["summary"] and xml_of(data).count("<w:tbl>") == before_tables == 1
     by = {f["tag"]: f["value"] for f in T.fields(lib, data) if f["kind"] == "drop-down-list"}
@@ -233,10 +233,10 @@ def test_called_again_it_updates_the_table_in_place_by_row_key_and_never_clears_
 
 def test_only_the_columns_a_call_lists_are_updated_and_make_false_never_makes_a_table(lib):
     h = Stub(template(), ROWS)
-    assert run(h, lib, "openteams.sbir-write-table", {**WRITE, "make": False})["written"] is False and h.writes == []
-    run(h, lib, "openteams.sbir-write-table", WRITE)
+    assert run(h, lib, "sbir.write-table", {**WRITE, "make": False})["written"] is False and h.writes == []
+    run(h, lib, "sbir.write-table", WRITE)
     h.rec["items"] = [{**r, "title": "CHANGED", "state": "done"} for r in h.rec["items"]]
-    run(h, lib, "openteams.sbir-write-table", {**WRITE, "columns": [COLUMNS[2]], "make": False})
+    run(h, lib, "sbir.write-table", {**WRITE, "columns": [COLUMNS[2]], "make": False})
     t = words(h.files[h.rec["file"]["blob"]])
     assert "Done" in t and "CHANGED" not in t and "First" in t
 
@@ -245,19 +245,19 @@ def test_two_rows_with_the_same_key_are_named_by_the_field_that_tells_them_apart
     rows = [{"code": "A-1", "title": "One", "grp": "g1"}, {"code": "A-1", "title": "Two", "grp": "g2"}, {"code": "B", "grp": "g1"}]
     assert T.keys_of(rows, "code", "grp") == ["g1/A-1", "g2/A-1", "B"]
     h = Stub(template(), rows)
-    run(h, lib, "openteams.sbir-write-table", {**WRITE, "key_extra": "grp"})
+    run(h, lib, "sbir.write-table", {**WRITE, "key_extra": "grp"})
     tags = [f["tag"] for f in T.fields(lib, h.files[h.rec["file"]["blob"]]) if f["kind"] == "drop-down-list"]
     assert tags == ["maker:g1/A-1", "maker:g2/A-1", "maker:B"]
 
 
-# ------------------------------------------------------------------------------------- openteams.sbir-read-assignees
+# ------------------------------------------------------------------------------------- sbir.read-assignees
 def test_the_choices_are_read_back_into_the_rows_by_key_and_not_assigned_empties_a_row(lib):
     h = Stub(template(), [{**r} for r in ROWS])
-    run(h, lib, "openteams.sbir-write-table", WRITE)
+    run(h, lib, "sbir.write-table", WRITE)
     h.pick("A-3", "bo", lib)
     h.pick("A-1", "ana2", lib)
     h.rec["items"][1]["maker"] = "ana"                            # chosen once, then "Not assigned" in the file
-    out = run(h, lib, "openteams.sbir-read-assignees", READ)
+    out = run(h, lib, "sbir.read-assignees", READ)
     assert out["chosen"] == ["A-1", "A-3"]
     assert [r.get("maker") for r in h.rec["items"]] == ["ana2", None, "bo"] and h.writes[-1][1] == ["items"]
 
@@ -266,14 +266,14 @@ def test_a_choice_that_is_wrong_is_refused_in_words_naming_the_row_and_nothing_i
     h = Stub(template(), [{**r} for r in ROWS])
     monkeypatch.setitem(PEOPLE, "cy", ("Cy Eng", "active", "person"))                    # all of them could be chosen when it was written
     monkeypatch.setitem(HOLDERS, "maker", ["ana", "bo", "ana2", "dee", "cy", "ed"])
-    run(h, lib, "openteams.sbir-write-table", WRITE)
+    run(h, lib, "sbir.write-table", WRITE)
     monkeypatch.setitem(PEOPLE, "cy", ("Cy Eng", "inactive", "person"))                  # since then: one is switched off,
     monkeypatch.setitem(HOLDERS, "maker", ["ana", "bo", "ana2", "cy"])                   # two hold the role no longer
     wrote = len(h.writes)
 
     def refused(params=READ):
         with pytest.raises(ValueError) as e:
-            run(h, lib, "openteams.sbir-read-assignees", params)
+            run(h, lib, "sbir.read-assignees", params)
         assert len(h.writes) == wrote
         return str(e.value)
     assert refused({**READ, "none": "Nobody is chosen yet.", "refusal": "Not done."}) == "Not done. Nobody is chosen yet."
@@ -286,7 +286,7 @@ def test_a_choice_that_is_wrong_is_refused_in_words_naming_the_row_and_nothing_i
     h.pick("A-1", "ed", lib)        # held nothing too: both are named
     assert "Ed Gum (Maker for A-1, First) is not in the Line maker group" in refused()
     h.pick("A-1", "ana", lib)
-    assert run(h, lib, "openteams.sbir-read-assignees", READ)["chosen"] == ["A-1", "A-2"]
+    assert run(h, lib, "sbir.read-assignees", READ)["chosen"] == ["A-1", "A-2"]
 
 
 def test_a_column_and_a_call_may_still_say_role_as_the_older_name_of_group(lib, monkeypatch):
@@ -294,32 +294,32 @@ def test_a_column_and_a_call_may_still_say_role_as_the_older_name_of_group(lib, 
     older_read = {k: v for k, v in READ.items() if k != "group"} | {"role": READ["group"]}
     h = Stub(template(), [{**r} for r in ROWS])
     monkeypatch.setitem(HOLDERS, "maker", ["ana", "bo", "ana2", "dee"])
-    run(h, lib, "openteams.sbir-write-table", {**WRITE, "columns": older_columns})
+    run(h, lib, "sbir.write-table", {**WRITE, "columns": older_columns})
     monkeypatch.setitem(HOLDERS, "maker", ["ana", "bo", "ana2"])   # since then dee is in the group no longer
     h.pick("A-1", "ana", lib)
     h.pick("A-2", "dee", lib)
     with pytest.raises(ValueError) as e:
-        run(h, lib, "openteams.sbir-read-assignees", older_read)
+        run(h, lib, "sbir.read-assignees", older_read)
     assert "Dee Fox (Maker for A-2, Second) is not in the Line maker group" in str(e.value)
     h.pick("A-2", "bo", lib)
-    assert run(h, lib, "openteams.sbir-read-assignees", older_read)["chosen"] == ["A-1", "A-2"]
+    assert run(h, lib, "sbir.read-assignees", older_read)["chosen"] == ["A-1", "A-2"]
 
 
 def test_a_file_with_no_drop_downs_or_a_drop_down_of_no_row_is_refused_in_the_workflow_s_words(lib):
     plain = Stub(template(), ROWS)
-    run(plain, lib, "openteams.sbir-write-table", {**WRITE, "columns": COLUMNS[:4]})
+    run(plain, lib, "sbir.write-table", {**WRITE, "columns": COLUMNS[:4]})
     with pytest.raises(ValueError, match="made before the table"):
-        run(plain, lib, "openteams.sbir-read-assignees", {**READ, "missing": "The file was made before the table."})
+        run(plain, lib, "sbir.read-assignees", {**READ, "missing": "The file was made before the table."})
     with pytest.raises(ValueError, match="has no drop-down lists for Maker"):
-        run(plain, lib, "openteams.sbir-read-assignees", READ)
+        run(plain, lib, "sbir.read-assignees", READ)
     h = Stub(template(), ROWS)
-    run(h, lib, "openteams.sbir-write-table", WRITE)
+    run(h, lib, "sbir.write-table", WRITE)
     h.rec["items"] = h.rec["items"][:2]                           # a row gone from the record: its drop-down is nobody's
     with pytest.raises(ValueError, match="for A-3, which is not a row of the table"):
-        run(h, lib, "openteams.sbir-read-assignees", READ)
+        run(h, lib, "sbir.read-assignees", READ)
     gone = Stub(None, ROWS)
     with pytest.raises(ValueError, match="no Word file"):
-        run(gone, lib, "openteams.sbir-read-assignees", READ)
+        run(gone, lib, "sbir.read-assignees", READ)
 
 
 # ------------------------------------------------------------------------------------------- where the actions are
@@ -329,12 +329,12 @@ def test_the_table_actions_are_the_overlay_s_and_document_control_has_none(lib):
     from nova import overlay_scripts
     mod = packmod._load_module(ROOT / "modules" / "dms", "dms")
     assert not [a for a in [*mod.ACTIONS, *mod.ACTION_PARAMS] if "table" in a]
-    scripts_dir = ROOT / "overlays" / "openteams" / "scripts"
+    scripts_dir = ROOT / "modules" / "sbir" / "scripts"
     hooks = (scripts_dir / "sbir_hooks.py").read_bytes()
     declared = overlay_scripts.declared_params({"scripts/sbir_hooks.py": hooks}, "test")
     need = lambda action: {p["name"] for p in declared[action] if p.get("required")}   # noqa: E731
-    assert need("openteams.sbir-write-table") == {"field", "columns"}
-    assert need("openteams.sbir-read-assignees") == {"field", "column", "key"}
+    assert need("sbir.write-table") == {"field", "columns"}
+    assert need("sbir.read-assignees") == {"field", "column", "key"}
     for action in ACTIONS:
         assert f'"{action}": _act("tables"' in hooks.decode()
 
@@ -380,7 +380,7 @@ def test_a_row_with_two_drop_downs_or_one_that_cannot_be_read_is_refused_and_nam
             dst.writestr(info, (head + 'w:tag w:val="maker:A-2"' + tail).encode() if info.filename == "word/document.xml" else raw)
     h.rec["file"] = h._keep(out.getvalue(), "plan.docx")
     with pytest.raises(ValueError) as e:
-        run(h, lib, "openteams.sbir-read-assignees", READ)
+        run(h, lib, "sbir.read-assignees", READ)
     assert "A-1 has two drop-downs for Maker in the Word document: keep one." in str(e.value)
     assert "The Maker choice for A-2, Second cannot be read: choose again from the list." in str(e.value)
     assert h.writes == []

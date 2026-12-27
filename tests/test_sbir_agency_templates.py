@@ -1,16 +1,16 @@
 """SBIR templates by agency and phase: accepting a batch makes each topic's submission from the released template for its agency and
 phase (``SbirTemplate``), else the one of the agency it is part of. There is no general fallback: with none, the submission waits in Template missing.
 
-The overlay is the one ``test_openteams_sbir`` builds. The batch's two stand-in topics (DEMO-C01-01, DEMO-N02-01) are given the agency,
+The overlay is the one ``test_sbir`` builds. The batch's two stand-in topics (DEMO-C01-01, DEMO-N02-01) are given the agency,
 branch and phase each test wants (their rows in the batch, before the lead assigns them)."""
 import pytest
 
 from nova import schema
 from nova.hub import Invalid
-from test_openteams_sbir import (  # noqa: F401  (the fixtures and helpers shared with the batch tests)
+from test_sbir import (  # noqa: F401  (the fixtures and helpers shared with the batch tests)
     accept, assign_topics, decide, firm, kept, read, refused, run_of, released_submission_template, space_page, stop, submissions,
 )
-from test_openteams_sbir_submission import SMES
+from test_sbir_submission import SMES
 
 A, B = "DEMO-C01-01", "DEMO-N02-01"
 GENERAL = "SBIR submission template"
@@ -24,7 +24,7 @@ def agency(h, name, code="", part_of=None):
 def agency_template(h, where, phase, title, released=True):
     """An SbirTemplate for ``where`` (an Agency ref) and ``phase`` with one document, released by Ethan (who wrote none of it) when ``released``."""
     from dmstree import doc, release
-    from test_openteams_sbir import _VOLUME
+    from test_sbir import _VOLUME
     space = f"DocumentSpace/{space_page(h)['id']}"
     t = h.create_record(h.member("priya"), "SbirTemplate", {"title": title, "owned_by": {"reference": space}, "keeper": "priya",
                                                               "agency": {"reference": where}, "phase": phase})
@@ -39,7 +39,7 @@ def topics(h, ref, **rows):
     """The batch's rows given the fields in ``rows`` ({topic number: {field: words}})."""
     batch = read(h, ref)
     new = [{**r, **rows.get(r["topic_number"], {})} for r in batch["topics"]]
-    h.update_record(h.member("priya"), ref, {"topics": new}, run_id=run_of(h, ref, "openteams-sbir-batch")["id"])   # as the workflow writes them
+    h.update_record(h.member("priya"), ref, {"topics": new}, run_id=run_of(h, ref, "sbir-batch")["id"])   # as the workflow writes them
 
 
 def batch_of(h, rows):
@@ -55,7 +55,7 @@ def made(h):
 
 
 def accept_refused(h, ref):
-    said = " ".join(refused(lambda: decide(h, "priya", ref, "openteams-sbir-batch", "assign", "accept")))   # not ``accept``: it makes a general template when there is none
+    said = " ".join(refused(lambda: decide(h, "priya", ref, "sbir-batch", "assign", "accept")))   # not ``accept``: it makes a general template when there is none
     assert not submissions(h) and read(h, ref)["status"] != "released" and stop(h, ref) == "under-review"
     return said
 
@@ -123,9 +123,9 @@ def test_with_no_template_at_all_the_accept_is_not_refused_and_the_submissions_w
     h, dod, nav = navy
     agency_template(h, nav, "I", "Navy draft", released=False)
     ref = batch_of(h, {A: {"agency": "Department of Defense", "branch": "Navy", "phase": "Phase II"}, B: {"phase": "Phase I"}})
-    decide(h, "priya", ref, "openteams-sbir-batch", "assign", "accept")
+    decide(h, "priya", ref, "sbir-batch", "assign", "accept")
     assert len(submissions(h)) == 2 and read(h, ref)["status"] == "released" and made(h) == {A: None, B: None}
-    from test_openteams_sbir_submission import comments_on
+    from test_sbir_submission import comments_on
     mine = next(p for p in submissions(h) if p["topic_number"] == A)
     said = " ".join(str(c) for c in comments_on(h, f"SbirPackage/{mine['id']}"))
     assert "No released Phase II template for Department of the Navy." in said
@@ -147,7 +147,7 @@ def test_one_topic_without_a_template_holds_back_no_other_submission(navy):
     one = agency_template(h, nav, "I", "Navy Phase I")                  # none for NASA
     ref = batch_of(h, {A: {"agency": "Department of Defense", "branch": "Navy", "phase": "Phase I"},
                        B: {"agency": "National Aeronautics and Space Administration", "branch": "", "phase": "Phase I"}})
-    decide(h, "priya", ref, "openteams-sbir-batch", "assign", "accept")
+    decide(h, "priya", ref, "sbir-batch", "assign", "accept")
     assert made(h) == {A: one, B: None}
 
 

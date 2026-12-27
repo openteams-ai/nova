@@ -1,23 +1,24 @@
-"""The SBIR solicitation profile (``SbirSolicitation``, workflow ``openteams-sbir-solicitation``): made with the solicitation's file, drafted by the
+"""The SBIR solicitation profile (``SbirSolicitation``, workflow ``sbir-solicitation``): made with the solicitation's file, drafted by the
 analyst agent (the stand-in: no model), approved by the SBIR lead (signed) or sent back (a comment), in force, superseded by a newer one with the
 same number; the guard on the agent's answer; and what the overlay reads back (``profile_for``, ``limits_for``, ``portal_for``, ``heading_problems``)."""
 import json
 
 import pytest
 
+from builders.sbir import sbir_code
 from conftest import item_for, quiet
 from nova import filetext
 from nova.agents.runner import run_all_local
 from nova.hub import Invalid
 from pdfs import make_pdf
-from test_openteams_sbir import AGENT, firm, read, run_of, settings_with  # noqa: F401
+from test_sbir import AGENT, firm, read, run_of, settings_with  # noqa: F401
 
-WF = "openteams-sbir-solicitation"
+WF = "sbir-solicitation"
 
 
 @pytest.fixture
 def sol(firm):
-    firm.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-solicitation"]}})
+    firm.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["sbir-solicitation"]}})
     return firm
 
 
@@ -39,7 +40,7 @@ def approve(h, ref):
 
 
 def lib(h):
-    return h.pack.scripts.sbir_solicitation
+    return sbir_code(h).solicitation
 
 
 def test_made_drafted_approved_in_force(sol):
@@ -127,7 +128,7 @@ PROFILE = {"font": "Arial", "font_size": 11, "margins_in": 1,
            "portal_parts": [{"phase": "I", "name": "Technical Abstract", "what": "Summary", "limit": "250 words"}]}
 
 
-PROVIDER = "provider:openteams-sbir-solicitation"
+PROVIDER = "provider:sbir-solicitation"
 
 
 def words(n):
@@ -206,7 +207,7 @@ def test_limits_portal_and_headings():
     m = __import__("importlib").util.spec_from_file_location  # noqa: F841
     import importlib.util
     from pathlib import Path
-    spec = importlib.util.spec_from_file_location("sol_lib", Path(__file__).parent.parent / "overlays/openteams/scripts/sbir_solicitation.py")
+    spec = importlib.util.spec_from_file_location("sol_lib", Path(__file__).parent.parent / "modules/sbir/lib/solicitation.py")
     L = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(L)
     assert L.limits_for(PROFILE, "Phase I") == {"fields": {}, "pages": {"Technical Proposal": 15}, "format": {"font": "Arial", "size": 11, "size_max": None, "margins_in": 1},

@@ -688,7 +688,7 @@ sign, and again at install and upgrade).
 The shipped `openteams` overlay is that SBIR work and nothing else for now: it runs SBIR opportunities of its own in a document space, with the agencies they come from (a kind of subject): once a month a batch of the new topics of SBIR.gov's open
 solicitations, an analyst agent that only drafts a review against the company's own controlled documents, and a complete submission for each topic the lead picks: the analyst agent fills it field by field, then the SME, management and document control
 finish and sign it, and the lead submits it and records the agency's answer. They are the overlay's own types, workflows and code (`overlays/openteams`), not a
-module's. See [docs/openteams-sbir.md](docs/openteams-sbir.md).
+module's. See [docs/sbir.md](docs/sbir.md).
 
 ### Released documents
 

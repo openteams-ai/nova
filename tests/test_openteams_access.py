@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from test_access_pages_truth import _agree, _get, _text
-from test_openteams_sbir import firm  # noqa: F401  (OpenTeams on document control, built once)
+from test_sbir import firm  # noqa: F401  (OpenTeams on document control, built once)
 
 def test_the_openteams_analyst_group_is_agents_only_and_the_sbir_groups_people_only():
     doc = json.loads((Path(__file__).resolve().parent.parent / "overlays" / "openteams" / "pack.json").read_text())
@@ -27,7 +27,7 @@ def test_a_members_page_and_their_groups_pages_agree_in_the_openteams_organizati
 
 
 def test_exit_help_keeps_the_written_case_of_a_state_and_an_exit_label_carries_its_state(firm):  # noqa: F811
-    page = _text(_get(firm, "sophie", "/workflows/openteams-sbir-submission/access")[1])
+    page = _text(_get(firm, "sophie", "/workflows/sbir-submission/access")[1])
     assert "From With the SME to Management review." in page and "From Management review to With the SME." in page
     assert "the sme" not in page and "the Sme" not in page and "From with" not in page
     assert "Exit from With the SME: Send to management" in page

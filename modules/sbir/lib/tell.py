@@ -20,7 +20,7 @@ def lead_ids(hub) -> list[str]:
     """The SBIR lead: the person ``[organization.sbir] lead`` names when they are an active person, else each active person
     holding ``sbir-lead``."""
     try:
-        named = scripts.sbir_config.settings(hub)["lead"]   # noqa: F821
+        named = lib.config.settings(hub)["lead"]   # noqa: F821
     except ValueError:   # the settings cannot say (every agency retired, say): the lead they name is still the lead
         raw = (hub.organization or {}).get("sbir")
         named = str(raw.get("lead") or "").strip() if isinstance(raw, dict) else ""
@@ -42,7 +42,7 @@ def _name(hub, ref: str) -> str:
 
 
 def act_tell(engine, run, step, params, actor):
-    """``openteams.sbir-tell``: tells the SBIR lead, by a notice, that a submission was withdrawn and why, or what the agency answered; with
+    """``sbir.tell``: tells the SBIR lead, by a notice, that a submission was withdrawn and why, or what the agency answered; with
     ``managers`` it tells each active manager as well (every withdrawal and the agency's answer do). ``reason`` is the person's own words (the submission's ``withdrawn_reason`` when it is
     not given); ``answer`` is what the agency said, in words. People only: a notice is never sent to an agent."""
     hub = engine.hub

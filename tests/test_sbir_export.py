@@ -1,4 +1,4 @@
-"""The OpenTeams overlay reads the file the Download button on SBIR.gov's topic search gives (its header row is in words, one topic on
+"""The SBIR module reads the file the Download button on SBIR.gov's topic search gives (its header row is in words, one topic on
 each row, no solicitation number, a program that may be BOTH, dates written out), as well as the snake_case CSV and the JSON it read
 before. The file here is invented, in that file's exact header layout; nothing is downloaded."""
 
@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from test_openteams_sbir import (NOON, attach, batches, decide, firm, item_for, read, ref_of, refused, run_of, sbir_gov, settings_with,  # noqa: F401
+from test_sbir import (NOON, attach, batches, decide, firm, item_for, read, ref_of, refused, run_of, sbir_gov, settings_with,  # noqa: F401
                                   to_load)  # noqa: F401  (firm: the overlay's hub)
 
 HEADER = ('"Topic Title","Topic Description","Topic Number",Phase,Program,Agency,Branch,"Close Date","Release Date","Open Date",'
@@ -122,7 +122,7 @@ def test_the_snake_case_csv_and_the_json_shapes_still_read(firm):
 def test_the_lead_loads_the_website_s_file_and_its_topics_land_in_the_batch(firm, monkeypatch):
     ref = to_load(firm, monkeypatch, agencies=["NSF", "DOE", "DOD"])
     attach(firm, ref, website_csv(), name="topics.csv")
-    decide(firm, "priya", ref, "openteams-sbir-batch", "load", "loaded")
+    decide(firm, "priya", ref, "sbir-batch", "load", "loaded")
     b = read(firm, ref)
     assert b["topic_count"] == 7 and len(b["topics"]) == 7
     assert sorted((r["agency"], r["topic_number"]) for r in b["topics"] if r["topic_number"] == "T-100") == [("DOE", "T-100"), ("NSF", "T-100")]
@@ -134,7 +134,7 @@ def begun(h, monkeypatch, **settings):
     """A month a lead has begun, its topics not collected yet, and SBIR.gov (invented), which would answer."""
     fake = sbir_gov(h, monkeypatch, **settings)
     h.engine._now = NOON
-    h.engine.start(h.member("priya"), "openteams-sbir-monthly")
+    h.engine.start(h.member("priya"), "sbir-monthly")
     (b,) = batches(h)
     return fake, ref_of("SbirBatch", b)
 
@@ -147,7 +147,7 @@ def test_a_file_attached_before_the_topics_are_collected_is_what_the_batch_holds
     b = read(firm, ref)
     assert [r["topic_number"] for r in b["topics"]] == ["T-200"] and b["snapshot"]["blob"] and not b.get("fetch_error")
     assert not fake.calls and not fake.site.calls
-    assert item_for(firm, run_of(firm, ref, "openteams-sbir-batch"), "review")
+    assert item_for(firm, run_of(firm, ref, "sbir-batch"), "review")
 
 
 def test_a_file_attached_early_that_does_not_read_says_why_and_the_lead_attaches_another(firm, monkeypatch):
@@ -158,5 +158,5 @@ def test_a_file_attached_early_that_does_not_read_says_why_and_the_lead_attaches
     assert "The attached export was not read: this is not an SBIR export" in b["fetch_error"] and "SBIR.gov was not asked" in b["fetch_error"]
     assert not b.get("topics") and not fake.calls and not fake.site.calls
     attach(firm, ref, website_csv(), name="topics.csv")
-    decide(firm, "priya", ref, "openteams-sbir-batch", "load", "loaded")
+    decide(firm, "priya", ref, "sbir-batch", "load", "loaded")
     assert [r["topic_number"] for r in read(firm, ref)["topics"]] == ["T-200"]

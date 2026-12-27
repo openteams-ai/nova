@@ -11,9 +11,9 @@ from conftest import item_for
 from nova import filecomments, internet, mcp_client, public_data, web_access
 from nova.hub import Denied
 from test_dms_templates import fake  # noqa: F401 - a Collabora that reads and fills
-from test_openteams_sbir import AGENT, OVERLAY, WF, company_documents, decide, firm, opened, package_docs, read, run_of, settings_with, stop, words_of  # noqa: F401
-from test_openteams_sbir_research import AWARDS, BATCH, PAPER, Web, agents, rated
-from test_openteams_sbir_submission import accepted
+from test_sbir import AGENT, MODULE, WF, company_documents, decide, firm, opened, package_docs, read, run_of, settings_with, stop, words_of  # noqa: F401
+from test_sbir_research import AWARDS, BATCH, PAPER, Web, agents, rated
+from test_sbir_submission import accepted
 
 STEPS = {"review": BATCH, "redo": BATCH, "fill": WF}
 
@@ -61,13 +61,13 @@ def reviewed_batch(h):
 def test_the_analyst_has_the_web_in_its_two_reviews_and_its_fill_and_not_in_the_solicitation_step(team):
     every = {"web_search", "web_fetch", *(f"mcp_public_data_{n}" for n in public_data.TOOLS)}
     assert {s: tools_of(team, wf, s) for s, wf in STEPS.items()} == {s: every for s in STEPS}
-    assert tools_of(team, "openteams-sbir-solicitation", "draft") == set()
+    assert tools_of(team, "sbir-solicitation", "draft") == set()
     batch, sub = (team.workflow(w)[0] for w in (BATCH, WF))
     for sid in ("review", "redo"):
         parts = batch.step(sid).in_parts
         assert batch.step(sid).internet_optional and (parts["calls"], parts["web_chars"], parts["prompts"]) == (24, 60000, 3)
     assert sub.step("fill").internet_optional and not batch.step("research").internet_optional
-    everyone = [t for wid in team.pack.workflow_sources if wid.startswith("openteams-") for t in team.workflow(wid)[0].steps if t.internet]
+    everyone = [t for wid in team.pack.workflow_sources if wid.startswith("sbir-") for t in team.workflow(wid)[0].steps if t.internet]
     assert sorted(t.id for t in everyone) == ["dossier", "fill", "redo", "research", "review"]
 
 
@@ -80,8 +80,8 @@ def test_with_the_server_s_web_off_the_analyst_reviews_as_before(team, monkeypat
 
 
 def test_its_skills_say_what_the_web_is_for_and_what_never_goes_into_a_search():
-    for sid in ("openteams-sbir-review", "openteams-sbir-fill"):
-        text = " ".join(json.loads((OVERLAY / "skills" / f"{sid}.json").read_text())["instructions"])
+    for sid in ("sbir-review", "sbir-fill"):
+        text = " ".join(json.loads((MODULE / "skills" / f"{sid}.json").read_text())["instructions"])
         assert "you have no web search" not in text
         for words in ("public words alone", "never the company's name, a person, a customer, a price or a rate", "words copied from a company document",
                       "evidence of what the company has done" if sid.endswith("fill") else "the only evidence of what the company has done",
@@ -117,7 +117,7 @@ def test_the_review_s_own_text_is_refused_an_address_it_did_not_open_and_may_nam
     ctx = {"step": {"id": "review", "in_parts": {}}, "run": {"id": run_of(team, ref, BATCH)["id"], "record": ref}, "by": {"kind": "agent"}, "context": {}}
 
     def about(body):
-        return [p for p in team.pack.guards["openteams-sbir-review"]({"title": "T", "body": body, "gaps": ""}, ctx, hub=team) if "https://" in p]
+        return [p for p in team.pack.guards["sbir-review"]({"title": "T", "body": body, "gaps": ""}, ctx, hub=team) if "https://" in p]
     assert about(f"See {AWARDS}.")                                                                  # not opened yet
     assert not team.engine.internet(agent, iid, "web_search", {"query": "reproducible workflows"})["error"]
     assert about(f"See {AWARDS}.")                                                                  # a search result is not a page it opened
@@ -127,7 +127,7 @@ def test_the_review_s_own_text_is_refused_an_address_it_did_not_open_and_may_nam
 
 # ---------------------------------------------------------------------------------------------- a submission's notes
 def straight_to_the_fill(h):
-    """No research areas: a submission made now goes past its deep research (test_openteams_sbir_dossier.py), to the fill."""
+    """No research areas: a submission made now goes past its deep research (test_sbir_dossier.py), to the fill."""
     settings_with(h, research_areas=[])
 
 
@@ -164,7 +164,7 @@ def test_a_note_in_a_submission_may_name_a_page_the_analyst_opened_and_no_other_
 
 
 def test_a_note_may_name_a_page_the_topic_s_research_brief_names(team):
-    known = team._lib.fill._pages_named({"context": {"provider:openteams-sbir-kept-review": {"research": f"The need. The page ({AWARDS})."}}}, team)
+    known = team._lib.fill._pages_named({"context": {"provider:sbir-kept-review": {"research": f"The need. The page ({AWARDS})."}}}, team)
 
     def problems(words):
         return team._lib.fill._note_problems([f"a | check | {words}"], ["a"], [], False, known)

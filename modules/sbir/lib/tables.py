@@ -1,7 +1,7 @@
 """The topics table of an SBIR batch in its Word document, with a drop-down of people in its Assignee column, and what people chose
 read back, as two actions the batch's workflow calls (the settings are the edges' params, so the workflow editor sets them).
 
-``openteams.sbir-write-table`` writes the rows of a table field of the record (the run's, or ``record``) into the record's Word file
+``sbir.write-table`` writes the rows of a table field of the record (the run's, or ``record``) into the record's Word file
 (``file``, the field that holds it) as a table: in the place tagged ``place`` (a template's field on a line of its own), or at the end
 of the file under ``heading`` when the file has no such place. Each column is a ``label`` and the row's ``field`` it shows; a column may
 also have a ``link`` (the row's field holding an address, which makes its words a link), a ``group`` (a drop-down of the active
@@ -12,12 +12,12 @@ Called again, it updates the table it finds in place: each row's cells are set f
 leaves the cell as it is, and never replaces a choice a person made), and only the columns the call lists are touched; with
 ``make`` false it never makes a table. What people left open in the office editor is saved first, as the record's own writes do.
 
-``openteams.sbir-read-assignees`` reads the drop-downs of one column back from the record's Word file into the row field of the table
+``sbir.read-assignees`` reads the drop-downs of one column back from the record's Word file into the row field of the table
 field, row by row by key: the person chosen (checked: an active person in the ``group``) becomes the row's value, and
 "not assigned" empties it. It refuses in words, naming each row by its key and its ``title`` field, before it writes anything.
 
 This is where the batch's assignment is read: the lead chooses in the Word document, and the accept edge's read puts the choices in the
-rows (``sbir_guards.decision`` applies the same read before the lead's decision is taken). The Word primitives it builds on (the file's
+rows (``guards.decision`` applies the same read before the lead's decision is taken). The Word primitives it builds on (the file's
 parts, editing them as text, the controls' scan) are the document control module's, reached through :func:`dms`; what is here is the
 table's own writing (``put_table``, ``set_row_cells``), the drop-down lists of people (``dropdown``, ``dropdowns``, ``choose``, ``fields``)
 and the actions over them."""
@@ -182,7 +182,7 @@ def choices_for(hub, group: str, none: str) -> list[tuple[str, str]]:
 
 # ------------------------------------------------------------------------------------------------------ writing a table
 def act_write_table(engine, run, step, params, actor):
-    """``openteams.sbir-write-table``: see this file's words. Never fails for a record with no Word file, or a file whose table cannot be
+    """``sbir.write-table``: see this file's words. Never fails for a record with no Word file, or a file whose table cannot be
     written: it says what it did not do."""
     hub = engine.hub
     ref, rec = _record(hub, run, params)
@@ -341,7 +341,7 @@ def check_choices(hub, rec: dict, data: bytes | None, spec: dict, params: dict) 
 
 
 def act_read_table_choices(engine, run, step, params, actor):
-    """``openteams.sbir-read-assignees``: see this file's words. Refused in words, nothing written, when a choice is wrong, a drop-down is
+    """``sbir.read-assignees``: see this file's words. Refused in words, nothing written, when a choice is wrong, a drop-down is
     not a row's, the file holds none (``missing`` says so in the workflow's words), or nobody is chosen when ``none`` says what to
     do about it (the refusal is that text). ``refusal`` leads each refusal."""
     hub = engine.hub

@@ -1,5 +1,5 @@
 {
-  "id": "openteams-sbir-solicitations",
+  "id": "sbir-solicitations",
   "title": "SBIR solicitation profiles",
   "summary": "What each solicitation asks of a proposal: the profiles being drafted or checked by the SBIR lead, those in force and those superseded.",
   "roles": ["sbir-lead", "sbir-manager", "sbir-sme"],

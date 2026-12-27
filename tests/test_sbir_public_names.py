@@ -4,9 +4,9 @@ on"). A script may use an underscore name of another of the overlay's own script
 import ast
 from pathlib import Path
 
-from test_openteams_sbir import firm  # noqa: F401 - firm is a fixture
+from test_sbir import firm  # noqa: F401 - firm is a fixture
 
-SCRIPTS = Path(__file__).resolve().parents[1] / "overlays" / "openteams" / "scripts"
+SCRIPTS = Path(__file__).resolve().parents[1] / "modules" / "sbir" / "scripts"
 
 
 def private_uses(sources: dict[str, str]) -> list[str]:

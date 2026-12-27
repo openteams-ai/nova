@@ -3,15 +3,15 @@ of an invented workflow of its size, made of the real one, with its own stages a
 
 import pytest
 
-from builders.openteams import openteams_org
+from builders.sbir import sbir_org
 from test_flow_view_in_browser import SIZES, drawn_clear_with_its_ways_back, every_stop_is_reached_on_a_phone, read_stage_by_stage
 
-WORKFLOW = "openteams-sbir-submission"
+WORKFLOW = "sbir-submission"
 
 
 def submissions(monkeypatch):
     """The organization and its policy owner."""
-    hub = openteams_org(monkeypatch)
+    hub = sbir_org(monkeypatch)
     return hub, next(m["id"] for m in hub.members("person") if hub.is_policy_owner(m))
 
 

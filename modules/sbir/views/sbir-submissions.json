@@ -1,5 +1,5 @@
 {
-  "id": "openteams-sbir-submissions",
+  "id": "sbir-submissions",
   "title": "SBIR submissions",
   "summary": "The submissions made from the month's batches, by status: drafting while the analyst agent fills them and the SME finishes them, in review for management and document control, released once approved (the lead then submits it, and the agency's answer, selected for award or not selected, is recorded on it), or withdrawn.",
   "roles": ["sbir-lead", "sbir-manager", "sbir-sme"],

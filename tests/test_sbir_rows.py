@@ -9,10 +9,10 @@ import pytest
 from nova.fields import ONCE
 from test_dms_templates import document_xml, dotx, para, sdt
 from test_dms_word_rows import field, row, table, words
-from test_openteams_sbir import AGENT, OVERLAY, _fielded_documents, firm, history_comments, package_docs, read  # noqa: F401 - firm is a fixture
-from test_openteams_sbir_left_blank import LETTER, WHEN, WHY, guarded, shown, write
-from test_openteams_sbir_rw_fill import _module, file_comments
-from test_openteams_sbir_submission import accepted_defined, comments_on, fill_loop, pf, states_of  # noqa: F401
+from test_sbir import AGENT, MODULE, _fielded_documents, firm, history_comments, package_docs, read  # noqa: F401 - firm is a fixture
+from test_sbir_left_blank import LETTER, WHEN, WHY, guarded, shown, write
+from test_sbir_rw_fill import _module, file_comments
+from test_sbir_submission import accepted_defined, comments_on, fill_loop, pf, states_of  # noqa: F401
 
 PLAN = "Approach"
 TASKS = {"task_1": "Build the buoy", "months_1": "2", "task_2": "Float it in the tank", "months_2": "1"}
@@ -41,7 +41,7 @@ def sub(firm):  # noqa: F811
 def answering(h, monkeypatch, rows, blank=True):
     """The stand-in analyst that answers the page's tasks as :data:`TASKS` and gives ``rows`` (or what ``rows(ctx)`` gives) with them, and,
     with ``blank``, leaves the letter blank. The chunks it was shown."""
-    real, seen = h.pack.standins["openteams-sbir-fill"], []
+    real, seen = h.pack.standins["sbir-fill"], []
 
     def standin(ctx):
         out, chunk = real(ctx), ctx["context"]["provider:dms-next-to-fill"]
@@ -52,7 +52,7 @@ def answering(h, monkeypatch, rows, blank=True):
             return out
         lines = [f"{t} | {TASKS[t]}" if (t := line.split(" |")[0]) in TASKS else line for line in out["answer"]["fields"]]
         return {**out, "answer": {**out["answer"], "fields": lines, "rows": rows(ctx) if callable(rows) else rows}}
-    monkeypatch.setitem(h.pack.standins, "openteams-sbir-fill", standin)
+    monkeypatch.setitem(h.pack.standins, "sbir-fill", standin)
     return seen
 
 
@@ -192,10 +192,10 @@ def test_rows_of_reads_a_table_and_a_cell_for_each_bar_and_takes_the_citations_o
 
 def test_the_skill_asks_for_a_row_for_each_item_and_no_padding_and_the_write_s_words_say_rows_are_added(firm):  # noqa: F811
     """Undo: take the paragraph out of the skill, or the rows out of ``UNREAD``, and this fails."""
-    skill = json.loads((OVERLAY / "skills" / "openteams-sbir-fill.json").read_text())
+    skill = json.loads((MODULE / "skills" / "sbir-fill.json").read_text())
     text = " ".join(skill["instructions"])
     for say in ("has one row for each item the sources support, however many rows the template drew", "Never put a list in one cell. Never pad:"):
         assert say in text
     assert [o["name"] for o in skill["output"]] == ["fields", "rows", "notes", "gaps", "figures", "left_blank"]
-    unread = firm.pack.guards["openteams-sbir-fill"].__globals__["scripts"].sbir_hooks.UNREAD["openteams.sbir-fill-document"]
+    unread = firm.pack.guards["sbir-fill"].__globals__["scripts"].sbir_hooks.UNREAD["sbir.fill-document"]
     assert "rows" in unread["params"] and "plain rows, not tracked changes" in unread["words"]

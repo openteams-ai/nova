@@ -1,4 +1,4 @@
-"""The OpenTeams overlay's submission workflow draws its course: from drafting through release to the agency's answer."""
+"""The SBIR module's submission workflow draws its course: from drafting through release to the agency's answer."""
 
 import json
 from pathlib import Path
@@ -10,7 +10,7 @@ from nova.states import compile_states, stage_path
 def test_the_sbir_submission_s_strip_goes_through_release_to_the_agency_s_answer():
     """The submission's workflow strip, from where the SME works on it, passes Released and ends at the agency's answer, not at
     Withdrawn: its way back to the SME and its withdrawals are branches, not the course."""
-    doc = json.loads((Path(__file__).parent.parent / "overlays/openteams/workflows/openteams-sbir-submission.json").read_text())
+    doc = json.loads((Path(__file__).parent.parent / "modules/sbir/workflows/sbir-submission.json").read_text())
     shape = compile_states(doc, [])[1]       # (the remarks the loader takes out first are its only problems)
     course = stage_path(shape, "drafting")
     assert course == ["finding", "to-research", "researching", "next", "to-score", "drafting", "review", "controller", "approved", "released", "with-agency", "selected"]
@@ -23,7 +23,7 @@ def test_the_sbir_submission_s_strip_runs_the_whole_course_while_the_package_is_
     """The submission's workflow leaves ``next`` by ``more`` (back to filling) while a chunk is left and by ``done`` otherwise;
     ``done`` has no condition (the first edge whose condition holds is the way out, and ``more`` is written first), so the
     strip, which follows only the edges always offered, draws the course from Filling to the agency's answer."""
-    doc = json.loads((Path(__file__).parent.parent / "overlays/openteams/workflows/openteams-sbir-submission.json").read_text())
+    doc = json.loads((Path(__file__).parent.parent / "modules/sbir/workflows/sbir-submission.json").read_text())
     steps, shape = compile_states(doc, [])
     course = ["finding", "to-research", "researching", "next", "to-score", "drafting", "review", "controller", "approved", "released", "with-agency", "selected"]
     # the deep research goes on to ``next`` (what an agent that read the web wrote is saved unread, so its edge leads to automations

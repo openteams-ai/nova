@@ -1,7 +1,7 @@
 """The company's bid workbook in an SBIR submission (#269): the fields whose definitions name one of its facts are filled when the
 submission's documents are made, from the revision in force then, and what the analyst is given of the workbook names the facts it holds
-and the rows left out for room. The overlay is the one ``test_openteams_sbir`` builds and the workbook the invented one of
-``test_openteams_sbir_rw_fill``: every value is made up and nothing here calls a model."""
+and the rows left out for room. The overlay is the one ``test_sbir`` builds and the workbook the invented one of
+``test_sbir_rw_fill``: every value is made up and nothing here calls a model."""
 import json
 
 from conftest import M, item_for
@@ -9,11 +9,11 @@ from dmstree import decide as dms_decide, doc, release
 from nova.agents.runner import CONTEXT_CHARS, fit_context, run_all_local
 from test_dms_facts import tabs_book
 from test_dms_templates import dotx, para, sdt
-from test_openteams_sbir import AGENT, OVERLAY, REQUIRES, firm, quiet, space_page  # noqa: F401 - firm: the fixture
-from test_openteams_sbir_agency_templates import A, B, navy  # noqa: F401 - navy: the fixture (the agencies the topics are given)
-from test_openteams_sbir_rw_fill import FACTS_TITLE, PAST_ROWS, PROFILE_ROWS, facts_workbook, given
-from test_openteams_sbir_submission import DEF_HEAD, WF, accepted_defined, comments_on, decide, fill_loop, package_docs, read, running, word_field
-from test_openteams_sbir_template_missing import NASA, NAVY, accept_only, batch_of, ref_of_sub, stage
+from test_sbir import AGENT, MODULE, REQUIRES, firm, quiet, space_page  # noqa: F401 - firm: the fixture
+from test_sbir_agency_templates import A, B, navy  # noqa: F401 - navy: the fixture (the agencies the topics are given)
+from test_sbir_rw_fill import FACTS_TITLE, PAST_ROWS, PROFILE_ROWS, facts_workbook, given
+from test_sbir_submission import DEF_HEAD, WF, accepted_defined, comments_on, decide, fill_loop, package_docs, read, running, word_field
+from test_sbir_template_missing import NASA, NAVY, accept_only, batch_of, ref_of_sub, stage
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 FORM = [("agency", "Agency", "Company Profile / Legal name"),              # Nova knows it from the topic: a fact never takes its place
@@ -56,8 +56,8 @@ def test_a_submission_s_documents_are_made_with_the_facts_their_definitions_name
     """Before the analyst is asked anything, the two fields that name a fact hold it, each document saying which workbook and revision it
     came from. What Nova knows of the topic stays, though its definition names a fact too, and a fact that is not there is left. Undo:
     take ``facts.fill_package`` out of ``act_use_template`` (nothing is filled), or call it before ``known_values`` (the agency is the fact)."""
-    asked, inner = [], firm.pack.standins["openteams-sbir-fill"]
-    monkeypatch.setitem(firm.pack.standins, "openteams-sbir-fill", lambda ctx: asked.append(json.dumps(ctx["context"]["provider:dms-next-to-fill"])) or inner(ctx))
+    asked, inner = [], firm.pack.standins["sbir-fill"]
+    monkeypatch.setitem(firm.pack.standins, "sbir-fill", lambda ctx: asked.append(json.dumps(ctx["context"]["provider:dms-next-to-fill"])) or inner(ctx))
     book = facts_workbook(firm)
     ref = accepted_defined(firm, build=company_form)["DEMO-C01-01"]
     form = package_docs(firm, ref)["Company form"]
@@ -133,7 +133,7 @@ def test_a_bid_workbook_the_sme_may_not_read_fills_nothing(firm, monkeypatch):
 def test_the_facts_it_holds_are_named_whole_where_the_analyst_searches_with_its_context_cut_to_fit(firm, monkeypatch):
     """The analyst searches before it answers, with its context cut to a size: the workbook's long texts lose their end there, and only a
     name tells it which facts it need not look for. A profile row with no value is not named. Undo: take ``names`` out of the provider."""
-    import test_openteams_sbir_rw_fill as rw
+    import test_sbir_rw_fill as rw
     rows = [[f"Fact {n}", f"value {n} (invented)", "2026-11-01", "a note on where it was looked up " * 6] for n in range(30)] + [["Empty fact", "", "", ""]]
     monkeypatch.setattr(rw, "PROFILE_ROWS", rows)
     ref = accepted_defined(firm)["DEMO-C01-01"]
@@ -144,11 +144,11 @@ def test_the_facts_it_holds_are_named_whole_where_the_analyst_searches_with_its_
     item = item_for(firm, running(firm, ref), "fill")
     firm.engine.claim(analyst, item)
     context = firm.engine.context(analyst, item)["context"]
-    whole = {**context, "provider:openteams-sbir-topic": {"topic": "the topic's text " * 1200}, "provider:openteams-sbir-kept-review": {"section": "words " * 3000}}
-    got = fit_context(whole, CONTEXT_CHARS)["provider:openteams-sbir-facts"]
+    whole = {**context, "provider:sbir-topic": {"topic": "the topic's text " * 1200}, "provider:sbir-kept-review": {"section": "words " * 3000}}
+    got = fit_context(whole, CONTEXT_CHARS)["provider:sbir-facts"]
     assert "(cut: the first" in got["profile"] and "Fact 29" not in got["profile"]              # what is left of the tab says nothing of its end
     assert got["names"] == [f"Fact {n}" for n in range(30)] + ["Insurance", "Export licence", "Facility clearance"]
-    text = " ".join(json.loads((OVERLAY / "skills" / "openteams-sbir-fill.json").read_text())["instructions"])
+    text = " ".join(json.loads((MODULE / "skills" / "sbir-fill.json").read_text())["instructions"])
     assert "names lists them, also where their texts are cut" in text
 
 
@@ -171,9 +171,9 @@ def test_a_row_left_out_for_room_is_named_and_one_that_is_withheld_is_not(firm, 
 
 def test_the_agent_that_improves_a_submission_rests_no_change_on_a_row_to_check_against_the_paper():
     """It is given the same facts and has no note to flag a row with. Undo: take the sentence out of its skill."""
-    step = next(w for s in json.loads((OVERLAY / "workflows" / f"{WF}.json").read_text())["state"] for w in s.get("work") or [] if w["id"] == "improve")
-    skill = json.loads((OVERLAY / "skills" / "openteams-sbir-improve.json").read_text())
+    step = next(w for s in json.loads((MODULE / "workflows" / f"{WF}.json").read_text())["state"] for w in s.get("work") or [] if w["id"] == "improve")
+    skill = json.loads((MODULE / "skills" / "sbir-improve.json").read_text())
     text = " ".join(skill["instructions"])
-    assert "provider:openteams-sbir-facts" in step["context"] and "notes" not in {o["name"] for o in skill["output"]}
+    assert "provider:sbir-facts" in step["context"] and "notes" not in {o["name"] for o in skill["output"]}
     assert "follow the rules and the note given with them. Rest no change on a row marked VERIFY PAPER" in text
     assert FACTS_TITLE not in text

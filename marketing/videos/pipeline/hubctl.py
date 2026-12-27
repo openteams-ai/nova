@@ -219,7 +219,7 @@ def main():
         lib = next(m for m in h.pack.modules if m.id == "dms").module.lib.package_fields
         who = h.member(sme)
         values = {f["key"]: "Stated in the company's released documents (invented)." for d in lib.unfilled_fields(h, ref) for f in d["fields"]}
-        wf = "openteams-sbir-submission"
+        wf = "sbir-submission"
         run = next(r for r in h.engine.runs(record=ref, limit=50) if r["workflow_id"] == wf and r["status"] == "running")
         if values:   # as the fill dialog's action writes them: in the submission's run (a document's "fields still to fill" is the workflow's to change)
             lib.fill_package(h, who, ref, values, mark=False, said="Filled by the SME", run_id=run["id"])

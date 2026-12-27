@@ -8,10 +8,9 @@ the submission. There is one round: :func:`act_pick` lets it start only after th
 
 import functools
 import re
-import types
 
 IMPROVE = "improve"        # the work's id in the submission's workflow
-SKILL = "openteams-sbir-improve"
+SKILL = "sbir-improve"
 SOURCE = "a document of the submission, written by an agent that read words from outside"
 SAID = "the reviewer agent's suggestion"
 DONE, LEFT = "done", "left"
@@ -20,7 +19,8 @@ MAX_SAID = 600             # characters said of one suggestion
 
 
 def _lb():
-    return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})   # noqa: F821
+    """The module\'s own code by name (``config``, ``source``...)."""
+    return lib   # noqa: F821
 
 
 def _dms(hub):
@@ -28,7 +28,7 @@ def _dms(hub):
 
 
 def _going_on(fn, **out):
-    """``fn`` as an automation that never stops the workflow (``sbir_scores.goes_on``; found when it runs, whatever order the scripts load in)."""
+    """``fn`` as an automation that never stops the workflow (``scores.goes_on``; found when it runs, whatever order the scripts load in)."""
     def act(engine, run, step, params, actor):
         return _lb().scores.goes_on(**out)(fn)(engine, run, step, params, actor)
     return functools.wraps(fn)(act)
@@ -64,7 +64,7 @@ def offered(hub, ref: str) -> tuple[list[dict], dict]:
 
 
 def provide_changes(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-changes"]``: the suggestions the analyst may act on, each with the tags of its fields, and those fields as they stand."""
+    """``PROVIDERS["sbir-changes"]``: the suggestions the analyst may act on, each with the tags of its fields, and those fields as they stand."""
     from nova import web_access
     hub, ref = engine.hub, str(run.get("record") or "")
     if not ref.startswith("SbirPackage/"):
@@ -127,7 +127,7 @@ def misfit(hub, at: str, f: dict, words: str) -> list[str]:
 
 
 def guard_changes(values, ctx, hub=None) -> list[str]:
-    """``GUARDS["openteams-sbir-improve"]``: every suggestion is answered, a change is to a field that was offered, and its words fit the field. The agent is told
+    """``GUARDS["sbir-improve"]``: every suggestion is answered, a change is to a field that was offered, and its words fit the field. The agent is told
     of what is wrong once (``nova.fields.ONCE``); what is still wrong when it answers again is left out as the changes are written, and holds nothing up. A
     person who does the step may answer nothing."""
     from nova.fields import ONCE
@@ -164,7 +164,7 @@ def guard_changes(values, ctx, hub=None) -> list[str]:
 
 
 def act_pick(engine, run, step, params, actor):
-    """``openteams.sbir-pick-changes``: whether the analyst has something to change: ``{"improve": bool, "summary"}``. Only after the first score of a submission,
+    """``sbir.pick-changes``: whether the analyst has something to change: ``{"improve": bool, "summary"}``. Only after the first score of a submission,
     once, when a suggestion is for an agent and an agent here can make it."""
     hub, ref = engine.hub, str(run.get("record") or "")
     got = _dms(hub).scores.assessment_of(hub.records.read(*ref.split("/", 1)) or {})
@@ -179,7 +179,7 @@ def act_pick(engine, run, step, params, actor):
 
 
 def act_save(engine, run, step, params, actor):
-    """``openteams.sbir-save-changes``: the unread automation of the edge out of the analyst's step (:data:`UNREAD`). It writes the new words into the fields that were
+    """``sbir.save-changes``: the unread automation of the edge out of the analyst's step (:data:`UNREAD`). It writes the new words into the fields that were
     offered and that are still an agent's (worked out again now), leaves out words that do not fit their field, and keeps what was done about each suggestion: a suggestion is done only when a field at its place
     was changed, and a field is changed only for a suggestion said to be done. A document that cannot be written is left as it is, and said. ``{"changed": n, "summary"}``."""
     from nova import keep
@@ -232,8 +232,8 @@ def act_save(engine, run, step, params, actor):
 
 
 def standin(ctx):
-    """``STANDINS["openteams-sbir-improve"]``: the model-free analyst: it adds a sentence to the first field of each suggestion, once a field, and leaves a figure alone."""
-    got = (ctx.get("context") or {}).get("provider:openteams-sbir-changes") or {}
+    """``STANDINS["sbir-improve"]``: the model-free analyst: it adds a sentence to the first field of each suggestion, once a field, and leaves a figure alone."""
+    got = (ctx.get("context") or {}).get("provider:sbir-changes") or {}
     changes, done, seen = [], [], set()
     for s in got.get("suggestions") or []:
         tag = next((t for t in s["fields"] if t not in {"rate", "start"} and (s["document"], t) not in seen), None)
@@ -248,26 +248,3 @@ def standin(ctx):
 
 def reading_standin(ctx):
     return {"text": "I have what the changes need."}
-
-
-GUARDS = {SKILL: guard_changes}
-STANDINS = {SKILL: standin, "research:" + SKILL: reading_standin}
-PROVIDERS = {"openteams-sbir-changes": provide_changes}
-ACTIONS = {"openteams.sbir-pick-changes": _going_on(act_pick, improve=False), "openteams.sbir-save-changes": _going_on(act_save, changed=0)}
-
-# Literal tables, read with ``ast`` and never run, as in ``sbir_hooks.py``.
-ACTION_PARAMS = {
-    "openteams.sbir-pick-changes": [],
-    "openteams.sbir-save-changes": [
-        {"name": "changes", "label": "Changes", "type": "json", "help": "{{<step>.changes}}: document | tag | the field's new words; a field an agent did not fill, or that a person changed since, is left as it is"},
-        {"name": "done", "label": "What was done", "type": "json", "help": "{{<step>.done}}: number | done or left | what was changed, or why not, one line for each suggestion"},
-        {"name": "agent", "label": "Changed by", "type": "string", "help": "the agent's name, normally {{<step>.by_name}}; the documents' history carries it"},
-        {"name": "by_kind", "label": "Changed by (kind)", "type": "string", "help": "{{<step>.by_kind}}: \"person\" when a person finished the step in the agent's place"},
-        {"name": "outside", "label": "Read outside words", "type": "json", "help": "{{<step>.outside}}: the mark the hub put on the answer when its agent read words from outside (kind web or words)"},
-    ],
-}
-OUTSIDE = {"openteams-sbir-changes": "the suggestions of the reviewer agent and the fields they are about, written by agents that read the web and the agency's words"}
-UNREAD = {"openteams.sbir-save-changes": {
-    "params": ["changes", "done", "agent", "by_kind", "outside"],
-    "words": "writes the analyst agent's changes into a submission's draft documents, once, after the first score: only in fields an agent filled that no person has changed "
-             "since, at the places the reviewer agent named, each said in the document's history; what was done about each suggestion is kept beside it"}}

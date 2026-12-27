@@ -3,7 +3,7 @@
 
 After the first score the analyst agent makes the changes it may, once, and the criteria are scored again.
 
-The firm, its people, the invented web and the stand-in models are those of ``test_openteams_sbir_dossier``. Everything is invented."""
+The firm, its people, the invented web and the stand-in models are those of ``test_sbir_dossier``. Everything is invented."""
 import io
 import json
 import zipfile
@@ -18,14 +18,14 @@ from nova.fields import ONCE
 from nova.fields import ONCE
 from nova.hub import Denied, HubError, Invalid
 from nova.models import build_prompt
-from test_openteams_sbir import AGENT, NOON, OVERLAY, WF, decide, firm, package_docs, read, run_of, settings_with, web  # noqa: F401
-from test_openteams_sbir_dossier import started, team  # noqa: F401
-from test_openteams_sbir_submission import fill_loop, settle, stage, to_review
+from test_sbir import AGENT, NOON, MODULE, WF, decide, firm, package_docs, read, run_of, settings_with, web  # noqa: F401
+from test_sbir_dossier import started, team  # noqa: F401
+from test_sbir_submission import fill_loop, settle, stage, to_review
 from test_web import call, token
 
-REVIEWER, AGAIN = "sbir-reviewer", "openteams-sbir-score-again"
+REVIEWER, AGAIN = "sbir-reviewer", "sbir-score-again"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-DOCUMENTS, NEXT = "provider:openteams-sbir-scoring-documents", "provider:openteams-sbir-scoring-next"
+DOCUMENTS, NEXT = "provider:sbir-scoring-documents", "provider:sbir-scoring-next"
 CLAIM = "We ran the workflow engine for a client for six years. The rate is $95 an hour, and it starts in March."
 CRITERIA = [{"phase": "I", "order": 1, "name": "Technical merit", "asks": "Is the approach sound, and is it new?"},
             {"phase": "I", "order": 2, "name": "The team", "asks": "Can the people named do the work?"}]
@@ -73,8 +73,8 @@ def _build(h):
         raise AssertionError(f"it is not being filled: {stage(h, ref)}")
     profile(h, ref, CRITERIA)
     h._create_member(h.member("sophie"), {"id": REVIEWER, "kind": "agent", "name": "SBIR reviewer agent", "sponsor": "sophie", "roles": [REVIEWER],
-                                           "profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-reviewer"]}})
-    h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-review", "openteams-sbir-dossier", "openteams-sbir-fill", "openteams-sbir-improve"]}})
+                                           "profile": {"model": "standin", "max_risk": "low", "skills": ["sbir-reviewer"]}})
+    h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["sbir-review", "sbir-dossier", "sbir-fill", "sbir-improve"]}})
     space = next(s for s in h.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Documents")   # the fixture's own list of groups has no reviewer
     h.records.update("DocumentSpace", space["id"], {**space, "reach_roles": [*space["reach_roles"], REVIEWER]})
     return ref
@@ -83,7 +83,7 @@ def _build(h):
 @pytest.fixture
 def filled(team, monkeypatch):  # noqa: F811
     """A submission researched and about to be filled by the analyst agent, its solicitation's criteria approved, and the reviewer agent, another agent."""
-    ref = snapshot_onto(team, "openteams:sbir-scores", _build)
+    ref = snapshot_onto(team, "sbir:sbir-scores", _build)
     team.engine._now = NOON
     team.ref = ref
     return team
@@ -118,7 +118,7 @@ def walk(h, rounds=30):
 def watch(h, monkeypatch, change=None):
     """Every context the reviewer is given, in order, with the prompt a model would be sent; ``change(ctx, answer)`` changes its answers."""
     seen = []
-    for name in ("openteams-sbir-reviewer", "research:openteams-sbir-reviewer"):
+    for name in ("sbir-reviewer", "research:sbir-reviewer"):
         inner = h.pack.standins[name]
 
         def put(ctx, inner=inner, name=name):
@@ -155,7 +155,7 @@ def test_each_criterion_is_scored_and_each_check_made_before_the_sme_has_it(fill
     assert all(c["passages"] for c in one["criteria"]) and [c["done"] for c in one["checks"]] == [True] * 3
     assert [c["id"] for c in one["checks"]] == ["claims-1", "agree", "rules"]
     assert held(h)["suggestions"] and all(s["document"] in package_docs(h, h.ref).values() for s in held(h)["suggestions"])
-    work = [c["context"][NEXT] for name, c, _ in seen if name == "openteams-sbir-reviewer"]
+    work = [c["context"][NEXT] for name, c, _ in seen if name == "sbir-reviewer"]
     assert [w.get("criterion") or w["check"] for w in work] == ["Technical merit", "The team", "What the submission says of the company",
                                                                  S(h).TITLES["agree"], S(h).TITLES["rules"]]
     assert {s["who"] for s in held(h)["suggestions"]} == {"person"} and run["steps"]["improve"]["state"] == "skipped"        # they are on a field Nova copied: no agent's to change
@@ -166,15 +166,15 @@ def test_each_criterion_is_scored_and_each_check_made_before_the_sme_has_it(fill
 def test_the_score_is_given_nothing_but_the_documents_the_topic_the_solicitation_and_one_criterion(filled, monkeypatch):
     h = filled
     secrets = {"research": "RESEARCH-ONLY words of the notes", "company": "COMPANY-ONLY words of a past project", "fill": "FILL-ONLY gaps the analyst named"}
-    monkeypatch.setitem(h.pack.providers, "openteams-sbir-dossier", lambda *a: {"found": True, "text": secrets["research"]})
+    monkeypatch.setitem(h.pack.providers, "sbir-dossier", lambda *a: {"found": True, "text": secrets["research"]})
     pkg = read(h, h.ref)
     h.records.update("SbirPackage", h.ref.split("/", 1)[1], {**pkg, "dossier_note": secrets["research"], "reason": secrets["company"]})
     at_ = package_docs(h, h.ref)["Cover sheet"]
     dms(h).package_fields.fill_document(h, h.member("ethan"), at_, read(h, at_), {}, by="SBIR analyst agent", notes=[{"keys": ["abstract"], "text": secrets["fill"]}])
     WHY = "FIRST-SCORE-ONLY words of the reviewer"
     seen = watch(h, monkeypatch, lambda ctx, a: {**a, "why": WHY, "suggestions": [better(h, "ADVICE-ONLY words")]})
-    inner = h.pack.standins["openteams-sbir-improve"]
-    monkeypatch.setitem(h.pack.standins, "openteams-sbir-improve", lambda ctx: (a := inner(ctx), a["answer"].update(done=["1 | done | DONE-ONLY words"]), a)[2])
+    inner = h.pack.standins["sbir-improve"]
+    monkeypatch.setitem(h.pack.standins, "sbir-improve", lambda ctx: (a := inner(ctx), a["answer"].update(done=["1 | done | DONE-ONLY words"]), a)[2])
     begin(h)
     walk(h)
     assert len(held(h)["rounds"]) == 2 and any(r["why"] == WHY for r in held(h)["rounds"][0]["criteria"]) and held(h)["suggestions"][0]["done"] == "DONE-ONLY words"
@@ -191,7 +191,7 @@ def test_the_score_is_given_nothing_but_the_documents_the_topic_the_solicitation
             assert title not in prompt
     given = [{**c["context"], DOCUMENTS: {k: v for k, v in c["context"][DOCUMENTS].items() if k != "documents"}} for c, _ in scoring]
     assert given[:2] == given[2:]                                                                # the second time it is given just what it was the first, but for the changed documents
-    checks = [p for name, c, p in seen if name == "openteams-sbir-reviewer" and DOCUMENTS not in c["context"]]
+    checks = [p for name, c, p in seen if name == "sbir-reviewer" and DOCUMENTS not in c["context"]]
     assert checks and all(secrets["research"] in p for p in checks)                             # the checks do have the research: the marker is a real one
 
 
@@ -210,7 +210,7 @@ def test_the_step_that_scores_has_no_tool_and_the_one_that_checks_reads_the_comp
 def test_a_score_that_is_none_is_refused_and_a_quote_or_place_that_is_not_there_once(filled):
     h = filled
     begin(h)
-    k, guard = cover(h), h.pack.guards["openteams-sbir-reviewer"]
+    k, guard = cover(h), h.pack.guards["sbir-reviewer"]
     text = next(x for d in lib(h).read_package(h, h.ref) if d["key"] == k for x in S(h)._lines_of({"words": lib(h).words_of(d)}))
     good = {"score": 3, "why": "No numbers.", "passages": [f"{k} | | {text}"], "suggestions": [f"{k} | abstract | better | some | agent | Add a number."]}
     assert guard(good, at(h, "score"), h) == []
@@ -344,7 +344,7 @@ def test_the_analyst_that_filled_it_does_not_score_it(filled):
 @pytest.mark.parametrize("given", [{}, {"score": 9}])
 def test_a_reviewer_that_gives_up_hands_the_step_to_the_sme(filled, monkeypatch, given):
     h = filled
-    monkeypatch.setitem(h.pack.standins, "openteams-sbir-reviewer", lambda ctx: {"answer": {}, "escalate": True, "reason": "It is shown no documents."})
+    monkeypatch.setitem(h.pack.standins, "sbir-reviewer", lambda ctx: {"answer": {}, "escalate": True, "reason": "It is shown no documents."})
     begin(h)
     run_all_local(h, log=quiet)
     iid = item_for(h, run_of(h, h.ref, WF), "score")
@@ -393,7 +393,7 @@ def test_a_submission_that_has_a_score_is_not_scored_again_by_itself(filled):
     h = filled
     begin(h)
     walk(h)
-    act, run = h.pack.actions["openteams.sbir-start-scoring"], run_of(h, h.ref, WF)
+    act, run = h.pack.actions["sbir.start-scoring"], run_of(h, h.ref, WF)
     who = h.engine.automation_actor(run)
     assert act(h.engine, run, None, {}, who) == {"next": "", "summary": "It has its score already."}
     assert act(h.engine, run, None, {"after_changes": True}, who)["next"] == "" and len(held(h)["rounds"]) == 1    # nothing was changed
@@ -444,19 +444,19 @@ def test_the_analyst_is_given_only_what_it_may_act_on_and_what_it_did_is_kept_be
     h, k = filled, cover(filled)
     watch(h, monkeypatch, only_first(h, better(h, "Take out the six years.", kind="wrong"), f"{k} | topic_title | better | some | agent | Shorten the title.",
                                      better(h, "Name the lead.", "pi_name").replace("| agent |", "| person |"), better(h, "Name the lead's degree.", "pi_name")))
-    seen, inner = [], h.pack.standins["openteams-sbir-improve"]
+    seen, inner = [], h.pack.standins["sbir-improve"]
 
     def improve(ctx):
         seen.append(ctx)
         return {**inner(ctx), "answer": {"changes": [f"{k} | abstract | We ran the workflow engine for twelve months. [[{engine_project(h)}]]"],
                                          "done": ["1 | done | It says twelve months, as the project's own document does.", "4 | left | No document gives a degree."]}}
-    monkeypatch.setitem(h.pack.standins, "openteams-sbir-improve", improve)
-    monkeypatch.setitem(h.pack.standins, "research:openteams-sbir-improve", lambda ctx: {"text": "Read."} if ctx.get("results") else
+    monkeypatch.setitem(h.pack.standins, "sbir-improve", improve)
+    monkeypatch.setitem(h.pack.standins, "research:sbir-improve", lambda ctx: {"text": "Read."} if ctx.get("results") else
                         {"calls": [{"name": "sources_search", "args": {"query": "scientific workflow engine twelve months"}}]})
     begin(h)
     run = walk(h)
     (ctx,) = seen                                                                                # one round, one visit
-    got = ctx["context"]["provider:openteams-sbir-changes"]
+    got = ctx["context"]["provider:sbir-changes"]
     assert [(s["n"], s["fields"]) for s in got["suggestions"]] == [(1, ["abstract"]), (4, ["pi_name"])] and "Shorten the title" not in str(got) and "Name the lead." not in str(got)
     assert {f["tag"] for f in got["fields"]} == {"abstract", "pi_name"} and CLAIM in str(got["fields"])
     assert abstract(h) == "We ran the workflow engine for twelve months."
@@ -470,7 +470,7 @@ def test_the_analyst_is_given_only_what_it_may_act_on_and_what_it_did_is_kept_be
 def test_words_a_person_changed_meanwhile_are_left_and_so_is_every_field_that_was_not_offered(filled, monkeypatch):
     h, at = filled, package_docs(filled, filled.ref)["Cover sheet"]
     watch(h, monkeypatch, only_first(h, better(h)))
-    monkeypatch.setitem(h.pack.guards, "openteams-sbir-improve", lambda *a: [])                    # whatever the agent answers, the write is what holds
+    monkeypatch.setitem(h.pack.guards, "sbir-improve", lambda *a: [])                    # whatever the agent answers, the write is what holds
 
     def improve(ctx):
         data = h.db.get_file(read(h, at)["file"]["blob"])[0]
@@ -481,7 +481,7 @@ def test_words_a_person_changed_meanwhile_are_left_and_so_is_every_field_that_wa
         att = h.add_file(h.member("ethan"), "Document", flat.rewrite(data, {"word/document.xml": xml.replace("for six years", "for a year").encode()}), "Cover sheet.docx", DOCX)
         h.update_record(h.member("ethan"), at, {"file": att})
         return {"answer": {"changes": [f"{cover(h)} | abstract | AGENT words", f"{cover(h)} | pi_name | AGENT words"], "done": ["1 | done | I did."]}, "reason": "scripted"}
-    monkeypatch.setitem(h.pack.standins, "openteams-sbir-improve", improve)
+    monkeypatch.setitem(h.pack.standins, "sbir-improve", improve)
     begin(h)
     walk(h)
     assert abstract(h) == CLAIM.replace("for six years", "for a year")
@@ -495,13 +495,13 @@ def test_a_change_that_does_not_fit_and_a_suggestion_not_answered_are_refused(fi
     h, k = filled, cover(filled)
     watch(h, monkeypatch, only_first(h, better(h)))
     tried = []
-    monkeypatch.setitem(h.pack.standins, "openteams-sbir-improve", lambda ctx: (tried.append(1), {"answer": {}, "escalate": True, "reason": "I stop here."})[1])
+    monkeypatch.setitem(h.pack.standins, "sbir-improve", lambda ctx: (tried.append(1), {"answer": {}, "escalate": True, "reason": "I stop here."})[1])
     begin(h)
     for _ in range(10):
         if tried:
             break
         run_all_local(h, log=quiet)
-    guard, ctx = h.pack.guards["openteams-sbir-improve"], {"run": {"record": h.ref}, "by": {"kind": "agent"}}
+    guard, ctx = h.pack.guards["sbir-improve"], {"run": {"record": h.ref}, "by": {"kind": "agent"}}
     good = {"changes": [f"{k} | abstract | Shorter."], "done": ["1 | done | Cut it."]}
     assert guard(good, ctx, h) == []
     for bad, said in (({"changes": [f"{k} | pi_name | Somebody"], "done": ["1 | left | No."]}, "not one of the fields"), ({"done": []}, "no line for: 1"), ({"changes": []}, "none of its fields"),
@@ -522,7 +522,7 @@ def test_words_that_still_do_not_fit_when_they_are_saved_are_left_out_and_said(f
     h = filled
     watch(h, monkeypatch, only_first(h, better(h)))
     tried = []
-    monkeypatch.setitem(h.pack.standins, "openteams-sbir-improve", lambda ctx: (tried.append(1), {"answer": {"changes": [f"{cover(h)} | abstract | {words}"], "done": ["1 | done | Cut it."]}})[1])
+    monkeypatch.setitem(h.pack.standins, "sbir-improve", lambda ctx: (tried.append(1), {"answer": {"changes": [f"{cover(h)} | abstract | {words}"], "done": ["1 | done | Cut it."]}})[1])
     begin(h)
     walk(h)
     assert len(tried) == 2 and abstract(h) == CLAIM and held(h)["suggestions"][0]["done"].startswith("Not changed: the new words do not fit (")   # told once, then on
@@ -531,8 +531,8 @@ def test_words_that_still_do_not_fit_when_they_are_saved_are_left_out_and_said(f
 def test_a_field_that_signs_or_is_a_persons_to_answer_is_never_offered(filled, monkeypatch):
     h, pf = filled, dms(filled).package_fields
     watch(h, monkeypatch, only_first(h, better(h), better(h, "Name the lead.", "pi_name")))
-    seen, inner = [], h.pack.standins["openteams-sbir-improve"]
-    monkeypatch.setitem(h.pack.standins, "openteams-sbir-improve", lambda ctx: (seen.append([s["fields"] for s in ctx["context"]["provider:openteams-sbir-changes"]["suggestions"]]), inner(ctx))[1])
+    seen, inner = [], h.pack.standins["sbir-improve"]
+    monkeypatch.setitem(h.pack.standins, "sbir-improve", lambda ctx: (seen.append([s["fields"] for s in ctx["context"]["provider:sbir-changes"]["suggestions"]]), inner(ctx))[1])
     monkeypatch.setattr(h._lib.fill, "signs", lambda tag, title: tag == "abstract")
     begin(h)
     while stage(h, h.ref) in ("scoring", "checking"):
@@ -546,16 +546,16 @@ def test_a_field_that_signs_or_is_a_persons_to_answer_is_never_offered(filled, m
 def test_one_round_of_changes_is_enforced_by_the_workflow_and_by_its_action(filled, monkeypatch):
     h = filled
     watch(h, monkeypatch, only_first(h, better(h), better(h, "Name the lead.", "pi_name")))
-    monkeypatch.setitem(h.pack.standins, "openteams-sbir-improve", lambda ctx: {"answer": {"changes": [f"{cover(h)} | abstract | Other words."], "done": ["1 | done | Cut.", "2 | left | No."]}})
+    monkeypatch.setitem(h.pack.standins, "sbir-improve", lambda ctx: {"answer": {"changes": [f"{cover(h)} | abstract | Other words."], "done": ["1 | done | Cut.", "2 | left | No."]}})
     begin(h)
     run = walk(h)
     assert len(h._lib.changes.offered(h, h.ref)[0]) == 1                                           # one is still an agent's to make
-    act, who = h.pack.actions["openteams.sbir-pick-changes"], h.engine.automation_actor(run)
+    act, who = h.pack.actions["sbir.pick-changes"], h.engine.automation_actor(run)
     assert act(h.engine, run, None, {}, who) == {"improve": False, "summary": "The round of changes was made already."}
     rounds = held(h)["rounds"]
     monkeypatch.setattr(lib(h), "assessment_of", lambda rec: {"rounds": rounds, "suggestions": [], "note": ""})
     assert act(h.engine, run, None, {}, who)["summary"] == "The round of changes was made already."
-    edges = json.loads((OVERLAY / "workflows" / f"{WF}.json").read_text())["edge"]
+    edges = json.loads((MODULE / "workflows" / f"{WF}.json").read_text())["edge"]
     ways, todo = set(), ["to-rescore"]                                                              # and no way leads back to it from what follows, but by the SME's own pass
     while todo:
         ways |= (new := {e["to"] for e in edges if e["from"] in todo} - ways - {"drafting"})
@@ -566,7 +566,7 @@ def test_one_round_of_changes_is_enforced_by_the_workflow_and_by_its_action(fill
 def test_a_field_is_changed_only_for_a_suggestion_the_analyst_says_it_acted_on(filled, monkeypatch):
     h = filled
     watch(h, monkeypatch, only_first(h, better(h)))
-    monkeypatch.setitem(h.pack.standins, "openteams-sbir-improve", lambda ctx: {"answer": {"changes": [f"{cover(h)} | abstract | Other words."], "done": ["1 | left | It is good as it is."]}})
+    monkeypatch.setitem(h.pack.standins, "sbir-improve", lambda ctx: {"answer": {"changes": [f"{cover(h)} | abstract | Other words."], "done": ["1 | left | It is good as it is."]}})
     begin(h)
     walk(h)
     assert abstract(h) == CLAIM and held(h)["suggestions"][0]["done"] == "Not changed. It is good as it is." and len(held(h)["rounds"]) == 1
@@ -574,7 +574,7 @@ def test_a_field_is_changed_only_for_a_suggestion_the_analyst_says_it_acted_on(f
 
 def test_an_analyst_without_the_skill_leaves_every_suggestion_for_a_person(filled, monkeypatch):
     h = filled
-    h.db.members.set(AGENT, {"profile": {**h.member(AGENT)["profile"], "skills": ["openteams-sbir-fill"]}})
+    h.db.members.set(AGENT, {"profile": {**h.member(AGENT)["profile"], "skills": ["sbir-fill"]}})
     watch(h, monkeypatch, only_first(h, better(h)))
     begin(h)
     run = walk(h)
@@ -679,14 +679,14 @@ def test_its_words_reach_the_submission_only_by_the_one_unread_write(filled):
     h = filled
     wf = h.workflow(WF)[0]
     assert web_access.work_problems(wf, h.web_roles(), h.pack) == []
-    source = json.loads((OVERLAY / "workflows" / f"{WF}.json").read_text())
+    source = json.loads((MODULE / "workflows" / f"{WF}.json").read_text())
     for edge in ("scored", "verified", "improved", "rescored"):
         broken = json.loads(json.dumps(source))
         next(e for e in broken["edge"] if e["id"] == edge)["do"][0].pop("unread")
         with pytest.raises(Invalid) as no:
             h.propose_workflow(h.member("sophie"), json.dumps(broken))
         assert no.value.problems, edge
-    assert {"openteams-sbir-scoring-documents", "openteams-sbir-scoring-next", "openteams-sbir-changes"} <= set(h.pack.outside)
+    assert {"sbir-scoring-documents", "sbir-scoring-next", "sbir-changes"} <= set(h.pack.outside)
     assert REVIEWER in h.pack.internet["agents"] and REVIEWER not in h.pack.internet["comments"] and REVIEWER not in h.pack.internet["only"]
 
 
@@ -694,6 +694,6 @@ def test_a_hub_that_had_its_space_before_gets_the_reviewers_reach_by_the_overlay
     h = filled
     space = next(s for s in h.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Documents")
     h.records.update("DocumentSpace", space["id"], {**space, "reach_roles": [r for r in space["reach_roles"] if r != REVIEWER]})
-    h.db.set_setting("pack_upgrades_done", [u for u in h.db.get_setting("pack_upgrades_done") or [] if u != "openteams-3-sbir-reviewer-reach"])
+    h.db.set_setting("pack_upgrades_done", [u for u in h.db.get_setting("pack_upgrades_done") or [] if u != "sbir-3-reviewer-reach"])
     h.run_pack_upgrades()
     assert REVIEWER in h.records.read("DocumentSpace", space["id"])["reach_roles"]

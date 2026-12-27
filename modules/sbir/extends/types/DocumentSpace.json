@@ -1,0 +1,11 @@
+{
+  "remark": "What this module adds to a document space: whether the SBIR templates are kept in it.",
+  "field": [
+    {
+      "name": "holds_templates",
+      "label": "Holds SBIR templates",
+      "type": "boolean",
+      "help": "the space the SBIR templates are kept in: a new SBIR template is offered here and in its folders, in no other space"
+    }
+  ]
+}

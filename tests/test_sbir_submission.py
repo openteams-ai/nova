@@ -1,4 +1,4 @@
-"""An SBIR submission, from the analyst agent filling its documents to the agency's answer (workflow ``openteams-sbir-submission``).
+"""An SBIR submission, from the analyst agent filling its documents to the agency's answer (workflow ``sbir-submission``).
 
 Accepting a month's batch makes a submission (an ``SbirPackage``) for each assigned topic, from the released "SBIR submission template".
 The analyst agent fills its fields a chunk of one document at a time (every field it cannot answer is marked {REQUIRES INPUT}); then
@@ -6,7 +6,7 @@ the SME finishes the documents and sends them to management, a manager approves 
 controller approves the documents for release (signed; the release follows), and the lead submits it to the agency and records the
 agency's answer. A send-back or a return is an unsigned comment; a withdrawal asks why, at every stage.
 
-The overlay is the one ``test_openteams_sbir`` builds. The model is the stand-in (``STANDINS["openteams-sbir-fill"]``): nothing leaves
+The overlay is the one ``test_sbir`` builds. The model is the stand-in (``STANDINS["sbir-fill"]``): nothing leaves
 this machine. The helpers here make a submission and walk it: ``made`` (the batch accepted and the analyst's fill loop run to the SME),
 ``to_review``, ``approve``, ``release``, ``submitted``, ``stage`` and ``comments_on``."""
 import io
@@ -24,14 +24,14 @@ from nova import engine as engmod, filecomments, remarks, schema, web_access, wo
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, member_ref
 from nova.web.server import App
-from test_openteams_sbir import (  # noqa: F401  (the fixtures and helpers shared with the batch tests)
-    AGENT, NOON, OVERLAY, REQUIRES, accept, assign_topics, company_documents, decide, fielded_submission_template, file_of, firm,
+from test_sbir import (  # noqa: F401  (the fixtures and helpers shared with the batch tests)
+    AGENT, NOON, MODULE, REQUIRES, accept, assign_topics, company_documents, decide, fielded_submission_template, file_of, firm,
     history_comments, kept, opened, package_docs, pref, put_file, read, refused, released_submission_template, reviewed, run_of,
     settings_with, signed_meanings, web, word,
 )
 from test_web import call, token
 
-WF = "openteams-sbir-submission"
+WF = "sbir-submission"
 MANAGE, CONTROL = f"{WF}/manage", f"{WF}/control"
 SMES = {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"}
 STAGES = ("drafting", "review", "controller", "released", "with-agency")
@@ -45,7 +45,7 @@ WHY = "The topic no longer fits our plan."
 # ---------------------------------------------------------------------------------------------------------------------- helpers
 def standin_analyst(h):
     """The analyst agent holds the review and the fill skills (the ``firm`` fixture may still hold the old application skill)."""
-    h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-review", "openteams-sbir-dossier", "openteams-sbir-fill"]}})
+    h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["sbir-review", "sbir-dossier", "sbir-fill"]}})
 
 
 def open_item(h, run, step):
@@ -217,7 +217,7 @@ def note_for(lines) -> list:
 def analyst_leaving(h, monkeypatch, *words, gaps="The company's principal investigator was not shown."):
     """The stand-in analyst, except that it leaves every tag naming one of ``words`` empty (all of them for ``"*"``), with one note
     that says why for those of the chunk, and says ``gaps``."""
-    real = h.pack.standins["openteams-sbir-fill"]
+    real = h.pack.standins["sbir-fill"]
     calls = []
 
     def standin(ctx):
@@ -228,7 +228,7 @@ def analyst_leaving(h, monkeypatch, *words, gaps="The company's principal invest
             fields.append(f"{tag} |" if "*" in words or any(w in tag.casefold() for w in words) else line)
         calls.append([f.split("|", 1)[0].strip() for f in fields])
         return {**out, "answer": {"fields": fields, "notes": note_for(fields), "gaps": gaps}}
-    monkeypatch.setitem(h.pack.standins, "openteams-sbir-fill", standin)
+    monkeypatch.setitem(h.pack.standins, "sbir-fill", standin)
     return calls
 
 
@@ -242,7 +242,7 @@ def _build(fielded):
 @pytest.fixture
 def subs(firm):
     """Two submissions of a released template with no fields (Ethan's and Chloe's), each waiting in drafting for its SME."""
-    refs = snapshot_onto(firm, "openteams:sbs-t2-plain", _build(False))
+    refs = snapshot_onto(firm, "sbir:sbs-t2-plain", _build(False))
     firm.engine._now = NOON
     return refs
 
@@ -251,7 +251,7 @@ def subs(firm):
 def fielded(firm):
     """Two submissions of a released template with fields (a cover sheet and a cost workbook), filled by the analyst agent, each waiting in
     drafting for its SME."""
-    refs = snapshot_onto(firm, "openteams:sbs-t2-fielded", _build(True))
+    refs = snapshot_onto(firm, "sbir:sbs-t2-fielded", _build(True))
     firm.engine._now = NOON
     return refs
 
@@ -275,10 +275,10 @@ def test_the_analyst_is_shown_the_topic_in_full_the_batch_s_kept_review_and_the_
     ref = subs["DEMO-C01-01"]
     run = running(firm, ref)
     agent = firm.member(AGENT)
-    seen = {n: firm.pack.providers[n](firm.engine, run, None, agent) for n in ("openteams-sbir-topic", "openteams-sbir-kept-review", "dms-next-to-fill")}
-    topic = seen["openteams-sbir-topic"]
+    seen = {n: firm.pack.providers[n](firm.engine, run, None, agent) for n in ("sbir-topic", "sbir-kept-review", "dms-next-to-fill")}
+    topic = seen["sbir-topic"]
     assert topic["found"] and topic["topic"].startswith("[UNTRUSTED CONTENT FROM THE WEB") and "reproducible" in topic["topic"]
-    review = seen["openteams-sbir-kept-review"]
+    review = seen["sbir-kept-review"]
     assert review["found"] and review["title"] == "SBIR topics: December 2026" and review["key"].startswith("SBIRB-")
     assert review["section"].startswith("[UNTRUSTED CONTENT FROM THE WEB") and "DEMO-C01-01" in review["section"]   # read as the hub, framed as words from outside
     assert "Why, topic by topic" not in review["section"] and "DEMO-C01-02" not in review["section"]           # its own section, not the month's whole review
@@ -287,8 +287,8 @@ def test_the_analyst_is_shown_the_topic_in_full_the_batch_s_kept_review_and_the_
     assert chunk["found"] and chunk["package"] == firm.key_of(ref) and chunk["tags"] and chunk["left"] >= len(chunk["tags"])
     assert chunk["document"].startswith("Document/") and chunk["form"]
     step_context = firm.workflow(WF)[0].step("fill").context
-    assert set(step_context) == {"provider:dms-next-to-fill", "provider:openteams-sbir-topic", "provider:openteams-sbir-asks", "provider:openteams-sbir-kept-review", "provider:openteams-sbir-facts",
-                                 "provider:openteams-sbir-dossier", "provider:openteams-sbir-dossier-notes", "unsaved.comment"}
+    assert set(step_context) == {"provider:dms-next-to-fill", "provider:sbir-topic", "provider:sbir-asks", "provider:sbir-kept-review", "provider:sbir-facts",
+                                 "provider:sbir-dossier", "provider:sbir-dossier-notes", "unsaved.comment"}
 
 
 def own_review(h, markdown, numbers=("DEMO-C01-01",), bare=False):
@@ -320,7 +320,7 @@ def own_review(h, markdown, numbers=("DEMO-C01-01",), bare=False):
     accept(h, ref)
     subs = {p["topic_number"]: f"SbirPackage/{p['id']}" for p in h.records.search("SbirPackage", limit=None)}
     assert set(subs) == set(numbers)
-    return {n: h.pack.providers["openteams-sbir-kept-review"](h.engine, running(h, r), None, h.member(AGENT)) for n, r in subs.items()}
+    return {n: h.pack.providers["sbir-kept-review"](h.engine, running(h, r), None, h.member(AGENT)) for n, r in subs.items()}
 
 
 REVIEW = """# Monthly summary
@@ -400,11 +400,11 @@ def test_a_batch_whose_review_was_dropped_gives_nothing(firm):
     standin_analyst(firm)
     released_submission_template(firm)
     ref = reviewed(firm)
-    decide(firm, "priya", ref, "openteams-sbir-batch", "look", "drop")
+    decide(firm, "priya", ref, "sbir-batch", "look", "drop")
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
     accept(firm, ref)
     run = running(firm, pref(firm, "DEMO-C01-01"))
-    assert firm.pack.providers["openteams-sbir-kept-review"](firm.engine, run, None, firm.member(AGENT)) == {"found": False}
+    assert firm.pack.providers["sbir-kept-review"](firm.engine, run, None, firm.member(AGENT)) == {"found": False}
 
 
 def people_comments(h, ref):
@@ -459,13 +459,13 @@ def test_the_gaps_the_analyst_says_become_a_comment_on_the_submission(firm, monk
 
 def test_each_chunk_s_gaps_are_a_comment_of_their_own_and_a_later_chunk_never_replaces_an_earlier_one(firm, monkeypatch):
     analyst_leaving(firm, monkeypatch, "pi_name")
-    inner, said = firm.pack.standins["openteams-sbir-fill"], []
+    inner, said = firm.pack.standins["sbir-fill"], []
 
     def varied(ctx):
         out = inner(ctx)
         said.append(f"Gap number {len(said) + 1} was not shown.")
         return {**out, "answer": {**out["answer"], "gaps": said[-1]}}
-    monkeypatch.setitem(firm.pack.standins, "openteams-sbir-fill", varied)
+    monkeypatch.setitem(firm.pack.standins, "sbir-fill", varied)
     ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
     fill_loop(firm, ref)
     bodies = [n["body"] for n in people_comments(firm, ref)]
@@ -493,7 +493,7 @@ def test_a_fill_that_fails_goes_to_the_sme_in_drafting_and_is_not_asked_again(fi
     def fails(engine, run, step, params, actor):
         calls.append(params)
         raise ValueError("Nothing could be written into DOC-1: the analyst's answers changed none of its fields")
-    monkeypatch.setitem(firm.pack.actions, "openteams.sbir-fill-document", fails)
+    monkeypatch.setitem(firm.pack.actions, "sbir.fill-document", fails)
     subs = accepted(firm, ("DEMO-C01-01",), fielded=True)
     ref = subs["DEMO-C01-01"]
     run = fill_loop(firm, ref)
@@ -508,7 +508,7 @@ def test_a_fill_that_fails_goes_to_the_sme_in_drafting_and_is_not_asked_again(fi
 def test_the_fill_action_writes_nothing_and_says_so_when_no_chunk_is_left_and_raises_when_the_submission_moved_on(fielded, firm):
     ref = fielded["DEMO-C01-01"]
     run = {"id": "run-late", "workflow_id": WF, "record": ref, "started_by": "priya"}
-    act = firm.pack.actions["openteams.sbir-fill-document"]
+    act = firm.pack.actions["sbir.fill-document"]
     out = act(firm.engine, run, None, {"fields": ["topic_number | x"], "gaps": "Not shown."}, firm.member(AGENT))      # every field is filled: nothing to write, and the run goes on
     assert out["written"] == 0 and out["marked"] == 0 and "is left to fill" in out["summary"]
     assert not [c for c in people_comments(firm, ref) if "Not shown." in c["body"]]                                          # and no gaps are said of a chunk that was not shown
@@ -524,7 +524,7 @@ def test_the_hard_rules_on_what_the_analyst_hands_in(firm):
     shown = firm.pack.providers["dms-next-to-fill"](firm.engine, run, None, firm.member(AGENT))
     tags = shown["tags"]
     assert len(tags) >= 2
-    guard = firm.pack.guards["openteams-sbir-fill"]
+    guard = firm.pack.guards["sbir-fill"]
     ctx = {"context": {"provider:dms-next-to-fill": shown}}
     ok = {"fields": [f"{t} | A plain answer for {t}." for t in tags], "gaps": ""}
     assert guard(ok, ctx, firm) == []
@@ -551,13 +551,13 @@ def test_the_stand_in_analyst_answers_every_tag_it_was_shown_with_the_topic_s_ow
     subs = accepted(firm, ("DEMO-C01-01",), fielded=True)
     run = running(firm, subs["DEMO-C01-01"])
     shown = firm.pack.providers["dms-next-to-fill"](firm.engine, run, None, firm.member(AGENT))
-    ctx = {"context": {"provider:dms-next-to-fill": shown, "provider:openteams-sbir-topic": firm.pack.providers["openteams-sbir-topic"](
+    ctx = {"context": {"provider:dms-next-to-fill": shown, "provider:sbir-topic": firm.pack.providers["sbir-topic"](
         firm.engine, run, None, firm.member(AGENT))}}
-    out = firm.pack.standins["openteams-sbir-fill"](ctx)
+    out = firm.pack.standins["sbir-fill"](ctx)
     answered = dict(line.split(" | ", 1) for line in out["answer"]["fields"])
     assert set(answered) == set(shown["tags"]) and all(v.strip() for v in answered.values())
     assert out["answer"]["gaps"] == "" and out["answer"]["notes"] == []
-    nothing = firm.pack.standins["openteams-sbir-fill"]({"context": {}})                              # nothing shown: nothing to fill, and it says so
+    nothing = firm.pack.standins["sbir-fill"]({"context": {}})                              # nothing shown: nothing to fill, and it says so
     assert nothing["answer"] == {"fields": [], "notes": [], "gaps": ""} and not nothing.get("escalate")
 
 
@@ -587,7 +587,7 @@ def test_an_escalated_fill_goes_to_the_submission_s_sme_by_name_and_reads_as_wor
     for agent_words in AGENT_ONLY_WORDS:
         assert agent_words not in words
     assert "What this step reads" in got["step"]["instructions"] or "chunk" in got["step"]["instructions"]
-    edges = json.loads((OVERLAY / "workflows" / "openteams-sbir-submission.json").read_text())["edge"]
+    edges = json.loads((MODULE / "workflows" / "sbir-submission.json").read_text())["edge"]
     said = [a["title"] for e in edges if e["id"] == "filled" for a in e["do"]]
     assert said and all("analyst agent" not in t for t in said)                         # what follows is true of a person's answers too
 
@@ -597,7 +597,7 @@ def test_the_sme_who_took_the_escalated_step_fills_the_chunk_and_the_documents_s
     run = running(firm, ref)
     shown = firm.pack.providers["dms-next-to-fill"](firm.engine, run, None, firm.member("chloe"))
     ctx = {"context": {"provider:dms-next-to-fill": shown}}
-    answers = firm.pack.standins["openteams-sbir-fill"](ctx)["answer"]["fields"]            # right for each field: a number for a rate, a day for a start
+    answers = firm.pack.standins["sbir-fill"](ctx)["answer"]["fields"]            # right for each field: a number for a rate, a day for a start
     firm.engine.complete(firm.member("chloe"), iid, {"fields": answers, "gaps": ""})
     doc = shown["document"]
     states = {f["key"]: f["state"] for f in pf(firm).document_fields(firm, read(firm, doc))}
@@ -611,7 +611,7 @@ def test_the_sme_who_took_the_escalated_step_fills_the_chunk_and_the_documents_s
 def test_no_person_visible_text_of_the_submission_workflow_is_written_to_the_agent():
     """Every title, instruction, field label and help and meaning of the workflow (what a person who has an escalated step reads) is free
     of agent-only phrasing. Undo: put "plain markdown" into a step's instructions and this fails."""
-    wf = json.loads((OVERLAY / "workflows" / "openteams-sbir-submission.json").read_text())
+    wf = json.loads((MODULE / "workflows" / "sbir-submission.json").read_text())
     texts = []
 
     def walk(x, key=""):
@@ -637,7 +637,7 @@ def test_an_escalated_batch_review_goes_to_the_batch_s_lead_by_name_and_the_deci
     standin_analyst(firm)
     company_documents(firm)
     ref = opened(firm)
-    run = run_of(firm, ref, "openteams-sbir-batch")
+    run = run_of(firm, ref, "sbir-batch")
     iid = open_item(firm, run, "review")["id"]
     firm.engine.claim(firm.member(AGENT), iid)
     firm.engine.release(firm.member(AGENT), iid, "I could not find the company's past work", escalate=True)
@@ -649,13 +649,13 @@ def test_an_escalated_batch_review_goes_to_the_batch_s_lead_by_name_and_the_deci
     words = " ".join(str(f.get("help", "")) + " " + str(f.get("label", "")) for f in got["fields"]) + " " + got["step"]["instructions"]
     for agent_words in ("your context", "You are not shown", "you can answer", "you cannot", "you were not"):
         assert agent_words not in words
-    wf = firm.workflow("openteams-sbir-batch")[0]
+    wf = firm.workflow("sbir-batch")[0]
     assert wf.step("redo").assign_to == "{{record.keeper}}"
     for sid in ("look", "look-again"):
         step = wf.step(sid)
         assert "no person has checked" not in (step.context_note + " " + str(step.instructions)).lower()
         assert "who drafted it" in step.context_note
-    edges = json.loads((OVERLAY / "workflows" / "openteams-sbir-batch.json").read_text())["edge"]
+    edges = json.loads((MODULE / "workflows" / "sbir-batch.json").read_text())["edge"]
     said = [a["title"] for e in edges if e["id"] in ("drafted", "redrafted") for a in e["do"]]
     assert said and all("analyst agent" not in t for t in said)                      # what follows is true of a person's draft too
 
@@ -1130,7 +1130,7 @@ def test_the_agency_s_answer_tells_the_lead_and_every_manager_and_no_agent(field
 def test_the_outcome_words_are_the_agencies_and_the_ids_stay(firm):
     rt = firm.record_type("SbirPackage")
     assert rt.field("result")["choices"] == ["selected", "not-selected", "withdrawn"]
-    src = defs.meaning(OVERLAY / "workflows" / WF)
+    src = defs.meaning(MODULE / "workflows" / WF)
     edges = {e["id"]: e for e in src["edge"]}
     assert edges["accept"]["label"] == "Selected for award" and edges["accept"]["to"] == "selected"
     assert edges["reject"]["label"] == "Not selected" and edges["reject"]["to"] == "not-selected"
@@ -1143,7 +1143,7 @@ def test_the_outcome_words_are_the_agencies_and_the_ids_stay(firm):
         assert "Tell the lead and managers it was withdrawn" in titles[eid]
     for eid in ("accept", "reject"):
         assert "Tell the lead and managers the answer" in titles[eid]
-    view = defs.meaning(OVERLAY / "views" / "openteams-sbir-submissions")
+    view = defs.meaning(MODULE / "views" / "sbir-submissions")
     assert "Selected for award" in [w["title"] for w in view["widget"]] and "Accepted" not in [w["title"] for w in view["widget"]]
 
 
@@ -1189,7 +1189,7 @@ def test_the_batch_s_assign_step_offers_accept_and_reject_all_to_the_lead(firm):
     released_submission_template(firm)
     app = App(firm, dev=False)
     ref = kept(firm)
-    iid = item_for(firm, run_of(firm, ref, "openteams-sbir-batch", status="running"), "assign")
+    iid = item_for(firm, run_of(firm, ref, "sbir-batch", status="running"), "assign")
     page = str(app.page_record({"me": firm.member("priya"), "query": {}, "path": f"/records/{ref}"}, *ref.split("/", 1)))
     text = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     for outcome in ("accept", "reject-all"):
@@ -1331,7 +1331,7 @@ def test_an_agent_not_listed_in_internet_agents_is_refused_the_batch_s_review_an
     monkeypatch.setattr(firm.pack, "internet", {**firm.pack.internet, "agents": []})
     agent = firm.member(AGENT)
     assert not firm.is_web_agent(agent)
-    run = run_of(firm, ref, "openteams-sbir-batch")
+    run = run_of(firm, ref, "sbir-batch")
     item = firm.db.items.find_one({"run_id": run["id"], "step_id": "review"})
     ok, why = firm.engine.eligibility(agent, item)
     assert not ok and "reads words written outside the organization" in why and "only one with internet access" in why
@@ -1360,7 +1360,7 @@ def test_an_agent_not_listed_in_internet_agents_is_refused_the_fill_step_and_not
 
 
 def test_a_workflow_that_lets_the_agent_s_draft_write_before_a_person_decides_is_refused(firm):
-    data = defs.meaning(OVERLAY / "workflows" / "openteams-sbir-batch")
+    data = defs.meaning(MODULE / "workflows" / "sbir-batch")
     firm.check_workflow(remarks.dumps(data))
 
     def refused_after(change):
@@ -1369,10 +1369,10 @@ def test_a_workflow_that_lets_the_agent_s_draft_write_before_a_person_decides_is
         return refused(lambda: firm.check_workflow(remarks.dumps(changed)), workflows.DefinitionError)
 
     def agent_decides(d):    # the person's decision is no longer a person's alone
-        look = next(w for st in d["state"] for w in st.get("work", []) if w.get("persons_only") and w.get("skill") == "openteams-sbir-review")
+        look = next(w for st in d["state"] for w in st.get("work", []) if w.get("persons_only") and w.get("skill") == "sbir-review")
         look.pop("persons_only"), look.pop("assign_to")
         # who takes its work is who may take the exits out of its state: the analyst agent is given those three
-        firm.authz.write([(f"exit:openteams-sbir-batch/{e}", "taker", "group:sbir-analyst#member") for e in ("keep", "redraft", "drop")])
+        firm.authz.write([(f"exit:sbir-batch/{e}", "taker", "group:sbir-analyst#member") for e in ("keep", "redraft", "drop")])
         firm._defs.pop(("exit takers",), None)
 
     def agent_edge_saves(d):    # the agent's edge saves something
@@ -1388,7 +1388,7 @@ def test_a_workflow_that_lets_the_agent_s_draft_write_before_a_person_decides_is
 
 
 def test_the_submission_workflow_keeps_the_analyst_s_words_unread_and_refuses_a_fill_edge_that_saves_something_else(firm):
-    data = defs.meaning(OVERLAY / "workflows" / WF)
+    data = defs.meaning(MODULE / "workflows" / WF)
     firm.check_workflow(remarks.dumps(data))
     changed = json.loads(json.dumps(data))
     edge = next(e for e in changed["edge"] if e["id"] == "filled")
@@ -1447,7 +1447,7 @@ def _defined_documents(h, ref):
     from dmstree import doc
     from test_dms_templates import dotx, para, sdt
     from conftest import M
-    from test_openteams_sbir import _fielded_documents
+    from test_sbir import _fielded_documents
     _fielded_documents(h, ref)
     doc(h, "priya", "Certifications", ref, ("Certifications.dotx", dotx(
         para("Eligible: ", sdt(11, "eligibility", "Eligibility claim")), para("Signed: ", sdt(12, "signer", "Signer")))))
@@ -1463,7 +1463,7 @@ def _defined_documents(h, ref):
 def accepted_defined(h, numbers=("DEMO-C01-01",), build=None):
     """``accepted`` with a released template whose fields are defined (``DEFINITIONS``): each topic's submission, made and waiting for the
     analyst agent. ``build``: makes the template's documents instead. ``{number: the submission's ref}``."""
-    from test_openteams_sbir import agency_templates
+    from test_sbir import agency_templates
     standin_analyst(h)
     agency_templates(h, fielded=True, build=build or _defined_documents)
     batch = kept(h)
@@ -1522,15 +1522,15 @@ def test_a_submission_with_only_a_person_s_fields_left_cannot_be_sent_until_a_pe
 def chunks_of(h, ref, rounds=10):
     """The analyst's chunks of a submission one after the other, as the loop gives them: for each, ``(shown, ctx, the stand-in's answer)``,
     and then the action writes that answer (so the next chunk is the next one). Bounded."""
-    act = h.pack.actions["openteams.sbir-fill-document"]
+    act = h.pack.actions["sbir.fill-document"]
     for _ in range(rounds):
         run = running(h, ref)
         shown = h.pack.providers["dms-next-to-fill"](h.engine, run, None, h.member(AGENT))
         if not shown["found"]:
             return
-        ctx = {"context": {"provider:dms-next-to-fill": shown, "provider:openteams-sbir-topic": h.pack.providers["openteams-sbir-topic"](
+        ctx = {"context": {"provider:dms-next-to-fill": shown, "provider:sbir-topic": h.pack.providers["sbir-topic"](
             h.engine, run, None, h.member(AGENT))}}
-        out = h.pack.standins["openteams-sbir-fill"](ctx)["answer"]
+        out = h.pack.standins["sbir-fill"](ctx)["answer"]
         yield shown, ctx, out
         act(h.engine, run, None, {"fields": out["fields"], "gaps": ""}, h.engine.automation_actor(run))
 
@@ -1540,7 +1540,7 @@ def test_the_stand_in_analyst_answers_what_its_form_says_each_field_takes(firm):
     range and a date for the cost workbook, the abstract cut to its twelve words. Undo: give the stand-in's answers no regard for the
     form's line (the old sentence for every field) and the guard refuses the rate, the start and the abstract."""
     ref = accepted_defined(firm)["DEMO-C01-01"]
-    guard = firm.pack.guards["openteams-sbir-fill"]
+    guard = firm.pack.guards["sbir-fill"]
     seen = {}
     for shown, ctx, out in chunks_of(firm, ref):
         assert guard(out, ctx, firm) == []

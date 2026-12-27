@@ -518,7 +518,7 @@ finds them.
 ### 7.3 Per-month folders
 
 Each month gets Topics, Proposals and Submissions folders. Today everything goes into one flat "Proposals" folder
-(`scripts/sbir_assign.py:50`, `sbir_demo.py:34-35`). `docs/openteams-sbir.md` changes with it.
+(`scripts/sbir_assign.py:50`, `sbir_demo.py:34-35`). `docs/sbir.md` changes with it.
 
 ### 7.4 The submission path
 

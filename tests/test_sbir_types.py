@@ -1,14 +1,14 @@
-"""The OpenTeams overlay's record types are kept as written when the type form saves them unchanged."""
+"""The SBIR module's record types are kept as written when the type form saves them unchanged."""
 
 from pathlib import Path
 
 import pytest
 
 from nova import remarks
-from test_openteams_sbir import firm  # noqa: F401  (OpenTeams, with the document module it is built on)
+from test_sbir import firm  # noqa: F401  (OpenTeams, with the document module it is built on)
 from test_type_form_roundtrip import _saved_unchanged
 
-SHIPPED = sorted((Path(__file__).parent.parent / "overlays" / "openteams" / "types").glob("*.json"))
+SHIPPED = sorted((Path(__file__).parent.parent / "modules" / "sbir" / "types").glob("*.json"))
 
 
 @pytest.mark.parametrize("path", SHIPPED, ids=lambda p: p.stem)

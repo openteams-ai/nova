@@ -1,9 +1,9 @@
-"""The model-free review: ``STANDINS["openteams-sbir-review"]``, and the reading that comes before it and before the fill's
-(``STANDINS["research:openteams-sbir-review"]``, ``["research:openteams-sbir-fill"]``), so the tests run with no model. The
+"""The model-free review: ``STANDINS["sbir-review"]``, and the reading that comes before it and before the fill's
+(``STANDINS["research:sbir-review"]``, ``["research:sbir-fill"]``), so the tests run with no model. The
 review works through each topic by itself (the step's ``in_parts``): the reading stand-in searches the controlled documents in force for the
 topic and keeps each part of its assessment in the scratchpad, from the words the topic and the best document share, and the review stand-in writes
 the headline, the summary and the ranking from the sections: a plain, honest scripted draft that says it was written without a model, built to pass the same hard rules a model's must.
-The fill's own stand-in is ``sbir_fill.fill_standin``. The web researcher's are at the end (``web_standin``, ``web_answer_standin``)."""
+The fill's own stand-in is ``fill.fill_standin``. The web researcher's are at the end (``web_standin``, ``web_answer_standin``)."""
 
 import re
 
@@ -23,7 +23,7 @@ def _words(text: str) -> set:
 
 def _topics(ctx) -> list[dict]:
     """The topics the step was shown (a batch's, or a submission's one): number, title, and the words of the block that follows its heading."""
-    shown = ((ctx.get("context") or {}).get("provider:openteams-sbir-batch") or (ctx.get("context") or {}).get("provider:openteams-sbir-topic") or {})
+    shown = ((ctx.get("context") or {}).get("provider:sbir-batch") or (ctx.get("context") or {}).get("provider:sbir-topic") or {})
     text = shown.get("topics") or shown.get("topic") or ""
     text = "\n".join(str(e.get("text") or "") for e in text if isinstance(e, dict)) if isinstance(text, list) else str(text)
     el = (ctx.get("context") or {}).get("element")   # a topic of the month's review, worked on by itself (the step's in_parts)
@@ -189,7 +189,7 @@ def _web_parts(topic: dict, page: str) -> dict[str, str]:
 
 
 def web_standin(ctx):
-    """``STANDINS["research:openteams-sbir-research"]``: the researcher's work on one topic with no model. It writes its questions first, searches the
+    """``STANDINS["research:sbir-research"]``: the researcher's work on one topic with no model. It writes its questions first, searches the
     web for the topic's title when the step gives it a search, opens the first address the search gave, then writes each part
     still missing, citing the page it opened. With no search (a server that has none) it opens nothing."""
     from nova import web_access
@@ -224,7 +224,7 @@ def web_standin(ctx):
 
 
 def web_answer_standin(ctx):
-    """``STANDINS["openteams-sbir-research"]``: the researcher's last answer, scripted: how many topics it worked through, and that nothing was
+    """``STANDINS["sbir-research"]``: the researcher's last answer, scripted: how many topics it worked through, and that nothing was
     weighed."""
     got = ctx.get("context") or {}
     kept, lost = got.get("parts:sections") or [], got.get("parts:not_assessed") or []

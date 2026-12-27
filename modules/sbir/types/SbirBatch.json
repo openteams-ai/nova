@@ -7,12 +7,12 @@
     "says who kept it), asks for another draft (which replaces it, the first staying in the History) or drops it (the file is then the",
     "month's topics alone). When the batch closes the month's summary (the month, how many new topics, their programs and what people",
     "decided) is put in right after the note. The same document holds a table of the month's topics (the workflow writes it with",
-    "openteams.sbir-write-table): a row for each topic, the analyst's fit, recommendation and reason once the lead kept its review, an",
+    "sbir.write-table): a row for each topic, the analyst's fit, recommendation and reason once the lead kept its review, an",
     "Assignee drop-down the lead picks for each topic to pursue (a person in the SME group; each becomes a submission) and, once",
     "accepted, each submission's key. The topics field is Nova's own copy of what was collected, written by the workflow alone and shown",
     "nowhere: the analyst, the submissions and the summary read it, the table in the Word document is what people work in, and the",
-    "workflow reads the Assignee drop-downs back into it (openteams.sbir-read-assignees) when the lead accepts.",
-    "The batch is made by the monthly workflow (openteams-sbir-monthly), filled by the clock's collection (or from an export a person",
+    "workflow reads the Assignee drop-downs back into it (sbir.read-assignees) when the lead accepts.",
+    "The batch is made by the monthly workflow (sbir-monthly), filled by the clock's collection (or from an export a person",
     "attaches), reviewed by the analyst agent and the lead, and released, signed by the lead, when the batch closes: accepted, rejected,",
     "with no new topics, or closed without topics. It is a draft while the analyst and the lead work, and nothing leaves released.",
     "Where it is in that work is the step or task that is open (the workflow's stops), not a status: its status is the controlled",
@@ -22,7 +22,7 @@
     "extends: a kind of Document: its lifecycle, data class and access are the document's; it names its own workflow, over the same states",
     "owner: a document space, or the document folder it sits in (its parent): the document's owners it keeps",
     "show: the document's number, revision, training and review fields do nothing here: a batch's words are its Word file",
-    "made_by: only its workflow makes one (openteams-sbir-monthly): Start and a folder's + never offer it, so it is never made bare, skipping the workflow and its template",
+    "made_by: only its workflow makes one (sbir-monthly): Start and a folder's + never offer it, so it is never made bare, skipping the workflow and its template",
     "layout: a record, as any controlled document's: the Word file, with its table of topics, is shown and edited in the office editor while the batch is a draft, and read only once it is released"
   ],
   "id": "SbirBatch",
@@ -34,12 +34,12 @@
   "order": 50,
   "layout": "record",
   "made_by": {
-    "workflow": "openteams-sbir-monthly",
+    "workflow": "sbir-monthly",
     "says": "the workflow Check for new topics opens each month's batch"
   },
   "title": "{title}",
   "workflow": {
-    "id": "openteams-sbir-batch",
+    "id": "sbir-batch",
     "when": "record.status == 'draft'"
   },
   "lifecycle": {
@@ -81,7 +81,7 @@
   "check": [
     {
       "remark": "code: a released batch is the month's record: it is never revised, sent back or superseded, and a draft one is never discarded",
-      "code": "openteams.sbir-final-once-released"
+      "code": "sbir.final-once-released"
     }
   ],
   "field": [

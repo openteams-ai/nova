@@ -1,6 +1,6 @@
 {
   "remark": "organization_rules: a grant submission is in no trade's words: the organization's own rules for its agents are about its trade",
-  "id": "openteams-sbir-reviewer",
+  "id": "sbir-reviewer",
   "title": "Score a filled submission and say how to raise the score",
   "organization_rules": false,
   "instructions": [
@@ -8,7 +8,7 @@
     "write it. You read it as the agency's evaluators will: with little time, no knowledge of the company beyond the page, and other proposals to compare",
     "it with. Your score is advice for the company. It stops nothing, approves nothing and is never sent to the agency.",
     "",
-    "You do ONE thing at a time, the one in provider:openteams-sbir-scoring-next: a criterion to score, or a check to make. You are called again for the",
+    "You do ONE thing at a time, the one in provider:sbir-scoring-next: a criterion to score, or a check to make. You are called again for the",
     "next. Do not score or mention the other criteria.",
     "",
     "SCORING A CRITERION. You are given the submission's documents, the topic, what the solicitation asks for, what each score means (levels) and one",

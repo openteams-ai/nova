@@ -9,9 +9,9 @@ import pytest
 
 from conftest import M, quiet
 from nova.agents.runner import run_all_local
-from test_openteams_sbir import AGENT, _fielded_documents, firm, package_docs, read, refused  # noqa: F401 - firm is a fixture
-from test_openteams_sbir_accept_profile import profile
-from test_openteams_sbir_submission import (WF, accepted_defined, approve, comments_on, fill_loop, open_item, release, running, stage, states_of,
+from test_sbir import AGENT, _fielded_documents, firm, package_docs, read, refused  # noqa: F401 - firm is a fixture
+from test_sbir_accept_profile import profile
+from test_sbir_submission import (WF, accepted_defined, approve, comments_on, fill_loop, open_item, release, running, stage, states_of,
                                             submitted, to_review)
 
 WHEN = "a partner outside the company takes part"
@@ -37,13 +37,13 @@ def shown(h, ref) -> dict:
 
 def guarded(h, ref, answer, by=None) -> list:
     ctx = {"context": {"provider:dms-next-to-fill": shown(h, ref)}, **({"by": by} if by else {})}
-    return h.pack.guards["openteams-sbir-fill"]({"fields": [], "notes": [], "gaps": "", **answer}, ctx, h)
+    return h.pack.guards["sbir-fill"]({"fields": [], "notes": [], "gaps": "", **answer}, ctx, h)
 
 
 def write(h, ref, params):
     """The write that follows the analyst's step, with these answers."""
     run = running(h, ref)
-    return h.pack.actions["openteams.sbir-fill-document"](h.engine, run, None, params, h.engine.automation_actor(run))
+    return h.pack.actions["sbir.fill-document"](h.engine, run, None, params, h.engine.automation_actor(run))
 
 
 @pytest.fixture
@@ -54,7 +54,7 @@ def sub(firm):
 
 def deciding(h, monkeypatch, why=WHY):
     """The stand-in analyst, except that a document the form says may be left blank is, with ``why``. The chunks it was shown."""
-    real, seen = h.pack.standins["openteams-sbir-fill"], []
+    real, seen = h.pack.standins["sbir-fill"], []
 
     def standin(ctx):
         chunk = ctx["context"]["provider:dms-next-to-fill"]
@@ -62,7 +62,7 @@ def deciding(h, monkeypatch, why=WHY):
         if chunk.get("needed_when"):
             return {**real(ctx), "answer": {"fields": [], "notes": [], "gaps": "", "left_blank": why}}
         return real(ctx)
-    monkeypatch.setitem(h.pack.standins, "openteams-sbir-fill", standin)
+    monkeypatch.setitem(h.pack.standins, "sbir-fill", standin)
     return seen
 
 
@@ -107,9 +107,9 @@ def test_a_document_that_may_apply_is_filled_as_any_other_when_the_analyst_says_
 def test_the_write_refuses_to_leave_blank_a_document_that_is_always_needed_and_the_submission_goes_to_its_expert(sub, monkeypatch):
     """The guard is passed by (as a fault would): the rule holds at the write too, and nothing is marked."""
     h, ref = sub
-    monkeypatch.setitem(h.pack.guards, "openteams-sbir-fill", lambda values, ctx, hub=None: [])
-    real = h.pack.standins["openteams-sbir-fill"]
-    monkeypatch.setitem(h.pack.standins, "openteams-sbir-fill",
+    monkeypatch.setitem(h.pack.guards, "sbir-fill", lambda values, ctx, hub=None: [])
+    real = h.pack.standins["sbir-fill"]
+    monkeypatch.setitem(h.pack.standins, "sbir-fill",
                         lambda ctx: {**real(ctx), "answer": {"fields": [], "notes": [], "gaps": "", "left_blank": WHY}})
     fill_loop(h, ref)
     docs = package_docs(h, ref)
@@ -175,7 +175,7 @@ def test_a_field_signs_by_its_tag_or_by_the_title_its_line_gives(firm):
 # --------------------------------------------------------------------------------------------------------- what it decides from
 def test_the_analyst_is_given_what_the_solicitation_asks_only_at_a_document_that_may_not_apply(sub):
     h, ref = sub
-    ask = lambda: h.pack.providers["openteams-sbir-asks"](h.engine, running(h, ref), None, h.member(AGENT))   # noqa: E731
+    ask = lambda: h.pack.providers["sbir-asks"](h.engine, running(h, ref), None, h.member(AGENT))   # noqa: E731
     assert ask() == {"found": False, "about": "No profile of this solicitation is in force, so nothing here says what it asks for."}
     profile(h, read(h, ref)["solicitation_number"], options=[{"phase": "I", "months": 6, "what": "A bridge"}])
     got = ask()

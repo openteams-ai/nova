@@ -13,7 +13,7 @@ from nova import mcp_client
 from nova.hub import Invalid
 from test_dms_page_watch import PAGE, T0, Site, read, tick  # noqa: F401
 from test_module_workflows import runs
-from test_openteams_sbir import ensure_template, firm, ref_of, run_of, space_page  # noqa: F401
+from test_sbir import ensure_template, firm, ref_of, run_of, space_page  # noqa: F401
 
 WF = "dms-page-changed"
 
@@ -137,7 +137,7 @@ def test_the_leads_may_start_check_now_and_an_sme_may_not(firm, site):
 
 def test_the_definitions_are_web_editable_json():
     from pathlib import Path
-    root = Path(__file__).parent.parent / "overlays" / "openteams"
+    root = Path(__file__).parent.parent / "modules" / "sbir"
     for f in (root / "types" / "SolicitationPage.json", root / "workflows" / "dms-page-changed.json", root / "pack.json"):
         json.loads(f.read_text())
     assert int(json.loads((root / "pack.json").read_text())["version"]) >= 24   # solicitation pages came in 24

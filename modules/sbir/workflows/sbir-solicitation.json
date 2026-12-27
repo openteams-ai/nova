@@ -1,5 +1,5 @@
 {
-  "id": "openteams-sbir-solicitation",
+  "id": "sbir-solicitation",
   "title": "Profile an SBIR solicitation",
   "summary": [
     "A solicitation's profile: what it asks of a proposal (the sections of each phase, page limits, what is typed into the portal, options and format).",
@@ -23,9 +23,9 @@
           "title": "Draft the solicitation's profile from its file",
           "kind": "task",
           "assign_to": "{{record.keeper}}",
-          "skill": "openteams-sbir-solicitation",
+          "skill": "sbir-solicitation",
           "risk": "low",
-          "context": ["provider:openteams-sbir-solicitation"],
+          "context": ["provider:sbir-solicitation"],
           "due": "2h",
           "escalate_to": "sbir-lead",
           "people_role": "sbir-lead",
@@ -93,7 +93,7 @@
         {
           "id": "write-profile",
           "title": "Write the agent's profile into the record's fields and tables",
-          "action": "openteams.sbir-write-profile",
+          "action": "sbir.write-profile",
           "unread": true,
           "params": {
             "profile": "{{draft.profile}}",
@@ -126,7 +126,7 @@
         {
           "id": "supersede",
           "title": "Supersede an older profile in force with the same number",
-          "action": "openteams.sbir-supersede-profile",
+          "action": "sbir.supersede-profile",
           "after": ["in-force"],
           "params": {
             "by": "{{check.by}}"
