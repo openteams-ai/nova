@@ -931,10 +931,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not last or last[0]["action"] == "module.dropped":
             return None
         ev = last[0]
+        if not self._says_a_package(ev["data"]):   # (a seed's track is written by whoever made the seed)
+            return None
         if self.track.trusted({"action": {"$in": ["module.installed", "module.upgraded"]}, "subject": f"module:{mid}",
                                "seq": {"$gt": ev["seq"]}, "data.files": ev["data"]["files"]}, limit=1):
             return None
         return {**ev["data"], "seq": ev["seq"], "by": ev["actor"], "at": ev["at"]}
+
+    @staticmethod
+    def _says_a_package(data) -> bool:
+        """Whether an event says all of the package a module came in (``add_module_package``), each part as it is written."""
+        by = data.get("publisher") if isinstance(data, dict) else None
+        return isinstance(by, dict) and all(isinstance(x, str) and x for x in (
+            data.get("version"), data.get("files"), data.get("package"), by.get("id"), by.get("name"), by.get("key")))
 
     def packages_waiting(self) -> list[str]:
         """The ids of the modules a package waits for."""
@@ -1224,7 +1233,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if offered is None or not (force or offered.package and self._module_on_disk(mid)):
             return None
         new = offered.package["publisher"] if offered.package else self.NOVA_ITSELF
-        old = force.get("publisher") or self.NOVA_ITSELF
+        old = force["publisher"] if self._says_a_package(force) else self.NOVA_ITSELF
         if new["id"] == old["id"]:
             return None
         which = f"version {force['version']}, {'in force' if mid in self.installed_modules() else 'installed here before'}," \

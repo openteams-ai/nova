@@ -437,7 +437,9 @@ def test_the_one_before_and_one_that_waits_stay_only_from_a_pinned_seed_and_one_
         module_store.keep(hub.db, "pump", _files(mods / "pump"), version, "lee")
         if version == "3":
             waits = _copies(hub) - first - second
-            hub.track.append(M(hub, "lee"), "module.added", "module:pump", data={"module": "pump", "files": list(waits)[0]})
+            hub.track.append(M(hub, "lee"), "module.added", "module:pump", data={
+                "module": "pump", "version": version, "files": list(waits)[0], "package": "0" * 64,
+                "publisher": {"id": "acme", "name": "Acme Software", "key": keys["acme"].id}})
     _pump(mods, "2")
     hub.db[COPIES].update({"_id": f"pump@{list(second)[0]}"}, {"$set": {"package": package(mods / "pump", keys["other"])}})
     seed = _seed(tmp_path, state)

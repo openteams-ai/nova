@@ -294,6 +294,18 @@ def test_a_copy_or_a_setting_without_a_sealed_event_makes_nothing_wait(tmp_path,
         assert h.packages_waiting() == [] and _says(h) == "version 1"
 
 
+@pytest.mark.parametrize("wrong", [{"version": None}, {"files": {"$gt": ""}}, {"package": 5}, {"publisher": "acme"},
+                                   {"publisher": {"id": "acme", "name": "Acme Software"}}])
+def test_an_event_that_does_not_say_all_of_a_package_makes_nothing_wait(tmp_path, mods, made, wrong):
+    """As a seed's track may: whoever made the seed wrote it."""
+    _, hub = _organization(tmp_path, mods)
+    _add(hub, made("2"))
+    said = {**_events(hub, "module.added")[0]["data"]}
+    hub.track.append(M(hub, "lee"), "module.added", "module:pump", data={**said, **wrong})
+    assert hub.waiting_package("pump") is None and hub.packages_waiting() == [] and hub.modules_waiting() == {}
+    assert hub.offered_module("pump") is None and hub.module_other_version("pump") is None
+
+
 def test_an_event_whose_files_are_gone_or_damaged_offers_nothing_and_says_so(tmp_path, mods, made):
     state, hub = _organization(tmp_path, mods)
     data = made("3")
