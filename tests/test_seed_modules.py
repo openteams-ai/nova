@@ -406,6 +406,23 @@ def test_an_overlay_that_names_a_module_by_its_place_does_not_get_it_by_a_copy_o
     assert _says(Hub(tmp_path / "loaded")) == "version 1"
 
 
+@pytest.mark.parametrize("named", [False, True], ids=["the seed's own overlay", "one named"])
+def test_what_the_overlay_put_in_a_modules_place_stays_in_place_over_the_copy_in_the_seed(tmp_path, mods, monkeypatch, named):
+    """The overlay has its own words for the module's type; the copy let in brings the module's, and does not undo it."""
+    d = _overlay(tmp_path)
+    doc = json.loads((mods / "kit" / "types" / "Widget.json").read_text())
+    (d / "types").mkdir()
+    (d / "types" / "Widget.json").write_text(json.dumps({**doc, "label": "Mooring", "plural": "Moorings"}))
+    state, hub = _organization(tmp_path, mods)
+    before = hub.overlay_overrides()
+    assert hub.record_type("Widget").label == "Mooring" and [o["module"] for o in before] == ["kit"]
+    seed = _seed(tmp_path, state)
+    shutil.rmtree(mods / "kit")
+    hub = _loaded(tmp_path, monkeypatch, seed, *pin(seed), *(("--overlay", str(d)) if named else ()))
+    assert let_in(hub)["kit"]["by"] == "pin" and hub.pack_problem is None and not hub.module_problems
+    assert hub.record_type("Widget").label == "Mooring" and hub.overlay_overrides() == before
+
+
 # ----------------------------------------------------------------------------------------------- which copies stay
 @pytest.mark.parametrize("pinned", [True, False], ids=["pinned", "unpinned"])
 def test_the_one_before_and_one_that_waits_stay_only_from_a_pinned_seed_and_one_no_event_names_never(
