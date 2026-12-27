@@ -770,18 +770,18 @@ def _loaded(tmp_path, monkeypatch, seed, *extra) -> Hub:
     return Hub(tmp_path / "loaded")
 
 
-def test_a_seed_runs_nova_s_own_modules_and_never_the_copies_it_holds(tmp_path, mods, monkeypatch):
+def test_a_seed_whose_copies_are_nova_s_own_files_runs_them_as_they_were_kept(tmp_path, mods, monkeypatch):
     state, hub = _organization(tmp_path, mods)
-    for doc in hub.db[module_store.COLLECTION].find({}):
-        hub.db[module_store.COLLECTION].replace({**doc, "kept_by": "whoever wrote the seed"})
     seed = _seed(tmp_path, state)
     assert len(rows(seed, module_store.COLLECTION)) == 2   # they travel in it
+    before = hub.db[module_store.COLLECTION].find({}, sort="_id")
     hub = _loaded(tmp_path, monkeypatch, seed)
     assert _says(hub) == "version 1" and not hub.module_problems and hub.track.verify()["ok"]
-    assert {d["kept_by"] for d in hub.db[module_store.COLLECTION].find({})} == {"hub"}   # kept again, from Nova's own
+    assert hub.db[module_store.COLLECTION].find({}, sort="_id") == before and not _events(hub, "module.files_kept")
 
 
-def test_a_seed_made_on_an_older_version_waits_for_an_upgrade_as_ever(tmp_path, mods, monkeypatch):
+def test_an_unpinned_seed_made_on_an_older_version_waits_for_an_upgrade(tmp_path, mods, monkeypatch):
+    """(What lets the copy in its place run: ``tests/test_seed_modules.py``.)"""
     state, _ = _organization(tmp_path, mods)
     seed = _seed(tmp_path, state)
     _pump(mods, "2")
@@ -789,26 +789,39 @@ def test_a_seed_made_on_an_older_version_waits_for_an_upgrade_as_ever(tmp_path, 
     assert _stopped(hub) and not _copies(hub) and hub.offered_module("pump").version == "2"
 
 
+def rewrite_copy(seed, d, mid="pump") -> str:
+    """The files in the folder ``d`` written into a seed as its copy of the module, and the copy, the track that names it and
+    the manifest all made to agree, as whoever writes a seed can. Returns the files digest."""
+    m, files = packmod.load_module(str(d), run_code=False), _files(d, mid)
+    digest = module_store.digest_of(files)
+    docs = rows(seed, module_store.COLLECTION)
+    was = next(x for x in docs if x["module"] == mid)
+    put_rows(seed, module_store.COLLECTION, [x for x in docs if x is not was] + [
+        {**was, "_id": f"{mid}@{digest}", "files": [{"path": p, "data": b} for p, b in files]}])
+    events = rows(seed, "events")
+    for e in events:
+        if e["subject"] == f"module:{mid}" and e["action"] in ("module.installed", "module.upgraded", "module.code_approved"):
+            e["data"] = {**e["data"], "version": m.version, "digest": m.digest, "pack_py_sha256": m.module_sha256,
+                         **({"files": digest} if "files" in e["data"] else {})}
+    said = json.loads((seed / "manifest.json").read_text())
+    said["modules"][mid] = {"version": m.version, "digest": m.digest}
+    reseal(seed, events, manifest={"modules": said["modules"]})
+    return digest
+
+
 @pytest.mark.parametrize("pinned", [False, True])
-def test_code_written_into_a_seeds_copy_of_a_module_never_runs(tmp_path, mods, monkeypatch, pinned):
-    """The copy, the track that names it and the manifest all made to agree, as whoever writes a seed can."""
-    state, hub = _organization(tmp_path, mods)
+def test_code_written_into_a_seeds_copy_of_a_module_runs_only_when_that_very_seed_is_pinned(tmp_path, mods, monkeypatch, pinned):
+    state, _ = _organization(tmp_path, mods)
     seed = _seed(tmp_path, state)
+    good = seedmod.pin_of(seed)
     d = tmp_path / "sneaky" / "pump"
     shutil.copytree(mods / "pump", d)
     (d / "pack.py").write_text(CODE.format(says="sneaky", mid="pump"))
-    m, files = packmod.load_module(str(d), run_code=False), _files(d)
-    digest = module_store.digest_of(files)
-    docs = [x for x in rows(seed, module_store.COLLECTION) if x["module"] != "pump"]
-    put_rows(seed, module_store.COLLECTION, [*docs, {**_doc(hub), "_id": f"pump@{digest}",
-                                                     "files": [{"path": p, "data": b} for p, b in files]}])
-    events = rows(seed, "events")
-    for e in events:
-        if e["subject"] == "module:pump" and e["action"] in ("module.installed", "module.code_approved"):
-            e["data"] = {**e["data"], "digest": m.digest, "pack_py_sha256": m.module_sha256,
-                         **({"files": digest} if "files" in e["data"] else {})}
-    said = json.loads((seed / "manifest.json").read_text())
-    said["modules"]["pump"]["digest"] = m.digest
-    reseal(seed, events, manifest={"modules": said["modules"]})
+    digest = rewrite_copy(seed, d)
+    with pytest.raises(SystemExit, match="is not the seed that was pinned"):   # the pin of the one that was saved
+        _loaded(tmp_path, monkeypatch, seed, "--sha256", good)
     hub = _loaded(tmp_path, monkeypatch, seed, *(["--sha256", seedmod.pin_of(seed)] if pinned else []))
-    assert _stopped(hub) and not _copies(hub)
+    if pinned:   # whoever pinned it said that it is the one they mean
+        assert _says(hub) == "sneaky" and _copies(hub) == {digest}
+    else:
+        assert _stopped(hub) and not _copies(hub) and not list((tmp_path / "loaded" / "modules").glob(f"{digest}*"))

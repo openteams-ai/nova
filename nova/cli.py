@@ -176,7 +176,8 @@ def cmd_init(args):
     if overlay:
         path = _resolve_overlay(overlay)
         try:
-            packmod.load(path, run_code=False)  # refused (not an overlay on the base, unreadable) before anything is dropped
+            if not seed_dir:  # (a seed's modules may be ones that do not come with this Nova: it is read on those, below)
+                packmod.load(path, run_code=False)  # refused (not an overlay on the base, unreadable) before anything is dropped
             overlay_store.read_folder(path)     # and one whose files cannot be kept in the database
         except (FileNotFoundError, ValueError) as exc:
             raise SystemExit(str(exc)) from None

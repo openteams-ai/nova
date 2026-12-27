@@ -23,9 +23,20 @@ make them agree again**, and a load seals the result as this hub's own. To know 
 it: no folder of it need be there. A load takes, in this order, the overlay named by ``--overlay``; else the seed's own;
 else (a seed that carries none) the one ``NOVA_OVERLAY`` names, or Nova's own of the same name. **A seed's own overlay
 with code in it (``scripts/``) is loaded only when the seed is pinned** (``--sha256``, ``NOVA_SEED_SHA256``): the code is
-whatever whoever wrote the seed put there, and the pin is what says it is the seed meant. Modules and connectors are
-only ever Nova's own: the copies of modules a seed holds (``nova/module_store.py``) are dropped as it is loaded, pinned or
-not, and the hub keeps copies again of those of Nova's own that are what the seed's track put into force.
+whatever whoever wrote the seed put there, and the pin is what says it is the seed meant.
+
+**A seed carries the modules it runs** (the copies kept in its database, ``nova/module_store.py``), so an organization moves
+to a Nova that comes with another version of a module, or without it, and goes on running its own. A copy runs only where
+the newest event that names a module's files names this one, its bytes are those, and one of these lets it in: the seed is
+pinned; a publisher this Nova trusts signed exactly these files (``module_package.read_kept``); or they are the files that
+come with this Nova. Of an unpinned seed no other copy is kept, and of a pinned one only those that are whole and that its
+track names. Where a module's copy is not let in, this Nova's own files run if they are what was put into force, else the
+module does not run until it is reviewed and upgraded; and a seed with a module that this Nova does not come with, or comes
+with at an older version, is refused. That is looked at before anything is written or run, and again in the loaded database
+before its track is signed again (``_modules``, ``_let_in``, ``_keep_modules``). A copy that does not read here (it asks for a
+core this is not) counts as none, as an overlay that does not read is not run; one that needs a library this Nova does not
+have, or was written for a core older than this one still runs, is loaded and does not run, as in a database that is kept
+through an update of Nova: people come in, see why, and upgrade it. Connectors are only ever Nova's own.
 
 The people keep the Tapas names they had. Only where a load names an owner (``--owner``) does that change: the owner's
 Tapas name on this host is linked to that member, who must be a policy owner and a member admin, every other member's
@@ -51,11 +62,12 @@ from pathlib import Path
 from . import cli
 from . import connectors
 from . import definitions
+from . import module_package
 from . import module_store
 from . import overlay_store
 from . import pack as packmod
 from . import seed_owner
-from .contract import CORE_CONTRACT
+from .contract import CORE_CONTRACT, TooOldToRun, check_still_runs
 from .hub import Hub
 from .integrations import tapas
 from .store import OWN_LOAD
@@ -292,10 +304,10 @@ def _manifest(seed, src: Path) -> dict:
 
 
 def read(src: Path, overlay: str | None = None, pinned: bool = False) -> dict:
-    """The seed's manifest, once it is shown fit to load: the right format, contents that are the ones saved, made by
-    code no newer than this (the core's data contract, each module and the overlay), and an overlay to run it on. All of
-    it before anything is written or dropped, and before any code a seed carries is run. ``overlay``: the one named
-    (``--overlay``); ``pinned``: the seed's sha256 was given and holds. Refuses, in words, otherwise."""
+    """The seed's manifest, once it is shown fit to load: the right format, contents that are the ones saved, made by a core no
+    newer than this one, modules that may run here and an overlay to run them under (``_runs_on``). All of it before anything
+    is written or dropped, and before any code a seed carries is run. ``overlay``: the one named (``--overlay``); ``pinned``:
+    the seed's sha256 was given and holds. Refuses, in words, otherwise."""
     if src.is_dir():
         cli._refuse_outside(src)
     with source(src) as seed:
@@ -306,29 +318,48 @@ def read(src: Path, overlay: str | None = None, pinned: bool = False) -> dict:
         _not_newer(manifest)
         if problems := _refused_contents(seed, manifest):
             raise SystemExit(f"{said(src)} is not loaded:\n  - " + "\n  - ".join(problems))
-        own = _carried(seed, manifest, src)
-        where = overlay_path(seed, overlay) if overlay or not own else None
-    if own and not overlay:
-        _admit(src, own, pinned)
-        return manifest
-    if where is None:
-        raise SystemExit("this seed carries no overlay and there is none here by the name of the one it was made on: "
-                         "name it with --overlay <path or name> (or NOVA_OVERLAY)")
-    ov = manifest.get("overlay") or {}
-    if ov.get("version") is not None:
+        _runs_on(seed, manifest, src, overlay, pinned)
+    return manifest
+
+
+def _runs_on(seed, manifest: dict, src: Path, overlay: str | None, pinned: bool) -> str | None:
+    """The folder of the overlay a load of this seed runs, None for the one it carries. Refused, before anything is written,
+    where one of its modules (``_let_in``) or that overlay may not run here."""
+    told = _told(checked(_held(seed, manifest, "events")))
+    own, problem = _seed_overlay(seed, manifest, told)
+    if problem:
+        raise SystemExit(f"{said(src)} is not loaded: {problem}")
+    with tempfile.TemporaryDirectory(prefix="nova-seed-modules-") as tmp:
+        at = _let_in(src, _seed_modules(seed, manifest, told, Path(tmp))[0], pinned)
+        if own and not overlay:
+            _admit(src, own, pinned, at)
+            return None
+        where = overlay_path(seed, overlay)
+        if where is None:
+            raise SystemExit("this seed carries no overlay and there is none here by the name of the one it was made on: "
+                             "name it with --overlay <path or name> (or NOVA_OVERLAY)")
         try:
-            disk = packmod.load(where, run_code=False).version
+            disk = packmod.load(where, run_code=False, modules_at=at).version
         except (FileNotFoundError, ValueError) as exc:
             raise SystemExit(f"the overlay {where} does not read: {exc}") from None
-        if packmod.version_key(disk) < packmod.version_key(ov["version"]):
-            raise SystemExit(f"this seed was made on the overlay {ov.get('id')} at version {ov['version']}; the one "
-                             f"at {where} is version {disk}: load it with newer code")
+    ov = manifest.get("overlay") or {}
+    if ov.get("version") is not None and packmod.version_key(disk) < packmod.version_key(ov["version"]):
+        raise SystemExit(f"this seed was made on the overlay {ov.get('id')} at version {ov['version']}; the one "
+                         f"at {where} is version {disk}: load it with newer code")
     if own:  # the overlay named takes the place of the seed's own, and a copy of it is kept
         try:
             overlay_store.read_folder(where)
         except overlay_store.Refused as exc:
             raise SystemExit(str(exc)) from None
-    return manifest
+    return where
+
+
+def _told(events) -> list[dict]:
+    """Of a track's events, in order, those that say what was put into force and which files that is: the overlay's, the
+    modules', and what an older digest covered (``*.meaning_noted``)."""
+    kinds = set(with_older(*Hub.FILES_EVENTS))
+    return [e for e in events if str(e["action"]) in kinds or str(e["subject"]).startswith("module:")
+            or str(e["action"]).endswith(".meaning_noted")]
 
 
 # ------------------------------------------------------------------------------------------------ the overlay it carries
@@ -374,30 +405,22 @@ def _kept_overlay(events, setting, find) -> tuple[_Carried | None, str]:
     return _Carried(folder, files, named), ""
 
 
-def _seed_overlay(seed, manifest: dict) -> tuple[_Carried | None, str]:
-    """``_kept_overlay`` of an open seed, without a database."""
-    counts = manifest.get("collections") or {}
-    if "events" not in counts:
-        return None, ""
-
+def _seed_overlay(seed, manifest: dict, told: list) -> tuple[_Carried | None, str]:
+    """``_kept_overlay`` of an open seed, without a database. ``told``: what its track says (``_told``)."""
     def find(digest):
-        if overlay_store.COLLECTION not in counts:
-            return None
-        return next((d for d in _rows(seed, overlay_store.COLLECTION) if d.get("_id") == digest), None)
-    return _kept_overlay(_rows(seed, "events"), _settings(seed).get(overlay_store.IN_FORCE), find)
+        return next((d for d in _held(seed, manifest, overlay_store.COLLECTION) if d.get("_id") == digest), None)
+    return _kept_overlay(told, _settings(seed).get(overlay_store.IN_FORCE), find)
 
 
-def _carried(seed, manifest: dict, src: Path) -> _Carried | None:
-    """The overlay the seed carries, or None; a seed whose overlay does not agree with its own track is refused."""
-    own, problem = _seed_overlay(seed, manifest)
-    if problem:
-        raise SystemExit(f"{said(src)} is not loaded: {problem}")
-    return own
+def _held(seed, manifest: dict, name: str):
+    """The documents a seed holds of a collection it may not have."""
+    return _rows(seed, name) if name in (manifest.get("collections") or {}) else iter(())
 
 
-def _admit(src: Path, own: _Carried, pinned: bool) -> None:
+def _admit(src: Path, own: _Carried, pinned: bool, at: dict[str, Path]) -> None:
     """A seed's own overlay, about to be what runs: code in it only from a pinned seed; it reads; and every module and
-    connector it names is Nova's own (a name is never a path to someone else's). Nothing of it is run here."""
+    connector it names is Nova's own (a name is never a path to someone else's), or a module whose copy was let in (``at``:
+    where that is unpacked). Nothing of it is run here."""
     if own.has_code and not pinned:
         raise SystemExit(f"{said(src)} carries its own overlay with code in it (scripts/), which a load would run, so it "
                          f"is loaded only when it is pinned to the seed you mean: `nova seed check {src}` prints its "
@@ -406,18 +429,187 @@ def _admit(src: Path, own: _Carried, pinned: bool) -> None:
     with tempfile.TemporaryDirectory(prefix="nova-seed-overlay-") as tmp:
         try:
             where = overlay_store.unpack(Path(tmp), own.folder, own.files)
-            p = packmod.load(str(where), run_code=False, run_modules=False)
+            p = packmod.load(str(where), run_code=False, run_modules=False, modules_at=at)
         except (FileNotFoundError, ValueError) as exc:
             raise SystemExit(f"the overlay {said(src)} carries does not read: {exc}") from None
-        foreign = [f"module {m.id}" for m in p.modules if m.dir.resolve().parent != packmod.MODULES_DIR.resolve()]
+        let_in = {d.resolve() for d in at.values()}
+        foreign = [f"module {m.id}" for m in p.modules
+                   if m.dir.resolve() not in let_in and m.dir.resolve().parent != packmod.MODULES_DIR.resolve()]
         tops = {d.resolve() for d in connectors.CONNECTORS_DIRS}
         foreign += [f"connector {c.id}" for c in p.connectors if c.dir.resolve().parent not in tops]
         if foreign:
             raise SystemExit(f"{said(src)} is not loaded: its overlay names what is not Nova's own: {', '.join(foreign)}")
 
 
+# ------------------------------------------------------------------------------------------------ the modules it carries
+@dataclass
+class _Module:
+    """An installed module of a seed: what its track put into force, the copy of exactly that which the seed holds, and what
+    comes with this Nova under that name."""
+    id: str
+    version: str = ""                                   # in force, as the track says; "" when it says none is
+    files: str = ""                                     # the files digest the track names
+    at: Path | None = None                              # the copy, unpacked: it is what was put into force, and reads here
+    wrong: str = ""                                     # why there is none
+    signer: module_package.Publisher | None = None      # who signed the copy, of those this Nova trusts
+    unsigned: str = "it did not come in a signed package"   # why nobody did
+    lacks: str = ""                                     # why the copy does not run here though it may
+    shipped: str | None = None                          # the version that comes with this Nova; None: it does not
+    broken: str = ""                                    # why that one does not read
+    same: bool = False                                  # the copy is, file for file, what comes with this Nova
+    says_the_same: bool = False                         # what comes with this Nova is what was put into force
+
+    def let_in_by(self, pinned: bool) -> str:
+        """What lets the copy run: that it is Nova's own, its signature or the pin; "" when nothing does."""
+        if self.at is None:
+            return ""
+        return "nova" if self.same else "signature" if self.signer else "pin" if pinned else ""
+
+    def refusal(self) -> str:
+        """Why the seed cannot be loaded without the copy; "" where what comes with this Nova takes its place."""
+        if self.broken:
+            return f"it installs the module {self.id}, and the one that comes with this Nova does not read: {self.broken}"
+        if self.shipped is None:
+            return f"it installs the module {self.id}, which is not one of Nova's"
+        if packmod.version_key(self.shipped) < packmod.version_key(self.version):
+            return (f"it was made with the {self.id} module at version {self.version}, and this Nova comes with version "
+                    f"{self.shipped}")
+        return ""
+
+
+def _seed_modules(seed, manifest: dict, told: list, tmp: Path) -> tuple[list[_Module], set[str]]:
+    """``_modules`` of an open seed, without a database."""
+    return _modules(told, _settings(seed).get("modules"), _held(seed, manifest, module_store.COLLECTION), tmp)
+
+
+def _modules(told: list, installed, held, tmp: Path) -> tuple[list[_Module], set[str]]:
+    """Each installed module, looked at without running any of it, and the ids of the documents in ``held`` (the copies a
+    seed holds) that are whole and that an event names: their bytes make the digest it says. ``told``: what the track says
+    (``_told``), its chain checked; ``tmp``: a folder the copies in force are unpacked under. A copy is a module's only
+    when the newest event that names its files names this one, and its definitions and its code are the ones that were
+    signed into force, which is what the hub asks before it runs it."""
+    if bad := _not_names({"modules": installed}):
+        raise SystemExit(f"the seed is not loaded: {bad[0]}")
+    aliases, newest, named, ever = dict(packmod.legacy_digests()), {}, {}, set()
+    for e in told:
+        action, data = str(e["action"]), e["data"] if isinstance(e["data"], dict) else {}
+        if action.endswith(".meaning_noted") and data.get("digest") and data.get("meaning_digest"):
+            aliases[str(data["digest"])] = data["meaning_digest"]
+        mid = str(e["subject"]).removeprefix("module:")
+        if mid == e["subject"] or not _NAME.fullmatch(mid):
+            continue
+        files = data.get("files") if isinstance(data.get("files"), str) else ""
+        if files:
+            ever.add(f"{mid}@{files}")
+        if action in (*Hub.MODULE_EVENTS, "module.files_kept"):
+            named[mid] = files
+            if action != "module.files_kept":
+                newest[mid] = action, data
+    out = {}
+    for mid in installed or []:
+        action, force = newest.get(mid, ("", {}))
+        out[mid] = m = _Module(mid)
+        if action in ("", "module.removed"):
+            m.wrong = "its track says the module was removed" if action else "its track does not say it was put into force"
+            continue
+        m.version, m.files = str(force.get("version") or "0"), named[mid]
+        m.wrong = f"it holds no copy of the one put into force{f' (files {m.files[:12]})' if m.files else ''}"
+    whole, copies = set(), {}
+    for doc in held:
+        did = doc.get("_id") if isinstance(doc, dict) else None
+        if type(did) is not str or did not in ever:
+            continue
+        mid, _, digest = did.partition("@")
+        m = out.get(mid)
+        ours = m is not None and m.files == digest
+        try:
+            files = module_store.files_of(doc, mid, digest)
+        except module_store.Refused as exc:
+            if ours:
+                m.wrong = f"the copy it holds does not read ({exc})"
+            continue
+        whole.add(did)
+        if ours:
+            copies[mid] = files, doc.get("package")
+    for m in out.values():
+        force = newest.get(m.id, ("", {}))[1]
+
+        def in_force(p):
+            return packmod.digest_is(str(force.get("digest") or ""), p.digest, p.byte_digest, aliases) \
+                and force.get("pack_py_sha256", "") == p.module_sha256
+        if m.id in copies:
+            _look_at_copy(m, *copies[m.id], in_force, tmp)
+        where = packmod.MODULES_DIR / m.id
+        if definitions.has_unit_file(where, "module"):
+            try:
+                p = packmod.load_module(str(where), run_code=False)
+                m.shipped, m.says_the_same = p.version, in_force(p)
+                m.same = m.at is not None and module_store.digest_of(module_store.read_folder(where, m.id)) == m.files
+            except module_store.Refused:
+                pass  # it holds what Nova does not keep, so it is not the copy
+            except (FileNotFoundError, ValueError) as exc:
+                m.broken = str(exc)
+    return list(out.values()), whole
+
+
+def _look_at_copy(m: _Module, files: list, package, in_force, tmp: Path) -> None:
+    """Whether a whole copy is the module as it was put into force, who signed it, and what it lacks here."""
+    try:
+        where = module_store.unpack(tmp, m.id, files)
+        p = packmod.load_module(str(where), run_code=False)
+    except Exception as exc:  # noqa: BLE001 - whatever hostile definitions raise; what they need of the core is here too
+        m.wrong = f"the copy it holds does not read here ({exc or type(exc).__name__})"
+        return
+    if not in_force(p):
+        m.wrong = "the copy it holds is not what its track says was put into force"
+        return
+    m.at, m.wrong = where, ""
+    if package is not None:
+        try:
+            m.signer, m.unsigned = module_package.read_kept(package, files).publisher, ""
+        except module_package.Refused as exc:
+            m.unsigned = str(exc)
+    try:
+        check_still_runs(f"the module {m.id}", p.organization.get("requires_core"))
+        m.lacks = module_package.without_libraries(m.id, p.organization.get("libraries"))
+    except TooOldToRun as exc:
+        m.lacks = str(exc)
+
+
+def _let_in(src: Path, modules: list[_Module], pinned: bool) -> dict[str, Path]:
+    """Where the copies that may run are unpacked, by module. The seed is refused where it cannot do without one that may
+    not: this Nova does not come with the module, or comes with an older one."""
+    problems = []
+    for m in modules:
+        if m.let_in_by(pinned) or not (why := m.refusal()):
+            continue
+        problems.append(f"{why}: " + (
+            f"the copy the seed holds runs only when the seed is pinned to the one you mean (`nova seed check {src}` prints "
+            f"its sha256; give it as --sha256, or NOVA_SEED_SHA256) or a publisher this Nova trusts signed it ({m.unsigned})"
+            if m.at else f"{m.wrong}. Load it with a Nova that comes with the module, at that version or a later one"))
+    if problems:
+        raise SystemExit(f"{said(src)} is not loaded:\n  - " + "\n  - ".join(problems))
+    return {m.id: m.at for m in modules if m.let_in_by(pinned)}
+
+
+def _keep_modules(store, src: Path, pinned: bool, tmp: Path) -> tuple[list[_Module], dict[str, Path]]:
+    """Judge the modules again, as they now are in the loaded database (the file may have changed since it was read), and
+    leave there only copies that may be there: those let in, and from a pinned seed any other that is whole and that its
+    track names (the one before, a package that waits). Before the track is signed again: from then on it vouches for
+    whatever copy it names. Returns the modules and where the copies let in are unpacked."""
+    told = _told(checked(Track(store, "").rows_after(0)))
+    modules, whole = _modules(told, store.get_setting("modules"), store.db[module_store.COLLECTION].find({}), tmp)
+    at = _let_in(src, modules, pinned)
+    running = {f"{m.id}@{m.files}": m for m in modules if m.id in at}
+    store[module_store.COLLECTION].delete({"_id": {"$nin": sorted(whole if pinned else running)}})
+    for did, m in running.items():
+        if not pinned and not m.signer:  # nobody trusted signed it, so it is not left saying that somebody did
+            store[module_store.COLLECTION].update({"_id": did}, {"$unset": {"package": ""}})
+    return modules, at
+
+
 def _not_newer(manifest: dict) -> None:
-    """Refuse a seed made with a core or a module newer than the code here."""
+    """Refuse a seed made with a core newer than the code here. (Its modules: ``_let_in``.)"""
     try:
         newer = _core_key(manifest.get("core") or "0") > _core_key(CORE_CONTRACT)
     except ValueError:
@@ -425,17 +617,10 @@ def _not_newer(manifest: dict) -> None:
     if newer:
         raise SystemExit(f"this seed was made by a newer Nova (data contract {manifest['core']}; this one keeps "
                          f"{CORE_CONTRACT}): load it with that Nova or a later one")
-    for mid, m in (manifest.get("modules") or {}).items():
-        try:
-            disk = packmod.load_module(mid, run_code=False).version
-        except (FileNotFoundError, ValueError) as exc:
-            raise SystemExit(f"the seed was made with the {mid} module and it is not here to run: {exc}") from None
-        if packmod.version_key(disk) < packmod.version_key(m.get("version") or "0"):
-            raise SystemExit(f"this seed was made with the {mid} module at version {m['version']}; this Nova has "
-                             f"version {disk}: load it with newer code")
 
 
 _PLAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # a name, never a path
+_NAME = re.compile(r"[a-z][a-z0-9_-]*")             # a module's or a connector's
 
 
 def _settings(seed) -> dict:
@@ -463,8 +648,8 @@ def overlay_path(seed, overlay: str | None) -> str | None:
 
 
 def _refused_contents(seed, manifest: dict) -> list[str]:
-    """What a seed may not hold, found before anything is written: a part the manifest does not name, or a module or
-    connector that is not one of Nova's own (its code would be run)."""
+    """What a seed may not hold, found before anything is written: a part the manifest does not name, or a module or a
+    connector that is not named by a plain name. (Which modules may run here: ``_let_in``.)"""
     counts = manifest.get("collections") or {}
     problems = [bad for name in counts if (bad := cli._collection_problem(name))]
     if problems:
@@ -473,15 +658,14 @@ def _refused_contents(seed, manifest: dict) -> list[str]:
     if len(index) != manifest.get("files"):
         problems.append(f"it lists {len(index)} file(s), the manifest says {manifest.get('files')}")
     problems += [f"it holds {what}, which the seed does not name" for what in seed.unnamed(counts, index)]
-    held = _settings(seed)
-    for key in ("modules", "connectors"):
-        ids = held.get(key) or []
-        if not isinstance(ids, list) or not all(isinstance(i, str) and re.fullmatch(r"[a-z][a-z0-9_-]*", i) for i in ids):
-            problems.append(f"its {key} are not a list of names: {ids!r}")
-        elif key == "modules":
-            problems += [f"it installs the module {i}, which is not one of Nova's (in {packmod.MODULES_DIR})"
-                         for i in ids if not definitions.has_unit_file(packmod.MODULES_DIR / i, "module")]
-    return problems
+    return problems + _not_names(_settings(seed))
+
+
+def _not_names(settings: dict) -> list[str]:
+    """What is wrong with the modules and the connectors these settings list: each is a plain name, never a path."""
+    return [f"its {key} are not a list of names: {ids!r}" for key in ("modules", "connectors")
+            if (ids := settings.get(key) or []) and not (
+                isinstance(ids, list) and all(isinstance(i, str) and _NAME.fullmatch(i) for i in ids))]
 
 
 def checked(rows):
@@ -581,8 +765,9 @@ def check(src: Path) -> tuple[dict, list[str]]:
             problems.append(f"the list of files does not read ({type(exc).__name__}: {exc})")
         if not problems:  # parts that read: then whether the overlay it carries is the one its track names
             try:
-                if problem := _seed_overlay(seed, manifest)[1]:
+                if problem := _seed_overlay(seed, manifest, _told(_held(seed, manifest, "events")))[1]:
                     problems.append(problem)
+                problems += _not_names(_settings(seed))
             except Exception as exc:  # noqa: BLE001
                 problems.append(f"the overlay it carries does not read ({type(exc).__name__}: {exc})")
     return manifest, problems
@@ -745,17 +930,9 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bo
     owner, tapas_name = _owner_asked(args)
     sd = cli.state_dir(args)
     with source(src) as seed:
-        carried = _carried(seed, manifest, src)
-        use_own = carried is not None and not overlay
-        where = None if use_own else overlay_path(seed, overlay)
-    if use_own:
-        _admit(src, carried, pinned)
-        if os.environ.get("NOVA_OVERLAY"):
-            print("NOVA_OVERLAY is not used: the seed carries its own overlay (name one with --overlay to run that "
-                  "instead)")
-    elif where is None:
-        raise SystemExit("this seed carries no overlay and there is none here by the name of the one it was made on: "
-                         "name it with --overlay <path or name> (or NOVA_OVERLAY)")
+        where = _runs_on(seed, manifest, src, overlay, pinned)
+    if where is None and os.environ.get("NOVA_OVERLAY"):
+        print("NOVA_OVERLAY is not used: the seed carries its own overlay (name one with --overlay to run that instead)")
     sd.mkdir(parents=True, exist_ok=True)
     secret = hub_secret(sd)  # made here (state/.secret) when there is none: the seed never carries one
     # named by whoever must know whether a mark left behind is this load's (scripts/tapas_seed.py)
@@ -775,14 +952,14 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bo
             raise
     own = OWN_LOAD.set(token)  # this load's own hub may open the marked database
     try:
-        with cli.database() as store:
+        with cli.database() as store, tempfile.TemporaryDirectory(prefix="nova-seed-modules-") as tmp:
             with source(src) as seed:
                 cli._load_from(store, seed, manifest)
-            store[module_store.COLLECTION].delete({})  # before a hub opens: once resigned, its track would vouch for them
+            modules, at = _keep_modules(store, src, pinned, Path(tmp))
             resign(store, secret)
             store.del_setting("track_verified")  # sealed by the old secret: a result this hub did not write
-            if use_own:
-                folder = _run_own(store, src, pinned)
+            if where is None:
+                folder = _run_own(store, src, pinned, at)
                 stated = overlay_store.KEPT + folder   # never a path the seed states
                 store.set_setting("pack", stated)
                 store.set_setting("overlay", stated)
@@ -798,9 +975,13 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bo
                       "saved_at": manifest.get("saved_at"), "core": manifest["core"],
                       "loaded_with_core": CORE_CONTRACT, "events": manifest["head"]["seq"],
                       "overlay": manifest.get("overlay"), "modules": manifest.get("modules"),
-                      "connectors": manifest.get("connectors")})
-            if not use_own:
-                _keep_named(store, secret, cli._anchor_store(sd), where)
+                      "connectors": manifest.get("connectors"),
+                      # the copies of modules that came in it and run here, and what let each in
+                      "copies": {m.id: {"version": m.version, "files": m.files, "by": m.let_in_by(pinned),
+                                        **({"publisher": m.signer.id, "key": m.signer.key} if m.signer else {})}
+                                 for m in modules if m.id in at}})
+            if where is not None:
+                _keep_named(store, secret, cli._anchor_store(sd), where, at)
         hub = cli.build_hub(args)  # the upgrades Nova runs as it opens (names, a pack's UPGRADES, sweeps) run now
         linked = (seed_owner.make_owner(hub, tapas_name, _end_carried) if owner is None else
                   link_owner(hub, owner, tapas_name) if getattr(args, "owner", None) is not None else "")
@@ -825,12 +1006,13 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bo
           f"{manifest['head']['seq']} events are sealed under this hub's secret, and one more says so.")
     if linked:
         print(linked)
+    _say_modules(hub, modules, pinned)
     _say_upgrades(hub, manifest)
     print(f"track verifies: {v['events']} events; head {v['head']['seq']} {v['head']['hash'][:16]}")
     return v
 
 
-def _run_own(store, src: Path, pinned: bool) -> str:
+def _run_own(store, src: Path, pinned: bool, at: dict[str, Path]) -> str:
     """Make the overlay the loaded database holds what runs, checked again as it now is there (the file may have changed
     since it was read); returns its folder name. From a seed that was not pinned nothing else of an overlay is kept:
     no reviewed files waiting, and no older copy."""
@@ -839,7 +1021,7 @@ def _run_own(store, src: Path, pinned: bool) -> str:
                                  lambda digest: overlay_store.find(store, digest))
     if own is None:
         raise SystemExit(f"{said(src)} is not loaded: {problem or 'its track names no overlay'}")
-    _admit(src, own, pinned)
+    _admit(src, own, pinned, at)
     if not pinned:
         overlay_store.prune(store, {own.digest})
         store.del_setting(overlay_store.CANDIDATE)
@@ -848,7 +1030,7 @@ def _run_own(store, src: Path, pinned: bool) -> str:
     return own.folder
 
 
-def _keep_named(store, secret: str, anchors, where: str) -> None:
+def _keep_named(store, secret: str, anchors, where: str, at: dict[str, Path]) -> None:
     """What a seed is loaded on is the folder at ``where``, never a copy of an overlay the seed holds: those are dropped
     and, where its track names the files that were in force, a copy of the folder is kept in their place, under the folder
     name the organization's overlay has. Where that says and runs what was put into force (the signed install or upgrade's
@@ -870,7 +1052,7 @@ def _keep_named(store, secret: str, anchors, where: str) -> None:
         files = overlay_store.read_folder(where)[1]
         with tempfile.TemporaryDirectory(prefix="nova-seed-overlay-") as tmp:
             p = packmod.load(str(overlay_store.unpack(Path(tmp), folder, files)), run_code=False, run_modules=False,
-                             in_force=True)
+                             in_force=True, modules_at=at)
     except overlay_store.Refused as exc:
         raise SystemExit(str(exc)) from None
     overlay_store.prune(store, {overlay_store.digest_of(files)})
@@ -916,17 +1098,57 @@ def _empty_again(sd: Path, stale: bool, token: str) -> None:
               f"again.", file=sys.stderr)
 
 
+def _by(m: _Module, pinned: bool) -> str:
+    """What lets a module's copy run, as a reason; "" when nothing does."""
+    by = m.let_in_by(pinned)
+    return f"signed by {m.signer.name}" if by == "signature" else \
+        {"nova": "its files are the ones that come with this Nova", "pin": "the seed is pinned"}.get(by, "")
+
+
+def modules_said(src: Path) -> list[str]:
+    """For ``nova seed check``: each module of a sound seed, its version there, and whether the copy the seed holds would
+    run on this Nova and why, or what would run in its place."""
+    with source(src) as seed, tempfile.TemporaryDirectory(prefix="nova-seed-modules-") as tmp:
+        manifest = _manifest(seed, src)
+        modules = _seed_modules(seed, manifest, _told(_held(seed, manifest, "events")), Path(tmp))[0]
+    out = []
+    for m in modules:
+        if refusal := m.refusal():
+            instead = f"the seed is not loaded: {refusal}"
+        elif m.says_the_same:
+            instead = f"version {m.shipped}, which comes with this Nova and is what was put into force, runs"
+        else:
+            instead = f"it does not run until version {m.shipped}, which comes with this Nova, is reviewed and put in force"
+        if by := _by(m, False):
+            words = f"the copy in the seed runs ({by})"
+        elif m.at:
+            words = f"the copy in the seed runs when the seed is pinned ({m.unsigned}). Not pinned, {instead}"
+        else:
+            words = f"{m.wrong}, so {instead}"
+        out.append(f"{m.id}{f', version {m.version}' if m.version else ''}: {words}" + (f". But {m.lacks}" if m.lacks else ""))
+    return out
+
+
+def _say_modules(hub, modules: list[_Module], pinned: bool) -> None:
+    """After a load: the modules that run from the copy in the seed, what one of them lacks here, and which version came with
+    this Nova and waits, or is not offered. (One that does not run was said as the hub opened: ``cli.build_hub``.)"""
+    for m in modules:
+        if (by := m.let_in_by(pinned)) and by != "nova":
+            print(f"the {m.id} module is the copy in the seed, version {m.version} ({_by(m, pinned)})")
+        if by and m.lacks and m.lacks not in hub.module_problems.get(m.id, ""):
+            print(f"but {m.lacks}")
+        if other := hub.module_other_version(m.id):
+            print(f"the {m.id} module: {other['words']}" + (
+                f". A policy owner reviews it (`nova module review {m.id} --as <policy owner>`) and another puts it in force "
+                f"(`nova module upgrade {m.id} --as <policy owner>`)" if other["waits"] else ""))
+
+
 def _say_upgrades(hub, manifest: dict) -> None:
-    """Where the code here is newer than the seed's: the core's upgrades have run (as they do whenever Nova opens); a
-    module's or the overlay's new version waits for a policy owner and a second to review it, as ever."""
+    """Where the code here is newer than the seed's: the core's upgrades have run (as they do whenever Nova opens); the
+    overlay's new version waits for a policy owner and a second to review it, as ever."""
     if _core_key(manifest["core"]) < _core_key(CORE_CONTRACT):
         print(f"the seed was made by core {manifest['core']} and this is {CORE_CONTRACT}: the upgrades Nova runs as "
               f"it opens have run.")
-    for mid, m in (manifest.get("modules") or {}).items():
-        disk = packmod.load_module(mid, run_code=False).version
-        if packmod.version_key(disk) > packmod.version_key(m.get("version") or "0"):
-            print(f"the {mid} module here is version {disk}, the seed's is {m['version']}: a policy owner puts it in "
-                  f"force with `nova module upgrade {mid} --as <policy owner>` after another reviews it.")
     ov = manifest.get("overlay") or {}
     if hub.pack and ov.get("version") is not None and packmod.version_key(hub.pack.version) > packmod.version_key(ov["version"]):
         print(f"the overlay here is version {hub.pack.version}, the seed's is {ov['version']}: `nova overlay upgrade "
@@ -954,6 +1176,8 @@ def cmd_seed_check(args):
           f"{manifest['files']} file(s), and a track of {manifest['head']['seq']} events whose chain holds.\n"
           f"That shows it is whole and agrees with itself, not who wrote it. Its sha256, to pin it with `nova seed load "
           f"--sha256`: {pin_of(src)}")
+    if words := modules_said(src):
+        print("Its modules, on this Nova:\n  - " + "\n  - ".join(words))
 
 
 def cmd_seed_convert(args):
