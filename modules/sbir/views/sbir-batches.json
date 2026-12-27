@@ -5,6 +5,22 @@
   "roles": ["sbir-lead", "sbir-manager", "sbir-sme"],
   "widget": [
     {
+      "kind": "links",
+      "title": "See also",
+      "links": [
+        {
+          "label": "Open topics and submissions by closing date",
+          "href": "/pages/sbir/month"
+        }
+      ],
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 2
+      }
+    },
+    {
       "kind": "board",
       "title": "Batches by status",
       "type": "SbirBatch",
@@ -12,7 +28,7 @@
       "columns": ["title", "keeper", "topic_count", "parent"],
       "grid": {
         "x": 0,
-        "y": 0,
+        "y": 2,
         "w": 12,
         "h": 5
       }
@@ -25,7 +41,7 @@
       "status": ["open", "claimed", "waiting"],
       "grid": {
         "x": 0,
-        "y": 5,
+        "y": 7,
         "w": 12,
         "h": 4
       }

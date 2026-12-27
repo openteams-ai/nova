@@ -38,6 +38,8 @@ module's tests run on.
 | `sbir-researcher`, `sbir-research` | The researcher agent's group and skill. It searches the open web and reads nothing of the company's. The group is for agents only, is in no list that views, creates or edits anything, and reaches the SBIR Documents space only so that the agent may take its one step about a batch there |
 | `sbir-reviewer`, `sbir-reviewer` | The reviewer agent's group and skill ("The score", below). The group is for agents only, reaches the SBIR Documents space, and may read submissions and the documents its check compares them with. It has no web access |
 | `sbir-batches`, `sbir-submissions` | The views of each |
+| SBIR topics and submissions (`/pages/sbir/month`) | A page of the module's own: the open topics and the submissions by closing date (below, "Topics and submissions by closing date") |
+| The card "Ready in time?" on a submission, and the page `/pages/sbir/still-open` | What is still open in a submission ("What is still open", below) |
 | Agency (`Agency`, key `AGY`), a plain record | The agency a solicitation comes from (name; code: DOE, NSF, NASA), with an entry of its own in the sidebar. Until the organization has Agency records, the `organization.sbir.agencies` setting names the agencies; a submission links to its agency (`agency_record`) when its topic's agency matches one by name or code, and leaves it blank when none does |
 
 The batch and each submission are controlled documents (a submission a package of them), so they have the document lifecycle (draft, review, released and the rest),
@@ -392,6 +394,23 @@ Each score names the passages it rests on, copied from the documents. Nova looks
 
 **Two unread writes** were approved by the owner for this, and no other: saving the reviewer's scores and suggestions (`sbir.save-score`), and the analyst's one round of changes (`sbir.save-changes`).
 
+## What is still open
+
+Whoever opens a submission sees whether it will be ready in time and what is in the way, without opening each document (`modules/sbir/lib/screen.py`). The card "Ready in time?" on the submission's own page has six lines, and links to the page "What is still open in each submission" (`/pages/sbir/still-open`, linked from the plain list of submissions too). The page says the same six things of each submission the agency does not have yet, the nearest closing date first, then each document with something open and who must answer it. Adding `?of=SBIR-12` to its address shows that submission alone.
+
+| Line | Where it is read from |
+|---|---|
+| Closing date | the submission's `close_date`, in days from today in the organization's own time zone |
+| Fields still to fill | the documents' files, by the rule that stops a submission from being sent on; a field the template says may stay empty is counted apart. While the analyst agent is still filling, its own fields wait for it. A field that is marked `{REQUIRES INPUT}`, that signs, or that the template says a person answers waits for the SME, or for anyone in the group when no SME is named |
+| Price against the cap | two cells of the submission's cost workbook, by their names: `total_price` and `price_cap` |
+| Pages against the limit | the limits the submission was made with, and the page count of the check that stops it. Counting makes the office editor lay the document out, which takes seconds, so only the page counts, at most six documents at a time; the card shows the count from then on, until the file changes |
+| Signatures | the signatures the workflow asks for in this pass: one given before the submission was sent back does not count, nor one whose submission has changed since |
+| Score | the total of the latest score, and how many suggestions are open |
+
+**To show the price**, name two cells in the cost workbook of the template (in Excel, Formulas, Define Name): `total_price` for the total, `price_cap` for the most the agency pays. Either may begin with `fill_`, when a person or the analyst fills it. Nova shows what the workbook worked out and adds nothing up. A solicitation's profile has no field for the cap.
+
+What is not known is said in words, never as 0: no closing date, no approved profile, no page limit in it, no cell of that name, a name that points to no cell or to several, a total that shows an error. A document you may not open is left out without a word. The card is gone once the agency has the submission or it is withdrawn. Nothing here writes a record, and no model is asked; that a person saw the submission is written down as when they open it.
+
 ## Every field of a submission
 
 A submission is made with every field required (the dms module's `every_field_required`): it is not sent for review,
@@ -485,6 +504,27 @@ A submission can always leave its wait:
 
 A released submission is never withdrawn by hand outside its workflow: the check `sbir.final-once-released` refuses it, and the workflow's withdrawal asks why (`withdrawn_reason`).
 
+## Topics and submissions by closing date
+
+The page **SBIR topics and submissions** (`/pages/sbir/month`, `modules/sbir/lib/month.py`) answers two questions: which topics are open to
+the organization, when they close and what the review said; and where each submission stands and who has it. The views SBIR batches and SBIR
+submissions, and the list of submissions, link to it.
+
+It is one page so that a topic is on it once: as its submission once it has one, and as an open topic until then.
+
+| Part | Says |
+|---|---|
+| Submissions under way | Those not yet sent to the agency, the soonest to close first: the stage in the workflow's own words, the closing date with the days left, who has it now (a person or an agent by name, else the group it waits for, else that Nova is working on it), its SME when somebody else has it, and what the review said. **Late** when its topic closed before it was submitted, or when the step it is at is past due |
+| Batches being reviewed | Each batch the lead has not finished with, its stage and who has it |
+| Open topics | Every other topic whose closing date has not passed, the soonest first: the fit and whether the analyst recommended it, the start of the reason, and who it was assigned to. A topic says **Not reviewed yet** until the lead keeps the review, **No review was kept** when the lead dropped it, and **Not in the review** when the review left it out. A topic with no closing date says so and comes last |
+| With the agency | Those sent, with the day, and who writes down the answer |
+| Ended | Answered or withdrawn ones, until 30 days after the topic closed or the answer came; older ones are a number |
+| Closed topics | A line for each batch, with how many of its topics have closed |
+
+Days are counted in the organization's time zone. A person sees what they may read and nothing of the rest, not even in a number: a topic
+whose submission they may not read is an open topic like any other, as its batch has it. The page has no button, writes nothing and asks no
+agent. It reads the batches' own copy of the topics, never a Word file.
+
 ## Known limits
 
 When the lead accepts a batch and the accept is refused, the lead's signature made with that decision stays on the batch, though the
@@ -572,6 +612,8 @@ Without steps 2 and 3 all else works, and each submission says that no score was
 
 ## Changes
 
+- 2026-12-26 (what is still open, #489; module version 3): a submission says whether it will be ready in time, on its own page and on a page of all of them, see "What is still open" above. To show the price, name the two cells `total_price` and `price_cap` in the template's cost workbook; until then it says that the price is not known.
+- 2026-12-26 (topics and submissions by closing date, #489; module version 2): a page of the open topics and of each submission, see "Topics and submissions by closing date" above. It changes nothing by itself.
 - 2026-12-26 (a module of its own, #489; module version 1, needs core 1.95 and the dms module at version 89): see "An organization whose overlay had this work" above. Nothing a person does or sees changes.
 
 The changes below are from before, when the work was in the openteams overlay: their versions are that overlay's, and the ids are written as they are now.
@@ -655,7 +697,9 @@ The changes below are from before, when the work was in the openteams overlay: t
 
 Tests, on the invented company of `tests/packs/dunmarrow`: `tests/test_sbir.py` (the collection, the batch, accept, the web pages, the space, the settings),
 `tests/test_sbir_submission.py` (a submission from its analyst fill to the agency's answer),
+`tests/test_sbir_submission_screen.py` (what is still open in a submission),
 `tests/test_sbir_templates.py` (the monthly summary template), `tests/test_sbir_export.py` (reading SBIR.gov's
-file), `tests/test_sbir_start.py` (what Start offers and what only a workflow makes), `tests/test_step_sources.py` (what the
+file), `tests/test_sbir_start.py` (what Start offers and what only a workflow makes),
+`tests/test_sbir_month_screen.py` (the page of topics and submissions), `tests/test_step_sources.py` (what the
 analyst reads) and, for what the fill leans on in document control, `tests/test_dms_next_to_fill.py`,
 `tests/test_dms_required_fields.py` and `tests/test_dms_make_package.py`.
