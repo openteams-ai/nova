@@ -861,12 +861,12 @@ The overlay is not changed: what it says by the old names (its access lists, its
 - the definitions in force that name the old type or scheme name the new one, with nothing to approve: each is checked against its
   seal before and sealed anew after (`<kind>.renamed`), and the text as it was approved is kept beside it.
 
-At the end Nova asks again, for every member, what they may do with each type and how many of the records kept in a private place
+At the end Nova asks again, for every member, what they may do with each type and how many of its records
 they reach. One answer that is not what it was undoes the upgrade, and the refusal names who and what.
 
 **It is refused, before anything is written**, while a change to one of these definitions or lists waits for approval; when the
-receiving scheme has other lists of its own already; when the new type says something else about who sees its records, or lacks a
-field the old one has; when it took over another type before; and when the code of an installed module names the old type and there
+receiving scheme has other lists of its own already; when the new type says something else about who sees its records (that one
+may be marked private from now on is no such thing), or lacks a field the old one has; when it took over another type before; and when the code of an installed module names the old type and there
 is no newer version of it. The organization's own code that names it (an overlay script, a block, an action) goes on running and
 still finds the records by the old name; the plan lists it, so that a person changes it.
 

@@ -407,6 +407,24 @@ def test_a_type_that_says_otherwise_who_sees_it_takes_nothing_over(tmp_path, mod
     assert any(says in p for p in err.value.problems) and h.db.records.count({"type": "Den"}) == 3
 
 
+def test_records_nobody_was_kept_out_of_may_go_to_a_type_that_can_be_private(tmp_path, mods):
+    """The den had no word for private: every one is open after, and the first that says so from then on is not."""
+    plain = {k: v for k, v in place("Den", "Den", "DEN", "dens").items() if k != "members"}
+    plain["field"] = [f for f in plain["field"] if f["name"] == "name"]
+    module(mods, "files", 1, schemes=[("dens", ["Den"]), ("papers", ["Box", "Paper"])], types=[plain, box("Den"), paper("Den")],
+           workflows=[flow("Den")])
+    h = organization(tmp_path)
+    lee = M(h, "lee")
+    den = made(h.create_record(lee, "Den", {"name": "Open"}))
+    kept = made(h.create_record(lee, "Paper", {"title": "Paper", "owned_by": {"reference": den}}))
+    was = may(h, [den, kept])
+    to_two(mods)
+    upgrade(h)
+    assert may(h, [now(den), kept]) == {(who, now(ref)): x for (who, ref), x in was.items()}
+    h.update_record(lee, now(den), {**h.records.read(*now(den).split("/")), "private": True, "people": ["lee"]})
+    assert not any(may(h, [now(den), kept])["mia", r][1] for r in (now(den), kept)) and h.verify()["problems"] == []
+
+
 def test_what_the_organization_says_of_the_type_stays_said(tmp_path, mods):
     h = organization(tmp_path, types={"Den": {"label": "Cabin", "plural": "Cabins"}})
     refs = fill(h)
