@@ -774,6 +774,10 @@ a change of kind, and a move from which no way leads back.
 can be told, and nobody else is named. The page shows that a chat wrote it. A chat never sets an agent to work: a person
 asks an agent, on the page. `change_several` takes a comment beside the change it is about.
 
+**Ready-made prompts.** A module or an overlay may ship prompts (`prompts/*.json`): sentences an MCP client that shows
+prompts offers a person to start from. A prompt gives no access and runs nothing by itself, and plain sentences work
+without it.
+
 Authority stays in Nova. A call uses the same methods as the pages and the API: schemes and their lists, lifecycle
 `by`, required fields and eligibility. It is recorded on the track as `mcp.called` (how `mcp`, the server and the
 tool), and it is the cause of whatever it changed. A refusal is a tool result with `isError` and Nova's reason.

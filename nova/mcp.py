@@ -40,7 +40,7 @@ import threading
 from collections import OrderedDict
 
 from . import fields as fieldmod
-from . import acting, export, keep, mcp_comments, mcp_moves, mcp_names, mcp_several, query, schema, sources, visibility, web_access
+from . import acting, export, keep, mcp_comments, mcp_moves, mcp_names, mcp_several, prompts, query, schema, sources, visibility, web_access
 from . import views as viewmod
 from .db import utcnow
 from .hub import Conflict, Denied, HubError, Invalid, NotFound
@@ -350,6 +350,19 @@ def _workflows(hub, sid: str):
         except HubError:
             continue
     return out
+
+
+def _prompts(hub, sid: str) -> dict[str, dict]:
+    """The ready-made prompts of a server, by id: a module's own, or the organization's (its overlay's, which replace a module's of
+    the same id, and those of what is attached to it)."""
+    pack = hub.pack
+    if pack is None or sid in (CORE, SETUP):
+        return {}
+    replaced = {pid for pid in pack.prompts if any(pid in m.prompts for m in pack.modules)}
+    if sid == ORGANIZATION:
+        return {pid: p for part in [*pack.connectors, pack] for pid, p in part.prompts.items() if pid not in replaced}
+    module = next((m for m in pack.modules if m.id == sid), None)
+    return {pid: pack.prompts.get(pid, p) for pid, p in module.prompts.items()} if module else {}
 
 
 def _views(hub, sid: str):
@@ -1269,6 +1282,25 @@ def resources(hub, sid: str, member: dict) -> list[dict]:
     return out
 
 
+def prompts_list(hub, sid: str, opened) -> list[dict]:
+    """The ready-made prompts of the server (of each in ``opened`` on ``all``, under their names there)."""
+    return [{"name": all_name(s, pid) if sid == ALL else pid, "title": p["title"], "description": p["summary"] or p["title"],
+             "arguments": [{"name": a["name"], "description": a["summary"] or a["name"], "required": a["required"]} for a in p["arguments"]]}
+            for s in (opened if sid == ALL else [sid]) for pid, p in _prompts(hub, s).items()]
+
+
+def prompt_get(hub, sid: str, opened, name, given) -> dict:
+    """One prompt with its arguments in place, as the person's own message. It runs nothing."""
+    p = next((p for s in (opened if sid == ALL else [sid]) for pid, p in _prompts(hub, s).items()
+              if name == (all_name(s, pid) if sid == ALL else pid)), None)
+    if p is None:
+        raise RpcError(INVALID_PARAMS, f"Unknown prompt: {name}")
+    if problems := prompts.problems_with(p, given):
+        raise RpcError(INVALID_PARAMS, "; ".join(problems))
+    return {"description": p["summary"] or p["title"],
+            "messages": [{"role": "user", "content": {"type": "text", "text": prompts.words(p, given)}}]}
+
+
 def read_resource(hub, sid: str, member: dict, uri: str) -> dict:
     m = re.fullmatch(r"nova://([a-z][a-z0-9-]*)/(types|records)/([A-Za-z][A-Za-z0-9-]*)(?:/([A-Za-z0-9_.-]+))?",
                      uri or "")
@@ -1438,7 +1470,9 @@ def handle(hub, sid: str, member: dict, msg, *, session: str | None = None, sess
                 its = next((s for s in opened if uri.startswith(f"nova://{s}/")), ALL)
             result = read_resource(hub, its, member, uri)
         elif method == "prompts/list":
-            result = {"prompts": []}
+            result = {"prompts": prompts_list(hub, sid, opened)}
+        elif method == "prompts/get":
+            result = prompt_get(hub, sid, opened, params.get("name"), params.get("arguments") or {})
         elif method == "logging/setLevel":
             result = {}
         else:
