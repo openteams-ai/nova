@@ -20,6 +20,7 @@ from html import escape as e
 from .. import schema
 from ..places import may_hold, moves_by_place, not_a_place
 from .assets import ICONS
+from .empty_tree import empty_tree
 
 # Expand all and Collapse all, over any tree (the script wires them: ``outline_assets.OUTLINE_JS``)
 CONTROLS = ('<span class="ot-ctl"><button type="button" class="btn subtle" data-ot="expand">Expand all</button>'
@@ -394,8 +395,7 @@ def outline_html(pages, me, nodes: list[dict], space_type: str, *, current: str 
     hub = pages.hub
     label = hub.record_type(space_type).plural or space_type
     if not nodes:
-        make = " Use New above to make the first." if pages._may_create(me, space_type) else ""
-        return f'<p class="muted">No {e(pages._lower(label))} yet.{make}</p>'
+        return f'<div class="tree-empty">{empty_tree(pages, me, [space_type])}</div>'
     tree = Tree(pages, nodes, current=current, adds=adder(pages, me, hub.outline_kinds(space_type)), me=me)
     some = any(n["kids"] or tree.kind(n["rec"]) in ("space", "folder") for n in nodes)
     bar = ('<div class="ot-bar"><span class="ot-sum">'
