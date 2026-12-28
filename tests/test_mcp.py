@@ -99,7 +99,7 @@ def test_initialize_negotiates_the_protocol_version(hub, server):
     st, _, body = rpc(server, "organization", tok, "", raw=b'{"jsonrpc":"2.0","method":"notifications/initialized"}')
     assert st == 202 and body == ""
     _, _, body = rpc(server, "organization", tok, "prompts/list")
-    assert json.loads(body)["result"] == {"prompts": []}
+    assert json.loads(body)["result"] == {"prompts": []}  # its overlay has none
 
 
 def test_a_bad_token_is_401_and_a_bad_origin_403(hub, server):
