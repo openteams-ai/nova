@@ -1183,7 +1183,7 @@ def _field_extras(f: dict, p: str, fd: dict, s) -> None:
     """What the form says of a field beyond its name, label, type, required, choices, target and help: its decimal
     places and unit, whether it names a record, what a new record's form starts it with, and a table's columns and
     rows. A control the field's type does not use is read only when it holds something, so the check says so."""
-    typ = fd.get("type", "string")
+    typ = fd.get("type") or s(p + "type_inherited") or "string"
     if s(p + "scale"):
         fd["scale"] = int(s(p + "scale")) if re.fullmatch(r"\d{1,3}", s(p + "scale")) else s(p + "scale")
     if s(p + "unit"):
@@ -1505,6 +1505,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     fields = [x for x in doc.get("field") or [] if isinstance(x, dict)]
     names = [str(x.get("name", "")) for x in fields]
     parent_words = str((labels or {}).get(parent.id) or parent.id) if parent is not None else ""
+    base_words = str((labels or {}).get(str(doc.get("extends") or "")) or doc.get("extends") or "")
     inherited = [x for x in (parent.fields if parent is not None else []) if x["name"] not in names]
     narrow = parent is not None and bool(parent.lifecycle)
     pick = [n for n in names if n] + [n for n in module_fields if n not in names]
@@ -1653,7 +1654,9 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     for i, fd in enumerate(fields):
         p, a = f"f.{i}.", f"b-f{i}"
         name = str(fd.get("name", ""))
-        under = parent.field(name) if parent is not None and name else None  # the parent's field this one narrows
+        # the field this one narrows: its parent's, or its core base's (read as such while it gives no type of its own)
+        under = parent.field(name) if parent is not None and name else \
+            schema.repeated_base_field(doc, name) if name and "type" not in fd else None
         said = fd.get("type")  # a narrowing that gives no type of its own is the field it narrows: its kind
         typ = str(said or (under or {}).get("type") or "string")
         kind = {**{k: under[k] for k in ("list",) if under and k in under}, **fd, "type": typ}
@@ -1673,7 +1676,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
         opened = " open" if (not name or any(k == a or k.startswith(a + "-") for k in errs)
                              or focus.startswith(a + "-")) else ""
         gist = " · ".join([schema.field_type_words(kind)] + (["required"] if fd.get("required") else [])
-                          + ([f"narrows the field from {schema.mid_sentence(parent_words)}"] if under else [])
+                          + ([f"narrows the field from {schema.mid_sentence(parent_words or base_words)}"] if under else [])
                           + ([", ".join(map(str, fd.get("choices") or []))] if fd.get("choices") and not is_lc else [])
                           + (["→ " + ", ".join(dict(_type_options(tg, labels)).get(t, t) for t in tg)] if tg else []))
         dflt = fd.get("default")

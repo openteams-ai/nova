@@ -695,6 +695,9 @@ column; and the record naming it shows the field's label and that record, by its
 A type can extend one of the core's base types
 (`"extends": "Subject"` for whoever the organization serves, `"extends": "Booking"` for something on the calendar,
 `"extends": "Page"` for a page of formatted text in a tree of pages), so the core's pages and every module work with it.
+A field of the base repeated with no `type` gives only what it changes: `{ "name": "parent", "target": ["Task"] }` on a
+`Task` that extends `Page` keeps tasks under tasks, still through a reference. A field that says its `type` is written out
+whole, and has nothing of the base's.
 
 Types under `Page` share one tree, even when each has its own scheme, statuses, key and workflow. Each holds its
 place in the tree in its own `parent` field, and that field may point at any type under `Page`: a document under a
