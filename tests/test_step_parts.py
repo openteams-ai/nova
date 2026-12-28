@@ -23,7 +23,7 @@ from nova import sources as srcs
 from nova import web_access, workflows as wfmod
 from nova.agents.runner import RESULT_LEFT_OUT, fit_conversation, run_all_local
 from nova.hub import Denied, Invalid
-from nova.models import ModelGateway
+from nova.models import ModelError, ModelGateway, Silent
 
 BOT = "bot"
 FLOW = "parts-desk-digest"
@@ -298,6 +298,49 @@ def test_a_missing_note_is_asked_for_again_and_an_element_still_missing_one_afte
     assert ended[1]["why"] == "missing_notes"
 
 
+def silent_after(what):
+    """A model that, where it would say it is done, ends its turn with nothing at all (:class:`nova.models.Silent`), or with ``what``."""
+    def research(self, ctx):
+        self.convos.append({"part": ctx["part"], "text": ctx["rounds"][0]["text"], "rounds": ctx["rounds"], "tools": ctx["tools"], "system": ctx["system"]})
+        calls = [] if ctx["rounds"][-1]["role"] == "results" else self.plan(ctx["part"], ctx)
+        if not calls:
+            raise what
+        return {"calls": calls}
+    return type("SilentModel", (Model,), {"research": research})
+
+
+def test_a_model_that_ends_its_turn_with_nothing_after_its_notes_has_finished_the_element(desk):
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}, {"name": "e2", "text": "two"}, {"name": "e3", "text": "three"}]
+    item = started(h)
+
+    def plan(part, ctx):
+        if part["key"] == "e2":     # stops after one note, and says nothing more however often it is asked for the others
+            return write_all(part, only=1) if part["prompt"] == 1 else []
+        return write_all(part)
+    model = silent_after(Silent("the model gave no answer (stopped: stop)"))(plan)
+    walk(h, model)
+    row = h.db.items.get(item)
+    assert row["step_id"] == "look" and row["output"]["summary"] == "Done."      # the work went on to its end, and no person had to ask again
+    assert not h.db.events.find_one({"action": "item.escalated"})
+    ended = [e for e in events(h) if e["status"] != "start"]
+    assert [(e["index"], e["status"], e["prompts"], e["missing"]) for e in ended] == [
+        (1, "assessed", 1, 0), (2, "not_assessed", 3, 2), (3, "assessed", 1, 0)]
+
+
+@pytest.mark.parametrize("plan, what", [
+    (lambda part, ctx: [], Silent("the model gave no answer (stopped: stop)")),              # it never did a thing: nothing to go on with
+    (lambda part, ctx: write_all(part), ModelError("cannot reach http://ollama.invalid"))])  # any other failure stays one
+def test_a_model_that_did_nothing_or_failed_otherwise_still_goes_to_a_person_in_words(desk, plan, what):
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}]
+    item = started(h)
+    walk(h, silent_after(what)(plan))
+    row = h.db.items.get(item)
+    assert row["step_id"] == "read" and row["status"] == "open" and row["persons_only"]
+    assert row["note"] == f"model failed while working on element 1 of 1: {what}"
+
+
 def call_log(monkeypatch):
     """What the runner asks of the hub, in order: ``("parts", status, index)``, ``("scratch", tool)`` and ``("sources", tool, said no)``."""
     log = []
@@ -340,12 +383,13 @@ def test_each_element_has_its_own_budgets_of_prompts_scratchpad_calls_and_readin
     assert [e["prompts"] for e in events(h) if e["status"] != "start"] == [2, 2]
 
 
-def test_a_note_written_without_its_name_is_not_kept_and_the_names_are_said(desk):
+@pytest.mark.parametrize("named", [{}, {"part": ""}, {"part": pad.DEFAULT_PART}, {"part": " Text "}])
+def test_a_note_written_without_its_name_is_not_kept_and_the_names_are_said(desk, named):
     h = desk
     ITEMS[:] = [{"name": "e1", "text": "one"}]
     item = started(h)
     h.engine.claim(h.member(BOT), item)
-    said = h.engine.scratch(h.member(BOT), item, "scratch_write", {"section": "e1", "text": "which note is this?"})
+    said = h.engine.scratch(h.member(BOT), item, "scratch_write", {"section": "e1", "text": "which note is this?", **named})
     assert said["error"] and not said.get("refused") and all(n in said["body"] for n in NOTES)
     assert not (pad.get(h, item) or {}).get("sections")
     assert not put(h, item, "e1", "Named.", NOTES[0])["error"]

@@ -147,6 +147,12 @@ class OutOfRoom(ModelError):
     Asked again, it may answer more briefly (the runner does, once)."""
 
 
+class Silent(ModelError):
+    """The model ended its turn in a conversation with neither a word nor a tool call, each time it was asked. After it has done
+    some work that is how a small model says it is done, so the runner goes on with what it did (``AgentRunner``); with nothing
+    done it is a failure as any other."""
+
+
 LOOP_TAIL = 200    # characters at the end of the thinking that, said LOOP_REPEATS times in it, are a loop
 LOOP_REPEATS = 3
 LOOP_EVERY = 50    # pieces of thinking between looks
@@ -1035,7 +1041,8 @@ class Ollama:
         calls = _calls(msg.get("tool_calls"), lambda c: (c.get("function") or {}).get("name"),
                        lambda c: (c.get("function") or {}).get("arguments"), lambda c: c.get("id"))
         if not calls and not (msg.get("content") or "").strip():
-            raise ModelError(f"the model gave no answer (stopped: {resp.get('done_reason') or 'unknown'})")
+            why = resp.get("done_reason") or "unknown"   # cut off for length is not a turn it ended itself
+            raise (ModelError if why == "length" else Silent)(f"the model gave no answer (stopped: {why})")
         used = {k: resp[n] for k, n in (("input_tokens", "prompt_eval_count"), ("output_tokens", "eval_count"))
                 if isinstance(resp.get(n), int)}
         return {"text": msg.get("content") or "", "calls": calls, **({"usage": used} if used else {})}
@@ -1145,7 +1152,8 @@ class LiteLLM:
         calls = _calls(msg.get("tool_calls"), lambda c: (c.get("function") or {}).get("name"),
                        lambda c: (c.get("function") or {}).get("arguments"), lambda c: c.get("id"))
         if not calls and not (msg.get("content") or "").strip():
-            raise ModelError("the model gave no answer")
+            cut = (resp.get("choices") or [{}])[0].get("finish_reason") == "length"
+            raise (ModelError if cut else Silent)("the model gave no answer")
         got = resp.get("usage") or {}
         used = {k: got[n] for k, n in (("input_tokens", "prompt_tokens"), ("output_tokens", "completion_tokens"))
                 if isinstance(got.get(n), int)}

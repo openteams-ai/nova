@@ -121,6 +121,16 @@ def test_a_model_that_never_replies_is_asked_three_times_and_then_said_to_have_f
     assert len(asked) == 3
 
 
+@pytest.mark.parametrize("why, silent", [("stop", True), ("length", False)])
+def test_a_turn_ended_with_nothing_is_told_from_one_cut_off(monkeypatch, why, silent):
+    monkeypatch.setattr(models, "_stream", streamed(lambda *a: {"message": {"content": " "}, "done_reason": why}))
+    monkeypatch.setattr(models, "_post", lambda *a: {"choices": [{"message": {"content": ""}, "finish_reason": why}]})
+    for backend in (models.Ollama(url="http://ollama.invalid"), models.LiteLLM(url="http://litellm.invalid", key="")):
+        with pytest.raises(models.ModelError, match="gave no answer") as exc:
+            backend.chat("gemma", "sys", [{"role": "user", "text": "hi"}], [], {})
+        assert isinstance(exc.value, models.Silent) is silent
+
+
 @pytest.mark.parametrize("given", [{"error": "model not found"}, {"message": {"content": ""}, "done_reason": "length"}])
 def test_any_other_failure_is_not_asked_again(monkeypatch, given):
     asked = replies(monkeypatch, given, SAID)

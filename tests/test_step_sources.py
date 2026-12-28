@@ -481,6 +481,26 @@ def test_an_agent_with_no_internet_access_walks_the_step_with_the_three_tools_an
     assert not [e for e in h.db.events.find({"actor": "bot"}) if e["action"] == "agent.internet"]
 
 
+@pytest.mark.parametrize("reads", [True, False])
+def test_a_model_that_ends_its_reading_with_nothing_answers_from_what_it_read_and_one_that_read_nothing_failed(desk, reads):
+    from nova.models import ModelGateway, Silent
+    h = desk
+    library(h, "lena", "omar")
+
+    def research(ctx):
+        if reads and not [r for r in ctx.get("rounds") or [] if r.get("role") == "results"]:
+            return {"calls": [{"name": "sources_search", "args": {"query": "sensor fusion lidar past proposal"}}]}
+        raise Silent("the model gave no answer (stopped: stop)")
+    gateway = ModelGateway(h, standins={"digest": lambda ctx: {"answer": {"summary": "The toolkit."}, "reason": "read"},
+                                        "research:digest": research}, scripted=True)
+    q = h.create_record(h.member("lena"), "Question", {"title": "What have we done in sensors?", "stage": "reading"})
+    item = item_for(h, run_of(h, f"Question/{q['id']}", "docdesk-digest", status="running"), "read")
+    assert run_all_local(h, gateway=gateway, log=quiet) >= 1
+    row = h.db.items.get(item)
+    assert (row["step_id"], bool(row["output"])) == (("look", True) if reads else ("read", False))
+    assert reads or row["note"] == "model failed while reading the organization's documents: the model gave no answer (stopped: stop)"
+
+
 def test_sources_survive_a_round_trip_through_bpmn():
     from nova import bpmn
     wf = wfmod.parse(_flow(f'"sources": ["{DOC}", "tree:Page/ab12"], "sources_for": "{{{{record.keeper}}}}"'))

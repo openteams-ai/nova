@@ -6514,8 +6514,10 @@ class Engine:
         if problems:
             return {"body": "the arguments have problems: " + "; ".join(problems), "error": True}
         wanted = (step.in_parts or {}).get("notes") or []
-        if name == "scratch_write" and wanted and not args.get("part") and pad.DEFAULT_PART not in wanted:
-            # each note has a name: one written without is no note, and each such write would replace the one before
+        if (name == "scratch_write" and wanted and pad.DEFAULT_PART not in wanted
+                and (args.get("part") or pad.DEFAULT_PART).strip().casefold() in ("", pad.DEFAULT_PART)):
+            # each note has a name: one written without, or under the name a part has when none is given (a small model says it
+            # in words), is no note, and each such write would replace the one before
             return {"body": f"not kept: say which part this is, one of {', '.join(wanted)}", "error": True}
         try:
             if name == "scratch_write":

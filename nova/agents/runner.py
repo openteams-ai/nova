@@ -40,7 +40,7 @@ import urllib.request
 
 from .. import filetext, frames, settle, web_access
 from .. import sources as srcs
-from ..models import LEFT_OUT, Looped, ModelError, ModelGateway, NotAllowed, OutOfRoom, Thinking, default_model, files_withheld, read_files
+from ..models import LEFT_OUT, Looped, ModelError, ModelGateway, NotAllowed, OutOfRoom, Silent, Thinking, default_model, files_withheld, read_files
 from .. import decimals
 from ..fields import FOR_A_PERSON
 
@@ -971,7 +971,9 @@ class AgentRunner:
                 out = self.gateway.chat(me, system, messages, tools, {"step": step, "context": shown.get("context") or {},
                                                           "results": list(results)}, audit=audit)
             except ModelError as exc:
-                return self._model_said(exc, f"while reading {READS_DOCS if docs and not web else 'the web'}")
+                if not isinstance(exc, Silent) or not results:
+                    return self._model_said(exc, f"while reading {READS_DOCS if docs and not web else 'the web'}")
+                out = {}   # it has read what it wanted and has no more to say: it answers from that
             if sent.lost:
                 return (f"what was sent to {out.get('model')} could not be written on the track: {sent.lost}")
             calls = out.get("calls") or []
@@ -1197,7 +1199,9 @@ class AgentRunner:
                         "part": {"key": key, "index": n, "total": total, "prompt": prompts, "missing": list(missing), "open": list(left),
                                  "reading_calls": used["reading"], "scratch_calls": used["scratch"]}}, audit=audit)
                 except ModelError as exc:
-                    return self._model_said(exc, f"while working on element {n} of {total}")
+                    if not isinstance(exc, Silent) or not used["reading"] + used["scratch"]:
+                        return self._model_said(exc, f"while working on element {n} of {total}")
+                    out = {}   # it has worked on this element and has no more to say: its turn is over, and its notes are looked at
                 if sent.lost:
                     return f"what was sent to {out.get('model')} could not be written on the track: {sent.lost}"
                 calls = out.get("calls") or []
