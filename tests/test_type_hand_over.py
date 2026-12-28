@@ -489,6 +489,31 @@ def test_another_process_follows_and_the_overlay_goes_on_as_it_is(tmp_path, mods
         assert may(Hub(tmp_path / "state"), [now(r) for r in refs.values()]) == want
 
 
+def test_an_overlay_that_replaced_the_type_gives_it_back_to_the_module_that_has_it_now(tmp_path, mods):
+    def own(version):
+        d = overlay(tmp_path, version)
+        (d / "types").mkdir()
+        (d / "types" / "Den.json").write_text(remarks.dumps(place("Den", "Cabin", "DEN", "dens")))
+        return d
+    d = own(1)
+    h = Hub(tmp_path / "state", pack=str(d))
+    h.install(str(d))
+    refs = fill(h)
+    was = may(h, refs.values())
+    to_two(mods)
+    upgrade(h)
+    h = Hub(tmp_path / "state")
+    assert h.record_type("Room").label == "Cabin" and [(o["id"], o["module"]) for o in h.overlay_overrides()] == [("Room", "rooms")]
+    h.review_pack(M(h, "kai"), str(own(2)))   # its text has not changed: nothing is proposed over what the type says by now
+    assert h.upgrade_pack(M(h, "lee"))["proposed"] == [] and h.record_type("Room").label == "Cabin"
+    d = overlay(tmp_path, version=3, requires=("files", "tags", "rooms"), hand_over=[{"to": "rooms", "types": ["Room"]}])
+    h.review_pack(M(h, "kai"), str(d))
+    assert h.upgrade_pack(M(h, "lee"))["handed_over"]["modules"]["rooms"]["back"] == ["type Room"]
+    for hub in (h, Hub(tmp_path / "state")):
+        assert hub.record_type("Room").label == "Room" and hub.overlay_overrides() == [] and hub.verify()["problems"] == []
+        assert may(hub, [now(r) for r in refs.values()]) == {(who, now(ref)): x for (who, ref), x in was.items()}
+
+
 def test_an_organization_gets_a_module_its_base_starts_to_require(tmp_path, mods, monkeypatch):
     base = tmp_path / "base"
     shutil.copytree(packmod.BASE_DIR, base)
@@ -594,7 +619,7 @@ def test_the_old_name_means_the_new_type_and_no_other(tmp_path, mods):
     h.approve(kai, "type", "Room", v)
     assert h.record_type("Room").label == "Chamber" and h.record_type("Den").id == "Room"
     with pytest.raises(Invalid) as err:
-        h.propose("type", lee, remarks.dumps({**src, "id": "Den", "key": "NEW", "label": "Another"}))
+        h.propose("type", lee, remarks.dumps(place("Den", "Another", "NEW", "rooms")))
     assert "Den is what Room was called here" in " ".join(err.value.problems)
     module(mods, "files", 3, requires=["rooms"], schemes=[("lairs", ["Den"]), ("papers", ["Box", "Paper"])], workflows=[flow("Room")], views=[view("Room")],
            types=[place("Den", "Den", "DEN", "lairs"), box("Room"), paper("Room")])   # a version that has one of that name again

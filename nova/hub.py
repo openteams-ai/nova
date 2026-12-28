@@ -1668,8 +1668,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     self._remarked(actor, kind, did, src, f"Remarks and layout only, with the organization pack "
                                                            f"{p.version}", row, root)
                     remarked.append(f"{kind} {did}")
-                elif row is not None and row["source"] != src and not self.db[self.KINDS[kind][0]].exists(
-                        {self.KINDS[kind][1]: did, "status": "proposed", "source": src}):
+                elif row is not None and row["source"] != src and not self._nothing_new(kind, row, src) and not self.db[
+                        self.KINDS[kind][0]].exists({self.KINDS[kind][1]: did, "status": "proposed", "source": src}):
                     proposed.append({"kind": kind, "id": did, **self._propose(
                         kind, actor, did, src, f"The organization pack {p.version} changes this", module=None,
                         together=sets.get((kind, did)))})
