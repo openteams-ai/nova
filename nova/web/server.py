@@ -1085,7 +1085,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         prefs = self.hub.preferences(me["id"]) if me else {}
         theme = f' data-theme="{e(prefs["theme"])}"' if prefs.get("theme") in ("light", "dark") else ""
         mode = f' data-editor="{e(prefs["editor"])}"' if prefs.get("editor") else ""
-        head = (f'<!doctype html><html lang="en"{theme}{mode}><head><meta charset="utf-8">'
+        place = ' data-cols="settings"' if me and self._is_admin(req, me) else ""   # the settings' columns keep widths of their own
+        head = (f'<!doctype html><html lang="en"{theme}{mode}{place}><head><meta charset="utf-8">'
                 f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(title)} · {e(name)}</title>'
                 f'<link rel="icon" type="image/svg+xml" href="/static/nova.svg">'
                 f'<link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script>'
@@ -1103,8 +1104,6 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                     f'<header class="auth-brand"><img class="auth-mark" src="/static/nova.svg" alt="" width="40" height="40">'
                     f'<span class="auth-org">{e(name)}</span></header>'
                     f'<h1>{keep_dates(title)}</h1>{body}</div></main></body></html>')
-        if self._is_admin(req, me):
-            return head + self._admin_shell(req, me, mark, name, page)
         side = self._sidebar(req, me)
         top = (f'<a class="skip" href="#main">Skip to content</a><header class="top">'
                f'<button type="button" class="menu-toggle" aria-label="Menu" aria-expanded="false" aria-controls="side">'
@@ -1145,7 +1144,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
 
     def _settings(self, me) -> list[tuple[str, list[tuple[str, str, str, str]]]]:
         """The organization's settings, grouped: how it works (set up) and what it did (audit), each link with an icon. The
-        admin ribbon and the settings landing list them; the work sidebar keeps to the work."""
+        sidebar of a settings page and the settings landing list them; the work sidebar keeps to the work."""
         owner = bool(me and self.hub.is_policy_owner(me))
         setup = ([("/settings/organization", "Organization", "its name, code, contact details and time zone", "organization")]
                  if owner else []) + [("/team", "Team", "who works here, the groups they are in and their owners", "team"),
@@ -1188,7 +1187,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                        "View only": "How the organization is set up. A policy owner installs and approves changes to "
                                     "these; you may read them, and propose a change where a page offers one.",
                        "Audit": "What the organization did, and who may see what."}
-    # pages that open in the admin shell (the settings), not in the work layout
+    # the settings pages: the sidebar lists the settings there, in place of the work
     ADMIN_PREFIXES = ("/settings", "/team", "/modules", "/workflows", "/define", "/blocks", "/actions", "/track", "/access",
                       "/outbox")
 
@@ -1207,33 +1206,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                     f'width="24" height="24"></span>')
         return f'<span class="mark">{e(self._code())}</span>'
 
-    def _admin_shell(self, req, me, mark: str, name: str, page: str) -> str:
-        """The settings, as a screen of their own: a slim bar with the way back to the work, and a ribbon, left, of
-        every setup item (the closest one lit)."""
-        path = (req.get("path") or "/").rstrip("/") or "/"
-        groups = self._settings(me)
-        hrefs = ["/settings"] + [h for _, links in groups for h, *_ in links]
-        # (Overview is lit on its own page only: a page the person may not open, or none that exists, lights nothing)
-        hits = [h for h in hrefs if path == h or (h != "/settings" and path.startswith(h + "/"))]
-        best = max(hits, key=len) if hits else None
-
-        def link(h, label, icon):
-            on = h == best
-            return (f'<a class="rib{" on" if on else ""}" href="{e(h)}"{" aria-current=page" if on else ""}>'
-                    f'<svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[icon]}</svg><span>{e(label)}</span></a>')
-
-        ribbon = ('<nav class="ribbon" id="ribbon" aria-label="Settings">' + link("/settings", "Overview", "settings")
-                  + "".join(f'<div class="rib-group" role="group" aria-labelledby="rib-{i}"><div class="rib-sec" '
-                            f'id="rib-{i}">{e(g)}</div>' + "".join(link(h, w, ic) for h, w, _, ic in links) + "</div>"
-                            for i, (g, links) in enumerate(groups)) + "</nav>")
-        top = (f'<a class="skip" href="#main">Skip to content</a><header class="top admin-top">'
-               f'<a class="logo" href="/settings">{mark}<span>{e(name)} settings</span></a><span class="spacer"></span>'
-               f'<a class="btn subtle back-to-work" href="/"><span aria-hidden="true">&larr;</span> Back to work</a>'
-               + self._me_menu(me) + "</header>")
-        return (f'{top}<div class="admin-shell">{ribbon}<main id="main" tabindex="-1">{page}</main></div></body></html>')
-
     def _organization_menu(self, me, mark: str) -> str:
-        """Top left: the organization, and the way to its settings (a screen of their own) and home."""
+        """Top left: the organization, and the way to its settings and home."""
         p = self.hub.organization
         item = lambda href, words: f'<a role="menuitem" href="{e(href)}">{e(words)}</a>'
         return (f'<div class="avatar-menu organization-menu"><button type="button" aria-haspopup="menu" aria-expanded="false" '
@@ -1606,7 +1580,40 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             return f'{legal}{e(notice)} <a href="/settings">See Settings.</a>'
         return e(legal)
 
+    @staticmethod
+    def _side_link(href: str, label: str, icon: str, on: bool = False, count: str = "") -> str:
+        """One link of the sidebar, ``count`` (HTML) at its end. Between the zero bytes: the rail's mark for a link whose
+        icon another link shares, which ``_monograms`` settles once they are all drawn."""
+        cur = ' aria-current="page"' if on else ""
+        return (f'<a class="nav{" on" if on else ""}" href="{e(href)}"{cur}><svg viewBox="0 0 24 24" aria-hidden="true">'
+                f'{ICONS[icon]}</svg><span class="nav-t">{e(label)}</span>'
+                f'\x00{icon}\x00{e(label)}\x00{count}</a>')
+
+    def _settings_sidebar(self, req, me) -> str:
+        """The sidebar of a settings page: the way back to the work, then every setting the person may open under its group's
+        heading, the closest one lit."""
+        path = (req.get("path") or "/").rstrip("/") or "/"
+        groups = self._settings(me)
+        hrefs = ["/settings"] + [h for _, links in groups for h, *_ in links]
+        # (Overview is lit on its own page only: a page the person may not open, or none that exists, lights nothing)
+        hits = [h for h in hrefs if path == h or (h != "/settings" and path.startswith(h + "/"))]
+        best = max(hits, key=len) if hits else None
+        parts = [self._side_link("/", "Back to work", "back"),   # a search of the settings goes under it (#588)
+                 self._side_link("/settings", "Overview", "settings", best == "/settings")]
+        for i, (g, links) in enumerate(groups):
+            parts.append(f'<div role="group" aria-labelledby="set-{i}"><div class="sec" id="set-{i}">{e(g)}</div>'
+                         + "".join(self._side_link(h, w, ic, h == best) for h, w, _, ic in links) + "</div>")
+        return self._monograms(self._side_column("Settings", parts))
+
+    def _side_column(self, name: str, parts: list[str]) -> str:
+        """The first column of every page: its links (``name`` is said to a screen reader), then the law line."""
+        legal = self._legal_html()
+        return (f'<aside class="side" id="side"><nav aria-label="{e(name)}">{"".join(parts)}</nav>'
+                + (f'<p class="legal">{legal}</p>' if legal else "") + "</aside>")
+
     def _sidebar(self, req, me) -> str:
+        if me and self._is_admin(req, me):
+            return self._settings_sidebar(req, me)
         path = self._nav_path(req, me)
         inbox = self.hub.engine.inbox(me, titles=False) if me else []   # counted and weighed here, never named
         mine = [i for i in inbox if i["kind"] != "notice"]
@@ -1617,21 +1624,14 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         hits = [h for h in hrefs if path == h or (h != "/" and path.startswith(h + "/"))]
         best = max(hits, key=len) if hits else None  # only the closest link is lit: a shortcut, not All records too
 
-        def mono(icon, label):  # the rail's mark for a link whose icon another link shares (settled below)
-            return f"\x00{icon}\x00{e(label)}\x00"
-
         def nav(h, label, icon, count=None, red=0):
-            on = h == best
             n = f'<span class="count">{count}</span>' if count else ""
             if red:  # urgent work first, in red, said in words to a screen reader
                 n = (f'<span class="count urgent" title="{red} urgent">{red}<span class="vh"> urgent</span>'
                      f'</span>') + n.replace('class="count"', 'class="count also"')
-            cur = ' aria-current="page"' if on else ""
-            return (f'<a class="nav{" on" if on else ""}" href="{h}"{cur}><svg viewBox="0 0 24 24" '
-                    f'aria-hidden="true">{ICONS[icon]}</svg><span class="nav-t">{e(label)}</span>{mono(icon, label)}{n}</a>')
+            return self._side_link(h, label, icon, h == best, n)
 
-        parts = ['<aside class="side" id="side">',
-                 '<nav aria-label="Main">', '<div class="sec">Work</div>', nav("/", "Your work", "inbox", len(mine), urgent), nav("/board", "Board", "board"), nav("/runs", "All work", "list")]
+        parts = ['<div class="sec">Work</div>', nav("/", "Your work", "inbox", len(mine), urgent), nav("/board", "Board", "board"), nav("/runs", "All work", "list")]
         org = [nav(f'/{sd["path"]}', sd["plural"], sd["icon"]) for sd in self.subjects]
         if me and self.hub.of_base("Booking"):  # everyone opens the calendar; what they may not read shows as Busy
             org.append(nav("/schedule", "Schedule", "calendar"))
@@ -1664,12 +1664,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         kept = listing.links(self.hub, me, here.group(1)) if me and here else []
         if kept:  # lists they filtered and sorted and kept: each opens as it was saved
             parts.append('<div class="sec">Saved filters</div>')
-            parts += [f'<a class="nav" href="{e(k["href"])}"><svg viewBox="0 0 24 24" aria-hidden="true">'
-                      f'{ICONS["filter"]}</svg><span class="nav-t">{e(k["name"])}</span>{mono("filter", k["name"])}</a>' for k in kept]
-        legal = self._legal_html()
-        parts += ['</nav>',  # set up and audit live in the organization menu, top left (and /settings)
-                  f'<p class="legal">{legal}</p></aside>' if legal else '</aside>']
-        return self._monograms("".join(parts))
+            parts += [self._side_link(k["href"], k["name"], "filter") for k in kept]
+        return self._monograms(self._side_column("Main", parts))   # (set up and audit are the settings' own sidebar)
 
     @staticmethod
     def _monograms(markup: str) -> str:

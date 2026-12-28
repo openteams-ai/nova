@@ -1,6 +1,6 @@
 """Say "group", not "role": the words people read, and the few places the walk of the access pages found that said
 something false or nothing at all (the transition dialog, the Team page's reasons, the CLI, a refusal, an approval's
-confirmation, the settings ribbon). The boatyard (una and finn own policy; bo and mel do not) is the organization, and
+confirmation, the settings' sidebar). The boatyard (una and finn own policy; bo and mel do not) is the organization, and
 the test-only field station (tests/packs/station) for the pages of document control its walk visited."""
 
 import html
@@ -179,10 +179,10 @@ def test_approving_a_group_change_on_the_team_page_says_so(yard):  # noqa: F811
     assert "Approved. The change to their groups is in force." in _text(_get(hub, "finn", headers["Location"])[2])
 
 
-# ---------------------------------------------------------------------------------------------- the settings ribbon, the report
+# ---------------------------------------------------------------------------------------------- the settings' sidebar, the report
 def _lit(page: bytes) -> list[str]:
-    """The ribbon links lit as the current page."""
-    return re.findall(r'<a class="rib on" href="([^"]+)"', page.decode())
+    """The sidebar's links lit as the current page."""
+    return re.findall(r'<a class="nav on" href="([^"]+)"', page.decode())
 
 
 def test_overview_is_lit_on_its_own_page_only(yard):  # noqa: F811

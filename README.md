@@ -514,7 +514,7 @@ most 20,000 runs of the period and says so when there were more.
   is refused rather than guessed at: the refusal lists its tasks by lane, to help you write the workflow by hand
   ("States and edges" in `docs/workflows.md`). An import is never installed: you review it and propose it, and a
   policy owner who did not write it approves it. Files with a DOCTYPE or entities, or over 2 MB, are refused.
-- **Blocks** in the sidebar lists the blocks and the engines under Nova; create or change one there.
+- **Blocks**, under Settings, lists the blocks and the engines under Nova; create or change one there.
 - `docs/workflows.md` is the reference.
 - `docs/overlays.md` explains how to set up an organization and a module: the overlay's groups, schemes, access lists, subject (whoever or
   whatever its work is about), skills and workflows, and the language of record types, links and views.

@@ -1435,7 +1435,7 @@ def test_start_work_picks_a_record_type_and_settings_live_in_the_organization_me
     code, page = call(server, "GET", "/settings", rana)
     assert code == 200 and "Record types" in page and "Track" in page and 'class="admin-cards"' in page
     jo = call(server, "GET", "/settings", token(hub, "jo", by="jo"))[1]
-    assert "Record types" in jo and "/track" not in jo   # audit is for policy owners, in the ribbon and the cards
+    assert "Record types" in jo and "/track" not in jo   # audit is for policy owners, in the sidebar and the cards
     reg = call(server, "GET", "/customers", token(hub, "jo"))[1]
     assert 'class="tabs form-tabs"' in reg                       # a screen in parts is tabs (the script shows one)
 
@@ -1623,14 +1623,19 @@ def test_short_choices_are_option_cards_and_a_yes_no_is_a_switch(hub):
     assert "label.radio:has(>input.opt-input:checked)" in css and "fieldset.options.decide label.radio{min-width:160px}" in css
 
 
-def _ribbon(page):
-    return page.split('<nav class="ribbon"')[1].split("</nav>")[0] if '<nav class="ribbon"' in page else None
+def _settings_column(page):
+    """The links of the settings, when the sidebar lists them; None when it lists the work."""
+    m = re.search(r'<aside class="side" id="side"><nav aria-label="Settings">(.*?)</nav>', page, re.S)
+    return m.group(1) if m else None
 
 
-def test_settings_are_a_screen_of_their_own_with_a_ribbon(hub, server):
-    """Settings change the whole screen: a slim bar with the way back to the work, and a ribbon, left, of every setup
-    item, the closest one lit. Work pages keep the work sidebar and have no ribbon."""
+def test_settings_pages_have_the_work_pages_shell_and_list_the_settings_in_its_sidebar(hub, server):
+    """A settings page is laid out as any other (one shell): the same top bar and a sidebar that folds, resizes and is a menu on
+    a phone. The sidebar lists the settings, the closest one lit, under the way back to the work. Work pages list the work."""
     rana = token(hub, "rana")
+    shell = ('<button type="button" class="menu-toggle"', 'class="avatar-menu organization-menu"', '<form class="search" action="/search"',
+             'href="/start" data-modal accesskey="c"', '<div class="shell', '<div class="col-resizer" data-col="side"',
+             '<button type="button" class="pane-toggle" data-col="side"', '<main id="main"')
     for path, lit in [("/settings", "/settings"), ("/team", "/team"), ("/team/new", "/team"), ("/team/jo", "/team"),
                       ("/modules", "/modules"), ("/workflows", "/workflows"), ("/workflows/workshop-customer-question", "/workflows"),
                       ("/define/types", "/define/types"), ("/define/types/Customer", "/define/types"),
@@ -1639,30 +1644,32 @@ def test_settings_are_a_screen_of_their_own_with_a_ribbon(hub, server):
                       ("/track", "/track"), ("/access", "/access"), ("/outbox", "/outbox")]:
         code, page = call(server, "GET", path, rana)
         assert code == 200, (path, page[:300])
-        rib = _ribbon(page)
-        assert rib is not None and '<aside class="side"' not in page, path
-        assert rib.count('aria-current=page') == 1 and f'href="{lit}" aria-current=page' in rib, path
-        assert 'class="btn subtle back-to-work" href="/"' in page and "settings</span></a>" in page
-        assert "<main" in page and "data-modal" not in rib
+        side = _settings_column(page)
+        assert side is not None and page.count('<aside class="side"') == 1, path
+        assert side.count('aria-current="page"') == 1 and f'<a class="nav on" href="{lit}" aria-current="page"' in side, path
+        assert side.startswith('<a class="nav" href="/">') and side.split("</a>")[0].endswith("Back to work</span>"), path
+        assert all(part in page for part in shell), (path, [part for part in shell if part not in page])
+        assert "data-modal" not in side and "\x00" not in side
     pat = hub.records.search("Customer")[0]
     for path in ("/", "/records", f"/records/Customer/{pat['id']}", "/team/rana", "/me/settings"):
         code, page = call(server, "GET", path, rana)
-        assert code == 200 and '<aside class="side"' in page and _ribbon(page) is None, path
+        assert code == 200 and all(part in page for part in shell), path
+        assert '<aside class="side" id="side"><nav aria-label="Main">' in page and _settings_column(page) is None, path
     # a form opened in a dialog from a settings page still has its body to show
     assert "data-modal-body" in call(server, "GET", "/team/new", rana)[1]
 
 
-def test_the_ribbon_shows_a_member_only_what_they_may_use(hub, server):
+def test_the_settings_column_shows_a_member_only_what_they_may_use(hub, server):
     """A member who is not a policy owner sees the set up items, and no audit; the organization menu is small: the
-    organization, Settings and Home, the setup items being in the ribbon."""
+    organization, Settings and Home, the setup items being in the settings' own sidebar."""
     jo = token(hub, "jo")
     page = call(server, "GET", "/settings", jo)[1]
-    rib = _ribbon(page)
-    assert 'href="/team"' in rib and 'href="/define/types"' in rib and 'href="/workflows"' in rib
-    assert 'href="/track"' not in rib and 'href="/access"' not in rib   # Track and the access report: policy owners
-    sam = _ribbon(call(server, "GET", "/settings", token(hub, "sam"))[1])
+    side = _settings_column(page)
+    assert 'href="/team"' in side and 'href="/define/types"' in side and 'href="/workflows"' in side
+    assert 'href="/track"' not in side and 'href="/access"' not in side   # Track and the access report: policy owners
+    sam = _settings_column(call(server, "GET", "/settings", token(hub, "sam"))[1])
     assert 'href="/team"' in sam and "Audit" not in sam and 'href="/outbox"' not in sam
-    full = _ribbon(call(server, "GET", "/settings", token(hub, "rana"))[1])
+    full = _settings_column(call(server, "GET", "/settings", token(hub, "rana"))[1])
     assert 'href="/track"' in full and 'href="/access"' in full and "Audit" in full
     home = call(server, "GET", "/", jo)[1]
     menu = home.split('id="organization-menu"')[1].split("</div></div>")[0]
@@ -1683,11 +1690,11 @@ def test_a_policy_owner_changes_the_organization_on_its_settings_page(hub, serve
     """The organization's name, code, contact details, who hears when work is stuck and its shortcuts are a page in the
     settings for its policy owners; who the organization is (its law, where data stays) is shown and fixed."""
     rana, jo = token(hub, "rana"), token(hub, "jo")
-    assert 'href="/settings/organization"' in _ribbon(call(server, "GET", "/settings", rana)[1])
-    assert 'href="/settings/organization"' not in _ribbon(call(server, "GET", "/settings", jo)[1])
+    assert 'href="/settings/organization"' in _settings_column(call(server, "GET", "/settings", rana)[1])
+    assert 'href="/settings/organization"' not in _settings_column(call(server, "GET", "/settings", jo)[1])
     assert call(server, "GET", "/settings/organization", jo)[0] == 403
     page = html.unescape(call(server, "GET", "/settings/organization", rana)[1])
-    assert '<nav class="ribbon"' in page and "Who the organization is" in page and "PIPEDA" in page
+    assert _settings_column(page) and "Who the organization is" in page and "PIPEDA" in page
     assert 'name="data_residency"' not in page and 'name="privacy_law"' not in page
     form = {"name": "Fairhaven Repair Shop", "code": "HFH", "phone": "902-555-0100", "email": "front@example.org",
             "address": "1 Harbour St", "website": "https://example.org", "timezone": "America/Halifax",
