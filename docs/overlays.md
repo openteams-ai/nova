@@ -839,7 +839,8 @@ same model listed twice for one agent is a problem in the pack.
 Or, for Claude only, a second policy owner approves the agent's profile with that model (see
 [customizing.md](customizing.md)), or a listing proposed under **Settings → Where data goes**: the approval is the
 organization's decision, and it lists the model for that agent beside the overlay's, as Anthropic in region `us` (the
-API does not say where it runs). The track records it
+API does not say where it runs). Under Settings the model is chosen from those the server's keys reach now, never typed; with
+none to choose the form says why (hosted models are off, there is no key, the provider did not answer). The track records it
 (`agent.hosted_listed`: the agent, the model, who asked and who approved; never a key). An overlay's own listing needs no
 such approval and is never lost.
 

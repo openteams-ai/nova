@@ -94,7 +94,7 @@ def test_the_owner_retires_a_definition_they_proposed_alone(hub):
 
 
 # ---------------------------------------------------------------------------------- policy kinds, leave-out, module removal
-from test_data_location_edits import OPUS, org  # noqa: E402,F401 - the boatyard with hosted models and internet
+from test_data_location_edits import OPUS, api, org  # noqa: E402,F401 - the boatyard with hosted models and internet
 from test_leave_out import modules  # noqa: E402,F401 - the invented yard module
 from test_load_order import modules_dir  # noqa: E402,F401 - fixture
 from test_module_controls import firm  # noqa: E402,F401 - fixture
