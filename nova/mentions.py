@@ -14,7 +14,8 @@ Mentioning someone gives them a notice in their inbox, on a run of its own (the 
 person sees it where they see the rest of their work and an agent finds it through ``/api/inbox``. What the notice
 carries is only where to look; the record, the passage and the thread come from :meth:`Mentions.context`, which asks
 again whether that member may read the record. An agent nobody let read the record is not mentioned at all: the
-person typing is told so (:class:`~nova.hub.Invalid`), and nothing is sent.
+person typing is told so (:class:`~nova.hub.Invalid`), and nothing is sent. Nor is a member who is switched off, whom the
+``@`` list leaves out too: an ``@id`` of one, typed by hand, is refused in words, and nothing of the comment is saved.
 
 Only a person brings an agent into a thread: an ``@`` an agent writes names the people in it (they are told) but never
 another agent, which is then only a word. An agent with internet access (it reads words written outside the organization)
@@ -176,45 +177,66 @@ class Mentions:
         return [m for m in self.hub.members("agent")
                 if m.get("status") == "active" and self.hub.hears_mentions(m) and self.may_see(m, ref)]
 
-    def resolve(self, ref: str, text: str, author: dict | None = None) -> tuple[list[dict], list[dict]]:
-        """The members a text mentions: (those who may read ``ref``, those who may not). Ids of nobody are words, and
-        so is an agent's id in what an agent wrote: only a person brings an agent in. What an agent with internet access
-        wrote names nobody: an agent steered by words from outside must not be able to send a notice."""
-        ok, refused = [], []
+    def resolve(self, ref: str, text: str, author: dict | None = None) -> tuple[list[dict], list[dict], list[dict]]:
+        """The members a text mentions: (those who may read ``ref``, those who may not, those who are not active, so would
+        never be told). Ids of nobody are words, and so is an agent's id in what an agent wrote: only a person brings an
+        agent in. What an agent with internet access wrote names nobody: an agent steered by words from outside must not be
+        able to send a notice."""
+        ok, refused, inactive = [], [], []
         by_agent = (author or {}).get("kind") == "agent"
         if author and self.hub.is_web_agent(author):
-            return ok, refused
+            return ok, refused, inactive
         for mid in mentioned_ids(text):
             try:
                 m = self.hub.member(mid)
             except NotFound:
                 continue
-            if m.get("status") != "active" or m["kind"] not in ("person", "agent") or not self.hub.hears_mentions(m):
-                continue  # (an agent with internet access is no one to mention, unless its pack lets it comment)
-            if by_agent and m["kind"] == "agent":
+            if m["kind"] not in ("person", "agent") or (by_agent and m["kind"] == "agent"):
                 continue
-            (ok if self.may_see(m, ref) else refused).append(m)
-        return ok, refused
+            if m.get("status") != "active":
+                inactive.append(m)
+            elif self.hub.hears_mentions(m):  # an agent with internet access is no one to mention, unless its pack lets it comment
+                (ok if self.may_see(m, ref) else refused).append(m)
+        return ok, refused, inactive
 
-    def check(self, author: dict, ref: str, text: str) -> list[dict]:
+    def check(self, author: dict, ref: str, text: str, *, note: bool = False) -> list[dict]:
         """Before a comment is saved: every member it mentions, or :class:`Invalid` naming any who may not read
-        ``ref`` (an agent is never handed what its grants do not let it read; a person is told so as they write)."""
-        ok, refused = self.resolve(ref, text, author)
-        if refused:
-            who = ", ".join(m["name"] for m in refused)
+        ``ref`` (an agent is never handed what its grants do not let it read; a person is told so as they write) or who is
+        not active, and so would never be told. ``note``: see :meth:`mention`."""
+        ok, refused, inactive = self.resolve(ref, text, author)
+        if note:
+            inactive = []
+        if refused or inactive:
             # the refusal stays on the track though a transaction around the comment (an answer, say) is undone by it
             self.hub.db.surviving(lambda: self.hub.track.append(author, "mention.refused", ref,
-                                                                data={"who": [m["id"] for m in refused]}))
-            raise Invalid(f"{who} may not read this, so cannot be mentioned here. Take the mention out, or ask "
-                          f"whoever looks after {'them' if len(refused) > 1 else 'that member'} to let "
-                          f"{'them' if len(refused) > 1 else 'it' if refused[0]['kind'] == 'agent' else 'them'} "
-                          f"read it.")
+                                                                data=self._left_out(refused, inactive)))
+            raise Invalid(" ".join(self._refusals(refused, inactive)))
         return ok
+
+    @staticmethod
+    def _left_out(refused: list[dict], inactive: list[dict]) -> dict:
+        """What the track says of the members a text names who are not told (``who``), and which are not active."""
+        return {"who": [m["id"] for m in refused + inactive], **({"inactive": [m["id"] for m in inactive]} if inactive else {})}
+
+    @staticmethod
+    def _refusals(refused: list[dict], inactive: list[dict]) -> list[str]:
+        out, names = [], lambda ms: ", ".join(m["name"] for m in ms)  # noqa: E731
+        if refused:
+            out.append(f"{names(refused)} may not read this, so cannot be mentioned here. Take the mention out, or ask "
+                       f"whoever looks after {'them' if len(refused) > 1 else 'that member'} to let "
+                       f"{'them' if len(refused) > 1 else 'it' if refused[0]['kind'] == 'agent' else 'them'} "
+                       f"read it.")
+        if inactive:
+            many = len(inactive) > 1
+            out.append(f"{names(inactive)} {'are' if many else 'is'} no longer active here, so cannot be mentioned. "
+                       f"Take the mention{'s' if many else ''} out.")
+        return out
 
     # ------------------------------------------------------------------ mentioning
     def mention(self, author: dict, ref: str, text: str, *, anchor: str = "", quote: str = "", field: str = "",
                 file: str = "", cause: int | None = None, skip_refused: bool = False, source: str = "",
-                comment: str = "", thread: str = "", writer: str = "", passage: str = "", follow_ups=()) -> list[dict]:
+                comment: str = "", thread: str = "", writer: str = "", passage: str = "", follow_ups=(),
+                note: bool = False) -> list[dict]:
         """Record and send each mention in ``text`` (written by ``author`` on ``ref``). ``anchor`` is where it was
         written (a comment thread's id, or a field of the record); ``source`` the comment or reply it is in (so deleting that
         comment can be told to the one who is later given it); ``quote`` the passage it is about; ``file`` the name of
@@ -223,15 +245,16 @@ the file in ``field`` it is about, when it is about a file rather than the field
         member who wrote the words when that is not ``author`` (who saved them), and is the one never told; ``passage`` the
 words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` characters); ``follow_ups`` the ids told
         of a reply in a file's thread they are in, which does not name them (as :meth:`follow_up` tells a record's). With
-        ``skip_refused`` (text saved by several people at once), a member who may not read ``ref`` is left out and
-        the refusal is tracked, instead of stopping the save."""
-        if skip_refused:
-            members, refused = self.resolve(ref, text, author)
-            if refused:
-                self.hub.track.append(author, "mention.refused", ref, cause=cause,
-                                      data={"who": [m["id"] for m in refused], "field": field})
-        else:
-            members = self.check(author, ref, text)
+        ``skip_refused`` (text saved by several people at once), a member who may not read ``ref``, or is not active, is left
+        out and the refusal is tracked, instead of stopping the save. ``note``: the words are a person's note with a move, which
+        a workflow writes after it, when nobody is there to take a mention out: a member who is not active is left out so."""
+        members, refused, inactive = self.resolve(ref, text, author)
+        inactive = [m for m in inactive if m["id"] not in follow_ups]   # nobody named them: they were in the thread before
+        if not skip_refused:
+            members, refused = self.check(author, ref, text, note=note), []
+        if refused or inactive:
+            self.hub.track.append(author, "mention.refused", ref, cause=cause,
+                                  data={**self._left_out(refused, inactive), "field": field})
         out = []
         for m in members:
             if m["id"] == (writer or author["id"]):

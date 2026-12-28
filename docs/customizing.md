@@ -311,6 +311,10 @@ Only a person brings an agent into a thread: an agent's own `@` names wake only 
 answer each other in a loop. Nobody can mention an agent on a record it may not read, or one a subject's directive
 keeps from it.
 
+Only an active member, person or agent, can be mentioned. One who is switched off is not on the `@` list, and a comment or
+reply with their `@id` typed by hand is refused, saying who. In a record's text, a comment inside an office file or the note
+of a move, the words are kept, nobody is told for that name, and the track says who was left out (`mention.refused`).
+
 ### Talking to an agent
 
 Nova has no chat of its own. To talk with an agent, use Tapas's chat: it reaches Nova through Nova's MCP servers (see
