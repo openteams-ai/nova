@@ -132,6 +132,8 @@ SHAPES = {
                                                "approved_at module based_on replaced_by was"),
     "skill_versions": ('"skill_id@version"', "skill_id version status source author note created_at approved_by "
                                              "approved_at module based_on replaced_by was"),
+    "gate_versions": ('"gate_id@version"', "gate_id version status source author note created_at approved_by "
+                                           "approved_at module based_on replaced_by was"),
     "agent_profile_versions": ('"agent_id@version"', "agent_id version status profile source author note created_at "
                                                      "approved_by approved_at based_on reduction"),
     # the models off the premises the organization listed for an agent itself: one policy owner's proposal of the agent's
@@ -245,6 +247,7 @@ INDEXES = {
     "view_versions": [("view_id", "status"), "status"],
     "skill_versions": [("skill_id", "status"), "status"],
     "action_versions": [("action_id", "status"), "status"],
+    "gate_versions": [("gate_id", "status"), "status"],
     "agent_profile_versions": [("agent_id", "status")],
     "hosted_listings": ["agent_id"],
     "policy_changes": [("kind", "key", "status"), "status"],

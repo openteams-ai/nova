@@ -51,6 +51,12 @@
             }
           },
           "from": {},
+          "gates": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
           "help": {},
           "id": {},
           "label": {},

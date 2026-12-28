@@ -12,7 +12,7 @@ Each script runs in name order as a module of its own that sees ``pack`` (None: 
 with the overlay's name (``<overlay>.<verb>``, or ``<overlay>-<name>`` as a module's providers and guards are named; TICKS, PANELS and
 PAGES are ``<overlay>.<verb>``):
 
-    ACTIONS, PROVIDERS, STANDINS, GUARDS, CHECKS, WRITES, TICKS, PANELS, PAGES, UPGRADES, OUTSIDE, UNREAD
+    ACTIONS, PROVIDERS, STANDINS, GUARDS, CHECKS, GATES, WRITES, TICKS, PANELS, PAGES, UPGRADES, OUTSIDE, UNREAD
 
 ``UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`` (by convention in ``scripts/upgrades.py``) is the overlay's own home
 for what a newer version does to records an older one left, as a module's pack.py has: each runs once, when the overlay
@@ -37,7 +37,7 @@ import re
 import types
 from pathlib import Path
 
-TABLES = ("ACTIONS", "PROVIDERS", "STANDINS", "GUARDS", "CHECKS", "WRITES", "TICKS", "PANELS", "PAGES", "UPGRADES",
+TABLES = ("ACTIONS", "PROVIDERS", "STANDINS", "GUARDS", "CHECKS", "GATES", "WRITES", "TICKS", "PANELS", "PAGES", "UPGRADES",
           "OUTSIDE", "UNREAD")
 LITERAL_TABLES = ("OUTSIDE", "UNREAD")   # data, not functions: each id is the overlay's, the table is a literal in the file
 

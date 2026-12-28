@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.121"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.122"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -167,6 +167,7 @@ CORE_CONTRACT = "1.121"  # 1.1: a decimal field (exact text) and a table field (
 # 1.119: a person, and a model acting for one, comments over MCP (#510): the ``core`` server's ``add_comment`` (``tell``: people by name, among those the page's @ list offers for the record; ``thread``: the comment it answers) and ``read_comments``; ``change_several`` takes ``add_comment`` beside changes. Agents get neither: they answer a mention, as before. A comment or reply a model wrote is marked ``model`` (the page says "in a chat", an agent is given it framed as content) and never sets an agent to work. ``Live.comment`` and ``Live.reply`` take ``cause``.
 # 1.120: a module, a connector and an overlay may ship ready-made prompts (#510): ``prompts/<id>.json`` (``id``, ``title``, ``summary``, ``argument``: ``name``, ``summary``, ``required``; ``prompt``: the words, with ``{name}`` where an argument goes), read, checked and put into force with the unit's other files (``Pack.prompts``, ``nova/prompts.py``, ``docs/schema/prompt.json``). A module's ids start with ``<module id>-``; an overlay's prompt of the same id replaces it. Its MCP server lists them (``prompts/list``) and fills one in (``prompts/get``); on ``all``, each under its server's name. A module that ships some says ``requires_core`` 1.117.
 # 1.121: a comment is open or resolved by a small workflow of Nova's own (#85): ``Live.move`` takes its edges (``live.COMMENT_SHAPE``), and refuses a second resolve or reopen, which ``Live.resolve`` let pass before; the comment keeps its ``moves``, and a reply that reopens it puts ``comment.reopened`` on the track. ``Live.state_of`` and ``Live.history`` read them, for a comment from before too.
+# 1.122: gates (``nova/gates.py``): a definition of the kind ``gate`` says what has to hold before a record takes a way out of a state, about the ``person`` who makes the move or about the ``record``, for the record types it names (``types``), as a condition (``must``, which says ``me`` when it is about a person) or as code; a module or an overlay brings its own in ``gates/<id>.json`` with their functions in ``GATES`` of its pack.py or scripts, and Nova brings ``named-in``, ``in-group``, ``not-earlier``, ``field-value`` and ``been-in``, whose ids are taken. An edge lists the gates it asks in ``gates``, with their settings, nested in ``any`` and ``all``. An older core refuses an edge with the key. ``hand_over`` takes ``gates`` too (#603).
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

@@ -1,0 +1,29 @@
+{
+  "id": "field-value",
+  "title": "A field has a value",
+  "summary": "A field of the record is filled, is empty, or compares with a value, as the move would leave it.",
+  "about": "record",
+  "types": ["Record"],
+  "settings": [
+    {
+      "name": "field",
+      "label": "Field",
+      "type": "field",
+      "required": true
+    },
+    {
+      "name": "is",
+      "label": "Is",
+      "type": "choice",
+      "choices": ["filled", "empty", "equals", "not", "at-least", "at-most"],
+      "required": true
+    },
+    {
+      "name": "value",
+      "label": "Value",
+      "type": "value"
+    }
+  ],
+  "code": "field-value",
+  "message": "A field of the record does not have the value this move needs."
+}
