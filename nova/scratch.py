@@ -100,6 +100,18 @@ LIST_TOOL = {"name": "scratch_list",
                             "Use it first when you start again, to see what is already written.",
              "schema": LIST_SCHEMA}
 TOOLS = (WRITE_TOOL, READ_TOOL, LIST_TOOL)
+
+
+def tools(notes=()) -> list[dict]:
+    """The three tools as an agent is given them: ``{name, description, schema}``. ``notes``: the names the parts must have, for a
+    step that works through a list in parts (``in_parts.notes``): the writing tool then says that a part's name is needed and lists them, so
+    that a small model, which reads a tool's schema more closely than its instructions, names each note it writes."""
+    out = [{k: t[k] for k in ("name", "description", "schema")} for t in TOOLS]
+    if notes and DEFAULT_PART not in notes:
+        part = {"type": "string", "enum": list(notes), "description": "which note this text is: always say it. A note written again is replaced"}
+        out[0] = {**out[0], "description": out[0]["description"].replace("the part of it (optional)", "the note it is (its part, always)"),
+                  "schema": {**WRITE_SCHEMA, "properties": {**WRITE_SCHEMA["properties"], "part": part}, "required": ["section", "part", "text"]}}
+    return out
 NAMES = tuple(t["name"] for t in TOOLS)
 
 

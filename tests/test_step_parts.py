@@ -391,8 +391,25 @@ def test_a_note_written_without_its_name_is_not_kept_and_the_names_are_said(desk
     h.engine.claim(h.member(BOT), item)
     said = h.engine.scratch(h.member(BOT), item, "scratch_write", {"section": "e1", "text": "which note is this?", **named})
     assert said["error"] and not said.get("refused") and all(n in said["body"] for n in NOTES)
+    assert 'scratch_write again with "part"' in said["body"]            # and what to do, in the call's own words
     assert not (pad.get(h, item) or {}).get("sections")
     assert not put(h, item, "e1", "Named.", NOTES[0])["error"]
+
+
+def test_the_agent_is_shown_a_writing_tool_that_needs_a_note_s_name_and_lists_them(desk):
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}]
+    item = started(h)
+    h.engine.claim(h.member(BOT), item)
+    write, *others = h.engine.context(h.member(BOT), item)["scratch"]["tools"]
+    assert write["schema"]["required"] == ["section", "part", "text"] and write["schema"]["properties"]["part"]["enum"] == NOTES
+    assert "optional" not in write["description"] and "left out" not in json.dumps(write["schema"])
+    assert [write["name"], *(t["name"] for t in others)] == [t["name"] for t in pad.TOOLS]
+    assert others == [{k: t[k] for k in ("name", "description", "schema")} for t in pad.TOOLS[1:]]
+    # a scratchpad with no named notes, or one of whose notes is the unnamed one: the name may be left out, as before
+    plain = pad.tools()
+    assert plain == pad.tools([pad.DEFAULT_PART, "more"]) and plain[0]["schema"] == pad.WRITE_SCHEMA and "optional" in plain[0]["description"]
+    assert pad.WRITE_SCHEMA["required"] == ["section", "text"] and "enum" not in pad.WRITE_SCHEMA["properties"]["part"]   # the shared one is left as it was
 
 
 class Stubborn(Model):

@@ -6187,7 +6187,7 @@ class Engine:
         if step.scratch is not None:  # a scratchpad kept with the item: its tools for an agent, and how far it is for anyone
             doc = self._pad_of(member, item["id"], step)
             out["scratch"] = {
-                "tools": [{k: t[k] for k in ("name", "description", "schema")} for t in pad.TOOLS]
+                "tools": pad.tools((step.in_parts or {}).get("notes") or ())
                 if member.get("kind") == "agent" else [],
                 **pad.progress(doc, self._expected(step, item, data)),
                 # what is already written, from an earlier visit or an earlier run of the step: names and sizes, never the words (an
@@ -6518,7 +6518,8 @@ class Engine:
                 and (args.get("part") or pad.DEFAULT_PART).strip().casefold() in ("", pad.DEFAULT_PART)):
             # each note has a name: one written without, or under the name a part has when none is given (a small model says it
             # in words), is no note, and each such write would replace the one before
-            return {"body": f"not kept: say which part this is, one of {', '.join(wanted)}", "error": True}
+            return {"body": f"not kept: say which part this is, one of {', '.join(wanted)}. Call {name} again with \"part\" set to that "
+                            f"name", "error": True}
         try:
             if name == "scratch_write":
                 with hub.db:  # the words and their entry on the track are kept together or not at all
