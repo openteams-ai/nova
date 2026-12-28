@@ -3379,7 +3379,7 @@ def test_a_records_history_is_fetched_alone_and_answers_304_until_something_chan
     code, head, frag = _get_with(server, f"/records/{ref}/journey", tok)
     assert code == 200 and frag.startswith('<section id="journey" class="jr"')
     assert f'data-live="/records/{ref}/journey"' in frag and " data-busy" in frag and ">Refresh</a>" in frag
-    assert "in the queue" in frag and "Check the value against its range" in frag
+    assert "in the queue</span>" in frag and "Check the value against its range" in frag
     page = call(server, "GET", f"/records/{ref}?tab=history&hv=stages", tok)[1]
     assert frag in page  # the very section the page carries
     tag = head.get("ETag")
@@ -3390,7 +3390,8 @@ def test_a_records_history_is_fetched_alone_and_answers_304_until_something_chan
     assert code == 200 and head2.get("ETag") != tag and "under way" in frag2 and " data-busy" in frag2
     hub.engine.job_finish(job, *hub.engine.job_call(job))
     code, head3, frag3 = _get_with(server, f"/records/{ref}/journey", tok, {"If-None-Match": head2.get("ETag")})
-    assert code == 200 and " data-busy" not in frag3 and "under way" not in frag3 and "in the queue" not in frag3
+    assert code == 200 and " data-busy" not in frag3 and "under way" not in frag3 and "in the queue</span>" not in frag3
+    assert "in the queue, for Service admin agent" in frag3  # the sorting that comes next is in an agent's queue
     assert 'class="jr-move' in frag3  # it moved on by itself once the check was done
     assert _get_with(server, f"/records/{ref}/journey", token(hub, "jo"))[0] == 403  # no service read
     assert _get_with(server, f"/records/{ref.split('/')[0]}/nothing-here/journey", tok)[0] == 404
