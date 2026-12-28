@@ -1528,7 +1528,7 @@ class ModelGateway:
         self._asked[name] = (time.monotonic(), out)
         return out
 
-    def offered(self) -> dict:
+    def offered(self, hosted_only: bool = False) -> dict:
         """The models Nova can reach now, which its drop-downs are made from: ``{"models": [{spec, sees, label?, hosted?}], "unreached":
         {backend: why}, "hosted": [{backend, provider, why}]}``. ``sees`` says the model takes pictures (None: its
         server does not say). A server that does not answer offers nothing and says why; ``standin`` is always
@@ -1539,7 +1539,9 @@ class ModelGateway:
         each with ``hosted`` ({provider, region, agents}: the agents the organization lists it for, none for one it has not
         yet listed; a person may ask for it, :meth:`hostable`; an agent's profile form leaves it out). ``hosted`` says, for each such provider, why none
         is offered when none is (``why``), so a person is told, not left to wonder. A model off the premises behind
-        another server (an Ollama cloud model, a LiteLLM route) is offered only where the organization lists it."""
+        another server (an Ollama cloud model, a LiteLLM route) is offered only where the organization lists it.
+
+        ``hosted_only``: the hosted providers alone, so the servers here are not asked for a page that offers none of theirs."""
         listed: dict[str, dict] = {}
         for h in self.policy():   # a model may be in more than one entry, each for its own agents
             for spec in h["models"]:
@@ -1547,7 +1549,7 @@ class ModelGateway:
                 one["agents"] += [a for a in h["agents"] if a not in one["agents"]]
         models, unreached, hosted = [], {}, []
         for name, b in self.backends.items():
-            if not hasattr(b, "models"):
+            if not hasattr(b, "models") or (hosted_only and not getattr(b, "external", False)):
                 continue
             if getattr(b, "external", False):  # a provider off the premises: asked only when it may be used
                 provider = getattr(b, "provider", name.capitalize())
