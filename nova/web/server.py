@@ -27,6 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 from .. import clock
+from ..agent_workers import APART
 from .. import config_ops
 from .. import markup
 from .. import mcp
@@ -195,6 +196,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         R = self.route
         # ---- API
         R("GET", r"/api/me", self.api_me)
+        R("POST", r"/api/me/alive", self.api_me_alive)
         R("GET", r"/api/inbox", self.api_inbox)
         R("GET", r"/api/queue", self.api_queue)
         R("GET", r"/api/items/(?P<iid>[\w-]+)/context", self.api_context)
@@ -760,6 +762,15 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         return {**me, "organization": self.hub.organization.get("name"), "pack": self.hub.pack.id if self.hub.pack else None,
                 "hosted_models": self.hub.hosted_models(me["id"]),
                 **({"web_agent": True} if self.hub.is_web_agent(me) else {})}
+
+    def api_me_alive(self, req):
+        """The heartbeat of an agent's own worker away from this server (``nova agents run --url``): for the member whose token
+        it is, and for no other, whatever the body names."""
+        me = req["me"]
+        if me["kind"] != "agent":
+            raise Denied("only an agent has a worker to speak for")
+        self.hub.note_worker(me["id"], APART, self.body_json(req).get("interval"))
+        return {"ok": True}
 
     def api_inbox(self, req):
         return {"items": self.hub.engine.inbox(req["me"], include_ineligible=req["query"].get("all") == "1")}

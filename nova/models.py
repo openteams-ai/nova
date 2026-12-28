@@ -1491,6 +1491,20 @@ class ModelGateway:
             return f"No API key for {getattr(b, 'provider', name.capitalize())} on this server ({key})"
         return None
 
+    def out_of_reach(self, spec: str) -> str | None:
+        """Why this server cannot use the model now, in words, with who puts it right: models off the premises are not usable
+        here (:meth:`not_hosted`), or its server on the premises does not answer (:meth:`offered`'s ``unreached``, kept as long).
+        None when it can be tried: a hosted provider is not asked."""
+        name = (spec or "standin").partition("/")[0]
+        b = self.backends.get(name)
+        if b is None:
+            return None
+        if self.external(spec):
+            why = self.not_hosted(name)
+            return why and (f"{why}." if "whoever looks after" in why else f"{why}. Whoever looks after the server adds it.")
+        said = self._models_of(name, b)[1] if hasattr(b, "models") else None
+        return said and f"The server of its model ({spec}) does not answer: {said}. Whoever looks after the server starts it."
+
     def hosted(self, agent: dict | None) -> dict:
         """``{spec: {provider, region}}``: the models off the premises this agent may use, by the organization's pack; for
         a runner away from the hub (no pack of its own), as the hub said of it (``/api/me``'s ``hosted_models``)."""

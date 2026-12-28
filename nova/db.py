@@ -201,6 +201,9 @@ SHAPES = {
     "scratch": ("the item's id", "item run_id sections count size writes rev"),
     # what an agent's model thought before it answered a step, one attempt each (Engine.think): beside the track
     "thoughts": ('"item:attempt"', "item run_id step_id member attempt claim model text cut started_at at end tick"),
+    # when what works an agent's inbox was last seen, where it runs and how often it looks (nova/agent_workers.py): this server's,
+    # not the organization's, so no seed carries it
+    "agent_workers": ("agent", "agent seen_at where interval"),
     "outbox": ("id", "id at channel recipient subject body run_id sent_by status classes purpose claimed_by "
                      "claimed_at done_at done_by note escalated address files"),
     # the portal
