@@ -7,7 +7,12 @@ import mcp_yard as y
 from mcp_yard import call, ok, refused
 from nova import acting, mcp
 
-PACK = y.overlay("names")
+def _writer(pack):  # an agent let write records of its own: it is still given no plan to confirm
+    pack["members"].append({"id": "deck-agent", "kind": "agent", "name": "Deck agent", "sponsor": "una", "groups": ["shipwright"],
+                            "profile": {"model": "standin", "max_risk": "low", "skills": ["job-estimate"], "direct_writes": True}})
+
+
+PACK = y.overlay("several", change=_writer)
 SEVERAL = "change_several"
 
 
@@ -133,7 +138,8 @@ def test_it_is_a_persons_and_their_models_and_never_an_agents(hub_ids):
 
     def names(member):
         return {t["name"] for t in mcp.tools(hub, y.ORG, member)}
-    assert SEVERAL in names(hub.member("una")) and SEVERAL not in names(hub.member("yard-agent"))
+    agents = names(hub.member("deck-agent"))
+    assert "create_errand" in agents and SEVERAL not in agents and SEVERAL in names(hub.member("una"))
     with acting.acting_for(hub, hub.member("una"), y.CLIENT) as me:
         assert SEVERAL in names(me)
     assert SEVERAL not in {t["name"] for t in mcp.tools(hub, "core", hub.member("una"))}  # nothing there it could hold
