@@ -9845,7 +9845,8 @@ def test_one_persons_own_work_is_listed_to_them_alone_and_late_is_in_their_urgen
     """Rule: one person's own work (``assign_to``, no role) is listed to them alone (``Engine.inbox``: work is listed
     to a member in a role they hold or in their own hands, ``Engine.holder``). Past its time it is in their Urgent
     band, theirs to do, and in nobody else's band, work list or work they cannot take. Whom its lateness is escalated
-    to is told by the escalation notice, which brings it to their band; the work is still not in their lists."""
+    to is told by the escalation notice, which brings it to the line of late work with others under their band, never
+    into the band (it is not theirs to do); the work is still not in their lists."""
     from datetime import timedelta
     from nova.web.server import App
     jo, rana = M(hub, "jo"), M(hub, "rana")
@@ -9876,10 +9877,12 @@ def test_one_persons_own_work_is_listed_to_them_alone_and_late_is_in_their_urgen
         page, band, listed = your_work(mid)
         assert iid not in listed, mid
         notices = [n for n in hub.engine.inbox(M(hub, mid)) if n["kind"] == "notice" and n.get("escalates") == iid]
-        assert (iid in page) == (iid in band) == bool(notices), mid   # only by the notice that told them
+        line = page.split('class="section late-line"', 1)[1].split("</details>", 1)[0] if "late-line" in page else ""
+        assert iid not in band, mid
+        assert (iid in page) == (iid in line) == bool(notices), mid   # only by the notice that told them
         if notices:
             escalated_to.append(mid)
-            row = next(r for r in band.split('<li class="u-row">') if iid in r)
+            row = next(r for r in line.split('<li class="u-row">') if iid in r)
             assert "Escalated 1×" in row and "Do it now" not in row and "Take it over" not in row
     assert escalated_to and iid in your_work("noor")[1]
 
