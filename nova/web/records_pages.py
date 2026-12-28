@@ -24,6 +24,7 @@ from ..schema import a_an  # noqa: F401  (said here too: pages and web modules i
 from ..hub import Conflict, HubError, Denied, Invalid, NotFound
 from .. import clock, decimals
 from ..records import fold
+from .empty_tree import empty_tree
 from .outline import CONTROLS, Tree, adder, counted, nodes_of_rows, outline_html
 
 e = html.escape
@@ -2084,7 +2085,7 @@ class RecordPages:
         """A tree type's page (``/records/<Type>``): the layout of a record of the tree, so opening one only fills the content
         pane. The navigator is the record page's (``navigator``, the tree of every top, folded), the content pane holds a
         quiet line, the way to the table (``?as=list``) and, for whoever may make one, "New <type>": unless the navigator's
-        own "+ New" makes it (a new space)."""
+        own "+ New" makes it (a new space). With nothing in the tree the pane says so, and how the first comes (``empty_tree``)."""
         me, hub = req["me"], self.hub
         rtype = rt.id
         nrt = hub.record_type(navdata["type"])
@@ -2092,20 +2093,23 @@ class RecordPages:
         make = (f'<a class="btn primary" href="/records/{e(rtype)}/new" data-modal>New {e(self._lower(rt.label))}</a>'
                 if rtype not in covered and self._may_create(me, rtype) and not self.is_subject_type(rtype) and not rt.part_of
                 else "")
-        body = (f'<div class="tree-empty"><p class="muted tree-pick">Pick something in the tree.</p>'
-                f'<p class="muted tree-pick-folded">Open Navigator to pick a space or folder.</p>'
+        said = (f'<p class="muted tree-pick">Pick something in the tree.</p>'
+                f'<p class="muted tree-pick-folded">Open Navigator to pick a space or folder.</p>')
+        if not navdata["tops"]:   # nothing in it for this reader: what goes in first is a space, where the tree has spaces
+            make, said = "", empty_tree(self, me, [t for t in hub._navigator_spaces(nrt, nrt.id) if self._may_read(me, t)] or [rtype])
+        body = (f'<div class="tree-empty">{said}'
                 f'<p class="filters"><a class="muted" href="/records/{e(rtype)}?as=list">As a list</a>{make}</p></div>')
         return self.layout(req, rt.plural, body,   # the landing is titled (a record's page carries its own title instead)
                            crumbs=[("/records", "Records"), (None, rt.plural)], subnav=self.navigator(me, rtype, req["query"].get("at") or None, data=navdata))
 
     def _outline_page(self, req, rt, nodes: list[dict]) -> str:
         """A space type's page: its spaces as a folded tree (``outline.py``), each opening to what it holds. The button
-        at the top makes a space, in the type's own words (New document space), for whoever may. ``?at=Type/id`` opens
-        the tree to a record and marks it."""
+        at the top makes a space, in the type's own words (New document space), for whoever may (with no space yet it is
+        in the page, under what one is for: ``empty_tree``). ``?at=Type/id`` opens the tree to a record and marks it."""
         me = req["me"]
         at = req["query"].get("at") or None
         make = (f'<a class="btn primary" href="/records/{e(rt.id)}/new" data-modal>New {e(self._lower(rt.label))}</a>'
-                if self._may_create(me, rt.id) else "")
+                if nodes and self._may_create(me, rt.id) else "")
         as_list = (f'<a class="btn secondary" href="/records/{e(rt.id)}?as=list">As a list</a>')
         return self.layout(req, rt.plural, outline_html(self, me, nodes, rt.id, current=at),
                            crumbs=[("/records", "Records"), (None, rt.plural)], actions=as_list + make)

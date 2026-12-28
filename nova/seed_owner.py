@@ -124,7 +124,7 @@ def _make(hub, tapas_name: str, people: set[str]) -> tuple[str, dict]:
                    if r["id"] in people and (r.get("external_id") or r.get("tapas_hash"))]
         for c in cleared:
             db.members.update({"_id": c["member"]}, {"$unset": {"external_id": "", "tapas_hash": ""}})
-        groups = [r["id"] for r in hub.roles() if not hub.role_agents_only(r["id"])]
+        groups = hub.groups_for_a_person()
         mid = _free_id(hub, tapas_name)
         name = " ".join(w.capitalize() for w in readable(tapas_name).split("-") if w) or "Owner"
         hub._create_member(INSTALLER, {"id": mid, "kind": "person", "name": name, "roles": groups, "external_id": tapas_name})

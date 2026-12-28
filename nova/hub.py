@@ -4763,6 +4763,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return [self.role(r["id"]) for r in self.db.roles.find({}, sort=[("name", ASC)], fields=["id"])
                 if r["id"] not in gone]
 
+    def groups_for_a_person(self) -> list[str]:
+        """Every group a person may be in, by id: those some definition offers (``roles``), but not one for agents only. Whoever
+        starts an organization is put in all of them as they are made (its first owner, ``make_first_owner``; the new owner
+        of one loaded from a seed, ``nova/seed_owner.py``): nobody changes their own groups, and there is nobody else there
+        yet to do it for them."""
+        return [r["id"] for r in self.roles() if not self.role_agents_only(r["id"])]
+
     def can(self, member: dict, relation: str, obj: str) -> bool:
         if member.get("status") != "active":
             return False

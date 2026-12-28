@@ -109,8 +109,15 @@ def test_the_setting_names_the_one_of_several_leads_who_keeps_the_batch(empty):
     assert batch["keeper"] == "mark"
 
 
-def test_no_one_in_the_lead_group_stops_the_run_and_a_lead_added_later_opens_the_month(empty):
+def test_the_month_the_clock_opens_in_a_new_organization_is_its_first_owner_s(empty):
+    """They are in every group from the start (#561), so the month the clock opens in a new organization is theirs."""
     empty.make_first_owner("Olivia Owner")
+    empty.engine.tick(NOON)
+    assert [b["keeper"] for b in batches(empty)] == ["olivia-owner"]
+
+
+def test_no_one_in_the_lead_group_stops_the_run_and_a_lead_added_later_opens_the_month(empty):
+    person(empty, "olivia", ["director"])   # who is told, and leads nothing
     empty.engine.tick(NOON)
     assert batches(empty) == []
     assert "nobody is in the SBIR lead group" in str(stuck_notice(empty))

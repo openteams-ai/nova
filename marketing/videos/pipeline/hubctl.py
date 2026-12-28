@@ -98,6 +98,12 @@ def _owner_id(h) -> str:
     raise SystemExit("no active owner (a policy owner and member admin) to add people")
 
 
+def _lead(h) -> dict:
+    """The SBIR lead the directions added. The first owner is in every group from the start, so they are it only where nobody else is."""
+    held = [m for m in h.members("person") if "sbir-lead" in (m.get("roles") or [])]
+    return next((m for m in held if not h.is_organization_owner(m)), None) or held[0]
+
+
 def _words(mid: str) -> str:
     """Words for this recording only: long enough, varied, and holding no one's member id."""
     while True:
@@ -142,7 +148,7 @@ def assign_topics(h, key: str, picks: list[str]) -> None:
     ids = [f["tag"].split(":", 1)[1] for f in tables.fields(lib, data) if f["tag"].startswith("assignee:")]
     if not ids:
         raise SystemExit(f"{key}'s document has no Assignee drop-down yet: the topics are not there to assign (is the review kept?)")
-    lead = h.member(next(m["id"] for m in h.members("person") if "sbir-lead" in (m.get("roles") or [])))
+    lead = _lead(h)
     for who in picks:
         topic, _, member = who.partition("=")
         tag = next((x for x in ids if x == topic or x.endswith("/" + topic)),
@@ -346,7 +352,7 @@ def main():
         sb = want.get("sbir") or {}
         if sb.get("agencies") and h.record_type("Agency"):
             have = {str(x.get("identifier") or "").upper() for x in h.records.search("Agency", limit=None)}
-            lead = next(m for m in h.members("person") if "sbir-lead" in (m.get("roles") or []))
+            lead = _lead(h)
             for code in sb["agencies"]:
                 if code.upper() not in have:
                     names = {"DOD": "Department of Defense"}
