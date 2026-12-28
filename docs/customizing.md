@@ -40,7 +40,9 @@ Two things hold at every level:
 Everything an organization manager changes day to day is under **Settings**, and the pages below need no file and no
 restart. What still needs a file, or the command line, is listed after the table. Settings opens from the organization's name,
 top left. Its pages are laid out as the rest of Nova is: the sidebar lists the settings you may open in place of the work, folds
-and is made wider on its own, and *Back to work* is at its top.
+and is made wider on its own, and *Back to work* is at its top. A setting that holds a list (Workflows, Record types, Views,
+Blocks, Actions, Skills, Modules, Team) shows it in a second column beside the page, with a box that filters it by name; what
+waits for approval is marked *waiting*. On a phone the list is behind a button above the page.
 
 | Page | Path | What you change there |
 |---|---|---|

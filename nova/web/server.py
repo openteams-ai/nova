@@ -108,6 +108,7 @@ from .structure_pages import StructurePages
 from .type_preview import TypePreview
 from . import viewport
 from .search_pages import SearchPages
+from .settings_pages import SettingsPages
 from .policy_pages import PolicyPages
 from .access_pages import AccessPages
 from .deletion_pages import DeletionPages
@@ -174,7 +175,7 @@ def _json(obj) -> bytes:
 # ================================================================================================== the app
 class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, FlowDetails,
-          SearchPages, TapasPages, GatewayPages, TypePreview):
+          SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
         # Whether a gateway in front of Nova signs people in, by the name people know it by ("" when Nova does): Tapas's
@@ -1141,19 +1142,25 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                + ('<a class="btn create" href="/start" data-modal accesskey="c" aria-keyshortcuts="Alt+C">Start work</a>'
                   if self.has_start(req) else "")
                + self._me_menu(me) + '</header>')
+        pane, said, own = "Navigator", "navigator", ""   # what the second column is called on its button
+        if place and not subnav:
+            subnav, noun = self.settings_column(req, me)
+            if subnav:
+                pane, said = noun[0].upper() + noun[1:], f"list of {noun}"
+                own = f' data-name="{e(said)}"'
         shell = "shell has-subnav" if subnav else "shell"
         grips = ('<div class="col-resizer" data-col="side" role="separator" aria-orientation="vertical" '
                  'aria-label="Resize the sidebar" aria-valuenow="240" aria-valuemin="56" aria-valuemax="480" tabindex="0"></div>'
                  + ('<div class="col-resizer" data-col="nav" role="separator" aria-orientation="vertical" '
-                    'aria-label="Resize the navigator" aria-valuenow="340" aria-valuemin="160" aria-valuemax="640" tabindex="0"></div>'
+                    f'aria-label="Resize the {e(said)}" aria-valuenow="340" aria-valuemin="160" aria-valuemax="640" tabindex="0"></div>'
                     if subnav else ""))
         chev = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>'
         tabs = ('<div class="pane-tab" data-col="side"><button type="button" class="pane-toggle" data-col="side" '
                 'aria-label="Collapse the sidebar" title="Collapse the sidebar ([)" aria-expanded="true" aria-controls="side" '
                 f'aria-keyshortcuts="[">{chev}</button></div>'
                 + ('<div class="pane-tab" data-col="nav"><button type="button" class="pane-toggle" data-col="nav" '
-                   'aria-label="Hide the navigator" title="Hide the navigator" aria-expanded="true" aria-controls="subnav">'
-                   f'{chev}<span class="pane-name" aria-hidden="true">Navigator</span></button></div>' if subnav else ""))
+                   f'aria-label="Hide the {e(said)}" title="Hide the {e(said)}" aria-expanded="true" aria-controls="subnav"{own}>'
+                   f'{chev}<span class="pane-name" aria-hidden="true">{e(pane)}</span></button></div>' if subnav else ""))
         if subnav.startswith("<nav "):   # the navigator's id, at the end of its tag: what the button controls
             subnav = subnav.replace(">", ' id="subnav">', 1)
         legal = self._legal_html()   # the sidebar's, again at the page's foot: shown when the sidebar is a rail or hidden

@@ -1465,12 +1465,17 @@ function filterFields(root) {
   sync();
   });
 }
-// The sidebar, when it is longer than the window: its lit link is in sight (the page itself stays put).
+// A column longer than the window: its lit link is in sight (the page itself stays put). ``over``: how much of the column's top
+// something in it covers.
+function inSight(col, on, over = 0) {
+  if (!on || col.scrollHeight <= col.clientHeight) return;
+  const s = col.getBoundingClientRect(), a = on.getBoundingClientRect();
+  if (a.top < s.top + over || a.bottom > s.bottom) col.scrollTop += a.top - s.top - (s.height - a.height) / 2;
+}
+window.NovaInSight = inSight;
 function litInSight() {
-  const side = document.getElementById("side"), on = side && side.querySelector("a.nav.on");
-  if (!on || side.scrollHeight <= side.clientHeight) return;
-  const s = side.getBoundingClientRect(), a = on.getBoundingClientRect();
-  if (a.top < s.top || a.bottom > s.bottom) side.scrollTop += a.top - s.top - (s.height - a.height) / 2;
+  const side = document.getElementById("side");
+  if (side) inSight(side, side.querySelector("a.nav.on"));
 }
 litInSight();
 // The narrow-screen menu: a real button, so it is reachable and announced.
@@ -8007,7 +8012,8 @@ CSS = CSS + NARROW_CSS
 
 COLS_BOOT = r"""(function(){
 var P=(window.NovaPrefix&&window.NovaPrefix.prefix)||"",root=document.documentElement,HAS_NAV=@HASNAV@;
-var D={side:{def:240,min:180,max:480,v:"--side-w"},nav:{def:340,min:160,max:640,v:"--nav-w"}},CONTENT=360,S=28;
+/* (a list of names, the settings' second column, needs less room than a tree) */
+var D={side:{def:240,min:180,max:480,v:"--side-w"},nav:{def:root.dataset.cols?260:340,min:160,max:640,v:"--nav-w"}},CONTENT=360,S=28;
 /* the settings' columns are kept apart from the work's (``data-cols`` on the page's root names whose they are) */
 function key(c){var w=root.dataset.cols;return"nova.cols."+(P||"/")+(w?"."+w:"")+"."+c}
 function get(c){try{var n=parseInt(localStorage.getItem(key(c)),10);return n>0?n:D[c].def}catch(e){return D[c].def}}
@@ -8152,8 +8158,9 @@ COLS_JS = r"""
       const c = b.dataset.col, hidden = !!C.hid[c];
       const verb = c === "side" ? (hidden ? "Widen the " : "Collapse the ") : (hidden ? "Show the " : "Hide the ");
       b.setAttribute("aria-expanded", String(!hidden));
-      b.setAttribute("aria-label", verb + name[c]);
-      b.setAttribute("title", verb + name[c] + (c === "side" ? " ([)" : ""));
+      const what = b.dataset.name || name[c];
+      b.setAttribute("aria-label", verb + what);
+      b.setAttribute("title", verb + what + (c === "side" ? " ([)" : ""));
     });
   }
   function toggle(c) { C.hide(c, !C.hid[c]); sync(); }
@@ -8320,6 +8327,11 @@ JS = JS + OUTLINE_JS
 from .in_place_assets import IN_PLACE_CSS, IN_PLACE_JS  # noqa: E402
 CSS = CSS + IN_PLACE_CSS
 JS = JS + IN_PLACE_JS
+
+# the settings' columns (``settings_pages.py``)
+from .settings_assets import SETTINGS_CSS, SETTINGS_JS  # noqa: E402
+CSS = CSS + SETTINGS_CSS
+JS = JS + SETTINGS_JS
 
 # ---- the tokens, once: type scale, radii and breakpoints
 # The style sheet is written in pieces, by many hands; this is the one place that holds it to the tokens (the type scale
