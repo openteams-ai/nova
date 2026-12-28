@@ -2920,7 +2920,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
 
     def _start_workflows(self, me, *, first: bool = False) -> list:
         """The workflows the member may start from Start: those about no record, and those that make their record from
-        what it is about (``[new_record]``: only while there is such a record the member may read). Work about a record
+        what it is about (``[new_record]``: only while there is such a record the member may read) or from nothing (``start.makes``). Work about a record
         that exists (filling a document in, using a template) is started on that record's own page, where its name makes
         sense, so it is not listed here. ``first``: stop at the first (for whether there is any)."""
         hub, records = self.hub, {}  # per record type: whether the member may read any record, asked once
@@ -2933,11 +2933,11 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         out = []
         for w in hub.workflows():
             wf = w["workflow"]
-            if wf.record and not wf.new_record:  # about a record that is there: started on its page
+            if wf.record and not (wf.new_record or wf.makes):  # about a record that is there: started on its page
                 continue
             if not hub.can(me, "starter", f"workflow:{wf.id}"):
                 continue
-            if wf.record and not any(any_of(t) for t in hub.engine.start_on(wf)):
+            if wf.record and not wf.makes and not any(any_of(t) for t in hub.engine.start_on(wf)):
                 continue
             out.append(wf)
             if first:
@@ -2978,7 +2978,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         if not hub.can(me, "starter", f"workflow:{wf.id}"):
             raise Denied(f"{me['name']} may not start {wf.title}")
         pick, about = "", ""
-        if wf.record:
+        if wf.record and not wf.makes:
             want = q.get("record", "") or (kept or {}).get("_record", "")
             on = hub.engine.start_on(wf)
             fixed = (q.get("record") or (kept or {}).get("_fixed")) and want.split("/", 1)[0] in on \
@@ -3117,12 +3117,13 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
 
     def _opened_href(self, me, wf, run) -> str | None:
         """Where a person who started the work by hand goes next, when it made or opened a record: that record's page,
-        once made and when they may read it. In this order: the record its ``[start] open`` names; else, for work about
+        once made and when they may read it. In this order: the record its ``[start]`` ``open`` or ``makes`` names; else, for work about
         no record, the one record the run's actions named in their output (a ``reference``, say), when they named
         exactly one. Else None: ``run_href`` takes them to the record the run is about, or to the run's page."""
         row = self.hub.db.runs.get(run["id"]) or {}
         ctx = row.get("ctx") or {}
-        sid = ((getattr(wf, "shape", None) or {}).get("start") or {}).get("open")
+        start = (getattr(wf, "shape", None) or {}).get("start") or {}
+        sid = start.get("open") or start.get("makes")
         made = schema.ref_of((ctx.get(sid) or {}).get("reference")) if sid else None
         if not made and not (run.get("record") or row.get("record")):
             from ..engine import refs_in
@@ -3160,7 +3161,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         if wf.record and rec:
             rec = self._resolve_ref(self._record_field(wf), rec)
         on = self.hub.engine.start_on(wf)
-        if wf.record and not (rec and rec.split("/", 1)[0] in on):
+        if wf.record and not wf.makes and not (rec and rec.split("/", 1)[0] in on):
             label = self._record_field(wf)["label"]
             raise Invalid(f"choose {a_an(label.lower())} to start this about")
         run = self.hub.engine.start(req["me"], wid, record=rec, inputs=f, allow_duplicate=anyway)

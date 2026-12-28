@@ -1400,6 +1400,7 @@ class Engine:
         ``{step id: (the step's state, its output)}``: those steps are done here, and not asked again.
         ``before``: for a run a change to its record started (``Engine.on_record``), what the change altered, as it was
         (``run.before.<field>``, only the fields that changed and are short).
+        With no ``record``, a workflow whose start ``makes`` one begins with none: its first automation makes it (:meth:`_take_made`).
         ``at_state``: the run takes the record up where it is, in that state of its workflow, with the work there
         (a record handed over from another workflow: ``Hub._hand_over``), not from the start edge.
         ``allow_duplicate``: the starter confirmed starting another run although one with the same
@@ -1419,7 +1420,9 @@ class Engine:
                 raise Denied("an inactive member cannot start work")
             hub.require(actor, "starter", f"workflow:{wid}", f"start {wf.title}")
         subject, make = None, None
-        if wf.record:
+        if record and wf.makes and not via_automation:
+            raise Invalid(f"{wf.title} makes {schema.a_an(hub._label_of(wf.record))} as it starts; it is not started on one there is")
+        if wf.record and (record or not wf.makes):
             if record and "/" in record and not hub.is_a(record.split("/")[0], wf.record) and wf.new_record:
                 # started on what the record will be about (a person): the run makes its record, then works it
                 make = self._new_record_field(wf, record.split("/")[0])
@@ -1529,7 +1532,7 @@ class Engine:
             hub.db.runs.insert(_run_doc(id=run_id, n=hub.db.next_seq("runs"), workflow_id=wid, version=row["version"],
                                         title=title,
                                         record=record, subject=subject, ctx=ctx, started_by=actor["id"],
-                                        steps={s.id: {"state": "pending"} for s in wf.steps}))
+                                        steps={s.id: {"state": "skipped" if record and s.id == wf.makes else "pending"} for s in wf.steps}))
             seq = hub.track.append(actor, "run.started", record or "", run_id=run_id, cause=cause,
                                    data={"workflow": wid, "version": row["version"], "title": title, "input": values,
                                          "parent": parent, **({"origin": origin} if origin else {})})
@@ -1638,11 +1641,11 @@ class Engine:
         """The record types a person starts ``wf`` on: its record's type, or, for a workflow that makes its record
         (``[new_record]``), what such a record is about (its subject reference's targets); each with the types under
         it that records are made as, less those that have a workflow of their own in its place (``instead_of``). None: about
-        nothing."""
+        nothing, or it makes its record as it starts (``start.makes``)."""
         return [t for t in self._started_on(wf) if not self.hub.runs_instead(self.hub.record_type(t), wf.id)]
 
     def _started_on(self, wf) -> list[str]:
-        if not wf.record:
+        if not wf.record or wf.makes:
             return []
         if wf.new_record:
             rt = self.hub.record_type(wf.record)
@@ -2710,6 +2713,28 @@ class Engine:
                                      data={"step": step.id, "action": step.action, "params": params,
                                            "output": output, **extra})
 
+    def _take_made(self, run: dict, wf, step, output: dict) -> None:
+        """The run's first automation answered with the record it made (``reference``): the run is about it from now on. When it made
+        none, there is nothing to work on, and every other step is passed over, so the run ends there."""
+        hub = self.hub
+        said = output.get("reference") if output.get("made", True) else None
+        ref = (schema.ref_of(said) or str(said)) if said else None
+        now = self.run(run["id"])
+        if not ref:
+            for s in wf.steps:
+                if s.id != step.id and now["steps"][s.id]["state"] == "pending":
+                    now["steps"][s.id]["state"] = "skipped"
+            self._save(now)
+            return
+        rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+        if rec is None or not hub.is_a(ref.split("/", 1)[0], wf.record):
+            raise ValueError(f"it answered with {ref}, which is not {schema.a_an(hub._label_of(wf.record))} there is")
+        self._refuse_second_owner_run(wf, ref)
+        lc, subject = hub.record_type(ref.split("/", 1)[0]).lifecycle, hub.subject_of(rec)
+        now["ctx"]["run"].update(record=ref, subject=subject, start_state=schema.first(rec, lc["path"]) if lc else None)
+        hub.db.runs.set(run["id"], {"record": ref, "subject": subject})
+        self._save({**now, "record": ref, "subject": subject})
+
     def _step_failed(self, run: dict, wf, step, actor: dict, exc: Exception, cause, more: dict | None = None) -> int:
         """An automation failed: the step stops with what went wrong (``more``: a job's times, that it was cut
         short), the organization is told, and its record goes where ``on_fail`` says if it says. Returns the event's
@@ -3039,6 +3064,8 @@ class Engine:
                                     output, params = self._for_each(run, step, fn, actor, live, cause)
                                 else:
                                     output = self._act(fn, run, step, params, actor, cause)
+                                if step.id == wf.makes:
+                                    self._take_made(run, wf, step, output)
                                 if listed:  # kept or not at one with what is left: a list that cannot be read keeps nothing
                                     output = {**output, "left": self._left(self.run(run_id), listed)}
                             within = bool(step.state) and self._move_record(run, step, actor, cause)

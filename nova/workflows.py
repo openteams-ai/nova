@@ -534,6 +534,11 @@ class Workflow:
     cancel_by: list = field(default_factory=list)  # cancel_by: roles that take cancelling over once their step is claimed
     shape: dict = field(default_factory=dict)  # written as states and edges: {start, states, edges} (states.py)
 
+    @property
+    def makes(self) -> str | None:
+        """The start automation that makes the run's record when it is started with none (``start.makes``), or None."""
+        return ((self.shape or {}).get("start") or {}).get("makes")
+
     def step(self, sid: str) -> Step:
         for s in self.steps:
             if s.id == sid:

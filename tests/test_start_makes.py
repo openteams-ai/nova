@@ -1,0 +1,119 @@
+"""A workflow about a record that is started with none, by the clock or by hand, and makes it as its first act (``start.makes``). There is no workflow before it
+whose only work was to make the record."""
+from datetime import datetime
+
+import pytest
+from conftest import M, give_workflow_to
+from test_subtasks import TYPE, answer, edge, open_work, state, status, task
+
+from nova.hub import Denied, Invalid
+from nova.web.server import App
+
+DAY = datetime(2026, 12, 1, 9, 0)
+NOVA = {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}
+FLOW = ('id = "pieces-flow"\ntitle = "The day\'s writeup"\nrecord = "Writeup"\n[trigger]\nschedule = "daily 08:00"\n[start]\nto = "draft"\nmakes = "open"\n'
+        '[[start.do]]\nid = "open"\ntitle = "Open the day\'s writeup"\naction = "test.open"\n[[start.do]]\nid = "told"\ntitle = "Say so"\naction = "test.told"\n'
+        'params = { ref = "{{run.record}}" }\n'
+        + state("draft", task("piece", script=False)) + state("review") + edge("written", "draft", "review"))
+MADE_BY = 'made_by = { workflow = "pieces-flow", says = "the day\'s own workflow opens it" }\n'
+HOW: dict = {}
+TOLD: list = []
+
+
+def act_open(engine, run, step, params, actor):
+    if HOW.get("fails"):
+        raise ValueError("nobody keeps the writeups")
+    if "answers" in HOW:
+        return HOW["answers"]
+    made = engine.hub.create_record(actor, "Writeup", {"title": "The day's writeup"}, run_id=run["id"], start_workflow=False)
+    return {"reference": f"Writeup/{made['id']}"}
+
+
+@pytest.fixture
+def day(hub):
+    HOW.clear(), TOLD.clear()
+    hub.pack.actions["test.open"] = act_open
+    hub.pack.actions["test.told"] = lambda engine, run, step, params, actor: TOLD.append(params["ref"])
+    rana, amara = M(hub, "rana"), M(hub, "amara")
+    hub.approve(amara, "type", "Writeup", hub.propose("type", rana, MADE_BY + TYPE, "the day's")["version"])
+    try:
+        hub.approve_workflow(amara, "pieces-flow", hub.propose_workflow(rana, FLOW, "the day's")["version"])
+    except Invalid as exc:
+        raise AssertionError(exc.problems) from None
+    give_workflow_to(hub, "pieces-flow", "workshop-technician")
+    hub.engine._now = DAY
+    return hub
+
+
+def writeups(hub):
+    return [f"Writeup/{w['id']}" for w in hub.records.search("Writeup", limit=None)]
+
+
+def runs(hub):
+    return [hub.engine.run(r["id"]) for r in hub.engine.runs(limit=50) if r["workflow_id"] == "pieces-flow"]
+
+
+def test_a_start_by_hand_makes_the_record_and_the_run_is_about_it_from_then_on(day):
+    amara = M(day, "amara")
+    run = day.engine.start(amara, "pieces-flow")
+    (ref,) = writeups(day)
+    assert run["record"] == ref and run["ctx"]["run"]["record"] == ref and run["ctx"]["run"]["start_state"] == "draft"
+    assert [r["id"] for r in runs(day)] == [run["id"]]                                    # the type's own workflow did not start a second
+    assert TOLD == [ref] and open_work(day, run) == ["piece"]                             # what comes after it has the record
+    assert [r["id"] for r in day.engine.runs(record=ref)] == [run["id"]]
+    assert App(day, dev=False)._opened_href(amara, day.workflow("pieces-flow")[0], run) == f"/records/{ref}"      # where who started it goes next
+    answer(day, run, amara, "done")
+    assert status(day, ref) == "review" and day.engine.run(run["id"])["status"] == "completed"
+    with pytest.raises(Denied, match="made by a workflow"):                               # still nobody makes one by hand
+        day.create_record(amara, "Writeup", {"title": "By hand"})
+
+
+def test_the_clock_starts_it_the_same_way_and_ends_it_there_when_nothing_is_to_be_made(day):
+    day.engine.tick(DAY)
+    (ref,) = writeups(day)
+    (run,) = runs(day)
+    assert run["record"] == ref and open_work(day, run) == ["piece"]
+    for answers in ({"made": False, "reference": ref}, {"summary": "There is one today"}):
+        HOW["answers"] = answers
+        run = day.engine.start(M(day, "amara"), "pieces-flow")
+        assert run["status"] == "completed" and not run["record"] and open_work(day, run) == [] and writeups(day) == [ref] and TOLD == [ref]
+        assert {k: s["state"] for k, s in run["steps"].items() if s["state"] != "skipped"} == {"open": "done"}
+        assert not day.db.items.find_one({"run_id": run["id"], "status": {"$in": ["open", "claimed", "waiting"]}})
+
+
+@pytest.mark.parametrize("how, says", [({"fails": True}, "nobody keeps the writeups"), ({"answers": {"reference": "Writeup/none"}}, "which is not a"),
+                                       ({"answers": {"reference": "hoist"}}, "which is not a")])
+def test_one_that_cannot_make_it_waits_and_is_tried_again(day, how, says):
+    HOW.update(how)
+    day.engine.tick(DAY)
+    (run,) = runs(day)
+    assert run["steps"]["open"]["state"] == "failed" and says in run["steps"]["open"]["error"]
+    assert run["status"] == "running" and not run["record"] and writeups(day) == [] and TOLD == [] and open_work(day, run) == []
+    assert day.db.items.find_one({"title": {"$regex": "Open the day's writeup failed"}})           # told, as any script that fails
+    HOW.clear()
+    day.engine.retry(M(day, "amara"), run["id"], "open")
+    (ref,) = writeups(day)
+    run = day.engine.run(run["id"])
+    assert run["record"] == ref and TOLD == [ref] and open_work(day, run) == ["piece"]
+
+
+def test_a_run_nova_starts_on_a_record_there_is_passes_it_over(day):
+    ref = f"Writeup/{day.create_record(NOVA, 'Writeup', {'title': 'Brought in'})['id']}"
+    (run,) = runs(day)
+    with pytest.raises(Invalid, match="not started on one there is"):                     # a person never starts it on one, nor is offered to
+        day.engine.start(M(day, "amara"), "pieces-flow", record=ref)
+    assert day.engine.start_on(day.workflow("pieces-flow")[0]) == []
+    assert run["record"] == ref and run["steps"]["open"]["state"] == "skipped" and writeups(day) == [ref] and TOLD == [ref] and open_work(day, run) == ["piece"]
+
+
+@pytest.mark.parametrize("was, now, says", [
+    ('makes = "open"', 'makes = "told"', "makes names the first of its automations"),
+    ('makes = "open"', 'makes = "nothing"', "makes names the first of its automations"),
+    ('action = "test.open"\n', 'action = "test.open"\nwhen = "run.now != null"\n', "makes names the first of its automations"),
+    ('action = "test.open"\n', 'action = "test.open"\non_fail = "review"\n', "makes names the first of its automations"),
+    ('[trigger]\n', '[new_record]\ntitle = "Another"\n[trigger]\n', "in place of new_record"),
+])
+def test_a_start_that_could_go_on_without_its_record_is_refused(day, was, now, says):
+    with pytest.raises(Invalid) as refused:
+        day.propose_workflow(M(day, "rana"), FLOW.replace(was, now, 1), "a change")
+    assert any(says in p for p in refused.value.problems), refused.value.problems

@@ -69,7 +69,7 @@ class AccessEditMixin:
         starts, one that runs once for each record (``for_each``), one that starts with its record (about a record type and
         not one that makes its record: the record's own workflow), or one that another workflow's ``workflow.start`` step
         starts. For those a Start list that names no group is no warning."""
-        if wf.event or wf.schedule or wf.for_each or (wf.record and not wf.new_record):
+        if wf.event or wf.schedule or wf.for_each or (wf.record and not (wf.new_record or wf.makes)):
             return False
         return not any(s.action == "workflow.start" and (s.params or {}).get("workflow") == wf.id
                        for w in self.workflows() for s in w["workflow"].steps)
@@ -176,21 +176,25 @@ class AccessEditMixin:
 
     def carry_exit_lists(self, actor: dict, wid: str, names: dict[str, str]) -> int:
         """For a module's upgrade: a new version of the workflow ``wid`` calls exits or pieces of work by new names, and the organization's own
-        lists still have the old. ``names``: the new name to the old one (``"another-workflow:start"`` for who may start another workflow). A new name with no
-        list of its own takes the old one's groups as they are now, and keeps them as a list changed here does; one that has a list, or whose old one has none, is left. How many."""
+        lists still have the old. ``names``: the new name to the old one (``":start"`` as a new name is who may start this workflow, and
+        ``"another-workflow:start"`` as an old one who may start another). A new name with no list of its own takes the old one's groups as they are
+        now, and keeps them as a list changed here does; one that has a list, or whose old one has none, is left. How many."""
         have = {x["id"] for x in self.workflow_lists(wid)["exits"]}
         local, carried = copy.deepcopy(self.access_local()), {}
         for new, old in names.items():
             other, _, start = old.rpartition(":")
             groups = self._groups_on(*((f"workflow:{other}", "starter") if start == "start" and other else (f"exit:{wid}/{old}", "taker")))
-            if new in have and groups and not self._groups_on(f"exit:{wid}/{new}", "taker"):
-                carried[new] = local.setdefault("workflows", {}).setdefault(wid, {}).setdefault("exits", {})[new] = groups
+            on = (f"workflow:{wid}", "starter") if new == ":start" else (f"exit:{wid}/{new}", "taker")
+            if (new == ":start" or new in have) and groups and not self._groups_on(*on):
+                spec = local.setdefault("workflows", {}).setdefault(wid, {})
+                (spec if new == ":start" else spec.setdefault("exits", {}))[new.lstrip(":")] = groups
+                carried["#".join(on)] = (old, groups)
         if carried:
             self.db.set_setting("access_local", local)
             self.keep_access_lists()
             self.track.append(actor, "access.changed", f"policy:access:workflow:{wid}",
-                              data={"target": "workflow", "id": wid, "before": {f"exit:{wid}/{e}#taker": [] for e in carried},
-                                    "after": {f"exit:{wid}/{e}#taker": g for e, g in carried.items()}, "carried_from": {e: names[e] for e in carried}})
+                              data={"target": "workflow", "id": wid, "before": {k: [] for k in carried}, "after": {k: g for k, (_, g) in carried.items()},
+                                    "carried_from": {k: old for k, (old, _) in carried.items()}})
         return len(carried)
 
     def keep_access_lists(self) -> bool:

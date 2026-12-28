@@ -204,7 +204,7 @@ KEYS = {
                  "cancel_by", "start", "state", "edge"},
     "trigger": {"event", "when", "schedule", "for_each", "where", "one_open_per", "allow_duplicate",
                 "one_open_while", "one_open_within", "one_open_same", "ends_when_not", "start_guard", "where_says", "offer_by_guard"},
-    "start": {"to", "label", "do", "open"},
+    "start": {"to", "label", "do", "open", "makes"},
     "work": {"id", "title", "kind", "when", "risk", "skill", "instructions", "context", "context_note",
              "own_record_only",
              "fields", "review_of",
@@ -682,6 +682,15 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                             "an action, as record.create, whose answer names the record it made), e.g. open = \"make\"")
         else:
             entry["open"] = start["open"]
+    if "makes" in start:  # the record the run is about, when it was started with none: its first automation makes it
+        first = entry["do"][0] if entry["do"] and isinstance(entry["do"][0], dict) else {}
+        if not first.get("action") or first.get("id") != start["makes"] or any(k in first for k in ("when", "for_each", "on_fail", "to")):
+            problems.append("start: makes names the first of its automations, an action whose answer holds the reference of the record it made, "
+                            "with no when, for_each, to or on_fail: nothing goes on without its record")
+        elif not doc.get("record") or doc.get("new_record"):
+            problems.append("start: makes is for a workflow about a record (\"record\"), in place of new_record")
+        else:
+            entry["makes"] = start["makes"]
     out_of: dict = {sid: [e for e in edges if e["from"] == sid] for sid in state_ids}
     names = {str(s.get("id", "")): str(s.get("label") or s.get("id", "")) for s in raw_states}
 
