@@ -232,9 +232,10 @@ def test_a_mentions_notice_leads_to_the_comment_and_links_only_workflows_that_ha
     app = App(hub, dev=False)
     at = f"/records/{ref}#{c['id']}"
     page = str(app.page_item({"me": noor, "query": {}, "path": f"/items/{item['id']}"}, item["id"]))
-    assert page.count(f'href="{at}"') == 2 and "tab=work" not in page   # above the title, and beside "Work"
+    assert page.count(f'href="{at}"') == 3 and "tab=work" not in page   # above the title, beside "Mentioned in" and "Work"
     linked = re.findall(r'href="/workflows/([\w-]+)"', page)
-    assert linked
+    assert linked and '<a href="/workflows/comment">Comment</a> · Told' in page
+    assert f'<dt>Mentioned in</dt><dd><a href="{at}">a comment</a></dd>' in page
     for wid in linked:
         assert app.page_workflow({"me": noor, "query": {}, "path": f"/workflows/{wid}"}, wid)
     with pytest.raises(Redirect) as gone:   # the run's own address
@@ -246,7 +247,10 @@ def test_a_notice_made_in_no_comment_leads_to_the_record(notes):
     hub, noor = notes, M(notes, "noor")
     ref, _ = _page(hub, "On-call guide")
     mentions_of(hub).mention(M(hub, "jo"), ref, "Ask @noor.", anchor="body", field="body")
-    assert App(hub, dev=False).run_href(_mention_item(hub, "noor")["run_id"]) == f"/records/{ref}"
+    app, item = App(hub, dev=False), _mention_item(hub, "noor")
+    assert app.run_href(item["run_id"]) == f"/records/{ref}"
+    page = str(app.page_item({"me": noor, "query": {}, "path": f"/items/{item['id']}"}, item["id"]))
+    assert f'<dt>Mentioned in</dt><dd><a href="/records/{ref}">its text</a></dd>' in page
     hub.following.follow(noor, ref)
     hub._live.comment(M(hub, "jo"), ref, "It moved.")
     run = next(r for r in hub.engine.runs(record=ref) if r["workflow_id"] == "follow-notice")

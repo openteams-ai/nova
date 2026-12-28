@@ -6493,7 +6493,8 @@ ul.threads{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}
 .c-quote.gone{text-decoration:line-through;border-color:var(--border-bold)}
 .c-gone{font-size:12px}
 .thread .replies{margin:6px 0 0 12px;padding-left:8px;border-left:1px solid var(--border)}
-.thread details.c-reply summary{cursor:pointer;color:var(--link);font-size:12px}
+.thread details.c-reply summary,.thread details.c-history summary{cursor:pointer;color:var(--link);font-size:12px}
+.c-history li{display:flex;gap:4px;align-items:center;flex-wrap:wrap;font-size:12px}
 .thread form.inline{display:inline}
 .at{font-weight:600;gap:4px}.at .av{width:24px;height:24px;font-size:12px}.at .badge{font-size:10px}
 mark.c-mark{background:var(--warning-bg);color:inherit;border-bottom:2px solid var(--warning-icon);cursor:pointer}

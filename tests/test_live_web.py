@@ -4,8 +4,10 @@ a controlled document read and signed, and an agent mentioned in a comment answe
 import json
 import re
 
+import pytest
+
 from conftest import words_file, M
-from nova.hub import member_ref
+from nova.hub import Invalid, member_ref
 from notes import named, notes  # noqa: F401 - notes is a fixture
 from test_web import call, passphrase, server, token  # noqa: F401 - the fixture
 
@@ -108,6 +110,88 @@ def test_a_comment_is_made_on_words_and_resolved(notes):
     assert call(srv, "POST", f"{url}/comments/{c['id']}/resolve", jo, form={})[0] == 303
     assert hub.db.live_comments.get(c["id"])["resolved"] is True
     assert "Resolved (1)" in call(srv, "GET", url, jo)[1]
+
+
+def _thread(page, cid):
+    """One comment's thread as a page shows it: its state, the moves it offers, and its history in words."""
+    li = re.search(rf'<li class="thread[^"]*" id="{cid}".*?(?=<li class="thread|</section>)', page, re.S).group(0)
+    fold = re.search(r'<details class="c-history">.*?</details>', li, re.S)
+    lines = [" ".join(re.sub(r"<[^>]+>", " ", x).split()) for x in re.findall(r"<li>(.*?)</li>", fold.group(0), re.S)] if fold else []
+    return {"state": re.search(r'<span class="loz \w+">(\w+)</span>', li).group(1),
+            "moves": re.findall(rf'/comments/{cid}/(resolve|reopen)"', li), "history": lines}
+
+
+def test_a_thread_says_its_state_offers_the_one_move_there_is_and_lists_the_moves_it_took(notes):
+    hub, srv = notes
+    p = _page(hub, "On-call guide")
+    url = f"/records/Note/{p['id']}"
+    jo, noor = token(hub, "jo"), token(hub, "noor")
+    call(srv, "POST", url + "/comments", jo, form={"body": "Still right?", "quote": ""})
+    cid = hub.db.live_comments.find_one({"ref": f"Note/{p['id']}"})["id"]
+    seen = lambda who=jo: _thread(call(srv, "GET", url, who)[1], cid)
+    move = lambda verb, who=jo: call(srv, "POST", f"{url}/comments/{cid}/{verb}", who, form={"body": "One more thing."})
+    assert seen() == {"state": "Open", "moves": ["resolve"], "history": []}
+    assert move("resolve")[0] == 303
+    got = seen()
+    name = hub.member("jo")["name"]
+    assert (got["state"], got["moves"], len(got["history"])) == ("Resolved", ["reopen"], 1)
+    assert f"{name} resolved it" in got["history"][0]
+    code, said = move("resolve")   # a page left open, and the button pressed again
+    assert code == 422 and "This comment is already resolved" in said
+    assert move("reopen")[0] == 303
+    got = seen()
+    assert (got["state"], got["moves"], len(got["history"])) == ("Open", ["resolve"], 2)
+    assert f"{name} reopened it" in got["history"][1] and "by reply" not in got["history"][1]
+    move("resolve")
+    move("reply", noor)
+    got = seen()
+    assert (got["state"], len(got["history"])) == ("Open", 4) and f"{hub.member('noor')['name']} reopened it by reply" in got["history"][3]
+    # a reader who neither wrote it nor may change the page sees all of it, and no button
+    hub.authz.delete([("group:document-author", "member", member_ref("sam"))])
+    assert seen(token(hub, "sam")) == {**got, "moves": []}
+
+
+def test_a_thread_resolved_before_moves_were_kept_shows_who_resolved_it_and_can_be_reopened(notes):
+    hub, srv = notes
+    p = _page(hub, "On-call guide")
+    url, jo = f"/records/Note/{p['id']}", token(hub, "jo")
+    call(srv, "POST", url + "/comments", jo, form={"body": "Still right?", "quote": ""})
+    cid = hub.db.live_comments.find_one({"ref": f"Note/{p['id']}"})["id"]
+    hub.db.live_comments.set(cid, {"resolved": True, "resolved_by": "noor", "resolved_at": "2026-05-04T12:00:00Z"})
+    got = _thread(call(srv, "GET", url, jo)[1], cid)
+    assert got["state"] == "Resolved" and got["moves"] == ["reopen"] and "2026" in got["history"][0]
+    assert f"{hub.member('noor')['name']} resolved it" in got["history"][0]
+    assert call(srv, "POST", f"{url}/comments/{cid}/reopen", jo, form={})[0] == 303
+    got = _thread(call(srv, "GET", url, jo)[1], cid)
+    assert got["state"] == "Open" and len(got["history"]) == 2
+
+
+def test_a_comments_workflow_has_one_page_which_a_mentions_address_leads_to(notes):
+    hub, srv = notes
+    jo = token(hub, "jo")
+    code, page = call(srv, "GET", "/workflows/comment", jo)
+    assert code == 200 and "<h1>Comment</h1>" in page
+    drawn = page[page.index('class="wf-states"'):]
+    assert [x for x in re.findall(r'id="state-(\w+)"', drawn)] == ["open", "resolved"]
+    assert re.findall(r'class="wf-edge-name">(\w+)<', drawn) == ["Written", "Resolve", "Reopen"]
+    assert drawn.count("Told: whoever is named with @") == 2   # as it is written, and on a reply that reopens it
+    assert "/workflows/comment/" not in page   # nothing to edit, start or export
+    from nova.web.server import App, Redirect
+    app, me = App(hub, dev=False), M(hub, "jo")
+    with pytest.raises(Redirect) as to:
+        app.page_workflow({"me": me, "query": {}, "path": "/workflows/mention"}, "mention")
+    assert to.value.to == "/workflows/comment"
+    # an organization with a workflow of its own by that id, from before: its page stays, and Nova's is at the mention's
+    source = json.dumps({"id": "comment", "title": "Comment round", "summary": "Ours.", "start": {"label": "Begin", "do": [
+        {"id": "note", "title": "Note it", "action": "context.set"}]}})
+    with pytest.raises(Invalid) as no:
+        hub.propose_workflow(me, source, "ours")
+    assert "one of Nova's own workflows" in no.value.problems[0]
+    hub.propose_workflow(me, source.replace('"comment"', '"our-comment"'), "ours")
+    row = hub.db.workflow_versions.find_one({"workflow_id": "our-comment"})
+    hub.db.workflow_versions.insert({**row, "_id": "comment@1", "workflow_id": "comment", "source": source})
+    assert "wf-states" in str(app.page_workflow({"me": me, "query": {}, "path": "/workflows/mention"}, "mention"))
+    assert app._comment_workflow_href() == "/workflows/mention"
 
 
 def test_a_page_has_no_comments_column_and_lists_its_comments_below_its_text(notes):

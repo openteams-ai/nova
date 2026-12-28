@@ -30,6 +30,7 @@ from . import ids as newid
 from . import acting, keep, ot, schema, visibility
 from .hub import Conflict, Denied, Invalid, NotFound
 from .store import DuplicateKey, utcnow
+from .workflows import Step, Workflow
 
 PRESENCE_TIMEOUT = 60      # seconds without a word from an editor before they are taken out of the session
 IDLE_CHECKPOINT = 120      # seconds without a change before what was written is saved as a version
@@ -42,7 +43,7 @@ MAX_OP_PARTS = 2000
 # to (``Workflow.shape``). It is Nova's and fixed: a comment is no record, so no run walks it and nobody proposes a change
 # to it. ``Live.move`` takes its edges, and the comment keeps the ones it took (``moves``).
 COMMENT_SHAPE = {
-    "start": {"id": "start", "label": "Written", "to": "open"},
+    "start": {"id": "start", "label": "Written", "to": "open", "do": [{"id": "told"}], "steps": ["told"]},
     "states": [
         {"id": "open", "label": "Open", "tone": "active", "work": [], "out": ["resolve"],
          "help": "It waits for an answer, a change, or someone to say it is settled. Whoever wrote it, or may change the record, "
@@ -51,8 +52,18 @@ COMMENT_SHAPE = {
          "help": "It is settled, and folded away on the record. The same people may reopen it, and a person's reply reopens it "
                  "too; the reply of an agent that reads the internet does not."}],
     "edges": [{"id": "resolve", "label": "Resolve", "from": "open", "to": "resolved"},
-              {"id": "reopen", "label": "Reopen", "from": "resolved", "to": "open"}]}
+              {"id": "reopen", "label": "Reopen", "from": "resolved", "to": "open", "do": [{"id": "told"}], "steps": ["told"]}]}
 COMMENT_EDGES = {x["id"]: x for x in COMMENT_SHAPE["edges"]}
+COMMENT_WORKFLOW = "comment"   # the id its page has
+
+
+def comment_workflow() -> Workflow:
+    """A comment's own workflow, for the page that draws it. Its one automation is Told: whoever a comment, or a reply, names
+    with ``@`` gets a notice (``Mentions``; the run the notice hangs on is of the workflow ``mention``)."""
+    return Workflow(id=COMMENT_WORKFLOW, title="Comment", record=None, event=None, inputs=[], shape=COMMENT_SHAPE,
+                    summary="A comment on a record is open or resolved. Whoever it names with @, or a reply to it does, is "
+                            "told: a notice in their Your work, which leads to the comment.",
+                    steps=[Step(id="told", title="Told: whoever is named with @", kind="automation")])
 
 
 def names(people: list[str]) -> str:
@@ -793,10 +804,12 @@ class Live:
         ``how``: ``move``, or ``reply`` when a reply reopened it."""
         return [{"edge": "start", "from": None, "to": "open", "by": c["by"], "at": c["at"], "how": "written"}, *cls._moves(c)]
 
-    def may_move(self, member: dict, ref: str, c: dict) -> bool:
+    def may_move(self, member: dict, ref: str, c: dict, writes: bool | None = None) -> bool:
         """Whether ``member`` may take a comment's moves: whoever wrote it, or may write the record; never an agent that
-        reads the internet."""
-        return not self.hub.is_web_agent(member) and (c["by"] == member["id"] or self.hub.may_write(member, ref.split("/", 1)[0]))
+        reads the internet. ``writes``: whether they may write the record, where it was asked already."""
+        if self.hub.is_web_agent(member):
+            return False
+        return c["by"] == member["id"] or (self.hub.may_write(member, ref.split("/", 1)[0]) if writes is None else writes)
 
     def move(self, member: dict, ref: str, cid: str, edge: str) -> dict:
         """Take ``edge`` of a comment's workflow (:data:`COMMENT_SHAPE`): ``resolve`` or ``reopen``. One that does not leave

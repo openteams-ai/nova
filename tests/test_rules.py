@@ -3858,11 +3858,14 @@ def test_an_event_no_workflow_takes_reaches_the_escalation_role(hub):
 
 
 def test_each_of_novas_own_workflows_has_a_page_that_every_notice_may_link_and_nobody_edits(hub):
-    from nova.web.server import App
+    from nova.web.server import App, Redirect
     app, rana = App(hub, dev=False), M(hub, "rana")
     assert set(hub.home_workflows()) == {"event-not-taken", "emergency-access", "account-notice", "approval-notice", "mention",
                                          "follow-notice"}
-    for wid in hub.home_workflows():
+    with pytest.raises(Redirect) as to:   # a mention is a step of a comment's workflow: tests/test_live_web.py
+        app.page_workflow({"me": rana, "query": {}, "path": "/workflows/mention"}, "mention")
+    assert to.value.to == "/workflows/comment"
+    for wid in set(hub.home_workflows()) - {"mention"}:
         wf = hub.workflow(wid, 0)[0]
         page = str(app.page_workflow({"me": rana, "query": {}, "path": f"/workflows/{wid}"}, wid))
         assert f"<h1>{wf.title}</h1>" in page and html.escape(wf.summary) in page and "one of Nova's own workflows" in page, wid

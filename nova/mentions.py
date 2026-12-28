@@ -570,7 +570,7 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                 mention["edit_why"] = self.edit_refusal(member, row)
         if row.get("deleted"):  # the comment it was made in was deleted since: not what it said
             mention["around"] = _live().DELETED_WORDS + "."
-        hidden = self._field_hidden(member, row)
+        hidden = self.field_hidden(member, row)
         if hidden:
             mention["quote"], thread = "", None
             mention.pop("passage", None)  # a passage of a field they may not read is not theirs to see
@@ -593,7 +593,7 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                                   "to put instead (text). Nova never changes the file: a person makes the change.")
         return out
 
-    def _field_hidden(self, member: dict, row: dict) -> bool:
+    def field_hidden(self, member: dict, row: dict) -> bool:
         """Whether the field a mention was made on is of a data class ``member`` may not read."""
         rt = self.hub.record_type_for_reading(row["ref"].split("/", 1)[0])
         return bool(row.get("field")) and any(f["name"] == row["field"] or f["path"] == row["field"]
@@ -827,7 +827,7 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         rec = self.hub.read_record(member, ref)
         walk(rec)
         out += self._read_words(member, row)
-        if row.get("file") and not self._field_hidden(member, row):  # as :meth:`context` gave them
+        if row.get("file") and not self.field_hidden(member, row):  # as :meth:`context` gave them
             inside = (row["anchor"] or "").startswith("file:")
             out += [row.get("passage") or "",
                     self.file_text(member, ref, row["field"], row["file"], rec=rec, as_open=inside)["text"]]

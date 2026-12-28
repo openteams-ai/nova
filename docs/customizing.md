@@ -301,8 +301,12 @@ comment reopens it too. The comment keeps each move: who made it, when, and whet
 resolved is not resolved again, nor an open one reopened: Nova says so. The track has `comment.resolved` and `comment.reopened`.
 An agent that reads the internet does neither, not even to its own comment, and its answer in a resolved thread leaves it
 resolved. These two states and two moves are Nova's own and the same in every organization (`COMMENT_SHAPE` in `nova/live.py`):
-a comment is no record, so it has no workflow to propose or edit. Comments inside a Word file are the file's own and are not part
-of this.
+a comment is no record, so it has no workflow to propose or edit. `/workflows/comment` draws them. On the record's page each
+thread says its state, offers the move whoever reads it may take, and lists its moves under History.
+
+A mention is a step of that workflow, **Told**: whoever a comment or a reply names with `@` gets a notice. The notice's page names
+the workflow Comment and leads to the comment. Comments inside a Word file are the file's own and have none of these states; an
+`@` in one sends the same notice, which names the file and leads to the record.
 
 ### Deleting a comment
 
