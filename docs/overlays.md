@@ -1053,6 +1053,50 @@ With `scope`, each record the scope names has a series of its own: an account's 
 on, and so are another account's. A numbered record keeps its scope. A number is then unique only within its scope,
 so it does not find a record alone; the record's key does.
 
+### Screens
+
+A record has any number of screens, each under a name: what a form shows, in what tabs and order. Three names are the actions:
+`create` and `edit` are its forms, `view` its page. Any other name is the organization's (`triage`, `sign-off`). With no screen
+for an action, its form shows every field.
+
+A type draws a screen for itself alone in `screen`: an `id`, the actions it is shown for (`on`) and its tabs. A lifecycle move
+names one by its id. A screen that several types use is a definition of its own, versioned and approved as a view is, and written
+under **Settings, Screens**:
+
+```json
+{
+  "id": "case-intake",
+  "title": "Case intake",
+  "summary": "What is known when a case comes in",
+  "tab": [
+    {"label": "Case", "fields": ["title", "client"]},
+    {"label": "Dates", "fields": ["received", "due"]}
+  ]
+}
+```
+
+It names no record type. Each type that uses it says which of its names mean it, beside the screens it draws itself:
+
+```json
+"screens": {"create": "case-intake", "edit": "case-intake", "sign-off": "case-sign-off"}
+```
+
+- **One change shows on every type that uses it.** So each of them has every field it shows, and is asked when the screen is
+  approved and when the type is: a field one of them lacks is refused, with the type named. So is a create screen that leaves
+  out a field the type requires, and a field only a move gives (`"by": "move"`) on a create or edit form. A type and a screen
+  that need each other are proposed together.
+- **A name has one screen.** Naming one in `screens` that the type also draws itself is refused.
+- **A type under another** takes its parent's screens, and shows the fields it adds in a last tab. A screen it names itself for the
+  same name is used instead, as it is.
+- **A screen holds no data and gives no access.** A field the reader may not read is not on it, and how a field is asked
+  (`required`, `help`, its choices) stays with the field. A base field (a booking's `reason`) is shown as the field of the type
+  that holds it.
+- A lifecycle move opens a screen the type draws itself (`screen` on the transition), not one it shares.
+- A screen that a type uses is not retired.
+
+Code asks which screen has a name on a record in one place, `hub.screen_for(rt, name, rec)`; `hub.screens_of(rt, rec)` lists them all.
+The answer is data: `id`, `title` and `tabs`, each a label and the names of the type's own fields.
+
 ### What a tree's page offers to add
 
 A record of a tree type (one with a `parent`) lists what is under it, with an "Add a ... under this one" button for each
@@ -1316,8 +1360,9 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
 ```
 
 - **It inherits everything.** The parent's fields come first, then its own; its checks, signatures, links, unique keys
-  and screens are added to the parent's (a screen of the same id replaces the parent's; a parent's screen it keeps
-  gets a last tab, named by its label, of the fields it adds, so its own fields are on every form). Its id, label,
+  and screens are added to the parent's (a screen of the same id, or for the same name, replaces the parent's; a parent's
+  screen it keeps, shared or not, gets a last tab, named by its label, of the fields it adds, so its own fields are on every
+  form). Its id, label,
   plural, slug and `abstract` are its own.
 - **It may change its scheme, and nothing else of its parent's.** A kind names its own `scheme` when its records are read by other lists (a change of kind then changes who reads the record). Its `base`, lifecycle, `number`, `reverses`,
   `covers`, `package`, `period`, `closing`, `members`, `access`, `part_of`, `hidden`, `parent`, `consent`, `booking`, `strict`,

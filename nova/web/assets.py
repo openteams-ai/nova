@@ -1284,6 +1284,7 @@ ICONS = {
     "structure": '<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/>'
                  '<rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/>',
     "view": '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    "screen": '<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 9h18M9 4v5M7 13h10M7 16.5h6"/>',
     "plug": '<path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v3"/>',
     "chart": '<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/>',
     "filter": '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',

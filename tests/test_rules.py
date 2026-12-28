@@ -3460,8 +3460,8 @@ def test_a_screen_arranges_fields_and_a_bad_one_is_refused():
     # a screen of the same id twice is one screen: how a module's extends/types adds a tab to the organization's
     rt = schema.parse(head + '[[screen]]\nid = "create"\n[[screen.tab]]\nlabel = "Main"\nfields = ["code"]\n'
                              '[[screen]]\nid = "create"\n[[screen.tab]]\nlabel = "Quality"\nfields = ["note"]\n')
-    assert rt.screen("create") == [{"label": "Main", "fields": ["code"]}, {"label": "Quality", "fields": ["note"]}]
-    assert rt.screen("edit") is None  # no screen for edit: every field, as before
+    assert rt.own_screen("create").tabs == [{"label": "Main", "fields": ["code"]}, {"label": "Quality", "fields": ["note"]}]
+    assert rt.own_screen("edit") is None  # no screen for edit: every field, as before
     # what a move requires, its transition screen asks for
     rt = schema.parse(head.replace('to = "shut"\n', 'to = "shut"\nrequires = ["note"]\ncomment = true\n'))
     t = rt.transition("open", "shut")
@@ -12336,9 +12336,9 @@ def test_a_type_inherits_everything_and_only_adds_or_narrows(hub):
     with pytest.raises(Invalid):
         hub.create_record(amara, "Person", {"name": "Ed", "email": "ed@example.org", "tier": "bronze"})
     resident = _in_force(hub, 'id = "Resident"\nextends = "Customer"\n[[field]]\nname = "farm"\n')
-    last = resident.screen("create")[-1]
+    last = resident.own_screen("create").tabs[-1]
     assert (last["label"], last["fields"]) == ("Resident", ["farm"])
-    assert hub.record_type("Customer").screen("create") == resident.screen("create")[:-1]
+    assert hub.record_type("Customer").own_screen("create").tabs == resident.own_screen("create").tabs[:-1]
 
 
 def test_any_record_of_a_family_may_sit_under_any_other_and_none_under_itself_or_below_it(hub):

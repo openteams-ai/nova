@@ -211,9 +211,9 @@ def value_words(hub, member, f, rec, reach=None) -> str:
 def record_rows(hub, member, rt, rec) -> list[tuple[str, str]]:
     """A record's fields as (label, words), in the order its page shows them, with a value; then what it is."""
     lc = rt.lifecycle
-    view = rt.screen("view")
+    view = hub.screen_for(rt, "view", rec)
     if view is not None:
-        fields = [rt.field(n) for t in view for n in t["fields"] if rt.field(n)]
+        fields = [rt.field(n) for n in view.fields if rt.field(n)]
     else:
         fields = [f for f in rt.fields if f.get("show", True) is not False and not f.get("advanced")
                   and not (lc and f["path"] == lc["path"])
