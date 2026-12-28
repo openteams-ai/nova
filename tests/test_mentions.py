@@ -1,11 +1,14 @@
 """Mentions: people and agents named with @ in a record's text or comments, and an agent answering in the thread."""
 
+import re
+
 import pytest
 
 from conftest import M, item_for, dms_org, make_doc
 from nova.hub import Denied, Invalid, member_ref
 from nova.live import Live
 from nova.mentions import mentioned_ids, mentions_of
+from nova.web.server import App, Redirect
 from notes import everyone_writes, named
 
 AGENT = "scribe-agent"
@@ -140,7 +143,6 @@ def test_an_agent_never_approves_a_controlled_document(notes):
 
 def test_a_records_work_tab_leaves_out_the_notice_that_tells_someone_they_were_mentioned(notes):
     """The notice is the mentioned person's own, in their inbox: not work about the page, for them or anyone."""
-    from nova.web.server import App
     hub, jo = notes, M(notes, "jo")
     ref, _ = _page(hub, "On-call guide")
     hub._live.comment(jo, ref, "Thanks @noor")
@@ -150,6 +152,35 @@ def test_a_records_work_tab_leaves_out_the_notice_that_tells_someone_they_were_m
     for who in ("jo", "noor"):
         page = str(app.page_record({"me": M(hub, who), "query": {"tab": "work"}, "path": "/records/" + ref}, rtype, rid))
         assert "You were mentioned" not in page
+
+
+def test_a_mentions_notice_leads_to_the_comment_and_links_only_workflows_that_have_a_page(notes):
+    hub, jo, noor = notes, M(notes, "jo"), M(notes, "noor")
+    ref, _ = _page(hub, "On-call guide")
+    c = hub._live.comment(jo, ref, "Thanks @noor")
+    item = _mention_item(hub, "noor")
+    app = App(hub, dev=False)
+    at = f"/records/{ref}#{c['id']}"
+    page = str(app.page_item({"me": noor, "query": {}, "path": f"/items/{item['id']}"}, item["id"]))
+    assert page.count(f'href="{at}"') == 2 and "tab=work" not in page   # above the title, and beside "Work"
+    linked = re.findall(r'href="/workflows/([\w-]+)"', page)
+    assert linked
+    for wid in linked:
+        assert app.page_workflow({"me": noor, "query": {}, "path": f"/workflows/{wid}"}, wid)
+    with pytest.raises(Redirect) as gone:   # the run's own address
+        app.page_run({"me": noor, "query": {}, "path": "/"}, item["run_id"])
+    assert gone.value.to == at
+
+
+def test_a_notice_made_in_no_comment_leads_to_the_record(notes):
+    hub, noor = notes, M(notes, "noor")
+    ref, _ = _page(hub, "On-call guide")
+    mentions_of(hub).mention(M(hub, "jo"), ref, "Ask @noor.", anchor="body", field="body")
+    assert App(hub, dev=False).run_href(_mention_item(hub, "noor")["run_id"]) == f"/records/{ref}"
+    hub.following.follow(noor, ref)
+    hub._live.comment(M(hub, "jo"), ref, "It moved.")
+    run = next(r for r in hub.engine.runs(record=ref) if r["workflow_id"] == "follow-notice")
+    assert App(hub, dev=False).run_href(run) == f"/records/{ref}"
 
 
 def test_the_at_list_puts_those_whose_name_starts_with_the_letters_first(notes):

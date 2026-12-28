@@ -1,6 +1,7 @@
 """The rules the organization relies on. Each test names the rule it holds the hub to."""
 
 from builders import dms as dms_data
+import html
 import json
 import re
 from decimal import Decimal
@@ -3852,6 +3853,48 @@ def test_an_event_no_workflow_takes_reaches_the_escalation_role(hub):
     assert "meter.reading_lost_in_the_post" in str(page)
     app.page_run({"me": M(hub, "rana"), "query": {}, "path": "/"}, notice["run_id"])
     assert hub.engine.emit(M(hub, "rana"), "meter.reading_lost_in_the_post", data={}) == []  # told every time
+
+
+def test_each_of_novas_own_workflows_has_a_page_that_every_notice_may_link_and_nobody_edits(hub):
+    from nova.web.server import App
+    app, rana = App(hub, dev=False), M(hub, "rana")
+    assert set(hub.home_workflows()) == {"event-not-taken", "emergency-access", "account-notice", "approval-notice", "mention",
+                                         "follow-notice"}
+    for wid in hub.home_workflows():
+        wf = hub.workflow(wid, 0)[0]
+        page = str(app.page_workflow({"me": rana, "query": {}, "path": f"/workflows/{wid}"}, wid))
+        assert f"<h1>{wf.title}</h1>" in page and html.escape(wf.summary) in page and "one of Nova's own workflows" in page, wid
+        assert f"/workflows/{wid}/" not in page and "Versions" not in page, wid   # no way to edit, list the access of, or export it
+    with pytest.raises(NotFound):
+        app.page_workflow({"me": rana, "query": {}, "path": "/workflows/not-there"}, "not-there")
+
+
+def test_work_about_a_record_that_novas_own_workflow_carries_links_a_page_that_opens(hub):
+    from nova.web.server import App
+    app, rana = App(hub, dev=False), M(hub, "rana")
+    rec = hub.records.search("Customer")[0]
+    ref = f"Customer/{rec['id']}"
+    hub.engine.emit(rana, "meter.reading_lost_in_the_post", record=ref, data={"note": "x"})
+    run = next(r for r in hub.engine.runs(record=ref) if r["workflow_id"] == "event-not-taken")
+    row = app.work_rows({"me": rana, "query": {}}, rana, ref, [run])
+    assert 'Walked by <a href="/workflows/event-not-taken">' in row
+    assert app.run_href(run).endswith(f"?tab=work#work-{run['id']}") and f'id="work-{run["id"]}"' in row   # the row it leads to is there
+    assert app.page_workflow({"me": rana, "query": {}, "path": "/"}, "event-not-taken")
+
+
+def test_nobody_proposes_a_workflow_with_the_id_of_one_of_novas_own(hub):
+    jo = M(hub, "jo")
+    source = json.dumps({"id": "mention", "title": "Mine", "summary": "Another.", "start": {"label": "Begin", "do": [
+        {"id": "note", "title": "Note it", "action": "context.set"}]}})
+    with pytest.raises(Invalid) as no:
+        hub.propose_workflow(jo, source, "a workflow of ours")
+    assert no.value.problems == ["id: 'mention' is the id of one of Nova's own workflows: give this one another id"]
+    assert not hub.versions("mention")
+    assert hub.propose_workflow(jo, source.replace('"mention"', '"our-mention"'), "under another id")["version"] == 1
+    # an organization that has one of that id from before goes on changing it
+    row = hub.db.workflow_versions.find_one({"workflow_id": "our-mention"})
+    hub.db.workflow_versions.insert({**row, "_id": "mention@1", "workflow_id": "mention", "source": source})
+    assert hub.propose_workflow(jo, source.replace("Another.", "Ours."), "a change to ours")["version"] == 2
 
 
 # ---------------------------------------------------------------------------------- search ignores accents

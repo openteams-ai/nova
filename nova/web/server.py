@@ -4792,6 +4792,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         me, hub = req["me"], self.hub
         versions = hub.versions(wid)
         if not versions:
+            if wid in hub.home_workflows():
+                return self._page_own_workflow(req, wid)
             raise NotFound(f"there is no workflow {wid!r}")
         try:
             wf, active = hub.workflow(wid)
@@ -4860,6 +4862,14 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                            actions=f'<a class="btn" href="/workflows/{e(wid)}/edit">Edit workflow</a>'
                                    + (self.bpmn_download_link(wid) if wf else ""),
                            scripts=("nodegraph.js",) if any("data-wf-view" in m for m in main) else ())
+
+    def _page_own_workflow(self, req, wid):
+        """The page of one of Nova's own workflows (``Hub.home_workflows``), which every notice links: what it is for. It has
+        no versions, and nobody proposes, edits, starts or retires it."""
+        wf = self.hub.workflow(wid, 0)[0]
+        body = (f'<p>{e(wf.summary)}</p><p class="muted">This is one of Nova\'s own workflows. It carries notices to the people '
+                'they are for; nobody proposes or edits it.</p>')
+        return self.layout(req, wf.title, body, crumbs=[("/workflows", "Workflows")])
 
     @staticmethod
     def _impact_list(impact: list[str]) -> str:

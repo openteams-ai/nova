@@ -11868,19 +11868,29 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 **({"withheld_note": rest["note"]} if rest and not rest["allowed"] and not rest["override"] else {})}
 
     # ------------------------------------------------------------------ workflows and change control
+    @staticmethod
+    def home_workflows() -> dict[str, str]:
+        """The hub's own workflows, id to source: the homes of its notices (an event no workflow took, an emergency access,
+        a member's account, a change waiting for approval, a mention, a record someone follows). Written by the hub
+        (``workflows.acts_only_source``) and read at version 0: never stored among the versions, proposed or edited."""
+        from .credentials import ACCOUNT_SOURCE, ACCOUNT_WORKFLOW
+        from .engine import UNHANDLED_SOURCE, UNHANDLED_WORKFLOW
+        from .following import FOLLOW_SOURCE, FOLLOW_WORKFLOW
+        from .mentions import MENTION_SOURCE, MENTION_WORKFLOW
+        from .restrictions import OVERRIDE_SOURCE, OVERRIDE_WORKFLOW
+        return {UNHANDLED_WORKFLOW: UNHANDLED_SOURCE, OVERRIDE_WORKFLOW: OVERRIDE_SOURCE, ACCOUNT_WORKFLOW: ACCOUNT_SOURCE,
+                APPROVAL_WORKFLOW: APPROVAL_SOURCE, MENTION_WORKFLOW: MENTION_SOURCE, FOLLOW_WORKFLOW: FOLLOW_SOURCE}
+
+    def _own_id_problems(self, wid: str) -> list[str]:
+        """Why a workflow may not be proposed under ``wid``: Nova's own workflow of that id has a page, and it would become
+        this one's. An organization that has one of the id already goes on changing it."""
+        if wid not in self.home_workflows() or self.versions(wid):
+            return []
+        return [f"id: {wid!r} is the id of one of Nova's own workflows: give this one another id"]
+
     def workflow(self, wid: str, version: int | None = None) -> tuple[wfmod.Workflow, dict]:
         if version == 0:
-            # the homes of the hub's own notices (an event no workflow took, an emergency access, a member's account,
-            # a change waiting for approval, a mention): written by the hub (``workflows.acts_only_source``), never
-            # proposed
-            from .credentials import ACCOUNT_SOURCE, ACCOUNT_WORKFLOW
-            from .engine import UNHANDLED_SOURCE, UNHANDLED_WORKFLOW
-            from .following import FOLLOW_SOURCE, FOLLOW_WORKFLOW
-            from .mentions import MENTION_SOURCE, MENTION_WORKFLOW
-            from .restrictions import OVERRIDE_SOURCE, OVERRIDE_WORKFLOW
-            homes = {UNHANDLED_WORKFLOW: UNHANDLED_SOURCE, OVERRIDE_WORKFLOW: OVERRIDE_SOURCE,
-                     ACCOUNT_WORKFLOW: ACCOUNT_SOURCE, APPROVAL_WORKFLOW: APPROVAL_SOURCE, MENTION_WORKFLOW: MENTION_SOURCE,
-                     FOLLOW_WORKFLOW: FOLLOW_SOURCE}
+            homes = self.home_workflows()
             if wid in homes:
                 return wfmod.parse(homes[wid]), {
                     "workflow_id": wid, "version": 0, "status": "active", "source": homes[wid], "author": "hub",
@@ -12379,6 +12389,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for p in self._own_action_problems(wf) if p not in problems]
         if not legacy:
             problems += [p for p in leads_back(wf.shape or {}) if p not in problems]
+            problems += self._own_id_problems(wf.id)
         problems += [p for p in self._state_problems(wf) if p not in problems]
         problems += [p for p in self._field_problems(wf) if p not in problems]
         problems += [p for p in self._link_problems(wf) if p not in problems]
