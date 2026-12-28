@@ -622,7 +622,8 @@ class Live:
         if len(body) > 5000:
             raise Invalid("a comment is at most 5000 characters")
         quote = (quote or "").strip()[:500]
-        who = [] if own else self.mentions.check(member, ref, body)  # who may not read the record is not mentioned
+        # who may not read the record, or is not active, is not mentioned
+        who = [] if own else self.mentions.check(member, ref, body, note=bool(run))
         cid = newid.new("c-")
         doc = {"_id": cid, "id": cid, "ref": ref, "field": field or "", "file": "", "quote": quote,
                "before": (before or "")[-60:], "after": (after or "")[:60], "body": body, "by": member["id"],
@@ -636,7 +637,8 @@ class Live:
             doc["seq"] = seq        # "at" is to the second: two comments in one second keep the order they were made in
             self.db.live_comments.insert(doc)
             if not own:
-                self.mentions.mention(member, ref, body, anchor=cid, quote=quote, field=field or "", cause=seq, source=cid)
+                self.mentions.mention(member, ref, body, anchor=cid, quote=quote, field=field or "", cause=seq, source=cid,
+                                      note=bool(run))
             self.hub.following.commented(member, ref, cause=seq)
         return doc
 
