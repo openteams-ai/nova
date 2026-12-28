@@ -7,12 +7,13 @@ Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_d
 import json
 import re
 import urllib.parse
+from html import unescape
 
 import pytest
 
 from chrome_helper import NO_FRAMES_JS, after_load, app_css, chrome_json
 from conftest import UNTIL_JS, M, tree_org
-from dmstree import decide, doc, folder, pdf, proposal_template, read, ref, release, space, target
+from dmstree import ERRAND, decide, doc, errand, folder, in_force, link, pdf, proposal_template, read, ref, release, space, target
 from nova.web import assets
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
@@ -378,3 +379,162 @@ def test_shift_click_selects_a_stretch_and_a_selected_row_dragged_takes_the_othe
     assert len(order) == 4 and sorted(got["picked"]) == sorted(order[:3])                       # the stretch, not the fourth
     assert sorted(p["url"].split("/records/")[1].rsplit("/place", 1)[0] for p in got["posted"]) == sorted(order[:3])
     assert "Moved 3 items" in got["note"]
+
+
+# ------------------------------------------------------------------------------------------------ a record under its own kind (#572)
+@pytest.fixture
+def errands(dms):
+    """Document control and a type of the organization's own that sits in a space or under its own kind, beside its folders and documents."""
+    in_force(dms, ERRAND)
+    return dms
+
+
+def said(html: str, r: str, attr: str) -> str:
+    """What the row of ``r`` says in ``attr``, or ""."""
+    m = re.search(rf' {attr}="([^"]*)"', row_of(html, r))
+    return unescape(m.group(1)) if m else ""
+
+
+def kept(h, r: str) -> tuple:
+    rec = read(h, r)
+    return target(rec["owned_by"]), target(rec.get("parent"))
+
+
+def test_a_row_is_a_place_when_its_type_may_hold_one_the_member_moves_and_the_words_for_the_rest_are_said_once(errands, server):
+    h = errands
+    where = space(h, "Work")
+    top = folder(h, "rana", "Top", where)
+    d = ref(doc(h, "rana", "Hand washing", top))
+    a = ref(errand(h, "Paint the shed", where))
+    under, done = ref(errand(h, "Buy paint", a)), ref(errand(h, "Old one", where))
+    h.update_record(M(h, "rana"), done, {"status": "done"})
+    page = tree_html(server, "rana", h)
+    for r in (a, under):                                                    # with something under it, and with nothing
+        assert said(page, r, "data-move") == r and said(page, r, "data-type") == "Errand" and 'class="ot-grip"' in row_of(page, r)
+        assert said(page, r, "data-place") == r and said(page, r, "data-takes") == "Errand" and not said(page, r, "data-refuses")
+        assert f'data-moveto="{r}"' in page
+    assert "takes nothing new: it is closed" in json.loads(said(page, done, "data-refuses"))["Errand"]
+    assert said(page, ref(top), "data-takes").split() == ["Document", "DocumentFolder"]          # a folder holds no errand
+    assert said(page, ref(where), "data-takes").split() == ["Document", "DocumentFolder", "Errand"]
+    assert said(page, d, "data-move") == d and "data-place" not in row_of(page, d)                # a document holds nothing
+    words = json.loads(unescape(re.search(r'<div class="otree[^>]* data-not-a-place="([^"]*)"', page).group(1)))
+    assert words["Errand"] == "{place} is not a place an errand may be kept in." and set(words) == {"Document", "DocumentFolder", "Errand"}
+    assert page.count("is not a place") == len(words)                                             # once a type, never once a row
+    reader = tree_html(server, "liam", h)
+    assert a in reader and not any(x in reader for x in ("data-move", "data-place", "data-takes", "data-not-a-place"))
+
+
+def test_the_outline_of_a_space_draws_the_same_places_as_the_tree_beside_a_record(errands):
+    from nova.web.outline import outline_html
+    from nova.web.server import App
+    h = errands
+    a = ref(errand(h, "Paint the shed", space(h, "Work")))
+    rana = M(h, "rana")
+    page = outline_html(App(h), rana, h.outline(rana, "DocumentSpace"), "DocumentSpace")
+    assert said(page, a, "data-takes") == "Errand" and "{place} is not a place an errand" in unescape(page[:page.index(">")])
+
+
+def test_a_drop_on_a_row_with_nothing_under_it_moves_it_there_and_the_place_is_open(errands, server):
+    h = errands
+    where = space(h, "Work")
+    a, b = ref(errand(h, "Paint the shed", where)), ref(errand(h, "Buy paint", where))
+    tree = opened(tree_html(server, "rana", h))
+    n = h.db.record_versions.count({"type": "Errand", "id": b.split("/")[1]})
+    h.place(M(h, "rana"), b, a)
+    after = tree_html(server, "rana", h)                                    # as the server draws it once moved: the row folded
+    assert re.search(rf'<details data-id="{a}">', after)
+    h.place(M(h, "rana"), b, ref(where))
+    got = in_chrome(tree, f"""
+    window.TREE = {json.dumps(after)};
+    answers.push({{ ok: true, ref: "{b}", from: "{ref(where)}", to: "{a}", path: "Work › Paint the shed", title: "Buy paint" }});
+    const dt = new DataTransfer();
+    start(link("{b}"), dt);
+    out.takes = !row("{a}").classList.contains("ot-nodrop") && !row("{ref(where)}").classList.contains("ot-nodrop");
+    over(row("{a}"), dt);
+    out.lit = row("{a}").classList.contains("ot-over");
+    drop(row("{a}"), dt); end(link("{b}"), dt);
+    until(() => document.querySelector(".ot-note .ot-undo"), "the notice").then(() => {{
+      out.open = document.querySelector('details[data-id="{a}"]').open;
+      out.space = document.querySelector('details[data-id="{ref(where)}"]').open;
+      say();
+    }}).catch((e) => {{ out.error = e.message; say(); }});
+    """)
+    assert got["takes"] and got["lit"] and got["open"] and got["space"]     # what was moved is in sight
+    (post,) = got["posted"]
+    assert dict(urllib.parse.parse_qsl(post["body"])) == {"to": a} and "Moved" in got["note"] and "Work › Paint the shed" in got["note"]
+    code, _ = call(server, "POST", urllib.parse.urlparse(post["url"]).path, token(h, "rana"), form=dict(urllib.parse.parse_qsl(post["body"])))
+    assert code == 200 and kept(h, b) == (a, a) and h.db.record_versions.count({"type": "Errand", "id": b.split("/")[1]}) == n
+
+
+def test_a_drop_on_what_is_below_it_or_never_holds_it_posts_nothing_and_says_why(errands, server):
+    h = errands
+    where = space(h, "Work")
+    a = ref(errand(h, "Paint the shed", where))
+    b = ref(errand(h, "Buy paint", a))
+    c = ref(errand(h, "Compare prices", b))
+    d = ref(doc(h, "rana", "Hand washing", where))
+    tree = opened(tree_html(server, "rana", h))
+    key = h.key_of(a)
+    got = in_chrome(tree, f"""
+    drag(link("{a}"), row("{c}"));                        // onto what is two below it
+    out.below = document.querySelector(".ot-note").textContent;
+    const dt = new DataTransfer();
+    start(link("{d}"), dt);                               // a document over an errand
+    out.dimmed = row("{a}").classList.contains("ot-nodrop"); out.tip = row("{a}").title;
+    out.space = row("{ref(where)}").classList.contains("ot-nodrop");
+    over(row("{a}"), dt); drop(row("{a}"), dt); end(link("{d}"), dt);
+    out.never = document.querySelector(".ot-note").textContent;
+    drag(link("{c}"), row("{b}"));                        // onto where it is: nothing to ask
+    say();
+    """)
+    assert "It cannot be put in itself or inside itself." in got["below"] and got["posted"] == []
+    assert got["dimmed"] and not got["space"] and got["tip"] in got["never"]
+    with pytest.raises(Exception) as no:
+        h.place(M(h, "rana"), d, a)
+    assert got["tip"] == str(no.value) == f"{key} is not a place a controlled document may be kept in."   # the server's own words
+
+
+def test_move_to_by_keyboard_lists_what_may_hold_it_and_leaves_out_what_never_does(errands, server):
+    h = errands
+    where = space(h, "Work")
+    top = ref(folder(h, "rana", "Top", where))
+    d = ref(doc(h, "rana", "Hand washing", where))
+    a = ref(errand(h, "Paint the shed", where))
+    b, done = ref(errand(h, "Buy paint", a)), ref(errand(h, "Old one", where))
+    h.update_record(M(h, "rana"), done, {"status": "done"})
+    tree = opened(tree_html(server, "rana", h))
+    got = in_chrome(tree, HELPERS + f"""
+    answers.push({{ ok: true, ref: "{b}", from: "{a}", to: "{ref(where)}", path: "Work", title: "Buy paint" }});
+    link("{d}").focus(); key(link("{d}"), "m");
+    out.document = choices();
+    picker().querySelector(".ot-cancel").click();
+    link("{b}").focus(); key(link("{b}"), "m");
+    out.errand = choices();
+    const sel = picker().querySelector("select");
+    sel.value = "{ref(where)}";
+    key(sel, "Enter");
+    until(() => document.querySelector(".ot-note .ot-undo"), "the notice").then(say).catch((e) => {{ out.error = e.message; say(); }});
+    """)
+    kinds = lambda opts: {o["value"].split("/")[0] for o in opts}  # noqa: E731
+    assert kinds(got["document"]) == {"DocumentSpace", "DocumentFolder"} and top in {o["value"] for o in got["document"]}
+    assert kinds(got["errand"]) == {"DocumentSpace", "Errand"}
+    by = {o["value"]: o for o in got["errand"]}
+    assert not by[ref(where)]["off"] and by[a]["off"] and "(where it is)" in by[a]["text"]
+    assert by[done]["off"] and "it is closed" in by[done]["text"] and by[b]["off"] and "itself" in by[b]["text"]   # refused for now: listed, with why
+    assert [dict(urllib.parse.parse_qsl(p["body"])) for p in got["posted"]] == [{"to": ref(where)}]
+
+
+def test_where_a_row_is_now_is_read_from_the_row_above_it_not_from_a_place_beside_it(errands, server):
+    """An errand shown under a document, which holds none (made before its type was narrowed): dropped on the errand beside it, it is asked
+    for, not taken to be there already."""
+    h = errands
+    wide = {**ERRAND, "field": [{**ERRAND["field"][0], "target": ["Page"]}, *ERRAND["field"][1:]]}
+    in_force(h, wide)
+    where = space(h, "Work")
+    d = doc(h, "rana", "Hand washing", where)
+    first, second = (ref(errand(h, t, where, parent=link(d))) for t in ("Buy soap", "Fit a tap"))
+    in_force(h, ERRAND)
+    tree = opened(tree_html(server, "rana", h))
+    assert "data-place" not in row_of(tree, ref(d)) and re.search(rf'<details open data-id="{ref(d)}">', tree)
+    got = in_chrome(tree, f"""drag(link("{second}"), row("{first}")); say();""")
+    assert [dict(urllib.parse.parse_qsl(p["body"])) for p in got["posted"]] == [{"to": first}]

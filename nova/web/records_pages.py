@@ -1384,9 +1384,11 @@ class RecordPages:
         return self.hub.direct_owner(rec, rt)
 
     def _is_moved_field(self, rt, f: dict) -> bool:
-        """Whether ``f`` says where a record of ``rt`` is kept (its owner or its parent) in a tree of folders: a form of a
-        record already made leaves it out, and a save does not take it (``Hub.place`` moves it, with no new version)."""
-        return bool(rt is not None and self._folder_tree(rt) and rt.owner
+        """Whether ``f`` says where a record of ``rt`` is kept (its owner or its parent), for a type that is moved, not edited (``Hub.place``,
+        with no new version): a form of a record already made leaves it out, and a save does not take it. Only a type a side tree
+        draws (``Hub.side_tree_types``): its row there is what moves it. Any other keeps both on its form, its one way to move."""
+        from nova.places import moves_by_place
+        return bool(rt is not None and moves_by_place(self.hub, rt) and rt.id in self.hub.side_tree_types()
                     and f["path"] in (rt.owner["path"], (rt.field(rt.parent) or {}).get("path"), rt.parent))
 
     def _folder_tree(self, rt) -> bool:
@@ -4210,7 +4212,7 @@ class RecordPages:
         """A page being edited: the page itself is its editor, where it stood, with Save and Cancel in the bar."""
         me = req["me"]
         bar = self._page_bar(rt, rec, st, prose, True, url, edit_btn, cancel)
-        fields = self._editable(rt)
+        fields = [f for f in self._editable(rt) if not self._is_moved_field(rt, f)]   # where it is kept is moved, not edited
         page_title = rt.base_field("title")
         title_f = next((f for f in fields if page_title and f["name"] == page_title["name"]), None)
         texts = [f for f in fields if f["type"] == "markdown"]
@@ -4283,7 +4285,7 @@ class RecordPages:
         tree = Tree(self, nodes, current=ref, adds=adds, opened=(nav["top"],) if nav["top"] else (), me=me)
         tops = "".join(tree.draw(n) for n in nodes) or '<li class="ot-empty">None yet</li>'
         return (f'<nav class="subnav" aria-label="{e(label)} and pages"><div class="treenav">'
-                f'<div class="otree ot-nav ot-still" data-tree="{e(spaces[0] if spaces else "nav:" + rtype)}">{bar}'
+                f'<div class="otree ot-nav ot-still" data-tree="{e(spaces[0] if spaces else "nav:" + rtype)}"{tree.attrs()}>{bar}'
                 f'<ul class="ot-list ot-top" aria-label="{e(label)}">{tops}</ul></div></div></nav>')
 
     @staticmethod
@@ -4953,13 +4955,14 @@ class RecordPages:
     def _post_move_to_place(self, me, ref: str, to: str):
         """A record moved to another place (``Hub.place``): no new version, and nothing of what it says changes. Answers in JSON:
         the place it is in now (its path, as the member reads it), or why it was refused, in words."""
+        from nova.places import kept_at
         from .server import Rendered, _json
         hub = self.hub
         head = {"Content-Type": "application/json"}
         rt0 = hub.record_type(ref.split("/", 1)[0])
         try:
             before = hub.read_record(me, ref, raw=True)   # (one the member may not read is refused as opening it is)
-            was = schema.ref_of(schema.first(before, rt0.owner["path"])) if rt0 and rt0.owner else None
+            was = kept_at(rt0, before) if rt0 else None   # as the move notes it, so Undo goes back there
             rec = hub.place(me, ref, to)
         except (Denied, Invalid, NotFound) as exc:
             code = 409 if isinstance(exc, Conflict) else 403 if isinstance(exc, Denied) else 404 if isinstance(exc, NotFound) else 422
