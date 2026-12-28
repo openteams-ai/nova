@@ -44,7 +44,7 @@ from . import acting, export, keep, query, schema, sources, visibility, web_acce
 from . import views as viewmod
 from .db import utcnow
 from .hub import Conflict, Denied, HubError, Invalid, NotFound
-from .places import is_folder_tree
+from .places import moves_by_place
 from .store import Transient
 from . import decimals
 
@@ -523,9 +523,9 @@ REF_PATTERN = "^[A-Za-z][A-Za-z0-9]*/[A-Za-z0-9_.-]+$"
 
 
 def _is_place_field(hub, rt, f: dict) -> bool:
-    """Whether ``f`` says where a record of ``rt`` is kept (its owner or its parent) in a tree of folders: a move
+    """Whether ``f`` says where a record of ``rt`` is kept (its owner or its parent, for a type whose two are one place): a move
     (``move_to_place``) changes it, an update does not take it."""
-    return bool(is_folder_tree(hub, rt) and f["path"] in (rt.owner["path"], rt.parent, (rt.field(rt.parent) or {}).get("path")))
+    return bool(moves_by_place(hub, rt) and f["path"] in (rt.owner["path"], rt.parent, (rt.field(rt.parent) or {}).get("path")))
 
 
 # ================================================================================================ tools
@@ -601,14 +601,14 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                  "description": f"Change fields of {schema.a_an(lab.lower())}; fields left out stay as they are, null clears one.",
                  "inputSchema": _obj(uprops, ["id", "version"]),
                  "annotations": {**CHANGE, "title": f"Change {schema.a_an(lab.lower())}"}, "_call": ("update", rt.id)})
-        if is_folder_tree(hub, rt):   # where a record is kept: moved, never edited (``Hub.place``: no new version)
+        if moves_by_place(hub, rt):   # where a record is kept: moved, never edited (``Hub.place``: no new version)
             add({"name": "move_to_place", "title": "Move to another place",
-                 "description": "Move a record to another place (a space, or a folder) it may be kept in. Where a record "
+                 "description": "Move a record to another place (a space, a folder, or a record it may sit under) it may be kept in. Where a record "
                                 "is kept is not part of what it says: a move makes no new version and changes nothing of its "
                                 "content, signatures, approvals or state. A place that does not take it refuses, in words.",
                  "inputSchema": _obj({"ref": {"type": "string", "pattern": REF_PATTERN, "description": "the record to move (Type/id)"},
                                       "to": {"type": "string", "pattern": REF_PATTERN,
-                                             "description": "the space or folder to keep it in (Type/id)"}}, ["ref", "to"]),
+                                             "description": "the space, folder or record to keep it in (Type/id)"}}, ["ref", "to"]),
                  "annotations": {**CHANGE, "title": "Move to another place"}, "_call": ("move_to_place", None)})
         sibs = sorted(o.id for o in _types(hub, sid) if o.id != rt.id and not o.abstract
                       and hub.root_of(o) == hub.root_of(rt) and hub.may_create(member, o.id))

@@ -10554,20 +10554,22 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return data  # a rank that cannot be split further: left unplaced, to be dragged
 
     def place(self, member: dict, ref: str, to: str) -> dict:
-        """Move a record to another place (a space, or a folder) it may be kept in: ``to``, a reference ("Type/id"). Where a record is
-        kept is not part of what it says, so a move changes only the record's place links (its owner and, in a tree of folders,
-        its parent): it makes no version, and the version, the content, the signatures, the approvals and the state are as they
-        were, for a draft and for a record in force alike. It is one change on the track, ``record.moved`` (where it was, where it
-        is, by whom). The place's own rule (``Places.problem``) and every check of a write of the record are kept, and the
+        """Move a record to another place it may be kept in (a space, a folder, or another record it may sit under, as its type says:
+        ``places.moves_by_place``): ``to``, a reference ("Type/id"). Where a record is kept is not part of what it says, so a move
+        changes only the record's place links, both of them: its owner is the place, and so is its parent, or none where the place
+        is no record of its tree (a space). It makes no version, and the version, the content, the signatures, the approvals and
+        the state are as they were, for a draft and for a record in force alike. It is one change on the track, ``record.moved``
+        (where it was, where it is, by whom). The place's own rule (``Places.problem``) and every check of a write of the record are kept, and the
         member must be able to edit the record and read the place (a place in another space is one: where it is read is then
         the page's to ask about first). Moving it where it already is
         changes nothing. Refused, in words, and nothing is written. Returns the record as the member may read it."""
         ref = self.resolve_ref(ref) or ref
         rtype, rid = ref.split("/", 1)
         rt = self._type(rtype)
-        from .places import is_folder_tree
-        if not is_folder_tree(self, rt):
-            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} is not kept in a tree of folders, so it is not moved to a place")
+        from .places import kept_at, moves_by_place
+        if not moves_by_place(self, rt):
+            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} does not sit under the record that owns it, "
+                          f"so it is not moved to a place")
         self.require_writer(member, rt, f"move {self.records_words(rtype)} to another place")
         target = self.resolve_ref(to) or to
         with self.db:
@@ -10577,13 +10579,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rt = self.type_for(rt, before)
             self._check_reach_before(member, rt, ref, before)
             self.refuse_deleted(before, "moved")
-            was = schema.ref_of(schema.first(before, rt.owner["path"]))
+            was = kept_at(rt, before)
             if not isinstance(target, str) or "/" not in target or self.records.read(*target.split("/", 1)) is None:
                 raise Invalid(f"There is no place {to!r} to move it to.")
-            if target == was:
-                return self.redact(member, before)
             after = schema.put(before, rt.owner["path"], target)
-            after = {k: v for k, v in self.owner_follows_parent(rt, before, after).items() if v is not None}
+            if rt.parent != rt.owner["field"]:   # it leaves what it sat under, whatever that was, and sits under the place if that is in its tree
+                after = schema.put(after, rt.field(rt.parent)["path"], None)
+            after = {k: v for k, v in self.owner_follows_parent(rt, None, after).items() if v is not None}
+            links = lambda r: (schema.ref_of(schema.first(r, rt.owner["path"])), self.parent_of(rt, r))  # noqa: E731
+            if links(after) == links(before):
+                return self.redact(member, before)
             places = self.places()
             why = places.problem(rt, target, rec=before)
             if why:

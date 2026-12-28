@@ -1,16 +1,18 @@
 """Moving a record to another place (``Hub.place``, #194): where a record is kept is not part of what it says, so a move makes no
 version and changes nothing of its content, signatures, approvals or state. It is one ``record.moved`` event on the track,
 the History tells it as a move, a past revision keeps the place it had, the edit form no longer asks for the Location, and
-the MCP ``move_to_place`` tool (not ``update_``) is how an agent moves one. Everything is invented and built in code
-(tests/dmstree.py)."""
+the MCP ``move_to_place`` tool (not ``update_``) is how an agent moves one. A record that sits under its own kind (a note, an
+errand) is moved the same way (#572). Everything is invented and built in code (tests/dmstree.py, tests/notes.py)."""
 import json
 
 import pytest
 
-from nova.hub import Denied, Invalid
+from nova.hub import Denied, Invalid, member_ref
+from nova.places import is_folder_tree, moves_by_place
 
 from conftest import M, tree_org
-from dmstree import decide, doc, folder, pdf, proposal_template, read, ref, release, space, target
+from dmstree import ERRAND, decide, doc, errand, folder, in_force, link, pdf, proposal_template, read, ref, release, space, target
+from notes import named, notes  # noqa: F401 - a fixture: dms and its test data, with a few notes in notebooks
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
@@ -193,3 +195,123 @@ def test_the_place_endpoint_moves_one_and_answers_in_json_with_the_new_path_or_t
     code, body = call(server, "POST", f"/records/{d}/place", liam, form={"to": ref(one)})          # no Edit
     got = json.loads(body) if isinstance(body, str) else body
     assert code == 403 and not got["ok"] and target(read(h, d)["owned_by"]) == ref(two)
+
+
+# ------------------------------------------------------------------------------------------------ a record under its own kind (#572)
+def kept(h, r: str) -> tuple:
+    """The record's owner and its parent."""
+    rec = read(h, r)
+    return target(rec["owned_by"]), target(rec.get("parent"))
+
+
+def note(h, title: str, owner, **more) -> str:
+    return ref(h.create_record(M(h, "rana"), "Note", {"title": title, "owned_by": link(owner), **more}))
+
+
+def answered(server, h, r: str, to: str, who: str = "rana") -> tuple[int, dict]:
+    code, body = call(server, "POST", f"/records/{r}/place", token(h, who), form={"to": to})
+    return code, json.loads(body) if isinstance(body, str) else body
+
+
+# owned by a space alone and sitting under its own kind: its owner and its parent are two different things
+STAGE = {"id": "Stage", "extends": "Page", "owner": "DocumentSpace", "key": "STG", "label": "Stage", "plural": "Stages", "scheme": "documents",
+         "field": [{"name": "parent", "type": "reference", "target": ["Stage"], "rel": "parent"}]}
+# its parent may be any page, most of which may not own it
+SCRAP = {**STAGE, "id": "Scrap", "owner": ["DocumentSpace", "Scrap"], "key": "SCR", "label": "Scrap", "plural": "Scraps", "field": []}
+# its owners are its tree
+ROUND = {"id": "Round", "owner": ["DocumentSpace", "Round"], "parent": "owned_by", "key": "RND", "label": "Round", "plural": "Rounds",
+         "scheme": "documents", "title": "{title}", "field": [{"name": "title", "required": True}]}
+
+
+def test_which_types_are_moved_is_read_from_the_type(notes):  # noqa: F811
+    h = notes[0]
+    in_force(h, ERRAND, STAGE, SCRAP, ROUND)
+    moved = {t for t, rt in h.record_types().items() if moves_by_place(h, rt)}
+    trees = {t for t, rt in h.record_types().items() if is_folder_tree(h, rt)}
+    assert trees == {"Document", "DocumentFolder", "DocumentPackage", "Template"} and moved == trees | {"Note", "Errand", "Round"}
+
+
+def test_a_note_moves_under_another_and_back_to_its_notebook_both_links_and_no_version(notes, server):  # noqa: F811
+    h = notes[0]
+    book = named(h, "Workshop handbook")["owned_by"]["reference"]
+    a, b = note(h, "Paint", book), note(h, "Brushes", book)
+    c = note(h, "Prices", b)
+    before, n = read(h, b), versions(h, b)
+    code, got = answered(server, h, b, a)
+    now = read(h, b)
+    assert code == 200 and got["ok"] and got["from"] == book and got["to"] == a and "Paint" in got["path"]
+    assert kept(h, b) == (a, a) and content(now) == content(before) and now["meta"] == before["meta"] and versions(h, b) == n
+    assert kept(h, c) == (b, b) and h.owner_chain(read(h, c)) == [b, a, book]                      # what is under it comes along
+    (ev,) = moves(h, b)
+    assert ev["data"] == {"from": book, "to": a, "field": "owned_by"} and ev["actor"] == "rana"
+    assert not h.db.events.count({"action": {"$in": ["record.updated", "record.owner_changed"]}, "subject": b})
+    (said,) = [r for r in h.history_rows(M(h, "rana"), b) if r["change"] == "Moved"]
+    assert "Workshop" in said["before"] and "Paint" in said["after"]
+    code, got = answered(server, h, b, got["from"])                                                # Undo: at the top of the notebook
+    assert code == 200 and got["from"] == a and kept(h, b) == (book, None) and versions(h, b) == n
+    h.place(M(h, "rana"), b, book)
+    assert len(moves(h, b)) == 2                                                                   # there already: nothing to do
+
+
+def test_a_note_is_not_moved_into_itself_or_under_what_is_below_it(notes, server):  # noqa: F811
+    h = notes[0]
+    book = named(h, "Workshop handbook")["owned_by"]["reference"]
+    a = note(h, "Paint", book)
+    b = note(h, "Brushes", a)
+    c = note(h, "Prices", b)
+    for to in (a, b, c):
+        code, got = answered(server, h, a, to)
+        assert code == 422 and not got["ok"] and "itself, or inside it" in got["error"]
+    assert kept(h, a) == (book, None) and not moves(h, a)
+
+
+def test_a_record_that_is_done_takes_none_and_what_never_holds_it_says_so(dms):
+    h = dms
+    in_force(h, ERRAND)
+    where = space(h, "Work")
+    a, done = ref(errand(h, "Paint the shed", where)), ref(errand(h, "Old one", where))
+    h.update_record(M(h, "rana"), done, {"status": "done"})
+    top, d = ref(folder(h, "rana", "Top", where)), ref(doc(h, "rana", "Hand washing", where))
+    for r, to, why in ((a, done, "takes nothing new: it is closed"), (a, top, "is not a place an errand may be kept in"),
+                       (a, d, "is not a place an errand may be kept in"), (d, a, "is not a place a controlled document may be kept in")):
+        with pytest.raises(Invalid, match=why):
+            h.place(M(h, "rana"), r, to)
+    assert kept(h, a) == (ref(where), None) and kept(h, d) == (ref(where), None) and not moves(h, a) and not moves(h, d)
+
+
+def test_someone_who_may_not_edit_a_note_does_not_move_it(notes, server):  # noqa: F811
+    h = notes[0]
+    book = named(h, "Workshop handbook")["owned_by"]["reference"]
+    a, b = note(h, "Paint", book), note(h, "Brushes", book)
+    h.authz.delete([("group:document-author", "member", member_ref("liam"))])
+    code, got = answered(server, h, b, a, who="liam")
+    assert code == 403 and not got["ok"] and kept(h, b) == (book, None) and not moves(h, b)
+
+
+def test_a_move_puts_right_an_owner_and_a_parent_that_differ(notes, server):  # noqa: F811
+    h = notes[0]
+    book, other = (named(h, t)["owned_by"]["reference"] for t in ("Workshop handbook", "IT and systems"))
+    a, b = note(h, "Paint", book), note(h, "Brushes", book)
+    for to, now in ((other, (other, None)), (book, (book, None)), (b, (b, b)), (a, (a, a))):
+        r = note(h, "Prices", book, parent=link(a))
+        assert kept(h, r) == (book, a)                      # made with both: its notebook owns it, and it is shown under a note
+        code, got = answered(server, h, r, to)
+        assert code == 200 and kept(h, r) == now and got["from"] == a, to
+        assert [(e["data"]["from"], e["data"]["to"]) for e in moves(h, r)] == [(a, to)]
+        code, got = answered(server, h, r, got["from"])     # Undo: under the note, where it was shown
+        assert code == 200 and kept(h, r) == (a, a)
+
+
+def test_a_record_whose_owners_are_its_tree_moves_and_one_whose_parent_is_not_its_owner_does_not(dms):
+    h = dms
+    in_force(h, STAGE, SCRAP, ROUND)
+    rana, where = M(h, "rana"), space(h, "Work")
+    make = lambda t, title: ref(h.create_record(rana, t, {"title": title, "owned_by": link(where)}))  # noqa: E731
+    one, two = make("Round", "Morning"), make("Round", "Evening")
+    h.place(rana, two, one)
+    assert target(read(h, two)["owned_by"]) == one and len(moves(h, two)) == 1
+    for t in ("Stage", "Scrap"):
+        first, second = make(t, "First"), make(t, "Second")
+        with pytest.raises(Invalid, match="does not sit under the record that owns it"):
+            h.place(rana, second, first)
+        assert not moves(h, second)

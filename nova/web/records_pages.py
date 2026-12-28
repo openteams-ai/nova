@@ -4953,13 +4953,14 @@ class RecordPages:
     def _post_move_to_place(self, me, ref: str, to: str):
         """A record moved to another place (``Hub.place``): no new version, and nothing of what it says changes. Answers in JSON:
         the place it is in now (its path, as the member reads it), or why it was refused, in words."""
+        from nova.places import kept_at
         from .server import Rendered, _json
         hub = self.hub
         head = {"Content-Type": "application/json"}
         rt0 = hub.record_type(ref.split("/", 1)[0])
         try:
             before = hub.read_record(me, ref, raw=True)   # (one the member may not read is refused as opening it is)
-            was = schema.ref_of(schema.first(before, rt0.owner["path"])) if rt0 and rt0.owner else None
+            was = kept_at(rt0, before) if rt0 else None   # as the move notes it, so Undo goes back there
             rec = hub.place(me, ref, to)
         except (Denied, Invalid, NotFound) as exc:
             code = 409 if isinstance(exc, Conflict) else 403 if isinstance(exc, Denied) else 404 if isinstance(exc, NotFound) else 422

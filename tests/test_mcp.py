@@ -699,3 +699,22 @@ def test_update_does_not_take_a_place_and_move_to_place_moves_with_no_new_versio
     assert hub.db.events.count({"action": "record.moved", "subject": made["ref"]}) == 1
     bad = call(hub, "dms", "jo", "move_to_place", {"ref": made["ref"], "to": made["ref"]})
     assert bad["isError"]                                                                   # not into itself, or a place that is none
+
+
+def test_a_type_that_sits_under_its_own_kind_is_moved_not_updated_and_one_whose_parent_is_not_its_owner_is_updated(hub):
+    from dmstree import ERRAND, in_force, link
+    install_dms(hub)
+    in_force(hub, ERRAND, {**ERRAND, "id": "Stage", "owner": "DocumentSpace", "key": "STG", "label": "Stage", "plural": "Stages",
+                           "field": [{**ERRAND["field"][0], "target": ["Stage"]}, ERRAND["field"][1]]})
+    hub.set_roles(M(hub, "rana"), "jo", M(hub, "jo")["roles"] + ["document-author"])
+    hub.approve_roles(M(hub, "amara"), "jo")
+    jo = {t["name"]: t for t in mcp.tools(hub, "organization", M(hub, "jo"))}
+    takes = lambda name: set(jo[name]["inputSchema"]["properties"]) & {"owned_by", "parent"}  # noqa: E731
+    assert not takes("update_errand") and takes("create_errand") == {"owned_by", "parent"} and "move_to_place" in jo
+    assert takes("update_stage") == {"owned_by", "parent"}                                   # no other way to move one
+    where = a_document_space(hub)
+    one, two = (hub.create_record(M(hub, "jo"), "Errand", {"title": t, "owned_by": link(where)}) for t in ("Paint", "Brushes"))
+    out = call(hub, "organization", "jo", "move_to_place", {"ref": f"Errand/{two['id']}", "to": f"Errand/{one['id']}"})
+    assert not out["isError"] and out["structuredContent"]["version"] == two["meta"]["versionId"], out
+    now = hub.records.read("Errand", two["id"])
+    assert now["owned_by"] == now["parent"] == f"Errand/{one['id']}"
