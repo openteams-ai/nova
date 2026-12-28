@@ -185,9 +185,9 @@ def _lit(page: bytes) -> list[str]:
     return re.findall(r'<a class="nav on" href="([^"]+)"', page.decode())
 
 
-def test_overview_is_lit_on_its_own_page_only(yard):  # noqa: F811
+def test_organization_is_lit_on_its_own_page_only(yard):  # noqa: F811
     hub, _ = yard
-    assert _lit(_get(hub, "una", "/settings")[2]) == ["/settings"]
+    assert _lit(_get(hub, "una", "/settings")[2]) == _lit(_get(hub, "una", "/settings/organization")[2]) == ["/settings"]
     assert _lit(_get(hub, "una", "/settings/access")[2]) == ["/settings/access"]
     code, _, page = _get(hub, "mel", "/settings/access")          # not hers to read: a clean refusal that lights nothing
     assert code == 403 and _lit(page) == []
@@ -197,9 +197,10 @@ def test_overview_is_lit_on_its_own_page_only(yard):  # noqa: F811
 
 def test_the_access_report_is_described_as_the_report_of_who_looked_at_a_file(yard):  # noqa: F811
     hub, _ = yard
-    page = _text(_get(hub, "una", "/settings")[2])
-    assert "who opened, changed or exported a file, and when" in page and "who may read and write what" not in page
-    assert "Who may do what" in page
+    page = _get(hub, "una", "/settings")[2].decode()
+    said = dict(re.findall(r'<a class="nav" href="([^"]+)" title="([^"]+)"', page))   # each setting says what it holds
+    assert said["/access"] == "who opened, changed or exported a file, and when" and "who may read and write what" not in page
+    assert "Who may do what" in _text(page.encode()) and "" not in said.values()
 
 
 # ---------------------------------------------------------------------------------------------- refusals name groups

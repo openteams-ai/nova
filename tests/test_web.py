@@ -1433,9 +1433,9 @@ def test_start_work_picks_a_record_type_and_settings_live_in_the_organization_me
     assert 'href="/records/DocumentSpace"' in side                    # a module's shortcut is in the sidebar
     assert 'href="/start" data-modal accesskey="c"' in home
     code, page = call(server, "GET", "/settings", rana)
-    assert code == 200 and "Record types" in page and "Track" in page and 'class="admin-cards"' in page
+    assert code == 200 and "Record types" in page and "Track" in page and 'action="/settings/organization"' in page
     jo = call(server, "GET", "/settings", token(hub, "jo", by="jo"))[1]
-    assert "Record types" in jo and "/track" not in jo   # audit is for policy owners, in the sidebar and the cards
+    assert "Record types" in jo and "/track" not in jo   # audit is for policy owners
     reg = call(server, "GET", "/customers", token(hub, "jo"))[1]
     assert 'class="tabs form-tabs"' in reg                       # a screen in parts is tabs (the script shows one)
 
@@ -1636,7 +1636,7 @@ def test_settings_pages_have_the_work_pages_shell_and_list_the_settings_in_its_s
     shell = ('<button type="button" class="menu-toggle"', 'class="avatar-menu organization-menu"', '<form class="search" action="/search"',
              'href="/start" data-modal accesskey="c"', '<div class="shell', '<div class="col-resizer" data-col="side"',
              '<button type="button" class="pane-toggle" data-col="side"', '<main id="main"')
-    for path, lit in [("/settings", "/settings"), ("/team", "/team"), ("/team/new", "/team"), ("/team/jo", "/team"),
+    for path, lit in [("/settings", "/settings"), ("/settings/organization", "/settings"), ("/team", "/team"), ("/team/new", "/team"), ("/team/jo", "/team"),
                       ("/modules", "/modules"), ("/workflows", "/workflows"), ("/workflows/workshop-customer-question", "/workflows"),
                       ("/define/types", "/define/types"), ("/define/types/Customer", "/define/types"),
                       ("/define/views", "/define/views"), ("/blocks", "/blocks"), ("/actions", "/actions"), ("/actions/new", "/actions"),
@@ -1686,13 +1686,36 @@ def test_the_older_address_of_the_organization_settings_page_goes_to_the_new_one
     assert exc.value.code == 303 and exc.value.headers["Location"] == "/settings/organization"
 
 
+def test_the_settings_open_on_the_organization_a_form_for_its_policy_owners_and_facts_for_everyone_else(hub, server):
+    """``/settings`` is the organization's page, and ``/settings/organization`` the same one. A policy owner has it in a form,
+    with the logo and the export; everyone else reads the same facts with no form, and what they send is refused."""
+    rana, jo = token(hub, "rana"), token(hub, "jo")
+    hub.set_organization(M(hub, "rana"), {"phone": "902-555-0100", "address": "1 Harbour St", "timezone": "America/Halifax",
+                                          "escalation_role": "workshop-manager", "shortcuts": ["Customer", "start:workshop-customer-question"]})
+    main = lambda page: html.unescape(page.split('<main id="main"', 1)[1])
+    start = hub.workflow("workshop-customer-question")[0].title
+    for path in ("/settings", "/settings/organization"):
+        own, read = (main(call(server, "GET", path, who)[1]) for who in (rana, jo))
+        for form in ("", "/logo", "/export"):
+            assert f'action="/settings/organization{form}"' in own, (path, form)
+        assert not re.search("<(form|input|select|textarea|button)", read), path
+        for fact in (hub.organization["name"], "902-555-0100", "1 Harbour St", "America/Halifax", "Word and Excel", "PIPEDA",
+                     "Who the organization is", "About this organization"):
+            assert fact in own and fact in read, (path, fact)
+        said = dict(re.findall(r'<tr><th scope="row">([^<]*)</th><td>([^<]*)</td></tr>', read.split('id="organization-facts"', 1)[1]))
+        assert said["Hears when work is stuck"] == next(r["name"] for r in hub.roles() if r["id"] == "workshop-manager")
+        assert said["Shortcuts"] == f"{hub.record_type('Customer').plural}, Start {start}" and said["Short code"] == hub.organization_code()
+        assert said["Longest one search may take"] == "2 seconds" and "Email" not in said   # what is not set has no row
+    before = hub.organization
+    for path, form in [("", {"name": "Taken over"}), ("", {"name": ""}), ("/logo", {"remove": "1"}), ("/logo", {}), ("/export", {})]:
+        assert call(server, "POST", f"/settings/organization{path}", jo, form=form)[0] == 403, (path, form)
+    assert hub.organization == before
+
+
 def test_a_policy_owner_changes_the_organization_on_its_settings_page(hub, server):
     """The organization's name, code, contact details, who hears when work is stuck and its shortcuts are a page in the
     settings for its policy owners; who the organization is (its law, where data stays) is shown and fixed."""
-    rana, jo = token(hub, "rana"), token(hub, "jo")
-    assert 'href="/settings/organization"' in _settings_column(call(server, "GET", "/settings", rana)[1])
-    assert 'href="/settings/organization"' not in _settings_column(call(server, "GET", "/settings", jo)[1])
-    assert call(server, "GET", "/settings/organization", jo)[0] == 403
+    rana = token(hub, "rana")
     page = html.unescape(call(server, "GET", "/settings/organization", rana)[1])
     assert _settings_column(page) and "Who the organization is" in page and "PIPEDA" in page
     assert 'name="data_residency"' not in page and 'name="privacy_law"' not in page
@@ -2955,8 +2978,8 @@ def test_set_up_pages_a_member_may_not_change_are_marked_view_only(hub, server):
     page = html.unescape(call(server, "GET", "/settings", token(hub, "sam"))[1])
     assert "View only" in page
     setup = page.split("Set up", 1)[1].split("View only", 1)[0]
-    assert 'href="/team"' in setup and 'href="/workflows"' not in setup
-    assert 'href="/workflows"' in page.split("View only", 1)[1]
+    assert 'href="/team"' in setup and 'href="/workflows"' not in setup and 'href="/settings"' not in setup
+    assert 'href="/workflows"' in page.split("View only", 1)[1] and 'href="/settings"' in page.split("View only", 1)[1]
     owner = html.unescape(call(server, "GET", "/settings", token(hub, "rana"))[1])
     assert "View only" not in owner
 

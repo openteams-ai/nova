@@ -294,7 +294,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         R("POST", r"/blocks/(?P<bid>[\w-]+)/(?P<ver>\d+)/(?P<verb>approve|withdraw)", self.post_block_verb)
         R("GET", r"/start/(?P<wid>[a-z][a-z0-9-]*)", self.page_start_one)
         R("GET", r"/team/new", self.page_team_new)
-        R("GET", r"/settings", self.page_admin)
+        R("GET", r"/settings", self.page_organization)   # the settings open on the organization
         R("GET", r"/settings/organization", self.page_organization)
         R("GET", r"/settings/practice", self.page_practice_moved)  # the older address of the organization's settings
         R("POST", r"/settings/organization", self.post_organization)
@@ -1143,11 +1143,11 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 f'<main id="main" tabindex="-1"{" class=bleed" if bleed else ""}>{page}{foot}</main></div></body></html>')
 
     def _settings(self, me) -> list[tuple[str, list[tuple[str, str, str, str]]]]:
-        """The organization's settings, grouped: how it works (set up) and what it did (audit), each link with an icon. The
-        sidebar of a settings page and the settings landing list them; the work sidebar keeps to the work."""
+        """The organization's settings, grouped: how it works (set up) and what it did (audit), each link with what it holds
+        and an icon. The sidebar of a settings page lists them; the work sidebar keeps to the work."""
         owner = bool(me and self.hub.is_policy_owner(me))
-        setup = ([("/settings/organization", "Organization", "its name, code, contact details and time zone", "organization")]
-                 if owner else []) + [("/team", "Team", "who works here, the groups they are in and their owners", "team"),
+        setup = [("/settings", "Organization", "its name, code, contact details and time zone", "organization"),
+                 ("/team", "Team", "who works here, the groups they are in and their owners", "team"),
                  ("/modules", "Modules", "what the organization has installed", "module"),
                  ("/workflows", "Workflows", "how work moves, step by step", "flow"),
                  ("/define/types", "Record types", "what the organization keeps records of", "type"),
@@ -1183,10 +1183,6 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         setup = setup if owner else [x for x in setup if x[0] == "/team"]
         return [g for g in (("Set up", setup), ("View only", view), ("Audit", audit)) if g[1]]
 
-    SETTINGS_GROUPS = {"Set up": "How the organization works: its people, what it keeps and how work moves.",
-                       "View only": "How the organization is set up. A policy owner installs and approves changes to "
-                                    "these; you may read them, and propose a change where a page offers one.",
-                       "Audit": "What the organization did, and who may see what."}
     # the settings pages: the sidebar lists the settings there, in place of the work
     ADMIN_PREFIXES = ("/settings", "/team", "/modules", "/workflows", "/define", "/blocks", "/actions", "/track", "/access",
                       "/outbox")
@@ -1218,27 +1214,6 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 f'hidden><div class="menu-head"><b>{e(p.get("name", "Nova"))}</b>'
                 f'<span>{e(p.get("kind", "").replace("-", " "))}</span></div>' + item("/settings", "Organization settings")
                 + item("/", "Home") + '</div></div>')
-
-    def page_admin(self, req):
-        """The settings landing: each group in a line, and its items as cards."""
-        me, p = req["me"], self.hub.organization
-        body = []
-        for g, links in self._settings(me):
-            body.append(f'<section class="admin-group"><h2>{e(g)}</h2><p class="muted">{e(self.SETTINGS_GROUPS.get(g, ""))}'
-                        f'</p><ul class="admin-cards">' + "".join(
-                            f'<li><a href="{e(h)}"><svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[ic]}</svg>'
-                            f'<b>{e(w)}</b><span class="muted">{e(d)}</span></a></li>' for h, w, d, ic in links)
-                        + "</ul></section>")
-        facts = [("Name", p.get("name")), ("Kind", (p.get("kind") or "").replace("-", " ")), *self._pack_facts(),
-                 ("Privacy law", p.get("privacy_law")), *self._residency_facts(p)]
-        rows = "".join(f"<tr><th>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in facts if v)
-        if rows:
-            edit = (' <a href="/settings/organization">Change the organization\'s settings</a>'
-                    if self.hub.is_policy_owner(me) else "")
-            body.append('<section class="admin-group"><h2>Organization</h2><p class="muted">Who the organization is comes from '
-                        f'its overlay.{edit}</p><table class="kv">{rows}</table></section>')
-        body.append(self._about_card())
-        return self.layout(req, "Settings", "".join(body))
 
     def _about_card(self) -> str:
         """What the organization is built from, read-only: the base, each module with its version and the overlay with its.
@@ -1284,12 +1259,48 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         raise Redirect("/settings/organization")
 
     def page_organization(self, req, error: str = "", done: bool | str = False, kept: dict | None = None):
-        """The organization's own settings, for its policy owners: its name and contact details, who hears when work is
-        stuck, and the shortcuts on the work sidebar. Who the organization is (its law, where data stays) is shown, fixed."""
-        me = req["me"]
-        if not self.hub.is_policy_owner(me):
-            raise Denied("only a policy owner changes the organization's settings")
+        """Where the settings open (``/settings``; ``/settings/organization`` is the same page): the organization's name and
+        contact details, who hears when work is stuck, and the shortcuts on the work sidebar. A policy owner has them in a
+        form, with the logo and the export; everyone else reads them. Who the organization is (its law, where data stays)
+        and what it is built from are shown, fixed."""
         p = {**self.hub.organization, **(kept or {})}
+        fixed = [("Kind", (p.get("kind") or "").replace("-", " ")), *self._pack_facts(),
+                 ("Jurisdiction", p.get("jurisdiction")), ("Privacy law", p.get("privacy_law")),
+                 *self._residency_facts(p)]
+        rows = "".join(f"<tr><th>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in fixed if v)
+        mods = "".join(f'<tr><th scope="row">{e(name)} <span class="muted">({e(mid)})</span></th><td>{e(why)}</td></tr>'
+                       for mid, (name, why) in self.module_reasons().items())
+        body = ((self._organization_form(p, kept, error, done) if self.hub.is_policy_owner(req["me"])
+                 else self._organization_facts(p)) +
+                f'<section class="admin-group"><h2>Who the organization is</h2><p class="muted">From its overlay: these change '
+                f'only when a policy owner reviews an upgrade of it and another puts it into force.</p>'
+                f'<table class="kv">{rows}</table>'
+                + (f'<h3>Its modules, and why each is here</h3><table class="kv" id="organization-modules">{mods}</table>'
+                   if mods else "") + '</section>' + self._about_card())
+        return self.layout(req, "Organization", body, crumbs=[(None, "Settings"), (None, "Organization")])
+
+    def _organization_facts(self, p: dict) -> str:
+        """What the form holds, as it is read by whoever may not change it."""
+        hub = self.hub
+        names = {r["id"]: r["name"] for r in hub.roles()}
+        ticked = hub.blank_kinds()
+        blanks = [f"{lbl} (.{k})" for k, (lbl, _) in hooks.blank_kinds(hub.pack).items() if k in ticked]
+        starts = {"start:" + w.id: f"Start {w.title or w.id}" for w in (x["workflow"] for x in hub.workflows())}
+        types = {t.id: t.plural for t in hub.record_types().values()}
+        shorts = [{**types, **starts}.get(x) for x in p.get("shortcuts") or []]
+        facts = [*((label, self._code() if k == "code" else p.get(k)) for k, label, *_ in self.ORGANIZATION_FIELDS),
+                 ("Hears when work is stuck", names.get(p.get("escalation_role"))),
+                 *([("Ask before joining", "yes" if p.get("ask_to_join") else "no")] if self.signed_in_by else []),
+                 ("Exports are made as", hub.OFFICE_FORMATS[hub.office_format()]), ("Blank files offered", ", ".join(blanks)),
+                 ("Longest one search may take", f"{hub.search_ms() // 1000} seconds"),
+                 ("Shortcuts", ", ".join(x for x in shorts if x))]
+        rows = "".join(f'<tr><th scope="row">{e(k)}</th><td>{e(v)}</td></tr>' for k, v in facts if v)
+        return ('<section class="admin-group"><h2>The organization</h2><p class="muted">A policy owner changes these, and what is '
+                'listed under View only: you may read them, and propose a change where a page offers one.</p>'
+                f'<table class="kv" id="organization-facts">{rows}</table></section>')
+
+    def _organization_form(self, p: dict, kept: dict | None, error: str, done: bool | str) -> str:
+        """The organization's settings in a form, and beside it the logo and the export: for its policy owners."""
         err = f'<div class="error" role="alert" tabindex="-1">{e(error)}</div>' if error else ""
         ok = (f'<div class="ok" role="status">{e(done) if isinstance(done, str) else "The organization&#x27;s settings are saved."}'
               f'</div>' if done else "")
@@ -1344,14 +1355,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             + ('<form method="post" action="/settings/organization/logo" class="filters">'
                '<input type="hidden" name="remove" value="1"><button>Remove the logo</button></form>' if logo else "")
             + '</section>')
-        fixed = [("Kind", (p.get("kind") or "").replace("-", " ")), *self._pack_facts(),
-                 ("Jurisdiction", p.get("jurisdiction")), ("Privacy law", p.get("privacy_law")),
-                 *self._residency_facts(p)]
-        rows = "".join(f"<tr><th>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in fixed if v)
-        reasons = self.module_reasons()
-        mods = "".join(f'<tr><th scope="row">{e(name)} <span class="muted">({e(mid)})</span></th><td>{e(why)}</td></tr>'
-                       for mid, (name, why) in reasons.items())
-        body = (f'{ok}{err}<form method="post" action="/settings/organization" class="card settings stack" style="max-width:760px">'
+        return (f'{ok}{err}<form method="post" action="/settings/organization" class="card settings stack" style="max-width:760px">'
                 f'<h2>The organization</h2>{"".join(inputs)}<datalist id="tz-list">{tzs}</datalist>'
                 f'<h2>When work is stuck</h2><div class="field"><label>Who hears<select name="escalation_role" '
                 f'aria-describedby="h-esc">{roles}</select></label><small class="help" id="h-esc">the group told when a '
@@ -1372,13 +1376,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                                   if starts else "")
                 + '<input type="hidden" name="_shortcuts" value="1"><div class="filters"><button class="primary">'
                 f'Save the organization\'s settings</button><a class="btn" href="/settings">Cancel</a></div></form>'
-                + logo_card + self.EXPORT_CARD +
-                f'<section class="admin-group"><h2>Who the organization is</h2><p class="muted">From its overlay: these change '
-                f'only when a policy owner reviews an upgrade of it and another puts it into force.</p>'
-                f'<table class="kv">{rows}</table>'
-                + (f'<h3>Its modules, and why each is here</h3><table class="kv" id="organization-modules">{mods}</table>'
-                   if mods else "") + '</section>')
-        return self.layout(req, "Organization", body, crumbs=[("/settings", "Settings"), (None, "Organization")])
+                + logo_card + self.EXPORT_CARD)
 
     def _joining_field(self, asks) -> str:
         """Whether someone new waits for an admin: asked only where a gateway signs people in (elsewhere an admin adds
@@ -1434,6 +1432,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
     def post_organization_logo(self, req):
         """Set or remove the organization's logo. Upload: multipart/form-data with the file in the field ``logo``.
         Remove: a plain form with ``remove=1``."""
+        self.hub.require(req["me"], "policy_owner", "organization:main", "change the organization's logo")
         sent = (req.get("headers") or {}).get("content-type", "").lower().startswith("multipart/form-data")
         try:
             if sent:
@@ -1581,10 +1580,10 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         return e(legal)
 
     @staticmethod
-    def _side_link(href: str, label: str, icon: str, on: bool = False, count: str = "") -> str:
-        """One link of the sidebar, ``count`` (HTML) at its end. Between the zero bytes: the rail's mark for a link whose
-        icon another link shares, which ``_monograms`` settles once they are all drawn."""
-        cur = ' aria-current="page"' if on else ""
+    def _side_link(href: str, label: str, icon: str, on: bool = False, count: str = "", tip: str = "") -> str:
+        """One link of the sidebar, ``count`` (HTML) at its end, ``tip`` in its tooltip. Between the zero bytes: the rail's mark
+        for a link whose icon another link shares, which ``_monograms`` settles once they are all drawn."""
+        cur = (' aria-current="page"' if on else "") + (f' title="{e(tip)}"' if tip else "")
         return (f'<a class="nav{" on" if on else ""}" href="{e(href)}"{cur}><svg viewBox="0 0 24 24" aria-hidden="true">'
                 f'{ICONS[icon]}</svg><span class="nav-t">{e(label)}</span>'
                 f'\x00{icon}\x00{e(label)}\x00{count}</a>')
@@ -1593,16 +1592,15 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         """The sidebar of a settings page: the way back to the work, then every setting the person may open under its group's
         heading, the closest one lit."""
         path = (req.get("path") or "/").rstrip("/") or "/"
+        path = "/settings" if path == "/settings/organization" else path   # one page, two addresses
         groups = self._settings(me)
-        hrefs = ["/settings"] + [h for _, links in groups for h, *_ in links]
-        # (Overview is lit on its own page only: a page the person may not open, or none that exists, lights nothing)
-        hits = [h for h in hrefs if path == h or (h != "/settings" and path.startswith(h + "/"))]
+        # (Organization is lit on its own page only: a page the person may not open, or none that exists, lights nothing)
+        hits = [h for _, links in groups for h, *_ in links if path == h or (h != "/settings" and path.startswith(h + "/"))]
         best = max(hits, key=len) if hits else None
-        parts = [self._side_link("/", "Back to work", "back"),   # a search of the settings goes under it (#588)
-                 self._side_link("/settings", "Overview", "settings", best == "/settings")]
+        parts = [self._side_link("/", "Back to work", "back")]   # a search of the settings goes under it (#588)
         for i, (g, links) in enumerate(groups):
             parts.append(f'<div role="group" aria-labelledby="set-{i}"><div class="sec" id="set-{i}">{e(g)}</div>'
-                         + "".join(self._side_link(h, w, ic, h == best) for h, w, _, ic in links) + "</div>")
+                         + "".join(self._side_link(h, w, ic, h == best, tip=d) for h, w, d, ic in links) + "</div>")
         return self._monograms(self._side_column("Settings", parts))
 
     def _side_column(self, name: str, parts: list[str]) -> str:

@@ -274,16 +274,9 @@ padding:0 8px;min-width:24px;text-align:center}
 details.cancel-work>summary{list-style:none;cursor:pointer}details.cancel-work>summary::-webkit-details-marker{display:none}details.cancel-work[open]>summary{margin-bottom:8px}
 .side .legal{margin:24px 12px 0;font-size:12px;line-height:16px;color:var(--subtlest)}
 main{padding:24px 32px 32px;min-width:0}main:focus{outline:none}
-/* ---- the settings pages: a page in groups, and the landing's cards */
-.admin-cards svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* ---- the settings pages: a page in groups */
 .admin-group{margin:0 0 24px}.admin-group h2{font-size:16px;line-height:20px;margin:0 0 2px}
 .admin-group>p{margin:0 0 8px}
-ul.admin-cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:8px}
-ul.admin-cards a{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:8px;row-gap:2px;align-items:center;align-content:start;
-padding:12px;border-radius:var(--radius-md);border:1px solid var(--border);background:var(--surface);color:var(--fg);text-decoration:none;
-box-shadow:var(--shadow-raised);height:100%}
-ul.admin-cards a svg{color:var(--brand)}ul.admin-cards a .muted{grid-column:2;font-size:12px;line-height:16px}
-ul.admin-cards a:hover,ul.admin-cards a:focus-visible{background:var(--raised-hover);border-color:var(--brand)}
 .skip{position:absolute;left:8px;top:-48px;z-index:50;background:var(--surface);padding:8px 12px;border-radius:var(--radius-md)}
 .skip:focus{top:8px}
 
