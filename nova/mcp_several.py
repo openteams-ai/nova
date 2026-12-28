@@ -9,6 +9,7 @@ each is a question of its own."""
 
 from __future__ import annotations
 
+from . import naming
 from .hub import HubError, Invalid
 
 NAME = "change_several"
@@ -54,8 +55,8 @@ def tool(ts: list[dict], obj) -> dict | None:
             "_call": ("several", None)}
 
 
-def run(hub, changes: list[dict], ts: list[dict], one) -> dict:
-    """Make the changes. ``ts``: the tools the caller is shown. ``one(tool, arguments, batch)`` runs one of them and gives what
+def run(hub, member: dict, changes: list[dict], ts: list[dict], one) -> dict:
+    """Make the changes for ``member``. ``ts``: the tools the caller is shown. ``one(tool, arguments, batch)`` runs one of them and gives what
     it answers; ``batch`` is the :class:`Batch` it reads ``$1`` and the versions from."""
     mine = {t["name"]: t for t in ts if t["_call"][0] in ONE_OF}
     results: list[dict] = []
@@ -64,7 +65,7 @@ def run(hub, changes: list[dict], ts: list[dict], one) -> dict:
     def work():
         results.clear()
         refused.clear()
-        batch = Batch(hub)
+        batch = Batch(hub, member)
         for n, change in enumerate(changes, 1):
             name, args = change["tool"], change["arguments"]
             try:
@@ -95,8 +96,8 @@ def run(hub, changes: list[dict], ts: list[dict], one) -> dict:
 class Batch:
     """What the changes so far have made: the records ``$1`` names, and those whose version is this call's own."""
 
-    def __init__(self, hub):
-        self.hub, self.at = hub, 0
+    def __init__(self, hub, member):
+        self.hub, self.member, self.at = hub, member, 0
         self.refs: dict[int, str] = {}
         self.read: dict[str, set[str]] = {}  # each record changed here: the versions its caller had read of it
         self.refused: set[int] = set()
@@ -121,6 +122,6 @@ class Batch:
             self.read[ref] = {given}
             return given
         if given is None or given in self.read[ref] or not self.read[ref]:
-            rec = self.hub.records.read(*ref.split("/", 1))
+            rec = naming.told(self.hub, self.member, ref)  # none for one they may not be told of, as for one there is not
             return str(((rec or {}).get("meta") or {}).get("versionId", ""))
         return given

@@ -123,6 +123,17 @@ def test_a_record_changed_twice_takes_the_version_it_was_read_at_and_no_older_on
     assert "version: is required" in text
 
 
+@pytest.mark.parametrize("model", [False, True])
+def test_a_plan_does_not_say_there_is_a_record_kept_from_the_caller(hub_ids, model):
+    hub, ids = hub_ids
+    hidden = hub.create_record(hub.member("olive"), "Chore", {"what": "Night watch", "crew": {"reference": ids["closed"]}})["id"]
+
+    def twice(rid):  # the second change to a record takes the version it is at now, where they may know it
+        change = {"tool": "update_chore", "arguments": {"id": rid, "what": "Mine"}}
+        return refused(several(hub, "bo", change, change, model=model), "invalid")
+    assert twice(hidden) == twice("0" * 20)
+
+
 # ------------------------------------------------------------------------------------------ what it may hold
 def test_a_deletion_and_a_tool_not_theirs_are_no_part_of_it(hub_ids):
     hub, ids = hub_ids

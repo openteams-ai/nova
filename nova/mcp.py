@@ -902,7 +902,7 @@ def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dic
                     raise Denied(str(exc)) from None
             if problems := check_args(tool["inputSchema"], args):
                 raise Invalid("the arguments have problems", problems)
-            out = mcp_several.run(hub, args["changes"], list(mine.values()), one)
+            out = mcp_several.run(hub, member, args["changes"], list(mine.values()), one)
         else:
             out = _answer(hub, sid, member, tool, args, seq, f"{how} {sid}/{name}")
         failed = bool(out.pop("_error", False))  # a call the hub answered in words that it could not do
