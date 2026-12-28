@@ -1909,7 +1909,7 @@ run that finishes late before the tick sees it is marked too). Schedules: `hourl
 
 ## Blocks: reusable, parameterised work
 
-A block is work the organization builds once (on **Blocks** in the sidebar) and uses in any workflow. Work or an edge
+A block is work the organization builds once (on **Blocks**, under Settings) and uses in any workflow. Work or an edge
 automation names it with `block` and fills its inputs with `params`; the block's outputs become its output, so later
 work reads `<id>.<output>` as usual.
 

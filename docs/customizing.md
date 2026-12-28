@@ -38,7 +38,9 @@ Two things hold at every level:
 ## 1. Change a running organization in the browser
 
 Everything an organization manager changes day to day is under **Settings**, and the pages below need no file and no
-restart. What still needs a file, or the command line, is listed after the table.
+restart. What still needs a file, or the command line, is listed after the table. Settings opens from the organization's name,
+top left. Its pages are laid out as the rest of Nova is: the sidebar lists the settings you may open in place of the work, folds
+and is made wider on its own, and *Back to work* is at its top.
 
 | Page | Path | What you change there |
 |---|---|---|
