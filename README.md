@@ -769,6 +769,11 @@ moves that lead to one state are both given back. The result carries the `link` 
 something for review and hands the reviewer the link. `destructiveHint` is set only on what cannot be put right: a deletion,
 a change of kind, and a move from which no way leads back.
 
+**Comments.** `add_comment` (on `core`) writes a comment on a record as its page does, answers one that is there
+(`thread`), and notifies the people named in `tell`; `read_comments` gives the threads. Only people who may read the record
+can be told, and nobody else is named. The page shows that a chat wrote it. A chat never sets an agent to work: a person
+asks an agent, on the page. `change_several` takes a comment beside the change it is about.
+
 Authority stays in Nova. A call uses the same methods as the pages and the API: schemes and their lists, lifecycle
 `by`, required fields and eligibility. It is recorded on the track as `mcp.called` (how `mcp`, the server and the
 tool), and it is the cause of whatever it changed. A refusal is a tool result with `isError` and Nova's reason.
