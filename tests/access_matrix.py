@@ -21,7 +21,8 @@ def matrix(hub) -> dict[str, list[str]]:
     for item in hub.workflows():
         wf = item["workflow"]
         targets.append((f"workflow:{wf.id}", ("workflow", wf.id), "start"))
-        for edge in sorted(e["id"] for e in (wf.shape or {}).get("edges", [])):
+        pieces = {x for s in wf.steps if s.kind != "automation" for x in s.exits}   # work done in order: each piece has a list of its own
+        for edge in sorted(pieces | {e["id"] for e in (wf.shape or {}).get("edges", [])}):
             targets.append((f"exit:{wf.id}/{edge}", ("exit", wf.id, edge), "take"))
     targets += [("organization", ("org",), p) for p in POWERS]
     people = sorted(hub.members(), key=lambda x: x["id"])

@@ -6,7 +6,7 @@
   ],
   "version": "1",
   "base": "base",
-  "requires": ["dms>=89", "sbir>=1"],
+  "requires": ["dms>=89", "sbir>=6"],
   "leave_out": {
     "workflows": [
       "dms-training",
@@ -472,25 +472,18 @@
           "send-back": ["sbir-lead"]
         }
       },
-      "sbir-score-again": {
-        "start": ["sbir-sme"],
-        "exits": {
-          "scored": ["sbir-reviewer"],
-          "verified": ["sbir-reviewer"],
-          "read-it": ["sbir-sme"]
-        }
-      },
       "sbir-submission": {
         "exits": {
           "researched": ["sbir-analyst"],
           "research-again": ["sbir-sme"],
           "without-research": ["sbir-sme"],
           "filled": ["sbir-analyst"],
-          "scored": ["sbir-reviewer"],
-          "verified": ["sbir-reviewer"],
-          "improved": ["sbir-analyst"],
-          "rescored": ["sbir-reviewer"],
+          "score": ["sbir-reviewer"],
+          "verify": ["sbir-reviewer"],
+          "improve": ["sbir-analyst"],
+          "rescore": ["sbir-reviewer"],
           "to-management": ["sbir-sme"],
+          "score-again": ["sbir-sme"],
           "withdraw": ["sbir-sme"],
           "approve": ["sbir-manager"],
           "send-back": ["sbir-manager"],

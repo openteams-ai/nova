@@ -4,7 +4,7 @@ make, before the submission's SME reads it, and the criteria are scored again.
 What the analyst is given, and what is written, is decided here and not by its instructions: only suggestions the reviewer (and document control,
 ``lib/scores.py``) left for an agent, and only the fields at their places that an agent filled and no person has changed since. That is worked out
 when the analyst is shown them and again when its words are written. What was done about each suggestion, or why not, is kept beside it on
-the submission. There is one round: :func:`act_pick` lets it start only after the first score, and no edge of the workflow comes back to it."""
+the submission. There is one round: :func:`act_pick` lets it start only after the first score, and never when the SME asked for another."""
 
 import functools
 import re
@@ -165,9 +165,11 @@ def guard_changes(values, ctx, hub=None) -> list[str]:
 
 def act_pick(engine, run, step, params, actor):
     """``sbir.pick-changes``: whether the analyst has something to change: ``{"improve": bool, "summary"}``. Only after the first score of a submission,
-    once, when a suggestion is for an agent and an agent here can make it."""
+    once, not when its SME asked for the score (``asked_again``), when a suggestion is for an agent and an agent here can make it."""
     hub, ref = engine.hub, str(run.get("record") or "")
     got = _dms(hub).scores.assessment_of(hub.records.read(*ref.split("/", 1)) or {})
+    if params.get("asked_again") in (True, _lb().scores.ASKED):
+        return {"improve": False, "summary": "Its SME asked for this score, so what is suggested is theirs to act on."}
     if len(got["rounds"]) != 1 or any(s.get("done") for s in got["suggestions"]):
         return {"improve": False, "summary": "The round of changes was made already."}
     if not offered(hub, ref)[0]:

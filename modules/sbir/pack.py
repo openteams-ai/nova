@@ -170,7 +170,9 @@ ACTION_PARAMS = {
         {"name": "by", "label": "Closed by", "type": "string", "help": "the name of the person who closed it, normally {{<step>.by_name}} (\"The lead\" when not given)"},
         {"name": "reason", "label": "Reason", "type": "text", "help": "the reason given for rejecting or closing the batch, normally {{<step>.comment}}"},
     ],
-    "sbir.pick-changes": [],
+    "sbir.pick-changes": [
+        {"name": "asked_again", "label": "Asked for again", "type": "json", "help": "true, or the outcome of the SME's task when it is score-again: the SME asked for this score, so the analyst agent changes nothing"},
+    ],
     "sbir.save-changes": [
         {"name": "changes", "label": "Changes", "type": "json", "help": "{{<step>.changes}}: document | tag | the field's new words; a field an agent did not fill, or that a person changed since, is left as it is"},
         {"name": "done", "label": "What was done", "type": "json", "help": "{{<step>.done}}: number | done or left | what was changed, or why not, one line for each suggestion"},
@@ -191,7 +193,7 @@ ACTION_PARAMS = {
         {"name": "outside", "label": "Read outside words", "type": "json", "help": "{{<step>.outside}}: the mark the hub put on the answer when its agent read words from outside (kind web or words)"},
     ],
     "sbir.start-scoring": [
-        {"name": "again", "label": "Again", "type": "boolean", "help": "a full review once more, when a person asks for one; left out, a submission that has a score is not scored again"},
+        {"name": "again", "label": "Again", "type": "json", "help": "a full review once more, when a person asks for one: true, or the outcome of the SME's task when it is score-again; left out, a submission that has a score is not scored again"},
         {"name": "after_changes", "label": "After the changes", "type": "boolean", "help": "score the criteria alone, to see what the changes to the documents did; nothing is scored when nothing was changed"},
     ],
     "sbir.scoring-next": [],
@@ -244,6 +246,8 @@ PROVIDERS = {"sbir-batch": _provide_batch, "sbir-topic": _provide_topic, "sbir-k
              "sbir-facts": lib.facts.provide,
              "sbir-scoring-documents": lib.scores.provide_documents,
              "sbir-scoring-next": lib.scores.provide_next,
+             "sbir-left-to-score": lib.scores.provide_left_to_score,
+             "sbir-left-to-check": lib.scores.provide_left_to_check,
              "sbir-before-approval": lib.scores.provide_before_approval,
              "sbir-solicitation": lib.solicitation.provide,
              "sbir-asks": lib.solicitation.provide_asks}
@@ -344,7 +348,6 @@ GUARDS = {"sbir-review": _review_guard, "sbir-research": _research_guard, "sbir-
           "sbir-improve": lib.changes.guard_changes,
           "sbir-dossier": lib.dossier.guard_dossier,
           "sbir-reviewer": lib.scores.guard_scores,
-          "sbir.score-again": lib.scores.guard_again,
           "sbir-solicitation": lib.solicitation.guard}
 
 
@@ -427,4 +430,5 @@ UPGRADES = {
     "sbir-1-space-roles": lib.upgrades.upgrade_space_roles,
     "sbir-2-researcher-reach": lib.upgrades.upgrade_researcher_reach,
     "sbir-3-reviewer-reach": lib.upgrades.upgrade_reviewer_reach,
+    "sbir-4-review-lists": lib.upgrades.upgrade_review_lists,
 }

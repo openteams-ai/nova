@@ -16,15 +16,14 @@ from dmslib import filecomments
 from nova import web_access
 from nova.agents.runner import AgentRunner, LocalClient, run_all_local
 from nova.fields import ONCE
-from nova.fields import ONCE
 from nova.hub import Denied, HubError, Invalid
 from nova.models import build_prompt
 from test_sbir import AGENT, NOON, MODULE, WF, decide, firm, package_docs, read, run_of, settings_with, web  # noqa: F401
 from test_sbir_dossier import started, team  # noqa: F401
-from test_sbir_submission import fill_loop, settle, stage, to_review
+from test_sbir_submission import fill_loop, running, settle, stage, to_review
 from test_web import call, token
 
-REVIEWER, AGAIN = "sbir-reviewer", "sbir-score-again"
+REVIEWER, AGAIN = "sbir-reviewer", "score-again"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 DOCUMENTS, NEXT = "provider:sbir-scoring-documents", "provider:sbir-scoring-next"
 CLAIM = "We ran the workflow engine for a client for six years. The rate is $95 an hour, and it starts in March."
@@ -332,7 +331,9 @@ def test_with_no_reviewer_agent_it_goes_straight_to_the_sme_and_says_so(filled):
     h.db.members.set(REVIEWER, {"status": "inactive"})
     begin(h)
     run = walk(h, rounds=1)
-    assert run["steps"]["score"]["state"] == "skipped" and run["status"] == "running"
+    assert not h.db.items.find_one({"run_id": run["id"], "step_id": {"$in": ["score", "verify", "improve", "rescore"]}}) and run["status"] == "running"
+    said = [t for s in h.record_journey(h.member("ethan"), h.ref)["stages"] for ln in s["lines"] if ln["kind"] == "work" for t in [ln.get("title")]]
+    assert not [t for t in said if "criterion" in str(t) or "check" in str(t)], said           # and its History does not say anything was scored
     assert note(h).startswith("No score was made: no agent here can do it") and held(h)["rounds"] == []
 
 
@@ -536,7 +537,7 @@ def test_a_field_that_signs_or_is_a_persons_to_answer_is_never_offered(filled, m
     monkeypatch.setitem(h.pack.standins, "sbir-improve", lambda ctx: (seen.append([s["fields"] for s in ctx["context"]["provider:sbir-changes"]["suggestions"]]), inner(ctx))[1])
     monkeypatch.setattr(h._lib.fill, "signs", lambda tag, title: tag == "abstract")
     begin(h)
-    while stage(h, h.ref) in ("scoring", "checking"):
+    while run_of(h, h.ref, WF)["steps"]["improve"]["state"] == "pending":
         assert alone(h, REVIEWER)
     offered = h._lib.changes.offered
     assert [s["fields"] for s in offered(h, h.ref)[0]] == [["pi_name"]]
@@ -556,12 +557,9 @@ def test_one_round_of_changes_is_enforced_by_the_workflow_and_by_its_action(fill
     rounds = held(h)["rounds"]
     monkeypatch.setattr(lib(h), "assessment_of", lambda rec: {"rounds": rounds, "suggestions": [], "note": ""})
     assert act(h.engine, run, None, {}, who)["summary"] == "The round of changes was made already."
-    edges = json.loads((MODULE / "workflows" / f"{WF}.json").read_text())["edge"]
-    ways, todo = set(), ["to-rescore"]                                                              # and no way leads back to it from what follows, but by the SME's own pass
-    while todo:
-        ways |= (new := {e["to"] for e in edges if e["from"] in todo} - ways - {"drafting"})
-        todo = list(new)
-    assert "to-improve" not in ways and "improving" not in ways and "filling" not in {e["to"] for e in edges if e["from"] == "drafting"}
+    monkeypatch.undo()
+    for asked in (AGAIN, True):                                                                     # nor when its SME asked for the score, though it is the first
+        assert act(h.engine, run, None, {"asked_again": asked}, who)["improve"] is False
 
 
 def test_a_field_is_changed_only_for_a_suggestion_the_analyst_says_it_acted_on(filled, monkeypatch):
@@ -635,44 +633,97 @@ def test_a_volume_of_twenty_pages_and_110_fields_is_given_whole(filled, monkeypa
 
 
 # ------------------------------------------------------------------------------------------------ one more score, when the SME asks
+def again(h, who="ethan"):
+    """The SME asks for one more score, from their own task."""
+    decide(h, who, h.ref, WF, "finish", AGAIN)
+
+
 def test_the_sme_may_have_it_scored_again_while_it_is_with_them_and_nothing_is_changed(filled, monkeypatch, web):  # noqa: F811
+    """What the workflow Score again did, now a way back to the review from the SME's own task (#535): a full review, as blind as the first, its score beside
+    the others, no change in the documents, and the submission with its SME again."""
     h = filled
     seen = watch(h, monkeypatch, only_first(h, better(h), better(h, "Name the lead.", "pi_name")))
     begin(h)
-    with pytest.raises(Invalid, match="only while it is with its SME"):
-        h.engine.start(h.member("ethan"), AGAIN, record=h.ref)
     run = walk(h)
-    before = abstract(h)
-    offers = {who: "Score again" in call(web, "GET", f"/records/{h.ref}", token(h, who))[1] for who in ("ethan", "daniel")}
-    assert offers == {"ethan": True, "daniel": False}
-    n = len(seen)
-    h.engine.start(h.member("ethan"), AGAIN, record=h.ref)
-    with pytest.raises(Invalid):
-        h.engine.start(h.member("ethan"), AGAIN, record=h.ref)                                     # one at a time
-    for _ in range(20):
-        more = run_of(h, h.ref, AGAIN)
-        if h.db.items.find_one({"run_id": more["id"], "step_id": "read", "status": {"$in": ["open", "claimed"]}}):
-            break
-        run_all_local(h, log=quiet)
-    assert [r["title"] for r in held(h)["rounds"]] == ["First score", "After the changes", "Score 3"] and held(h)["rounds"][-1]["closed"]
-    assert abstract(h) == before and run_of(h, h.ref, WF)["id"] == run["id"] and stage(h, h.ref) == "drafting"
+    assert h.engine.run(run["id"])["steps"]["improve"]["state"] == "done"
+    pages = {who: "Score again" in call(web, "GET", f"/records/{h.ref}", token(h, who))[1] for who in ("ethan", "daniel")}
+    assert pages == {"ethan": True, "daniel": False}
+    before, n = abstract(h), len(seen)
+    for lap in (3, 4):
+        again(h)
+        now = h.engine.run(run["id"])
+        assert stage(h, h.ref) == "scoring" and read(h, h.ref)["status"] == "drafting" and now["status"] == "running"
+        assert not h.db.items.find_one({"run_id": run["id"], "step_id": "finish", "status": {"$in": ["open", "claimed"]}})   # one at a time: there is no task to ask from
+        walk(h)
+        rounds = held(h)["rounds"]
+        assert [r["title"] for r in rounds] == ["First score", "After the changes", "Score 3", "Score 4"][:lap] and rounds[-1]["closed"]
+        assert all(c["score"] for c in rounds[-1]["criteria"]) and rounds[-1]["checks"] and all(c["done"] for c in rounds[-1]["checks"])
+    now = h.engine.run(run["id"])
+    assert (now["steps"]["improve"]["state"], now["steps"]["rescore"]["state"]) == ("skipped", "done") and len([r for r in h.engine.runs(record=h.ref) if r["workflow_id"] == WF]) == 1
+    assert abstract(h) == before and stage(h, h.ref) == "drafting"
     scoring = [p for _, c, p in seen[n:] if DOCUMENTS in c["context"]]
-    assert len(scoring) == 2 and not any(w in p for p in scoring for w in ("Name the lead.", "First score", "After the changes", "Score 3"))
+    assert len(scoring) == 4 and not any(w in p for p in scoring for w in ("Name the lead.", "First score", "After the changes", "Score 3"))
     assert all(s["commented"] for s in held(h)["suggestions"] if s["state"] == "open")
-    h.engine.complete(h.member("ethan"), item_for(h, more, "read"), {})
-    assert run_of(h, h.ref, AGAIN)["status"] == "completed" and read(h, h.ref)["status"] == "drafting"
+    to_review(h, h.ref)                                                                            # and on to management from there
+    assert stage(h, h.ref) == "review"
+
+
+def test_after_management_sends_it_back_the_sme_may_have_it_scored_again_and_nobody_else(filled, monkeypatch):
+    """In the run that takes a submission sent back: its SME's choice is there too, and the agent changes nothing."""
+    h = filled
+    begin(h)
+    walk(h)
     to_review(h, h.ref)
-    with pytest.raises(Invalid, match="only while it is with its SME"):
-        h.engine.start(h.member("ethan"), AGAIN, record=h.ref)
+    with pytest.raises(HubError):
+        decide(h, "daniel", h.ref, WF, "manage", AGAIN)                                             # not a manager's to ask
+    decide(h, "daniel", h.ref, WF, "manage", "send-back", comment="Say more of the team.")
+    settle(h, h.ref)
+    n, before = len(held(h)["rounds"]), abstract(h)
+    again(h)
+    walk(h)
+    assert len(held(h)["rounds"]) == n + 1 and held(h)["rounds"][-1]["closed"] and abstract(h) == before
+    assert read(h, h.ref)["returned_because"] == "Say more of the team."                            # and why it came back still stands
 
 
-def test_asked_to_score_again_with_no_reviewer_it_says_so(filled):
+def test_a_first_score_the_sme_asks_for_changes_nothing_in_the_documents(filled, monkeypatch):
+    """No reviewer agent when it was filled, one when the SME asks: the first score there is, and what it suggests is the SME's to act on."""
+    h = filled
+    watch(h, monkeypatch, only_first(h, better(h)))
+    h.db.members.set(REVIEWER, {"status": "inactive"})
+    begin(h)
+    walk(h, rounds=1)
+    assert held(h)["rounds"] == []
+    h.db.members.set(REVIEWER, {"status": "active"})
+    again(h)
+    run = walk(h)
+    assert [r["title"] for r in held(h)["rounds"]] == ["First score"] and h.engine.run(run["id"])["steps"]["improve"]["state"] == "skipped"
+    assert abstract(h) == CLAIM and [s["state"] for s in held(h)["suggestions"]] == ["open"] and held(h)["suggestions"][0]["commented"]
+
+
+def test_asked_to_score_again_with_no_reviewer_it_says_so_and_comes_straight_back(filled):
     h = filled
     h.db.members.set(REVIEWER, {"status": "inactive"})
     begin(h)
     walk(h, rounds=1)
-    h.engine.start(h.member("ethan"), AGAIN, record=h.ref)
-    assert item_for(h, run_of(h, h.ref, AGAIN), "read") and note(h).startswith("No score was made")
+    again(h)
+    walk(h, rounds=1)
+    assert stage(h, h.ref) == "drafting" and note(h).startswith("No score was made")
+
+
+def test_the_sme_ends_a_score_they_asked_for_when_the_reviewer_is_late(filled):
+    """The submission can't be sent on while it is scored again, so whoever asked can always have it back."""
+    h = filled
+    begin(h)
+    walk(h)
+    again(h)
+    iid, sme = item_for(h, running(h, h.ref), "score"), h.member("ethan")
+    h.engine._now = NOON + timedelta(hours=30)
+    h.engine.tick(h.engine._now)
+    notice = h.db.items.find_one({"kind": "notice", "escalates": iid, "assignee": {"$in": ["ethan", None]}})
+    h.engine.take_over(sme, notice["_id"], "I go on.")
+    h.engine.complete(sme, iid, {})
+    walk(h, rounds=1)
+    assert stage(h, h.ref) == "drafting" and "did not finish its scoring" in note(h) and held(h)["rounds"][-1]["closed"]
 
 
 # ------------------------------------------------------------------------------------------------ the rules it is under
@@ -681,12 +732,12 @@ def test_its_words_reach_the_submission_only_by_the_one_unread_write(filled):
     wf = h.workflow(WF)[0]
     assert web_access.work_problems(wf, h.web_roles(), h.pack) == []
     source = json.loads((MODULE / "workflows" / f"{WF}.json").read_text())
-    for edge in ("scored", "verified", "improved", "rescored"):
+    for piece in ("score", "verify", "improve", "rescore"):
         broken = json.loads(json.dumps(source))
-        next(e for e in broken["edge"] if e["id"] == edge)["do"][0].pop("unread")
+        next(w for s in broken["state"] if s["id"] == "scoring" for w in s["work"] if w["id"] == piece)["save"].pop("unread")
         with pytest.raises(Invalid) as no:
             h.propose_workflow(h.member("sophie"), json.dumps(broken))
-        assert no.value.problems, edge
+        assert any(piece in p for p in no.value.problems), (piece, no.value.problems)
     assert {"sbir-scoring-documents", "sbir-scoring-next", "sbir-changes"} <= set(h.pack.outside)
     assert REVIEWER in h.pack.internet["agents"] and REVIEWER not in h.pack.internet["comments"] and REVIEWER not in h.pack.internet["only"]
 
@@ -698,3 +749,28 @@ def test_a_hub_that_had_its_space_before_gets_the_reviewers_reach_by_the_modules
     h.db.set_setting("pack_upgrades_done", [u for u in h.db.get_setting("pack_upgrades_done") or [] if u != "sbir-3-reviewer-reach"])
     h.run_pack_upgrades()
     assert REVIEWER in h.records.read("DocumentSpace", space["id"])["reach_roles"]
+
+
+def test_an_organization_whose_lists_name_the_old_exits_keeps_who_does_what(filled):
+    """Its own access lists were written when each piece had a state, and Score again a workflow, of its own. The module's upgrade carries them over once; a list it has for a
+    new name already is left."""
+    h, act = filled, {"id": "hub", "kind": "automation", "name": "Nova"}
+    pieces = {"score": [REVIEWER], "verify": [REVIEWER], "improve": [AGENT], "rescore": [REVIEWER], AGAIN: ["sbir-sme"]}
+
+    def lists():
+        return {x["id"]: x["groups"] for x in h.workflow_lists(WF)["exits"] if x["id"] in pieces}
+    assert lists() == pieces
+    for piece, old in (("score", "scored"), ("verify", "verified"), ("improve", "improved"), ("rescore", "rescored")):
+        h.authz.delete([(f"exit:{WF}/{piece}", "taker", f"group:{pieces[piece][0]}#member")])
+        h.authz.write([(f"exit:{WF}/{old}", "taker", f"group:{pieces[piece][0]}#member")])
+    h.authz.delete([(f"exit:{WF}/{AGAIN}", "taker", "group:sbir-sme#member")])
+    h.authz.write([("workflow:sbir-score-again", "starter", "group:sbir-sme#member"), (f"exit:{WF}/verify", "taker", "group:sbir-lead#member")])
+    h._defs_reset()
+    h.db.set_setting("pack_upgrades_done", [u for u in h.db.get_setting("pack_upgrades_done") or [] if u != "sbir-4-review-lists"])
+    h.run_pack_upgrades()
+    assert lists() == {**pieces, "verify": ["sbir-lead"]}
+    assert [a["id"] for a in h.engine.agents_that_could(h.workflow(WF)[0].step("score"))] == [REVIEWER]
+    sbir = next(m for m in h.pack.modules if m.id == "sbir")
+    assert sbir.organization["replaces"] == ["sbir-score-again"] and not {"sbir-score-again"} & {w["workflow"].id for w in h.workflows()}   # an upgrade ends the runs of it there are
+    assert h.carry_exit_lists(act, WF, {"score": "scored", "nowhere": "scored"}) == 0            # once, and never for what the workflow has not
+    assert h.verify()["ok"] if "ok" in h.verify() else h.verify()["events"]

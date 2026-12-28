@@ -174,6 +174,25 @@ class AccessEditMixin:
             want[("organization:main", power)] = set(groups)
         return want
 
+    def carry_exit_lists(self, actor: dict, wid: str, names: dict[str, str]) -> int:
+        """For a module's upgrade: a new version of the workflow ``wid`` calls exits or pieces of work by new names, and the organization's own
+        lists still have the old. ``names``: the new name to the old one (``"another-workflow:start"`` for who may start another workflow). A new name with no
+        list of its own takes the old one's groups as they are now, and keeps them as a list changed here does; one that has a list, or whose old one has none, is left. How many."""
+        have = {x["id"] for x in self.workflow_lists(wid)["exits"]}
+        local, carried = copy.deepcopy(self.access_local()), {}
+        for new, old in names.items():
+            other, _, start = old.rpartition(":")
+            groups = self._groups_on(*((f"workflow:{other}", "starter") if start == "start" and other else (f"exit:{wid}/{old}", "taker")))
+            if new in have and groups and not self._groups_on(f"exit:{wid}/{new}", "taker"):
+                carried[new] = local.setdefault("workflows", {}).setdefault(wid, {}).setdefault("exits", {})[new] = groups
+        if carried:
+            self.db.set_setting("access_local", local)
+            self.keep_access_lists()
+            self.track.append(actor, "access.changed", f"policy:access:workflow:{wid}",
+                              data={"target": "workflow", "id": wid, "before": {f"exit:{wid}/{e}#taker": [] for e in carried},
+                                    "after": {f"exit:{wid}/{e}#taker": g for e, g in carried.items()}, "carried_from": {e: names[e] for e in carried}})
+        return len(carried)
+
     def keep_access_lists(self) -> bool:
         """Put the tuples of every list changed here back as they were approved, after something that writes the pack's lists
         again (an upgrade of the organization or a module). Idempotent; True when it wrote anything."""

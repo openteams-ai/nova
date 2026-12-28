@@ -1,8 +1,8 @@
 """The reviewer agent: a filled submission scored by the agency's own criteria before its SME reads it, and what would raise the score.
 
 The reviewer is an agent of its own (``sbir-reviewer``), not the analyst that filled the documents. Document control keeps what it says as data
-on the submission (``lib/scores.py``): this file gives it what to read, holds its answers to the documents, and says what comes next. It
-works one thing at a time, a visit of its step for each (as the fill works a chunk at a time), so no visit carries another's words:
+on the submission (``lib/scores.py``): this file gives it what to read, holds its answers to the documents, and lists what is left. All of it is
+done in one state of the submission, one thing at a time: a sub-task for each criterion and each check, so no visit carries another's words:
 
 * **The score is blind.** For each criterion of the solicitation's profile the reviewer is given the submission's documents, the topic, what the
   solicitation asks, the five levels and that one criterion (:func:`provide_documents`, :func:`provide_next`). It is given nothing else: not the
@@ -11,6 +11,7 @@ works one thing at a time, a visit of its step for each (as the fill works a chu
 * **The checks have the sources.** In a step of their own, the same agent then checks the statements that cite a company document against that
   document, the figures and names against each other, the solicitation's limits and rules, and the documents left blank (:func:`checks_for`).
 * **After the changes** the criteria alone are scored again, by the same rules and as blind as before.
+* **Score again**, the SME's own choice, goes round: back to that state for one more full review, with no round of changes (:data:`ASKED`).
 
 What does not fit the model's window is cut from the longest documents, and the score says so. A submission that cannot be scored says why and
 goes on: nothing here holds one up."""
@@ -20,6 +21,7 @@ import json
 
 SCORE, CHECK, RESCORE = "score", "verify", "rescore"   # the work's ids in the submission's workflow
 SKILL = "sbir-reviewer"
+ASKED = "score-again"       # the SME's choice to have it scored again: the edge back to the scoring
 MAX_SHOWN = 300000          # characters of the documents one visit is shown, whatever the model could hold: about 90,000 tokens
 KEPT_FREE = 6000            # of the room, for the criterion or check itself and what the hub adds
 RULES_CAP = 40000           # characters of what the solicitation asks for
@@ -263,11 +265,43 @@ def act_save(engine, run, step, params, actor):
     got = lib.save_answer(hub, actor, ref, score=params.get("score"), why=str(params.get("why") or ""), passages=params.get("passages") or [],
                           suggestions=params.get("suggestions") or [], by=who, cut=cut, run_id=run.get("id"))
     keep.mark_kept(hub, ref, by=who, outside=True)
+    over = "" if _next(hub, ref) else f" {_end(hub, actor, ref, run)}"
     return {"summary": (f"{got['about']}: {got['score']} of 5" if "criterion" in what else f"Checked: {got['about']}") + f", {got['suggestions']} suggestion(s)."
-                       + (f" {got['dropped']} line(s) that named something not in the documents were left out." if got["dropped"] else "")}
+                       + (f" {got['dropped']} line(s) that named something not in the documents were left out." if got["dropped"] else "") + over}
 
 
 # ------------------------------------------------------------------------------------------------------ what comes next
+def _left(engine, run, key: str, waits) -> list[str]:
+    hub = engine.hub
+    now = _dms(hub).scores.open_round(_submission(hub, run)[1]) or {}
+    return [row.get("name") or row["title"] for row in now.get(key) or [] if waits(row)]
+
+
+def provide_left_to_score(engine, run, step, member) -> list[str]:
+    """``PROVIDERS["sbir-left-to-score"]``: the criteria of the open round with no score yet, by name: the sub-tasks of the work that scores."""
+    return _left(engine, run, "criteria", lambda c: c.get("score") is None)
+
+
+def provide_left_to_check(engine, run, step, member) -> list[str]:
+    """``PROVIDERS["sbir-left-to-check"]``: the checks of the open round not made yet, by title: the sub-tasks of the work that checks."""
+    return _left(engine, run, "checks", lambda c: not c.get("done"))
+
+
+def _end(hub, actor, ref: str, run) -> str:
+    """End the open round, nothing being left in it: the total is worked out and the suggestions are put in order. What came of it, in words. A round that
+    cannot be ended says so on the submission and costs none of its answers."""
+    lib = _dms(hub).scores
+    try:
+        with hub.db:
+            got = lib.close_round(hub, actor, ref, run_id=run.get("id"))
+    except Exception as exc:  # noqa: BLE001 - whatever it is, the SME gets the submission, with the answers there are
+        words = f"The scoring could not be finished, because something in Nova went wrong ({' '.join(str(exc).split())[:200] or type(exc).__name__})."
+        lib.no_score(hub, actor, ref, words, run_id=run.get("id"))
+        return words
+    return ((f"Scored {got['total']} of 5, an agent's estimate" if got["total"] else "No score") + f", with {got['suggestions']} open suggestion(s)."
+            + (" " + " ".join(got["went_down"]) if got["went_down"] else ""))
+
+
 def _next(hub, ref: str) -> str:
     what = _dms(hub).scores.next_of(hub.records.read(*ref.split("/", 1))) or {}
     return SCORE if "criterion" in what else CHECK if "check" in what else ""
@@ -276,12 +310,12 @@ def _next(hub, ref: str) -> str:
 @goes_on(next="")
 def act_start(engine, run, step, params, actor):
     """``sbir.start-scoring``: start a round, or say on the submission why there is none. Without params: a full review, the criteria and then the checks, once
-    for a submission (``again``: one more, asked for by a person). ``after_changes``: the criteria alone, to see what the changes did, and only when a suggestion
+    for a submission (``again``: one more, asked for by a person: true, or :data:`ASKED` as the SME's own answer has it). ``after_changes``: the criteria alone, to see what the changes did, and only when a suggestion
     was acted on. ``{"next": "score", "verify" or "", "summary"}``. It never fails: whatever is missing is a reason to go on without a score."""
     hub = engine.hub
     ref, pkg = _submission(hub, run)
     lib, sol = _dms(hub).scores, _lb().solicitation
-    got, after = lib.assessment_of(pkg), params.get("after_changes") is True
+    got, after, again = lib.assessment_of(pkg), params.get("after_changes") is True, params.get("again") in (True, ASKED)
     try:
         criteria = sol.criteria_for(hub, sol.profile_for(hub, pkg.get("solicitation_number")), pkg.get("phase"))
         why = ""
@@ -293,7 +327,7 @@ def act_start(engine, run, step, params, actor):
         rows, checks, title = criteria["criteria"], [], "After the changes"
         steps = (RESCORE, SCORE)
     else:
-        if got["rounds"] and params.get("again") is not True:
+        if got["rounds"] and not again:
             return {"next": "", "summary": "It has its score already."}
         rows, checks, title = criteria["criteria"], checks_for(hub, ref), f"Score {len(got['rounds']) + 1}" if got["rounds"] else "First score"
         steps = (SCORE,)
@@ -317,8 +351,8 @@ def act_start(engine, run, step, params, actor):
 
 @goes_on(next="")
 def act_next(engine, run, step, params, actor):
-    """``sbir.scoring-next``: what the reviewer does next in the open round: ``{"next": "score", "verify" or "", "summary"}``. When nothing is left it ends the round:
-    the total is worked out and the suggestions are put in order."""
+    """``sbir.scoring-next``: what the reviewer does next in the open round: ``{"next": "score", "verify" or "", "summary"}``. When nothing is left it ends the round
+    (:func:`_end`). Used by submissions that began before the scoring was one state, whose workflow asks after each answer."""
     hub = engine.hub
     ref, pkg = _submission(hub, run)
     lib = _dms(hub).scores
@@ -326,9 +360,7 @@ def act_next(engine, run, step, params, actor):
         return {"next": after, "summary": "There is more to score or check."}
     if lib.open_round(pkg) is None:
         return {"next": "", "summary": "The scoring is over."}
-    got = lib.close_round(hub, actor, ref, run_id=run.get("id"))
-    return {"next": "", "summary": (f"Scored {got['total']} of 5, an agent's estimate" if got["total"] else "No score") + f", with {got['suggestions']} open suggestion(s)."
-                                   + (" " + " ".join(got["went_down"]) if got["went_down"] else "")}
+    return {"next": "", "summary": _end(hub, actor, ref, run)}
 
 
 @goes_on(placed=0)
@@ -344,18 +376,6 @@ def act_leave(engine, run, step, params, actor):
     lost = len(got["unplaced"])
     return {"placed": got["placed"], "summary": f"Left {got['placed']} suggestion(s) as comments in the documents."
             + (f" {lost} could not be placed in a file and {'is' if lost == 1 else 'are'} on the submission's page alone." if lost else "")}
-
-
-def guard_again(values, ctx, hub=None) -> list[str]:
-    """``GUARDS["sbir.score-again"]``: whether one more score may be asked for now: while the submission is with its SME, who works on it, and is not
-    being scored already."""
-    ref = str((ctx.get("run") or {}).get("record") or "") if hub is not None else ""
-    if not ref.startswith("SbirPackage/"):
-        return ["Only a submission is scored"]
-    run = next((r for r in hub.engine.runs(record=ref, status="running") if r["workflow_id"] == "sbir-submission"), None)
-    if run is None or not hub.db.items.find_one({"run_id": run["id"], "step_id": "finish", "kind": {"$ne": "notice"}, "status": {"$in": ["open", "claimed"]}}):
-        return ["A submission is scored again only while it is with its SME"]
-    return []
 
 
 def provide_before_approval(engine, run, step, member) -> list[str]:

@@ -48,3 +48,17 @@ def upgrade_researcher_reach(hub, actor):
 def upgrade_reviewer_reach(hub, actor):
     """sbir-3-reviewer-reach: the same for the reviewer agent's group, so that the agent can take its steps about a submission there."""
     return _reach(hub, actor, "sbir-reviewer")
+
+
+def upgrade_review_lists(hub, actor):
+    """sbir-4-review-lists: the scoring of a submission is one state, done in order, so who does each piece is listed by the piece and not by the edge out of a
+    state of its own; and Score again is the SME's own choice there, not another workflow. An organization's lists that still have the old names go
+    on for the new. None until the submission's workflow that has them is in force."""
+    wid = "sbir-submission"
+    try:
+        wf, _ = hub.workflow(wid)
+    except Exception:  # noqa: BLE001 - not in force yet, whatever the reason
+        return None
+    if not any(s.id == "rescore" and s.follows for s in wf.steps):
+        return None
+    return {"lists": hub.carry_exit_lists(actor, wid, {"score": "scored", "verify": "verified", "improve": "improved", "rescore": "rescored", "score-again": "sbir-score-again:start"})}

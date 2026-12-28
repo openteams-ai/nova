@@ -20,17 +20,9 @@ NEWER_HERE = NEWER + (
     "exit:sbir-submission/to-look-into:", "exit:sbir-submission/not-researched:",
     "exit:sbir-submission/researched:", "exit:sbir-submission/research-again:",
     "exit:sbir-submission/without-research:",   # #464: the deep research before the fill
-    "exit:sbir-submission/to-criteria:", "exit:sbir-submission/only-checks:",
-    "exit:sbir-submission/not-scored:", "exit:sbir-submission/scored:",
-    "exit:sbir-submission/another-criterion:", "exit:sbir-submission/no-checks:",
-    "exit:sbir-submission/to-checks:", "exit:sbir-submission/verified:",
-    "exit:sbir-submission/another-check:", "exit:sbir-submission/all-checked:",
-    "exit:sbir-submission/to-change:", "exit:sbir-submission/nothing-to-change:",
-    "exit:sbir-submission/improved:", "exit:sbir-submission/to-criteria-again:",
-    "exit:sbir-submission/not-again:", "exit:sbir-submission/rescored:",
-    "exit:sbir-submission/another-again:", "exit:sbir-submission/all-again:",
-    "exit:sbir-submission/left-to-sme:",   # #477: the scoring and its one round of changes, before the SME has it
-    "workflow:sbir-score-again:", "exit:sbir-score-again/",   # and Score again, which the SME starts
+    "exit:sbir-submission/score:", "exit:sbir-submission/verify:", "exit:sbir-submission/improve:", "exit:sbir-submission/rescore:",
+    "exit:sbir-submission/left-to-sme:",   # #477: the scoring and its one round of changes, before the SME has it; #535: one state, a list for each piece
+    "exit:sbir-submission/score-again:",   # and Score again, a choice of the SME's
 )
 # What a member holds now that it did not before, by the owner's decision, matched exactly (no prefix) and only for the member
 # named: the owner decided on #270 (2026-12-18) that the analyst agent views document spaces (View only: no create, edit or
