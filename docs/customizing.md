@@ -579,6 +579,29 @@ with no words, a file that is not text) also `read` false. A refused call (a blo
 internet tool it was not given, an address the step had not seen) is written too. The page itself never is. A record's History
 lists these calls under the work they were made for (`docs/workflows.md`, "Looked up").
 
+### Through a web proxy
+
+Where the web is reached only through a proxy, or a site refuses the server's own network, name the proxy in the server's environment.
+It is the server's setting: nothing in an overlay, a module or a record can name one or turn it off.
+
+- `HTTPS_PROXY`: the proxy for `https` addresses, `http://host:port` (or `http://user:password@host:port`, from a secret).
+  `HTTP_PROXY` is the same for `http` addresses.
+- `NO_PROXY`: the hosts reached directly, separated by commas: names, addresses and whole domains (`.svc`), but no address ranges. `*` is
+  every host.
+
+**It holds for every call Nova makes**: the pages agents read, outside services (`Hub.outside`), watched pages, outside MCP servers over
+`http`, and hosted models. So `NO_PROXY` names what is on the premises: Keycloak, Collabora, and with `HTTP_PROXY` the model server too.
+The search instance and the Frames registry are reached directly by themselves when their address is a private one. An outside MCP
+server run as a command (`stdio`) is given the variables only when its `env` lists them: `["HTTPS_PROXY", "NO_PROXY"]`.
+
+What Nova checks does not change. It looks the host up itself, refuses it when any of its addresses is private, does so again at every
+redirect, and asks the proxy for a tunnel (`CONNECT`) to the address it checked, never to the name. So the server needs DNS that
+answers for outside names, and a proxy that allows sites by name alone refuses these calls. TLS is with the site itself: the proxy sees
+an address and no words. When the proxy is down or refuses, the call fails and says so. Nova never goes round it.
+
+A call that went by the proxy has `via_proxy` on its `outside.called` event on the track. Nova speaks to an HTTP proxy only. In front of
+a SOCKS proxy, run a bridge beside Nova that speaks HTTP.
+
 ## 4. Records, workflows and views
 
 These are the three definitions you will change most. Each can be edited in the browser or shipped as a file.

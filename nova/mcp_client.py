@@ -269,7 +269,8 @@ class _Pinned(http.client.HTTPConnection):
         self._ip, self._tls = ip, tls
 
     def connect(self):
-        sock = socket.create_connection((self._ip, self.port), self.timeout)
+        proxy = internet.way_out("https" if self._tls else "http", self.host, self.port, [self._ip])
+        sock = proxy.dial(self._ip, self.port, self.timeout) if proxy else socket.create_connection((self._ip, self.port), self.timeout)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         if self._tls:
             sock = ssl.create_default_context().wrap_socket(sock, server_hostname=self.host)

@@ -223,12 +223,15 @@ def frames_answer(ctx: Context):
 
 @check("outside hosts")
 def outside_hosts(ctx: Context):
-    """The hosts Nova calls answer a TLS handshake. Nothing is sent after it, so no key goes out."""
+    """The hosts Nova calls answer a TLS handshake, through the web proxy when one is named. Nothing is sent after it, so no key goes
+    out."""
+    from . import webproxy
     bad = []
     context = ssl.create_default_context()
     for host in OUTSIDE_HOSTS:
         try:
-            with socket.create_connection((host, 443), timeout=TIMEOUT) as raw:
+            proxy = webproxy.named("https", host, 443)
+            with proxy.dial(host, 443, TIMEOUT) if proxy else socket.create_connection((host, 443), timeout=TIMEOUT) as raw:
                 with context.wrap_socket(raw, server_hostname=host):
                     pass
         except (OSError, ssl.SSLError) as exc:

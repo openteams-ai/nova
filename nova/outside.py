@@ -18,6 +18,8 @@ What it holds to, for every call:
   address that was checked, so there is no rebinding window). Plain http is reachable only through the test hooks
   (``internet._TEST_REACHABLE``, which ``mcp_client._allow_for_tests`` also sets): a Python name no configuration
   reaches.
+* Where the deployment names a web proxy (``nova/webproxy.py``) the connection is made through it, to the address that was
+  checked; TLS, and so the credential, is with the service as before.
 * The request goes to ``base``'s host and nowhere else: ``path`` is joined under ``base`` (no absolute address, no
   ``..``) and a redirect is never followed, so a credential is never sent anywhere a reviewer did not read.
 * The credential is the value of the environment variable the module NAMES (``read_env`` for a GET, ``write_env`` for a
@@ -133,6 +135,7 @@ class Service:
             raise Blocked("a public service has no key, so no environment variable is named for it: leave read_env "
                           "and write_env out, or leave public out")
         self._public = bool(public)
+        self.via_proxy = False  # whether anything this client sent went through the deployment's web proxy (nova.webproxy)
         if not isinstance(base, str) or not base.strip():
             raise Blocked("no address is given for the service")
         base = base.strip()
@@ -313,6 +316,7 @@ class Service:
                 raise Failed(f"the call failed ({type(exc).__name__})") from None
         finally:
             if conn is not None:
+                self.via_proxy = self.via_proxy or conn.via_proxy
                 conn.close()
             guard.done()
 
@@ -417,6 +421,7 @@ class Service:
                 raise Failed(f"the call failed ({type(exc).__name__})") from None
         finally:
             if conn is not None:
+                self.via_proxy = self.via_proxy or conn.via_proxy
                 conn.close()
             guard.done()
 

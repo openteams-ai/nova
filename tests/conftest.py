@@ -273,6 +273,9 @@ def _nothing_remembered(monkeypatch):
     remarks._told.clear()           # the TOML files already warned about, once per process
     mcp_client._TEST_ALLOW.clear()
     monkeypatch.setattr(internet, "_TEST_REACHABLE", frozenset())
+    for name in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY"):  # the shell's own way out is no part of a test
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.lower(), raising=False)
     # and no cache runs out of time in the middle of a test: a count of reads, or a value read, would then depend on how
     # long the test took (a 2 s cache expiring between two askings made a read count 10 or 11). A cache here is kept
     # until the code that changes what it holds says so, or the test that wants it to run out sets its own duration.

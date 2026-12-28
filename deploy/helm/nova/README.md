@@ -160,5 +160,16 @@ The chart has no NetworkPolicy. If your cluster denies traffic by default, allow
 
 Rules apply to a whole pod: Nova's container can reach what SearXNG's can. What an agent may read is held by Nova itself (the
 `internet` settings), not by the network. SearXNG needs no way in, so add no rule and no Service for port 8888. In
-a cluster that reaches the web only through a proxy, name it in `search.env` (`HTTPS_PROXY`, and `NO_PROXY: 127.0.0.1`) and
-allow the proxy instead.
+a cluster that reaches the web only through a proxy, name it in `search.env` (`HTTPS_PROXY`, and `NO_PROXY: 127.0.0.1`) for the
+search engines and in `hub.env` for Nova itself, and allow the proxy instead:
+
+```yaml
+hub:
+  env:
+    HTTPS_PROXY: "http://proxy.example.org:3128"
+    # every call Nova makes follows these, so name what is in the cluster and any other host to reach directly
+    NO_PROXY: "127.0.0.1,localhost,.svc,.cluster.local,keycloak.example.org"
+```
+
+It is an HTTP proxy that takes `CONNECT`. Nova still looks each name up itself, so the pod needs DNS that answers for outside names
+([Through a web proxy](../../../docs/customizing.md#through-a-web-proxy)).

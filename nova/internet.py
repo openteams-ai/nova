@@ -21,6 +21,10 @@ What a fetch does, in order:
    verifies the certificate against the host's name, and the name is what is sent as SNI and ``Host``.
 5. Each redirect (at most :data:`MAX_REDIRECTS`) goes through steps 1 to 4 again.
 
+Where the deployment names a web proxy (:mod:`nova.webproxy`: ``HTTPS_PROXY``, ``HTTP_PROXY``, ``NO_PROXY``) the connection of step 4 is
+made through it. Steps 1 to 3 are Nova's own as before, for the host that is asked for and not for the proxy, and the proxy is given the
+checked address, never the name. An address that is not public (a search instance beside Nova) never goes by the proxy.
+
 The request is a GET with no cookies, no credentials and a generic ``User-Agent``. The body is cut at ``max_bytes``,
 the whole fetch (every redirect included) at ``timeout`` seconds, and a server that sends nothing for
 :data:`IDLE` seconds (a slow drip) is dropped.
@@ -48,6 +52,8 @@ import time
 import zlib
 from html.parser import HTMLParser
 from urllib.parse import quote, urlencode, urljoin, urlsplit
+
+from . import webproxy
 
 MAX_REDIRECTS = 5
 MAX_TEXT = 200_000  # characters of text handed on; the rest is cut, and `truncated` says so
@@ -298,41 +304,72 @@ class _Guard:
             self._socks.clear()
 
 
-def _dial(addresses: list[str], port: int, guard: _Guard, idle: float):
-    """A connected socket to the first of the checked addresses that answers. The name is not looked up again."""
+def way_out(scheme: str, host: str, port: int, addresses: list[str]) -> webproxy.Proxy | None:
+    """The proxy a connection to these checked addresses goes through, or None. An address that is not public is a neighbour (the search
+    instance, the Frames registry): it is reached directly, whatever ``NO_PROXY`` says, as the proxy has no business with it."""
+    if (host, port) not in _TEST_REACHABLE and any(_why_not(ipaddress.ip_address(a)) for a in addresses):
+        return None
+    return webproxy.named(scheme, host, port)
+
+
+def _dial(addresses: list[str], port: int, guard: _Guard, idle: float, proxy: webproxy.Proxy | None = None):
+    """A connected socket to the first of the checked addresses that answers, through ``proxy`` when there is one. The name is not
+    looked up again, here or by the proxy: it is given the address."""
     last: Exception | None = None
     for addr in addresses:
         if guard.left() <= 0:
             break
+        wait = max(0.1, min(idle, guard.left()))
         try:
-            sock = socket.create_connection((addr, port), timeout=max(0.1, min(idle, guard.left())))
+            sock = proxy.connect(wait) if proxy else socket.create_connection((addr, port), timeout=wait)
         except OSError as e:
             last = e
             continue
         sock.settimeout(idle)
         guard.add(sock)
+        if proxy:
+            try:
+                proxy.open(sock, addr, port)
+            except OSError as e:
+                sock.close()
+                last = e
+                continue
         return sock
     if guard.timed_out or guard.left() <= 0:
         raise Failed(f"timed out after {guard.timeout:g} s")
     raise Failed(f"could not connect: {last}")
 
 
-class _Plain(http.client.HTTPConnection):
+class _Out:
+    """What :class:`_Plain` and :class:`_Secure` share: the one connection, to a checked address, by the proxy when one is named."""
+
+    via_proxy = False  # whether this connection was made through the proxy
+
+    def _reach(self, scheme: str):
+        try:
+            proxy = way_out(scheme, self.host, self.port, self._addresses)
+        except webproxy.ProxyError as e:
+            raise Failed(str(e)) from None
+        self.via_proxy = proxy is not None  # said of a connection that failed too: it was tried that way
+        return _dial(self._addresses, self.port, self._guard, self._idle, proxy)
+
+
+class _Plain(_Out, http.client.HTTPConnection):
     def __init__(self, host, port, addresses, guard, idle):
         super().__init__(host, port, timeout=idle)
         self._addresses, self._guard, self._idle = addresses, guard, idle
 
     def connect(self):
-        self.sock = _dial(self._addresses, self.port, self._guard, self._idle)
+        self.sock = self._reach("http")
 
 
-class _Secure(http.client.HTTPSConnection):
+class _Secure(_Out, http.client.HTTPSConnection):
     def __init__(self, host, port, addresses, guard, idle):
         super().__init__(host, port, timeout=idle, context=ssl.create_default_context())  # verifies chain and name
         self._addresses, self._guard, self._idle = addresses, guard, idle
 
     def connect(self):
-        raw = _dial(self._addresses, self.port, self._guard, self._idle)
+        raw = self._reach("https")
         self.sock = self._context.wrap_socket(raw, server_hostname=self.host)  # SNI and the name check: the host's
 
 
@@ -366,11 +403,13 @@ def _read(resp, limit: int, guard: _Guard) -> tuple[bytes, bool]:
 
 
 def _get(url: str, cfg: dict, *, trusted: bool, max_bytes: int, timeout: float, accept: str, read_body=None,
-         https_only: bool = False):
+         https_only: bool = False, went: dict | None = None):
     """GET `url`, following checked redirects. Returns (final url, status, headers, body, truncated).
 
     `https_only` refuses any hop (the first or a redirect's) that is not https, before it is sent; an address the test
     hook ``_TEST_REACHABLE`` names is exempt.
+
+    `went`, a dict of the caller's, gets ``via_proxy`` when any hop was asked for through the web proxy, also when the request then fails.
 
     `read_body(headers)` may say no (returns False) to skip the body of a type that is not read."""
     guard = _Guard(timeout)
@@ -414,6 +453,8 @@ def _get(url: str, cfg: dict, *, trusted: bool, max_bytes: int, timeout: float, 
                     raise Failed(f"the certificate of {host} is not valid: {e.verify_message}") from None
                 raise Failed(f"{type(e).__name__}: {e}") from None
             finally:
+                if went is not None and conn.via_proxy:
+                    went["via_proxy"] = True
                 conn.close()
         raise Blocked(f"more than {MAX_REDIRECTS} redirects")  # not reached
     finally:
@@ -522,17 +563,19 @@ def _kind(content_type: str) -> str:
     return "other"
 
 
-def fetch(url: str, cfg: dict, *, max_bytes: int = 2_000_000, timeout: float = 20, https_only: bool = False) -> dict:
+def fetch(url: str, cfg: dict, *, max_bytes: int = 2_000_000, timeout: float = 20, https_only: bool = False,
+          went: dict | None = None) -> dict:
     """GET a page and give it as readable text.
 
     Returns ``{"url": final url, "status", "content_type", "title", "text", "truncated"}``, and ``"unread": True`` where ``text`` only
     says why the page was not read (a scanned PDF, a picture). Raises :class:`Blocked` for
-    a URL or host that is refused (at any redirect; with ``https_only``, any hop that is not https) and :class:`Failed` for a request that did not work."""
+    a URL or host that is refused (at any redirect; with ``https_only``, any hop that is not https) and :class:`Failed` for a request that did not work.
+    ``went`` is :func:`_get`'s."""
     cfg = cfg or {}
     final, status, headers, body, truncated = _get(
         url, cfg, trusted=False, max_bytes=max_bytes, timeout=timeout,
         accept="text/html,application/xhtml+xml,text/plain,application/json,application/pdf;q=0.8,*/*;q=0.1",
-        read_body=_reads, https_only=https_only)
+        read_body=_reads, https_only=https_only, went=went)
     ctype = headers.get("content-type", "")
     kind = _kind(ctype)
     if not body and kind != "other":

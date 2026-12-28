@@ -289,8 +289,9 @@ def _how(data: dict) -> str:
 
 class _OutsideCalls:
     """What ``Hub.outside`` hands back: a ``nova.outside.Service`` whose calls are on the track as ``outside.called``
-    (the service's id, the method, the path without its query, the status, who called), never a header, a token or a
-    body. A POST is always written; a GET only when it fails or answers with something but 304, so an unchanged poll
+    (the service's id, the method, the path without its query, the status, who called, and ``via_proxy`` when it went
+    through the deployment's web proxy), never a header, a token or a body. A POST is always written; a GET only when it
+    fails or answers with something but 304, so an unchanged poll
     leaves nothing. Written so it stays if the transaction around the call is undone (the service was reached)."""
 
     def __init__(self, hub, service_id: str, service, actor: dict):
@@ -310,6 +311,7 @@ class _OutsideCalls:
     def _call(self, method: str, path: str, call):
         from . import outside
         status, error = None, None
+        self.service.via_proxy = False  # of this call, not of one before it
         try:
             result = call()
             status = result[0]
@@ -324,7 +326,8 @@ class _OutsideCalls:
             if method != "GET" or error or status != 304:
                 shown = re.sub(r"[\x00-\x1f\x7f]", "", str(path).split("?", 1)[0].split("#", 1)[0])[:200]
                 data = {"service": self.service_id, "method": method, "path": shown, "status": status,
-                        "actor": self.actor["id"], **({"error": error} if error else {})}
+                        "actor": self.actor["id"], **({"error": error} if error else {}),
+                        **({"via_proxy": True} if self.service.via_proxy else {})}
                 self.hub.db.surviving(lambda: self.hub.track.append(
                     self.actor, "outside.called", f"outside:{self.service_id}", data=data))
 
@@ -2384,7 +2387,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         actor = actor or {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}
         if actor.get("kind") == "agent" and self.is_web_agent(actor):
             raise Denied("an agent that only answers does not read a page")
-        status, error = None, None
+        status, error, went = None, None, {}
         try:
             try:
                 parts = urlsplit(str(url or "").strip())
@@ -2393,7 +2396,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise internet.Blocked("the address is not a plain web address") from None
             if parts.scheme != "https" and not (parts.scheme == "http" and (host, port) in internet._TEST_REACHABLE):
                 raise internet.Blocked("a watched page must be an https address")
-            got = internet.fetch(str(url).strip(), {}, https_only=True)
+            got = internet.fetch(str(url).strip(), {}, https_only=True, went=went)
             status = got["status"]
             if got.get("unread"):  # its text only says why it was not read
                 error = "NotText"
@@ -2411,7 +2414,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 shown = ""
             shown = re.sub(r"[\x00-\x1f\x7f]", "", shown)[:200]
             data = {"service": "page", "method": "GET", "path": shown, "status": status, "actor": actor["id"],
-                    **({"error": error} if error else {})}
+                    **({"error": error} if error else {}), **went}
             self.db.surviving(lambda: self.track.append(actor, "outside.called", "outside:page", data=data))
 
     def module_version(self, mid: str) -> str | None:
