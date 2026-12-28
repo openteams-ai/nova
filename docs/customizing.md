@@ -289,6 +289,16 @@ For checks a schema cannot express, a module's `pack.py` (or an overlay's script
 returns the problems with an answer, whoever gave it. A guard can, for example, refuse an invoice whose amount does
 not match the price list.
 
+### A comment is open or resolved
+
+A comment starts open. Whoever wrote it, or may change the record, resolves it, and reopens it; a person's reply to a resolved
+comment reopens it too. The comment keeps each move: who made it, when, and whether a reply did. A comment that is already
+resolved is not resolved again, nor an open one reopened: Nova says so. The track has `comment.resolved` and `comment.reopened`.
+An agent that reads the internet does neither, not even to its own comment, and its answer in a resolved thread leaves it
+resolved. These two states and two moves are Nova's own and the same in every organization (`COMMENT_SHAPE` in `nova/live.py`):
+a comment is no record, so it has no workflow to propose or edit. Comments inside a Word file are the file's own and are not part
+of this.
+
 ### Deleting a comment
 
 The person who wrote a comment, or a reply, deletes it from the record's page (Delete, with a confirmation). It then shows to
