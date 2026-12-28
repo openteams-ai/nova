@@ -6839,7 +6839,7 @@ function dashEditor(root) {
     if (f.rules.length > 1) box.append(field("Match", select_([["all", "all of these"], ["any", "any of these"]], f.match,
       (v) => { f.match = v; commit(); })));
     f.rules.forEach((r, i) => {
-      const fd = fs.find((x) => x.path === r.path);
+      const fd = fs.find((x) => x.path === r.path), ch = choicesOf(fd);
       const fsel = select_(fs.map((x) => [x.path, x.label]), r.path, (v) => {
         f.rules[i] = { path: v, op: "==" };
         const nf = fs.find((x) => x.path === v), ch = choicesOf(nf);
@@ -6854,8 +6854,12 @@ function dashEditor(root) {
         r.op = v;
         if (r.me && v !== "==" && v !== "!=") { delete r.me; r.value = ""; }
         if (v === "empty" || v === "set") { delete r.value; delete r.today; delete r.me; }
-        else if (v === "in" || v === "not in") { delete r.today; r.value = Array.isArray(r.value) ? r.value : r.value != null && r.value !== "" ? [r.value] : []; }
-        else if (Array.isArray(r.value)) r.value = r.value[0] ?? "";
+        else if (v === "in" || v === "not in") {
+          delete r.today;
+          // a tick list starts with nothing ticked: the one value before it may be the first choice, which nobody chose
+          if (!Array.isArray(r.value)) r.value = ch.length || r.value == null || r.value === "" ? [] : [r.value];
+        }
+        else if (Array.isArray(r.value)) r.value = r.value[0] ?? (ch.length ? ch[0][0] : "");  // none ticked: the first, as its list shows
         else if (isDate(fd) && !("value" in r) && !("today" in r)) r.today = "";
         commit(true);
       });
