@@ -315,3 +315,36 @@ def test_a_record_whose_owners_are_its_tree_moves_and_one_whose_parent_is_not_it
         with pytest.raises(Invalid, match="does not sit under the record that owns it"):
             h.place(rana, second, first)
         assert not moves(h, second)
+
+
+def test_the_edit_form_of_a_note_asks_neither_place_field_and_a_save_changes_neither(notes, server):  # noqa: F811
+    h = notes[0]
+    rana = token(h, "rana")
+    book = named(h, "Workshop handbook")["owned_by"]["reference"]
+    a, b = note(h, "Paint", book), note(h, "Brushes", book)
+    code, html = call(server, "GET", f"/records/{b}?edit=1", rana)
+    assert code == 200 and 'name="title"' in html and 'name="owned_by"' not in html and 'name="parent"' not in html
+    code, html = call(server, "GET", "/records/Note/new", rana)        # the create form still asks
+    assert code == 200 and 'name="owned_by"' in html and 'name="parent"' in html
+    form = {"_version": str(read(h, b)["meta"]["versionId"]), "title": "Renamed", "owned_by": a, "parent": a}
+    code, _ = call(server, "POST", f"/records/{b}/edit", rana, form=form)
+    assert code == 303 and read(h, b)["title"] == "Renamed" and kept(h, b) == (book, None)
+
+
+def test_a_type_no_side_tree_draws_keeps_its_place_on_its_edit_form(dms, server):
+    h = dms
+    # an owner that is no space of the tree beside document control's records: a case, with jobs under it and under each other
+    case = {"id": "Casefile", "key": "CSF", "label": "Case file", "plural": "Case files", "scheme": "documents", "title": "{name}",
+            "field": [{"name": "name", "required": True}]}
+    job = {**ERRAND, "id": "Subjob", "owner": ["Casefile", "Subjob"], "key": "SJB", "label": "Job", "plural": "Jobs",
+           "field": [{**ERRAND["field"][0], "target": ["Subjob"]}, ERRAND["field"][1]]}
+    in_force(h, ERRAND, case, job)
+    assert h.side_tree_types() >= {"Document", "DocumentFolder", "DocumentPackage", "Template", "Errand"} and "Subjob" not in h.side_tree_types()
+    rana = M(h, "rana")
+    one = ref(h.create_record(rana, "Casefile", {"name": "Shed"}))
+    a, b = (ref(h.create_record(rana, "Subjob", {"title": t, "owned_by": link(one)})) for t in ("Paint", "Brushes"))
+    code, html = call(server, "GET", f"/records/{b}?edit=1", token(h, "rana"))
+    assert code == 200 and 'name="owned_by"' in html and 'name="parent"' in html
+    form = {"_version": str(read(h, b)["meta"]["versionId"]), "title": "Brushes", "parent": a, "owned_by": one}
+    code, _ = call(server, "POST", f"/records/{b}/edit", token(h, "rana"), form=form)
+    assert code == 303 and kept(h, b) == (a, a)
