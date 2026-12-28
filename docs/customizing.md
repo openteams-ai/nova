@@ -44,7 +44,7 @@ and is made wider on its own, and *Back to work* is at its top.
 
 | Page | Path | What you change there |
 |---|---|---|
-| Organization | `/settings/organization` | the organization's name, contact details and time zone. It also shows the overlay it runs and why each module is here: the overlay requires it, or another module needs it |
+| Organization | `/settings` | the organization's name, contact details and time zone: Settings opens on it. A policy owner changes them; everyone else reads them. It also shows the overlay it runs and why each module is here (the overlay requires it, or another module needs it), and, under "About this organization", what it is built from |
 | Team | `/team` | people, agents and services: their groups, owners, and an agent's model, skills and risk limit |
 | Modules | `/modules` | which modules are installed, each installed one with why it is here |
 | Workflows | `/workflows` | how work moves: draw it in the diagram editor, or edit its JSON |
@@ -69,7 +69,7 @@ on a restricted scheme's lists, waits for a second policy owner. A group is the 
 approved change to a list is the organization's own version, which a later upgrade of the overlay never overwrites (when the upgrade
 says something different of the same list, its new text is proposed beside the organization's, and a policy owner other than the
 one who upgraded approves or declines it; a list nobody changed here takes the new text at once). The
-Settings overview ends with an "About this organization" card: the base, each module and the overlay with their versions. They
+Organization page ends with "About this organization": the base, each module and the overlay with their versions. They
 change when upgraded, not on a page. A group marked **people only** (in the overlay's group, or on
 its record) is refused to an agent or a service, and an agent that was in it before leaves it. That a model off the premises can be
 used at all is the server's own switch, which whoever looks after the server turns on: the pages say so in words.
