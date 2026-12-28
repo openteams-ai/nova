@@ -2167,7 +2167,9 @@ def test_a_version_in_force_that_a_newer_rule_refuses_stops_only_its_own_work(hu
         hub.propose_workflow(rana, bad, "as it was")
     assert any("step setting, not a parameter" in p for p in no.value.problems)
     # a version that passes is the way back
-    p = hub.propose_workflow(rana, src + "\n", "put right")
+    def on_to_another(d):   # and its way back to its own state, which a new version may not have, leads on
+        next(e for e in d["edge"] if e["id"] == "no-note-needed")["to"] = "finished"
+    p = hub.propose_workflow(rana, edited(src, on_to_another), "put right")
     hub.approve_workflow(M(hub, "amara"), "workshop-appointment-request", p["version"])
     assert "workshop-appointment-request" in [w["workflow"].id for w in hub.workflows()]
 
@@ -9361,7 +9363,9 @@ to = "finished"
 [[edge]]
 id = "referred"
 from = "finished"
-to = "finished"
+to = "referred-on"
+[[state]]
+id = "referred-on"
 [[state]]
 id = "finished"
 [[state.work]]
@@ -9818,8 +9822,8 @@ def test_a_persons_only_step_refuses_the_agent_assign_to_names(hub):
     assert hub.db.events.find_one({"action": "item.unstaffed", "subject": f"item:{item['id']}"})  # raised: no person
     signed = NAMED_WORK.replace('id = "named-sort"', 'id = "named-signed"').replace(
         'kind = "task"\n', 'kind = "gate"\nsigner = "person"\nmeaning = "I sorted it"\n').replace(
-        'skill = "workshop-reading-triage"\n', "").replace('[[state]]\nid = "sorted"', '[[edge]]\nid = "back"\nfrom = "asked"\nto = "asked"\n'
-                                              '[[state]]\nid = "sorted"')
+        'skill = "workshop-reading-triage"\n', "").replace('[[state]]\nid = "sorted"', '[[edge]]\nid = "back"\nfrom = "asked"\nto = "set-aside"\n'
+                                              '[[state]]\nid = "set-aside"\n[[state]]\nid = "sorted"')
     run, item = _named(hub, "service-admin-agent", signed)
     assert not hub.engine.agents_could(_sort_step(hub, signed))
     assert item["assignee"] is None

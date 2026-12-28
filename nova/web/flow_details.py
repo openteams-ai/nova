@@ -377,6 +377,8 @@ class FlowDetails:
             extra.append("Waits for " + _list([f"“{self._title_of(wf, x)}”" for x in a["after"]]))
         if a.get("on_fail"):
             extra.append(f"If it fails, the record goes to {ctx.state_name(a['on_fail'])}")
+        if a.get("refuses"):
+            extra.append("If it fails, the answer is refused in its words, and the work stays open")
         item = {"k": f"{n}. {title}", "t": " ".join(parts), "id": a.get("id"), "s": self._action_id(a)}
         if a.get("for_each"):
             item["tag"] = "for each"

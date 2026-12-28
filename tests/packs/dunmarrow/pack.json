@@ -6,7 +6,7 @@
   ],
   "version": "1",
   "base": "base",
-  "requires": ["dms>=89", "sbir>=8"],
+  "requires": ["dms>=89", "sbir>=9"],
   "leave_out": {
     "workflows": [
       "dms-training",

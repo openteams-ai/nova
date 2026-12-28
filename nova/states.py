@@ -213,7 +213,7 @@ KEYS = {
              "where", "until", "for", "at", "timeout", "moves", "requires_links", "internet", "internet_optional", "sources", "sources_for", "scratch", "in_parts",
              "fields_from", "warn", "subtasks", "save"},
     "automation": {"id", "title", "kind", "when", "action", "block", "params", "for_each", "where", "context",
-                   "after", "to", "on_fail", "unread", "run_anyway"},
+                   "after", "to", "on_fail", "unread", "run_anyway", "refuses"},
     "save": {"id", "title", "action", "params", "on_fail", "unread"},
 }
 
@@ -254,10 +254,28 @@ def _reads(step: dict, sid: str) -> bool:
 
 
 def _may_divert(edge: dict) -> bool:
-    """Whether an edge's automations may send the record elsewhere than its ``to``: a diversion (``to``), or one
-    that says where the record goes if it fails (``on_fail``). Such an edge's move waits for them, so a task on its
-    one edge out does not move the record by itself (it would be at the edge's ``to`` before they ran)."""
-    return any(isinstance(a, dict) and (a.get("to") or a.get("on_fail")) for a in edge["do"])
+    """Whether an edge's automations may send the record elsewhere than its ``to``: a diversion (``to``), one
+    that says where the record goes if it fails (``on_fail``), or one that may refuse the move (``refuses``). Such an edge's
+    move waits for them, so a task on its one edge out does not move the record by itself (it would be at the edge's ``to`` before they ran)."""
+    return any(isinstance(a, dict) and (a.get("to") or a.get("on_fail") or a.get("refuses")) for a in edge["do"])
+
+
+def leads_back(shape: dict) -> list[str]:
+    """What leads a record back to the state it is in, in words: an edge, or a diversion or ``on_fail`` of its automations. Every way out changes the state, so a
+    new version of a workflow has none (``Hub.check_workflow``); one in force since before may."""
+    out, names = [], {s["id"]: s.get("label") or s["id"] for s in shape.get("states") or []}
+    for e in shape.get("edges") or []:
+        here = f"it leads back to {names.get(e['from'], e['from'])!r}, the state it leaves"
+        if e["to"] == e["from"]:
+            out.append(f"edge {e['label']}: {here}. Every way out changes the state: work that is done again and again is a list of sub-tasks inside the "
+                       f"state (subtasks), and a try that comes to nothing refuses the answer (refuses)")
+        for a in e.get("do") or []:
+            if isinstance(a, dict) and a.get("to") == e["from"]:
+                out.append(f"edge {e['label']}: automation {a.get('title') or a.get('id')}: {here}. Every way out changes the state")
+            if isinstance(a, dict) and a.get("on_fail") == e["from"]:
+                out.append(f"edge {e['label']}: automation {a.get('title') or a.get('id')}: when it fails, {here}. To leave the work open and say why, write "
+                           f"\"refuses\": true in place of on_fail")
+    return out
 
 
 def stage_path(shape: dict, current: str | None = None) -> list[str]:
@@ -889,6 +907,10 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                 anyway = False
             to = a.pop("to", None)
             on_fail = a.pop("on_fail", None)
+            if "refuses" in a and (a["refuses"] is not True or not a.get("action") or on_fail or to or a.get("unread") or anyway
+                                   or not any(w.get("kind", "task") in ("task", "gate") for w in frm_works)):
+                problems.append(f"{where}: refuses is true, on an action of an edge out of a person's or an agent's work: when it fails, the answer that took the "
+                                f"edge is refused in its words. It goes with no to, on_fail, unread or run_anyway")
             if on_fail is not None and on_fail not in known:
                 problems.append(f"{where}: on_fail {on_fail!r} is not one of the workflow's states")
                 on_fail = None

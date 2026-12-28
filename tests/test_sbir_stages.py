@@ -40,7 +40,7 @@ def test_a_submission_shows_the_stages_it_went_through_and_the_page_of_its_workf
     drawn = next(g for g in (json.loads(html.unescape(x)) for x in re.findall(r'<script type="application/json"[^>]*>(.*?)</script>', page("/workflow"), re.S))
                  if isinstance(g, dict) and "nodes" in g)
     by = {n["id"]: " ".join(n["title"]) if isinstance(n["title"], list) else n["title"] for n in drawn["nodes"]}
-    assert list(by.values())[:5] == ["Start", "Template missing", "Research", "Being filled", "Agent review"] and "Document control" in by.values()   # the stages, not the statuses
+    assert list(by.values())[:5] == ["Start", "Template", "Research", "Being filled", "Agent review"] and "Document control" in by.values()   # the stages, not the statuses
     wires = {(by[w["from"]], by[w["to"]]): w for w in drawn["edges"]}
     assert wires["Management review", "Document control"]["dim"] and ("Document control", "Released, to submit") in wires
     assert [w["num"] for w in drawn["edges"] if w.get("num")] and wires["With the SME", "Management review"]["on"]

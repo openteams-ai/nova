@@ -80,12 +80,14 @@ def test_the_general_template_is_never_used_by_itself(navy):
     assert not read(h, sub).get("made_from") and stage(h, sub) == "template-missing" and not docs(h, sub)
 
 
-def test_check_again_while_still_missing_stays_in_template_missing_and_after_a_release_goes_on_to_filling(navy):
+def test_check_again_while_still_missing_is_refused_in_words_and_after_a_release_goes_on_to_filling(navy):
     h, dod, nav = navy
     tpl, general, ref = missing(navy, {A: NASA})
     sub = ref_of_sub(h, A)
-    decide(h, "priya", sub, WF, "pick", "check-again")
-    assert stage(h, sub) == "template-missing" and not docs(h, sub)
+    before = h.db.events.count({"action": "record.transitioned"})
+    said = " ".join(refused(lambda: decide(h, "priya", sub, WF, "pick", "check-again")))                                   # refused in words, and still hers to answer
+    assert "Release an SBIR template for its agency and phase" in said and h.db.events.count({"action": "record.transitioned"}) == before
+    assert stage(h, sub) == "template-missing" and not docs(h, sub) and run_of(h, sub, WF)["steps"]["recheck"]["state"] == "pending"
     nasa = next(a for a in h.records.search("Agency", limit=None) if a["identifier"] == "NASA")
     new = agency_template(h, f"Agency/{nasa['id']}", "I", "NASA Phase I")
     decide(h, "priya", sub, WF, "pick", "check-again")
@@ -126,7 +128,7 @@ def test_make_a_new_template_makes_a_draft_for_the_agency_and_phase_copied_from_
     assert list(docs(h, new)) == list(docs(h, tpl)) and docs(h, new)                    # a copy of the general template's documents
     said = " ".join(str(c) for c in comments_on(h, sub))
     assert h.key_of(new) in said and "must be revised, reviewed and released" in said
-    assert stage(h, sub) == "template-missing" and not docs(h, sub)
+    assert stage(h, sub) == "template-coming" and not docs(h, sub)
 
 
 def test_a_second_new_template_while_one_is_a_draft_is_refused_naming_it(navy):
@@ -137,7 +139,9 @@ def test_a_second_new_template_while_one_is_a_draft_is_refused_naming_it(navy):
     new = schema.ref_of(read(h, sub)["new_template"])
     again = refused(lambda: h._lib.assign.act_new_template(h.engine, run_of(h, sub, WF), None, {}, h.member("priya")), ValueError)   # the action's own words
     assert h.key_of(new) in " ".join(again) and "already a draft template" in " ".join(again)
-    decide(h, "priya", sub, WF, "pick", "new-template")                                  # by hand: it stays in Template missing and makes no second draft
+    decide(h, "priya", sub, WF, "await-template", "another-way")
+    assert stage(h, sub) == "template-missing"
+    assert h.key_of(new) in " ".join(refused(lambda: decide(h, "priya", sub, WF, "pick", "new-template")))                 # by hand: refused in the same words
     assert stage(h, sub) == "template-missing" and len(h.records.search("SbirTemplate", limit=None)) == 2
     assert schema.ref_of(read(h, sub)["new_template"]) == new
 
@@ -148,11 +152,11 @@ def test_a_new_template_is_used_only_once_a_person_releases_it(navy):
     sub = ref_of_sub(h, A)
     decide(h, "priya", sub, WF, "pick", "new-template")
     new = schema.ref_of(read(h, sub)["new_template"])
-    decide(h, "priya", sub, WF, "pick", "check-again")                                  # still a draft
-    assert stage(h, sub) == "template-missing" and not docs(h, sub)
+    refused(lambda: decide(h, "priya", sub, WF, "await-template", "template-released"))   # still a draft
+    assert stage(h, sub) == "template-coming" and not docs(h, sub)
     from dmstree import release
     release(h, new, who="priya", controller="ethan")
-    decide(h, "priya", sub, WF, "pick", "check-again")
+    decide(h, "priya", sub, WF, "await-template", "template-released")
     assert stage(h, sub) == "filling" and schema.ref_of(read(h, sub)["made_from"]) == new and docs(h, sub)
 
 

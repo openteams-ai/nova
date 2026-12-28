@@ -1,7 +1,7 @@
 {
-  "version": "58",
+  "version": "59",
   "base": "base",
-  "requires": ["dms>=89", "sbir>=8"],
+  "requires": ["dms>=89", "sbir>=9"],
   "hand_over": [
     {
       "to": "dms",

@@ -42,7 +42,7 @@ MODEL = {
              "when": "sort.urgent == true", "after": []},
             {"id": "straight-to-close", "title": "Close the trivial ones", "action": "message.send",
              "params": {"channel": "internal", "to": "role:workshop-front-desk", "body": "Closed"},
-             "when": "sort.note == 'nothing'", "to": "closed", "on_fail": "sorting", "after": ["tell"]}]},
+             "when": "sort.note == 'nothing'", "to": "closed", "on_fail": "deciding", "after": ["tell"]}]},
         {"id": "approve", "label": "Approve", "from": "deciding", "to": "closed", "when": "", "do": []},
         {"id": "send-back", "label": "Send it back", "from": "deciding", "to": "sorting",
          "when": "sort.urgent == false", "help": "", "do": []},

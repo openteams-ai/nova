@@ -196,6 +196,7 @@ ACTION_PARAMS = {
     "sbir.start-scoring": [
         {"name": "again", "label": "Again", "type": "json", "help": "a full review once more, when a person asks for one: true, or the outcome of the SME's task when it is score-again; left out, a submission that has a score is not scored again"},
         {"name": "after_changes", "label": "After the changes", "type": "boolean", "help": "score the criteria alone, to see what the changes to the documents did; nothing is scored when nothing was changed"},
+        {"name": "strict", "label": "Refuse when it cannot", "type": "boolean", "help": "true: when nothing here can score it, the step fails in words instead of going on without a score"},
     ],
     "sbir.scoring-next": [],
     "sbir.leave-suggestions": [],

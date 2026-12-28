@@ -3293,6 +3293,9 @@ function editor(root, boot) {
         owner === wf.start ? null : select("Sends the record instead to", s, "to", stateOptions(), { blank: "nowhere else: it goes where the way goes", rebuild: true,
           help: "only when its condition holds: give it Only when as well" }),
         select("If it fails, the record goes to", s, "on_fail", stateOptions(), { blank: "nowhere: it waits, and the organization is told", rebuild: true }),
+        owner === wf.start || s.on_fail || s.to ? null : el("label", { class: "radio" }, el("input", { type: "checkbox", checked: !!s.refuses,
+          onchange: (ev) => { if (ev.target.checked) s.refuses = true; else delete s.refuses; changed(true); } }),
+          "If it fails, refuse the answer and leave the work open"),
         s.run_anyway
           ? checks("Also waits for", s, "after", earlier.map((o) => [o.id, stepTitle(o)]), { none: "no earlier automation on this way",
               help: "it already waits for an earlier one whose answers it reads" })

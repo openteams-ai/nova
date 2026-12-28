@@ -17,7 +17,7 @@ def submissions(monkeypatch):
 
 def test_the_submission_workflow_s_many_automations_and_ways_back_are_drawn_clear_of_each_other(monkeypatch):
     hub, who = submissions(monkeypatch)
-    drawn_clear_with_its_ways_back(hub, WORKFLOW, who, "template-missing")
+    drawn_clear_with_its_ways_back(hub, WORKFLOW, who, "withdrawn")   # it has no way back now: the ways that meet are those into Withdrawn
 
 
 def test_every_stop_of_the_submission_workflow_is_on_a_phone_s_screen_when_the_keyboard_reaches_it(monkeypatch):

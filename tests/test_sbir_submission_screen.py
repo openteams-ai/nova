@@ -482,6 +482,10 @@ def test_a_submission_with_no_documents_yet_says_why_and_who_has_to_act(firm):
     assert tags(looking) == ["No documents yet"] and looking["detail"] == "Nova is looking for the template of its agency and phase."
     shown = page(h, of=h.key_of(h.ref))
     assert len(shown["sections"]) == 1 and shown["sections"][0]["rows"][0]["tags"][0]["text"] == "Template missing"
+    h.create_record(h.member("sophie"), "Agency", {"identifier": "DOE", "name": "Department of Energy"})
+    decide(h, "priya", h.ref, WF, "pick", "new-template")
+    assert stage(h, h.ref) == "template-coming" and not h.docs
+    assert card(h)[OPEN] == ("No documents yet", "waiting", "A new template for its agency and phase is being made: Priya Singh has it released.")
 
 
 # ==================================================================================================================== the page

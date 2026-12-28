@@ -24,7 +24,7 @@ WORDS = {
     "in_order": "whether its work is done in order",
     **dict.fromkeys(("until", "for", "at", "timeout"), "what it waits for"),
     **dict.fromkeys(("action", "block", "params", "for_each", "where", "unread", "in_parts"), "what it does"),
-    **dict.fromkeys(("to", "on_fail"), "where the record goes"),
+    **dict.fromkeys(("to", "on_fail"), "where the record goes"), "refuses": "whether it may refuse the answer",
     **dict.fromkeys(("after", "run_anyway"), "what it waits for"),
     **dict.fromkeys(("internet", "internet_optional", "sources", "sources_for"), "what an agent may search"),
     "when": "only when", "reassign_by": "who may reassign it", "scratch": "the scratchpad", "warn": "the warning",

@@ -236,6 +236,14 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   record moves once they have all run. An automation may have its own `when`: it runs only on this edge, and only then.
   The editor shows "Also waits for" with each earlier automation ticked, and "Run anyway when an earlier automation
   fails" unticked.
+- **An automation may refuse the answer.** With `"refuses": true` an action that fails refuses the answer that took the edge, in its own words: an export that
+  cannot be read, a form that is not released yet. Nothing of the answer is kept, signed or moved, and the work stays open with whoever gave it, who reads why
+  in the dialog. It is for an edge out of a person's or an agent's work, and goes with no `to`, `on_fail`, `unread` or `run_anyway`. A block and an own action
+  run after the answer is taken, so they cannot refuse it.
+- **Every way out changes the state.** An edge, a diversion or an `on_fail` that leads back to the state it leaves is refused in a new version of a workflow
+  (one in force since before still runs). What looked like a move to the same state is one of these: a try that came to nothing (`refuses`), a list of pieces done one
+  after the other (`subtasks`), a script before or after someone's work (`in_order`), or a state that has no name yet. Loop back to an *earlier*
+  state only when the record is there again: a send-back, or a submission that is scored again.
 - **A move is checked before anything runs.** When a person's work (or a decision) chooses an edge, the move
   that edge makes is checked, before the edge's first automation runs and before anything is signed, against the
   record as the move would leave it: the answer, and the fields the edge's automations will write when their value

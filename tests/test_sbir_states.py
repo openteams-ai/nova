@@ -34,4 +34,4 @@ def test_no_state_of_the_submission_is_there_to_run_a_script_or_to_go_round():
     """A state says where the submission is (#535): each but Approved, a status in itself, has work of a person's or an agent's, or is where it ends."""
     doc = json.loads((Path(__file__).parent.parent / "modules/sbir/workflows/sbir-submission.json").read_text())
     only_scripts = [s["id"] for s in doc["state"] if s.get("work") and all(w["kind"] == "automation" for w in s["work"])]
-    assert only_scripts == ["approved"] and len(doc["state"]) == 15
+    assert only_scripts == ["approved"] and len(doc["state"]) == 16

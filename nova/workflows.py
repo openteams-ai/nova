@@ -458,6 +458,7 @@ class Step:
     # internet tool, and is told so, as is whoever reads what it wrote; without it such a step waits for a person
     internet_optional: bool = False
     unread: bool = False
+    refuses: bool = False        # on an edge's automation: when it fails, the answer that took the edge is refused in its words
     subtasks: str | None = None  # a task done as sub-tasks, one after the other: the provider that lists what is left
     answers: str | None = None   # on the script that keeps a task's answer in its state (``save``): that task
     follows: list = field(default_factory=list)   # work done in order: the piece before it in its state, and the script that keeps its answer
@@ -735,7 +736,7 @@ def parse(source: str, catalog=None) -> Workflow:
             outcome_when=dict(raw.get("outcome_when") or {}), outcome_labels=dict(raw.get("outcome_labels") or {}),
             route=[list(r) for r in raw.get("route") or []] if isinstance(raw.get("route") or [], list) else [],
             internet=list(raw.get("internet") or []) if isinstance(raw.get("internet") or [], list) else [None],
-            internet_optional=raw.get("internet_optional") is True, unread=raw.get("unread") is True, answers=raw.get("answers") or None,
+            internet_optional=raw.get("internet_optional") is True, unread=raw.get("unread") is True, refuses=raw.get("refuses") is True, answers=raw.get("answers") or None,
             subtasks=raw.get("subtasks") or None, follows=[str(x) for x in raw.get("follows") or []])
         step.sources, more = _step_sources(raw, kind, step, where)
         problems += more

@@ -61,6 +61,7 @@
     {
       "id": "template-missing",
       "label": "Template missing",
+      "phase": "Template",
       "tone": "attention",
       "help": "No released SBIR template is for this submission's agency and phase.",
       "work": [
@@ -103,6 +104,29 @@
               "required": true,
               "outcomes": ["withdraw-missing"]
             }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "template-coming",
+      "label": "Template being made",
+      "phase": "Template",
+      "tone": "waiting",
+      "help": "A new template for this submission's agency and phase is being written and reviewed. The submission goes on once it is released.",
+      "work": [
+        {
+          "id": "await-template",
+          "title": "Have the new template released, then go on",
+          "kind": "task",
+          "persons_only": true,
+          "assign_to": "{{record.lead}}",
+          "skill": "sbir-template",
+          "due": "7d",
+          "escalate_to": "sbir-manager",
+          "instructions": [
+            "The new template (the comment on the submission names it) is a draft: revise it, have it reviewed and released, then choose The template is released. Until it is,",
+            "that is refused, and this stays open. To use another template instead, or to withdraw the submission, choose Choose another way."
           ]
         }
       ]
@@ -842,10 +866,10 @@
           "id": "recheck",
           "title": "Look for the released template of its agency and phase again, and make the documents from it",
           "action": "sbir.use-template",
+          "refuses": true,
           "params": {
             "strict": true
-          },
-          "on_fail": "template-missing"
+          }
         },
         {
           "id": "check-again",
@@ -870,10 +894,10 @@
           "id": "use-chosen",
           "title": "Make the documents from the template the lead chose",
           "action": "sbir.use-template",
+          "refuses": true,
           "params": {
             "template": "{{pick.template}}"
-          },
-          "on_fail": "template-missing"
+          }
         },
         {
           "id": "check-chosen",
@@ -892,18 +916,52 @@
       "id": "new-template",
       "label": "Make a new template",
       "from": "template-missing",
-      "to": "template-missing",
+      "to": "template-coming",
       "do": [
         {
           "id": "make-template",
           "title": "Make a draft SBIR template for its agency and phase, kept by the lead, to revise, review and release",
           "action": "sbir.new-template",
+          "refuses": true,
           "params": {
             "start_from": "{{pick.start_from}}"
-          },
-          "on_fail": "template-missing"
+          }
         }
       ]
+    },
+    {
+      "id": "template-released",
+      "label": "The template is released",
+      "from": "template-coming",
+      "to": "researching",
+      "do": [
+        {
+          "id": "use-new",
+          "title": "Look for the released template of its agency and phase again, and make the documents from it",
+          "action": "sbir.use-template",
+          "refuses": true,
+          "params": {
+            "strict": true
+          }
+        },
+        {
+          "id": "check-new",
+          "title": "See whether the submission can be researched in depth",
+          "action": "sbir.check-dossier"
+        },
+        {
+          "id": "no-research-new",
+          "title": "Go on to the fill with no deep research",
+          "to": "filling",
+          "when": "check-new.research == false"
+        }
+      ]
+    },
+    {
+      "id": "another-way",
+      "label": "Choose another way",
+      "from": "template-coming",
+      "to": "template-missing"
     },
     {
       "id": "withdraw-missing",
@@ -1025,8 +1083,10 @@
           "id": "begin-asked",
           "title": "See whether the submission can be scored, and by what",
           "action": "sbir.start-scoring",
+          "refuses": true,
           "params": {
-            "again": true
+            "again": true,
+            "strict": true
           }
         }
       ]

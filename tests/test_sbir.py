@@ -2323,35 +2323,30 @@ def _fails_at_the_action(firm, monkeypatch):
     monkeypatch.setitem(firm.pack.guards, "sbir-review", lambda values, ctx, hub=None: [])
 
 
-def _comes_back(firm, ref, words, step="Make a submission"):
-    """The accept did not go through: the batch is still where the lead assigns, with its task open for the lead again, nothing was
-    made, and the lead is told in words (the move's History line, and a notice to the lead)."""
-    assert stop(firm, ref) == "under-review" and not submissions(firm)
-    runs = firm.db.runs.find({"record": ref, "workflow_id": "sbir-batch"})
-    assert len(runs) == 1 and runs[0]["status"] == "running"                   # the run went round itself: no new pass
-    run = runs[0]
-    assert [lap["to"] for lap in run["laps"]] == ["under-review"]
-    assert run["steps"]["assign"]["state"] == "active"                          # asked again, from where it is, not from the collecting
-    assert firm.db.items.get(run["steps"]["assign"]["item"])["assignee"] == "priya"
-    moves = firm.record_activity(firm.member("priya"), ref)
-    failed = [r for r in moves[-1]["ran"] if r["state"] == "failed"]
-    assert len(failed) == 1 and words in failed[0]["error"] and failed[0]["error"].startswith("Not accepted")
-    told = [i for i in firm.db.items.find({"kind": "notice", "assignee": "priya"}) if step in i["title"]]
-    assert len(told) == 1 and words in told[0]["title"] and "After your \"Assign the topics" in told[0]["title"] and ".." not in told[0]["title"]
+def _refused(firm, ref, *words):
+    """The accept is refused to the lead in words, and nothing of it is kept: the batch is still where the lead assigns, in the same run and the same
+    visit, with the same task open for the lead, no submission, nothing signed and nothing on its History."""
+    run, events = run_of(firm, ref, "sbir-batch"), firm.db.events.count({"subject": ref})
+    with pytest.raises(Invalid) as no:
+        accept(firm, ref)
+    said = " ".join([str(no.value), *no.value.problems])
+    assert said.startswith("Not accepted, the batch is still open.") and ".." not in said and all(w in said for w in words), said
+    assert stop(firm, ref) == "under-review" and not submissions(firm) and firm.db.events.count({"subject": ref}) == events
+    after = run_of(firm, ref, "sbir-batch")
+    assert after["id"] == run["id"] and after["status"] == "running" and not after.get("laps")
+    assert after["steps"]["assign"] == run["steps"]["assign"] and after["steps"]["assign"]["state"] == "active"
+    assert firm.db.items.get(after["steps"]["assign"]["item"])["assignee"] == "priya"
 
 
-def test_a_choice_refused_at_the_accept_comes_back_to_the_lead_in_words_and_a_corrected_one_is_accepted(firm, monkeypatch):
+def test_a_choice_refused_at_the_accept_is_said_to_the_lead_in_words_and_a_corrected_one_is_accepted(firm, monkeypatch):
     ensure_template(firm)
     ref = kept(firm)
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
     firm.authz.delete([("group:sbir-sme", "member", member_ref("ethan"))])               # ethan no longer holds the SME role
     _fails_at_the_action(firm, monkeypatch)
-    accept(firm, ref)                                                                     # not an error out of the dialog: the move is answered
     title = next(r["title"] for r in read(firm, ref)["topics"] if r["topic_number"] == "DEMO-C01-01")
-    _comes_back(firm, ref, f"Ethan Bouchard (Assignee for DEMO-C01-01, {title}) is not in the SBIR subject-matter expert group: choose someone who is.",
-                "Read who each topic")
-    assert ("Correct the choices in the Word document, then try again."
-            in firm.record_activity(firm.member("priya"), ref)[-1]["ran"][0]["error"])
+    _refused(firm, ref, f"Ethan Bouchard (Assignee for DEMO-C01-01, {title}) is not in the SBIR subject-matter expert group: choose someone who is.",
+             "Correct the choices in the Word document, then try again.")
     monkeypatch.undo()                                                                    # the guard is back
     firm.authz.write([("group:sbir-sme", "member", member_ref("ethan"))])
     accept(firm, ref)
@@ -2365,31 +2360,20 @@ def test_each_refused_topic_is_named_at_the_accept_too(firm, monkeypatch):
     firm.db.members.set("ethan", {"status": "inactive"})
     firm.authz.delete([("group:sbir-sme", "member", member_ref("chloe"))])
     _fails_at_the_action(firm, monkeypatch)
-    accept(firm, ref)
-    assert stop(firm, ref) == "under-review" and not submissions(firm)
-    error = firm.record_activity(firm.member("priya"), ref)[-1]["ran"][0]["error"]
-    assert "Ethan Bouchard (Assignee for DEMO-C01-01, " in error and "is not an active person of the organization: choose a person who is." in error
-    assert "Chloe Campbell (Assignee for DEMO-N02-01, " in error and "is not in the SBIR subject-matter expert group" in error
+    _refused(firm, ref, "Ethan Bouchard (Assignee for DEMO-C01-01, ", "is not an active person of the organization: choose a person who is.",
+             "Chloe Campbell (Assignee for DEMO-N02-01, ", "is not in the SBIR subject-matter expert group")
 
 
-def test_a_batch_with_nothing_assigned_comes_back_in_words_at_the_accept(firm, monkeypatch):
+def test_a_batch_with_nothing_assigned_is_refused_in_words_at_the_accept(firm, monkeypatch):
     ref = kept(firm)
     _fails_at_the_action(firm, monkeypatch)
-    accept(firm, ref)
-    _comes_back(firm, ref, "No topic is assigned yet. In the table of topics in the batch's Word document, choose a person in Assignee for each topic to pursue", "Read who each topic")
+    _refused(firm, ref, "No topic is assigned yet. In the table of topics in the batch's Word document, choose a person in Assignee for each topic to pursue")
 
 
-def test_only_an_on_fail_to_a_stop_inside_a_status_goes_round_and_an_ordinary_run_that_never_moved_is_not_walked_again(firm, monkeypatch):
-    """An on_fail that sends the run back round to a stop inside a status goes round in the same run (``laps``), and its failed
-    step is tried again when the lead accepts again. An ordinary workflow's run (its stops are its record's statuses) that ends with a
+def test_an_ordinary_run_that_never_moved_is_not_walked_again(firm):
+    """An ordinary workflow's run (its stops are its record's statuses) that ends with a
     failed-over step and a stop of its own (``at``, as an agent's outside work leaves it) is not walked again when its record never
     moved."""
-    ref = kept(firm)
-    _fails_at_the_action(firm, monkeypatch)
-    accept(firm, ref)
-    run = run_of(firm, ref, "sbir-batch")
-    assert run["status"] == "running" and run["steps"]["read-choices"]["state"] == "pending"   # to be tried again, in this run
-    assert run["laps"][0]["steps"]["read-choices"]["state"] == "failed" and run["laps"][0]["steps"]["read-choices"]["failed_over"]
     doc = make_doc(firm, firm.member("priya"), {"title": "Visitor policy", "keeper": "priya"})
     dref = f"Document/{doc['id']}"
     run = run_of(firm, dref, "dms-document")
@@ -2414,10 +2398,7 @@ def test_a_submission_that_cannot_be_made_undoes_the_whole_accept_and_says_which
             raise Invalid("the submission has problems", ["Title is too long"])
         return made(self, actor, rtype, data, *a, **kw)
     monkeypatch.setattr(Hub, "create_record", second_refused)
-    accept(firm, ref)                                                                     # the first was made, then undone with the step
-    _comes_back(firm, ref, "The submission for DEMO-N02-01 could not be made.")
-    error = firm.record_activity(firm.member("priya"), ref)[-1]["ran"][-1]["error"]
-    assert "Title is too long" in error and error.endswith("Nothing was made."), error
+    _refused(firm, ref, "The submission for DEMO-N02-01 could not be made.", "Title is too long", "Nothing was made.")     # the first was made, then undone with the answer
 
 
 def test_reject_all_closes_the_batch_with_the_reason_and_makes_nothing(firm):

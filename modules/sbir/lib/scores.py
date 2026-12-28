@@ -74,7 +74,7 @@ def _step(engine, run, *ids):
 
 def goes_on(**out):
     """For an automation of the scoring: what goes wrong in it never stops the submission's workflow. What it wrote is put back, the submission says why
-    its scoring stopped, and ``out`` is its answer, which leads on towards the SME."""
+    its scoring stopped, and ``out`` is its answer, which leads on towards the SME. With the param ``strict`` it fails instead: the SME, who asked, is refused in its words."""
     def of(fn):
         @functools.wraps(fn)
         def act(engine, run, step, params, actor):
@@ -83,6 +83,8 @@ def goes_on(**out):
                 with hub.db:
                     return fn(engine, run, step, params, actor)
             except Exception as exc:  # noqa: BLE001 - whatever it is, the SME gets the submission
+                if params.get("strict") is True:
+                    raise
                 words = f"The scoring stopped, because something in Nova went wrong ({' '.join(str(exc).split())[:200] or type(exc).__name__})."
                 _dms(hub).scores.no_score(hub, actor, str(run.get("record") or ""), words, run_id=run.get("id"))
                 return {**out, "summary": words}
@@ -311,7 +313,8 @@ def _next(hub, ref: str) -> str:
 def act_start(engine, run, step, params, actor):
     """``sbir.start-scoring``: start a round, or say on the submission why there is none. Without params: a full review, the criteria and then the checks, once
     for a submission (``again``: one more, asked for by a person: true, or :data:`ASKED` as the SME's own answer has it). ``after_changes``: the criteria alone, to see what the changes did, and only when a suggestion
-    was acted on. ``{"next": "score", "verify" or "", "summary"}``. It never fails: whatever is missing is a reason to go on without a score."""
+    was acted on. ``{"next": "score", "verify" or "", "summary"}``. Whatever is missing is a reason to go on without a score, said on the submission; ``strict``
+    raises it instead, for the SME who asked for a score to read (the answer is refused, and the submission stays with them)."""
     hub = engine.hub
     ref, pkg = _submission(hub, run)
     lib, sol = _dms(hub).scores, _lb().solicitation
@@ -334,6 +337,8 @@ def act_start(engine, run, step, params, actor):
     work = _step(engine, run, *steps)
     if work is None or not engine.agents_that_could(work):
         words = "No score was made: no agent here can do it (it needs an active agent in the SBIR reviewer group, with the reviewer's skill)."
+        if params.get("strict") is True:
+            raise ValueError(words)
         if not after:
             lib.no_score(hub, actor, ref, words, run_id=run.get("id"))
         return {"next": "", "summary": words}
@@ -341,7 +346,10 @@ def act_start(engine, run, step, params, actor):
     if checks and (reader is None or not engine.agents_that_could(reader)):
         checks, why = [], why or "The checks against the company's documents were not made: no agent here can do them."
     if not rows and not checks:
-        lib.no_score(hub, actor, ref, f"No score was made: {why or 'the solicitation has no approved profile that names its criteria.'}", run_id=run.get("id"))
+        words = f"No score was made: {why or 'the solicitation has no approved profile that names its criteria.'}"
+        if params.get("strict") is True:
+            raise ValueError(words)
+        lib.no_score(hub, actor, ref, words, run_id=run.get("id"))
         return {"next": "", "summary": "There is nothing to score by."}
     if not rows:
         why = f"There is no score, only suggestions: {why or 'the solicitation has no approved profile that names its criteria.'}"

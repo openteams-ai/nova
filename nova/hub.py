@@ -72,6 +72,7 @@ from .models import default_model
 from .records import LocalRecordStore, RecordStore, new_id
 from .anchors import SetupError
 from .anchors import choose as anchors_for
+from .states import leads_back
 from .track import Track, hub_secret, with_older
 from . import decimals
 from . import expr
@@ -12303,6 +12304,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise exc from None
         problems += [p for p in self._block_problems(wf, approving=approving) if p not in problems]
         problems += [p for p in self._own_action_problems(wf) if p not in problems]
+        if not legacy:
+            problems += [p for p in leads_back(wf.shape or {}) if p not in problems]
         problems += [p for p in self._state_problems(wf) if p not in problems]
         problems += [p for p in self._field_problems(wf) if p not in problems]
         problems += [p for p in self._link_problems(wf) if p not in problems]
@@ -12597,6 +12600,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 problems.append(f"on_cancel {s.id}: an own action does not run when a run is cancelled")
             if getattr(s, "for_each", None):
                 problems.append(f"{where}: an own action does not run once per item (for_each) yet")
+            if getattr(s, "refuses", False):
+                problems.append(f"{where}: an own action runs after the answer is taken, so it cannot refuse it (refuses)")
             try:
                 a = self.action(s.action[len(actionsmod.PREFIX):])[0]
             except NotFound:

@@ -26,6 +26,7 @@
                 "params": {
                   "type": "object"
                 },
+                "refuses": {},
                 "run_anyway": {},
                 "title": {},
                 "to": {},
@@ -100,6 +101,7 @@
               "params": {
                 "type": "object"
               },
+              "refuses": {},
               "run_anyway": {},
               "title": {},
               "to": {},

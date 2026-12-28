@@ -3070,6 +3070,9 @@ class Engine:
                                     output = {**output, "left": self._left(self.run(run_id), listed)}
                             within = bool(step.state) and self._move_record(run, step, actor, cause)
                     except Exception as exc:  # an automation that fails stops the run and asks a person
+                        if step.refuses and self._answering(run_id) in (step.needs or ()):   # or refuses the answer being given: nothing of it is kept
+                            from .hub import Invalid
+                            raise Invalid(str(exc), [p for p in getattr(exc, "problems", None) or [] if p != str(exc)]) from exc
                         self._step_failed(run, wf, step, actor, exc, cause)
                         progressed = True  # steps that do not wait on this one go on: an urgent call is not held
                         break
@@ -7134,8 +7137,17 @@ class Engine:
         if member["kind"] == "agent" and RISK_ORDER[step.risk] == 1:
             self.alert(run, step, f"{member['name']} did '{step.title}' ({step.risk} risk): take a look",
                        assignee=member["sponsor"], cause=seq, about=member["id"])
-        self.advance(run["id"], seq)
+        before, self._local.answering = getattr(self._local, "answering", None), (run["id"], step.id)
+        try:
+            self.advance(run["id"], seq)
+        finally:
+            self._local.answering = before
         return self.item(item["id"])
+
+    def _answering(self, run_id: str) -> str | None:
+        """The step of this run whose answer is being taken now, in this transaction: what an automation that ``refuses`` may still refuse."""
+        got = getattr(self._local, "answering", None)
+        return got[1] if got and got[0] == run_id else None
 
     def _outside_marked(self, member: dict, item: dict, run: dict, step, values: dict) -> dict:
         """What an agent answered to a step it did from outside words, with the mark the hub puts on it: ``outside =

@@ -27,7 +27,7 @@ EXPECTED = {
     "sbir.write-table": ["record", "file", "field", "columns", "key", "key_extra", "place", "heading", "size", "make"],
     "sbir.read-assignees": ["record", "file", "field", "column", "group", "key", "key_extra", "title", "none", "missing",
                                       "refusal"],
-    "sbir.start-scoring": ["again", "after_changes"], "sbir.scoring-next": [], "sbir.leave-suggestions": [],
+    "sbir.start-scoring": ["again", "after_changes", "strict"], "sbir.scoring-next": [], "sbir.leave-suggestions": [],
     "sbir.pick-changes": ["asked_again"], "sbir.close-fill": [], "sbir.save-changes": ["changes", "done", "agent", "by_kind", "outside"],
     "sbir.save-score": ["score", "why", "passages", "suggestions", "agent", "by_kind", "outside"],
 }

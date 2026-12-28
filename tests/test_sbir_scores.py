@@ -700,14 +700,29 @@ def test_a_first_score_the_sme_asks_for_changes_nothing_in_the_documents(filled,
     assert abstract(h) == CLAIM and [s["state"] for s in held(h)["suggestions"]] == ["open"] and held(h)["suggestions"][0]["commented"]
 
 
-def test_asked_to_score_again_with_no_reviewer_it_says_so_and_comes_straight_back(filled):
+def test_asked_to_score_again_with_no_reviewer_it_is_refused_in_words_and_stays_with_the_sme(filled):
     h = filled
     h.db.members.set(REVIEWER, {"status": "inactive"})
     begin(h)
     walk(h, rounds=1)
-    again(h)
-    walk(h, rounds=1)
-    assert stage(h, h.ref) == "drafting" and note(h).startswith("No score was made")
+    was, moved = note(h), h.db.events.count({"action": "record.transitioned", "subject": h.ref})
+    with pytest.raises(Invalid, match="No score was made: no agent here can do it"):
+        again(h)
+    assert stage(h, h.ref) == "drafting" and note(h) == was and h.db.events.count({"action": "record.transitioned", "subject": h.ref}) == moved
+
+
+def test_asked_to_score_again_with_nothing_to_score_by_it_is_refused_in_words(filled):
+    """No criteria any more, and nobody to make the checks: there is nothing the reviewer agent could do."""
+    h = filled
+    begin(h)
+    walk(h)
+    h.records.update("SbirSolicitation", (have := h.records.search("SbirSolicitation", limit=None)[0])["id"], {**have, "criteria": []})
+    h.authz.delete([(f"exit:{WF}/verify", "taker", f"group:{REVIEWER}#member")])
+    h.authz.write([(f"exit:{WF}/verify", "taker", "group:sbir-lead#member")])
+    h._defs_reset()
+    with pytest.raises(Invalid, match="No score was made: "):
+        again(h)
+    assert stage(h, h.ref) == "drafting" and len(held(h)["rounds"]) == 1
 
 
 def test_the_sme_ends_a_score_they_asked_for_when_the_reviewer_is_late(filled):

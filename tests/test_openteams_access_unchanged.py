@@ -13,7 +13,7 @@ NEWER_HERE = NEWER + (
     "exit:sbir-page-changed/",   # what exit:dms-page-changed/ is above, for a solicitation's page (its lists: test_openteams_access.py)
     "type:SbirSolicitation:", "type:SbirTemplate:", "exit:sbir-solicitation/",   # #208: the solicitation record and templates by agency
     "exit:sbir-submission/check-again:",
-    "exit:sbir-submission/use-this:", "exit:sbir-submission/new-template:",
+    "exit:sbir-submission/use-this:", "exit:sbir-submission/new-template:", "exit:sbir-submission/template-released:", "exit:sbir-submission/another-way:",
     "exit:sbir-submission/withdraw-missing:",   # the submission's finding of its template and Template missing
     "exit:sbir-batch/researched:",   # #464: the researcher agent's, which its group alone takes
     "exit:sbir-submission/researched:", "exit:sbir-submission/research-again:",

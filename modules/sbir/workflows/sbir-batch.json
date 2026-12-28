@@ -465,7 +465,7 @@
           "id": "load-export",
           "title": "Read the export attached to the batch",
           "action": "sbir.load-export",
-          "on_fail": "to-load"
+          "refuses": true
         }
       ]
     },
@@ -966,7 +966,7 @@
           "id": "read-choices",
           "title": "Read who each topic is assigned to from the table in the batch's Word document",
           "action": "sbir.read-assignees",
-          "on_fail": "under-review",
+          "refuses": true,
           "params": {
             "field": "topics",
             "column": "assignee",
@@ -983,11 +983,11 @@
           "id": "make",
           "title": "Make a submission for each topic assigned in the table of the batch's Word document, given to its assignee: its own workflow finds the template of its agency and phase",
           "action": "sbir.accept-batch",
+          "refuses": true,
           "after": ["read-choices"],
           "params": {
             "by": "{{assign.by}}"
-          },
-          "on_fail": "under-review"
+          }
         },
         {
           "id": "keys-table",

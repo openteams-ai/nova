@@ -30,7 +30,7 @@ TYPE, FLOW = "SbirPackage", "sbir-submission"
 PAGE = "sbir.still-open"
 LIVE = ("drafting", "review", "approved", "released")   # the package's states in which something may still be open
 # the workflow's states before the analyst agent has filled all it can (finding, to-research and next: of a submission that began before sbir 7)
-FILLING = ("template-missing", "researching", "dossier-failed", "filling", "finding", "to-research", "next")
+FILLING = ("template-missing", "template-coming", "researching", "dossier-failed", "filling", "finding", "to-research", "next")
 PRICE, CAP = "total_price", "price_cap"   # the names of the two cells a cost workbook gives Nova (each may begin with fill_)
 SOON, NEAR = 3, 10    # days to the closing date from which it is marked: management's and the SME's own due dates (the workflow's)
 LISTED = 12           # fields named on one line of the page: past this it says how many more
@@ -294,6 +294,8 @@ def _open(hub, rec: dict, got: dict) -> dict:
             return _row(title, "No documents yet", "waiting", "Nova is looking for the template of its agency and phase.")
         if state == "template-missing":
             return _row(title, "No documents yet", "attention", "No released template is for its agency and phase" + (f": {who} has to choose one." if who else "."))
+        if state == "template-coming":
+            return _row(title, "No documents yet", "waiting", "A new template for its agency and phase is being made" + (f": {who} has it released." if who else "."))
         return _row(title, "Not known", "", "There is no document here that you may open.")
     by: dict[str, int] = {}
     for d in docs:

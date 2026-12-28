@@ -289,8 +289,8 @@ def act_use_template(engine, run, step, params, actor):
     """``sbir.use-template``: makes a submission's documents, into the package it already is, from a released template. The template
     is the param ``template`` (a lead's choice: any released Template), else the rule's (``template_for``: the SbirTemplate for the
     submission's agency and phase, else its parent agency's). With none found it writes a comment on the submission saying which
-    agency and phase have no released template, makes nothing and answers ``found`` false (``strict`` raises instead, so the edge's
-    ``on_fail`` keeps the submission where it is and says why). Found, it makes the documents (document control's ``copy_tree``, in
+    agency and phase have no released template, makes nothing and answers ``found`` false (``strict`` raises instead, so the lead's
+    answer is refused in these words and the submission stays where it is). Found, it makes the documents (document control's ``copy_tree``, in
     ``use`` mode, as the released revision was signed), writes ``made_from`` and ``made_from_revision`` on the package, fills what Nova
     already knows (``known_values``, the submission's own key), then each field still to fill whose definition names a fact of the company's
     bid workbook (document control's ``facts.fill_package``, read as the SME may read it; the document's history names the workbook and its
@@ -380,7 +380,7 @@ def act_new_template(engine, run, step, params, actor):
         t = open_ones[0]
         tref = f"SbirTemplate/{t['id']}"
         raise ValueError(f"{hub.key_of(tref) or tref} ({_one(t.get('title'))}) is already a {t.get('status')} template for Phase {phase} of {_name(hub, agency)}: "
-                         f"revise and release that one, then choose Check again.")
+                         f"revise and release that one, then choose The template is released.")
     lead = str(pkg.get("lead") or pkg.get("keeper") or "")
     lead = lead if (hub.db.members.get(lead) or {}).get("status") == "active" else str(run.get("started_by") or actor.get("id") or "")
     reader = hub.member(lead)
