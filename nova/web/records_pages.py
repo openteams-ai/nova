@@ -20,6 +20,7 @@ from .. import export as exportmod
 from .. import defaults, keep, keylinks, listing, schema, visibility
 from .. import query as querymod, query_help
 from ..natural import natural_key
+from .. import naming
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, NotFound
 from .. import clock, decimals
@@ -139,40 +140,9 @@ class RecordPages:
                 + (f'<ul class="problems">{"".join(f"<li>{e(schema.sentence(p))}</li>" for p in probs)}</ul>' if probs else ""))
 
     def member_choices(self, f: dict, current=None) -> list[dict]:
-        """Whom a member field, or a table's member column, offers: the active people, and the active agents too
-        when the field says an agent may be chosen (``agents = true``); of those, only who holds one of its ``roles``
-        when it has them; with whoever it names now kept, so a form saved again keeps them. A save that adds anyone
-        else is refused (``Hub._check_people_named``, ``Hub._role_problems``; a step's, ``Engine._pick_problems``).
-        A step's answer field may carry ``_agents``, the ids of the agents that could take the work it names
-        (``Engine.answer_agents``): no other agent is offered. ``_about``: the record the step's work is about, from
-        ``Engine.fields_for``: only those who may be given work about it (``Engine.may_be_given``) are offered.
-        ``_team_of``: the scope record a record's own field falls under, when it lists its members or is limited
-        (``Hub.scope_to_name_in``): only those it may name are offered, whoever is named now kept and shown;
-        ``_reach_of``: the same for a field that stamps who raised the record, bound by who reaches the scope alone.
-        ``_preview``: a type's preview (``type_preview.py``) offers nobody."""
-        if f.get("_preview"):
-            return []
-        kinds = ("person", "agent") if f.get("agents") else ("person",)
-        out = [m for k in kinds for m in self.hub.members(k) if m["status"] == "active"]
-        if "_agents" in f:
-            out = [m for m in out if m["kind"] != "agent" or m["id"] in f["_agents"]]
-        if f.get("roles"):
-            held = {m["id"] for r in f["roles"] for m in self.hub.active_holders(r)}
-            out = [m for m in out if m["id"] in held]
-        if f.get("_about"):  # a step's answer about a record: only those it may be given to (its scope's members)
-            out = [m for m in out if self.hub.engine.may_be_given(m, f["_about"])]
-        if f.get("_team_of"):  # a record's own field, its scope listing members: only those (``Hub.may_be_named_in``)
-            out = [m for m in out if self.hub.may_be_named_in(m, f["_team_of"])]
-        if f.get("_reach_of"):  # a stamp field (who raised it): not the team, but those who reach the scope
-            out = [m for m in out if self.hub.reach(m).reaches(f["_reach_of"])]
-        have = {m["id"] for m in out}
-        for v in current if isinstance(current, list) else [current]:
-            mid = v.removeprefix("member:") if isinstance(v, str) and v else None
-            if mid and mid not in have and self.hub.db.members.exists({"_id": mid}) and (
-                    not f.get("_about") or self.hub.engine.may_be_given(self.hub.member(mid), f["_about"])):
-                out.append(self.hub.member(mid))
-                have.add(mid)
-        return sorted(out, key=lambda m: m["name"].lower())
+        """Whom a member field, or a table's member column, offers (``naming.people_offered``, which a chat's plain names are read
+        among too)."""
+        return naming.people_offered(self.hub, f, current)
 
     def record_routes(self, R):
         R("GET", r"/records", self.page_record_types)
