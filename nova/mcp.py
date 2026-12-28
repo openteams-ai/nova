@@ -40,7 +40,7 @@ import threading
 from collections import OrderedDict
 
 from . import fields as fieldmod
-from . import acting, export, keep, mcp_names, query, schema, sources, visibility, web_access
+from . import acting, export, keep, mcp_names, mcp_several, query, schema, sources, visibility, web_access
 from . import views as viewmod
 from .db import utcnow
 from .hub import Conflict, Denied, HubError, Invalid, NotFound
@@ -541,7 +541,8 @@ def tools(hub, sid: str, member: dict) -> list[dict]:
     out = _tools(hub, sid, member)
     if hub.is_answer_only(member):
         out = [t for t in out if t["_call"][0] in web_access.READ_CALLS]
-    return out
+    several = mcp_several.tool(out, _obj) if member.get("kind") == "person" else None  # a plan a person agreed to
+    return [*out, several] if several else out
 
 
 def _tools(hub, sid: str, member: dict) -> list[dict]:
@@ -775,9 +776,12 @@ def all_name(sid: str, name: str) -> str:
 
 def all_tools(hub, member: dict, opened) -> list[dict]:
     """The tools of each server in ``opened`` (those this credential may open), under their names on ``all``; each
-    carries ``_server`` and ``_tool``, where the call goes."""
-    return [{**t, "name": all_name(sid, t["name"]), "_server": sid, "_tool": t["name"]}
-            for sid in opened for t in tools(hub, sid, member)]
+    carries ``_server`` and ``_tool``, where the call goes (``all`` itself for several changes at once, each of which goes
+    to its own)."""
+    out = [{**t, "name": all_name(sid, t["name"]), "_server": sid, "_tool": t["name"]}
+           for sid in opened for t in tools(hub, sid, member) if t["_call"][0] != "several"]
+    several = mcp_several.tool(out, _obj) if member.get("kind") == "person" else None  # one, whose changes are on any of them
+    return [*out, {**several, "name": all_name(ALL, several["name"]), "_server": ALL, "_tool": several["name"]}] if several else out
 
 
 def listed(ts: list[dict]) -> list[dict]:
@@ -864,17 +868,19 @@ def _values(rt, args: dict, rec: dict | None = None, *, only: list[str] | None =
 
 # ================================================================================================ calls
 def call_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dict] | None = None,
-              conn: dict | None = None) -> dict:
+              conn: dict | None = None, opened: dict | None = None) -> dict:
     """Run one tool as the member; every call is on the track, with the client it came from (``conn``: the client
     its credential names, and what it said it was). ``ts``: the member's tools, if the request has them already.
     Returns an MCP CallToolResult."""
-    return run_tool(hub, sid, member, name, args, ts=ts, conn=conn)[1]
+    return run_tool(hub, sid, member, name, args, ts=ts, conn=conn, opened=opened)[1]
 
 
 def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dict] | None = None,
-             conn: dict | None = None, how: str = "mcp", cause: int | None = None) -> tuple[int, dict]:
+             conn: dict | None = None, how: str = "mcp", cause: int | None = None,
+             opened: dict | None = None) -> tuple[int, dict]:
     """:func:`call_tool`, for a caller inside the hub that uses the same tools (``how``: what it is, on the track;
-    ``cause``: the event that asked for the call). Returns the call's ``mcp.called`` event and its result."""
+    ``cause``: the event that asked for the call; ``opened``: on ``all``, the client as each server knows it). Returns the
+    call's ``mcp.called`` event and its result."""
     member = acting.held(hub, member)
     mine = {t["name"]: t for t in (ts if ts is not None else tools(hub, sid, member))}
     tool = mine.get(name)
@@ -884,20 +890,29 @@ def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dic
     try:
         if tool is None:
             raise Refused(f"{name} is not one of the tools {member['name']} may use on the {sid} server")
-        problems = check_args(tool["inputSchema"], args)
-        if problems:
-            raise Invalid("the arguments have problems", problems)
-        what, target = tool["_call"]
-        if sid != SETUP:
-            args = mcp_names.settled(hub, member, what, target, args)
-        out = _run(hub, sid, member, what, target, args, seq, f"{how} {sid}/{name}")
+        if tool["_call"][0] == "several":
+            def one(t, its_args, batch):  # a call of its own, on the track of its own server
+                its, its_name = t.get("_server", sid), t.get("_tool", t["name"])
+                own = hub.track.append(member, "mcp.called", f"mcp:{its}", cause=seq,
+                                       data={"how": how, "server": its, "tool": its_name, "listed": True,
+                                             **_conn_data({**(conn or {}), **(opened or {}).get(its, {})})})
+                try:
+                    return _answer(hub, its, member, t, its_args, own, f"{how} {its}/{its_name}", batch)
+                except Refused as exc:
+                    raise Denied(str(exc)) from None
+            if problems := check_args(tool["inputSchema"], args):
+                raise Invalid("the arguments have problems", problems)
+            out = mcp_several.run(hub, member, args["changes"], list(mine.values()), one)
+        else:
+            out = _answer(hub, sid, member, tool, args, seq, f"{how} {sid}/{name}")
         failed = bool(out.pop("_error", False))  # a call the hub answered in words that it could not do
         text = out.pop("_text", None) or json.dumps(out, default=str)[:400]
         return seq, {"content": [{"type": "text", "text": text}], "structuredContent": out, "isError": failed}
     except (Refused, HubError) as exc:
         problems = list(getattr(exc, "problems", None) or [])
         hub.track.append(member, "mcp.refused", f"mcp:{sid}", cause=seq,
-                         data={"how": how, "server": sid, "tool": name, "reason": str(exc), **_conn_data(conn)})
+                         data={"how": how, "server": sid, "tool": name, "reason": str(exc), **getattr(exc, "on_track", {}),
+                               **_conn_data(conn)})
         kind = getattr(exc, "kind", None) or ("denied" if isinstance(exc, (Denied, Refused)) else
                                               "not_found" if isinstance(exc, NotFound) else "invalid")
         text = str(exc) + (": " + "; ".join(problems) if problems else "")
@@ -922,6 +937,25 @@ def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dic
         return seq, {"content": [{"type": "text", "text": text}],
                      "structuredContent": {"error": "busy" if busy else "failed", "reason": text, "problems": []},
                      "isError": True}
+
+
+def _answer(hub, sid: str, member: dict, tool: dict, args: dict, seq: int, how: str, batch=None) -> dict:
+    """What one tool answers: its arguments checked, the names in them settled, and the call made. ``batch``: the changes made
+    before it in the same call (``mcp_several.Batch``)."""
+    what, target = tool["_call"]
+    versioned = batch is not None and "version" in tool["inputSchema"].get("required", [])
+    given = args.get("version") if versioned and isinstance(args, dict) else None
+    problems = check_args(tool["inputSchema"], {**args, "version": given or "-"} if versioned and isinstance(args, dict) else args)
+    if problems:
+        raise Invalid("the arguments have problems", problems)
+    if sid != SETUP:
+        args = mcp_names.settled(hub, member, what, target, args, batch)
+    if versioned:
+        ref = f"{target}/{args['id']}"
+        args = {**args, "version": batch.version(ref, given)}
+        if not args["version"]:
+            raise Invalid("the arguments have problems", ["version: is required"])
+    return _run(hub, sid, member, what, target, args, seq, how)
 
 
 def _conn_data(conn: dict | None) -> dict:
@@ -1376,6 +1410,8 @@ def handle(hub, sid: str, member: dict, msg, *, session: str | None = None, sess
                 result = _refused_server(hub, member, server_id, name, refused[server_id], conn)
             elif tool is None:
                 raise RpcError(INVALID_PARAMS, f"Unknown tool: {name}")
+            elif sid == ALL and tool["_server"] == ALL:  # several changes, each on the track of its own tool's server
+                result = call_tool(hub, ALL, member, name, args, ts=mine(), conn=conn, opened=opened)
             elif sid == ALL:  # the call is the tool's server's: its name there, its client, its place on the track
                 its = tool["_server"]
                 result = call_tool(hub, its, member, tool["_tool"], args,

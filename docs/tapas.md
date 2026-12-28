@@ -133,6 +133,7 @@ Nova serves `/.well-known/oauth-protected-resource` (RFC 9728) naming `NOVA_MCP_
   another record that a wait or a sweep's condition reads is not.
 - People and records go by name ("give ENG-12 to Sarah"). When two fit, nothing is written and both are given back for the
   chat to ask which; a person or a record the model may not see is never named (README, "MCP").
+- A plan of several changes is one call (`change_several`), so the person confirms once: all of them are saved, or none.
 - A server admits a model on the groups it holds: one turned on only for a `people_only` group does not let it in.
 - Each call and each change it causes is on the track with `via: "model"` and the client.
 

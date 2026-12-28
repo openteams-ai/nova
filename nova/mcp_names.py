@@ -16,6 +16,7 @@ from .hub import Invalid, NotFound
 RECORD = {"type": "string", "maxLength": 300, "pattern": r"\S"}
 PERSON = {**RECORD, "description": "a person: their name, their id, or me"}
 ID = {**RECORD, "description": "the record: its key (ENG-12), its name or its id"}
+MADE = re.compile(r"\$([0-9]{1,3})")  # the record of an earlier change of the same call
 IDENT = re.compile(r"[A-Za-z0-9_.-]+")
 SHOWN = 10          # of the people or records that fit, how many are named
 OFFERED = 12        # so few who may be picked are all named when none of them was
@@ -48,11 +49,12 @@ def form_schema(hub, js: dict, fs: list[dict]) -> dict:
     return {**js, "properties": props}
 
 
-def settled(hub, member: dict, what: str, target: str | None, a: dict) -> dict:
-    """The arguments of a call (``what`` it does, to which type, workflow or view) with every name in them settled."""
+def settled(hub, member: dict, what: str, target: str | None, a: dict, batch=None) -> dict:
+    """The arguments of a call (``what`` it does, to which type, workflow or view) with every name in them settled.
+    ``batch``: the changes made before it in the same call (``mcp_several.Batch``), whose records go by ``$1``, ``$2``."""
     if member.get("kind") == "service":  # a program sends ids, and is answered as before
         return a
-    names = _Names(hub, member)
+    names = _Names(hub, member, batch)
     out = names.call(what, target, dict(a))
     if names.problems:
         raise Unsettled(names.problems, names.matches)
@@ -62,8 +64,8 @@ def settled(hub, member: dict, what: str, target: str | None, a: dict) -> dict:
 class _Names:
     """One call's names: what each means, and all that could not be settled."""
 
-    def __init__(self, hub, member):
-        self.hub, self.member = hub, member
+    def __init__(self, hub, member, batch=None):
+        self.hub, self.member, self.batch = hub, member, batch
         self.problems: list[str] = []
         self.matches: list[dict] = []
 
@@ -196,6 +198,10 @@ class _Names:
         hub, said = self.hub, str(said).strip()
         people = [t for t in targets if t in hub.member_types()]
         kinds = None if "*" in targets else hub.concrete([t for t in targets if t not in people])
+        if self.batch is not None and (m := MADE.fullmatch(said)):
+            ref = self.batch.named(int(m.group(1)))
+            return ref if kinds is None or ref.split("/", 1)[0] in kinds else \
+                self.refuse(where, said, f"({ref}) is not {schema.a_an(self.kind_words(kinds))}")
         if schema.REF_TEXT.fullmatch(said):
             t, _, rid = said.partition("/")
             if t in people or kinds is None and hub.record_type(t) is not None or t in (kinds or []):
@@ -220,7 +226,7 @@ class _Names:
             return rows[0]["ref"]
         if rows:
             if found:
-                hub.note_list(self.member, found, how="mcp", what="records", text=said)
+                hub.db.surviving(lambda: hub.note_list(self.member, found, how="mcp", what="records", text=said))  # told, though the call is undone
             return self.ask(where, said, rows, [f"{r['title']} ({r.get('key') or r['ref']})" for r in rows])
         if bare:
             return said

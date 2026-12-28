@@ -756,6 +756,12 @@ word of the name is enough, but never a part of a word. When two fit, nothing is
 `error: "which"`) lists both under `matches`, each with the id to call again with. One the caller may not see is answered
 exactly as a name nobody has. A service's calls take ids only, as before.
 
+**Several changes, one confirmation.** `change_several` makes up to 25 changes in one call: each is one of the
+server's own create, update and move tools with its arguments (on `all`, any server's), all are saved or none, and every
+one that is refused says why. `$1` stands for the record change 1 made, wherever a record is asked for, so a call can make
+a record and the ones under it. A deletion or a change of kind is never one of several. A person and a model acting for one
+have the tool; an agent does not.
+
 Authority stays in Nova. A call uses the same methods as the pages and the API: schemes and their lists, lifecycle
 `by`, required fields and eligibility. It is recorded on the track as `mcp.called` (how `mcp`, the server and the
 tool), and it is the cause of whatever it changed. A refusal is a tool result with `isError` and Nova's reason.

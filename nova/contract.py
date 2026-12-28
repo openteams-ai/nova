@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.116"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.117"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -162,6 +162,7 @@ CORE_CONTRACT = "1.116"  # 1.1: a decimal field (exact text) and a table field (
 # 1.114: an organization's first owner (``Hub.make_first_owner``) is in every group a person may be in as they are made (``Hub.groups_for_a_person``, which a loaded seed's new owner is given too), so they can make the first space (#561); before, only in those that approve changes and manage members. A module that finds its person by a group finds the owner in it too. An organization that has an owner is not changed. The page of a tree with nothing in it says who may make the first.
 # 1.115: a view's table or list of records may say ``edit`` (#510): a value of a field that holds one plain value (``schema.in_place_fields``) is changed where the list shows it, by whoever may change it on the record's page, saved as an edit there is. ``Hub.edit_refusal``, ``Hub.field_refusal`` and ``Hub.change_by_refusal`` say beforehand why someone may not.
 # 1.116: an MCP call names people and records plainly (#510): wherever a tool takes a record, its key or its name does as well as its id or ``Type/id``, and a person goes by name (or ``me``), among those the page's picker offers for the field (``naming.people_offered``). Two that fit are both given back (``isError``, ``error: "which"``, ``matches``) and nothing is written; one the caller may not see is answered as a name nobody has. The tools' input schemas say so and no longer hold the ``Type/id`` pattern; a service's calls are read as before.
+# 1.117: several changes in one MCP call (#510): ``change_several`` on every server with a tool that makes, changes or moves a record (one on ``all``, for every server's), for a person and a model acting for one, never an agent or a service. All are saved, in one transaction, or none; every one refused says why (``changes``), and ``$1`` is the record change 1 made. Each is on the track as a call of its own, caused by the whole.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
