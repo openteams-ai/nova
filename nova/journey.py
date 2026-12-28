@@ -208,7 +208,7 @@ class _Journey:
                         "data.output.outcome", "data.output.comment", "data.output.outside", "data.error", "data.state", "data.reason", "data.why",
                         "data.approved_by", "data.attested", "data.failed", "data.ms", "data.how", "data.note",
                         "data.attempt", "data.problems", "data.from", "data.to", "data.claimed", "data.frames", "data.switched_off",
-                        "data.level"])
+                        "data.level", "data.left"])
         if before is not None:
             self.events = [e for e in self.events if e["seq"] < before]
         for e in self.events:
@@ -682,8 +682,11 @@ class _Journey:
             return
         skipped = next((e for e in evs if e["action"] == "step.skipped"), None)
         withdrawn = next((e for e in evs if e["action"] == "step.withdrawn"), None)
-        if state == "skipped" and not withdrawn:
+        # done as sub-tasks, and none was left as it began: nobody was asked, so it is told as work that was not needed
+        none_left = next((e for e in evs if step.subtasks and e["action"] == "step.done" and (e.get("data") or {}).get("left") == []), None)
+        if state == "skipped" and not withdrawn or none_left:
             # not needed where the record was (its own condition did not hold): told only of a state it reached
+            skipped = skipped or none_left
             if skipped and any((run["steps"].get(a) or {}).get("state") == "done" for a in step.after) \
                     and self.view.full(wf) and self.view.step_visible(wf, sid)[0]:
                 self.stage_at(stages, skipped["seq"])["_lines"].append((skipped["seq"], {

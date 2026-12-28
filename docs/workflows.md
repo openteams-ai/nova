@@ -259,11 +259,12 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
     start edge, so the start's automations and screening do not run again. The person picked in the move dialog
     holds that work in the new run. A send-back to the state the start edge leads to is walked from the start edge,
     as a first pass is.
-  - *To a stop inside a status*, the same run goes back round to it. The record's status goes back to the status
+  - *To a stop inside a status*, or from such a stop to the status it is inside, the same run goes back round to it. The record's status goes back to the status
     the stop is inside, by the edge's own move (named for the edge, such as "Send back to the SME"). The work of
     the stop and of every state after it is open again, while its outputs so far are kept. The work before the
     stop, and the start's automations, do not run again: there is one run, and the record's History tells each
-    time round within it. Only a change of status from outside the run (a person's move, or another workflow's)
+    time round within it. A workflow may have any number of loops, one inside another or sharing states: going back starts only the
+    work of the state gone back to, and later work starts when the record arrives there again. Only a change of status from outside the run (a person's move, or another workflow's)
     ends the run and starts a new pass.
 - **A workflow that only acts** (a sweep that must never move its record) has a `start` with automations
   (`do`) and no `to`, and no states or edges: the run ends once they are done. It may be started by an event as

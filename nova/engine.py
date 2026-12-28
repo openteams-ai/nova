@@ -1873,22 +1873,25 @@ class Engine:
         sent back from approval to its review, an automation's ``on_fail`` back to the decision it follows)
         goes back round itself: the work of that stop, of every state the record can come to from there, and of the
         edges out of them is set to be done again (pending), and the run goes on from the stop as it went on from it
-        the first time. Nothing before the stop runs again (the start edge's automations, the work of the states before
+        the first time. However many loops the workflow has, only the work of the stop starts now (``came``). The work of a later state
+        starts once the record arrives there again: a way in it took before it went back is not one it takes now (``spent``).
+        Nothing before the stop runs again (the start edge's automations, the work of the states before
         it), and no new run is started: the move was the run's own, along its own edge. That is the distinction with a
         loop back to one of the record's statuses, which ends the pass (``_re_enter``): there the record's own status
-        says it starts again, and a new run walks it, so such a run never loops. Work still open there (another
+        says it starts again, and a new run walks it, so such a run never loops. Back from a stop inside a status to that status is no
+        such change, so the run goes round to it as to a stop (``within``, on the move's step). Work still open there (another
         person's task beside, a wait) goes on as it is. The run keeps each time round (``run.laps``: the event it
         ended at, the stop, its steps as they were and the output of each step set going again), so its history tells
         each. True when it went round."""
         at, ref = run.get("at"), str(run.get("record") or "")
-        if at is None or "/" not in ref:
-            return False  # the record is where its status says: no stop of the run's own to go round to
-        back = next((s for s in wf.steps if s.state == at and run["steps"][s.id]["state"] == "done"
+        if "/" not in ref:
+            return False
+        back = next((s for s in wf.steps if (s.state == at if at is not None else run["steps"][s.id].get("within")) and run["steps"][s.id]["state"] == "done"
                      and run["steps"][s.id].get("moved") is True and self._goes_round(wf, s)), None)
         hub = self.hub
         rt = hub.type_at(hub.record_type(ref.split("/", 1)[0]), ref) if back is not None else None
-        if rt is None or (rt.lifecycle and at in rt.states()):
-            return False  # no move back round, or one back to a status: that ends the pass (``_re_enter``)
+        if rt is None or (at is not None and rt.lifecycle and at in rt.states()):
+            return False  # no move back round, or one back to another status: that ends the pass (``_re_enter``)
         to = back.state
         shape = wf.shape or {}
         edges = {e["id"]: e for e in [shape.get("start") or {}, *(shape.get("edges") or [])] if e.get("id")}
@@ -1902,9 +1905,9 @@ class Engine:
                             reach.add(x)
                             todo.append(x)
         again = [s for s in wf.steps if state_of(wf, s) in reach]
-        # the moves into the stop (not the loop's: ``lands``) say its work may start, as the first time: one is
-        # counted as made, as a run taken up there counts one (``_take_up_at``)
-        into = list(dict.fromkeys(a for s in wf.steps if s.at_state == to for a in s.after if a not in s.follows))
+        # the moves that led into the stop before stay as they were made (its history tells them); its work starts because the
+        # record is there now (``came``), whichever way it came
+        into = {a for s in wf.steps if s.at_state == to for a in s.after if a not in s.follows}
         head = hub.track.head()
         lap = {"seq": head["seq"] if head else 0, "at": utcnow(), "to": to, "steps": copy.deepcopy(run["steps"]),
                "ctx": {}, "reset": []}
@@ -1915,8 +1918,14 @@ class Engine:
             if s.id in run["ctx"]:
                 lap["ctx"][s.id] = copy.deepcopy(run["ctx"][s.id])  # kept in ctx: the answer before, until it is answered again
             run["steps"][s.id] = {"state": "pending"}
-        if into and not any(run["steps"][a]["state"] == "done" for a in into):
-            run["steps"][into[0]] = {"state": "done", "by": self.automation_actor(run)["id"], "moved": True}
+        for s in again:
+            st = run["steps"][s.id]
+            if s.at_state and st["state"] == "pending":
+                st.pop("spent", None), st.pop("came", None)
+                if s.at_state == to:
+                    st["came"] = True
+                elif spent := [a for a in s.after if run["steps"][a]["state"] == "done"]:
+                    st["spent"] = spent
         run["laps"] = [*(run.get("laps") or []), lap]
         hub.db.runs.set(run["id"], {"laps": run["laps"]})
         if run.get("picks"):  # a pick held from an earlier pass is not this one's: whoever sent it back chooses again
@@ -1977,7 +1986,8 @@ class Engine:
             "seq": head["seq"] if head else 0, "at": utcnow(), "to": task.at_state, "answer": task.id, "reset": again,
             "steps": then, "ctx": {sid: copy.deepcopy(run["ctx"][sid]) for sid in again if sid in run["ctx"]}}]
         self.hub.db.runs.set(run["id"], {"laps": laps})
-        run["steps"][task.id], run["steps"][save.id] = {"state": "pending", "over": over}, {"state": "pending"}
+        # ``came``: the record is in the state, whichever way it came there, so its work goes on
+        run["steps"][task.id], run["steps"][save.id] = {"state": "pending", "over": over, "came": True}, {"state": "pending"}
         if given.get("by_kind") == "person" and not task.assign_to:
             run["picks"] = {**(run.get("picks") or {}), f"{run['workflow_id']}/{task.id}": given["by"]}
             self.hub.db.runs.set(run["id"], {"picks": run["picks"]})
@@ -2216,9 +2226,10 @@ class Engine:
                           if e and e.get("id") == edge), None)
         return {"ref": ref, "label": label}
 
-    def _move_record(self, run: dict, step, actor: dict, cause) -> None:
+    def _move_record(self, run: dict, step, actor: dict, cause) -> bool:
         """``state`` on a step: the run's record moves to that lifecycle state as the step is done, through the
-        record's own transitions (their rules, events and audit), by the workflow."""
+        record's own transitions (their rules, events and audit), by the workflow. True when it went back round a loop from a stop
+        inside the status the record has to that status: no status changes, so the run goes round itself (``_go_round``: ``within``)."""
         hub = self.hub
         ref = run.get("record") or ""
         rt = hub.type_at(hub.record_type(ref.split("/", 1)[0]), ref) if "/" in ref else None  # as the record has it
@@ -2249,7 +2260,7 @@ class Engine:
                                           run_id=run["id"])
                     finally:
                         self._doing = before
-            return
+            return False
         if rt is None or not rt.lifecycle:
             raise ValueError(f"state: the run's record ({ref or 'none'}) has no lifecycle to move through")
         rec = hub.records.read(*ref.split("/", 1))
@@ -2265,7 +2276,7 @@ class Engine:
             hub.track.append(actor, "step.not_moved", f"step:{step.id}", run_id=run["id"], cause=cause,
                              data={"step": step.id, "state": step.state, "record": ref, "was": now,
                                    "why": "an agent that reads outside words did the work: the record waits for a person"})
-            return
+            return False
         if now != step.state:
             moved = schema.put(rec, rt.lifecycle["path"], step.state)
             t = rt.transition(now, step.state)
@@ -2291,12 +2302,14 @@ class Engine:
                                   comment=self._saying.pop(run["id"], None))
             finally:
                 self._doing = before
+        within = now == step.state and run.get("at") is not None and self._goes_round(hub.workflow(run["workflow_id"], run["version"])[0], step)
         if step.on_edge and run.get("at") is not None:
             # the record is where the step puts it, a state of its own: the run keeps no stop of its own any more. ``at``
             # says where the run is only while the record's state field does not (a stop only the run keeps), so it is
             # cleared here, or it keeps saying the stop the run left
             run["at"] = run["came"] = None
             hub.db.runs.set(run["id"], {"at": None, "came": None})
+        return within
 
     def _outside_work_behind(self, run: dict, step) -> bool:
         """Whether the move this step makes follows work an agent did from outside words (``_outside_marked``): the step
@@ -2516,8 +2529,8 @@ class Engine:
             actor = self.automation_actor(run)
             try:
                 with self.hub.db:
-                    self._move_record(run, step, actor, cause)
-                run["steps"][step.id]["moved"] = True
+                    within = self._move_record(run, step, actor, cause)
+                run["steps"][step.id].update(moved=True, **({"within": True} if within else {}))
             except Exception as exc:  # noqa: BLE001
                 run["steps"][step.id]["moved"] = "failed"
                 seq = self.hub.track.append(actor, "step.failed", f"step:{step.id}", run_id=run["id"], cause=cause,
@@ -2656,7 +2669,7 @@ class Engine:
         self._save(run)
         try:
             with hub.db:
-                self._move_record(run, fb, actor, cause)
+                within = self._move_record(run, fb, actor, cause)
         except Exception as exc:  # noqa: BLE001 - the move refused: the failure already asks a person
             run = self.run(run["id"])
             run["steps"][fid] = {"state": "failed", "error": str(exc)}
@@ -2665,7 +2678,7 @@ class Engine:
         run = self.run(run["id"])
         # sent back round a loop to a stop inside a status (the state it was moving from), the run goes round itself
         # once this is done (``_go_round``, from ``_advance``), and its work there is open again
-        run["steps"][fid] = {"state": "done", "by": actor["id"], "moved": True}
+        run["steps"][fid] = {"state": "done", "by": actor["id"], "moved": True, **({"within": True} if within else {})}
         self._save(run)
         self._hist_note(run, fb, outcome="done", by=actor["id"])
         hub.track.append(actor, "action.ran", f"step:{fid}", run_id=run["id"], cause=cause,
@@ -2858,8 +2871,8 @@ class Engine:
                     with hub.db:  # a savepoint: outputs that do not fit, or a move refused, leave nothing behind
                         output, extra = self._block_result(run, block, job["engine"], res or {}, step=step, actor=actor,
                                                            cause=job["cause"])
-                        if step.state:
-                            self._move_record(run, step, actor, job["cause"])
+                        if step.state and self._move_record(run, step, actor, job["cause"]):
+                            times = {**(times or {}), "within": True}
                 except Exception as e:  # noqa: BLE001
                     failed = e
             if failed is not None:
@@ -2966,11 +2979,12 @@ class Engine:
                     continue
                 if st["state"] != "pending":
                     continue
-                if not all(run["steps"][a]["state"] in ("done", "skipped") for a in step.after):
+                came, spent = st.get("came"), st.get("spent") or ()   # the record went back to this state, or past it (``_go_round``)
+                if not all(run["steps"][a]["state"] in ("done", "skipped") for a in (step.follows if came else step.after)):
                     continue
                 progressed = True
                 anchors = step.after if step.needs is None else step.needs
-                if anchors and all(run["steps"][a]["state"] == "skipped" for a in anchors):
+                if anchors and not came and all(run["steps"][a]["state"] == "skipped" or a in spent for a in anchors):
                     holds = False  # a step after only skipped steps is skipped too (on an edge: after its work)
                 else:
                     holds = expr.holds(step.when, self._live_ctx(run))
@@ -3027,13 +3041,12 @@ class Engine:
                                     output = self._act(fn, run, step, params, actor, cause)
                                 if listed:  # kept or not at one with what is left: a list that cannot be read keeps nothing
                                     output = {**output, "left": self._left(self.run(run_id), listed)}
-                            if step.state:
-                                self._move_record(run, step, actor, cause)
+                            within = bool(step.state) and self._move_record(run, step, actor, cause)
                     except Exception as exc:  # an automation that fails stops the run and asks a person
                         self._step_failed(run, wf, step, actor, exc, cause)
                         progressed = True  # steps that do not wait on this one go on: an urgent call is not held
                         break
-                    cause = self._step_done(run_id, step, actor, output, params, extra, cause)
+                    cause = self._step_done(run_id, step, actor, output, params, extra, cause, {"within": True} if within else None)
                 else:
                     seq = hub.track.append(self.automation_actor(run), "step.activated", f"step:{step.id}",
                                            run_id=run_id, cause=cause,
@@ -3867,7 +3880,9 @@ class Engine:
                 if not st or st["state"] != "failed":
                     raise Invalid(f"{said} has not failed")
                 raise Invalid(f"{said} failed and the record went on without it: it is not run again")
-            run["steps"][step_id] = {"state": "pending", **({"attempt": st["attempt"]} if st.get("attempt") else {})}
+            tried = next((x for x in self.hub.workflow(run["workflow_id"], run["version"])[0].steps if x.id == step_id), None)
+            run["steps"][step_id] = {"state": "pending", **({"attempt": st["attempt"]} if st.get("attempt") else {}),
+                                     **({"came": True} if tried is not None and tried.at_state else {})}   # the record is there, whichever way it came
             self._save(run)
             if run.get("record") and actor.get("kind") == "person" and not acting.cause():
                 self.hub.records.person_acted(run["record"])

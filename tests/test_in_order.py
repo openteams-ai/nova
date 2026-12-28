@@ -64,6 +64,62 @@ def test_a_piece_that_is_not_needed_is_passed_over_and_the_next_has_its_turn(hub
     ref, run, who = go(left=(), extra=False)
     assert steps(hub, run, "piece", "keep-piece", "extra", "shut") == ["done", "skipped", "skipped", "done"]
     assert RAN == [("open", 0), ("shut", 0)] and status(hub, ref) == "review"
+    lines = [ln for st in hub.record_journey(who, ref)["stages"] for ln in st["lines"]]               # nobody did either, so its History does not say so
+    assert not [ln["title"] for ln in lines if ln["kind"] == "work" and ln["title"] in ("Do piece", "Do extra")]
+    assert {t for ln in lines if ln.get("what") == "not-needed" for t in ln["titles"]} >= {"Do piece", "Do extra"}
+
+
+LOOP = (FLOW.replace(state("review"), state("mending", task("mend", script=False)) + state("review"))
+        + edge("back", "mending", "draft") + edge("on", "mending", "review")).replace('action = "test.keep"\n', 'action = "test.keep"\non_fail = "mending"\n')
+
+
+def test_a_save_that_fails_leaves_what_comes_after_it_and_going_back_starts_with_the_first_piece(hub, go):
+    ref, run, who = go(LOOP)
+    answer(hub, run, who, "bad")
+    assert open_work(hub, run) == ["mend"] and hub.engine.run(run["id"])["at"] == "mending" and len(RAN) == 1
+    hub.engine.complete(who, item_for(hub, run, "mend"), {"note": "x", "outcome": "back"})
+    assert RAN == [("open", 0), ("open", 0)] and open_work(hub, run) == ["piece"]     # not the pieces after it, though the record is there
+    assert steps(hub, run, "extra", "shut") == ["pending", "pending"]
+    for note in "ab":
+        answer(hub, run, who, note)
+    answer(hub, run, who, "x", "extra")
+    assert len(RAN) == 3 and status(hub, ref) == "review"
+
+
+def test_a_new_run_that_goes_back_to_it_does_all_of_its_work(hub, go):
+    """Sent back from review, the record has a new run, in which no way in was ever taken: every sub-task is still done, and a script that failed is tried again."""
+    flow = (FLOW.replace(state("review"), state("mending", task("mend", script=False)) + state("review", task("read", script=False)) + '[[state]]\nid = "done"\nlabel = "Done"\n')
+            .replace('to = "draft"\n', 'to = "piling"\n', 1).replace('id = "draft"\n', 'id = "piling"\n', 1).replace('from = "draft"\nto = "review"', 'from = "piling"\nto = "draft"')
+            .replace('id = "mending"\n', 'id = "draft"\n', 1)
+            + edge("back", "draft", "piling") + edge("on", "draft", "review") + edge("return", "review", "draft") + edge("file", "review", "done"))
+    ref, run, who = go(flow, left=("Aims",), extra=False)
+
+    def now():
+        return next(r for r in hub.engine.runs(record=ref, status="running"))
+
+    def choose(step, outcome):
+        hub.engine.complete(who, item_for(hub, now(), step), {"note": "x", "outcome": outcome})
+    answer(hub, run, who, "a")
+    choose("mend", "on")
+    choose("read", "return")
+    assert now()["id"] != run["id"]
+    LEFT[:] = ["Aims", "Method", "Risks"]
+    good, tries = hub.pack.actions["test.ran"], []
+
+    def once(engine, run, step, params, actor):
+        if params["who"] == "open" and not tries:
+            tries.append(1)
+            raise ValueError("not this time")
+        return good(engine, run, step, params, actor)
+    hub.pack.actions["test.ran"] = once
+    RAN.clear()
+    choose("mend", "back")
+    assert steps(hub, now(), "open", "piece") == ["failed", "pending"]
+    hub.engine.retry(M(hub, "amara"), now()["id"], "open")
+    for note in "bcd":
+        assert open_work(hub, now()) == ["piece"], note
+        answer(hub, now(), who, note)
+    assert [n for _, n in SAVED][-3:] == ["b", "c", "d"] and [w for w, _ in RAN] == ["open", "shut"] and open_work(hub, now()) == ["mend"]
 
 
 def test_work_taken_up_in_that_state_on_a_newer_version_does_nothing_it_did_again(hub, go):
