@@ -137,6 +137,8 @@ Nova serves `/.well-known/oauth-protected-resource` (RFC 9728) naming `NOVA_MCP_
 - A plan of several changes is one call (`change_several`), so the person confirms once: all of them are saved, or none.
 - A move that needs something first (who does the next work, a field) changes nothing and says exactly what is missing, so
   the chat asks once.
+- A chat comments on a record for the person (`add_comment`) and tells people by name. The page says a chat wrote it, and
+  an agent named in it, or already in the thread, is not set to work: a person asks one, on the page.
 - A server admits a model on the groups it holds: one turned on only for a `people_only` group does not let it in.
 - Each call and each change it causes is on the track with `via: "model"` and the client.
 
