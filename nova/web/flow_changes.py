@@ -228,7 +228,7 @@ def compare(in_force: str | None, proposed: str, duration=str) -> tuple[list[str
                 if "to" in keys:
                     lines.append(f"Way out {way} now goes to {new.stage(e.get('to'))} "
                                  f"(was: {old.stage(before.get('to'))}).")
-                other = ["offered only when" if k == "when" else k for k in keys if k not in ("label", "from", "to")]
+                other = [{"when": "offered only when", "main": "whether it is the main button"}.get(k, k) for k in keys if k not in ("label", "from", "to")]
                 if other:
                     lines.append(f"Changed: way out {way}: {_said(other)}.")
             runs(eid, way)

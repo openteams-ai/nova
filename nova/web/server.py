@@ -3579,23 +3579,35 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             # the signature)
             last = len(st["outcomes"]) - 1
             buttons = [{"outcome": o, "label": self.outcome_word(step, o),
-                        "kind": "primary" if i == 0 else "danger-subtle" if i == last and self._ends(o) else "secondary",
+                        "kind": "danger-subtle" if i == last and self._ends(o) else "secondary",
                         "href": f'/items/{e(iid)}/decide?outcome={e(urllib.parse.quote(o, safe=""))}{tail_q}'}
                        for i, o in enumerate(st["outcomes"])]
         else:
             # a task leads the same way: a button for each way it can end (its outcomes), or one Done, each opening
             # a dialog with the step's fields; an answer refused comes back in its dialog, as typed
             outs = list(st["outcomes"]) if step else []
-            buttons = [{"outcome": o, "label": self.outcome_word(step, o), "kind": "primary" if i == 0 else "secondary",
+            buttons = [{"outcome": o, "label": self.outcome_word(step, o), "kind": "secondary",
                         "href": f'/items/{e(iid)}/answer?outcome={e(urllib.parse.quote(o, safe=""))}{tail_q}'}
-                       for i, o in enumerate(outs)] or [
-                {"outcome": "", "label": (step.edge_label if step else None) or "Done", "kind": "primary",
+                       for o in outs] or [
+                {"outcome": "", "label": (step.edge_label if step else None) or "Done", "kind": "secondary",
                  "href": f'/items/{e(iid)}/answer?{tail_q[5:]}'}]
             for b in buttons if step else []:  # one that asks for nothing ends the step on the press
                 if not eng.asks_first(me, run, step, b["outcome"]):
                     b.update(action=f"/items/{e(iid)}/complete", sends={"_dialog": "1", "_back": back, "outcome": b["outcome"]})
+        main = self._main_button(wf, run, step, buttons)
+        if main is not None:
+            main["kind"] = "primary"
         return {"buttons": buttons, "kind": "gate" if st["kind"] == "gate" else "task", "outcomes": any(b["outcome"] for b in buttons),
                 "about": st.get("instructions") or "", "up": up, "head": "".join(head), "tail": "".join(tail)}
+
+    def _main_button(self, wf, run: dict, step, buttons: list[dict]) -> dict | None:
+        """The one of a step's buttons drawn filled (``main_way``); a step with one way to end has that one."""
+        if len(buttons) == 1 and not buttons[0]["outcome"]:
+            return buttons[0]
+        rt = self.hub.record_type(str(run.get("record") or "").split("/", 1)[0])
+        way = self.main_way(rt, getattr(wf, "shape", None) or {}, getattr(step, "at_state", None) or run.get("at"),
+                            [b["outcome"] for b in buttons])
+        return next((b for b in buttons if way and b["outcome"] == way["id"]), None)
 
     def step_warning(self, me, run, step) -> str:
         """What a step warns whoever does it of (``Engine.warnings``, its ``warn``), as a note above its form: its first line

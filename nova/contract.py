@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.115"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.121"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -161,6 +161,9 @@ CORE_CONTRACT = "1.115"  # 1.1: a decimal field (exact text) and a table field (
 # 1.113: a move that asks for nothing is made on the press or the drop, on the record's page and on a board, by hand or along a workflow's edge (``Hub.move_asks``, ``Engine.asks_first``; ``transition_screen`` says ``asks_first``, #562). A field a move ``requires`` and does not list in ``asks`` is asked for only while it is empty; a type's row for an edge's move may say ``confirm``; and a ``persons_only`` task that is its state's only work, with one way on, may have no fields.
 # 1.114: an organization's first owner (``Hub.make_first_owner``) is in every group a person may be in as they are made (``Hub.groups_for_a_person``, which a loaded seed's new owner is given too), so they can make the first space (#561); before, only in those that approve changes and manage members. A module that finds its person by a group finds the owner in it too. An organization that has an owner is not changed. The page of a tree with nothing in it says who may make the first.
 # 1.115: a view's table or list of records may say ``edit`` (#510): a value of a field that holds one plain value (``schema.in_place_fields``) is changed where the list shows it, by whoever may change it on the record's page, saved as an edit there is. ``Hub.edit_refusal``, ``Hub.field_refusal`` and ``Hub.change_by_refusal`` say beforehand why someone may not.
+# 1.121: an edge of a workflow, and a transition of a type's lifecycle, may say ``main`` (true): the way on its records' pages draw
+# as the one filled button (#610). Without it the only way that goes forward is that one, and where several do none is
+# (``states.main_way``); before, the first of a step's ways and the first forward move were filled whatever they were.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

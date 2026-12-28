@@ -88,7 +88,8 @@ def _workflow() -> dict:
     auto = _table(k["automation"], {"params": {"type": "object"}}, closed=True)
     state = _table({"id", "label", "tone", "help", "work", "in_order", "remark"}, {"work": _list(work), "id": {"type": "string"}, "in_order": {"type": "boolean"}},
                    closed=False)
-    edge = _table({"id", "label", "from", "to", "when", "do", "help", "outcome", "remark"}, {"do": _list(auto)}, closed=False)
+    edge = _table({"id", "label", "from", "to", "when", "do", "help", "main", "outcome", "remark"},
+                  {"do": _list(auto), "main": {"type": "boolean"}}, closed=False)
     root = {"trigger": _table(k["trigger"], closed=True),
             "start": _table(k["start"], {"do": _list(auto)}, closed=True), "state": _list(state), "edge": _list(edge),
             "summary": TEXT, "id": {"type": "string"}, "title": {"type": "string"}, "input": {"type": "array"}}

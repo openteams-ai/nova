@@ -3396,14 +3396,13 @@ class RecordPages:
                 f'{"Unfollow" if on else "Follow"}</button></form>')
 
     def header_actions(self, me, rt, ref: str, rec: dict, url: str, *, editable: bool, change_kind: bool,
-                       primary: bool, edit_live: str | None = None) -> str:
-        """The one action row of a record's header, the same for every kind: the one primary move (Edit, when the
-        member may edit and the workflow strip has no primary move of its own: ``primary`` False makes it a quiet
-        button, so a page has one) and a "…" menu with the rest: Follow, Export, Change type, and Delete for whoever is on the type's Delete list. ``edit_live``: the
+                       edit_live: str | None = None) -> str:
+        """The one action row of a record's header, the same for every kind: Edit, when the member may edit (outlined: the
+        page's filled button is the main way on, in the workflow strip) and a "…" menu with the rest: Follow, Export, Change type, and Delete for whoever is on the type's Delete list. ``edit_live``: the
         page's own Edit (a page edited together in the live editor), in the place of the plain one."""
-        main = edit_live or (f'<a class="btn {"primary" if primary else "secondary"}" href="{url}?edit=1#edit" '
+        main = edit_live or (f'<a class="btn secondary" href="{url}?edit=1#edit" '
                              f'accesskey="e" aria-keyshortcuts="Alt+E">Edit</a>' if editable else "")
-        if edit_live and not primary:
+        if edit_live:
             main = main.replace('class="btn primary"', 'class="btn secondary"')
         if editable and rt.is_a("Booking") and schema.is_active(rt, rec):  # another time, member
             main = f'<a class="btn secondary" href="{url}/reschedule" data-modal>Move</a>' + main
@@ -3850,7 +3849,7 @@ class RecordPages:
         is_page = rt.layout == "page"
         change_kind = (editable and not editing and not rt.abstract and bool(hub.kinds_for_change(me, ref))
                        and not isinstance(hub.kind_change_refusal(me, rt, ref, hub.records.read(rtype, rid) or rec), Denied))
-        edit_btn = ""  # the header's one action row (``header_actions``), made once the strip says whether it has a primary move
+        edit_btn = ""  # the header's one action row (``header_actions``)
         rail: list = []
         notes: list[str] = []  # what it is, as it stands: under the workflow strip, where it is read first
         graphs = self._graph_panels(me, rt, rec, ref) if rt.graphs and not (gone and gone.get("whole")) else ""
@@ -3993,10 +3992,7 @@ class RecordPages:
 
         # the workflow strip, with the moves a person may make on it
         strip = self.workflow_strip(me, ref, rt, rec, st, url, parts) if rt.stages else ""
-        # the header's one action row: one primary move on the page, the strip's if it has one
-        edit_btn = self.header_actions(me, rt, ref, rec, url, editable=editable, change_kind=change_kind,
-                                       primary=not re.search(r'class="(?:btn )?primary"', strip),
-                                       edit_live=lp.get("edit"))
+        edit_btn = self.header_actions(me, rt, ref, rec, url, editable=editable, change_kind=change_kind, edit_live=lp.get("edit"))
         reasons = "" if strip else self.reasons_html(parts)  # in the strip, where there is one
         loose = ""  # work they may start and cancel, where no strip carries it
         if not rt.stages and parts["starts"]:

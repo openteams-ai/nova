@@ -820,7 +820,7 @@ KEYS = {
     "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "gone", "abandoned", "in_use",
                   "labels", "tones", "edit_by", "comment_by", "obsolete"},
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
-                   "check", "stamp", "today", "writes", "only_by", "drop"},
+                   "check", "stamp", "today", "writes", "only_by", "main", "drop"},
     "check": {"when", "must", "message", "code"},
     "signature": {"meaning", "roles", "states", "moves_to", "readers", "not_by", "drop"},
     "link": {"rel", "label", "to", "many", "help", "back", "same_owner", "refuse_states"},
@@ -1314,7 +1314,7 @@ def move_row(frm, to, *, by, label, asks=(), requires=(), **more) -> dict:
     """One move of a lifecycle, as everything that reads a type's transitions takes it: a ``[[lifecycle.transition]]``
     as parsed, and a move the type's workflow makes (``catalog._with_workflow_moves``). ``asks``: the fields its
     screen asks for; ``requires``: those that must be set once it has moved. ``more``: its ``screen``, ``comment``,
-    ``sign``, ``opens`` and ``confirm``, ``fill`` (of ``asks``, those it only requires: its screen asks for each only
+    ``sign``, ``opens`` and ``confirm``, ``main`` (the one drawn as the main button), ``fill`` (of ``asks``, those it only requires: its screen asks for each only
     while the record holds nothing there), and what marks a move no transition was written for: a workflow's
     (``edge``, ``entry``), or where ``abandoned`` sends a record whose work is cancelled (``abandon``)."""
     return {"from": list(frm), "to": to, "by": by, "label": label, "screen": None, "asks": list(asks),
@@ -1595,6 +1595,10 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                 sign = None
             if not isinstance(t.get("comment", False), bool):
                 problems.append(f"{where}: comment is true or false")
+            if not isinstance(t.get("main", False), bool):
+                problems.append(f"{where}: main is true or false: whether this is the move its records' pages draw as the main button")
+            elif t.get("main") and (twice := next((x for x in trans if x.get("main") and set(x["from"]) & set(frm)), None)):
+                problems.append(f"{where}: main is said of one move out of a state, and {twice['label']!r} has it already")
             if t.get("screen") is not None and not isinstance(t["screen"], str):
                 problems.append(f"{where}: screen is a screen id")
             opens = _transition_opens(t.get("opens"), where, problems)
@@ -1629,6 +1633,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                                   comment=t.get("comment") is True, sign=sign.strip() if sign else None,
                                   **({"opens": opens} if opens else {}),
                                   **({"confirm": t["confirm"]} if isinstance(t.get("confirm"), str) else {}),
+                                  **({"main": True} if t.get("main") is True else {}),
                                   **({"check": t["check"]} if t.get("check") is not None else {}),
                                   **({"stamp": list(stamp)} if stamp else {}),
                                   **({"writes": writes.strip()} if writes else {}),

@@ -357,7 +357,7 @@ def test_the_steps_buttons_and_words_are_in_the_workflow_strip_and_stay_on_the_i
     assert seen.count("Call the customer") == 1, seen  # the step's title shows once, not under the stage, in the sentence and over its buttons
     for o in ("customer-reached", "could-not-reach"):
         assert f'href="/items/{iid}/answer?outcome={o}' in strip
-    assert 'class="btn primary" href="/items/' in strip  # the first one keeps its primary look
+    assert 'class="btn primary"' not in strip  # two ways on, and the workflow marks neither as the main one: both outlined
     assert 'class="wfs-about' in strip  # the step's words, under the buttons
     assert "<h2>About this step</h2>" not in page and f"/items/{iid}/answer" not in page.split('class="rw-step"', 1)[1]
     # the step's own page is as before: its section and its card
