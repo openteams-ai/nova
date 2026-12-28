@@ -115,7 +115,7 @@ from .gateway_pages import GatewayPages
 from .tapas_pages import NotAdmitted, TapasPages
 from .calendar_pages import CalendarPages
 from .work_panel import WorkPanel
-from .workflow_editor import condition_words, editor_text, is_old_form, places, source_of
+from .workflow_editor import condition_words, editor_text, from_lifecycle, is_old_form, places, source_of
 from .mcp_pages import McpPages
 from .passes import PassPages
 from .in_place import InPlace
@@ -4546,6 +4546,15 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                        for b in self.hub.blocks()},
         }
 
+    def _lifecycle_starters(self, me) -> dict:
+        """What a workflow about each type of the About list starts from, for one with states of its own that follows no workflow
+        yet (``workflow_editor.from_lifecycle``)."""
+        reads = {css: tone for tone, css in self.TONE_CLASS.items() if tone != "waiting"}
+        types = self.hub.record_types()
+        out = {t["id"]: from_lifecycle(rt, lambda st, rt=rt: reads.get(self._state_tone(st, rt)))
+               for t in self._workflow_types(me) if (rt := types.get(t["id"])) is not None}
+        return {tid: d for tid, d in out.items() if d}
+
     def page_workflow_new(self, req):
         return self.page_workflow_edit(req, None)
 
@@ -4582,12 +4591,14 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             data = None
         old = is_old_form(data)  # a list of steps: the diagram edits states and edges, so it is never converted
         visual = data is not None and not old
+        starters = self._lifecycle_starters(req["me"])
         boot = json.dumps({"data": data if visual else None, "catalog": self._catalog(req["me"]), "problems": problems or [],
                            "places": self._places(req["me"], data, problems or []),
-                           "words": condition_words(data) if visual else {}, "old": old,
+                           "words": condition_words([data if visual else {}, starters]), "old": old,
                            "source_words": source_words.said_in(self.hub, req["me"], data) if visual else {},
                            "agent_work": self._draft_agent_work(source) if visual else [],
-                           "unnamed": self._draft_unnamed(source),
+                           "unnamed": self._draft_unnamed(source), "warnings": self._draft_warnings(source),
+                           "starters": starters, "starter": None if wid else remarks.raw(self._new_workflow(req["me"])),
                            "locked_id": bool(wid), "graph": f"nova.graph-edit.{wid or ''}"},  # dragged places, the editor's own
                           default=str).replace("</", "<\\/")
         title = "Create workflow"
@@ -4668,7 +4679,16 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 "data": data, "source": source, "old": is_old_form(data), "words": condition_words(data),
                 "source_words": source_words.said_in(self.hub, req["me"], data),
                 "agent_work": self._draft_agent_work(source), "ends": self._draft_ends(source),
-                "unnamed": self._draft_unnamed(source)}
+                "unnamed": self._draft_unnamed(source), "warnings": self._draft_warnings(source)}
+
+    def _draft_warnings(self, source: str) -> list[str]:
+        """What the check warns of in a workflow's text that is no problem, as the approver and the server's log read it
+        (``Hub.stage_warning``; none while it cannot be read)."""
+        try:
+            why = self.hub.stage_warning(wfmod.parse(source))
+        except Exception:  # noqa: BLE001 - its problems are said by the check, not here
+            return []
+        return [why[:1].upper() + why[1:]] if why else []
 
     def _draft_unnamed(self, source: str) -> dict | None:
         """What the editor says when the record type a workflow's text is about does not name it as the one its records follow:
@@ -4699,8 +4719,10 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
 
     def _with_its_type(self, source: str) -> list[dict]:
         """The workflow's text and its record type's, changed to name it, as ``Hub.propose_together`` takes them. Only the id of
-        the workflow the type names changes: when its records start one (``when``, ``again``) stays the type's to say. Empty when
-        the type names it already, or cannot be changed so: the workflow is proposed alone."""
+        the workflow the type names changes: when its records start one (``when``, ``again``) stays the type's to say; and a
+        state's words and tone the workflow now says the same come off the type, since a state is named once
+        (``catalog.lifecycle_fit``). Empty when the type names it already, or cannot be changed so: the workflow is proposed
+        alone."""
         if not (self._draft_unnamed(source) or {}).get("both"):
             return []
         wf = wfmod.parse(source)
@@ -4708,7 +4730,14 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         had = remarks.raw(text).get("workflow")
         name = {**had, "id": wf.id} if isinstance(had, dict) else wf.id
         ops = [{"op": "set_key", "set": {"workflow": v}} for v in ([None, name] if isinstance(had, dict) else [name])]
-        return [{"kind": "type", "id": wf.record, "source": config_ops.apply_ops("type", text, ops)},
+        doc = remarks.raw(config_ops.apply_ops("type", text, ops))
+        lc, said = doc.get("lifecycle") or {}, {s["id"]: s for s in (wf.shape or {}).get("states") or []}
+        for key, one in (("labels", "label"), ("tones", "tone")):
+            if isinstance(lc.get(key), dict):
+                lc[key] = {st: v for st, v in lc[key].items() if (said.get(st) or {}).get(one) != v}
+                if not lc[key]:
+                    del lc[key]
+        return [{"kind": "type", "id": wf.record, "source": remarks.dumps(doc)},
                 {"kind": "workflow", "id": wf.id, "source": source}]
 
     @staticmethod
