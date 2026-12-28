@@ -1178,9 +1178,10 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         if me and (owner or self.hub.allowed(me, "view", ("scheme", self.hub.message_class))):
             audit.append(("/outbox", "Outbox", "messages waiting to go and those sent", "outbox"))
         # who does not own policy changes none of the rest at once (a policy owner installs and approves): they are
-        # listed apart, marked view only, so each page does not have to say so; the team stays readable to all
-        view = [] if owner else [x for x in setup if x[0] != "/team"]
-        setup = setup if owner else [x for x in setup if x[0] == "/team"]
+        # listed apart, marked view only, so each page does not have to say so; the team stays readable to all, and the
+        # organization, which the settings open on, is first for everyone (its page says who changes it)
+        view = [] if owner else [x for x in setup if x[0] not in ("/settings", "/team")]
+        setup = setup if owner else [x for x in setup if x[0] in ("/settings", "/team")]
         return [g for g in (("Set up", setup), ("View only", view), ("Audit", audit)) if g[1]]
 
     # the settings pages: the sidebar lists the settings there, in place of the work
