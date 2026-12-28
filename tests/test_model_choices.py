@@ -1,10 +1,10 @@
 """The models an agent's profile may be given, from what the providers' own APIs say.
 
-A hosted model (Claude) is offered when the server allows hosted models and holds the provider's key: every model the
-provider's API lists. When it cannot be picked the form says why. One the organization has not listed for the agent may be
-picked, and the change is the reviewed decision: a second policy owner approves it, and that lists it for the agent
-(beside the pack's ``[[models.hosted]]``). No network: the provider's API is a stand-in, and the key a dummy set in
-the test."""
+The gateway knows a hosted model (Claude) when the server allows hosted models and holds the provider's key: every model the
+provider's API lists. An agent's profile is offered, of those, the ones the organization allows; when none can be picked the
+form says why. One the organization allows for another agent may be picked, and the change is the reviewed decision: a second
+policy owner approves it, and that lists it for this agent (beside the pack's ``[[models.hosted]]``). No network: the
+provider's API is a stand-in, and the key a dummy set in the test."""
 
 import json
 import re
@@ -17,6 +17,7 @@ from nova import models
 from nova.hub import Denied, Invalid
 from nova.models import Anthropic, ModelError, ModelGateway, NotAllowed
 from nova.web import assets
+from nova.web.model_picks import NONE_ALLOWED, model_options
 from test_web import call, server, token  # noqa: F401 - the server fixture
 
 KEY = "dummy-key-set-by-the-test"
@@ -54,10 +55,12 @@ def gateway(hub=None, allow=True, key=KEY):
     return gw
 
 
-def test_every_model_the_providers_api_lists_is_offered_when_the_server_allows_and_holds_the_key(api, monkeypatch):
-    """Rule: with hosted models allowed and the provider's key set, the profile form is offered every model the
-    provider's own API names, each with the name the API gives it, and none the organization has listed yet is
-    listed for anyone. What the API said is kept for ``OFFERED_FOR`` seconds."""
+def test_the_gateway_knows_every_model_the_providers_api_lists_and_the_profile_is_offered_only_what_is_allowed(
+        api, monkeypatch):
+    """Rule: with hosted models allowed and the provider's key set, the gateway names every model the provider's own API
+    does, each with the name the API gives it and the agents the organization lists it for. An agent's profile is offered
+    only those the organization allows: another is a policy owner's to propose under Settings. What the API said is kept
+    for ``OFFERED_FOR`` seconds."""
     class Hub:
         class pack:
             models = {"hosted": [{"provider": "Anthropic", "region": "outside Canada", "agents": ["scribe-agent"],
@@ -72,6 +75,9 @@ def test_every_model_the_providers_api_lists_is_offered_when_the_server_allows_a
     assert got["models"][1]["hosted"] == {"provider": "Anthropic", "region": "us", "agents": []}
     assert got["hosted"] == [{"backend": "anthropic", "provider": "Anthropic", "why": None}]
     assert got["models"][-1]["spec"] == "standin" and api["asked"] == ["https://api.anthropic.com/v1/models?limit=100"]
+    here = type("Organization", (), {"models": gw})()
+    offered = model_options(here, got, "standin", agent="scribe-agent")
+    assert f'<option value="{OPUS}">' in offered and HAIKU not in offered and "claude-haiku-5-5" not in offered
     api["says"] = {"data": [{"id": "claude-new-9"}]}
     assert gw.offered() == got and len(api["asked"]) == 1  # kept: a page is not held up asking
     monkeypatch.setattr(gw, "OFFERED_FOR", 0)
@@ -192,10 +198,20 @@ def _form(hub, server, api, allow=True, key=KEY):
     return _select(call(server, "GET", "/team/scheduling-agent", token(hub, "rana"))[1])
 
 
-def test_the_profile_form_groups_the_models_and_says_why_a_hosted_one_cannot_be_picked(hub, server, api):
+@pytest.fixture
+def allowed(hub, monkeypatch):
+    """What the organization allows: ``allowed(OPUS)`` lists it, in the pack, for another agent than the form's."""
+    def allow(*specs, agent="intake-agent", provider="Anthropic"):
+        monkeypatch.setattr(hub.pack, "models", {"hosted": [{"provider": provider, "region": "outside Canada", "agents": [agent],
+                                                             "models": list(specs)}]})
+    return allow
+
+
+def test_the_profile_form_groups_the_models_and_says_why_a_hosted_one_cannot_be_picked(hub, server, api, allowed):
     """The model select has the local models, the hosted provider's group (each model by its name and id, one the
-    organization has not listed marked as needing a second policy owner), and the stand-in; the group is there with one
-    disabled line saying why when hosted models are off, the key is missing, or the provider did not answer."""
+    organization allows for another agent marked as needing a second policy owner), and the stand-in; the group is there
+    with one disabled line saying why when hosted models are off, the key is missing, or the provider did not answer."""
+    allowed(OPUS)
     sel = _form(hub, server, api)
     labels = re.findall(r'<optgroup label="([^"]*)"', sel)
     assert labels == [GROUP, "No model"]
@@ -221,10 +237,58 @@ def test_the_profile_form_groups_the_models_and_says_why_a_hosted_one_cannot_be_
     assert "anthropic/" not in _select(page, "vision_model") + _select(page, "reading_model")
 
 
+def test_the_profile_form_offers_no_hosted_model_the_organization_does_not_allow(hub, server, api, allowed):
+    """A model the provider lists and the organization allows for no agent is not in the drop-down: with none allowed the
+    group says so and where one is allowed. One allowed for this agent is picked as it is, one allowed for another says a
+    second policy owner must approve it, and the rest are not named."""
+    assert f'<optgroup label="{GROUP}"><option disabled>{NONE_ALLOWED}</option></optgroup>' in _form(hub, server, api)
+    allowed(HAIKU)
+    sel = _form(hub, server, api)
+    assert f'<option value="{HAIKU}" data-asks="{ASKS}">' in sel and "opus" not in sel.lower() and NONE_ALLOWED not in sel
+    allowed(OPUS, agent="scheduling-agent")
+    sel = _form(hub, server, api)
+    assert f'<option value="{OPUS}">Claude Opus 5.5 · claude-opus-5-5</option>' in sel and "haiku" not in sel.lower()
+    api["says"] = {"data": []}
+    assert "<option disabled>Anthropic lists no models for this key</option>" in _form(hub, server, api)
+
+
+def test_the_agents_own_model_stays_selected_when_the_organization_no_longer_allows_it_or_nothing_answers(
+        hub, server, api, allowed):
+    """Changing something else on the form must not change the model: the one the profile names is there and selected
+    when the organization stopped using it, and when its provider does not answer."""
+    agent = M(hub, "scheduling-agent")
+    hub.db.members.set(agent["id"], {"profile": {**agent["profile"], "model": OPUS}})
+    sel = _form(hub, server, api)
+    assert re.findall(r'<option value="([^"]*)" selected', sel) == [OPUS] and "(not reachable now)" not in sel
+    assert "haiku" not in sel.lower()
+    api["fails"] = ModelError("cannot reach https://api.anthropic.com: timed out")
+    sel = _form(hub, server, api)
+    assert f'<option value="{OPUS}" selected>{OPUS} (not reachable now)</option>' in sel
+
+
+def test_a_cloud_model_behind_a_server_here_is_offered_in_a_group_outside_the_organization(hub, server, api, allowed):
+    """An Ollama cloud model the organization allows is off the premises, so it stands in its provider's group and not
+    under "On this server"; the agent whose own it is keeps it selected, though only the overlay lists such a model."""
+    cloud, group = "ollama/gpt-oss:120b-cloud", "Ollama (hosted, outside the organization)"
+    served = type("Cloud", (), {"external": False, "is_external": lambda self, m: m.endswith("cloud"),
+                                "models": lambda self: [{"name": "gpt-oss:120b-cloud", "sees": False}]})
+    page = lambda: _select(call(server, "GET", "/team/scheduling-agent", token(hub, "rana"))[1])
+    hub.models = gateway(hub)
+    hub.models.backends["ollama"] = served()
+    allowed(cloud, agent="scheduling-agent", provider="Ollama")
+    assert f'<optgroup label="{group}"><option value="{cloud}">gpt-oss:120b-cloud</option></optgroup>' in page()
+    allowed(cloud, provider="Ollama")   # for another agent only: shown, and not to be picked
+    assert f'<optgroup label="{group}"><option disabled>gpt-oss:120b-cloud: Not yet allowed for this agent' in page()
+    agent = M(hub, "scheduling-agent")
+    hub.db.members.set(agent["id"], {"profile": {**agent["profile"], "model": cloud}})
+    assert f'<option value="{cloud}" selected>gpt-oss:120b-cloud · not allowed for this agent now</option>' in page()
+
+
 def test_asking_for_a_hosted_model_on_the_form_waits_for_a_second_policy_owner_and_says_where_work_goes(
-        hub, server, api):
+        hub, server, api, allowed):
     """Posting the form with a hosted model proposes it; the page a second policy owner opens says approving lists the
     model for the agent and where its work goes; approving puts it in force and lists it."""
+    allowed(OPUS, HAIKU)
     _form(hub, server, api)
     rana, amara = token(hub, "rana"), token(hub, "amara")
     code, _ = call(server, "POST", "/team/scheduling-agent/profile", rana,
@@ -267,7 +331,8 @@ return {groups, before, asked, after: {hidden: note().hidden}};
 
 
 def test_in_a_browser_the_select_has_the_hosted_group_and_picking_a_model_to_ask_for_says_where_work_goes(
-        hub, server, api):
+        hub, server, api, allowed):
+    allowed(OPUS, HAIKU)
     hub.models = gateway(hub)
     page = call(server, "GET", "/team/scheduling-agent", token(hub, "rana"))[1].replace(
         "<head>", "<head><base href='http://127.0.0.1/'>")

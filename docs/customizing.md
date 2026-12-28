@@ -233,18 +233,21 @@ nova member approve-profile filing-agent 2 --as daniel
 On the agent's page under **Team**, the model is picked from the models Nova can reach now, in groups:
 
 - **On this server**: Ollama's installed models, and LiteLLM's when its proxy is configured.
-- **Anthropic (hosted, outside the organization)**: every model Anthropic's own models list names for the server's key
-  (`ANTHROPIC_API_KEY`), each by its name and id. It is there even when none can be picked, with one grey line saying
-  why: hosted models are not allowed on this server (the server's `NOVA_ALLOW_EXTERNAL_MODELS`, which pages call switching them on), there is no key on this server, or
-  Anthropic did not answer. Nova asks Anthropic at most once a minute.
+- **Anthropic (hosted, outside the organization)**: the models the organization allows, of those Anthropic's own models list
+  names for the server's key (`ANTHROPIC_API_KEY`), each by its name and id. It is there even when none can be picked, with
+  one grey line saying why: hosted models are not allowed on this server (the server's `NOVA_ALLOW_EXTERNAL_MODELS`, which pages
+  call switching them on), there is no key on this server, Anthropic did not answer, or the organization allows none of
+  them yet. Nova asks Anthropic at most once a minute.
 - **No model**: `standin`, the fixed answers a module or overlay ships (`STANDINS`).
 
-A hosted model the organization has not listed for this agent yet can be picked, and the form says so: *This sends the
-agent's work to Anthropic, outside the organization. A second policy owner must approve it.* Choosing it proposes the change,
-as any change of model is proposed. When a second policy owner approves it, the model is listed for that agent (as
+The organization allows a model in its overlay's `models.hosted`, or under **Settings → Where data goes**, where a policy
+owner proposes it for an agent and a second one approves it. A hosted model it allows for another agent but not yet for this
+one can be picked here, and the form says so: *This sends the agent's work to Anthropic, outside the organization. A second
+policy owner must approve it.* Choosing it proposes the change, as any change of model is proposed. When a second policy owner approves it, the model is listed for that agent (as
 Anthropic, region `us`) and the agent may use it, and the track says who asked and who approved. A model the overlay lists
 for the agent needs no listing of its own. Another model off the premises (an Ollama cloud model, a LiteLLM route to
-a provider) is offered only where the overlay lists it: Nova does not know those providers' keys.
+a provider) is offered only where the overlay lists it: Nova does not know those providers' keys. The agent's own model
+stays selected when it cannot be reached or is no longer allowed, so changing something else does not change the model.
 
 Nova holds you to these while you do it:
 

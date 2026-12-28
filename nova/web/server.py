@@ -56,7 +56,6 @@ from ..integrations import gateway, tapas
 from ..authz import SCHEME_RELATIONS
 from ..owners import MAX_OWNER_DEPTH
 from ..hub import Denied, Duplicate, HubError, Invalid, NotFound, ProviderMissing, _and, member_ref
-from ..models import default_model
 from ..store import RUNS_NEWEST, Transient
 
 CHANGES_SHOWN = 6  # of a proposed workflow's changes, before the rest fold
@@ -118,6 +117,7 @@ from .mcp_pages import McpPages
 from .passes import PassPages
 from .live_pages import LivePages
 from .action_pages import ActionPages
+from .model_picks import model_options
 from .module_pages import ModulePages
 from .record_work import RecordWork
 from .records_pages import REQ, Download, RecordPages, a_an, file_response, keep_dates, lines_html, multipart
@@ -6473,77 +6473,18 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         return ('<div class="account-history"><p class="muted">Their account:</p><ul class="plain">'
                 + "".join(f"<li>{x}</li>" for x in lines) + "</ul></div>")
 
-    GROUPS = {"ollama": "On this server", "litellm": "On this server (through LiteLLM)", "standin": "No model"}
     SERVERS = {"ollama": "Ollama", "litellm": "LiteLLM"}  # how a server that did not answer is named
-    NOT_LISTED = "Not yet allowed for this agent: the organization must list it among its hosted models"
 
     def _model_picks(self, mid: str, prof: dict) -> str:
         """The profile form's three model dropdowns, of the models the hub can reach now (``ModelGateway.offered``):
-        any for its words, one that takes pictures for a photo or scan. The agent's own stays offered when it is not
-        among them (its server down, the model removed), so changing something else does not change its model.
-        A hosted provider's models are a group of their own, outside the organization, shown even when none can be picked,
-        with one line saying why. One the organization has not listed for this agent may be picked when the server holds
-        the provider's key (a second policy owner's approval of the change lists it); otherwise it is shown, not
-        pickable, and says what is missing."""
-        got = self.hub.models.offered()
-        default = default_model()
+        any for its words, one that takes pictures for a photo or scan. What each offers is :mod:`nova.web.model_picks`."""
+        hub, got = self.hub, self.hub.models.offered()
         down = ", ".join(self.SERVERS.get(b, b) for b in got["unreached"])
-        hostable = getattr(self.hub.models, "hostable", lambda spec: None)
-
-        def label(r, marks):
-            where = r.get("hosted")
-            name = r["spec"].partition("/")[2] or "Stand-ins: the pack's fixed answers"
-            if where:
-                name = f"{r.get('label') or name} · {name}" if r.get("label") not in (None, name) else name
-            return (name + (" · sees pictures" if marks and r["sees"] else "")
-                    + (" · Nova's default" if r["spec"] == default else ""))
-
-        def options(rows, current, none, marks, hosted=""):
-            out = f'<option value=""{" selected" if not current else ""}>{none}</option>' if none else ""
-            if current and current not in {r["spec"] for r in rows}:
-                out += f'<option value="{e(current)}" selected>{e(current)} (not reachable now)</option>'
-            groups: dict[str, list[str]] = {}
-            for r in rows:
-                if r.get("hosted"):
-                    continue
-                groups.setdefault(self.GROUPS.get(r["spec"].partition("/")[0], r["spec"].partition("/")[0]), []).append(
-                    f'<option value="{e(r["spec"])}"{" selected" if r["spec"] == current else ""}>'
-                    f'{e(label(r, marks))}</option>')
-            standin = groups.pop(self.GROUPS["standin"], [])
-            for b, rs in groups.items():
-                out += f'<optgroup label="{e(b)}">{"".join(rs)}</optgroup>'
-            out += hosted
-            return out + (f'<optgroup label="{self.GROUPS["standin"]}">{"".join(standin)}</optgroup>' if standin else "")
-
-        def hosted_options(current: str) -> str:
-            out = ""
-            for h in got["hosted"]:
-                rows = [r for r in got["models"] if r["spec"].startswith(h["backend"] + "/")]
-                body = f'<option disabled>{e(h["why"])}</option>' if h["why"] else ""
-                for r in rows:
-                    where, spec = r["hosted"], r["spec"]
-                    sel = " selected" if spec == current else ""
-                    if mid in where["agents"]:
-                        body += f'<option value="{e(spec)}"{sel}>{e(label(r, False))}</option>'
-                    elif hostable(spec):
-                        asks = (f"This sends the agent's work to {where['provider']}, outside the organization. "
-                                f"A second policy owner must approve it.")
-                        body += (f'<option value="{e(spec)}"{sel} data-asks="{e(asks)}">{e(label(r, False))} · a '
-                                 f'second policy owner must approve it</option>')
-                    else:
-                        body += f'<option disabled>{e(label(r, False))}: {e(self.NOT_LISTED)}</option>'
-                if not rows and not h["why"]:
-                    body = f'<option disabled>{e(h["provider"])} lists no models for this key</option>'
-                out += f'<optgroup label="{e(h["provider"])} (hosted, outside the organization)">{body}</optgroup>'
-            return out
-
         model = prof.get("model", "")
-        words = options(got["models"], model, "" if model else "None named: answers by stand-in", True,
-                        hosted_options(model))
-        seeing = options([r for r in got["models"] if r["sees"] is not False], prof.get("vision_model", ""),
-                         "None: it is told there is a picture it cannot see", False)
-        reading = options([r for r in got["models"] if r["sees"] is not False], prof.get("reading_model", ""),
-                          "None: a picture is not read first", False)
+        words = model_options(hub, got, model, agent=mid, none="" if model else "None named: answers by stand-in")
+        seeing = model_options(hub, got, prof.get("vision_model", ""), sees=True,
+                               none="None: it is told there is a picture it cannot see")
+        reading = model_options(hub, got, prof.get("reading_model", ""), sees=True, none="None: a picture is not read first")
         note = (f" {e(down)} did not answer, so {'their' if ',' in down else 'its'} models are not listed."
                 if down else "")
         return (f'<div class="field"><label>Model<select name="model" aria-describedby="m-{e(mid)} ask-{e(mid)}" '
