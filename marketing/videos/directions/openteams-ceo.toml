@@ -24,12 +24,12 @@ ack = ["sarah", "ethan", "chloe", "sophie", "daniel"]
 # dev is left to the build: a rehearsal skips passphrases; the final take must not be in dev mode (D2 of #173)
 
 # The nested strip (DIRECTIONS.md, "A nested strip"): the monthly check, its batch and a submission, each level with its
-# workflow's own words (modules/sbir/workflows), on the happy path: a state's label, or the phase several states share (Template,
-# Writing, Agent review), as a record's own page names them.
+# workflow's own words (modules/sbir/workflows), on the happy path: a state's label, or the phase several states share
+# (Research), as a record's own page names them.
 track = [
   {name = "Monthly check", stages = ["The month began", "Batch opened"]},
   {name = "Batch", stages = ["Collecting topics", "Being reviewed", "Deciding on the draft", "Assigning topics", "Released"]},
-  {name = "Submission", stages = ["Template", "Writing", "Agent review", "With the SME", "Management review", "With document control", "Released, to submit"]},
+  {name = "Submission", stages = ["Research", "Being filled", "Agent review", "With the SME", "Management review", "With document control", "Released, to submit"]},
 ]
 
 # The month's topics come from an export the lead attaches (scene 5), and they are the Navy's: the Department of Defense is an agency
@@ -146,8 +146,8 @@ states = [
 name = "Submission"
 joins = "one for each topic chosen"
 states = [
-  {name = "Template", who = "hub", does = "its agency's, its phase's"},
-  {name = "Writing", who = "agent", does = "a first draft"},
+  {name = "Research", who = "agent", does = "this one topic, in depth"},
+  {name = "Being filled", who = "agent", does = "a first draft"},
   {name = "Agent review", who = "agent", does = "scored and checked"},
   {name = "With the SME", who = "person", does = "finish it together"},
   {name = "Management review", who = "person", does = "or send it back", signed = true},

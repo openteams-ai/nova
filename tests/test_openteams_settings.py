@@ -100,7 +100,7 @@ def test_the_shipped_overlay_is_document_control_its_sbir_work_and_its_agencies_
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=89", "sbir>=6"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=89", "sbir>=7"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["groups"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"

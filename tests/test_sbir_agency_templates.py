@@ -21,15 +21,15 @@ def agency(h, name, code="", part_of=None):
     return f"Agency/{h.create_record(h.member('priya'), 'Agency', data)['id']}"
 
 
-def agency_template(h, where, phase, title, released=True):
-    """An SbirTemplate for ``where`` (an Agency ref) and ``phase`` with one document, released by Ethan (who wrote none of it) when ``released``."""
+def agency_template(h, where, phase, title, released=True, file=None):
+    """An SbirTemplate for ``where`` (an Agency ref) and ``phase`` with one document (``file``, else a plain one), released by Ethan (who wrote none of it) when ``released``."""
     from dmstree import doc, release
     from test_sbir import _VOLUME
     space = f"DocumentSpace/{space_page(h)['id']}"
     t = h.create_record(h.member("priya"), "SbirTemplate", {"title": title, "owned_by": {"reference": space}, "keeper": "priya",
                                                               "agency": {"reference": where}, "phase": phase})
     ref = f"SbirTemplate/{t['id']}"
-    doc(h, "priya", "Technical volume", ref, file=_VOLUME)
+    doc(h, "priya", "Technical volume", ref, file=file or _VOLUME)
     if released:
         release(h, ref, who="priya", controller="ethan")
     return ref

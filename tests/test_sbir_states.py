@@ -3,7 +3,6 @@
 import json
 from pathlib import Path
 
-from nova import expr
 from nova.states import compile_states, stage_path
 
 
@@ -13,34 +12,26 @@ def test_the_sbir_submission_s_strip_goes_through_release_to_the_agency_s_answer
     doc = json.loads((Path(__file__).parent.parent / "modules/sbir/workflows/sbir-submission.json").read_text())
     shape = compile_states(doc, [])[1]       # (the remarks the loader takes out first are its only problems)
     course = stage_path(shape, "drafting")
-    assert course == ["finding", "to-research", "researching", "next", "scoring", "drafting", "review", "controller", "approved", "released", "with-agency", "selected"]
+    assert course == ["researching", "filling", "scoring", "drafting", "review", "controller", "approved", "released", "with-agency", "selected"]
     assert stage_path(shape, "withdrawn")[-1] == "withdrawn" and "review" not in stage_path(shape, "withdrawn")
     assert stage_path(shape, "withdrawn-after")[-3:] == ["approved", "released", "withdrawn-after"]
     assert stage_path(shape, "not-selected")[-3:] == ["released", "with-agency", "not-selected"]
 
 
-def test_the_sbir_submission_s_strip_runs_the_whole_course_while_the_package_is_being_filled():
-    """The submission's workflow leaves ``next`` by ``more`` (back to filling) while a chunk is left and by ``done`` otherwise;
-    ``done`` has no condition (the first edge whose condition holds is the way out, and ``more`` is written first), so the
-    strip, which follows only the edges always offered, draws the course from Filling to the agency's answer."""
+def test_the_sbir_submission_s_strip_runs_the_whole_course_from_every_state_an_agent_works_in():
+    """Every state an agent works in (the research, the fill, the review) has one way on, taken by Nova once its work is done, so the strip draws the course to
+    the agency's answer from wherever the submission is."""
     doc = json.loads((Path(__file__).parent.parent / "modules/sbir/workflows/sbir-submission.json").read_text())
-    steps, shape = compile_states(doc, [])
-    course = ["finding", "to-research", "researching", "next", "scoring", "drafting", "review", "controller", "approved", "released", "with-agency", "selected"]
-    # the deep research goes on to ``next`` (what an agent that read the web wrote is saved unread, so its edge leads to automations
-    # alone), and ``next`` to the fill: a package being filled shows the fill, and the rest of the course
-    assert stage_path(shape, "filling") == ["finding", "to-research", "filling", *course[3:]]
-    assert stage_path(shape, "next") == course
+    shape = compile_states(doc, [])[1]
+    course = ["researching", "filling", "scoring", "drafting", "review", "controller", "approved", "released", "with-agency", "selected"]
     assert stage_path(shape) == course
-    # the whole of the agents' review is one state, on the course: asked for again by the SME, the submission goes back to it
-    assert stage_path(shape, "scoring") == course
-    edges = {e["id"]: e for e in shape["edges"]}
-    assert (edges["more"]["from"], edges["more"]["to"]) == ("next", "filling")   # the loop goes back to filling
-    assert (edges["score-again"]["from"], edges["score-again"]["to"]) == ("drafting", "scoring")
-    assert not edges["done"].get("when") and edges["done"]["to"] == "scoring"
-    route = next(s["route"] for s in steps if s.get("id") == "next--route")
+    for at in ("researching", "filling", "scoring"):
+        assert stage_path(shape, at) == course
+    assert stage_path(shape, "template-missing") == ["template-missing", *course]
 
-    def chosen(left):
-        """The edge the engine's route step picks: the first whose condition holds (nova/engine.py)."""
-        return next(e for e, c in route if expr.holds(c, {"left": {"next": left}}))
-    assert chosen(True) == "more"      # a chunk is left: another pass
-    assert chosen(False) == "done"     # nothing left: on to the scoring
+
+def test_no_state_of_the_submission_is_there_to_run_a_script_or_to_go_round():
+    """A state says where the submission is (#535): each but Approved, a status in itself, has work of a person's or an agent's, or is where it ends."""
+    doc = json.loads((Path(__file__).parent.parent / "modules/sbir/workflows/sbir-submission.json").read_text())
+    only_scripts = [s["id"] for s in doc["state"] if s.get("work") and all(w["kind"] == "automation" for w in s["work"])]
+    assert only_scripts == ["approved"] and len(doc["state"]) == 15

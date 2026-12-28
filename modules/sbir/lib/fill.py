@@ -796,6 +796,16 @@ def _close(engine, run, ref: str, once: bool = False) -> str:
     return _comment(engine, run, ref, words, by_person=True, says=" A count of what is left is a comment on the submission.") if words else ""
 
 
+def act_close(engine, run, step, params, actor):
+    """``sbir.close-fill``: nothing is left for the analyst: what only a person answers is marked, and the submission says once what is left. The last chunk does both as
+    it is written, so this has something to do when there was no chunk at all (a template with no fields, or with a person's alone). ``{"left", "summary"}``."""
+    hub, ref = engine.hub, str(run.get("record") or "")
+    with hub.db:
+        left = _mark_persons(hub, run, actor, ref)
+    said = _close(engine, run, ref, once=True)
+    return {"left": left, "summary": (f"{left} field(s) are for a person to answer, marked {MARK} in red." if left else "Every part is filled.") + said}
+
+
 # ------------------------------------------------------------------------------------------------------------ action
 def act_fill_document(engine, run, step, params, actor):
     """``sbir.fill-document``: the unread automation of the edge out of the analyst's step (``filled``; ``UNREAD`` in

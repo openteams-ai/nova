@@ -470,7 +470,7 @@ def test_the_module_loads_with_its_own_sbir_definitions_and_its_workflows_lead_t
     sbir = {a for a in m.actions if a.startswith("sbir.")}
     assert sbir == {"sbir.open-batch", "sbir.load-export", "sbir.stop-collecting", "sbir.keep-review",
                     "sbir.accept-batch", "sbir.use-template", "sbir.new-template", "sbir.tell", "sbir.write-summary", "sbir.write-draft",
-                    "sbir.fill-document", "sbir.write-profile", "sbir.supersede-profile",
+                    "sbir.fill-document", "sbir.close-fill", "sbir.write-profile", "sbir.supersede-profile",
                     "sbir.write-table", "sbir.read-assignees", "sbir.pick-research", "sbir.write-research",
                     "sbir.check-dossier", "sbir.write-dossier", "sbir.without-dossier",
                     "sbir.start-scoring", "sbir.scoring-next", "sbir.save-score", "sbir.leave-suggestions",
@@ -1739,7 +1739,7 @@ def test_the_lead_who_accepts_a_batch_another_lead_keeps_is_the_submission_s_lea
 
 
 def test_a_submission_s_workflow_starts_in_filling_with_the_analyst_agent_and_no_person_has_a_task_on_it_yet(firm):
-    ensure_template(firm)
+    fielded_submission_template(firm)
     ref = kept(firm)
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
     accept(firm, ref)                            # nothing has run since: the work is where the accept put it
@@ -1755,21 +1755,27 @@ def test_a_submission_s_workflow_starts_in_filling_with_the_analyst_agent_and_no
 _VOLUME = ("Technical volume.docx", __import__("nova.office_write", fromlist=["docx"]).docx("Technical volume", [("p", "Technical objectives.")]))   # a document is its file
 
 
-def released_submission_template(h, where="SBIR Documents") -> str:
+def volume_to_fill() -> tuple:
+    """The same volume with a field the analyst agent fills: a submission of a template with none has nothing to be filled, and goes on to its SME."""
+    from test_dms_templates import dotx, para, sdt
+    return ("Technical volume.dotx", dotx(para("Objectives: ", sdt(2, "objectives", "Technical objectives"))))
+
+
+def released_submission_template(h, where="SBIR Documents", file=None) -> str:
     """A released template titled "SBIR submission template" (the batch's accept edge finds it by that title) in the SBIR space (``where``
-    names the space), with one document in it: written by Priya, released by Ethan, who wrote none of it."""
+    names the space), with one document in it (``file``, else the plain one): written by Priya, released by Ethan, who wrote none of it."""
     from dmstree import doc, ref as ref_of_record, release, template
     space = ref_of("DocumentSpace", space_page(h, where))
     t = template(h, "priya", "SBIR submission template", space)
-    _plain_documents(h, ref_of_record(t))
+    _plain_documents(h, ref_of_record(t), file)
     ref = ref_of_record(t)
     release(h, ref, who="priya", controller="ethan")
     return ref
 
 
-def _plain_documents(h, ref):
+def _plain_documents(h, ref, file=None):
     from dmstree import doc
-    doc(h, "priya", "Technical volume", ref, file=_VOLUME)
+    doc(h, "priya", "Technical volume", ref, file=file or _VOLUME)
 
 
 def signed_meanings(h, ref: str) -> list[tuple[str, str]]:
@@ -2056,7 +2062,7 @@ def test_a_released_template_that_names_no_agency_and_phase_is_never_used_by_its
     from test_sbir_submission import stage
     wf = json.dumps(json.loads((MODULE / "workflows" / "sbir-batch.json").read_text()))
     assert "SBIR submission template" not in wf and "sbir.find-template" not in wf
-    general = released_submission_template(firm)
+    general = released_submission_template(firm, file=volume_to_fill())
     ref = kept(firm)
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
     decide(firm, "priya", ref, "sbir-batch", "assign", "accept")
@@ -2742,7 +2748,7 @@ def test_the_status_follows_the_submission_through_the_moves_the_workflow_makes_
     accept(firm, ref)
     sref = pref(firm, "DEMO-C01-01")
     page = lambda who: call(web, "GET", f"/records/{sref}", token(firm, who))[1]
-    assert _strip_now(page("ethan")) == "Writing · Being filled" and read(firm, sref)["status"] == "drafting"       # the analyst agent's turn
+    assert _strip_now(page("ethan")) == "Being filled" and read(firm, sref)["status"] == "drafting"       # the analyst agent's turn
     filled(firm, sref)
     assert _strip_now(page("ethan")) == "With the SME"                                                   # not the stop the run left
     assert status_of_work(web, firm, "ethan", sref) == ["Drafting · With the SME"]                                  # told in Your work as on the page
@@ -2773,7 +2779,7 @@ def test_the_strip_rings_the_state_the_badge_names_while_the_analyst_agent_fills
     sref = pref(firm, "DEMO-C01-01")
     page = lambda who: call(web, "GET", f"/records/{sref}", token(firm, who))[1]
     got = page("ethan")
-    assert read(firm, sref)["status"] == "drafting" and _strip_now(got) == "Writing · Being filled"
+    assert read(firm, sref)["status"] == "drafting" and _strip_now(got) == "Being filled"
     filled(firm, sref)                                                                            # the record stays drafting; the run moves on
     assert read(firm, sref)["status"] == "drafting" and _strip_now(page("ethan")) == "With the SME"
 
@@ -3286,8 +3292,8 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
     assert works["look"]["title"] == "Read the review, then keep it, ask for another draft, or drop it"
     assert edges["redraft"]["label"] == "Ask for another draft" and edges["drop"]["label"] == "Drop it" and edges["accept"]["label"] == "Accept the batch"
     edges, dos, works = flow("sbir-submission")
-    assert dos["filled"] == ["Write the answers into the package's document, marking each field it could not answer"]
-    assert works["fill"]["title"] == "Fill the next chunk of the submission's documents"
+    assert works["fill"]["save"]["title"] == "Write the answers into the package's document, marking each field it could not answer"
+    assert works["fill"]["title"] == "Fill a part of the submission's documents"
     assert works["finish"]["title"] == "Finish the submission's documents, then send them to management" and edges["to-management"]["label"] == "Send to management"
     assert works["manage"]["title"] == "Review the submission for management, then approve it or send it back"
     assert edges["approve"]["label"] == "Approve it for the agency" and edges["approve-release"]["label"] == "Approve the documents for release"
@@ -3299,9 +3305,9 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
     def stops(wid, ids):
         labels = {st["id"]: st["label"] for st in defs.meaning(MODULE / "workflows" / wid)["state"]}
         return [labels[i] for i in ids]
-    assert stops(WF, ["filling", "next", "drafting", "review", "controller", "approved", "released", "with-agency", "selected", "not-selected",
+    assert stops(WF, ["filling", "scoring", "drafting", "review", "controller", "approved", "released", "with-agency", "selected", "not-selected",
                       "withdrawn-after", "withdrawn"]) == [
-        "Being filled", "Checking what is left", "With the SME", "Management review", "With document control", "Approved", "Released, to submit",
+        "Being filled", "Agent review", "With the SME", "Management review", "With document control", "Approved", "Released, to submit",
         "With the agency", "Selected for award", "Not selected", "Withdrawn after it was submitted", "Withdrawn"]
     assert stops("sbir-batch", ["pending", "drafting", "redrafting", "to-load", "under-review", "released"]) == [
         "Collecting topics", "Being reviewed", "Being redrafted", "Waiting for the export", "Assigning topics", "Released"]

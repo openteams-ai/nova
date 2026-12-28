@@ -1153,6 +1153,44 @@ DIGEST_VALUE = 300       # characters of one value in the digest
 DIGEST_OWN = 2000        # characters of one value of the document being filled, in the digest
 
 
+def _to_fill(hub, pkg: str, defs: list[dict]):
+    """Each draft document of a package in order: ``(its reference, the document, its file, the fields left to fill, how many a person answers)``."""
+    for ref, doc in counted_documents(hub, pkg):
+        if doc.get("status") != "draft":
+            continue
+        got = _file(hub, doc)
+        every = [f for f in (file_fields(*got, context=True, guidance=True) if got else None) or [] if f["state"] != "filled"]
+        mine = {f["key"] for f in every if (d := definition_of(defs, f["key"])) and d["by"] == "person"}
+        yield ref, doc, got, [f for f in every if f["state"] in ("empty", "guidance") and f["key"] not in mine], len(mine)
+
+
+def _chunk_of(todo: list[dict], defs: list[dict], limit: int, max_chars: int) -> list[dict]:
+    """The first fields of ``todo`` that make one chunk, as :func:`next_to_fill` gives them."""
+    fields, used = [], 0
+    for f in todo:
+        said = described(d) if (d := definition_of(defs, f["key"])) else {}
+        used += len(f["title"]) + len(f.get("context") or "") + len(f.get("guidance") or "") + sum(len(v) for v in said.values())
+        if fields and (len(fields) >= limit or used > max_chars):
+            break
+        fields.append({"key": f["key"], "title": f["title"], "state": f["state"], "context": f.get("context") or "",
+                       **({"guidance": f["guidance"]} if f.get("guidance") else {}), **({"definition": said} if said else {}),
+                       **({"figure": True} if f.get("figure") else {})})
+    return fields
+
+
+def left_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUNK_CHARS) -> list[str]:
+    """Every chunk of a package that is left to fill, in the order :func:`next_to_fill` gives them, each as a title: its document's, then its
+    first field's and its last's. A chunk keeps its title while the ones before it are filled."""
+    out, defs = [], definitions_of(hub, pkg)
+    for _, doc, _, todo, _ in _to_fill(hub, pkg, defs):
+        while todo:
+            part = _chunk_of(todo, defs, limit, max_chars)
+            first, last = part[0]["title"], part[-1]["title"]
+            out.append(f"{hub.short_title(doc)}: {first}" + (f" to {last}" if last != first else ""))
+            todo = todo[len(part):]
+    return out
+
+
 def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUNK_CHARS) -> dict | None:
     """The next chunk of a package to fill, for a person or a model that fills a long package a piece at a time; None when no
     field is left for it to fill. It comes from the first draft document of the package, in the order the package holds them, that
@@ -1180,28 +1218,14 @@ def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUN
     (:func:`_growing`; :func:`table_words` says them), with ``later`` on one whose other fields come in a later chunk."""
     chunk, left, documents, person = None, 0, 0, 0
     defs = definitions_of(hub, pkg)
-    for ref, doc in counted_documents(hub, pkg):
-        if doc.get("status") != "draft":
-            continue
-        got = _file(hub, doc)
-        every = [f for f in (file_fields(*got, context=True, guidance=True) if got else None) or [] if f["state"] != "filled"]
-        mine = {f["key"]: d for f in every if (d := definition_of(defs, f["key"])) and d["by"] == "person"}
-        person += len(mine)
-        todo = [f for f in every if f["state"] in ("empty", "guidance") and f["key"] not in mine]
+    for ref, doc, got, todo, persons in _to_fill(hub, pkg, defs):
+        person += persons
         if not todo:
             continue
         left += len(todo)
         documents += 1
         if chunk is None:
-            fields, used = [], 0
-            for f in todo:
-                said = described(d) if (d := definition_of(defs, f["key"])) else {}
-                used += len(f["title"]) + len(f.get("context") or "") + len(f.get("guidance") or "") + sum(len(v) for v in said.values())
-                if fields and (len(fields) >= limit or used > max_chars):
-                    break
-                fields.append({"key": f["key"], "title": f["title"], "state": f["state"], "context": f.get("context") or "",
-                               **({"guidance": f["guidance"]} if f.get("guidance") else {}), **({"definition": said} if said else {}),
-                               **({"figure": True} if f.get("figure") else {})})
+            fields = _chunk_of(todo, defs, limit, max_chars)
             chunk = {"document": ref, "key": hub.key_of(ref) or ref, "title": hub.short_title(doc), "fields": fields}
             if doc.get("needed_when") and not lib.left_blank.agent_refusal(hub, ref, doc):   # noqa: F821
                 chunk["needed_when"] = " ".join(str(doc["needed_when"]).split())

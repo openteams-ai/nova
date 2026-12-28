@@ -6,13 +6,18 @@ import pytest
 from nova import schema
 from nova.hub import Invalid
 from test_sbir import (  # noqa: F401  (the fixtures and helpers shared with the batch tests)
-    decide, firm, read, refused, released_submission_template, run_of, submissions,
+    decide, firm, read, refused, released_submission_template, run_of, submissions, volume_to_fill,
 )
-from test_sbir_agency_templates import A, B, agency, agency_template, batch_of, navy  # noqa: F401
+from test_sbir_agency_templates import A, B, agency, agency_template as template_of, batch_of, navy  # noqa: F401
 from test_sbir_submission import WF, comments_on, package_docs, stage
 
 NAVY = {"agency": "Department of Defense", "branch": "Navy", "phase": "Phase I"}
 NASA = {"agency": "National Aeronautics and Space Administration", "branch": "", "phase": "Phase I"}
+
+
+def agency_template(h, where, phase, title, released=True):
+    """A template whose document has a field, so its submission waits for the analyst agent to fill it."""
+    return template_of(h, where, phase, title, released, volume_to_fill())
 
 
 def accept_only(h, ref):
@@ -36,7 +41,7 @@ def missing(h, rows=None):
     """A batch accepted for the Navy topic (A) and a NASA one (B), the firm holding a Navy Phase I template and the general one only."""
     h, dod, nav = h
     tpl = agency_template(h, nav, "I", "Navy Phase I")
-    general = released_submission_template(h)
+    general = released_submission_template(h, file=volume_to_fill())
     ref = batch_of(h, rows or {A: NAVY, B: NASA})
     accept_only(h, ref)
     return tpl, general, ref

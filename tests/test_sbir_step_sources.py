@@ -7,7 +7,7 @@ import re
 from conftest import item_for, quiet
 from nova import web_access
 from nova.agents.runner import run_all_local
-from test_sbir import AGENT, accept, assign_topics, firm, kept, opened, proposed, ref_of, released_submission_template, run_of  # noqa: F401 - the fixture
+from test_sbir import AGENT, accept, assign_topics, fielded_submission_template, firm, kept, opened, proposed, ref_of, run_of  # noqa: F401 - the fixture
 from test_step_sources import DOC, keys, library, places
 
 
@@ -69,7 +69,7 @@ def test_every_analyst_drafting_step_is_given_the_three_tools_for_the_person_it_
     the steps people take name neither sources nor web tools (nothing of the documents is offered to anyone who is not the agent)."""
     h = firm
     analyst_profile(h)
-    released_submission_template(h)
+    fielded_submission_template(h)
     ref = kept(h)                                 # a batch kept, two topics assigned, the batch accepted: the submissions made, not yet filled
     assign_topics(h, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
     accept(h, ref)
@@ -116,7 +116,7 @@ def test_the_stand_in_analyst_reads_only_the_documents_in_force_for_the_person_i
     h = firm
     analyst_profile(h)
     refs = library(h)
-    released_submission_template(h)
+    fielded_submission_template(h)
     proposed(h)
     searches = [e["data"] for e in events(h) if e["data"]["tool"] == "sources_search" and e["data"]["step"] == "fill"]
     assert searches and {e["person"] for e in searches} == {"ethan", "chloe"}      # as the SME each submission is for

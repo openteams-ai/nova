@@ -50,9 +50,9 @@ def test_the_sme_hands_in_filled_lines_whose_values_hold_commas_and_each_is_writ
     lines = [f"{t} | {words[t]}" if t in words else f"{t} | Plain words for {t}" for t in tags]
     sme = browser(web)
     assert sme("POST", "/login", {"member": "chloe", "passphrase": passphrase(firm, "chloe")})[0] == 303
-    code, page = sme("POST", f"/items/{iid}/complete", {"_dialog": "1", "outcome": "filled", "fields": "\n".join(lines), "gaps": ""})
+    code, page = sme("POST", f"/items/{iid}/complete", {"_dialog": "1", "fields": "\n".join(lines), "gaps": ""})
     assert code == 303, re.sub(r"<[^>]+>", " ", page)[:600]
-    assert firm.engine.item(iid)["step_id"] == "finish", "the hand-in was not accepted: the work did not move on"   # the one item walks on
+    assert firm.engine.item(iid)["status"] == "done" and not open_item(firm, running(firm, ref), "fill"), "the hand-in was not accepted: the work did not move on"
     for tag, value in words.items():   # the whole value, commas and all, is in the document's field
         assert value in re.sub(r"<[^>]+>", "", word_field(firm, shown["document"], tag)), tag
     fill_loop(firm, ref)

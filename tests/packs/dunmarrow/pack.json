@@ -6,7 +6,7 @@
   ],
   "version": "1",
   "base": "base",
-  "requires": ["dms>=89", "sbir>=6"],
+  "requires": ["dms>=89", "sbir>=7"],
   "leave_out": {
     "workflows": [
       "dms-training",
@@ -477,7 +477,7 @@
           "researched": ["sbir-analyst"],
           "research-again": ["sbir-sme"],
           "without-research": ["sbir-sme"],
-          "filled": ["sbir-analyst"],
+          "fill": ["sbir-analyst"],
           "score": ["sbir-reviewer"],
           "verify": ["sbir-reviewer"],
           "improve": ["sbir-analyst"],

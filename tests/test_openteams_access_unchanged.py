@@ -12,17 +12,17 @@ from test_access_unchanged import NEWER, ROOT, same_as_before
 NEWER_HERE = NEWER + (
     "exit:sbir-page-changed/",   # what exit:dms-page-changed/ is above, for a solicitation's page (its lists: test_openteams_access.py)
     "type:SbirSolicitation:", "type:SbirTemplate:", "exit:sbir-solicitation/",   # #208: the solicitation record and templates by agency
-    "exit:sbir-submission/found:", "exit:sbir-submission/missing:", "exit:sbir-submission/check-again:",
+    "exit:sbir-submission/check-again:",
     "exit:sbir-submission/use-this:", "exit:sbir-submission/new-template:",
     "exit:sbir-submission/withdraw-missing:",   # the submission's finding of its template and Template missing
     "exit:sbir-batch/nothing-to-research:", "exit:sbir-batch/to-look-up:",   # #464: Nova's own ways past and to the web research
     "exit:sbir-batch/researched:",   # and the researcher agent's, which its group alone takes
-    "exit:sbir-submission/to-look-into:", "exit:sbir-submission/not-researched:",
     "exit:sbir-submission/researched:", "exit:sbir-submission/research-again:",
     "exit:sbir-submission/without-research:",   # #464: the deep research before the fill
-    "exit:sbir-submission/score:", "exit:sbir-submission/verify:", "exit:sbir-submission/improve:", "exit:sbir-submission/rescore:",
-    "exit:sbir-submission/left-to-sme:",   # #477: the scoring and its one round of changes, before the SME has it; #535: one state, a list for each piece
-    "exit:sbir-submission/score-again:",   # and Score again, a choice of the SME's
+    "exit:sbir-submission/score:", "exit:sbir-submission/verify:",
+    "exit:sbir-submission/improve:", "exit:sbir-submission/rescore:",   # #535: each piece of work done in order has a list of its own
+    "exit:sbir-submission/more:", "exit:sbir-submission/done:", "exit:sbir-submission/filled:", "exit:sbir-submission/left-to-sme:",   # Nova's own ways out, before and now: no one's to take
+    "exit:sbir-submission/score-again:",   # #477: asked for by the SME; #535: a choice of the submission's own workflow
 )
 # What a member holds now that it did not before, by the owner's decision, matched exactly (no prefix) and only for the member
 # named: the owner decided on #270 (2026-12-18) that the analyst agent views document spaces (View only: no create, edit or
@@ -44,8 +44,10 @@ def as_called_now(action: str) -> str:
     kind, _, rest = action.partition(":")
     for old, new in (pair for table in given for pair in table.get("names", {}).items()):
         if kind in ("exit", "workflow") and rest.startswith(old):
-            return f"{kind}:{new}{rest.removeprefix(old)}"
-    return action
+            action = f"{kind}:{new}{rest.removeprefix(old)}"
+            break
+    was = "exit:sbir-submission/filled:"   # the way out of the fill: its list is the work's own, now that the fill is done in order (#535)
+    return "exit:sbir-submission/fill:" + action.removeprefix(was) if action.startswith(was) else action
 
 
 def test_what_each_member_may_do_is_what_it_was(tmp_path, monkeypatch):

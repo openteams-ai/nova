@@ -36,7 +36,7 @@ ACTIONS = {"sbir.open-batch": _act("collect", "act_open_batch"), "sbir.load-expo
            "sbir.keep-review": _act("pages", "act_keep_review"),
            "sbir.pick-research": _act("research", "act_pick_research"),
            "sbir.write-research": _act("research", "act_write_research"),
-           "sbir.fill-document": _act("fill", "act_fill_document"),
+           "sbir.fill-document": _act("fill", "act_fill_document"), "sbir.close-fill": _act("fill", "act_close"),
            "sbir.accept-batch": _act("assign", "act_accept_batch"),
            "sbir.use-template": _act("assign", "act_use_template"),
            "sbir.new-template": _act("assign", "act_new_template"), "sbir.tell": _act("tell", "act_tell"),
@@ -181,6 +181,7 @@ ACTION_PARAMS = {
         {"name": "outside", "label": "Read outside words", "type": "json", "help": "{{<step>.outside}}: the mark the hub put on the answer when its agent read words from outside (kind web or words)"},
     ],
     "sbir.check-dossier": [],
+    "sbir.close-fill": [],
     "sbir.without-dossier": [],
     "sbir.write-dossier": [
         {"name": "argument", "label": "Strongest argument", "type": "text", "help": "the strongest argument for this proposal, {{<step>.argument}}; each area's own part is written from the agent's scratchpad"},
@@ -431,4 +432,5 @@ UPGRADES = {
     "sbir-2-researcher-reach": lib.upgrades.upgrade_researcher_reach,
     "sbir-3-reviewer-reach": lib.upgrades.upgrade_reviewer_reach,
     "sbir-4-review-lists": lib.upgrades.upgrade_review_lists,
+    "sbir-5-analyst-lists": lib.upgrades.upgrade_analyst_lists,
 }

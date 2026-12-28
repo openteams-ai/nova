@@ -24,29 +24,29 @@ def test_a_submission_shows_the_stages_it_went_through_and_the_page_of_its_workf
     accept(firm, ref)
     sref = pref(firm, "DEMO-C01-01")
     page = lambda path="": call(web, "GET", f"/records/{sref}{path}", token(firm, "ethan"))[1]  # noqa: E731
-    assert _strip(page())[:2] == [("past", "Template"), ("now", "Writing · Being filled")]            # no web here: not researched, and it does not say so
+    assert _strip(page())[:2] == [("now", "Being filled"), ("future", "Agent review")]            # no web here: not researched, and it does not say so
     assert len(_strip(page())) < 6                                                                    # where it can go next, not the whole path
     filled(firm, sref)
-    assert _strip(page()) == [("past", "Agent review"), ("now", "With the SME"), ("future", "Management review"), ("future", "Withdrawn")]
+    assert _strip(page()) == [("past", "Being filled"), ("now", "With the SME"), ("future", "Management review"), ("future", "Agent review"), ("future", "Withdrawn")]
     ahead = ["Management review", "Document control", "Released, to submit", "Agency's answer"]
-    whole = ["Template", "Writing", "Agent review", "With the SME", *ahead]                                           # View workflow has all of it
+    whole = ["Being filled", "With the SME", *ahead]                                           # View workflow has all of it
     been = [x["state"] for x in firm.states_been(M(firm, "ethan"), firm.record_type("SbirPackage"), sref)]
-    assert been[0] in ("drafting", "finding") and "filling" in been and "researching" not in been
+    assert "filling" in been and not {"researching", "scoring", "template-missing"} & set(been)
     table = page("/workflow").split("wfs-table", 1)[1].split("</table>", 1)[0]
     rows = [[re.sub(r"<[^>]+>", "", c) for c in re.findall(r"<td>(.*?)</td>", r, re.S)] for r in table.split("<tr")[2:]]
-    assert [html.unescape(r[0]) for r in rows] == whole and [r[1] for r in rows][:5] == ["Done", "Done", "Done", "Now", "Not yet"]
-    assert "Checking" not in table                                        # Nova's own steps on the way are not what happened
+    assert [html.unescape(r[0]) for r in rows] == whole and [r[1] for r in rows][:3] == ["Done", "Now", "Not yet"]
+    assert "Agent review" not in table                                    # no agent here reviews: it does not say that one did
     import json
     drawn = next(g for g in (json.loads(html.unescape(x)) for x in re.findall(r'<script type="application/json"[^>]*>(.*?)</script>', page("/workflow"), re.S))
                  if isinstance(g, dict) and "nodes" in g)
     by = {n["id"]: " ".join(n["title"]) if isinstance(n["title"], list) else n["title"] for n in drawn["nodes"]}
-    assert list(by.values())[:5] == ["Start", "Template", "Research", "Writing", "Agent review"] and "Document control" in by.values()   # the stages, not the statuses
+    assert list(by.values())[:5] == ["Start", "Template missing", "Research", "Being filled", "Agent review"] and "Document control" in by.values()   # the stages, not the statuses
     wires = {(by[w["from"]], by[w["to"]]): w for w in drawn["edges"]}
     assert wires["Management review", "Document control"]["dim"] and ("Document control", "Released, to submit") in wires
     assert [w["num"] for w in drawn["edges"] if w.get("num")] and wires["With the SME", "Management review"]["on"]
     assert ("Management review", "With the SME") in wires and "or: Withdrawn" in str(drawn["nodes"])   # sent back; put aside
     assert [n["title"] for n in drawn["nodes"] if n.get("current")] == [["With the SME"]]
-    assert rows[1][3].startswith("Being filled") and rows[1][2] and not rows[4][2] and not rows[4][3]
+    assert rows[0][2] and not rows[2][2] and not rows[2][3]
     decide(firm, "ethan", sref, WF, "finish", "to-management", assign={f"{WF}/manage": "daniel"})   # it came from the expert, though it began there too
     assert _strip(page())[:3] == [("past", "With the SME"), ("now", "Management review"), ("future", "Document control")]
     assert ("future", "With the SME") not in _strip(page())                                           # sent back: on the stage it came from

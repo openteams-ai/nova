@@ -589,7 +589,16 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
 provide_next_to_fill.per_visit = True
 
 
-PROVIDERS = {"dms-still-to-fill": provide_still_to_fill, "dms-package-left": provide_package_left,
+def provide_left_to_fill(engine, run, step, member) -> list[str]:
+    """``dms-left-to-fill``: what is left to fill of the run's document package, a title for each chunk ``dms-next-to-fill`` would give, in that
+    order: the sub-tasks of the work that fills it (``subtasks``). Empty for a record that is no package."""
+    hub, ref = engine.hub, str(run.get("record") or "")
+    if "/" not in ref or not hub.is_a(ref.split("/", 1)[0], "DocumentPackage") or hub.records.read(*ref.split("/", 1)) is None:
+        return []
+    return lib.package_fields.left_to_fill(hub, ref)   # noqa: F821
+
+
+PROVIDERS = {"dms-still-to-fill": provide_still_to_fill, "dms-left-to-fill": provide_left_to_fill, "dms-package-left": provide_package_left,
              "dms-next-to-fill": provide_next_to_fill, "dms-left-blank": provide_left_blank,
              "dms-figures-drawn": provide_figures_drawn,
              **lib.templates.PROVIDERS,   # noqa: F821

@@ -29,7 +29,8 @@ from nova.hub import Invalid, NotFound
 TYPE, FLOW = "SbirPackage", "sbir-submission"
 PAGE = "sbir.still-open"
 LIVE = ("drafting", "review", "approved", "released")   # the package's states in which something may still be open
-FILLING = ("finding", "template-missing", "to-research", "researching", "dossier-failed", "filling", "next")   # the workflow's states before the analyst agent has filled all it can
+# the workflow's states before the analyst agent has filled all it can (finding, to-research and next: of a submission that began before sbir 7)
+FILLING = ("template-missing", "researching", "dossier-failed", "filling", "finding", "to-research", "next")
 PRICE, CAP = "total_price", "price_cap"   # the names of the two cells a cost workbook gives Nova (each may begin with fill_)
 SOON, NEAR = 3, 10    # days to the closing date from which it is marked: management's and the SME's own due dates (the workflow's)
 LISTED = 12           # fields named on one line of the page: past this it says how many more

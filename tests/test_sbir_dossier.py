@@ -227,14 +227,14 @@ def test_with_no_web_or_nobody_to_do_it_the_submission_goes_straight_to_its_fill
     elif case == "search":
         monkeypatch.delenv("NOVA_SEARCH_URL")
     web_access.forget_tools()
-    from test_sbir import released_submission_template
+    from test_sbir import fielded_submission_template
     from test_sbir_submission import standin_analyst
     standin_analyst(team)
     if case == "agent":
         team.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["sbir-review", "sbir-fill"]}})
     if case == "areas":
         settings_with(team, research_areas=[])
-    released_submission_template(team)
+    fielded_submission_template(team)
     assign_topics(team, batch, {TOPIC: SMES[TOPIC]})
     accept(team, batch)
     ref = f"SbirPackage/{team.records.search('SbirPackage', limit=None)[0]['id']}"

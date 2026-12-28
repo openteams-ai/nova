@@ -11,12 +11,13 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.108",
+    "requires_core": "1.109",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "6",
+    "version": "7",
     "replaces": ["sbir-score-again"],
     "changes": [
+      "7: the analyst agent's work on a submission is two states (#535): Being researched, and Being filled, where each part of the documents is a sub-task that shows as planned, in progress, done or failed. The states that only looked for the template, for the web or for the next part are gone: the template is found as the submission is made. An organization's own list of who fills is carried over. A submission under way finishes on the version it started with. Approve dms 92 first.",
       "6: the reviewer agent's work on a submission is one state, Agent review (#535): scoring by each criterion, the checks, the analyst agent's one round of changes and the second score are done there, one after the other, each criterion and check a sub-task that shows as planned, in progress, done or failed. Nine states that only ran a script are gone. Score again is a choice of the SME's own task and goes back to that state: the workflow Score again is gone, one under way is stopped, and the submission waits for its new score before it can be sent on. Who does each piece is listed by the piece; an organization's own lists are carried over. A submission under way finishes on the version it started with. Needs core 1.108.",
       "5: what it reads and writes in an open or closed office file (the comments, what people are still typing) it takes from document control, which has the office editor since dms 91 (issue #30). Nothing a person sees changes. Approve dms 91 first. No stored data changes. Needs core 1.104 and dms 91.",
       "4: whoever approves a submission is also told which figures Nova drew in its documents, beside the documents left blank and the score (#210): each by its document, its caption and the field it is under. It stops nothing. Needs dms 90.",
@@ -25,7 +26,7 @@
       "1: the first version (#489). Watched agencies, monthly batches of topics, solicitation profiles, submissions with their templates, research, fill, scores and changes, the watched pages of solicitations, and the settings group SBIR work."
     ],
     "summary": "SBIR and STTR proposals: each month's new topics reviewed, the ones to pursue picked, and a submission for each drafted from the company's documents, approved, released and sent.",
-    "requires": ["dms>=91"],
+    "requires": ["dms>=92"],
     "shortcuts": ["Agency"],
     "needs_groups": [
       {

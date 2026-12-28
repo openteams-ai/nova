@@ -205,8 +205,8 @@ def left_of(h, ref) -> dict:
 
 def only_chunks_of(monkeypatch, h, limit):
     """The analyst is shown at most ``limit`` fields at a time (many chunks, from a short template)."""
-    real = pf(h).next_to_fill
-    monkeypatch.setattr(pf(h), "next_to_fill", lambda hub, pkg, limit_=limit, max_chars=24000: real(hub, pkg, limit_, max_chars))
+    for name in ("next_to_fill", "left_to_fill"):
+        monkeypatch.setattr(pf(h), name, lambda hub, pkg, limit_=limit, max_chars=24000, real=getattr(pf(h), name): real(hub, pkg, limit_, max_chars))
 
 
 def note_for(lines) -> list:
@@ -588,8 +588,8 @@ def test_an_escalated_fill_goes_to_the_submission_s_sme_by_name_and_reads_as_wor
     for agent_words in AGENT_ONLY_WORDS:
         assert agent_words not in words
     assert "What this step reads" in got["step"]["instructions"] or "chunk" in got["step"]["instructions"]
-    edges = json.loads((MODULE / "workflows" / "sbir-submission.json").read_text())["edge"]
-    said = [a["title"] for e in edges if e["id"] == "filled" for a in e["do"]]
+    states = json.loads((MODULE / "workflows" / "sbir-submission.json").read_text())["state"]
+    said = [w["save"]["title"] for s in states for w in s.get("work", []) if w["id"] == "fill"]
     assert said and all("analyst agent" not in t for t in said)                         # what follows is true of a person's answers too
 
 
@@ -886,10 +886,48 @@ def test_after_a_return_the_sme_has_the_finish_task_at_once_with_the_controller_
 
 def test_a_submission_of_a_template_with_no_fields_goes_straight_to_the_sme(firm):
     ref = accepted(firm, ("DEMO-C01-01",))["DEMO-C01-01"]
-    for _ in range(4):
-        run_all_local(firm, log=quiet)
     run = running(firm, ref)
-    assert open_item(firm, run, "finish") and not open_item(firm, run, "fill")
+    assert open_item(firm, run, "finish") and not firm.db.items.find_one({"run_id": run["id"], "step_id": "fill"})   # at once: the analyst agent is not asked
+
+
+def test_each_part_of_the_fill_is_a_sub_task_and_an_agent_that_stops_repeats_none(firm, monkeypatch):
+    """Being filled is one state: its parts are listed before the first is taken, each is written as it is answered, and whoever goes on starts at the first that
+    is left. Undo: take ``subtasks`` off the fill and the submission goes on after one part."""
+    only_chunks_of(monkeypatch, firm, 1)
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    fill = firm.workflow(WF)[0].step("fill")
+    parts = lambda: [(x["title"], x["state"]) for x in firm.engine.subtasks(running(firm, ref), fill)]  # noqa: E731
+    writes = lambda: len([e for e in firm.db.events.find({"run_id": run_of(firm, ref, WF)["id"], "action": "action.ran"}) if e["data"].get("step") == "write-fill"])  # noqa: E731
+    titles = [t for t, _ in parts()]
+    assert len(titles) == 4 and [s for _, s in parts()] == ["planned"] * 4
+    agent = firm.member(AGENT)
+    first = open_item(firm, running(firm, ref), "fill")["id"]
+    firm.engine.claim(agent, first)
+    assert parts()[0] == (titles[0], "in-progress")
+    shown = firm.engine.context(agent, first)["context"]
+    firm.engine.complete(agent, first, firm.pack.standins["sbir-fill"]({"context": shown})["answer"])
+    assert parts() == list(zip(titles, ["done", "planned", "planned", "planned"], strict=True)) and writes() == 1
+    second = open_item(firm, running(firm, ref), "fill")["id"]
+    firm.engine.claim(agent, second)
+    firm.engine.release(agent, second, "The machine it ran on was stopped")             # it stops with one part taken
+    assert parts()[0] == (titles[0], "done") and stage(firm, ref) == "filling" and writes() == 1
+    fill_loop(firm, ref)
+    assert parts() == [(t, "done") for t in titles] and writes() == 4 and left_of(firm, ref) == {}
+    been = [x["state"] for x in firm.states_been(firm.member("ethan"), firm.record_type("SbirPackage"), ref)]
+    assert been.count("filling") == 1
+
+
+def test_an_organization_whose_list_names_the_old_way_out_of_the_fill_keeps_who_fills(firm):
+    """The fill's list was the way out's; it is the work's own since the fill is done in order. The module's upgrade carries it over."""
+    listed = lambda: {x["id"]: x["groups"] for x in firm.workflow_lists(WF)["exits"]}.get("fill")  # noqa: E731
+    assert listed() == ["sbir-analyst"]
+    firm.authz.delete([(f"exit:{WF}/fill", "taker", "group:sbir-analyst#member")])
+    firm.authz.write([(f"exit:{WF}/filled", "taker", "group:sbir-analyst#member")])
+    firm._defs_reset()
+    assert not listed()
+    firm.db.set_setting("pack_upgrades_done", [u for u in firm.db.get_setting("pack_upgrades_done") or [] if u != "sbir-5-analyst-lists"])
+    firm.run_pack_upgrades()
+    assert listed() == ["sbir-analyst"]
 
 
 def test_sending_it_to_management_again_offers_the_manager_who_sent_it_back_chosen_first(fielded, firm):
@@ -1503,6 +1541,26 @@ def test_a_submission_of_a_template_that_defines_its_fields_ends_the_loop_with_a
         said = filecomments.comments_in(firm.db.get_file(held["blob"])[0], held["name"].rsplit(".", 1)[-1])
         assert said, title                                                                  # why, in the document
     assert any("The template says a person answers" in c for c in history_comments(firm, docs["Certifications"], "priya"))
+
+
+def test_a_submission_of_a_template_only_a_person_answers_is_marked_and_counted_with_nobody_asked_to_fill_it(firm):
+    """There is no part for the analyst, so no answer is saved that could mark them: the script that closes the fill does (``sbir.close-fill``)."""
+    def certifications(h, ref):
+        from dmstree import doc
+        from test_dms_templates import dotx, para, sdt
+        from conftest import M
+        doc(h, "priya", "Certifications", ref, ("Certifications.dotx", dotx(
+            para("Eligible: ", sdt(11, "eligibility", "Eligibility claim")), para("Signed: ", sdt(12, "signer", "Signer")))))
+        priya, lib = M(h, "priya"), next(m for m in h.pack.modules if m.id == "dms").module.lib
+        sheet = lib.xlsx_write.workbook([{"header": c} for c in DEF_HEAD], [r for r in DEFINITIONS if r[0] in ("eligibility", "signer")])
+        h.update_record(priya, ref, {"field_definitions": h.add_file(
+            priya, "Template", sheet, "definitions.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
+    ref = accepted_defined(firm, build=certifications)["DEMO-C01-01"]
+    run = running(firm, ref)
+    assert open_item(firm, run, "finish") and not firm.db.items.find_one({"run_id": run["id"], "step_id": "fill"})
+    assert {k[1]: v for k, v in states_of(firm, ref).items()} == {"eligibility": "marked", "signer": "marked"}
+    (closing,) = [c["body"] for c in comments_on(firm, ref) if c["body"].startswith("Filling is done")]
+    assert "2 fields left for a person" in closing
 
 
 def test_a_submission_with_only_a_person_s_fields_left_cannot_be_sent_until_a_person_fills_them(firm):

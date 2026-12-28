@@ -96,6 +96,26 @@ def test_a_marked_field_is_passed_over_a_document_with_only_marked_fields_is_ski
     assert got["document"] == short and got["left"] == 2 and got["documents_left"] == 1   # the released one is not a draft
 
 
+def test_the_chunks_left_are_listed_in_order_by_document_and_fields_and_keep_their_names_as_the_ones_before_are_filled(dms):
+    """``dms-left-to-fill``: what ``next_to_fill`` would give one after the other, each a title: the sub-tasks of the work that fills a package."""
+    h = dms
+    pkg, long = long_package(h)
+    listed = lambda record=pkg: h.pack.providers["dms-left-to-fill"](h.engine, run_on(record), None, None)  # noqa: E731
+    all_of_it = listed()
+    assert [t.split(": ", 1)[1] for t in all_of_it] == ["Field 01 to Field 30", "Field 31 to Field 40", "Name to Role"]
+    assert ["Long form" in t for t in all_of_it] == [True, True, False] and "Short form" in all_of_it[2]
+    for n in range(3):
+        assert listed() == all_of_it[n:]
+        got = pf(h).next_to_fill(h, pkg)
+        first, last = got["fields"][0]["title"], got["fields"][-1]["title"]
+        assert all_of_it[n].endswith(f": {first} to {last}") and got["title"] in all_of_it[n]
+        fillm(h, pkg, {}, {f["key"] for f in got["fields"]})
+    assert listed() == [] and pf(h).next_to_fill(h, pkg) is None
+    assert listed(long) == listed("Document/none") == listed("") == []                 # only a package has parts
+    fillm(h, pkg := long_package(h, n=2, extra=False)[0], {"f01": "One"}, set())
+    assert [t.split(": ", 1)[1] for t in pf(h).left_to_fill(h, pkg)] == ["Field 02"]     # one field alone is named once
+
+
 def guided_package(h, shown: dict[str, str], n: int = 0) -> tuple[str, str]:
     """A package "Guided pack" holding "Guided form": a field for each tag in ``shown`` (its placeholder the words given, the
     tags Introduction 1... of one heading), then ``n`` more with the usual placeholder: ``(package ref, the form's ref)``."""
