@@ -2715,8 +2715,10 @@ function editor(root, boot) {
     const attrs = { value: obj[k] === undefined || obj[k] === null ? "" : String(obj[k]), placeholder: o.placeholder || "",
       oninput: (ev) => { obj[k] = o.number ? (ev.target.value === "" ? undefined : Number(ev.target.value)) : ev.target.value; changed(false); } };
     if (o.onchange) { delete attrs.oninput; attrs.onchange = (ev) => o.onchange(ev.target.value); }
+    const known = o.offers ? el("datalist", { id: "wf-offers-" + k }) : null;  // what it may be: offered, not the only words taken
+    if (known) Object.assign(attrs, { list: known.id, onfocus: () => known.replaceChildren(...o.offers().map(([v, t]) => el("option", { value: v }, t))) });
     const ctl = o.area ? el("textarea", Object.assign({ rows: o.rows || 3 }, attrs)) : el("input", Object.assign({ type: o.number ? "number" : "text" }, attrs));
-    return el("label", { "data-k": k }, label, ctl, o.help ? el("small", {}, o.help) : null, o.says ? saysLine(obj, k) : null);
+    return el("label", { "data-k": k }, label, ctl, known, o.help ? el("small", {}, o.help) : null, o.says ? saysLine(obj, k) : null);
   }
   function saysLine(obj, k) {  // a condition, in words, under the box it is typed in
     const get = () => (obj[k] ? "Reads as: " + said(obj[k]) : "");
@@ -2994,6 +2996,11 @@ function editor(root, boot) {
       .map((t) => [t.id, t.about || t.label]);   // the server writes the phrase ("a booking", "a work order"): one rule for the article
     if (wf.record && !types.some(([v]) => v === wf.record)) types.push([wf.record, human(wf.record).toLowerCase()]);   // not offered here: named without an article
     return types;
+  }
+  function recordEvents() {  // what happens to a record of the type the workflow is about, as ``trigger.event`` says it
+    const about = (aboutOptions().find(([v]) => v === wf.record) || [])[1];
+    return about ? [["created", "is made"], ["updated", "is changed"], ["transitioned", "moves to another state"], ["signed", "is signed"]]
+      .map(([k, words]) => ["record." + k + ":" + wf.record, about + " " + words]) : [];
   }
   function focusHeading(still) {
     const h = panel.querySelector("h2");
@@ -3325,7 +3332,8 @@ function editor(root, boot) {
       text("Summary", wf, "summary", { area: true, rows: 3 }),
       el("fieldset", {}, el("legend", {}, "How it starts"),
         el("p", { class: "muted" }, "Who may start it by hand: the workflow's Access tab."),
-        text("Or when this event happens", wf.trigger, "event", { placeholder: "e.g. order.received" }),
+        text("Or when this event happens", wf.trigger, "event", { placeholder: "e.g. order.received", offers: recordEvents,
+          help: "an event of the record it is about, offered here, or one sent from outside. Nobody fills in the start form then: it takes the record's fields of the same name" }),
         text("Or on a schedule", wf.trigger, "schedule", { placeholder: "e.g. weekdays 07:00", help: "hourly, every 15m, daily 07:00, weekdays 07:00, weekly mon,wed,fri 08:00, monthly 1 09:00 or monthly last 17:00" })),
       el("fieldset", {}, el("legend", {}, "Deadline"),
         text("Done within", deadlineOf(), "within", { placeholder: "e.g. 5d", help: "a run still open after this is flagged, once" }),

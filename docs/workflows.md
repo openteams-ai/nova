@@ -1861,6 +1861,11 @@ held, taken over, passed on, answered or decided, an agent's included (the track
 record's History shows. A run someone has begun is left alone, and one whose record still meets the condition is not
 touched. Needs `where` and a `record`.
 
+Nobody fills in the start form of a workflow that starts by itself. A record event gives each start field the record's own
+field of the same name; an event of the record or a schedule also takes a field's `default`. A required field neither can give
+would refuse every such start, so the check refuses the workflow and names the field: do not require it, give it a default, or
+add the field to the record type. By hand the form is asked as it is.
+
 A workflow may refuse a start in its own words: `"trigger": { "start_guard": "<guard>" }` names a guard in a module's pack.py `GUARDS`
 (the organization's or a module's), a function `(values, ctx)` (and `hub`, if it takes it) that returns a list of
 problems. It is given the start form's values and `ctx` with `run` (`record`, `subject`, `started_by`, `workflow`),

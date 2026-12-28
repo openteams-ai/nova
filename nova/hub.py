@@ -4212,12 +4212,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             except wfmod.DefinitionError as exc:
                 raise problems_of("block", bid, exc) from None
             put("block", bid, src, b.title, {"runtime": b.runtime, "code_sha256": b.code_sha256})
-        walked = []  # the record types this part's workflows are about
+        walked, read = [], {}  # the record types this part's workflows are about; the workflows
         for wid, src in p.workflow_sources.items():
             try:
                 wf = wfmod.parse(src, self.pack)
             except wfmod.DefinitionError as exc:
                 raise problems_of("workflow", wid, exc) from None
+            read[wid] = wf
             put("workflow", wid, src, wf.title)
             if self._handing is None or self._active_row("workflow", wid):   # (one retired here stays so: nobody starts it)
                 self._sync_starters(wf)
@@ -4237,6 +4238,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             problems += self._from_problems(rt) + self._instead_of_problems(rt) if rt is not None else []
             if problems:
                 raise Invalid(f"the record type {tid} in {p.id} has problems", problems)
+        for wid, wf in read.items():   # and each workflow that starts by itself, now that its type is in
+            if problems := self._start_field_problems(wf):
+                raise Invalid(f"the workflow {wid} in {p.id} has problems", problems)
 
     @property
     def organization(self) -> dict:
@@ -12318,6 +12322,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for p in self._state_problems(wf) if p not in problems]
         problems += [p for p in self._field_problems(wf) if p not in problems]
         problems += [p for p in self._link_problems(wf) if p not in problems]
+        problems += [p for p in self._start_field_problems(wf) if p not in problems]
         problems += [p for p in self._same_input_problems(wf) if p not in problems]
         problems += [p for p in self._linked_each_problems(wf) if p not in problems]
         problems += [p for p in self._notice_problems(wf) if p not in problems]
@@ -12328,6 +12333,31 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if problems:
             raise wfmod.DefinitionError(problems)
         return wf
+
+    def _start_field_problems(self, wf: wfmod.Workflow) -> list[str]:
+        """A workflow that starts by itself, on a record's event or by the clock, asks nobody its start form
+        (``Engine.on_record``, ``Engine._tick``): a required input that such a start cannot give refuses every one of them.
+        A record's event gives the record's field of the input's name; both give an input's ``default``, and one that
+        ``new_record`` fills from the record (a yes or no that is not given is no). By hand the form is asked as it is."""
+        needed = [f for f in wf.inputs if f.get("required") and f.get("default") in (None, "", []) and f.get("type") != "boolean"]
+        if not needed:
+            return []
+        about = self.record_type(wf.record) if wf.record else None
+        filled = {m.group(1) for name, tmpl in wf.new_record.items() if about is not None and about.field(name)
+                  and (m := re.fullmatch(r"\{\{\s*input\.([A-Za-z0-9_-]+)\s*\}\}", str(tmpl)))}
+        change, _, tid = (wf.event or "").partition(":")
+        rt = self.record_type(tid) if change.startswith("record.") and tid else None
+        problems = []
+        for f in needed:
+            name = f["name"]
+            if rt is not None and name not in rt.top_keys() and not (name in filled and about.id in (rt.id, *rt.ancestors)):
+                problems.append(f"input {name}: a start by this event ({wf.event}) cannot give {name!r}: it takes the {rt.label} "
+                                f"record's own field of that name, and there is none. Do not require it, give it a default, or "
+                                f"add the field to the record type")
+            if wf.schedule and not (name in filled and wf.for_each):
+                problems.append(f"input {name}: a start by this schedule ({wf.schedule}) cannot give {name!r}: nobody is asked. "
+                                f"Do not require it, or give it a default")
+        return problems
 
     def _same_input_problems(self, wf: wfmod.Workflow) -> list[str]:
         """An input with ``same`` (a reference limited to the record's own scope) names a field that the workflow's
