@@ -779,6 +779,9 @@ its `email` field is narrowed here: write only what changes):
   narrows or leaves to its workflow, and its own checks. The parent's fields show read only, marked "from" the parent;
   its lifecycle's states and moves are the parent's, and a move its own workflow makes with a check
   (`"by": "workflow"`) is kept as written.
+- The fields of a core base type (`Page`'s title) show the same way. A screen, a unique key or a move can name any field
+  the type has, inherited ones and the `owned_by` of a type with an `owner` included, and **Add screen** starts the create
+  screen with every field a record must have.
 - A record type is changed in three views, **Form**, **Preview** and **Text**, a button for each on top of the page. Each
   carries what you have so far to the next, and nothing is stored until you propose it. The preview is the one its
   approver reads: the states, the create form, and what changes from the version in force marked on the fields. A draft
