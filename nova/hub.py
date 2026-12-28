@@ -4886,15 +4886,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return out
 
     def workflow_access_warnings(self, wf: wfmod.Workflow) -> list[str]:
-        """Warnings for one workflow's lists (``access.workflows``): an exit named that it has no edge for, and a start
+        """Warnings for one workflow's lists (``access.workflows``): an exit named that it has none of (neither an edge nor a piece of work done in order), and a start
         list that lets nobody start a workflow nothing else starts."""
         access = (getattr(getattr(self, "pack", None), "access", None) or {}).get("workflows") or {}
         spec = access.get(wf.id)
         out = self._nobody_takes_warnings(wf)
         if spec is None:
             return out
-        edges = {e["id"] for e in (wf.shape or {}).get("edges", [])}
-        for edge in sorted(set(spec.get("exits") or {}) - edges):
+        listed = {e["id"] for e in self._edges_of(wf)}
+        for edge in sorted(set(spec.get("exits") or {}) - listed):
             out.append(f"The access lists name the exit {edge} of {wf.title}, which it has no edge for.")
         warn = self.start_warning(wf, spec.get("start") or []) if "start" in spec else None
         if warn:

@@ -61,6 +61,11 @@ def test_the_openteams_overlay_installs_without_the_six_and_keeps_the_review_and
     assert firm.view("base-trainingrecord-list") is None and firm.record_type("TrainingRecord") is None
 
 
+def test_the_overlay_s_lists_name_only_ways_out_and_work_its_workflows_have(firm):  # noqa: F811
+    """The log at every start warns of any other; a piece of work done in order (each part of a fill, a score) has a list of its own."""
+    assert [w for w in firm.access_warnings() if "The access lists name" in w] == []
+
+
 def test_only_the_stops_where_a_person_reads_the_analyst_s_draft_are_stops_outside_the_record_s_status():
     """In the SBIR batch workflow only the two stops where a person reads an agent's draft qualify (the other stops are stops
     inside a controlled document's draft, which its kind cannot widen), and in the submission's none does: the analyst agent
