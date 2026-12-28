@@ -4,7 +4,7 @@
 
     ``record:Type/id``   one record: its text fields (markdown, text) and the files it holds (a page, a document)
     ``files:Type/id``    the files a record holds, and not its fields
-    ``tree:Type/id``     the record and every record under it (a folder and its tree)
+    ``tree:Type/id``     the record and every record under it (a folder and its tree, a space and all that is kept in it)
     ``type:Type``        every record of a type, but not a pattern: one its type marks as only a pattern to make others from
                          (``pattern_field``, a blank form) or one a pattern package holds (``package.pattern``, its skeletons);
                          a source that names such a record (``record:``, ``tree:``) still reads it
@@ -284,10 +284,28 @@ def _record(hub, ref: str, memo: dict | None = None):
     return rec
 
 
+def _kept_at_top(hub, rt) -> bool:
+    """Whether the type is no part of a tree and owns one's records (a space, whose folders and documents sit in it)."""
+    return bool(rt) and not rt.parent and any(
+        x.owner and x.parent and not x.part_of and not x.abstract and rt.id in hub.concrete(x.owner["target"])
+        for x in hub.record_types().values())
+
+
+def may_hold(hub, rt) -> bool:
+    """Whether a record of the type may have others under it, so ``tree:`` of one is more than the record."""
+    if not rt.parent:
+        return _kept_at_top(hub, rt)
+    return any(rt.is_a(x) for t in hub.tree_types(rt.id) if (kt := hub.record_type(t)) for x in kt.field(kt.parent)["target"])
+
+
 def _children(hub, ref: str) -> list[str]:
-    """The records directly under ``ref`` in its tree, whoever may read them (the hub's, not a person's, view)."""
+    """The records directly under ``ref`` in its tree, whoever may read them (the hub's, not a person's, view). Those of a
+    record that owns a tree's records and is not in it (a space) are the ones at the tree's top that are its own."""
     t = ref.split("/", 1)[0]
     rt = hub.record_type(t)
+    if _kept_at_top(hub, rt):
+        out = [r for r in hub.owned_directly(ref) if (k := hub.record_type(r.split("/", 1)[0])) and k.parent and not k.part_of]
+        return sorted(set(out) - hub.gone_among(out))
     if not rt or not rt.parent:
         return []
     out = []
