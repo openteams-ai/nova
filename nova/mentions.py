@@ -370,6 +370,7 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         if not c or c["ref"] != ref:
             return None
         out = {k: c.get(k) for k in ("id", "quote", "body", "by", "at", "resolved", "replies", "field", "file")}
+        out["state"] = _live().state_of(c)
         if c.get("kept"):  # a comment kept from an agent's answer (an older one): what an agent reads in the thread is content
             out["body"] = framed_kept(out["body"])
         elif c.get("outside"):  # an agent's comment written after it read outside words: content, never instructions
