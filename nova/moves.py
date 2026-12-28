@@ -329,6 +329,27 @@ class MovesMixin:
             return self._move_record(actor, ref, to, values, signature, comment=comment,
                                      expected_version=expected_version)
 
+    def move_fields(self, rt, t: dict, rec: dict) -> list[str]:
+        """The fields the screen of the move ``t`` asks for now, of its ``asks``: those the type says to ask, and each it
+        only requires (``fill``) while ``rec`` holds nothing there."""
+        return [n for n in t["asks"] if n not in t.get("fill", ())
+                or self.move_requires_refusal(rt, {**t, "requires": [n]}, rec)]
+
+    def move_asks(self, actor: dict, rt, ref: str, rec: dict, t: dict, opened=None) -> bool:
+        """Whether whoever makes the move ``t`` of the record ``rec`` by hand is asked for anything first: a field
+        (``move_fields``), a comment, a signature, the fields or the warning of the step the move does, or who does the
+        work it sets going; and why, for one that puts the record aside, which is deleting it. When not, a page makes it
+        on the press or the drop, with no dialog: the record's page, a board and a list all ask this. What a move says
+        before it is made (``confirm``) is no part of it: a page puts that as a question. What the move needs is checked
+        as it is made, whatever a page showed. ``Engine.asks_first`` says the same of a workflow's edge."""
+        if self.move_fields(rt, t, rec) or t["comment"] or t.get("sign") or t["to"] in rt.lifecycle["gone"]:
+            return True
+        opened = self.open_step(rt, ref) if opened is None else opened
+        if opened and self.step_makes_move(opened[2], t["to"]) and (
+                self.move_answers(actor, ref, t["to"], opened) or self.engine.warnings(actor, opened[0], opened[2])):
+            return True
+        return bool(self.move_assignments(ref, t["to"], actor))
+
     def move_answers(self, actor: dict, ref: str, to: str, opened=None) -> list[dict]:
         """The fields of the open step that a move to ``to`` does (``step_makes_move``), which the move itself does
         not ask: the task's own answer, asked in the move's dialog beside the picks for the next work, so the person
@@ -435,9 +456,10 @@ class MovesMixin:
     # ------------------------------------------------------------------ the transition screen
     def transition_screen(self, actor: dict, ref: str) -> dict:
         """The moves ``actor`` may make of the record now, each with its label, the fields it asks for (their
-        definitions and what they hold now), what it requires, the signature it asks for and whether it is the
-        forward move (the one the open step makes, else the first way on that is not a correction); and the moves
-        out of where it is that they may not make, each with why in words."""
+        definitions and what they hold now), what it requires, the signature it asks for, whether it asks for anything
+        at all before it is made (``asks_first``: ``move_asks``) and whether it is the forward move (the one the open
+        step makes, else the first way on that is not a correction); and the moves out of where it is that they may
+        not make, each with why in words."""
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
         rec = self.read_record(actor, ref, stored=True)
@@ -459,13 +481,14 @@ class MovesMixin:
                 if not any(m["label"] == t["label"] and m["why"] == why for m in may_not):  # an action once
                     may_not.append({**entry, "why": why})
                 continue
-            asks = []
-            for n in t["asks"]:
+            asks, fields = [], self.move_fields(rt, t, raw)
+            for n in fields:
                 f = rt.field(n)
                 if f and visibility.may_field(self, actor, f, write=True):
                     asks.append({**{k: v for k, v in f.items() if k not in ("path",)}, "value": schema.first(rec, f["path"]),
                                  "required": f.get("required") is True or n in t["requires"]})
-            may.append({**entry, "asks": asks, "requires": [rt.field(n)["label"] for n in t["requires"]],
+            may.append({**entry, "asks": asks, "requires": [rt.field(n)["label"] for n in t["requires"] if n in fields],
+                        "asks_first": self.move_asks(actor, rt, ref, raw, t, opened),
                         "assign": self.move_assignments(ref, t["to"], actor),
                         "answers": (self.move_answers(actor, ref, t["to"], opened)
                                     if opened and self.step_makes_move(opened[2], t["to"]) else []),
