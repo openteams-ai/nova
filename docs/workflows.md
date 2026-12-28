@@ -1104,7 +1104,7 @@ with a button per edge (unsigned).
 
 A step that names `sources` gives the agent doing it three tools: `sources_search` (a query: the best-ranked passages, each with
 the document's key, title and where in it; `in` keeps it to one folder, and what is below it, or one document, by the key the
-list gave), `sources_read` (one passage and its neighbours, by the ref a search gave; `count` instead reads that many passages
+list gave), `sources_read` (one passage and its neighbours, by the ref a search gave, or by the record's own reference or key when it has one document to read; `count` instead reads that many passages
 from `part` on, as many as fit 20,000 characters, and says which parts came and where the next begins, so a short document is
 read in one call) and `sources_list` (the documents there are: key, title, the folder each is kept in, its type and its length
 in words, 100 to a page, optionally within a folder; listing a document does not read it, and only a document a passage of

@@ -603,6 +603,40 @@ def test_a_short_document_is_read_whole_in_one_call_when_a_count_is_given_and_on
     assert bad["error"] and "arguments have problems" in bad["body"]
 
 
+def test_a_read_may_name_the_record_by_its_reference_or_key_when_there_is_one_document_of_it_to_read(firm, monkeypatch):
+    h = firm
+    refs = library(h)
+    _, item = analyst_item(h)
+    claimed(h, item)
+
+    def ask(name, **more):
+        return h.engine.sources(h.member(AGENT), item, "sources_read", {"ref": name, "part": 0, **more})
+    file, past = key_of_file(h, refs["past"]), refs["past"]
+    full = ask(file)
+    assert file.startswith(f"{past}#") and not full["error"] and "sensor fusion toolkit" in full["body"]
+    for name in (past, h.key_of(past), h.key_of(past).lower()):      # a small model leaves out what follows the "#"
+        assert ask(name) == full and events(h)[-1]["data"]["refs"] == [past]
+    assert "numbered from 0" in ask(past, count=100)["body"]
+    no = ask("Document/none")
+    assert no["error"] and "no such document" in no["body"]
+    for name in (refs["draft"], h.key_of(refs["draft"]), refs["old"], f"{past}#file:0000", "DOC-9999", "past"):   # not in force, or no document at all
+        assert ask(name) == no and events(h)[-1]["data"]["found"] is False
+    # one that the person or the agent may not read is not there under its record's name either
+    may = sources.readable
+    for kept in ("priya", AGENT):
+        with monkeypatch.context() as m:
+            m.setattr(sources, "readable", lambda hub, who, d, *a, **k: not (who["id"] == kept and d["ref"] == past) and may(hub, who, d, *a, **k))
+            assert ask(past) == no and ask(h.key_of(past)) == no
+    # and a record with two of them does not say which is meant
+    docs = sources.resolve
+
+    def twice(hub, specs, memo=None, **k):
+        got = docs(hub, specs, memo, **k)
+        return got + [{**d, "key": f"{past}#body"} for d in got if d["key"] == file]
+    monkeypatch.setattr(sources, "resolve", twice)
+    assert ask(past) == no and ask(file) == full
+
+
 def test_a_long_document_is_read_a_part_at_a_time_to_its_end_and_no_read_is_longer_than_the_wide_limit(firm):
     h = firm
     ref = long_document(h)

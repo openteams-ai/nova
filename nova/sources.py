@@ -642,19 +642,29 @@ def cite_of(hub, ref: str, memo: dict | None = None) -> dict:
     return {"key": hub.key_of(ref) or "", "number": number}
 
 
+def _only_one_of(hub, docs: list[dict], name: str, person: dict, also: dict | None, memo: dict) -> dict | None:
+    """The one document of ``docs`` that ``person`` (and ``also``) may read of the record ``name`` says, by its reference or its key, without
+    saying which of its words or files; None when there are several, or none. A small model leaves out what follows the ``#``."""
+    ref = name if "/" in name else (hub.find_key(person, name) or {}).get("ref")
+    mine = [d for d in docs if d["ref"] == ref and readable(hub, person, d, memo, hub.reach(person))
+            and (also is None or readable(hub, also, d, memo, hub.reach(also)))] if ref else []
+    return mine[0] if len(mine) == 1 else None
+
+
 def read_specs(hub, person: dict, specs: list[dict], key: str, part: int, *, also: dict | None = None,
                count: int | None = None, room: int = WIDE_LIMIT - READ_FRAME) -> dict | None:
     """One document of the sources it is given, and the passages beside the one named; ``also`` as for :func:`search_specs`.
     ``count``: instead, the passage named and those after it, up to that many and as many as fit ``room`` characters
     (whole passages only, at least one), so a short document is read whole in one call and a long one a part at a time;
-    ``first`` and ``last`` say which passages came back."""
+    ``first`` and ``last`` say which passages came back. ``key`` may also name a record of which there is one document to read."""
     memo: dict = {}
-    d = next((x for x in resolve(hub, specs, memo) if x["key"] == key), None)
+    docs = resolve(hub, specs, memo)
+    d = next((x for x in docs if x["key"] == key), None) or _only_one_of(hub, docs, str(key), person, also, memo)
     if d is None or not readable(hub, person, d, memo, hub.reach(person)):
         return None
     if also is not None and not readable(hub, also, d, memo, hub.reach(also)):
         return None
-    row = index_doc(hub, d)
+    key, row = d["key"], index_doc(hub, d)
     part = max(0, min(int(part), max(0, row["n"] - 1)))
     if count:
         near = hub.db.source_passages.find({"doc": key, "n": {"$gte": part, "$lte": part + int(count) - 1}},
