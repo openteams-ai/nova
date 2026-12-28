@@ -7387,8 +7387,7 @@ NEW_WORKFLOW = r'''{
   "input": [
     {
       "name": "reason",
-      "type": "string",
-      "required": true
+      "type": "string"
     }
   ],
   "start": {
