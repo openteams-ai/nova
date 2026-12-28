@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.108"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.109"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -154,6 +154,7 @@ CORE_CONTRACT = "1.108"  # 1.1: a decimal field (exact text) and a table field (
 # 1.106: a policy owner adds a module to a running Nova as a signed file (the Modules page, ``nova module add``): it is kept and waits (``module.added``, ``module.dropped``; ``Hub.waiting_package``), comes before what came with Nova (``Hub.offered_module``, origin "package"), and is reviewed and put in force as any version; its signature is checked again until then; ``module.installed`` and ``module.upgraded`` of one name its ``publisher`` and ``package``; its ``module_files`` document carries ``package`` (manifest, signature, sha256); a module whose ``libraries`` this Nova lacks is not run, installed or upgraded, and says which (#526).
 # 1.107: work inside one state (#535). A task's answer may be kept by a script in its state (``save``), before the way out is taken. A task may be done as sub-tasks (``subtasks``: the provider that lists what is left, as titles): each is an item of its own under the run's, one after the other, planned, in progress, done or failed (``Engine.subtasks``), kept by ``save`` in one go with reading what is left. A run's step keeps ``about``, ``over`` and ``planned``, and a round of ``runs.laps`` that is a sub-task says which work it was (``answer``). A state's work may be done in order (``in_order``), people's work and scripts mixed: ``follows`` on a step is what it comes after in its state, and who does each piece is a list of its own in ``access`` (``exits``, by the piece's id). An agent that reads outside words may have its ``save`` say ``unread = true`` in place of the one automation of its edge, under the same rule.
 # 1.108: a workflow may have any number of loops, one inside another or sharing states (#535): going back starts only the work of the state gone back to (``came`` on its step), and later work when the record arrives there again (``spent``: the ways in it took before). Back from a stop inside a status to that status goes round in the same run (``within`` on the move's step), where the run used to end with nobody's work open.
+# 1.109: the way out of a state done in order may say where the record lands (a diversion with no action), when a script of the state comes last, also after an agent's work from outside words (#535). A record in a state only the start's automations send it to is drawn on its way from there on.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

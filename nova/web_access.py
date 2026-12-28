@@ -806,7 +806,8 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
     has decided), and what lists its sub-tasks (``subtasks``) is no provider of outside words: its titles are shown.
 
     Where S's work is done in order (``in_order``), what comes after W in S comes after an unread A only, as a state after E does, and
-    reads nothing of W's. E may move the record when the last piece is an automation: the move then follows on from that, not from W."""
+    reads nothing of W's. E may move the record when the last piece is an automation: the move then follows on from that, not from W. For the
+    same reason E may then say where the record lands (a diversion: ``to`` and ``when``, no action), which reads nothing of W's either."""
     outside = outside_of(pack)
     unread_ok = unread_of(pack)
     steps = list(wf.steps)
@@ -880,7 +881,8 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
         if later and not kept:
             problems.append(f"{at}: {', '.join(later)} come{'s' if len(later) == 1 else ''} after it in the same state, before a person has "
                             f"decided on what the agent wrote: only once its save, which says unread = true, has kept it may other work follow")
-        if e["to"] in lifecycle and not (later and kept and wf.step(later[-1]).kind == "automation"):
+        by_script = bool(later) and kept and wf.step(later[-1]).kind == "automation"   # E follows on from a script of the state, not from W
+        if e["to"] in lifecycle and not by_script:
             problems.append(f"{at}: {w.title} is done by an agent that reads outside words, and finishing it would move "
                             f"the record {f'from {w.at_state} ' if w.at_state in lifecycle else ''}to {e['to']}. Its "
                             f"draft must reach a person before the record changes: put the person's decision in a state "
@@ -888,7 +890,7 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
         do = [a for a in e["do"] if isinstance(a, dict)]
         t_work = work_in.get(e["to"], [])
         t_people = bool(t_work) and all(person_only(x) for x in t_work)
-        plain = [a for a in do if not a.get("unread")]
+        plain = [a for a in do if not a.get("unread") and not (by_script and a.get("to") and not set(a) - {"id", "title", "to", "when"})]
         marks = [a for a in do if a.get("unread")]
         script = scripts.get(w.id)   # run on each answer, before E is taken
         if script and not script.get("unread"):

@@ -737,6 +737,18 @@ def _order_workflow() -> dict:
 MAP_COURSE = ["looking", "drawing", "next", "finishing", "review", "control", "approved", "released", "away", "taken"]
 
 
+def test_a_strip_draws_the_way_on_from_a_state_only_the_start_sends_a_record_to():
+    """An automation of the start may land the record in a state no other leads to (nothing was found, so it waits for a person): the strip draws it from
+    there on by the main course, not as a last stage after the whole of it."""
+    from nova.states import stage_path
+    shape = _shape("writing", [("missing", "attention"), ("writing", "active"), ("reading", "waiting"), ("closed", "done")],
+                   [("found", "missing", "writing", False), ("written", "writing", "reading", False), ("close", "reading", "closed", False)])
+    assert stage_path(shape, "missing") == ["writing", "reading", "closed", "missing"]      # nothing says how it could come there
+    shape["start"] = {**shape["start"], "lands": ["writing", "missing"]}
+    assert stage_path(shape, "missing") == ["missing", "writing", "reading", "closed"]
+    assert stage_path(shape) == stage_path(shape, "reading") == ["writing", "reading", "closed"]
+
+
 def test_a_strip_goes_through_release_to_the_answer_and_not_down_a_branch():
     """The workflow strip, from where the work is done, passes Released and ends at the customer's answer, not at Withdrawn:
     its way back and its withdrawals are branches, not the course."""

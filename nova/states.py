@@ -276,8 +276,9 @@ def stage_path(shape: dict, current: str | None = None) -> list[str]:
     if first not in ids:
         return []
     edges = [e for e in shape.get("edges") or [] if e.get("from") in ids and e.get("to") in ids]
+    begins = [x for x in dict.fromkeys([first, *((shape.get("start") or {}).get("lands") or [])]) if x in ids]   # and where its automations may send it
     back = {(eid, to) for eid, to in _loops(
-        [{**e, "do": e.get("do") or []} for e in edges], ids, first)}
+        [{**e, "do": e.get("do") or []} for e in edges], ids, begins)}
     fwd = [e for e in edges if (e["id"], e["to"]) not in back and e["from"] != e["to"]]
 
     # the ends a record is put to the side at (a state of tone "ended": Discarded) are not where the main course goes
@@ -325,8 +326,8 @@ def stage_path(shape: dict, current: str | None = None) -> list[str]:
     if current is None or current in main or current not in ids:
         return main
     # the fewest edges from the start to where it is, then on from there by the same rule
-    came: dict = {first: None}
-    todo = [first]
+    came: dict = dict.fromkeys(begins)
+    todo = [*begins]
     while todo and current not in came:
         x = todo.pop(0)
         for e in fwd:

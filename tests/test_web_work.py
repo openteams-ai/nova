@@ -246,9 +246,9 @@ def test_the_save_of_a_sub_task_an_agent_does_from_outside_words_is_held_to_the_
 PERSONS = 'persons_only = true\n[[state.work.fields]]\nname = "seen"\nlabel = "Seen"\ntype = "text"\n'   # a person's own piece
 
 
-def in_turn(*later, save=UNREAD.replace("[[edge.do]]", "[state.work.save]")):
+def in_turn(*later, save=UNREAD.replace("[[edge.do]]", "[state.work.save]"), edge_do=""):
     """The drafting workflow whose first state is done in order: the agent's task, its answer kept there by ``save``, then ``later``."""
-    text = source(ctx='"write", "rewrite"').replace('id = "draft"\n', 'id = "draft"\nin_order = true\n', 1)
+    text = source(ctx='"write", "rewrite"', edge_do=edge_do).replace('id = "draft"\n', 'id = "draft"\nin_order = true\n', 1)
     head, tail = text.split('[[edge]]\nid = "to-review"', 1)
     return parsed(head + save + "".join(later) + '[[edge]]\nid = "to-review"' + tail)
 
@@ -280,6 +280,19 @@ def test_the_record_moves_after_outside_work_only_when_a_script_of_the_state_com
     assert said(in_turn(piece("tidy"))) == []
     for wf in (in_turn(), in_turn(piece("tidy"), REWRITE), in_turn(piece("tidy"), piece("look", "task", PERSONS))):
         assert any("finishing it would move the record" in p for p in said(wf)), said(wf)
+
+
+def test_a_script_that_comes_last_may_say_where_the_record_lands_and_nothing_more():
+    """The way out of such a state may send the record elsewhere by what its last script gave. It carries no action, reads nothing the agent wrote, and is
+    refused where the agent's own work comes last."""
+    def divert(when="tidy.none == true", more=""):
+        return f'[[edge.do]]\nid = "aside"\ntitle = "Nothing to look at"\nto = "done"\nwhen = "{when}"\n{more}'
+    assert problems(in_turn(piece("tidy"), edge_do=divert())) == []
+    says(in_turn(piece("tidy"), edge_do=divert("write.body == null")), "step aside: reads what write wrote")
+    says(in_turn(piece("tidy"), edge_do=divert(more='action = "note.count"\n')), "runs aside before a person has decided")
+    says(in_turn(edge_do=divert("run.record == null")), "runs aside before a person has decided")
+    says(in_turn(piece("tidy"), REWRITE, edge_do=divert()), "runs aside before a person has decided")
+    says(in_turn(piece("tidy"), save="", edge_do=divert()), "runs aside before a person has decided")
 
 
 def test_an_unread_save_may_lead_on_to_an_agent_s_own_next_work_but_not_past_a_person():

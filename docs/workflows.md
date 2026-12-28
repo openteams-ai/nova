@@ -1164,7 +1164,8 @@ script that prepares someone's work or keeps what they wrote. Do not give either
 - People's and agents' work and scripts may be mixed there. Without it, the pieces of a state are all open at once.
 - A piece whose `when` does not hold is passed over, and the next has its turn. Its `when` is read when its turn comes, so it may read what
   an earlier piece gave.
-- The state has exactly one way out, with no `when`, and Nova takes it once the last piece is done.
+- The state has exactly one way out, with no `when`, and Nova takes it once the last piece is done. Where that piece is a script, a diversion on
+  the edge may send the record elsewhere by what the script gave (nobody can review it, so it lands with a person).
 - **Who does each piece is a list of its own**, by the piece's id, where the organization's `access` lists the exits:
   `"exits": {"score": ["sbir-reviewer"], "improve": ["sbir-analyst"]}`. So one state may hold the work of several groups, and none of them
   does another's. A piece's id is therefore not an edge's id too.
