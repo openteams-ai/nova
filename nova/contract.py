@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.113"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.114"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -159,6 +159,7 @@ CORE_CONTRACT = "1.113"  # 1.1: a decimal field (exact text) and a table field (
 # 1.111: an edge's automation may refuse the answer that took the edge, in its own words (``refuses``, #535): nothing of the answer is kept or signed, and the work stays open. A new version of a workflow with a way out that leads back to the state it leaves is refused; one in force since before still runs.
 # 1.112: a task's list field may say ``lines_for`` (``<context entry>.<field>``, a list of names the step reads): its lines are ``<name> | <words>``, one for each name, and an agent on a local model is given a box for each, so that none is left out (#419). The step's view says which names under ``lines_for``.
 # 1.113: an MCP call names people and records plainly (#510): wherever a tool takes a record, its key or its name does as well as its id or ``Type/id``, and a person goes by name (or ``me``), among those the page's picker offers for the field (``naming.people_offered``). Two that fit are both given back (``isError``, ``error: "which"``, ``matches``) and nothing is written; one the caller may not see is answered as a name nobody has. The tools' input schemas say so and no longer hold the ``Type/id`` pattern; a service's calls are read as before.
+# 1.114: several changes in one MCP call (#510): ``change_several`` on every server with a tool that makes, changes or moves a record (one on ``all``, for every server's), for a person and a model acting for one, never an agent or a service. All are saved, in one transaction, or none; every one refused says why (``changes``), and ``$1`` is the record change 1 made. Each is on the track as a call of its own, caused by the whole.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
