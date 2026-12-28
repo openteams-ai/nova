@@ -5,6 +5,7 @@ import re
 import pytest
 
 from conftest import M, item_for, dms_org, make_doc
+from nova.engine import act_record_comment
 from nova.hub import Denied, Invalid, member_ref
 from nova.live import Live
 from nova.mentions import mentioned_ids, mentions_of
@@ -107,6 +108,75 @@ def test_an_agent_that_may_not_read_the_page_is_not_mentioned(notes):
     assert hub.db.events.find_one({"action": "mention.refused"})
     cands = {c["id"]: c for c in mentions_of(hub).candidates(jo, ref)}
     assert cands[AGENT]["kind"] == "agent" and not cands[AGENT]["may_read"] and cands["noor"]["may_read"]
+
+
+def _off(hub, *mids):
+    for mid in mids:
+        hub.set_status(M(hub, "rana"), mid, "disabled", "left the practice")
+    return hub.track.head()["seq"]
+
+
+def _left_out(hub, after):
+    return [e["data"] for e in hub.db.events.find({"action": "mention.refused"}, sort="seq") if e["seq"] > after]
+
+
+def test_a_member_who_is_switched_off_is_not_offered_and_one_named_by_hand_is_refused_in_words(notes):
+    """Only an active member is told of a mention, so nobody else can be mentioned: they are not on the ``@`` list (the
+    document editor asks the same one), and a comment or a reply with their ``@id`` typed by hand is refused, saying who, with
+    nothing saved and the refusal on the track. Taking the name out is all it needs."""
+    hub, jo = notes, M(notes, "jo")
+    ref, _ = _page(hub, "On-call guide")
+    c = hub._live.comment(jo, ref, "Who keeps this now, @liam?")
+    assert c["mentions"] == ["liam"]   # active when it was written: it keeps its words, whatever becomes of them
+    offered = lambda: {m["id"] for m in mentions_of(hub).candidates(jo, ref)}  # noqa: E731
+    assert {"liam", "noor"} <= offered()
+    seq = _off(hub, "liam")
+    assert "liam" not in offered() and "noor" in offered()
+    liam, comments = M(hub, "liam")["name"], hub.db.live_comments.count({"ref": ref})
+    says = f"{liam} is no longer active here, so cannot be mentioned. Take the mention out."
+    for write in (lambda t: hub._live.comment(jo, ref, t), lambda t: hub._live.reply(jo, ref, c["id"], t)):
+        with pytest.raises(Invalid) as exc:
+            write("@noor and @liam, please look")
+        assert str(exc.value) == says
+    assert hub.db.live_comments.count({"ref": ref}) == comments and hub.db.live_comments.get(c["id"])["replies"] == []
+    assert not hub.db.mentions.find_one({"member": "noor"}) and _left_out(hub, seq) == [{"who": ["liam"], "inactive": ["liam"]}] * 2
+    assert hub._live.comment(jo, ref, "@noor, please look")["mentions"] == ["noor"]
+    assert hub.db.live_comments.get(c["id"])["body"] == "Who keeps this now, @liam?"
+
+
+def test_each_reason_a_mention_is_refused_is_said_and_an_agents_name_in_an_agents_words_stays_a_word(notes):
+    hub, jo = notes, M(notes, "jo")
+    ref, _ = _page(hub, "On-call guide")
+    _off(hub, "liam", "billing-agent")
+    with pytest.raises(Invalid) as exc:   # the scribe may not read the page: another reason, said beside this one
+        hub._live.comment(jo, ref, f"@{AGENT}, @liam and @billing-agent: is this right?")
+    first, _, second = str(exc.value).partition("read it. ")
+    assert "may not read this, so cannot be mentioned here" in first
+    names = f'{M(hub, "liam")["name"]}, {M(hub, "billing-agent")["name"]}'
+    assert second == f"{names} are no longer active here, so cannot be mentioned. Take the mentions out."
+    _let_read(hub)
+    said = hub._live.comment(M(hub, AGENT), ref, "The @billing-agent wrote this.")   # an agent brings in no agent, on or off
+    assert said["mentions"] == []
+
+
+def test_words_saved_for_several_people_or_with_a_move_are_kept_and_the_inactive_member_is_left_out_on_the_track(notes):
+    """A record's text and a workflow's note of a person's move are not held up by a name in them: nobody is there to take it
+    out. The words are kept, the others named are told, and who was left out is on the track."""
+    hub, jo = notes, M(notes, "jo")
+    ref, rec = _page(hub, "Onboarding")
+    seq = _off(hub, "liam")
+    lv = hub._live
+    st = lv.join(jo, ref, "body")
+    lv.submit(jo, ref, "body", "jo-m-000001", 0, [len(st["text"].encode("utf-16-le")) // 2, "\n\nAsk @liam or @noor."])
+    lv.leave(jo, ref, "body")
+    assert "Ask @liam or @noor." in hub.records.read("Note", rec["id"])["body"]
+    assert [m["member"] for m in hub.db.mentions.find({"ref": ref})] == ["noor"]
+    assert _left_out(hub, seq) == [{"who": ["liam"], "inactive": ["liam"], "field": "body"}]
+    seq = hub.track.head()["seq"]
+    done = act_record_comment(hub.engine, {"id": "run-1", "record": ref}, {}, {"by": "jo", "body": "Sent back: ask @liam or @noor."}, jo)
+    note = hub.db.live_comments.get(done["comment"])
+    assert note["body"] == "Sent back: ask @liam or @noor." and note["mentions"] == ["noor"]
+    assert _left_out(hub, seq) == [{"who": ["liam"], "inactive": ["liam"], "field": ""}]
 
 
 def test_a_name_written_in_the_page_text_is_a_mention_too(notes):
