@@ -154,6 +154,22 @@ def test_a_record_out_of_sight_is_answered_as_one_there_is_not(hub_ids):
     ok(call(hub, "olive", "create_errand", {"what": "Look", "about": "Gannet mooring"}))
 
 
+@pytest.mark.parametrize("model", [False, True])
+def test_the_name_of_a_record_kept_from_the_reader_does_not_say_there_is_one(hub_ids, model):
+    hub, ids = hub_ids
+    olive = hub.member("olive")
+    hidden = hub.create_record(olive, "Chore", {"what": "Night watch", "crew": {"reference": ids["closed"]}})["id"]
+    for tool, more in (("read_chore", {}), ("update_chore", {"version": "1", "what": "Mine"})):
+        for there, none in (("Night watch", "Dawn watch"), (hub.key_of(f"Chore/{hidden}"), "CHOR-99")):
+            texts = [refused(call(hub, "bo", tool, {"id": said, **more}, model=model), "invalid", "not_found").replace(said, "?")
+                     for said in (there, none)]
+            assert texts[0] == texts[1]
+    # one he may read is called what the hidden one has as its id: it is found, as if the hidden one were not there
+    mine = hub.create_record(olive, "Chore", {"what": hidden, "crew": {"reference": ids["open"]}})["id"]
+    assert ok(call(hub, "bo", "read_chore", {"id": hidden}, model=model))["ref"] == f"Chore/{mine}"
+    assert ok(call(hub, "olive", "read_chore", {"id": hidden}))["ref"] == f"Chore/{hidden}"  # who reads it means it
+
+
 def test_a_deleted_record_is_no_ones_name(hub_ids):
     hub, ids = hub_ids
     hub.delete_record(hub.member("una"), ids["kestrel2"], "sold", expected_version=version(hub, ids["kestrel2"]))

@@ -105,8 +105,7 @@ class _Names:
     def before(self, ref: str) -> dict | None:
         """The record a change is to, as the caller reads it; None where they are not told of it: the call is refused for
         that, with nothing said of who may be named in it."""
-        rec = self.hub.records.read(*ref.split("/", 1)) if naming.may_be_told(self.hub, self.member, ref) else None
-        return self.hub.redact(self.member, rec) if rec else None
+        return naming.told(self.hub, self.member, ref)
 
     def own_id(self, tid: str, said: str, *, under: bool) -> str:
         """The id of the record of type ``tid`` a call is about (with ``under``, or of a type under it)."""
@@ -115,7 +114,7 @@ class _Names:
         t, _, rid = said.partition("/")
         if rid and t in {tid, *kinds}:
             return rid
-        if IDENT.fullmatch(said) and any(hub.records.read(k, said) for k in kinds):
+        if IDENT.fullmatch(said) and any(naming.told(hub, self.member, f"{k}/{said}") for k in kinds):
             return said
         ref = self.record("id", said, kinds, bare=IDENT.fullmatch(said) is not None)
         return ref.split("/", 1)[1] if "/" in ref else ref
@@ -208,7 +207,7 @@ class _Names:
                 return self.refuse(where, said, f"is not {schema.a_an(self.kind_words(kinds))}: give one of those")
         seen = [t for t in (kinds if kinds is not None else hub.record_types()) if hub.may_read(self.member, t)]
         if IDENT.fullmatch(said):  # its own id, as an answer before gave it
-            hits = [f"{t}/{said}" for t in seen if naming.may_be_told(hub, self.member, f"{t}/{said}") and hub.records.read(t, said)]
+            hits = [f"{t}/{said}" for t in seen if naming.told(hub, self.member, f"{t}/{said}")]
             if len(hits) == 1:
                 return hits[0]
         found, more = naming.records_called(hub, self.member, said, seen) if seen else ([], False)

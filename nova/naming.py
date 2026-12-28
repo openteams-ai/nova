@@ -96,6 +96,13 @@ def may_be_told(hub, member: dict, ref: str) -> bool:
     return hub.may_read(member, ref.split("/", 1)[0]) and not hub.kept_from(member, ref)
 
 
+def told(hub, member: dict, ref: str) -> dict | None:
+    """The record ``ref`` as the reader sees it, or None: there is none, or it is not theirs to be told of. Every record looked up
+    for a name is read here, so what a name finds never depends on one the reader may not see."""
+    rec = hub.records.read(*ref.split("/", 1)) if may_be_told(hub, member, ref) else None
+    return hub.redact(member, rec) if rec else None
+
+
 def records_called(hub, member: dict, said: str, types: list[str] | None = None) -> tuple[list[dict], bool]:
     """The records ``said`` may mean, of ``types`` (None: of any), as the reader sees them: the one with that key, number
     or identifier (ENG-12), else those with that title, else those whose title has all its words. The second value: there
@@ -104,8 +111,8 @@ def records_called(hub, member: dict, said: str, types: list[str] | None = None)
     said = str(said).strip()
     hit = hub.find_listed(member, said)
     ref = (hit or {}).get("ref")
-    if ref and (types is None or ref.split("/", 1)[0] in types) and may_be_told(hub, member, ref):
-        return [hub.redact(member, hub.records.read(*ref.split("/", 1)))], False
+    if ref and (types is None or ref.split("/", 1)[0] in types) and (rec := told(hub, member, ref)):
+        return [rec], False
     if not words(said):
         return [], False
     with hub.reading_as(member):  # a title may name other records: only what this reader is told of them is matched
