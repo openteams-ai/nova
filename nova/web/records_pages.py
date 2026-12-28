@@ -608,7 +608,7 @@ class RecordPages:
         that is gone, as ``record_link`` gives it."""
         from ..views import ref_words
         me = self.reader()
-        if me is None or ref.partition("/")[0] in self.hub.member_types():
+        if me is None or ref.partition("/")[0] in self.hub.member_types() or self._record_closed(me, ref):
             return self.record_link(ref)
         words = ref_words(self.hub, me, ref)
         return self.record_link(ref) if words == ref else f'<a href="{e(self.record_href(ref))}">{e(str(words))}</a>'
@@ -5106,6 +5106,8 @@ class RecordPages:
         hub = self.hub
         head = f"<h2>{e(w['title'] or fallback)} <span class='badge'>{e(str(w.get('measured') or w['total']))}</span></h2>"
         if w["note"]:
+            if w.get("refused"):  # no number either; the chips stay, to switch off the one that asked
+                head = f"<h2>{e(w['title'] or fallback)}</h2>{self._quick_chips(req, w)}"
             return f"<div class='section'>{head}<p class='muted'>Not shown: {e(w['note'])}.</p></div>"
         if w["kind"] == "links":
             items = "".join(f'<li><a href="{e(x["href"])}"' + (' rel="noopener noreferrer" target="_blank"'

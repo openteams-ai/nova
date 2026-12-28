@@ -2276,7 +2276,16 @@ still moves one.
 
 ## Views
 
-A view (`views/<id>.json`) is a page of widgets on a 12-column grid. Whoever opens it sees only what they may see.
+A view (`views/<id>.json`) is a page of widgets on a 12-column grid. Whoever opens it sees only what they may see, and
+every kind of widget says the same of it, so a list, its number and its chart agree for each reader:
+
+- It holds records of the kinds the reader may read. A kind with a scheme of its own that isn't theirs is left out.
+- Where its condition reads a field they may not read, it shows no rows and no number, and a line that says which scheme
+  it needs ("needs access to …") without naming the field. So does a widget that can't be drawn without the field: a
+  measure, a chart's or a board's `group_by`, a line's `x` and `series`, a timeline's `start` and `end`.
+- A column, a sort, a board's `lanes`, a list's `sections`, a timeline's `group_by` or `progress` that reads such a field
+  is left out, and the records stay.
+- A cell, a group or a section that points at a record they can't open says "Not shown". All of those are one group.
 
 ```json
 {
