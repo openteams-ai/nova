@@ -310,7 +310,7 @@ def test_a_kind_of_page_gets_a_create_screen_in_the_form_alone(hub, server):
     assert code == 303
     version = hub.definition_versions("type", "LogEntry")[0]["version"]
     hub.approve(M(hub, "amara"), "type", "LogEntry", version)
-    assert hub.record_type("LogEntry").screen("create") == [{"label": "Main", "fields": ["title", "due"]}]
+    assert hub.record_type("LogEntry").own_screen("create").tabs == [{"label": "Main", "fields": ["title", "due"]}]
 
 
 def test_a_required_field_left_off_a_screen_has_its_tick_wherever_it_comes_from(hub, server):
@@ -412,4 +412,4 @@ def test_a_new_create_screen_leaves_out_the_state():
     for doc, above, want in ((job, None, ["title"]), (rush, parent, ["title", "why", "note"])):
         assert pages.apply_op(doc, "add-screen", "", above)
         assert doc["screen"] == [{"id": "create", "on": ["create"], "tab": [{"label": "Main", "fields": want}]}]
-        assert schema.parse(remarks.dumps(doc), parent=above).screen("create")
+        assert schema.parse(remarks.dumps(doc), parent=above).own_screen("create")

@@ -5409,7 +5409,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out.append({"what": f"Version {row['version']} of what {target['name']} may do", "by": row["author"],
                         "at": row["created_at"], "href": f"/team/{row['agent_id']}"})
         pages = {"workflow": "/workflows/{}", "block": "/blocks/{}", "action": "/actions/{}", "type": "/define/types/{}",
-                 "view": "/define/views/{}", "skill": "/define/skills/{}", "gate": "/define/gates/{}"}
+                 "screen": "/define/screens/{}", "view": "/define/views/{}", "skill": "/define/skills/{}", "gate": "/define/gates/{}"}
         for row in self.db.settings.find({"_id": {"$regex": "^retire_request:"}}):
             req = row["value"] or {}
             kind, _, did = row["_id"].removeprefix("retire_request:").partition(":")
@@ -12042,7 +12042,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     # Workflows and blocks share one change control: anyone with standing proposes, a different person who is a policy
     # owner approves, and the approval is signed with the source's hash. Runs use what was active when they started.
     KINDS = {"workflow": ("workflow_versions", "workflow_id"), "block": ("block_versions", "block_id"),
-             "type": ("type_versions", "type_id"), "view": ("view_versions", "view_id"),
+             "type": ("type_versions", "type_id"), "view": ("view_versions", "view_id"), "screen": ("screen_versions", "screen_id"),
              "skill": ("skill_versions", "skill_id"), "action": ("action_versions", "action_id"),
              "gate": ("gate_versions", "gate_id")}
 
@@ -12243,7 +12243,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         said = remarks.meaning(source)
         return str(said.get("title") or said.get("label") or did) if isinstance(said, dict) else did
 
-    PAGES = {"type": ("types", "type"), "view": ("views", "view"), "skill": ("skills", "skill"), "gate": ("gates", "gate")}
+    PAGES = {"type": ("types", "type"), "screen": ("screens", "screen"), "view": ("views", "view"), "skill": ("skills", "skill"), "gate": ("gates", "gate")}
 
     def _tell_of_proposal(self, kind: str, actor: dict, did: str, version: int, note: str, seq: int,
                           source: str) -> None:

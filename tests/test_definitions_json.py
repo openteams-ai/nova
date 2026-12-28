@@ -476,5 +476,5 @@ def test_the_schemas_in_the_docs_are_the_ones_the_code_makes(tmp_path):
 
 def test_the_export_command_writes_them(tmp_path, capsys):
     cli.main(["schema", "export", "--out", str(tmp_path / "s")])
-    assert len(list((tmp_path / "s").glob("*.json"))) == 13 and "type.json" in capsys.readouterr().out
+    assert len(list((tmp_path / "s").glob("*.json"))) == 14 and "type.json" in capsys.readouterr().out
     shutil.rmtree(tmp_path / "s")

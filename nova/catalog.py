@@ -24,6 +24,7 @@ from . import any_record
 from . import definitions, gates, hooks, ids, remarks
 from . import defaults, expr, schema
 from . import reach as reachmod
+from . import screens as screensmod
 from . import type_changes
 from . import views as viewmod
 from . import views_history, views_query, web_access
@@ -106,6 +107,7 @@ def lifecycle_fit(rt: schema.RecordType, wf) -> list[str]:
 DEFINITIONS = {
     "type": ("type_versions", "type_id", "record type"),
     "view": ("view_versions", "view_id", "view"),
+    "screen": ("screen_versions", "screen_id", "screen"),
     "skill": ("skill_versions", "skill_id", "skill"),
     "gate": ("gate_versions", "gate_id", "gate"),
 }
@@ -372,6 +374,8 @@ class CatalogMixin:
             return viewmod.parse(source, catalog)
         if kind == "gate":
             return gates.parse(source, catalog)
+        if kind == "screen":
+            return screensmod.parse(source, catalog)
         return parse_skill(source)
 
     def _def_get(self, kind: str, did: str, version: int | None = None):
@@ -1339,6 +1343,7 @@ class CatalogMixin:
                             "Nova's own store")
         if rt.extends and rt.extends not in schema.bases():
             problems += self._chain_problems(rt)
+        problems += self._screen_problems(rt)
         problems += self._descendant_problems(rt)
         wf = self._own_workflow(rt)  # its own workflow, as in force: what the two may not both say
         if wf is not None:
@@ -1810,6 +1815,45 @@ class CatalogMixin:
                            f"{schema.mid_sentence(crt.label)} closes {schema.a_an(' or '.join(crt.closing['scope_target']))}")
         return out
 
+    # ------------------------------------------------------------------ screens
+    def screen(self, sid: str, version: int | None = None) -> schema.Screen | None:
+        """The shared screen ``sid`` in force (or a version of it), as written: no type's own field names yet."""
+        return self._def_get("screen", sid, version)
+
+    def screen_for(self, rt, name: str, rec: dict | None = None) -> schema.Screen | None:
+        """Which screen has this name on this record: the one place that says so, for a form, a page, an export or an agent, and for
+        what names a screen (a move, a state's work, a field of the record that holds the name). Its tabs, with the names of the
+        type's own fields. None when none has the name: an action's form then shows every field, and whoever asked for another name
+        says there is none. ``rt``: the record's type, or the type of one about to be made. ``rec``: the record, when there is one: a
+        record's screens are its type's, and whatever may choose them for one record is read here."""
+        sid = rt.shared_screens.get(name)
+        if sid is None:
+            return rt.own_screen(name)
+        sc = self.screen(sid)
+        return screensmod.as_shown(rt, name, sc) if sc is not None else None
+
+    def screens_of(self, rt, rec: dict | None = None) -> dict[str, schema.Screen]:
+        """A record's screens by name, the actions first (``screen_for``)."""
+        got = {name: self.screen_for(rt, name, rec) for name in rt.screen_names}
+        return {name: sc for name, sc in got.items() if sc is not None}
+
+    def shown_as(self, sid: str) -> list[tuple[schema.RecordType, list[str]]]:
+        """Where a shared screen is used: each record type in force that has it, with the names it has it under."""
+        return [(rt, names) for rt in self.record_types().values()
+                if (names := [n for n in rt.screen_names if rt.shared_screens.get(n) == sid])]
+
+    def check_screen(self, sc: schema.Screen) -> list[str]:
+        """Why a shared screen cannot come into force: each record type in force that uses it can show it."""
+        return [p for rt, names in self.shown_as(sc.id) for n in names for p in screensmod.misfits(rt, n, sc)]
+
+    def _screen_problems(self, rt: schema.RecordType) -> list[str]:
+        """The shared screens a type names (``screens``): each is one in force, and one the type can show."""
+        out = []
+        for name, sid in rt.shared_screens.items():
+            sc = self.screen(sid)
+            out += screensmod.misfits(rt, name, sc) if sc is not None else [f"screens: {name}: there is no screen {sid!r}"]
+        return out
+
     # ------------------------------------------------------------------ views
     def check_view(self, v: viewmod.View) -> list[str]:
         problems = []
@@ -1893,8 +1937,9 @@ class CatalogMixin:
                         views_query.columns_of(self.record_type, rt, w)
                     except ValueError as exc:
                         problems.append(f"{where}: {exc}")
-                if rt and w.get("edit") and not any(schema.in_place(rt, c["path"]) for c in viewmod.shown_columns(w)):
-                    offers = ", ".join(f["name"] for f in schema.in_place_fields(rt)) or "none"
+                edit = self.screen_for(rt, "edit") if rt and w.get("edit") else None
+                if rt and w.get("edit") and not any(schema.in_place(rt, c["path"], edit) for c in viewmod.shown_columns(w)):
+                    offers = ", ".join(f["name"] for f in schema.in_place_fields(rt, edit)) or "none"
                     problems.append(f"{where}: edit: none of its columns is a field of {rt.label} that is changed in a list "
                                     f"(those are: {offers})")
                 if rt and w.get("order") and not schema.rank_field(rt):
@@ -2194,7 +2239,7 @@ class CatalogMixin:
 
     def propose(self, kind: str, actor: dict, source: str, note: str = "", based_on: int | None = None, *,
                 shortcut: bool = True, extra: dict | None = None) -> dict:
-        """Propose a version of a record type, view or skill. Agents may propose them (they are data, never code);
+        """Propose a version of a record type, screen, view or skill. Agents may propose them (they are data, never code);
         only a person who is a policy owner, and not the author, approves. ``based_on``: the version still waiting for
         approval whose text this one carries on (its author is no second person for this one either).
         ``shortcut=False``: never put into force alone (a change from the chat); ``extra``: more for the event."""
@@ -2274,7 +2319,7 @@ class CatalogMixin:
                 if old.data_class != new.data_class:
                     notes.append(f"Its records move from the {old.data_class} to the {new.data_class} scheme: "
                                  f"who may do what with them changes.")
-                changes, after = type_changes.compare(old, new), {f["name"]: f for f in new.fields}
+                changes, after = type_changes.compare(old, new, self.screen_for), {f["name"]: f for f in new.fields}
                 for n in sorted(changes.new):
                     notes.append(f"New field {after[n]['label']}" + (" (required: existing records without it can no"
                                                                      " longer be saved until it is filled)"
@@ -2288,6 +2333,7 @@ class CatalogMixin:
                         notes.append(f"{after[n]['label']} becomes required.")
                     if "type" in changes.changed[n]:
                         notes.append(f"{after[n]['label']} changes from {was[n]['type']} to {after[n]['type']}.")
+                notes += self._screens_impact(old, new)
                 if (old.lifecycle or {}) != (new.lifecycle or {}):
                     notes.append("Its lifecycle changes: check which moves only a workflow may make.")
                 was_on, now_on = ((x.workflow or {}).get("id") for x in (old, new))
@@ -2319,6 +2365,15 @@ class CatalogMixin:
             asked = [w["workflow"].title for w in self.workflows() if did in gates.named_in(w["workflow"])]
             notes.append(f"Asked by {', '.join(asked)}: this version is what their moves are asked from now on, work under way "
                          f"too." if asked else "No workflow asks it yet.")
+        elif kind == "screen":
+            used = [f"{rt.label} ({', '.join(names)})" for rt, names in self.shown_as(did)]
+            notes.append(f"It is shown on {', '.join(used)}." if used else
+                         "No record type uses it yet: one does once its screens name it.")
+            was, now = (sc.fields if sc is not None else [] for sc in (old, new))
+            if old is not None and (more := [n for n in now if n not in was]):
+                notes.append(f"It shows {', '.join(more)} too.")
+            if gone := [n for n in was if n not in now]:
+                notes.append(f"It no longer shows {', '.join(gone)}: a record keeps what it holds there.")
         elif kind == "view":
             if old is None:
                 notes.append(f"A new screen, {new.title}" + (f", for {', '.join(new.roles)}" if new.roles else
@@ -2328,6 +2383,16 @@ class CatalogMixin:
             changed = sum(1 for d in diff if d[:1] in "+-" and d[:3] not in ("+++", "---"))
             notes.append(f"{changed} line{'s' if changed != 1 else ''} change.")
         return notes
+
+    def _screens_impact(self, old, new) -> list[str]:
+        """What a type's new version does to its records' screens (``screens_of``), for the approver: a name that is new, gone or
+        means another screen. What changes on the create form itself is said field by field (``type_changes``)."""
+        was, now = self.screens_of(old), self.screens_of(new)
+        words = lambda sc: sc.title or "one of its own"  # noqa: E731
+        return ([f"Its {n} screen is {words(sc)}." for n, sc in now.items() if n not in was]
+                + [f"Its {n} screen is {words(sc)}, instead of {words(was[n])}." for n, sc in now.items()
+                   if n in was and (sc.id, sc.title) != (was[n].id, was[n].title)]
+                + [f"It has no {n} screen of its own any more." for n in was if n not in now])
 
     def _reach_impact(self, old, new) -> list[str]:
         """What a type that becomes a scope ([members]) or falls under one ([access]) changes, for the approver: who
@@ -2460,7 +2525,7 @@ class CatalogMixin:
     def check_together(self, items: list[dict], during=None) -> list[dict]:
         """What is wrong with several definitions meant to come into force at once, each checked as if all of them were
         (a new record type and the workflow that moves it; a field renamed in both), with nothing stored. ``items``:
-        ``{kind, id, source}`` each, a record type, workflow or view. For each, in the same order: ``{kind, id, source,
+        ``{kind, id, source}`` each, a record type, screen, workflow or view. For each, in the same order: ``{kind, id, source,
         problems, impact, broken}``: its text as it would be stored, what is wrong with it, what it would change (for
         the approver) and the workflows in force, none of them in ``items``, that it would break.
 
@@ -2468,8 +2533,8 @@ class CatalogMixin:
         repeat it. ``during``: called once with the answer while they still are as if in force (a page draws them then)."""
         from .hub import HubError, Invalid
         names = [(x["kind"], x["id"]) for x in items]
-        if bad := [k for k, _ in names if k not in ("type", "workflow", "view")]:
-            raise Invalid(f"only record types, workflows and views are checked together, not {schema.a_an(bad[0])}")
+        if bad := [k for k, _ in names if k not in self.TOGETHER]:
+            raise Invalid(f"only record types, screens, workflows and views are checked together, not {schema.a_an(bad[0])}")
         if twice := [n for i, n in enumerate(names) if n in names[:i]]:
             raise Invalid(f"the {twice[0][0]} {twice[0][1]} is named twice")
         out = {n: {"kind": n[0], "id": n[1], "source": x["source"], "problems": [], "impact": [], "broken": []}
@@ -2533,11 +2598,11 @@ class CatalogMixin:
                 during(list(out.values()))
         return list(out.values())
 
-    TOGETHER = ("type", "workflow", "view")  # what is proposed together, in the order it is put in force
+    TOGETHER = ("type", "screen", "workflow", "view")  # what is proposed together, in the order it is put in force
 
     def rows_together(self, tid: str) -> list[tuple[str, dict]]:
         """The versions proposed together under this id, whatever became of them, as ``(kind, row)``: the record types,
-        then the workflows, then the views."""
+        then the screens, the workflows and the views."""
         return [(kind, row) for kind in self.TOGETHER
                 for row in self.db[self.KINDS[kind][0]].find({"together": tid}, sort=[(self.KINDS[kind][1], ASC)])]
 
@@ -2574,7 +2639,7 @@ class CatalogMixin:
         return got
 
     def propose_together(self, actor: dict, items: list[dict], note: str = "") -> dict:
-        """Propose several record types, workflows and views as one change: all are stored or none is, and a policy owner
+        """Propose several record types, screens, workflows and views as one change: all are stored or none is, and a policy owner
         approves them once (``approve_together``). ``items``: ``{kind, id, source}`` each, and optionally ``based_on`` (the
         version still waiting that its text carries on; when that one is part of a set, every one of the set is built on)
         and ``extra`` (more for its event). Each stays a version of its own definition; they share the ``together`` id
@@ -2744,7 +2809,7 @@ class CatalogMixin:
         users = self.retire_blockers(kind, did, in_flight=in_flight, by_module=by_module)
         if users:
             words = [t for t, _ in users]
-            if kind == "workflow" or any(w.startswith("the gate ") for w in words):
+            if kind in ("workflow", "screen") or any(w.startswith("the gate ") for w in words):
                 raise Invalid(f"it is still in use: {'; '.join(words)}")
             raise Invalid(words[0] if words[0].startswith("record types are under") else
                           f"active workflows still use it: {', '.join(words)}")
@@ -2754,7 +2819,7 @@ class CatalogMixin:
                         ) -> list[tuple[str, str | None]]:
         """What keeps a definition from being retired, each as (words, a page that changes it, or None): a workflow
         that uses a block, skill, gate or record type; for a workflow, the types that name it, the records that follow it
-        and the runs open on it; for a record type, the types under it. ``retire`` and ``_retirable`` refuse while
+        and the runs open on it; for a record type, the types under it; for a screen, the types that use it. ``retire`` and ``_retirable`` refuse while
         there is any."""
         users: list[tuple[str, str | None]] = []
         if kind == "workflow" and not in_flight:
@@ -2778,6 +2843,11 @@ class CatalogMixin:
                               f"under another type", f"/define/types/{under[0]}"))
             users += [(f"the gate {g.title}", f"/define/gates/{gid}") for gid in self._def_ids("gate")
                       if (g := self._def_get("gate", gid)) and did in g.types]
+        if kind == "screen":  # (a module's own types stop naming it with the change that drops it)
+            mine = self._owner_of("screen", did) if by_module else None
+            users += [(f"the {rt.label} record type has it as its {' and '.join(names)} screen: change the type first",
+                       f"/define/types/{rt.id}") for rt, names in self.shown_as(did)
+                      if not (mine and self._owner_of("type", rt.id) == mine)]
         return users
 
     def _retire_replaced(self, actor: dict, did: str, new: str, reason: str) -> None:

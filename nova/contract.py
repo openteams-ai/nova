@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.127"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.128"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -175,6 +175,7 @@ CORE_CONTRACT = "1.127"  # 1.1: a decimal field (exact text) and a table field (
 # as the one filled button (#610). Without it the only way that goes forward is that one, and where several do none is
 # (``states.main_way``); before, the first of a step's ways and the first forward move were filled whatever they were.
 # 1.127: a state says that the work on its record is finished there (``terminal``, on a workflow's state and in a type's ``lifecycle``, #602): ``RecordType.is_terminal`` is the one answer. A new version of a workflow marks at least one state and every state nothing leads out of, and a type every state no move leaves; a state so marked holds no work for anyone; a type and its workflow agree. A version in force since before is read as if its states with no way out were marked.
+# 1.128: a screen (what a form shows, in what tabs and order) may be a definition of its own, used by several record types (#592): kind ``screen`` in ``Hub.KINDS``, its versions in ``screen_versions``, proposed and approved as a view is, and with a type together (``Hub.propose_together``). A type says in ``screens`` which one a name means for its records (``{"create": "case-intake"}``), beside the ones it draws itself (``screen``), which read as before. ``Hub.screen_for(type, name, record)`` answers which screen has a name on a record, ``Hub.screens_of`` lists them; ``RecordType.screen`` is gone (``own_screen`` is the type's own only).
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

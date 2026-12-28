@@ -201,10 +201,10 @@ def owner_views(catalog, rtype: str) -> list[viewmod.View]:
 
 # ---------------------------------------------------------------------------------------------------- screens
 def screen(catalog, rt, fields: list[dict]) -> list[dict] | None:
-    """The tabs of a form built from the fields of a type that has no ``[[screen]]``: what is required (or the first
+    """The tabs of a form built from the fields of a type that has no screen of any name: what is required (or the first
     few) as Details, the rest as More. None while it has few fields, which the form shows as they are, and when the
     organization is not on the base organization. ``fields``: what the form edits, in order."""
-    if rt.screens or not enabled(catalog):
+    if rt.screen_names or not enabled(catalog):
         return None
     plain = [f for f in fields if not f.get("advanced")]
     if len(plain) <= SCREEN_AFTER:

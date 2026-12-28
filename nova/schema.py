@@ -374,6 +374,16 @@ record follows, is not retired. A type with no ``from`` is as it was.
 
 A path may use ``*`` for every item of a list (``participant.*.actor``).
 
+Screens. A record has any number of screens, each under a name: what a form shows, in what tabs and order. Three names are
+the actions, ``create``, ``edit`` and ``view``; the rest are whatever the organization needs (``triage``, ``sign-off``). A type
+draws one for itself alone (``screen``: its id, the actions it is shown for in ``on``, its tabs) or takes one that several types
+share, a definition of its own (``nova/screens.py``), in ``screens``: a name and the shared screen it means.
+
+    "screens": {"create": "case-intake", "edit": "case-intake", "sign-off": "case-sign-off"}
+
+A name has one screen. With none for an action, its form shows every field. Which screen has a name on a record is asked of the
+hub (``CatalogMixin.screen_for``), never of the type.
+
 Inheritance. A type may extend another (``extends = "<Type>"``): one of the core's base types, or any type of the
 hub. The core ships abstract base types (``nova/base/*.json``: ``Subject``, ``Booking``, ``Page``) that say what the
 core and its modules need from a record, and nothing about any organization. A type that extends one says which of its fields
@@ -432,8 +442,8 @@ definition is its parent's as in force, with what it says itself merged in.
 - Its own when it says one, else its parent's: workflow (the one that walks its records: a kind of record that walks a
   workflow of its own, over the same lifecycle states, names it; the parent's workflow, and a scope's choice of one,
   do not apply to it), summary, title, short_title, order, layout, navigator, alert, its
-  screens (one of the same id replaces the parent's; a parent's screen it keeps gets a last tab, its label, of the
-  fields it adds) and key. A type that sets no key shares its parent's, and so
+  screens (one of the same id, or for the same name, replaces the parent's; a parent's screen it keeps, shared or not, gets a
+  last tab, its label, of the fields it adds) and key. A type that sets no key shares its parent's, and so
   the counter its records' keys are given from.
 - Narrowed: ``owner``: a type under it names some of its parent's owners (a subset), never others.
 - Narrowed: the lifecycle's moves (``_lifecycle_narrowed``). A ``[lifecycle]`` of only ``transition`` and
@@ -582,6 +592,22 @@ class Members(NamedTuple):
 
 
 @dataclass
+class Screen:
+    """One screen of a record as what draws it reads it: tabs, each a label and the names of the fields on it. A type's own
+    (``RecordType.own_screen``: no title) and one that several types share (``nova/screens.py``) read the same."""
+    id: str
+    title: str = ""
+    summary: str = ""
+    tabs: list[dict] = field(default_factory=list)  # [{"label", "fields": [names]}]
+    source: str = ""
+
+    @property
+    def fields(self) -> list[str]:
+        """The names of the fields on it, in its order."""
+        return [n for t in self.tabs for n in t["fields"]]
+
+
+@dataclass
 class RecordType:
     id: str
     label: str
@@ -610,7 +636,10 @@ class RecordType:
     short_title: str | None = None  # how it is named in navigation (tab title, crumbs, headings, tooltips); else title
     key: str = ""  # the start of its records' keys (ENG-12): set, or default_key(label); none when keyed ``key_from``
     key_from: dict | None = None  # key = { from = "client.code" }: {field, path, code, target}: _check_key_from
-    screens: dict = field(default_factory=dict)  # id -> {"id", "on": [ops], "tabs": [{"label", "fields": [names]}]}
+    screens: dict = field(default_factory=dict)  # id -> {"id", "on": [ops], "tabs": [{"label", "fields": [names]}]}: its own
+    shared_screens: dict = field(default_factory=dict)  # name -> the id of the shared screen (``nova/screens.py``) it means
+    screen_adds: dict = field(default_factory=dict)  # name -> the tabs that end a shared screen it takes from its parent: the
+    #   fields it and the types between add
     parent: str | None = None  # the path of a reference to its own type: its records form a tree
     part_of: dict | None = None  # {"field", "path", "target"}: the reference to the one record that owns it, for a type
     #   whose records are reached only through their owner (``part_of``, or ``owner`` with ``hidden = true``)
@@ -654,10 +683,22 @@ class RecordType:
     doc: dict = field(default_factory=dict, repr=False, compare=False)  # its definition merged with its parents'
     chain: tuple = field(default=(), repr=False, compare=False)  # ((id, version, sha), ...): itself and its parents
 
-    def screen(self, op: str) -> list[dict] | None:
-        """The tabs of the screen shown to create, edit or view a record (None: no screen says, so every field)."""
-        sc = next((s for s in self.screens.values() if op in s["on"]), None)
-        return sc["tabs"] if sc else None
+    def own_screen(self, name: str) -> Screen | None:
+        """The screen of its own under a name: the one shown for that action, else the one of that id. A shared screen may have the
+        name instead, so what draws a form asks the hub (``CatalogMixin.screen_for``)."""
+        sc = next((s for s in self.screens.values() if name in s["on"]), None) if name in OPS else self.screens.get(name)
+        return Screen(id=sc["id"], tabs=sc["tabs"]) if sc else None
+
+    @property
+    def screen_names(self) -> list[str]:
+        """The names its records' screens are under: the actions first, then the others as its text gives them."""
+        said = [*(op for s in self.screens.values() for op in s["on"]), *(i for i in self.screens if i not in OPS),
+                *self.shared_screens]
+        return [*(op for op in OPS if op in said), *(n for n in dict.fromkeys(said) if n not in OPS)]
+
+    def own_field_name(self, name: str) -> str | None:
+        """What it calls the field a screen names: a field of its own, or a base field's by what holds it (``subject``)."""
+        return _own_name(name, {f["name"] for f in self.fields}, self.base_map)
 
     @property
     def depth(self) -> int:
@@ -821,7 +862,8 @@ RESERVED_SEGMENTS = frozenset({"new", "export", "edit", "move", "sign", "attach"
 KEYS = {
     "": {"id", "label", "plural", "scheme", "subject", "strict", "object_references", "date", "flag", "flag_tones", "version", "alert", "active",
          "order",
-         "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "parent",
+         "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "screens",
+         "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key",
          "navigator", "layout", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
          "package", "period", "closing", "check", "contact", "followers", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
@@ -1804,6 +1846,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
             problems.append(f"lifecycle.transition to {t['to']!r}: sign {t['sign']!r} is not one of its signatures' "
                             f"meanings ({', '.join(repr(g['meaning']) for g in sigs) or 'none'})")
     screens = _screens(doc, fields, base_map, lc, problems)
+    shared = _shared_screens(doc, screens, problems)
     moved = {f["name"] for f in fields if f.get("by") == "move"}  # a later step's: given only by its move
     asked = {n for t in (lc or {}).get("transition", []) for n in t["asks"]}
     if parent is not None:  # its parent's, which a move it drops asked for (``_lifecycle_narrowed``): a field stays
@@ -1829,6 +1872,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                     lifecycle=lc, summary=str(doc.get("summary", "")), source=source, signatures=sigs,
                     abstract=abstract, extends=parent.id if parent else base.id if base else None, base_map=base_map,
                     title=doc.get("title"), short_title=doc.get("short_title"), screens=screens,
+                    shared_screens=shared, screen_adds=_screen_adds(parent, own, shared),
                     ancestors=(parent.id, *parent.ancestors) if parent else (base.id, *base.ancestors) if base else (),
                     base=base.id if base else None, doc=doc)
     kin = {tid, *rt.ancestors}  # its own kind: itself and the types above it
@@ -3225,6 +3269,76 @@ def _check_field_classes(rt: RecordType) -> list[str]:
     return problems
 
 
+def _own_name(name: str, names, base_map: dict) -> str | None:
+    if name in names:
+        return name
+    m = base_map.get(name) or {}
+    return m["fields"][0] if len(m.get("fields", [])) == 1 else None
+
+
+def screen_tabs(said: list[dict], where: str, problems: list, resolve, into: list[dict] | None = None) -> list[dict]:
+    """The tabs of a screen as written, read: ``[{"label", "fields": [names]}]``, added to ``into``. The one reader of a tab,
+    for a type's own screen and for one several types share (``nova/screens.py``). Two tabs of the same label are one.
+    ``resolve``: the name of the field a tab names, or None when there is none."""
+    tabs = [] if into is None else into
+    for t in said:
+        label, names = str(t.get("label") or ""), []
+        problems += _unknown(f"{where} tab {label!r}", t, "tab")
+        tf = t.get("fields", []) or []
+        if not _strings(tf):
+            problems.append(f"{where} tab {label!r}: fields is a list of field names")
+            tf = []
+        for n in tf:
+            r = resolve(str(n))
+            if r is None:
+                problems.append(f"{where}: there is no field {n!r}")
+            elif r not in names:
+                names.append(r)
+        tab = next((x for x in tabs if x["label"] == label), None)
+        if tab is not None:
+            tab["fields"] += [n for n in names if n not in tab["fields"]]
+        else:
+            tabs.append({"label": label, "fields": names})
+    return tabs
+
+
+def left_off_create(fields: list[dict], lc: dict | None, shown: set) -> list[str]:
+    """The required fields a create screen that shows ``shown`` leaves out, which would make every new record fail: not the
+    state, which its lifecycle gives, nor a field given by the ones inside it (given and family fill the name)."""
+    paths = [f["path"] for f in fields if f["name"] in shown]
+    return [f["name"] for f in fields if f["required"] and f["name"] not in shown and f["name"] != (lc or {}).get("field")
+            and not any(q.startswith(f["path"] + ".") for q in paths)]
+
+
+def _shown_for(sc: dict):
+    """The actions a type's own screen is shown for, as written: what ``on`` says, else its id when that is one."""
+    on = sc.get("on", [sc.get("id")] if sc.get("id") in OPS else [])
+    return [on] if isinstance(on, str) else on
+
+
+def _shared_screens(doc: dict, screens: dict, problems: list) -> dict[str, str]:
+    """``screens``: the names its records have a shared screen under, and which. Whether there is such a screen, and whether the
+    type can show it, is the hub's to check (``CatalogMixin._screen_problems``)."""
+    said, out = doc.get("screens"), {}
+    if said is None:
+        return out
+    if not isinstance(said, dict):
+        problems.append('screens: each name its records have a shared screen under, and the id of that screen, as in "screens": '
+                        '{"create": "case-intake"}')
+        return out
+    for name, sid in said.items():
+        own = next((s["id"] for s in screens.values() if name in s["on"] or name == s["id"]), None)
+        if not SCREEN_ID.fullmatch(str(name)):
+            problems.append(f"screens: {name!r} is not a name for a screen (lower case letters, digits and -)")
+        elif not isinstance(sid, str) or not SCREEN_ID.fullmatch(sid):
+            problems.append(f"screens: {name}: the id of a shared screen, not {sid!r}")
+        elif own is not None:
+            problems.append(f"screens: {name} is its own screen {own} already: a name has one screen")
+        else:
+            out[name] = sid
+    return out
+
+
 def _screens(doc: dict, fields: list[dict], base_map: dict, lc: dict | None, problems: list) -> dict:
     """``[[screen]]``: which fields a form shows, in what tabs and order, for an operation (``on = ["create"]``) or a
     lifecycle move (``screen = "<id>"`` on the transition). The field's own settings (required, help, choices) stay
@@ -3233,10 +3347,7 @@ def _screens(doc: dict, fields: list[dict], base_map: dict, lc: dict | None, pro
     byname = {f["name"]: f for f in fields}
 
     def resolve(n):
-        if n in byname:
-            return n
-        m = base_map.get(n) or {}
-        return m["fields"][0] if len(m.get("fields", [])) == 1 else None
+        return _own_name(n, byname, base_map)
     out: dict = {}
     for s in _tables(doc, "screen", problems, "screen"):
         sid = str(s.get("id") or "")
@@ -3245,8 +3356,7 @@ def _screens(doc: dict, fields: list[dict], base_map: dict, lc: dict | None, pro
             problems.append(f"screen: {sid!r} is not a screen id (lower case letters, digits and -)")
             continue
         sc = out.setdefault(sid, {"id": sid, "on": [], "tabs": []})
-        on = s.get("on", [sid] if sid in OPS else [])
-        on = [on] if isinstance(on, str) else on
+        on = _shown_for(s)
         if not _strings(on):
             problems.append(f"screen {sid}: on is a list of {', '.join(OPS)}")
             on = []
@@ -3258,42 +3368,22 @@ def _screens(doc: dict, fields: list[dict], base_map: dict, lc: dict | None, pro
         tabs = _tables(s, "tab", problems, f"screen {sid} tab")
         if "fields" in s:
             tabs.insert(0, {"label": s.get("label", ""), "fields": s["fields"]})
-        for t in tabs:
-            label, names = str(t.get("label") or ""), []
-            problems += _unknown(f"screen {sid} tab {label!r}", t, "tab")
-            tf = t.get("fields", []) or []
-            if not _strings(tf):
-                problems.append(f"screen {sid} tab {label!r}: fields is a list of field names")
-                tf = []
-            for n in tf:
-                r = resolve(str(n))
-                if r is None:
-                    problems.append(f"screen {sid}: there is no field {n!r}")
-                elif r not in names:
-                    names.append(r)
-            tab = next((x for x in sc["tabs"] if x["label"] == label), None)
-            if tab is not None:
-                tab["fields"] += [n for n in names if n not in tab["fields"]]
-            else:
-                sc["tabs"].append({"label": label, "fields": names})
+        screen_tabs(tabs, f"screen {sid}", problems, resolve, sc["tabs"])
     for op in OPS:
         owners = [s["id"] for s in out.values() if op in s["on"]]
         if len(owners) > 1:
             problems.append(f"screen: {' and '.join(owners)} are both shown to {op}; one screen per operation")
     create = next((s for s in out.values() if "create" in s["on"]), None)
     if create is not None:
-        on_it = {n for t in create["tabs"] for n in t["fields"]}
-        paths = [byname[n]["path"] for n in on_it]
-        state = lc["field"] if lc else None
-        for f in fields:  # a required field missing from the create screen would make every new record fail
-            inside = any(q.startswith(f["path"] + ".") for q in paths)  # given and family fill the name
-            if f["required"] and f["name"] not in on_it and f["name"] != state and not inside:
-                problems.append(f"screen {create['id']}: {f['name']} is required, so the create screen shows it")
+        problems += [f"screen {create['id']}: {n} is required, so the create screen shows it"
+                     for n in left_off_create(fields, lc, {n for t in create["tabs"] for n in t["fields"]})]
     for t in (lc or {}).get("transition", []):
         if t["screen"] is not None:
             sc = out.get(str(t["screen"]))
             if sc is None:
-                problems.append(f"lifecycle.transition to {t['to']!r}: there is no screen {t['screen']!r}")
+                shared = isinstance(doc.get("screens"), dict) and t["screen"] in doc["screens"]
+                problems.append(f"lifecycle.transition to {t['to']!r}: there is no screen {t['screen']!r}"
+                                + (" of its own (screen): a move does not open one it shares (screens)" if shared else ""))
             else:
                 t["asks"] = [n for tab in sc["tabs"] for n in tab["fields"]] + t["asks"]
         def ok(names):
@@ -3643,6 +3733,8 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
                 problems.append(f"one_file is {parent.id}'s: a type under it holds one file too, it cannot say otherwise")
             else:
                 out[k] = v
+        elif k == "screens" and isinstance(v, dict) and isinstance(pdoc.get(k), dict):  # by name: its own win
+            out[k] = {**pdoc[k], **v}
         elif k == "instead_of" and isinstance(v, dict) and isinstance(pdoc.get(k), dict):
             out[k] = _instead_of_merged(pdoc[k], v)
         elif k not in ADDED_KEYS and k != "extends":
@@ -3700,15 +3792,45 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
                 what = {"signature": "signatures", "link": "links"}[k]
                 problems.append(f"{k} {x.get(name)!r} is {parent.id}'s: a type under it adds {what}, never changes one")
         out[k] = [m for m in merged if m is not None]
-    added = [x["name"] for x in own.get("field") or [] if isinstance(x, dict) and isinstance(x.get("name"), str)
-             and parent.field(x["name"]) is None and not x.get("advanced")]
-    if added and isinstance(out.get("screen"), list):  # a screen it takes from its parent shows its own fields too
+    tab = _added_tab(parent, own)
+    if tab and isinstance(out.get("screen"), list):  # a screen it takes from its parent shows its own fields too
         mine = {x.get("id") for x in own.get("screen") or [] if isinstance(x, dict)}
-        tab = {"label": str(own.get("label") or default_label(str(own.get("id") or ""))), "fields": added}
         out["screen"] = [{**sc, "tab": [*sc.get("tab", []), tab]}
                          if isinstance(sc, dict) and sc.get("id") not in mine and isinstance(sc.get("tab", []), list)
                          else sc for sc in out["screen"]]
-    return out, problems
+    return _one_screen_a_name(out, own), problems
+
+
+def _added_tab(parent: RecordType, own: dict) -> dict | None:
+    """The tab a type's own fields are shown in on a screen it takes from its parent: its label, and the fields it adds."""
+    added = [x["name"] for x in own.get("field") or [] if isinstance(x, dict) and isinstance(x.get("name"), str)
+             and parent.field(x["name"]) is None and not x.get("advanced")]
+    return {"label": str(own.get("label") or default_label(str(own.get("id") or ""))), "fields": added} if added else None
+
+
+def _screen_adds(parent: RecordType | None, own: dict, shared: dict) -> dict[str, list[dict]]:
+    """For each shared screen a type takes from its parent under a name, the tabs that end it on this type: its parent's, then
+    its own (``_added_tab``). One it names itself shows what it says and no more."""
+    if parent is None:
+        return {}
+    tab, mine = _added_tab(parent, own), own.get("screens") if isinstance(own.get("screens"), dict) else {}
+    out = {name: [*parent.screen_adds.get(name, []), *([tab] if tab else [])] for name in shared if name not in mine}
+    return {name: tabs for name, tabs in out.items() if tabs}
+
+
+def _one_screen_a_name(doc: dict, own: dict) -> dict:
+    """A merged definition in which the screen a type says for an action, its own or a shared one, takes the place of its
+    parent's of the other sort. What the type itself says twice is left, and refused (``_shared_screens``)."""
+    drawn = [x for x in own.get("screen") or [] if isinstance(x, dict)] if isinstance(own.get("screen"), list) else []
+    ids = {x.get("id") for x in drawn}
+    ops = {op for x in drawn for op in (_shown_for(x) if _strings(_shown_for(x)) else [])}
+    named = own.get("screens") if isinstance(own.get("screens"), dict) else {}
+    if isinstance(doc.get("screens"), dict):
+        doc["screens"] = {n: sid for n, sid in doc["screens"].items() if n in named or n not in ops | ids}
+    if named and isinstance(doc.get("screen"), list):
+        doc["screen"] = [{**x, "on": [op for op in _shown_for(x) if op not in named]}
+                         if isinstance(x, dict) and x.get("id") not in ids and _strings(_shown_for(x)) else x for x in doc["screen"]]
+    return doc
 
 
 def _instead_of_merged(theirs: dict, mine: dict) -> dict:
@@ -4803,12 +4925,12 @@ def form_fields(rt: RecordType, moves: bool = False) -> list[dict]:
 IN_PLACE = ("string", "text", "number", "decimal", "boolean", "date", "datetime", "choice", "member", "reference")
 
 
-def in_place_fields(rt: RecordType) -> list[dict]:
+def in_place_fields(rt: RecordType, screen=None) -> list[dict]:
     """The fields a person may change in a list (a view's ``edit``): those its edit form offers (``form_fields``, and only
-    those on the type's own edit screen where it has one) that hold one plain value. Never the state (a move changes it),
-    nor where a record is kept (its owner, its parent, what it is part of) or its place in a manual order."""
-    screen = rt.screen("edit")
-    shown = {n for t in screen for n in t["fields"]} if screen is not None else None
+    those on ``screen``, its records' edit screen, where they have one: ``CatalogMixin.screen_for``) that hold one plain value.
+    Never the state (a move changes it), nor where a record is kept (its owner, its parent, what it is part of) or its place in a
+    manual order."""
+    shown = set(screen.fields) if screen is not None else None
     kept = {(rt.owner or {}).get("path"), (rt.part_of or {}).get("path"), rt.parent,
             (rt.field(rt.parent) or {}).get("path") if rt.parent else None}
     return [f for f in form_fields(rt) if f["type"] in IN_PLACE and not f.get("list") and "*" not in f["path"]
@@ -4816,10 +4938,10 @@ def in_place_fields(rt: RecordType) -> list[dict]:
             and "*" not in (f.get("target") or ()) and (shown is None or f["name"] in shown)]
 
 
-def in_place(rt: RecordType, path: str) -> dict | None:
+def in_place(rt: RecordType, path: str, screen=None) -> dict | None:
     """The field a list's column shows (named by its name or its path), when it is one of ``in_place_fields``."""
     f = rt.field(path) or next((g for g in rt.fields if g["path"] == path), None)
-    return next((g for g in in_place_fields(rt) if g is f), None)
+    return next((g for g in in_place_fields(rt, screen) if g is f), None)
 
 
 def list_columns(rt: RecordType) -> list[dict]:

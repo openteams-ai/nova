@@ -53,6 +53,7 @@ is behind a button above the page.
 | Workflows | `/workflows` | how work moves: draw it in the diagram editor, or edit its JSON |
 | Record types | `/define/types` | what you keep records of: fields, lifecycle states, signature meanings. A type's page opens on a preview of its states and its create form, with what the workflow writes and what a move asks for below it. A proposed version shows the same preview before it is approved: a field that is new, changed or moved says so in its label, removed fields are listed after the form, and the text's changes fold under it |
 | Record structure | `/define/structure` | what is part of what, and the links between records. A type with several owners is drawn once, under the first, and names the others; dragging it onto one more adds that one, and its panel is where one is taken away |
+| Screens | `/define/screens` | what the forms and pages of several record types show, in what tabs and order. A screen is changed once, for every type that uses it, and its page says which do |
 | Views | `/define/views` | boards, tables and dashboards |
 | Blocks | `/blocks` | reusable steps: Python, an agent prompt, or a call to an outside engine |
 | Gates | `/define/gates` | what has to hold before a record takes a way out of a state ([Writing workflows](workflows.md#gates-what-has-to-hold-before-a-record-takes-a-way-out)) |
@@ -805,6 +806,9 @@ its `email` field is narrowed here: write only what changes):
 - The fields of a core base type (`Page`'s title) show the same way. A screen, a unique key or a move can name any field
   the type has, inherited ones and the `owned_by` of a type with an `owner` included, and **Add screen** starts the create
   screen with every field a record must have.
+- A screen drawn in the builder is that type's own. One that several types use is a definition of its own, under **Screens**:
+  the type names it in its text (`"screens": {"create": "case-intake"}`; docs/overlays.md, "Screens"), and the builder says
+  which it uses and carries them along.
 - A record type is changed in three views, **Form**, **Preview** and **Text**, a button for each on top of the page. Each
   carries what you have so far to the next, and nothing is stored until you propose it. The preview is the one its
   approver reads: the states, the create form, and what changes from the version in force marked on the fields. A draft

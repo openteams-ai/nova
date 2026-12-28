@@ -1549,10 +1549,10 @@ class RecordPages:
 
     def _new_files(self, rt, me, preview: bool = False) -> list[dict]:
         """The attachment fields a new record's form takes a file for: shown, at a path a form writes, not a
-        workflow's, of a class the member may write (a type's ``preview`` has them all), and on the type's create
-        screen when it has one."""
-        screen = rt.screen("create")
-        named = {n for t in screen for n in t["fields"]} if screen is not None else None
+        workflow's, of a class the member may write (a type's ``preview`` has them all), and on its create screen when it
+        has one (``CatalogMixin.screen_for``)."""
+        screen = self.hub.screen_for(rt, "create")
+        named = set(screen.fields) if screen is not None else None
         hidden = set() if preview else {f["name"] for f in visibility.hidden_fields(self.hub, me, rt, write=True)}
         return [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"])
                 and f.get("show", True) is not False and schema.written_by(rt, f) == "anyone" and f["name"] not in hidden
@@ -1638,18 +1638,21 @@ class RecordPages:
                            + (f"<ul class='tree'>{''.join(items)}</ul>" if items else "") + note + "</section>")
         return "".join(out)
 
-    def _on_screen(self, rt, op: str) -> list[dict] | None:
-        """The tabs of the type's screen for ``op``, each with the editable fields it shows (None: no screen)."""
+    def _on_screen(self, rt, op: str, rec: dict | None = None) -> list[dict] | None:
+        """The tabs of a record's screen for ``op`` (``CatalogMixin.screen_for``), each with the editable fields it shows (None: no
+        screen)."""
         editable = {f["name"]: f for f in self._editable(rt)}
-        tabs = rt.screen(op)
+        screen = self.hub.screen_for(rt, op, rec)
+        tabs = screen.tabs if screen is not None else None
         if tabs is None and op in ("create", "edit"):  # none of its own: one built from its fields (``nova/defaults.py``)
             tabs = defaults.screen(self.hub, rt, list(editable.values()))
         if tabs is None:
             return None
         return [{"label": t["label"], "fields": [editable[n] for n in t["fields"] if n in editable]} for t in tabs]
 
-    def _advanced_off_screen(self, rt, op: str) -> list[dict]:
-        shown = {n for t in rt.screen(op) or [] for n in t["fields"]}
+    def _advanced_off_screen(self, rt, op: str, rec: dict | None = None) -> list[dict]:
+        screen = self.hub.screen_for(rt, op, rec)
+        shown = set(screen.fields) if screen is not None else set()
         return [f for f in self._editable(rt) if f.get("advanced") and f["name"] not in shown]
 
     def _tabbed(self, tabs: list[dict], draw, key: str, extra: str = "") -> str:
@@ -1695,12 +1698,12 @@ class RecordPages:
         return inputs
 
     def _inputs(self, rt, rec, me, op: str = "edit", skip=(), files: str = "", draw=None) -> str:
-        """The form's controls: the type's screen for ``op`` (create, edit) in its tabs, or, with no screen, every
+        """The form's controls: the record's screen for ``op`` (create, edit) in its tabs, or, with no screen, every
         field with the pack's ``advanced`` ones (whole structures, as JSON) folded away below. ``skip``: names of
         fields the form does not offer (a part's owner, set already). ``files``: the file boxes, which end the form's
         first part (before Next). ``draw``: how a field is drawn in place of ``_form_input``, in a type's preview, where the
         tabs are groups one under the other."""
-        tabs = self._on_screen(rt, op)
+        tabs = self._on_screen(rt, op, rec if op == "edit" else None)
         rec = {"resourceType": rt.id, **rec} if rec else rec  # (a new record's seed names its type: its scope's team)
         if skip:
             tabs = [{**t, "fields": [f for f in t["fields"] if f["name"] not in skip]} for t in tabs] \
@@ -1711,7 +1714,7 @@ class RecordPages:
         if tabs is not None:
             out = self._tabbed(tabs, draw, key, files)
             if op == "edit":  # the whole values (as JSON) stay in reach below the screen, as without one
-                adv = "".join(draw(f) for f in self._advanced_off_screen(rt, op))
+                adv = "".join(draw(f) for f in self._advanced_off_screen(rt, op, rec))
                 if adv:
                     out += f'<details class="advanced"><summary>All values, as JSON</summary>{adv}</details>'
             return out
@@ -1802,10 +1805,11 @@ class RecordPages:
                 return False, None
         data = {}
         fields = self._editable(rt, moves=only is not None)  # ``only``: a move's screen, which gives what it decides
-        if only is None and op is not None and rt.screen(op) is not None:
-            only = [n for t in rt.screen(op) for n in t["fields"]]
+        screen = self.hub.screen_for(rt, op, before) if only is None and op is not None else None
+        if screen is not None:
+            only = screen.fields
             if op == "edit":
-                only += [f["name"] for f in self._advanced_off_screen(rt, op)]
+                only += [f["name"] for f in self._advanced_off_screen(rt, op, before)]
         if only is not None:
             fields = [f for f in fields if f["name"] in only]
         if before is not None and before.get("id"):   # where a record is kept is changed by a move, not by a save
@@ -3739,11 +3743,11 @@ class RecordPages:
                     empty.append(f["label"])
                 return ""
             return self._kv_row(f, face)
-        view = rt.screen("view")
-        if view is not None:  # the type's view screen: its tabs as headed groups, its fields in its order
+        view = hub.screen_for(rt, "view", rec)
+        if view is not None:  # the record's view screen: its tabs as headed groups, its fields in its order
             fields = "".join((f"<tr><th colspan=2 scope=colgroup class='group'>{e(t['label'])}</th></tr>"
-                              if t["label"] and len(view) > 1 else "") + "".join(row(rt.field(n)) for n in t["fields"])
-                             for t in view)
+                              if t["label"] and len(view.tabs) > 1 else "") + "".join(row(rt.field(n)) for n in t["fields"])
+                             for t in view.tabs)
         else:
             fields = "".join(row(f) for f in rt.fields if f.get("show", True) is not False and not f.get("advanced")
                              and not (lc and f["path"] == lc["path"])

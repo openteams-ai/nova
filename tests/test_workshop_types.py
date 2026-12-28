@@ -128,7 +128,7 @@ def test_a_create_form_is_plain_inputs_and_starts_the_record(workshop, rtype):
     assert code == 200, page
     form = page.split('id="new"', 1)[1].split("</form>", 1)[0]
     assert 'class="mono"' not in form and "<small>JSON</small>" not in form  # nothing typed as JSON
-    shown = [n for t in rt.screen("create") for n in t["fields"]]
+    shown = [n for t in rt.own_screen("create").tabs for n in t["fields"]]
     for name in shown:
         f = rt.field(name)
         assert not f["advanced"] and f["type"] not in ("object", "json"), f"{rtype}.{name}"

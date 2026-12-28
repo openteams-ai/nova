@@ -25,7 +25,7 @@ class TypePreview:
     def type_preview(self, rt, was=None) -> str:
         """The type ``rt`` as a preview: its states, its create form, and what that form does not ask for. ``was``: the type it
         would replace: each field that differs says how, and the fields it no longer has are listed after the form."""
-        changes = type_changes.compare(was, rt) if was is not None else None
+        changes = type_changes.compare(was, rt, self.hub.screen_for) if was is not None else None
         drawn: set[str] = set()   # the fields that have a control in it, where their marks are read
 
         def field(f: dict, mode: str, *notes: str) -> dict:
