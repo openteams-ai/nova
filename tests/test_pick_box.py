@@ -28,7 +28,7 @@ from test_office_mentions import _page
 from test_workflow_editor_in_browser import FOCUS, Driven, editing, model, pick
 
 TEAM = f"/team/{AGENT}"
-SKILLS, READS = '[data-pick="Skills it has"] + .pick', '[data-pick="What it may look in"] + .pick'
+SKILLS, READS = '[data-pick-list="Skills it has"] + .pick', '[data-pick-list="What it may look in"] + .pick'
 SKILL, CONTEXT = "#wf-panel [data-k=skill]", "#wf-panel [data-k~=context]"
 
 
@@ -44,14 +44,14 @@ def suggest(hub, q, who="priya"):
 
 
 @contextlib.contextmanager
-def opened(hub, path, who="sophie", window=(1280, 900)):
+def opened(hub, path, who="sophie", window=(1280, 900), shows=".pick"):
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=True)))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
         with chrome_tab(f"http://127.0.0.1:{httpd.server_port}{path}", cookie=("nova_as", who), window=window, timeout=90) as (chrome, tab, _):
             page = Driven(chrome, tab)
             page.call("Runtime.enable")
-            page.until("document.querySelector('.pick')")
+            page.until(f"document.querySelector({json.dumps(shows)})")
             yield page
             thrown = [e for e in chrome.events if e.get("method") == "Runtime.exceptionThrown"]
             assert not thrown, f"the page threw: {thrown[0]['params']['exceptionDetails']}"
@@ -105,18 +105,18 @@ POSTS = "[...new FormData(document.querySelector('form[action$=\"/profile\"]')).
 # ------------------------------------------------------------------------------------------------------------ the pages
 def test_the_agent_s_page_gives_its_skills_and_what_it_reads_to_the_search_and_keeps_the_boxes_it_posts(firm):  # noqa: F811
     page = go(firm, "GET", TEAM)[1]
-    skills = page.split('data-pick="Skills it has"', 1)[1].split("</fieldset>", 1)[0]
+    skills = page.split('data-pick-list="Skills it has"', 1)[1].split("</fieldset>", 1)[0]
     titles = firm.skill_choices()
     assert len(titles) >= 2
     for sid, title in titles.items():   # each is one row of the control, found by its title and its id, over the box that posts it
         row = re.search(rf'<label [^>]*data-pick-row="{re.escape(html.escape(title))}" data-pick-about="{sid}">\s*<input [^>]*>', skills)
         assert row and f'type="checkbox" class="opt-input" name="skills" value="{sid}"' in row[0]
         assert (" checked" in row[0]) == (sid in firm.member(AGENT)["profile"]["skills"])
-    reads = page.split('data-pick="What it may look in"', 1)[1].split("</fieldset>", 1)[0]
+    reads = page.split('data-pick-list="What it may look in"', 1)[1].split("</fieldset>", 1)[0]
     assert 'data-pick-url="/api/sources/suggest" data-pick-add="answer_source"' in reads
     assert 'data-pick-row="Controlled documents"' in reads and 'data-words="Controlled documents in use"' in reads
     # with no script nothing is put out of sight: the boxes are the form
-    assert not re.search(r'data-pick="[^>]*\shidden', page)
+    assert not re.search(r'data-pick-list="[^>]*\shidden', page)
 
 
 def test_the_editor_is_given_the_types_a_step_may_search_and_the_words_of_the_sources_it_names(firm):  # noqa: F811
@@ -247,8 +247,8 @@ def test_a_frame_is_searched_for_and_given_at_the_version_chosen(yard, registry)
     everyone(hub, "house-words@1")
     registry.publish("house-words", "2", "## Terminology\n\n- **berth**: a place at the quay\n")
     go(hub, "POST", "/settings/frames/look", {}, who="una")
-    box = '[data-pick="Frames given"] + .pick'
-    posts = "new FormData(document.querySelector('[data-pick]').closest('form')).getAll('frame').filter(Boolean)"
+    box = '[data-pick-list="Frames given"] + .pick'
+    posts = "new FormData(document.querySelector('[data-pick-list]').closest('form')).getAll('frame').filter(Boolean)"
     with opened(hub, "/settings/frames", who="una") as page:
         assert chips(page, box) == ["house-words, version 1 (given now)"] and page.run(posts) == ["house-words@1"]
         page.click(f'{box} button[aria-label^="Take off house-words"]')
@@ -336,3 +336,12 @@ def test_a_decision_is_offered_no_records_and_a_problem_in_what_it_searches_lead
         page.key("Backspace")                                        # what it no longer may have is still shown, and taken off
         assert chips(page, CONTEXT) == [] and "sources" not in work(page, "review")
         page.until(f"!({about})")
+
+
+@pytest.mark.parametrize("path, shows, who", [(lambda h: "/records/" + space(h), ".otree .ot-pick", "priya"),   # a side tree's rows to select
+                                              (lambda h: "/workflows/dms-document", ".ng [data-pick]", "sophie")])   # a diagram's parts
+def test_what_else_a_page_lets_a_person_pick_is_not_made_a_search(firm, path, shows, who):
+    """A tree's rows and a diagram's parts have a ``data-pick`` of their own: only a ``data-pick-list`` is made a search."""
+    with opened(firm, path(firm), who, shows=shows) as page:
+        assert page.run(f"document.querySelectorAll({json.dumps(shows)}).length") > 0
+        assert page.run("[...document.querySelectorAll('.pick')].filter((x) => !(x.previousElementSibling || x).matches('[data-pick-list]')).length") == 0

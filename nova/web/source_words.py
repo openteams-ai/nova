@@ -191,7 +191,7 @@ def form(hub, me: dict, sources) -> str:
             f'<p class="muted">When someone mentions it, besides the record it is asked on, the agent may look in what is '
             f'chosen here. With nothing chosen, it reads the record only. It finds only what it and the '
             f'person who asked may both read.</p>'
-            f'<div class="pick-from" data-pick="What it may look in" data-pick-hint="Search types and records" '
+            f'<div class="pick-from" data-pick-list="What it may look in" data-pick-hint="Search types and records" '
             f'data-pick-url="/api/sources/suggest" data-pick-add="answer_source">{listing}</div>{also}</fieldset>')
 
 

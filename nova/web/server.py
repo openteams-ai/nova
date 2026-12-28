@@ -6668,7 +6668,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                        f'{self._model_picks(mid, prof)}'
                        f'<fieldset class="choices options"><legend>Highest risk it may take</legend>{risks}</fieldset>'
                        f'{self._thinking_picks(mid, prof)}'
-                       f'<fieldset class="choices options"><legend>Skills</legend><div class="pick-from" data-pick="Skills it has" '
+                       f'<fieldset class="choices options"><legend>Skills</legend><div class="pick-from" data-pick-list="Skills it has" '
                        f'data-pick-hint="Search skills">{boxes}</div></fieldset>'
                        f'<fieldset class="choices options"><legend>Records</legend><label class="radio multi">'
                        f'<input type="checkbox" class="opt-input" name="direct_writes" value="1"'

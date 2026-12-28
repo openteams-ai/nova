@@ -2054,12 +2054,12 @@ function pickBox(o) {
   return box;
 }
 
-// The same control over a form's own controls ([data-pick]: what it is called): each [data-pick-row] is one thing to choose, a box to
+// The same control over a form's own controls ([data-pick-list]: what it is called): each [data-pick-row] is one thing to choose, a box to
 // tick (with, for some, a second one that narrows it: data-words) or a list of its versions. They stay in the form, out of sight,
 // and are what it posts, so without this script the form is what it was. data-pick-url finds more things, each chosen one posted as
 // data-pick-add.
 function pickLists(root) {
-  root.querySelectorAll("[data-pick]").forEach((from) => {
+  root.querySelectorAll("[data-pick-list]").forEach((from) => {
     if (from.dataset.ready) return;
     from.dataset.ready = "1";
     const things = [...from.querySelectorAll("[data-pick-row]")].map((row) => {
@@ -2075,7 +2075,7 @@ function pickLists(root) {
     const changed = () => from.dispatchEvent(new Event("change", { bubbles: true }));
     const added = [];   // what the search found and was chosen: {value, words, input}
     from.hidden = true;
-    from.after(pickBox({ label: from.dataset.pick, hint: () => from.dataset.pickHint, url: from.dataset.pickUrl, options: () => things,
+    from.after(pickBox({ label: from.dataset.pickList, hint: () => from.dataset.pickHint, url: from.dataset.pickUrl, options: () => things,
       chosen: () => ways.filter((w) => w.is()).concat(added),
       add: (w) => {
         if (w.put) w.put(true);

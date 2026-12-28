@@ -486,7 +486,7 @@ class PolicyPages:
                        f'</label>{about}</div>')
         if not out:
             return '<p class="muted">The registry lists no Frame Nova may read.</p>'
-        return f'<div class="pick-from" data-pick="Frames given" data-pick-hint="Search Frames">{"".join(out)}</div>'
+        return f'<div class="pick-from" data-pick-list="Frames given" data-pick-hint="Search Frames">{"".join(out)}</div>'
 
     def frame_choices(self, f: dict, now: list[dict]) -> list[str]:
         """The Frames chosen in a form, as ``name@version``: those given now in the order they are given, then the others."""

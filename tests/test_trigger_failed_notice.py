@@ -16,11 +16,12 @@ OPEN = {"$in": ["open", "claimed"]}
 
 
 def listening(event="record.created:Customer", wid="greet-new", title="Greet the new", fields=None, **more):
-    """A workflow that starts on a record's event, whose start form asks what no customer holds."""
+    """A workflow that starts on a record's event, whose start form must have two things a customer may leave blank (a field
+    no customer has at all is refused by the check: ``tests/test_event_start_form.py``)."""
     return json.dumps({
         "id": wid, "title": title, "record": event.partition(":")[2], "trigger": {"event": event},
-        "input": fields or [{"name": "why", "label": "Why we greet", "type": "text", "required": True},
-                            {"name": "how", "label": "How we greet", "type": "text", "required": True}],
+        "input": fields or [{"name": "gender", "label": "Why we greet", "type": "text", "required": True},
+                            {"name": "contact", "label": "How we greet", "type": "text", "required": True}],
         "start": {"to": "greeting"},
         "state": [{"id": "greeting", "work": [{"id": "greet", "title": "Greet", "kind": "task",
                                                "fields": [{"name": "said", "type": "text"}]}]}, {"id": "done"}],
@@ -131,6 +132,6 @@ def test_a_type_s_own_workflow_that_walks_the_record_already_is_no_failure_to_te
     w = next(w for w in hub.workflows() if w["workflow"].id == "greet-new")
     rt = hub.record_type("Customer")
     monkeypatch.setattr(rt, "workflow", {"id": "greet-new"})
-    hub.engine.start(M(hub, "rana"), "greet-new", record=ref, inputs={"why": "x", "how": "y"}, via_automation=True)
+    hub.engine.start(M(hub, "rana"), "greet-new", record=ref, inputs={"gender": "x", "contact": "y"}, via_automation=True)
     hub.engine._trigger_failed(w, rt, ref, "updated", Invalid("already under way"), None)
     assert len(failed(hub, ref)) == 2 and "problems" not in failed(hub, ref)[-1]["data"] and not told(hub, ref)
