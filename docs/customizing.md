@@ -1038,6 +1038,7 @@ modules/visitors/
   workflows/*.json   workflows
   skills/*.json      skills
   blocks/*.json      blocks
+  prompts/*.json     ready-made prompts for a person's chat (below)
   pack.py            optional Python: actions, guards, stand-in answers
 ```
 
@@ -1121,6 +1122,30 @@ the module's text ([Overlays and modules](overlays.md)). A module can rename one
 A module can also read settings an organization gives it, under its own id in the organization's `organization` table
 (`organization.visitors`). Its code reads them from
 `hub.organization`; an organization that sets none gets what the module does by itself.
+
+### Ready-made prompts
+
+A prompt is a sentence a person can start a chat with instead of writing it. A chat that is connected over MCP and shows
+prompts lists them; in any other chat the person writes the sentence. A module ships them in `prompts/`, one file each:
+
+```json
+{
+  "id": "visitors-today",
+  "title": "Who is coming today",
+  "summary": "Today's visitors, and whom they come to see",
+  "argument": [{"name": "host", "summary": "only the visitors of this person"}],
+  "prompt": [
+    "List the visitors expected today, with the time and whom they come to see.",
+    "Only those who come to see {host}."
+  ]
+}
+```
+
+- `{host}` is where the argument goes. An argument with `"required": true` must be given; a line whose arguments were all
+  left out is left out too.
+- The id starts with the module's id. An overlay's prompt of the same id replaces the module's.
+- A prompt gives no access and runs nothing. The chat then calls the same tools, by the same rules, as for any sentence.
+- It is reviewed and put into force with the module's other files.
 
 ### Ship a module on its own
 
