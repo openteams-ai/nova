@@ -14,11 +14,13 @@ import difflib
 import hmac
 import contextlib
 import html
+import itertools
 import json
 import re
 import textwrap
 import threading
 import urllib.parse
+from collections import Counter
 from datetime import date, datetime, timedelta
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1674,32 +1676,38 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
     @staticmethod
     def _monograms(markup: str) -> str:
         """In the rail a link is its icon alone, and links that share an icon (the record types, the views, the saved
-        filters) would be identical squares: each of those gets a short monogram of its label, one or two letters,
-        different within its icon. A link whose icon is its own gets none."""
-        marks = re.findall(r"\x00([\w-]+)\x00(.*?)\x00", markup)
-        by: dict[str, list[str]] = {}
-        for icon, label in marks:
-            by.setdefault(icon, []).append(label)
-        chosen: dict[tuple[str, str], str] = {}
-        for icon, labels in by.items():
-            if len(labels) < 2:
-                continue
-            words = [re.findall(r"[A-Za-z0-9]+", html.unescape(l)) or ["?"] for l in labels]
-            tries = (lambda w: w[0][0], lambda w: (w[0][0] + w[1][0]) if len(w) > 1 else w[0][:2], lambda w: w[0][:2], lambda w: w[0][0] + w[0][-1],
-                     lambda w: w[0][:3])
-            taken: set[str] = set()
-            for label, w in zip(labels, words):
-                if (icon, label) in chosen:
-                    continue
-                for f in tries:
-                    m = f(w).upper()
-                    if m not in taken:
-                        break
-                taken.add(m)
-                chosen[(icon, label)] = m
-        return re.sub(r"\x00([\w-]+)\x00(.*?)\x00",
-                      lambda m: f'<span class="mono" aria-hidden="true">{e(chosen[(m.group(1), m.group(2))])}</span>'
-                      if (m.group(1), m.group(2)) in chosen else "", markup)
+        filters) would be identical squares: each of those gets a short monogram of its label, one or two letters, and no
+        two in the sidebar have the same one, whatever their icons (a type and a view of one name are two links). A word
+        that two or more links of an icon share ("Boat orders", "Boat parts") does not tell them apart, so it is left out
+        before the letters are picked, unless the label has no other. A link whose icon is its own gets none."""
+        mark = re.compile(r"\x00([\w-]+)\x00(.*?)\x00")
+        links = [(icon, re.findall(r"[^\W_]+", html.unescape(label).upper()) or ["?"]) for icon, label in mark.findall(markup)]
+        size = Counter(icon for icon, _ in links)
+        holders = Counter((icon, w) for icon, words in links for w in set(words))   # how many of an icon's links say a word
+        taken: set[str] = set()
+        chosen = []   # one for each link, in order: two links of one name and icon are still told apart
+        for icon, words in links:
+            tag = ""
+            if size[icon] > 1:
+                own = [w for w in words if holders[icon, w] == 1] or words
+                tag = next(t for t in App._monogram_tries(own) if t not in taken)
+                taken.add(tag)
+            chosen.append(tag)
+        tags = iter(chosen)
+        return mark.sub(lambda _: f'<span class="mono" aria-hidden="true">{e(t)}</span>' if (t := next(tags)) else "", markup)
+
+    @staticmethod
+    def _monogram_tries(words: list[str]):
+        """The monograms a label's words can have, the best first: the first letter, the initials of the first two words,
+        the first letter with each later one, then the first letter with a number, which never runs out."""
+        first = words[0][0]
+        yield first
+        if len(words) > 1:
+            yield first + words[1][0]
+        for letter in "".join(words)[1:]:
+            yield first + letter
+        for n in itertools.count(2):
+            yield f"{first}{n}"
 
     def _off_premises(self) -> dict[str, list[str]]:
         """Who works on organization data off the premises, and for which agents, by what the organization has listed (its
