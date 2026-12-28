@@ -477,6 +477,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                              "Cache-Control": "public, max-age=31536000, immutable"}, script
         if method == "GET" and (face := font_file(path)) is not None:  # the bundled fonts (nova/web/fonts, SIL OFL)
             return 200, {"Content-Type": "font/woff2", "Cache-Control": "public, max-age=604800"}, face
+        req["path"] = path = self.path_now(path)
         if not is_api:
             # a part is addressed under its owner (/clients/7f3a/line-items/b147): routed by its own address, and
             # shown by the nested one; its own address, asked for in a browser, goes to the nested one

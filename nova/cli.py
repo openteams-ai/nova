@@ -1414,7 +1414,9 @@ def cmd_module_plan(args):
     _say_other_version(hub, args.name)
     _say_other_publisher(hub, args.name)
     _say_unread(plan.get("unread"))
-    for key, what in (("clashes", "refused: not this module's"), ("new", "added, active"),
+    for key, what in (("clashes", "refused: not this module's"), ("handed_over", "handed over"),
+                      ("along", "upgraded with it: review it too"), ("code_names", "your code names what is handed over"),
+                      ("new", "added, active"),
                       ("remarked", "remarks only: put in force, no approval"),
                       ("changed", "proposed for approval"), ("kept", "proposed: the organization had changed it"),
                       ("pending", "already proposed, waiting"), ("removed", "retired: no longer in the module"),
@@ -1428,8 +1430,12 @@ def cmd_module_upgrade(args):
     hub = build_hub(args)
     out = hub.upgrade_module(_person(hub, args.as_member), args.name, _alone(hub, args))
     print(f"upgraded {out['module']} to {out['version']}")
+    for mid in out["along"]:
+        print(f"  and with it {mid} to {hub.module_version(mid)}")
     _say_unread(out.get("unread"))
     print(LIVE_HINT)
+    for new, n in (out.get("retyped") or {}).items():
+        print(f"  kept as {new}: {n} record(s) of the type it had before")
     for p in out["proposed"]:
         print(f"  proposed {p['kind']} {p['id']} v{p['version']}: another policy owner approves it")
 

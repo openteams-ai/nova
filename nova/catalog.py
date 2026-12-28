@@ -1032,7 +1032,9 @@ class CatalogMixin:
         return {t: m.field for t, m in reach.plan_of(self).scopes.items()}
 
     def family(self, tid: str) -> list[str]:
-        """A type and every type under it, abstract ones too: what naming the type takes in."""
+        """A type and every type under it, abstract ones too: what naming the type takes in (by the id it had before a
+        module renamed it, too)."""
+        tid = self.renamed_type(tid)
         return [t for t, rt in self.record_types().items() if rt.is_a(tid)] or [tid]
 
     def root_of(self, rt) -> str:
@@ -1329,7 +1331,12 @@ class CatalogMixin:
         if held:
             return [f"key: {held['type']} records were keyed {rt.key} ({held['key']}); a key stays with the type that "
                     f"gave it: give this type a key of its own"]
-        mine = self.db.records.find_one({"type": rt.id, "key": {"$type": "string"}}, fields=["key"])
+        # one that became this type's from another (``nova/retype.py``) keeps the key that one gave it
+        was = self.former_types(rt.id)
+        former = {getattr(self._def_get("type", r["type_id"], r["version"]), "key", None) for r in self.db.type_versions.find(
+            {"type_id": {"$in": was}, "status": "retired"}, fields=["type_id", "version"])} - {None} if was else ()
+        theirs = {"$not": {"$regex": f"^({'|'.join(map(re.escape, sorted(former)))})-[0-9]+$"}} if former else {}
+        mine = self.db.records.find_one({"type": rt.id, "key": {"$type": "string", **theirs}}, fields=["key"])
         if mine and mine["key"].rsplit("-", 1)[0] != rt.key:
             was = mine["key"].rsplit("-", 1)[0]
             return [f"key: its records are keyed {was} ({mine['key']}), and a type keeps its key (one that sets none "
@@ -2476,6 +2483,8 @@ class CatalogMixin:
         except (TypeError, ValueError, AttributeError, KeyError, IndexError) as exc:  # a shape the parser missed
             raise Invalid(f"the {DEFINITIONS[kind][2]} has problems",
                           [f"it is not shaped as expected ({type(exc).__name__}: {exc})"]) from None
+        if kind == "type":
+            self._not_renamed_away([d.id])
         return self._propose_edit(kind, actor, d.id, source, note, based_on=based_on, shortcut=shortcut, extra=extra)
 
     def approve(self, actor: dict, kind: str, did: str, version: int, meaning: str = "", alone: str = "") -> dict:

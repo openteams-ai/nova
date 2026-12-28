@@ -173,6 +173,7 @@ class Pack:
     access: dict = field(default_factory=dict)         # the overlay's ``access``: lists of groups for schemes, workflows (start, exits) and the organization (``check_access``)
     replaces_types: dict = field(default_factory=dict)  # a module's or connector's [module] replaces_types: new type id -> the id it had
     hand_over: list = field(default_factory=list)      # the overlay's ``hand_over``: definitions it had that a module it requires has now (``_hand_over``)
+    gives: list = field(default_factory=list)          # a module's [module] hand_over: record types it had that a module it requires has now (``_gives``)
     needs_groups: list = field(default_factory=list)   # a module's [module] needs_groups: the groups its definitions and code name, which the organization defines (``_needs_groups``)
     left_out: dict = field(default_factory=dict)       # the overlay's ``leave_out``: "workflows" / "types" / "views" -> the ids of its modules' it never installs
     settings: list = field(default_factory=list)       # the overlay's ``settings``: the groups of its own organization settings, each with a schema (``settings_schema``)
@@ -1348,6 +1349,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     if kind in ("module", "connector"):
         pack.replaces_types = _replaces_types(doc["organization"].get("replaces_types"), kind, pack_dir.name,
                                               pack.type_sources)
+        pack.gives = _gives(doc["organization"].get("hand_over"), kind, pack)
         pack.needs_groups = _needs_groups(doc["organization"].get("needs_groups"), f"the {kind} {pack_dir.name}")
     if kind == "connector":
         from .connectors import check_ids
@@ -1373,11 +1375,16 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         # a pack that builds on modules says so (``[organization] requires``): they are installed with it, first, whether
         # or not its ``modules`` (an overlay's) names them, so an overlay adds modules to them and never drops one
         listed = [m for m in pack.requires if m not in doc.get("modules", [])] + list(doc.get("modules", []))
-        pack.modules = [load_module(str((modules_at or {}).get(m, m)),
-                                    run_code=run_code if run_modules is None else run_modules and run_code) for m in listed]
+        def read(mid: str) -> Pack:
+            return load_module(str((modules_at or {}).get(mid, mid)), run_code=run_code if run_modules is None else run_modules and run_code)
+        pack.modules = [read(m) for m in listed]
+        for m in pack.modules:   # an upgraded module may build on one the overlay does not name: it is in force here, so it is read too
+            pack.modules += [read(r) for r in m.requires if r in (modules_at or {}) and r not in [x.id for x in pack.modules]]
         old = too_old(pack, {m.id: m.version for m in pack.modules if m.id not in (modules_at or {})})
         if old:
             raise ValueError(f"the organization {pack_dir.name} builds on {', '.join(old)}")
+        from .type_handover import say_new_names
+        say_new_names(pack, doc)   # a type one of its modules handed over is read by its new name, whatever the overlay calls it
         _apply_type_words(pack, doc.get("types"), f"the organization {pack_dir.name}")
     from .web_access import agree, check_action_params, read_action_params, read_actions, read_tables, unread_not_own
     declared, unreadable = read_tables(code)  # from the very bytes hashed above and run below
@@ -1517,6 +1524,41 @@ def _replaces_types(table, kind: str, name: str, types: dict) -> dict:
             raise ValueError(f"{at}: {new} = {old!r}: the old id is a type id the {kind} no longer ships, and only one "
                              f"type takes it")
     return dict(table)
+
+
+def _gives(table, kind: str, m: Pack) -> list[dict]:
+    """``"hand_over": [{"to": "rooms", "types": {"Den": "Room"}, "schemes": {"dens": "rooms"}}]`` of a module's ``[module]``: record
+    types an older version of it shipped that another module, which it requires, has now, each with the id it has there, and the
+    schemes that go with them. The upgrade to this version makes the records the other type's, in place, and the lists the other
+    scheme's (``nova/type_handover.py``). It stays in every later version: an organization may come from any older one."""
+    if table is None:
+        return []
+    at = f"the {kind} {m.dir.name}: hand_over"
+    if kind != "module":
+        raise ValueError(f"{at}: only a module hands a type over to another module")
+    if not isinstance(table, list) or not all(isinstance(x, dict) for x in table):
+        raise ValueError(f"{at} is a list of tables, one for each module it hands a type to")
+    out, seen = [], set()
+    schemes = {d["id"] for d in m.data_classes}
+    for x in table:
+        extra = sorted(set(x) - {"to", "types", "schemes", "remark"})
+        if extra:
+            raise ValueError(f"{at}: it may say to, types and schemes, not {', '.join(extra)}")
+        if x.get("to") not in m.requires:
+            raise ValueError(f"{at}: to = {x.get('to')!r} is not a module this one requires")
+        row = {"to": x["to"], "types": x.get("types") or {}, "schemes": x.get("schemes") or {}}
+        for key, here in (("types", m.type_sources), ("schemes", schemes)):
+            pairs = row[key]
+            if not isinstance(pairs, dict) or not all(isinstance(i, str) and i for i in (*pairs, *pairs.values())):
+                raise ValueError(f"{at}: {key} says the id each had here and the id it has there: {{\"Den\": \"Room\"}}")
+            for old, new in pairs.items():
+                if old in here or old == new or old in seen or (key == "types" and not TYPE_ID.fullmatch(old)):
+                    raise ValueError(f"{at}: {key}: {old!r} is an id this version no longer has, said once, and another there")
+                seen.add(old)
+        if not row["types"]:
+            raise ValueError(f"{at}: say which types go to {x['to']}")
+        out.append(row)
+    return out
 
 
 def _needs_groups(table, where: str) -> list[dict]:
@@ -1965,7 +2007,7 @@ SETTING_FIELD_KEYS = {"name", "label", "kind", "help", "choices", "min", "max", 
 SETTING_GROUP_KEYS = {"key", "label", "description", "fields", "remark"}
 CORE_ORGANIZATION_KEYS = {"id", "name", "code", "kind", "timezone", "phone", "email", "address", "website", "escalation_role",
                           "shortcuts", "office_format", "blank_kinds", "search_seconds", "ask_to_join", "sign_in_groups", "jurisdiction", "privacy_law", "data_residency", "logo", "requires_core", "requires",
-                          "version", "replaces", "replaces_types", "needs", "needs_groups", "libraries"}
+                          "version", "replaces", "replaces_types", "hand_over", "needs", "needs_groups", "libraries"}
 
 
 def settings_schema(doc, where: str) -> list[dict]:

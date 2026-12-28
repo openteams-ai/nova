@@ -445,6 +445,12 @@ class RecordPages:
                 return f"{self.record_href(owner)}/{rt.slug}/{rid}"
         return f"/records/{t}/{rid}"
 
+    def path_now(self, path: str) -> str:
+        """An address that says the id a record type had before it was renamed or handed over, as the one that says its id now: the page
+        it opens, and what is done from there (a follow, a comment, an edit), go by the new name."""
+        m = re.match(r"((?:/api)?/records/)([A-Za-z]\w*)(?=/|$)", path)
+        return f"{m.group(1)}{self.hub.renamed_type(m.group(2))}{path[m.end():]}" if m else path
+
     def flat_path(self, path: str) -> str:
         """A part's nested address (``/clients/7f3a/visits/91c2/notes/44de/edit``) as the one its pages are routed
         by (``/records/Composition/44de/edit``); any other path as it is. Each layer must be the part of the one above
@@ -5929,6 +5935,9 @@ class RecordPages:
         plan = hub.module_plan(mid, look)
         rows = [("unread", "Its code sends an agent's words unread, or reads words strangers wrote"),
                 ("clashes", "Refused: these belong to someone else, so the module cannot change them"),
+                ("handed_over", "Handed over to another module, with who may do what"),
+                ("along", "Modules upgraded with it: each is reviewed first, as this one is"),
+                ("code_names", "Your organization's own code names what is handed over: change it after the upgrade"),
                 ("new", "Arrive active"),
                 ("remarked", "Only their remarks or layout differ: put in force as they are, with no approval"),
                 ("changed", "Proposed, for another policy owner to approve"),

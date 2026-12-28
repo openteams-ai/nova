@@ -424,6 +424,9 @@ class LocalRecordStore:
         the index cannot answer for this reader (it holds a draft they are not shown, or what is withheld from them),
         looked at by the hub."""
         flt: dict = {} if aside else {"data.meta.deleted": None}
+        renames = self.renames() if rtype else {}
+        if renames:  # a type asked for by the id it had before a module renamed it
+            rtype = renames.get(rtype, rtype) if isinstance(rtype, str) else list(dict.fromkeys(renames.get(t, t) for t in rtype))
         if rtype:  # a type, or several (a type and those under it)
             flt["type"] = rtype if isinstance(rtype, str) else rtype[0] if len(rtype) == 1 else {"$in": list(rtype)}
         if subject:

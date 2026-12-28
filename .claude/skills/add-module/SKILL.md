@@ -91,6 +91,10 @@ Hard rules the loader enforces (`load`, `add_module` in `nova/pack.py`):
 - `"replaces_types": {"NewId": "OldId"}` in `"module"` renames a type of the module in a later version and keeps the
   records, in place (`nova/retype.py`): each new id is a type of the module and each old id one it no longer ships.
   Write it in the version that renames, and say so in `changes`.
+- `"hand_over": [{"to": "<module>", "types": {"OldId": "ItsId"}, "schemes": {"old": "its"}}]` in `"module"` gives a type to a
+  module this one requires, with its records and access lists (`nova/type_handover.py`, core 1.145, `docs/overlays.md`). Keep it
+  in every later version. The receiving type has every field of the old one and says the same about who sees its records
+  (`members`, `access`); a module whose code names the old id needs a new version in the same release.
 
 ## 3. module.json
 

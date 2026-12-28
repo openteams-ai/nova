@@ -50,6 +50,8 @@ def _swap_fn(renames: dict[str, str], *, anywhere: bool = False):
 
 class RetypeMixin:
     RENAMES = "type_renames"  # setting: {a type id an older version had: the id it has now}
+    SCHEME_RENAMES = "scheme_renames"  # setting: the same for a scheme a module handed over with a type (``nova/type_handover.py``)
+    BORN_AS = "type_renames_born"  # setting: the records that had a type's id before an older one became it: never known by the older
 
     def type_renames(self) -> dict[str, str]:
         """The record type ids that were renamed here, each with the id it has now."""
@@ -58,6 +60,22 @@ class RetypeMixin:
     def renamed_type(self, tid: str) -> str:
         """The id a record type has now: ``tid`` itself unless a module renamed it."""
         return self.type_renames().get(tid, tid)
+
+    def scheme_renames(self) -> dict[str, str]:
+        """The same for the schemes that were handed over with a type."""
+        return self._worked_out(("scheme renames",), lambda: dict(self.db.get_setting(self.SCHEME_RENAMES) or {}))
+
+    def renamed_scheme(self, sid: str) -> str:
+        """The id a scheme has now: ``sid`` itself unless it was handed over with a type."""
+        return self.scheme_renames().get(sid, sid)
+
+    def _not_renamed_away(self, tids) -> None:
+        """Refuses to define a type anew under an id whose records became another type's: that id means the other type, everywhere."""
+        from .hub import Invalid
+        gone = [f"{t} is what {self.renamed_type(t)} was called here: its records are {self.renamed_type(t)} records now, and the old "
+                f"name still leads to them" for t in tids if self.renamed_type(t) != t]
+        if gone:
+            raise Invalid("a record type cannot be defined under a name another one had", gone)
 
     def former_types(self, tid: str) -> list[str]:
         """The ids a record type had before it was renamed, oldest first."""
@@ -136,19 +154,24 @@ class RetypeMixin:
         back: dict[str, str] = {}
         for old, new in renames.items():
             back.setdefault(new, old)
-        swap = _swap_fn(back)
+        born = self._worked_out(("type renames born",), lambda: frozenset(self.db.get_setting(self.BORN_AS) or ()))
+        older = _swap_fn(back)
+
+        def swap(x):
+            return x if x in born else older(x)
 
         def walk(x):
             if isinstance(x, dict):
-                return {swap(k): (back.get(val, val) if k == "resourceType" and isinstance(val, str) else walk(val))
-                        for k, val in x.items()}
+                return {swap(k): (back.get(val, val) if k == "resourceType" and isinstance(val, str)
+                                  and f"{val}/{x.get('id')}" not in born else walk(val)) for k, val in x.items()}
             if isinstance(x, list):
                 return [walk(i) for i in x]
             return swap(x)
         return walk(v)
 
     def _forget_renames(self) -> None:
-        self._defs.pop(("type renames",), None)
+        for names in ("type renames", "scheme renames", "type renames born"):
+            self._defs.pop((names,), None)
 
     # ------------------------------------------------------------------ the upgrade
     def retype_records(self, actor: dict, renames: dict[str, str], cause: int | None = None) -> dict:
@@ -226,6 +249,8 @@ class RetypeMixin:
         seen: set[tuple[str, str]] = set()
         for v in db.record_versions.find({"refs": rx}, fields=["type", "id"]):
             seen.add((v["type"], v["id"]))
+        for x in db.links.find({"to_ref": rx}, fields=["from_ref"]):   # and one that was only moved there: a move makes no version
+            seen.add(tuple(x["from_ref"].split("/", 1)))
         for t, rid in sorted(seen):
             row = db.records.get(f"{t}/{rid}")
             if row is None:
@@ -238,9 +263,14 @@ class RetypeMixin:
                 again = {**last, "data": exact(last["data"]), "refs": exact(last.get("refs") or [])}
                 if again != last:
                     db.record_versions.replace(again)
+        # the scope a row is in (``nova/reach.py``): a record deep in a folder names it nowhere else, and a scope of a type
+        # that is not there reads as open
+        for row in db.records.find({"scope": rx}, fields=["scope"]):
+            db.records.set(row["_id"], {"scope": exact(row["scope"])})
         # indexes and notes, kept by ref (or by a ref inside their id)
         for coll, fields in (("links", ("from_ref", "to_ref")), ("mention_names", ("from_ref",)), ("mentions", ("ref",)),
-                             ("follows", ("ref",)), ("office_drafts", ("ref",)), ("file_comments", ("ref",)), ("live_sessions", ("ref",)),
+                             ("follows", ("ref",)), ("office_drafts", ("ref",)), ("file_comments", ("ref",)), ("office_replies", ("ref",)),
+                             ("live_sessions", ("ref",)),
                              ("live_comments", ("ref",)), ("source_docs", ("ref",)), ("source_passages", ("ref",)),
                              ("portal_codes", ("record",)), ("portal_sessions", ("record",)),
                              ("live_ops", ("session",)), ("live_ended", ("_id",))):
