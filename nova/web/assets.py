@@ -559,14 +559,18 @@ ul.tree{list-style:none;padding:0;margin:0}
 ul.tree li{padding:4px 0 4px calc(var(--depth,0) * 20px);border-bottom:1px solid var(--border)}
 ul.tree li::before{content:"";display:inline-block;width:6px;height:6px;margin-right:8px;border-radius:1px;
   background:var(--border-bold);vertical-align:middle}
-/* a tree with columns: each row's name takes the room, its columns line up on the right, named once above them */
+/* a tree with columns: each row's name takes the room, its columns line up on the right, named once above them. A name is
+   never squeezed under 12rem: where the columns leave it less, every row is as wide as the widest needs, and the box scrolls */
+.tree-wrap{container-type:inline-size;margin:0}ul.tree.cols{min-width:min-content}
 ul.tree.cols li{display:flex;align-items:center;gap:8px}ul.tree.cols li::before{flex:none;margin-right:0}
-ul.tree.cols li>a{flex:1 1 auto;min-width:0}ul.tree.cols li>.key{flex:none}
+ul.tree.cols li>a{flex:1 1 auto;min-width:12rem}ul.tree.cols li>.key{flex:none}
 ul.tree.cols .tree-c{flex:none;width:9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--subtle)}
 ul.tree.cols li.tree-head{font-size:12px;font-weight:600;color:var(--subtle)}ul.tree.cols li.tree-head::before{visibility:hidden}
 ul.tree.cols li.tree-head>span:first-of-type{flex:1 1 auto}ul.tree.cols .tree-cs{display:contents}
-/* a phone: the name keeps the row's width to itself, its columns stack beneath it with their names said, never beside it */
-@media (max-width:640px){ul.tree.cols li{flex-wrap:wrap}ul.tree.cols li.tree-head{display:none}
+/* a narrow box (a phone, or a widget on part of a view's grid): the name keeps the row's width to itself, its columns stack
+   beneath it with their names said, never beside it, and each level is set in less, so a deep name has room too */
+@container (max-width:640px){ul.tree.cols{min-width:0}ul.tree.cols li{flex-wrap:wrap;padding-left:calc(var(--depth,0) * 12px)}
+  ul.tree.cols li.tree-head{display:none}
   ul.tree.cols li>a{flex:1 1 0;min-width:8rem;overflow-wrap:anywhere}
   ul.tree.cols .tree-cs{display:flex;flex:1 1 100%;flex-wrap:wrap;gap:0 12px;min-width:0;padding-left:14px;font-size:13px}
   ul.tree.cols .tree-c{flex:0 1 auto;width:auto;max-width:100%}

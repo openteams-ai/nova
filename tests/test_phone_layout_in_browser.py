@@ -1,7 +1,7 @@
 """Pages that must read on a phone (390 px) and on a desktop (1280 px), drawn in headless Chrome with the app's own
 stylesheet: a tree of records with columns (the name keeps a readable line, the columns stack beneath it, nothing scrolls
 sideways) and a table field of the details (its rows stack, each cell under its column's name, a long comment has the
-whole width).
+whole width). The tree is measured by its own box too, on part of a view's grid and in the view editor's preview.
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
@@ -10,7 +10,7 @@ from measure_page import _measure
 from nova import views as viewmod
 from nova.web.server import App
 from test_ui_fixes import _rows_table
-from test_view_via import _folders, _view
+from test_view_via import FOLDER, _folders, _type, _view
 
 TREE = """
 const rows = [...document.querySelectorAll('ul.tree.cols li:not(.tree-head)')].map(li => {
@@ -72,6 +72,73 @@ def test_on_a_desktop_a_tree_with_columns_keeps_them_beside_the_name_under_their
         assert r["w"] >= 300, r
     assert got["head"] == "flex"
     assert set(got["labels"]) == {"absolute"}                         # a screen reader's, not drawn
+
+
+NESTED = """
+const read = (box) => {
+  const edge = box.getBoundingClientRect(), rows = [...box.querySelectorAll('ul.tree.cols li:not(.tree-head)')];
+  const broken = [];
+  for (const a of box.querySelectorAll('ul.tree.cols li > a')) {
+    const text = a.firstChild;
+    for (const m of text.data.matchAll(/\\S+/g)) {
+      const word = document.createRange();
+      word.setStart(text, m.index); word.setEnd(text, m.index + m[0].length);
+      if (new Set([...word.getClientRects()].map((r) => Math.round(r.top))).size > 1) broken.push(m[0]);
+    }
+  }
+  const cells = [...box.querySelectorAll('ul.tree.cols li:not(.tree-head) .tree-c')];
+  const wrap = box.querySelector('ul.tree.cols').parentElement;
+  return {rows: rows.length, broken, cells: cells.length, scrolls: wrap.scrollWidth > wrap.clientWidth + 1,
+          names: Math.min(...rows.map((li) => li.querySelector(':scope > a').getBoundingClientRect().width)),
+          cut: [...cells, ...box.querySelectorAll('ul.tree.cols li > a')].filter((c) => {
+            const r = c.getBoundingClientRect(); return r.right > edge.right || c.scrollWidth > c.clientWidth + 1 && c.clientWidth; }).length,
+          beneath: rows.every((li) => li.querySelector('.tree-c').getBoundingClientRect().top
+                                      >= li.querySelector(':scope > a').getBoundingClientRect().bottom - 1),
+          lefts: new Set(cells.filter((c, i) => i % (cells.length / rows.length) === 0)
+                              .map((c) => Math.round(c.getBoundingClientRect().left))).size};
+};
+return {page: document.documentElement.scrollWidth, live: read(document.querySelector('.dash-cell')),
+        preview: read(document.querySelector('.dz-body'))};
+"""
+
+
+def _nested_page(hub, columns: list[str], wide: int) -> str:
+    """A tree eight levels deep with ``columns``, ``wide`` of the grid's twelve columns, as the view shows it, and the same
+    widget as the view editor previews it, on a card of the width half its canvas has."""
+    extra = "".join(f'[[field]]\nname = "{c}"\n' for c in columns)
+    _type(hub, FOLDER.replace('["Binder", "Sheet"]', '["Binder"]') + extra, "Binder")
+    amara, under = M(hub, "amara"), None
+    for n in range(8):
+        rec = hub.create_record(amara, "Binder", {
+            "name": f"Collect the readings from every station on the line, part {n}", **{c: "In progress" for c in columns},
+            **({"up": {"reference": under}} if under else {})})
+        under = f"Binder/{rec['id']}"
+    _view(hub, 'id = "nested"\ntitle = "Nested"\n[[widget]]\nkind = "tree"\ntitle = "All"\ntype = "Binder"\n'
+               f'columns = {columns!r}\ngrid = {{x = 0, y = 0, w = {wide}, h = 4}}\n'.replace("'", '"'))
+    app, req, v = App(hub, dev=False), {"me": amara, "query": {}, "path": "/views/nested"}, hub.view("nested")
+    preview = app.view_widget(req, amara, viewmod.compute(hub, amara, v)[0], live=False)
+    return ('<!doctype html><meta charset=utf-8><link rel="stylesheet" href="/static/app.css"><body><main>'
+            f'{app.view_widgets(req, amara, v)}'
+            f'<div class="dz-w" style="position:relative;width:290px"><div class="dz-body" inert>{preview}</div></div></main></body>')
+
+
+def test_a_tree_with_columns_on_half_a_views_grid_breaks_no_word_and_cuts_no_column_at_any_depth(hub):
+    got = _measure(_nested_page(hub, ["stage", "keeper", "due"], 6), 1280, NESTED)   # a desktop's window, a narrow widget
+    for box in (got["live"], got["preview"]):
+        assert box["rows"] == 8 and box["cells"] == 24, got
+        assert box["broken"] == [], box                               # a name wraps between its words, never inside one
+        assert box["names"] >= 120, box
+        assert box["cut"] == 0 and not box["scrolls"], box            # every column is there to read, the last one too
+        assert box["beneath"], box
+
+
+def test_a_tree_with_more_columns_than_its_box_holds_scrolls_and_keeps_its_names_whole(hub):
+    got = _measure(_nested_page(hub, ["one", "two", "three", "four", "five", "six", "seven", "eight"], 12), 1280, NESTED)
+    live = got["live"]
+    assert live["rows"] == 8 and live["cells"] == 64, got
+    assert live["broken"] == [] and live["names"] >= 190, live
+    assert not live["beneath"] and live["lefts"] == 1, live           # beside the names, lined up at every depth
+    assert live["scrolls"] and got["page"] <= 1280, got               # in the widget's own box: the page stays put
 
 
 COMMENT = ("Please add a test for the long case, where the title of the pull request names a story that has since moved, "

@@ -5124,8 +5124,10 @@ class RecordPages:
             heads = ("<li class='tree-head' aria-hidden='true'><span>Name</span>"  # the columns, said once above them
                      + "".join(f"<span class='tree-c'>{e(c['label'])}</span>" for c in cols) + "</li>") if cols else ""
             said = f"<p class='muted dash-aside'>{e(w['aside'][0].upper() + w['aside'][1:])}.</p>" if w.get("aside") else ""
-            return f"<div class='section'>{head}{self._view_add(me, w)}" + (
-                f"<ul class='tree{' cols' if cols else ''}'>{heads}{items}</ul>" if items else self._view_empty(w)) \
+            shown = f"<ul class='tree{' cols' if cols else ''}'>{heads}{items}</ul>"
+            if cols:  # its box: how wide it is, not the window, says whether the columns fit beside the names
+                shown = f"<div class='tablewrap tree-wrap'>{shown}</div>"
+            return f"<div class='section'>{head}{self._view_add(me, w)}" + (shown if items else self._view_empty(w)) \
                 + said + "</div>"
         if w["kind"] == "timeline":
             from .timeline import draw
