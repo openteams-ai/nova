@@ -903,6 +903,7 @@ color:var(--subtle)}.col>header .col-name{font-size:14px;line-height:20px;color:
 .col>header .n{font-weight:600;min-width:20px;padding:0 6px;border-radius:10px;background:var(--neutral);text-align:center}
 .col.over{background:var(--danger-bg)}.col>header .n.over{background:var(--danger);color:var(--danger-on)}
 .col>header .over-note{font-weight:600;color:var(--danger-fg)}.col>header .over-note[hidden]{display:none}
+.col-rest{margin:4px 4px 0;font-size:12px;line-height:20px;color:var(--subtle);overflow-wrap:anywhere}.col-rest a{display:inline-block;padding:2px 0;text-decoration:underline}
 .lane{margin:16px 0 8px;font-weight:600;display:flex;align-items:center;gap:8px}
 .tile{display:block;background:var(--raised);border-radius:var(--radius);box-shadow:var(--shadow-raised);padding:12px;margin-bottom:8px;color:var(--fg)}
 .tile:hover{background:var(--raised-hover);color:var(--fg);text-decoration:none}
@@ -3971,12 +3972,15 @@ function boards(modal) {
     mine.forEach((b, i) => b.replaceWith(document.adoptNode(fresh[i])));
     return true;
   }
+  const restOf = (col) => col.querySelector(":scope > .col-rest");  // "25 of 102 shown.", under a cut column's last card
   function count(col, by, inHead) {  // a column with a limit says "4 of 3" and that it is over, as the server does; a card still goes in
     const key = col && col.dataset.col, lanes = col && col.closest(".lanes");
     if (!inHead && key && lanes) {  // with lanes the limit is the head's, over every lane
       const top = lanes.querySelector('.lane-head .col[data-col="' + CSS.escape(key) + '"]');
       if (top) count(top, by, true);
     }
+    const rest = col && restOf(col), said = rest && rest.querySelector(".col-rest-n");
+    if (said) said.textContent = said.textContent.replace(/\d+/g, (x) => Number(x) + by);  // a card more, or less, of both
     const n = col && col.querySelector("header .n");
     if (!n) return;
     const k = (parseInt(n.dataset.n || n.textContent, 10) || 0) + by, wip = parseInt(col.dataset.wip, 10) || 0;
@@ -3995,7 +3999,7 @@ function boards(modal) {
     if (m.how === "screen") { modal.open(m.href, m.label, here); return; }
     const from = card.parentNode, next = card.nextSibling, target = colOf(card, to);
     const cols = colsOf(card), home = cols.find((c) => c.contains(card));
-    if (target) { target.appendChild(card); count(target, 1); count(home, -1); }
+    if (target) { target.insertBefore(card, restOf(target)); count(target, 1); count(home, -1); }
     card.classList.add("pending"); card.setAttribute("aria-busy", "true");
     live.textContent = "Moving…";
     const data = new URLSearchParams(new FormData(form));
@@ -4178,7 +4182,7 @@ function ranked(modal) {
     if (w.slot.contains(card) && all[all.indexOf(card) + 1] === (w.next || undefined)) return;  // where it is
     const from = card.parentNode, next = card.nextSibling;
     const host = w.slot.querySelector("[data-items]") || w.slot;
-    host.insertBefore(card, w.next);
+    host.insertBefore(card, w.next || host.querySelector(":scope > .col-rest"));
     card.classList.add("pending"); card.setAttribute("aria-busy", "true");
     live.textContent = "Placing…";
     const data = new URLSearchParams();
