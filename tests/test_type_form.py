@@ -3,6 +3,7 @@ end states, a field's decimal places, unit, default and identifier, a table's co
 names types by their labels; and a type under another sends back only its own part."""
 
 import html
+import json
 import re
 
 import pytest
@@ -188,6 +189,33 @@ def test_a_narrowed_field_reads_as_the_field_it_narrows_and_saves_without_a_type
     out = _own(call(server, "POST", "/define/types/build", rana,
                     form=[(k, v) for k, v in _BuilderForm(page).pairs] + [("op", "json")])[1])
     assert out["field"] == [{"name": "parent", "required": True, "target": ["DocumentFolder"]}], out["field"]
+
+
+def test_a_field_of_the_core_base_is_narrowed_with_no_type_of_its_own_in_text_form_and_in_force(hub, server):
+    """A kind of Page repeats ``parent`` with only a label and a target. The text's check, the form's check and the proposal
+    read it as the reference it is; the form shows it as one and sends it back with no type written into it."""
+    rana = _modules(hub, server)
+    doc = {"id": "Errand", "extends": "Page", "label": "Errand", "plural": "Errands", "key": "ERR", "scheme": "documents",
+           "field": [{"name": "parent", "label": "Under", "target": ["Errand"]}, {"name": "keeper", "default": "me"}]}
+    check = lambda d: json.loads(call(server, "POST", "/api/define/types/check", rana,  # noqa: E731
+                                      body={"source": remarks.dumps(d)})[1])
+    assert check(doc) == {"ok": True, "problems": []}
+    own = {**doc, "field": [{"name": "errand", "target": ["Errand"]}]}   # no field of Page: a string of its own
+    assert check(own)["problems"] == ["field errand: target is for a reference field (this one is string)"]
+    page = call(server, "POST", "/define/types/build", rana,
+                form=[("source", remarks.dumps(doc)), ("did", ""), ("note", ""), ("op", "form")])[1]
+    line = html.unescape(re.search(r"<b>1\. Under</b>.*?<span class=\"muted\">(.*?)</span></summary>", page, re.S).group(1))
+    assert line.startswith("A link to a record · narrows the field from page · →"), line
+    form = _BuilderForm(page).pairs
+    assert "Nova accepts this" in call(server, "POST", "/define/types/build", rana, form=form + [("op", "check")])[1]
+    out = _own(call(server, "POST", "/define/types/build", rana, form=form + [("op", "json")])[1])
+    assert out["field"] == doc["field"], out["field"]
+    rt = _in_force(hub, doc)
+    assert rt.field("parent")["type"] == "reference" and rt.parent == "parent"
+    rana = M(hub, "rana")
+    top = f"Errand/{hub.create_record(rana, 'Errand', {'title': 'Fit out'})['id']}"
+    under = hub.create_record(rana, "Errand", {"title": "Order paint", "parent": top})
+    assert schema.ref_of(under["parent"]) == top
 
 
 def test_a_missing_choices_is_one_clear_problem_and_not_a_cascade():

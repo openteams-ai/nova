@@ -777,6 +777,34 @@ def test_a_type_under_the_page_base_has_its_tree_its_text_and_its_layout():
     assert under.parent == "up"
 
 
+def test_a_field_of_the_base_a_type_repeats_says_only_what_it_changes():
+    """Repeated with no type, a field of the core base is the base's with what the type changes; what is not the base's is
+    a field of its own, text unless it says otherwise, and is checked as one."""
+    task = ok(PAGE.replace("Memo", "Task") + '[[field]]\nname = "parent"\ntarget = ["Task"]\n')
+    f, base = task.field("parent"), schema.bases()["Page"].field("parent")
+    assert (f["type"], f["target"], f["label"], f["help"]) == ("reference", ["Task"], base["label"], base["help"])
+    assert task.parent == "parent" and task.base_map["parent"] == {"fields": ["parent"]}
+    named = ok(PAGE + '[[field]]\nname = "parent"\nlabel = "Part of"\n').field("parent")
+    assert (named["type"], named["target"], named["label"]) == ("reference", ["Page"], "Part of")
+    title = ok(PAGE + '[[field]]\nname = "title"\nlabel = "Name"\nmax_length = 80\n').field("title")
+    assert (title["type"], title["required"], title["max_length"]) == ("string", True, 80)
+    shown = ok('id = "Binder"\nextends = "Folder"\nscheme = "workshop-service"\n[[field]]\nname = "body"\nshow = true\n')
+    assert shown.field("body")["type"] == "markdown" and shown.field("body")["show"]    # a base under another base
+    # a kind of a kind: narrowed again, still a reference
+    top = schema.parse(PAGE.replace("Memo", "Task") + '[[field]]\nname = "parent"\ntarget = ["Task"]\n')
+    step = schema.parse('id = "Step"\nextends = "Task"\n[[field]]\nname = "parent"\nrequired = true\n', parent=top)
+    assert (step.field("parent")["type"], step.field("parent")["required"]) == ("reference", True)
+    # one that is a string is refused as before: it says so, it is no field of the base, or the base's is held elsewhere
+    wrong = "target is for a reference field (this one is string)"
+    for src in (PAGE + '[[field]]\nname = "parent"\ntype = "string"\ntarget = ["Memo"]\n',
+                PAGE + '[[field]]\nname = "other"\ntarget = ["Memo"]\n',
+                HEAD + '[[field]]\nname = "parent"\ntarget = ["Part"]\n',
+                PAGE + '[base]\nparent = false\n[[field]]\nname = "parent"\ntarget = ["Memo"]\n',
+                PAGE + '[base]\nparent = "up"\n[[field]]\nname = "up"\ntype = "reference"\ntarget = ["Memo"]\n'
+                       '[[field]]\nname = "parent"\ntarget = ["Memo"]\n'):
+        assert any(p.endswith(wrong) for p in problems(src)), src
+
+
 def test_a_parent_field_may_point_at_another_kind_only_under_a_base_that_names_a_tree():
     elsewhere = '[[field]]\nname = "parent"\ntype = "reference"\ntarget = ["Elsewhere"]\n'
     assert ok(PAGE + elsewhere).parent == "parent"           # another kind of page (the catalog says which exist)

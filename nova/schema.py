@@ -382,6 +382,9 @@ holds each of the base's fields:
     cancelled = { when = "record.status in ['cancelled', 'noshow']" }   # a condition, for a true/false field
     # name = ["given", "family"]  # several fields: their words, in order (read only)
     # contact = false             # an optional base field it does not keep
+    [[field]]                     # a field of the base's repeated with no type: it says only what it changes
+    name = "kind"
+    label = "Sort of visit"
 
 The core reads such a record only through ``project`` (the base fields, as the base declares them) and writes one
 through ``compose``. That is the contract between core and pack (``contract.py`` exports it as Avro schemas).
@@ -1442,6 +1445,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems += more
     else:
         parent = None
+    if not base_ok:
+        doc = _with_base_fields(doc)
     order = doc.get("order", 100)
     if isinstance(order, bool) or not isinstance(order, int):
         problems.append(f"order: a whole number (where it sits on a subject's page), not {order!r}")
@@ -3389,6 +3394,29 @@ def _fits(bf: dict, f: dict) -> bool:
     if bt == "member":
         return t in ("member", "reference")
     return bt == t
+
+
+def repeated_base_field(doc: dict, name) -> dict | None:
+    """The field of the core base type ``doc`` extends that its field ``name`` repeats, as the base writes it. None when the
+    base has no such field, or ``[base]`` holds that one elsewhere (or nowhere): ``name`` is then a field of its own."""
+    base = bases().get(doc["extends"]) if isinstance(doc.get("extends"), str) else None
+    said = doc["base"].get(name) if isinstance(doc.get("base"), dict) and isinstance(name, str) else None
+    if base is None or said not in (None, name, [name]):
+        return None
+    return next((x for x in base.doc.get("field") or [] if x["name"] == name), None)
+
+
+def _with_base_fields(doc: dict) -> dict:
+    """``doc`` with each field of its core base that it repeats without a type read as the base's, with what it changes:
+    the page a task sits under (``{"name": "parent", "target": ["Task"]}``) is a reference, as ``Page`` has it. A field
+    that says its type is written out whole, and is its own."""
+    if not isinstance(doc.get("field"), list):
+        return doc
+    theirs = [repeated_base_field(doc, x.get("name")) if isinstance(x, dict) and "type" not in x else None
+              for x in doc["field"]]
+    if not any(theirs):
+        return doc
+    return {**doc, "field": [{**bf, **x} if bf else x for bf, x in zip(theirs, doc["field"])]}
 
 
 def _inherit(base: RecordType, fields: list[dict], spec: dict) -> tuple[list[dict], dict, list[str]]:
