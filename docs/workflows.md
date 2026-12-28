@@ -2050,6 +2050,9 @@ changing `reading_model` is approved by a second policy owner too.
   in, where that field has one of its own: the input's `default` reads the field, a change of the record fills it, or
   `new_record` or a step writes it there.
 
+A single field of the start form is `input.<name>`, and the start form must have it: the check refuses a `context` that names
+one it does not have (in the workflow editor, removing a start field takes it out of every work's context).
+
 Naming a single field (`edit.contract_terms`) passes on that field only. It is a deliberate disclosure, written in
 the approved workflow, which is how billing gets the contract terms without the note.
 

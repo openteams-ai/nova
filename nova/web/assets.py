@@ -2752,7 +2752,7 @@ function editor(root, boot) {
       onchange: (ev) => { obj[k] = ev.target.checked; changed(!!(o && o.rebuild)); } }), label);
   }
   const TYPES = ["string", "text", "number", "decimal", "boolean", "choice", "list", "date", "datetime", "member"];
-  function fieldsEditor(obj, k, title, help) {
+  function fieldsEditor(obj, k, title, help, gone) {  // gone: told the name of a field that is removed
     const wrap = el("div");
     function draw() {
       wrap.textContent = "";
@@ -2777,7 +2777,7 @@ function editor(root, boot) {
               oninput: (ev) => { const n = parseInt(ev.target.value, 10); if (n >= 0 && n <= 10) { f.scale = n; changed(false); } } })
               : null)),
         el("td", {}, el("button", { type: "button", class: "subtle", title: "remove", "aria-label": "remove field",
-          onclick: () => { obj[k].splice(i, 1); changed(false); draw(); } }, "×"))));
+          onclick: () => { obj[k].splice(i, 1); if (gone) gone(f.name); changed(false); draw(); } }, "×"))));
       wrap.append(el("table", { class: "ed-fields" },
         rows.length ? el("tr", {}, el("th", {}, "Name"), el("th", {}, "Type"), el("th", {}, "Req."), el("th", {}, "Label / choices"), el("th")) : null,
         rows),
@@ -3308,6 +3308,11 @@ function editor(root, boot) {
     }
     put(removeButton(type === "do" ? "Remove automation" : "Remove work"));
   }
+  function notRead(name) {  // a start field was removed: no work reads it any more
+    if (!name || (wf.input || []).some((f) => f.name === name)) return;
+    const was = "input." + name;
+    for (const s of allSteps()) if (Array.isArray(s.context)) s.context = s.context.filter((c) => c !== was && !c.startsWith(was + "."));
+  }
   function deadlineOf() {  // [deadline] only once something is in it
     const get = (k) => (wf.deadline || {})[k];
     const set = (k, v) => { wf.deadline = Object.assign({}, wf.deadline, { [k]: v || undefined });
@@ -3330,7 +3335,7 @@ function editor(root, boot) {
       el("fieldset", {}, el("legend", {}, "Deadline"),
         text("Done within", deadlineOf(), "within", { placeholder: "e.g. 5d", help: "a run still open after this is flagged, once" }),
         select("Then tell", deadlineOf(), "escalate_to", roles, { blank: "the organization's escalation group" })),
-      fieldsEditor(wf, "input", "What the starter gives"),
+      fieldsEditor(wf, "input", "What the starter gives", "", notRead),
       el("p", { class: "muted" }, "Select a state, its work or a way out on the left to change it, or add a state."));
   }
 
