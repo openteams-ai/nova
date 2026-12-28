@@ -1389,7 +1389,7 @@ def test_a_kind_of_page_has_a_second_column_of_spaces_and_the_open_spaces_page_t
     # a page with pages under it is listed by its title, folded or not: only what is under it folds away
     how = pages["How we work"]
     folded = nav.split(f'<details data-id="Note/{how["id"]}"', 1)[1].split('</ul></details><details class="menu-pop ot-add">', 1)[0]
-    assert re.search(r'<summary class="ot-row">.*?<span class="ot-title">How we work</span>', folded, re.S)
+    assert re.search(r'<summary class="ot-row"[^>]*>.*?<span class="ot-title">How we work</span>', folded, re.S)
     assert title("Hand hygiene") in folded.split("</summary>", 1)[1]
     # the key comes before the title, as in the outline, so a page can still be told apart and found again; a space has none
     assert re.search(r'<span class="key">[A-Z]+-\d+</span> <span class="ot-title">How we work</span>', nav)
