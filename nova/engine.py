@@ -5041,6 +5041,13 @@ class Engine:
         return bool(sponsor and sponsor.get("status") == "active" and capability in m["profile"].get("skills", [])
                     and all(self.hub.allowed(m, "view", ("scheme", c)) for c in needs))  # it may read what the work reads
 
+    def agents_due(self, item: dict) -> list[dict]:
+        """The agents whose queue this open item is in: each may take it as it stands (``eligibility``, which is what an agent's
+        inbox, and so its runner, goes by). None for work already taken, and none for work only people may do."""
+        if item["status"] != "open" or item["kind"] != "task" or item.get("persons_only"):
+            return []
+        return [m for m in self._item_holders(item) if m["kind"] == "agent" and self.eligibility(m, item)[0]]
+
     def _item_holders(self, item: dict, *, persons_only: bool = False) -> list[dict]:
         """The active members who take an item's work: the groups that take the exits out of its state, or the group that
         took it over."""

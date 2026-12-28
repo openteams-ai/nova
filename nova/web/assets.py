@@ -4133,8 +4133,8 @@ function ranked(modal) {
 }
 
 // The parts of a record's page that keep themselves current while something is going on that no one here is doing:
-// what its latest move set going (#activity, RecordWork._activity_html) and its History (#journey,
-// JourneyPages._journey_html). Each says where it alone is fetched from (data-live). It is fetched again every 4 s
+// what its latest move set going (#activity, RecordWork._activity_html) and its History (#journey, by stage,
+// JourneyPages._journey_html; #changes, the list, HistoryPages._history_changes). Each says where it alone is fetched from (data-live). It is fetched again every 4 s
 // (every 1.5 s while a job is in the queue or under way: data-busy; every 15 s after two minutes; only while the tab
 // is shown) and swapped when its ETag changes, saying what changed in a polite live region; what the reader opened or
 // closed stays so. It stops when the section comes back without data-live, or after ten minutes with nothing new.
@@ -4147,11 +4147,12 @@ function liveSections(root) {
   const say = el("div", { class: "visually-hidden", role: "status", "aria-live": "polite" });
   document.body.appendChild(say);
   const words = (n) => (n.textContent || "").replace(/\s+/g, " ").trim();
-  // a line's words, without an agent's thinking under it: that is followed, not read out
-  const lines = (n) => [...n.querySelectorAll("li")].map((li) => {
-    if (!li.querySelector(".jr-think")) return words(li);
+  // a line's words (a row of the list of changes is one), without an agent's thinking or a long difference under it: that is
+  // followed or opened, not read out
+  const lines = (n) => [...n.querySelectorAll("li, .history-table tbody tr")].filter((x) => !x.closest(".hist-ran")).map((li) => {
+    if (!li.querySelector(".jr-think, .hist-diff")) return words(li);
     const c = li.cloneNode(true);
-    c.querySelectorAll(".jr-think").forEach((x) => x.remove());
+    c.querySelectorAll(".jr-think, .hist-diff").forEach((x) => x.remove());
     return words(c);
   });
   const thought = (n) => [...n.querySelectorAll(".jr-think-text")].map((x) => x.textContent.length).join(",");
@@ -7236,6 +7237,7 @@ table.history-table .hist-diff .diff-text{padding:6px 8px;font-size:13px;line-he
 .hist-stages{margin:4px 0 0}.hist-stages summary{cursor:pointer}
 @media (max-width:640px){.hist-band .hist-svg{display:none}.hist-band .hist-strip{display:flex}}
 @media (max-width:640px){main table.history-table.stacked:not(.kv) td:empty{display:none}}
+table.history-table tbody.hist-now td{background:var(--sunken)}.hist-now .aw-mark{color:var(--brand);font-weight:600}
 table.history-table .hist-note{margin:2px 0 0}table.history-table .hist-ran{margin:2px 0 0;font-size:.9em}
 .filters.when{display:inline-flex;gap:4px;margin-left:8px}.filters.when .btn.selected{background:var(--selected-bg);color:var(--selected-fg)}
 .rw-activity{border-top:1px solid var(--line);padding-top:12px}

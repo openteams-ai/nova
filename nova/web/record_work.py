@@ -26,6 +26,7 @@ from .. import clock
 from .. import schema
 from .. import visibility
 from ..visibility import Viewer
+from .holder import SPIN
 from .records_pages import REQ, keep_dates
 
 e = html.escape
@@ -783,11 +784,9 @@ class RecordWork:
                 said = (f'<span class="ra-mark" aria-hidden="true">…</span> '
                         f'<span class="ra-word">waiting on {e(blocker)}</span>')
             elif state == "queued":
-                said = ('<span class="ra-mark" aria-hidden="true">…</span> '
-                        '<span class="ra-word going">in the queue</span>')
+                said = f'<span class="ra-mark">{SPIN.strip()}</span> <span class="ra-word going">in the queue</span>'
             elif state == "running":
-                said = ('<span class="ra-mark"><span class="jr-spin" aria-hidden="true"></span></span> '
-                        '<span class="ra-word going">under way</span>'
+                said = (f'<span class="ra-mark">{SPIN.strip()}</span> <span class="ra-word going">under way</span>'
                         + (f' <span class="muted small">since {self._at(r["since"])}</span>' if r.get("since") else ""))
             elif r.get("message"):
                 word = e(self.MESSAGE_WORDS.get(r["message"], r["message"]))
