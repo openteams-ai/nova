@@ -744,10 +744,17 @@ servers (JSON-RPC 2.0, revision 2025-06-18 and later, negotiated at `initialize`
 Tools are never written by hand. They are generated on every call from the approved, versioned definitions in force:
 `search_<type>`, `read_<type>`, `create_<type>`, `update_<type>`, `move_<type>` (an enum of the lifecycle's moves,
 with the fields each needs), `start_<workflow>` and `view_<view>`. Their input schemas come from the type's fields
-(required, choices as enums, references as `Type/id`). The list is filtered to what the calling member may do. A
+(required, choices as enums). The list is filtered to what the calling member may do. A
 definition change, proposed and then approved by a second person, is the only thing that changes it. Clients learn of
 the change through `notifications/tools/list_changed`. `resources/list` gives the record types as JSON Schema and the
 controlled documents in force that the member may read.
+
+**Plain names work.** Wherever a tool asks for a record, its key (`ENG-12`) or its name will do as well as its id or
+`Type/id`, and a person goes by name, or `me`: "give ENG-12 to Sarah" is one call. A person is looked for among those the
+page's picker offers for the same field, a record among those the caller may read; case and accents do not matter, and a
+word of the name is enough, but never a part of a word. When two fit, nothing is written: the answer (`isError`,
+`error: "which"`) lists both under `matches`, each with the id to call again with. One the caller may not see is answered
+exactly as a name nobody has. A service's calls take ids only, as before.
 
 Authority stays in Nova. A call uses the same methods as the pages and the API: schemes and their lists, lifecycle
 `by`, required fields and eligibility. It is recorded on the track as `mcp.called` (how `mcp`, the server and the

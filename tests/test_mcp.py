@@ -274,10 +274,10 @@ def test_every_installed_module_has_a_server_with_tools_from_its_definitions(hub
     assert jo["move_document"]["annotations"]["destructiveHint"] is True
     # what the workshop's own types say, on the organization's server, and nothing of a module's
     assert "search_customer" in names(hub, "organization", "jo") and "search_document" not in names(hub, "organization", "jo")
-    # references are Type/id strings; choices are enums
+    # references are a record's key, name or Type/id, of the kinds the field takes; choices are enums
     appt = {t["name"]: t for t in mcp.tools(hub, "organization", M(hub, "jo"))}["create_visit"]["inputSchema"]
     assert "reasonCode" not in appt["properties"]  # a visit's reason is service: not the front desk's to write
-    refs = [p for p in appt["properties"].values() if "pattern" in p and "Customer" in p["pattern"]]
+    refs = [p for p in appt["properties"].values() if "Type/id (Customer" in p.get("description", "")]
     every = [p for t in mcp.tools(hub, "organization", M(hub, "jo")) if t["name"].startswith("create_")
              for p in t["inputSchema"]["properties"].values()]
     assert refs and any("enum" in p or "enum" in p.get("items", {}) for p in every)
@@ -406,7 +406,7 @@ def test_the_mcp_core_names_no_module_or_organization(hub):
     words = set(packmod.MODULES_DIR.glob("*/module.json"))
     banned = {d.parent.name for d in words} | {"Document", "Customer", "workshop"}
     root = Path(nova.__file__).parent
-    for f in (root / "mcp.py", root / "mcp_bridge.py", root / "web" / "mcp_pages.py"):
+    for f in (*root.glob("mcp*.py"), root / "naming.py", root / "web" / "mcp_pages.py"):
         for node in ast.walk(ast.parse(f.read_text())):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 for w in banned:
