@@ -104,6 +104,13 @@ class Names:
                 a["input"] = self.answers(wf.inputs, a["input"])
         elif what == "complete" and isinstance(a.get("output"), dict):
             a["output"] = self.answers(self.asked(str(a["item"])), a["output"])
+        elif what in ("comment", "comments"):
+            a["record"] = self.record("record", a["record"], ["*"])
+            if not self.problems and self.before(a["record"]) is None:
+                raise NotFound(f"there is no {a['record']}")
+            if not self.problems and what == "comment":
+                from . import mcp_comments
+                a = mcp_comments.told(self, a)
         elif what == "view" and a.get("of"):
             a["of"] = self.record("of", a["of"], [hub.view(target).of])
         return a

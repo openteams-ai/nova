@@ -356,7 +356,9 @@ class LivePages:
 
     def _agent_mark(self, x) -> str:
         # who() marks an agent already (its square avatar, and its badge unless its name says agent); an agent's words
-        # that its member row no longer says are marked here
+        # that its member row no longer says are marked here. What a model wrote for a person says so beside their name
+        if x.get("model"):
+            return ' <span class="muted">in a chat</span>'
         return "" if not x.get("agent") or self._kind(x["by"]) == "agent" else ' <span class="badge agent">agent</span>'
 
     def _suggestion_html(self, me, c, r, *, url, may_write, back="") -> str:

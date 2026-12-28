@@ -1,5 +1,5 @@
 """Several changes in one MCP call (#510): a plan a person agreed to once is saved whole, or not at all. Each change is one of
-the tools the caller is shown (make, change, move), run as it would be by itself: the same checks, the same access, a line of
+the tools the caller is shown (make, change, move, comment), run as it would be by itself: the same checks, the same access, a line of
 its own on the track. All of them are one transaction, so one refused undoes the rest, and the answer says what was wrong
 with every change that was refused, not only the first.
 
@@ -13,7 +13,7 @@ from . import naming
 from .hub import HubError, Invalid
 
 NAME = "change_several"
-ONE_OF = ("create", "update", "move", "move_to_place")  # what a change may be (``_call``)
+ONE_OF = ("create", "update", "move", "move_to_place", "comment")  # what a change may be (``_call``)
 MOST = 25  # they hold one transaction, and every other write waits for it
 
 
@@ -40,12 +40,13 @@ class NoneSaved(Invalid):
 def tool(ts: list[dict], obj) -> dict | None:
     """The tool, for a caller shown ``ts``; None where none of them makes a change it could be one of several of."""
     each = [t for t in ts if t["_call"][0] in ONE_OF]
-    if not each:
+    if all(t["_call"][0] == "comment" for t in each):  # (none, or a server of comments alone: they go with a change)
         return None
     return {"name": NAME, "title": "Make several changes at once",
             "description": f"Make up to {MOST} changes as one: all of them are saved, or none. Use it whenever a person asked for "
                            f"more than one, so they confirm once. Each change is a tool of this list that makes, changes or moves "
-                           f"a record (create_*, update_*, move_*), with its arguments. They are made in order. Where a "
+                           f"a record (create_*, update_*, move_*{', add_comment' if any(t['_call'][0] == 'comment' for t in each) else ''}), "
+                           f"with its arguments. They are made in order. Where a "
                            f"record is asked for, $1 is the record change 1 made or changed, $2 that of change 2; a record "
                            f"made or changed before it in the same call needs no version. A deletion is asked for by itself.",
             "inputSchema": obj({"changes": {"type": "array", "minItems": 1, "maxItems": MOST, "description": "the changes, in order",
