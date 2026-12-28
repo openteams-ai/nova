@@ -2978,9 +2978,11 @@ def test_set_up_pages_a_member_may_not_change_are_marked_view_only(hub, server):
     page = html.unescape(call(server, "GET", "/settings", token(hub, "sam"))[1])
     assert "View only" in page
     setup = page.split("Set up", 1)[1].split("View only", 1)[0]
-    assert 'href="/team"' in setup and 'href="/workflows"' not in setup and 'href="/settings"' not in setup
-    assert 'href="/workflows"' in page.split("View only", 1)[1] and 'href="/settings"' in page.split("View only", 1)[1]
+    assert 'href="/team"' in setup and 'href="/workflows"' not in setup
+    assert 'href="/workflows"' in page.split("View only", 1)[1]
     owner = html.unescape(call(server, "GET", "/settings", token(hub, "rana"))[1])
+    for shown in (page, owner):   # the settings open on the organization: it is first for everyone, under the way back
+        assert re.findall('href="([^"]+)"', _settings_column(shown))[:3] == ["/", "/settings", "/team"]
     assert "View only" not in owner
 
 
