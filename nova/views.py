@@ -67,7 +67,9 @@ own notes):
 - ``edit`` (table and list of records): true lets a value be changed where it is read, by whoever may change it on the
   record's own page (``schema.in_place_fields``: one plain value; never a status, which a move changes, nor where the
   record is kept). Left out: the list only shows.
-- ``limit``, and ``grid`` (where it sits on a 12-column grid: ``x`` and ``w`` are columns, ``y`` and ``h`` rows).
+- ``limit`` (a board: the most cards a column draws for each value it holds, and in each lane; under them it says how
+  many of how many, with a link to the list of them all where a list's filters can say it: ``nova/board_rest.py``), and
+  ``grid`` (where it sits on a 12-column grid: ``x`` and ``w`` are columns, ``y`` and ``h`` rows).
 
 A board's columns are the states of the workflows its cards follow (``card_states``). It may name them itself, and add
 chips above it::
@@ -1960,7 +1962,8 @@ def _grouped(hub, member: dict, w: dict, path: str, rows: list):
 
 def _lanes(d: dict, rows: list, w: dict, hub=None, member: dict | None = None, key=None, places=None) -> None:
     """A board's lanes: ``d["lanes_of"]`` is each value of the ``lanes`` field (none last) with its own columns, a
-    column's rows at most ``limit``, and ``d["lane_counts"]`` how many rows each holds; ``d["groups"]`` is then what
+    column's rows at most ``limit``, ``d["lane_counts"]`` how many rows each holds and ``d["lane_columns"]`` how many each
+    of its columns does (``limit`` does not cut them); ``d["groups"]`` is then what
     is shown, a column's rows from every lane, as one column without lanes shows them. ``d["lane_names"]``: each
     lane's title in words, as a card shows the field's value: a member by name, a reference by its record's title
     (the lanes are ordered by it); the lane of rows with no value is "Unassigned" for a member, else "None".
@@ -1990,11 +1993,24 @@ def _lanes(d: dict, rows: list, w: dict, hub=None, member: dict | None = None, k
     d["lanes_of"] = {k: {c: v[: w["limit"]] for c, v in sorted(by[k].items(), key=lambda kv: by_place(kv[0]))}
                      for k in order}
     d["lane_counts"] = {k: sum(len(v) for v in by[k].values()) for k in order}
+    d["lane_columns"] = {k: {c: len(v) for c, v in by[k].items()} for k in order}
     shown: dict = {}
     for lane in d["lanes_of"].values():
         for c, v in lane.items():
             shown.setdefault(c, []).extend(v)
     d["groups"] = dict(sorted(shown.items(), key=lambda kv: by_place(kv[0])))
+
+
+def _column_list(hub, member: dict, w: dict, ctx: dict, groups: dict, key):
+    """What gives the address of the list of all a board's column holds (``board_rest.link``; None: no list says it),
+    asked only of a column that draws fewer: ``(its states, its lane or None, whether it is Other)``."""
+    def address(states: list, lane: str | None = None, others: bool = False) -> str | None:
+        from . import board_rest
+        rows = [r for s in states for r in groups.get(s, [])
+                if lane is None or str(_value(r, w["lanes"]) or "none") == lane]
+        return board_rest.link(hub, member, w, ctx, rows, column=states, lane=None if lane is None else [lane],
+                               places=key, others=others)
+    return address
 
 
 def quick_chosen(query: dict | None, view: View) -> dict[int, list[int]]:
@@ -2126,6 +2142,7 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             if w["kind"] == "board" and w.get("lanes"):
                 _lanes(d, rows, w, hub, member, key, places)
             if w["kind"] == "board" and w["source"] == "records":
+                d["list_of"] = _column_list(hub, member, w, ctx, groups, key)
                 d["reach"] = reach
                 d["stage_words"] = _stage_words(hub, member, w, rows, stops)
         else:
