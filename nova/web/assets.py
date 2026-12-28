@@ -2759,7 +2759,7 @@ function editor(root, boot) {
         if (!agentWork || now.size !== agentWork.size || [...now].some((x) => !agentWork.has(x))) { agentWork = now; fresh = true; }
       }
       if (fresh) { showGraph(); for (const [n, get] of sayers) n.textContent = get(); }
-      showProblems(res.problems || [res.error || "could not check"], res.ends, res.places, res.unnamed);
+      showProblems(res.problems || [res.error || "could not check"], res.ends, res.places, res.unnamed, res.warnings);
       return res;
     } catch (e) {
       checked.textContent = "Could not reach Nova to check the workflow.";
@@ -2788,8 +2788,8 @@ function editor(root, boot) {
       const now = about(where.at);  // the list may be a moment behind the model: never lead to another part
       if (now && now.obj === there.obj) lead(where); } }, words));
   }
-  function showProblems(problems, ends, where, unnamed) {  // unnamed: the record type does not name this workflow
-    lastShown = [problems, ends, where, unnamed];
+  function showProblems(problems, ends, where, unnamed, warnings) {  // unnamed: the record type does not name this workflow
+    lastShown = [problems, ends, where, unnamed, warnings];
     where = where || [];
     const was = bad;
     bad = new Set(tab === "visual" && wf ? where.map((w) => w && w.at && (about(w.at) || {}).obj).filter(Boolean) : []);
@@ -2804,6 +2804,7 @@ function editor(root, boot) {
       checked.append(el("span", { class: "loz removed" }, problems.length + (problems.length === 1 ? " problem" : " problems")),
         el("ul", { class: "ed-problems" }, problems.map((p, i) => problemItem(p, where[i]))));
     }
+    for (const w of warnings || []) checked.append(el("p", { class: "ed-type" }, el("span", { class: "loz moved" }, "warning"), " " + w + "."));
     if (unnamed) checked.append(el("p", { class: "ed-type" }, el("span", { class: "loz moved" }, "its record type"), " " + unnamed.says));
     form.querySelector("[name=both]").hidden = !(unnamed && unnamed.both);
     if (was.size !== bad.size || [...bad].some((o) => !was.has(o))) showGraph();
@@ -3138,6 +3139,29 @@ function editor(root, boot) {
     const about = (aboutOptions().find(([v]) => v === wf.record) || [])[1];
     return about ? [["created", "is made"], ["updated", "is changed"], ["transitioned", "moves to another state"], ["signed", "is signed"]]
       .map(([k, words]) => ["record." + k + ":" + wf.record, about + " " + words]) : [];
+  }
+  // A new workflow about a type with states of its own starts from them (boot.starters: nova/web/workflow_editor.py,
+  // from_lifecycle), as long as nothing was changed in the diagram; after that only when the person asks. boot.starter: what
+  // any other starts from.
+  const starters = boot.starters || {}, starts = [boot.starter, ...Object.values(starters)].filter(Boolean).map(norm);
+  const drawn = (d) => JSON.stringify([d.start, d.state, d.edge, d.input || []]);
+  const typeName = () => ((cat.types || []).find((t) => t.id === wf.record) || {}).label || human(wf.record);
+  function startFrom(d) {
+    if (!d || drawn(d) === drawn(wf)) return;
+    const { start, state, edge, input } = JSON.parse(JSON.stringify(d));
+    Object.assign(wf, { start, state, edge, input });
+    sel = null;
+    if (graph) { graph.destroy(); graph = null; }  // another diagram altogether: a fresh view of it
+    say(d === boot.starter ? "The diagram is the plain start again." : `The stages are now the states of ${typeName()}, and its moves the ways out.`);
+  }
+  function followType() {
+    if (boot.starter && starts.some((d) => drawn(d) === drawn(wf))) startFrom(starters[wf.record] || boot.starter);
+  }
+  function fromItsStates() {  // offered while the diagram has other stages than the type has states
+    const own = starters[wf.record], ids = (d) => JSON.stringify(d.state.map((s) => s.id).sort());
+    return !own || ids(own) === ids(wf) ? null : el("p", {},
+      el("button", { type: "button", class: "secondary", onclick: () => { startFrom(own); changed(true); } }, "Start from this type's states"),
+      el("small", { class: "muted" }, " One stage for each state, in place of what is drawn here. Undo brings it back."));
   }
   function focusHeading(still) {
     const h = panel.querySelector("h2");
@@ -3474,7 +3498,7 @@ function editor(root, boot) {
     put(el("h2", {}, "Workflow"),
       text("Title", wf, "title"),
       text("Id", wf, "id", { help: boot.locked_id ? "changing the id makes a new workflow" : "lower-case letters, digits and dashes" }),
-      select("About", wf, "record", aboutOptions(), { blank: "nothing in particular" }),
+      select("About", wf, "record", aboutOptions(), { blank: "nothing in particular", after: followType, rebuild: true }), fromItsStates(),
       text("Summary", wf, "summary", { area: true, rows: 3 }),
       el("fieldset", {}, el("legend", {}, "How it starts"),
         el("p", { class: "muted" }, "Who may start it by hand: the workflow's Access tab."),
@@ -3579,9 +3603,10 @@ function editor(root, boot) {
     else { sourceIn.value = ""; modelIn.value = JSON.stringify(wf); }
     dirty = false;
   });
+  if (wf && !(boot.problems || []).length) followType();  // the organization's main record type may have states
   showGraph(); renderPanel(); restart();
   if (boot.problems && boot.problems.length) {
-    showProblems(boot.problems, null, boot.places, boot.unnamed);
+    showProblems(boot.problems, null, boot.places, boot.unnamed, boot.warnings);
     lastSent = JSON.stringify(tab === "toml" || !wf ? { source: tomlBox.value } : { model: wf });
   } else check();
 }

@@ -13103,6 +13103,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 notes.append(f"'{s.title}' lets an agent search and read {', '.join(srcs.source_id(x) for x in s.sources)}, "
                              f"as the person it is for may read them.")
         notes += self._unnamed_by_type(new)
+        notes += [f"Warning: {why}." for why in [self.stage_warning(new)] if why]
         notes += [f"Warning: {w}" for w in self.workflow_access_warnings(new)]
         return notes
 
@@ -13115,6 +13116,26 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         written = self._def_get("type", wf.record)
         chosen = written is not None and schema.scope_of(written) and wf.id in self._scope_choices(written, {})[0]
         return None if chosen else rt
+
+    def stage_warning(self, wf: wfmod.Workflow) -> str | None:
+        """A warning (not a refusal), in words, for a workflow with stages that are not states of the type it is about, when that
+        type's records have states and follow no workflow: at such a stage a record's page says where it is twice, by its own
+        status and by this work's stage, and neither moves the other. Not for one that runs beside the workflow its type names
+        (a review the clock starts): that one moves the status, and this one's stage is only named beside it."""
+        rt, stages = self.type_not_naming(wf), (wf.shape or {}).get("states") or []
+        if rt is None or rt.workflow or not rt.stages:
+            return None
+        stray = [s.get("label") or s["id"] for s in stages if s["id"] not in rt.states()]
+        if not stray:
+            return None
+        which, there = ("its stages are not", "") if len(stray) == len(stages) else (
+            f"its stage {stray[0]} is not one of" if len(stray) == 1 else f"its stages {', '.join(stray)} are not", "there ")
+        return (f"{which} {rt.label}'s states ({', '.join(rt.state_label(st) for st in rt.states())}): {there}the record will "
+                f"show two lines, its own status and where this work is, and neither moves the other")
+
+    def stage_warnings(self) -> list[str]:
+        """``stage_warning`` of every workflow in force, each led by its workflow's title."""
+        return [f"{w['workflow'].title}: {why}" for w in self.workflows() if (why := self.stage_warning(w["workflow"]))]
 
     def _unnamed_by_type(self, wf: wfmod.Workflow) -> list[str]:
         """A warning (not a refusal) for a workflow that moves its record, when the record's type in force does not name it
