@@ -1113,6 +1113,11 @@ reads what is not indexed yet), and they work for any agent, with or without the
 given these three tools and no internet tool, and a step that names no sources gives none. The agent's view of the step also
 says how many documents it may read.
 
+In the workflow editor a task's **Context** box finds both what is given with the work (`context`) and, for a task an agent may do,
+its `sources`: typing searches the types of record and any record the person may read, by its key or title. A record with more than
+one way to be read asks which: everything in it (`tree:`, for a space or a folder), the record (`record:`) or its files (`files:`),
+each also "in use only" where its type has an `in_use` state. A `tree:` of a space is the space and all that is kept in it.
+
 - **In force only.** A source may end `@in_use` (`"in_use": true` in the object form): only records in the state their type's
   lifecycle calls `in_use` (the released revision) are sources. A draft, a document in review, one proposed for retirement and a
   superseded one are not, wherever they sit in a tree; a type with no `in_use` state has none in force, and a workflow that asks

@@ -1886,7 +1886,10 @@ const MD = (() => {
 // address, ``take(row)`` what to do with the row picked (instead of the box and done), ``first`` the first
 // row is chosen as it opens (so Enter picks it), ``settle`` Enter pressed before the list has caught up with the
 // words waits for it and picks its first row (only when nothing at all is offered does ``done`` get the words as
-// typed), ``up`` the list opens above the box and ``plain`` the box is not made a combobox.
+// typed), ``up`` the list opens above the box and ``plain`` the box is not made a combobox. For a box that chooses from a list of
+// its own (``pickBox``): ``own(q)`` its rows for the words (none typed: all of them), shown at once as they are typed, the first
+// chosen; ``from(q)`` the address that finds more for them (null: nothing more is asked), ``found(records)`` their rows, put after its
+// own, and ``label`` what the list is called. Its list may be opened with nothing typed (``look``) and be given other rows (``show``).
 // The rows are in this order: the one the words name exactly (its key), the titles that start with the words, the
 // titles that have them elsewhere, then the rest (found by key or number, or by words in the body), each in the
 // order they were found.
@@ -1895,12 +1898,20 @@ const LINK_ASK = "Page title, or a record's key or number";
 function linkPicker(input, type, listId, words, done, opts) {
   opts = opts || {};
   const id = "link-menu-" + (++linkN);
-  const menu = el("ul", { class: "live-menu at-menu link-menu", role: "listbox", id, "aria-label": "Pages and records", hidden: true });
+  const menu = el("ul", { class: "live-menu at-menu link-menu", role: "listbox", id, "aria-label": opts.label || "Pages and records", hidden: true });
   const say = el("p", { class: "visually-hidden", "aria-live": "polite" });
   input.after(menu, say);
   if (getComputedStyle(input.parentNode).position === "static") input.parentNode.style.position = "relative";
   let on = false, idx = -1, rows = [], asked = 0, timer = 0, running = null;
-  function close() { menu.hidden = true; idx = -1; rows = []; input.removeAttribute("aria-activedescendant"); if (!opts.plain) input.setAttribute("aria-expanded", "false"); }
+  function close() {
+    if (opts.own) { asked++; clearTimeout(timer); timer = 0; }  // an answer still on its way does not open it again
+    menu.hidden = true; idx = -1; rows = []; input.removeAttribute("aria-activedescendant"); if (!opts.plain) input.setAttribute("aria-expanded", "false");
+  }
+  function show(list, note) {  // the rows of a box with a list of its own: the row the keys are on stays so as more are found
+    const was = rows[idx] && rows[idx].target;
+    rows = list; idx = rows.length ? Math.max(0, rows.findIndex((r) => r.target === was)) : -1;
+    draw(note || (rows.length ? "" : "Nothing found."));
+  }
   const pages = (q) => {
     const list = listId ? document.getElementById(listId) : null, low = q.toLowerCase();
     return list ? [...list.options].map((o) => o.value).filter((t) => t.toLowerCase().includes(low)).slice(0, 6)
@@ -1908,14 +1919,18 @@ function linkPicker(input, type, listId, words, done, opts) {
   };
   async function look() {
     const q = opts.query ? opts.query() : input.value.trim(), n = ++asked;
-    if (!on || q == null || q.length < 2) { close(); return; }
+    if (!on || q == null || (q.length < 2 && !opts.own)) { close(); return; }
+    const ask = opts.own ? opts.from(q)
+      : "/api/links/suggest?type=" + encodeURIComponent(type || "") + "&q=" + encodeURIComponent(q) + (opts.params ? opts.params() : "");
+    if (opts.own) show(opts.own(q), ask ? "Searching…" : "");
+    if (!ask) return;
     let got = { records: [] };
     try {
-      const r = await fetch("/api/links/suggest?type=" + encodeURIComponent(type || "") + "&q=" + encodeURIComponent(q) + (opts.params ? opts.params() : ""),
-        { credentials: "same-origin" });
+      const r = await fetch(ask, { credentials: "same-origin" });
       if (r.ok) got = await r.json();
     } catch (_) { /* the pages are still offered */ }
     if (n !== asked || !on) return;
+    if (opts.own) { show(opts.own(q).concat(opts.found(got.records || []))); return; }
     const own = pages(q), seen = new Set(own.map((r) => r.target));
     const low = q.toLowerCase();
     const rank = (r) => { const w = String(r.words || "").toLowerCase();
@@ -1925,17 +1940,25 @@ function linkPicker(input, type, listId, words, done, opts) {
     if (!rows.length) { close(); return; }
     idx = opts.first ? 0 : -1; draw();
   }
-  function draw() {
+  function draw(note) {
     menu.replaceChildren(...rows.map((r, i) => el("li", { role: "option", id: id + "-" + i,
       "aria-selected": i === idx ? "true" : "false", onmousedown: (ev) => { ev.preventDefault(); idx = i; pick(); } },
-      el("b", {}, r.words), r.about ? el("small", { class: "muted at-why" }, r.about) : "")));
+      el("b", {}, r.words), r.about ? el("small", { class: "muted at-why" }, r.about) : "")),
+      ...(note ? [el("li", { role: "option", "aria-disabled": "true", "aria-selected": "false", class: "off", onmousedown: (ev) => ev.preventDefault() }, note)] : []));
+    if (opts.own && menu.hidden) {  // it opens where there is room for it, and stays there while it is open
+      const at = input.getBoundingClientRect(), below = innerHeight - at.bottom;
+      opts.up = below < 280 && at.top > below;
+    }
     menu.hidden = false;
+    const at = menu.children[idx];  // a list longer than its box is scrolled to the row the keys are on
+    if (at && at.offsetTop < menu.scrollTop) menu.scrollTop = at.offsetTop;
+    else if (at && at.offsetTop + at.offsetHeight > menu.scrollTop + menu.clientHeight) menu.scrollTop = at.offsetTop + at.offsetHeight - menu.clientHeight;
     if (opts.up) { menu.style.top = "auto"; menu.style.bottom = (input.parentNode.clientHeight - input.offsetTop + 2) + "px"; }
     else { menu.style.top = (input.offsetTop + input.offsetHeight + 2) + "px"; menu.style.bottom = ""; }
     menu.style.left = input.offsetLeft + "px";
     if (!opts.plain) input.setAttribute("aria-expanded", "true");
     if (idx >= 0) input.setAttribute("aria-activedescendant", id + "-" + idx); else input.removeAttribute("aria-activedescendant");
-    say.textContent = idx >= 0 ? rows[idx].words + (rows[idx].about ? ", " + rows[idx].about : "")
+    say.textContent = idx >= 0 ? rows[idx].words + (rows[idx].about ? ", " + rows[idx].about : "") : note ? note
       : rows.length + (rows.length === 1 ? " page or record" : " pages and records") + ": the arrow keys go through them.";
   }
   function pick() {
@@ -1951,8 +1974,11 @@ function linkPicker(input, type, listId, words, done, opts) {
   else { input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list"); input.setAttribute("aria-expanded", "false"); }
   input.setAttribute("aria-controls", id);
   const run = () => { timer = 0; const p = look(); running = p; p.then(() => { if (running === p) running = null; }); return p; };
-  input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(run, 150); });
-  input.addEventListener("blur", () => setTimeout(close, 150));
+  input.addEventListener("input", () => {
+    if (opts.own && on) { asked++; const q = input.value.trim(); show(opts.own(q), opts.from(q) ? "Searching…" : ""); }
+    clearTimeout(timer); timer = setTimeout(run, 150);
+  });
+  input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) close(); }, 150));
   input.addEventListener("keydown", (ev) => {
     if (opts.settle && ev.key === "Enter" && on && (timer || running)) {  // the list is still catching up with what was typed
       ev.preventDefault(); ev.stopImmediatePropagation();
@@ -1961,14 +1987,106 @@ function linkPicker(input, type, listId, words, done, opts) {
       return;
     }
     if (menu.hidden) return;
-    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+    if ((ev.key === "ArrowDown" || ev.key === "ArrowUp") && rows.length) {
       idx = ev.key === "ArrowDown" ? (idx + 1) % rows.length : (idx <= 0 ? rows.length - 1 : idx - 1); draw();
     } else if (ev.key === "Enter" && idx >= 0) { pick(); }
     else if (ev.key === "Escape") { close(); }
     else return;
     ev.preventDefault(); ev.stopImmediatePropagation();
   }, true);
-  return { open(yes) { on = yes; asked++; clearTimeout(timer); timer = 0; running = null; close(); } };  // the box asks for a page or record only while yes
+  return { open(yes) { on = yes; asked++; clearTimeout(timer); timer = 0; running = null; close(); },  // the box asks for a page or record only while yes
+    look: run, show, get shown() { return !menu.hidden; } };
+}
+
+// ---- choosing from a long list (skills, what a step or an agent reads): a box that searches as words are typed, a dropdown of
+// what matches, and what is chosen above it as chips, each with a button that takes it off. Down (or a click) opens the list, the
+// arrow keys go through it, Enter takes the row, Escape closes it, and Backspace in the empty box takes the last chip off.
+// ``o``: ``label``, ``hint()`` (what the empty box says), ``help``, ``k`` (its data-k), ``options()`` the things there are, each
+// ``{title, about, find, reach}``: ``find`` more words it is found by, ``reach`` how it may be taken, each ``{value, words}`` (with
+// more than one the list asks which); ``url`` the address that finds more (``?q=``: ``{records}``), or none; ``chosen()`` what is
+// chosen, ``[{value, words, note}]``; ``add(way)`` and ``drop(value)`` change it (for a box that holds one, ``add`` puts it in the
+// place of the other).
+let pickN = 0;
+function pickBox(o) {
+  const id = "pick-" + (++pickN), helpId = o.help ? id + "-help" : null;
+  const input = el("input", { type: "text", id, autocomplete: "off", spellcheck: "false", "aria-describedby": helpId });
+  const chips = el("ul", { class: "pick-chips", "aria-label": "Chosen: " + o.label });
+  const said = el("p", { class: "visually-hidden", role: "status" });
+  const box = el("div", { class: "pick", "data-k": o.k }, el("label", { for: id }, o.label), chips, el("div", { class: "pick-in" }, input),
+    o.help ? el("small", { class: "help", id: helpId }, o.help) : null, said);
+  const row = (x) => ({ target: x.reach[0].value, words: x.title, about: x.about || "", ways: x.reach });
+  const free = (list) => { const on = new Set(o.chosen().map((c) => c.value)); return list.filter((x) => !x.reach.some((w) => on.has(w.value))); };
+  const own = (q) => {
+    const low = q.toLowerCase(), all = low.split(/\s+/).filter(Boolean), starts = (x) => low && x.title.toLowerCase().startsWith(low);
+    const got = free(o.options()).filter((x) => { const t = (x.title + " " + (x.find || "")).toLowerCase(); return all.every((w) => t.includes(w)); });
+    return got.filter(starts).concat(got.filter((x) => !starts(x))).map(row);
+  };
+  const picker = linkPicker(input, "", "", {}, null, { label: o.label, own, found: (list) => free(list).map(row),
+    from: (q) => (o.url && q.length >= 2 ? o.url + "?q=" + encodeURIComponent(q) : null),
+    take: (r) => {
+      if (r.ways && r.ways.length > 1) { picker.show(r.ways.map((w) => ({ target: w.value, words: w.words, way: w }))); return; }
+      const way = r.way || r.ways[0];
+      input.value = "";
+      o.add(way); draw();
+      said.textContent = way.words + ": chosen.";
+    } });
+  picker.open(true);
+  function drop(c) { o.drop(c.value); draw(); input.focus(); said.textContent = c.words + ": taken off."; }
+  function draw() {
+    const now = o.chosen();
+    chips.replaceChildren(...now.map((c) => el("li", { class: "chip on" }, el("span", {}, c.words, c.note ? el("small", {}, c.note) : null),
+      el("button", { type: "button", class: "subtle", "aria-label": "Take off " + c.words, title: "Take off", onclick: () => drop(c) }, "×"))));
+    chips.hidden = !now.length;
+    input.placeholder = o.hint ? o.hint() : "Search";
+  }
+  input.addEventListener("click", () => { if (!picker.shown) picker.look(); });
+  input.addEventListener("blur", () => { input.value = ""; });  // words nothing was chosen for do not stay as if they were a choice
+  input.addEventListener("keydown", (ev) => {  // (the list's own keys, while it is open, do not come here)
+    if (ev.key === "Enter") { ev.preventDefault(); if (!picker.shown) picker.look(); }   // it never sends the form
+    else if (ev.key === "ArrowDown" && !picker.shown) { ev.preventDefault(); picker.look(); }
+    else if (ev.key === "Backspace" && !input.value) { const now = o.chosen(); if (now.length) { ev.preventDefault(); drop(now[now.length - 1]); } }
+  });
+  draw();
+  return box;
+}
+
+// The same control over a form's own controls ([data-pick]: what it is called): each [data-pick-row] is one thing to choose, a box to
+// tick (with, for some, a second one that narrows it: data-words) or a list of its versions. They stay in the form, out of sight,
+// and are what it posts, so without this script the form is what it was. data-pick-url finds more things, each chosen one posted as
+// data-pick-add.
+function pickLists(root) {
+  root.querySelectorAll("[data-pick]").forEach((from) => {
+    if (from.dataset.ready) return;
+    from.dataset.ready = "1";
+    const things = [...from.querySelectorAll("[data-pick-row]")].map((row) => {
+      const list = row.querySelector("select"), [main, only] = row.querySelectorAll("input[type=checkbox]"), title = row.dataset.pickRow;
+      const ways = list ? [...list.options].filter((x) => x.value).map((x) => ({ words: title + ", " + x.text.charAt(0).toLowerCase() + x.text.slice(1),
+          is: () => list.value === x.value, put: (on) => { list.value = on ? x.value : ""; } }))
+        : [{ words: title, is: () => main.checked && !(only && only.checked), put: (on) => { main.checked = on; if (only) only.checked = false; } },
+          ...(only ? [{ words: only.dataset.words, is: () => main.checked && only.checked, put: (on) => { main.checked = only.checked = on; } }] : [])];
+      return { title, about: row.dataset.pickAbout || "", find: row.dataset.pickAbout || "", reach: ways };
+    });
+    const ways = things.flatMap((x) => x.reach);
+    ways.forEach((w, i) => { w.value = "own:" + i; });
+    const changed = () => from.dispatchEvent(new Event("change", { bubbles: true }));
+    const added = [];   // what the search found and was chosen: {value, words, input}
+    from.hidden = true;
+    from.after(pickBox({ label: from.dataset.pick, hint: () => from.dataset.pickHint, url: from.dataset.pickUrl, options: () => things,
+      chosen: () => ways.filter((w) => w.is()).concat(added),
+      add: (w) => {
+        if (w.put) w.put(true);
+        else {
+          const input = el("input", { type: "hidden", name: from.dataset.pickAdd, value: w.value });
+          from.append(input); added.push({ value: w.value, words: w.words, input });
+        }
+        changed();
+      },
+      drop: (v) => {
+        const w = ways.find((x) => x.value === v), at = added.findIndex((x) => x.value === v);
+        if (w) w.put(false); else if (at >= 0) added.splice(at, 1)[0].input.remove();
+        changed();
+      } }));
+  });
 }
 
 // A link to a page or record put in at the caret. It is given to the browser without ``contenteditable="false"``:
@@ -2254,6 +2372,7 @@ function editor(root, boot) {
   phone.addEventListener("change", fold); fold();
   let wf = boot.data ? norm(boot.data) : null;
   let words = boot.words || {};  // each condition, in words (the hub says them)
+  const sourceWords = Object.assign({}, boot.source_words);  // each source a step names, in words
   let sel = null;  // what the panel edits: { type: "start" | "state" | "work" | "edge" | "do", obj, owner }
   let tab = wf ? "visual" : "toml", lastSent = null, lastRes = null, timer = null, checking = 0;
   let sayers = [];  // the panel's "reads as" lines, refreshed when the hub says the conditions
@@ -2609,7 +2728,8 @@ function editor(root, boot) {
   }
   function restart() { past = wf ? [{ json: JSON.stringify(wf) }] : []; at = 0; typing = null; tools(); }
   function record() {
-    const json = JSON.stringify(wf), field = isTyping(document.activeElement) ? document.activeElement : null;
+    const on = document.activeElement, json = JSON.stringify(wf);
+    const field = isTyping(on) && !on.matches("[role=combobox]") ? on : null;  // each thing picked is a step of its own
     if (field) say("");
     if (!past.length || json === past[at].json) return;
     const entry = { json, sel: pathOf(sel), was: shown };
@@ -2654,6 +2774,7 @@ function editor(root, boot) {
       lastRes = res;
       let fresh = Object.keys(res.words || {}).some((c) => words[c] !== res.words[c]);
       words = Object.assign({}, words, res.words || {});
+      Object.assign(sourceWords, res.source_words || {});
       if (Array.isArray(res.agent_work) && (res.ok || res.agent_work.length)) {
         const now = new Set(res.agent_work);
         if (!agentWork || now.size !== agentWork.size || [...now].some((x) => !agentWork.has(x))) { agentWork = now; fresh = true; }
@@ -2673,7 +2794,7 @@ function editor(root, boot) {
     if (now.obj) choose(now.type, now.obj, now.owner); else choose(null);
     const card = marked && graph && graph.focus(marked) ? canvas.querySelector(`[data-pick="${CSS.escape(marked)}"]`) : null;
     if (card) card.scrollIntoView({ block: "nearest" });
-    const spot = where.param ? `[data-param="${CSS.escape(where.param)}"]` : where.field ? `[data-k="${CSS.escape(where.field)}"]` : null;
+    const spot = where.param ? `[data-param="${CSS.escape(where.param)}"]` : where.field ? `[data-k~="${CSS.escape(where.field)}"]` : null;
     const ctl = spot && panel.querySelector(`${spot} :is(input:not([disabled]), select, textarea)`);
     if (!ctl) return focusHeading(false);
     ctl.focus({ preventScroll: true });
@@ -2740,6 +2861,43 @@ function editor(root, boot) {
         obj[k] = options.map(([x]) => x).filter((x) => now.has(x)).concat([...now].filter((x) => !options.some(([y]) => y === x)));
         changed(false); } }), t)) : el("span", { class: "muted" }, o.none || "none"));
     return el("label", { "data-k": k }, label, box, o.help ? el("small", {}, o.help) : null);
+  }
+  // What a piece of work reads: its ``context`` (given with it, whoever does it) and, for a task an agent may do, its ``sources`` (the
+  // records, spaces and types its agent searches). One box finds both, and each choice goes in the list it belongs to.
+  const sourceId = (x) => (typeof x === "string" ? x.trim() : `${x.kind}:${x.kind === "type" ? x.type : x.ref}${x.in_use ? "@in_use" : ""}`);
+  function readsBox(s, given, searches) {
+    const isGiven = new Map(given), types = searches ? cat.sources || [] : [];
+    types.forEach((t) => t.reach.forEach((w) => { sourceWords[w.value] = w.words; }));
+    const options = given.map(([v, t]) => ({ title: t, about: "given with the work", reach: [{ value: v, words: t }] }))
+      .concat(types.map((t) => ({ title: t.title, about: "every one, searched by its agent", reach: t.reach })));
+    return pickBox({ label: "Context", k: "context sources", options: () => options, url: searches ? "/api/sources/suggest" : null,
+      hint: () => (searches ? "Search, or find any record or space" : "Search what it may read"),
+      help: "access classes travel with data: whoever takes this work must be allowed to read all of it. To pass one field only, type it below."
+        + (searches ? " A record, all that is kept in one, or a type is searched and read by the agent that does the work." : ""),
+      chosen: () => (s.context || []).filter((c) => isGiven.has(c)).map((c) => ({ value: c, words: isGiven.get(c) }))
+        .concat((s.sources || []).map((x) => ({ value: sourceId(x), words: sourceWords[sourceId(x)] || sourceId(x), note: "searched" }))),
+      add: (way) => {
+        if (isGiven.has(way.value)) {
+          const now = new Set(s.context || []).add(way.value);
+          s.context = given.map(([v]) => v).filter((v) => now.has(v)).concat([...now].filter((v) => !isGiven.has(v)));
+        } else {
+          sourceWords[way.value] = way.words;
+          s.sources = (s.sources || []).concat(way.value);
+          if (s._sources_for) { s.sources_for = s._sources_for; delete s._sources_for; }
+        }
+        changed(false);
+      },
+      drop: (v) => {
+        if (isGiven.has(v)) s.context = (s.context || []).filter((c) => c !== v);
+        else {
+          s.sources = (s.sources || []).filter((x) => sourceId(x) !== v);
+          if (!s.sources.length) {  // whom they are searched for says nothing without one: kept aside for the next one chosen
+            delete s.sources;
+            if (s.sources_for) { s._sources_for = s.sources_for; delete s.sources_for; }
+          }
+        }
+        changed(false);
+      } });
   }
   function csv(label, obj, k, o) {
     o = o || {};
@@ -3247,11 +3405,15 @@ function editor(root, boot) {
         text("Give up after", s, "timeout", { placeholder: "e.g. 2d", help: "with Until only: then it ends as timed out, which a way out's condition can read" })));
     }
     if (kind === "task" || kind === "gate") {
-      const skills = Object.values(cat.skills).map((k) => [k.id, k.title]);
+      const skills = Object.values(cat.skills).map((k) => ({ title: k.title, about: k.id, find: k.id, reach: [{ value: k.id, words: k.title }] }))
+        .sort((a, b) => a.title.localeCompare(b.title));
       put(el("fieldset", {}, el("legend", {}, "Who may do it"),
         select("Risk", s, "risk", [["low", "low: an agent's work goes ahead"], ["medium", "medium: goes ahead, the owner is told"],
           ["high", "high: held until the owner approves"]], {}),
-        blk ? null : select("Agent skill", s, "skill", skills, { blank: "none: people only", help: "an agent can take the work only with a skill it has" }),
+        blk ? null : pickBox({ label: "Agent skill", k: "skill", hint: () => (s.skill ? "Search for another skill" : "None: people only. Search skills"),
+          help: "an agent can take the work only with a skill it has", options: () => skills,
+          chosen: () => (s.skill ? [{ value: s.skill, words: (cat.skills[s.skill] || { title: s.skill }).title }] : []),
+          add: (way) => { s.skill = way.value; changed(false); }, drop: () => { s.skill = undefined; changed(false); } }),
         kind === "task" ? bool("People only, never an agent", s, "persons_only", { rebuild: false }) : null,
         checks("Not by whoever did", s, "not_by", others.map((o) => [o.id, stepTitle(o)]).concat([["run", "started this work"], ["record.editors", "wrote or changed its record"]]), { none: "no other work" })));
     }
@@ -3280,7 +3442,7 @@ function editor(root, boot) {
       const ctxOpts = [...cat.data_classes.map((d) => ["record:" + d.id, d.name + " records"]), ["input", "what the starter gave"],
         ...cat.providers.map((p) => ["provider:" + p, p]), ...others.map((o) => [o.id, "answers of " + stepTitle(o)])];
       put(el("fieldset", {}, el("legend", {}, "What it reads"),
-        checks("Context", s, "context", ctxOpts, { help: "access classes travel with data: whoever takes this work must be allowed to read all of it. To pass one field only, type it below." }),
+        readsBox(s, ctxOpts, kind === "task" && !blk),
         csv("Single fields", { get v() { return (s.context || []).filter((c) => !ctxOpts.some(([v]) => v === c)); },
           set v(x) { s.context = (s.context || []).filter((c) => ctxOpts.some(([v]) => v === c)).concat(x); } }, "v",
           { placeholder: "e.g. edit.reference_codes" })));
@@ -4655,6 +4817,7 @@ function wire(root) {
   formTabs(root);
   kindFields(root);
   slotPickers(root);
+  pickLists(root);
   grids(root);
   graphs(root);
   // a workflow's page and its proposed versions: the graph read only, each part opening its details
@@ -6324,6 +6487,16 @@ border-radius:var(--radius);box-shadow:var(--shadow-overlay)}
 .c-sug .c-change{margin:4px 0}
 /* a thread stored on a file reads as a comment on the record, with a muted line naming the file */
 ul.threads li.thread{padding:8px 10px}.c-on-file{margin:0 0 4px;font-size:12px}
+/* a search and a dropdown over a long list (pickBox): the chips chosen, then the box, its list under it */
+.pick{flex:1 1 100%;min-width:0;max-width:640px;margin:12px 0 0}.pick-from+.pick{margin-top:0}
+.pick>label,fieldset.choices .pick>label{display:block;margin:0;font-weight:600;font-size:12px;line-height:16px;color:var(--subtle)}
+.pick>small.help{display:block;font-size:12px;line-height:16px;color:var(--subtlest);margin-top:4px}
+.pick-chips{display:flex;flex-wrap:wrap;gap:4px;list-style:none;margin:4px 0 0;padding:0}.pick-chips[hidden],.pick-from[hidden]{display:none}
+.pick-chips .chip{height:auto;min-height:28px;max-width:100%;padding:0 0 0 8px;font-size:14px;line-height:20px;overflow-wrap:anywhere}
+.pick-chips .chip small{margin-left:6px;font-weight:400;font-size:12px}
+.pick-chips .chip button{flex:none;width:28px;height:28px;min-height:0;padding:0;color:inherit;font-size:16px;line-height:1}
+.pick-in{position:relative}.pick-in .live-menu{width:100%;max-width:none}.pick-in>input{padding-right:28px}
+.pick-in::after{content:"\25BE";position:absolute;right:10px;top:6px;line-height:20px;color:var(--subtle);pointer-events:none}
 .live-menu li{padding:6px 12px;cursor:pointer}.live-menu li[aria-selected=true]{background:var(--selected-bg);color:var(--selected-fg)}
 .diff+form.card{margin-top:16px}
 .diff-text{white-space:pre-wrap;font-size:14px;line-height:22px;padding:12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--raised)}

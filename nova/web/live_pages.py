@@ -20,6 +20,7 @@ from ..hub import Denied, Invalid, NotFound
 from ..live import live_fields, live_of, names
 from .. import markup
 from .. import decimals
+from . import source_words
 
 e = html.escape
 T = r"(?P<rtype>[A-Za-z][\w]*)"
@@ -47,6 +48,7 @@ class LivePages:
                   r"(?P<verb>accept|reject)", self.post_suggestion)
         R("GET", r"/api/mentions/candidates", self.api_mention_candidates)
         R("GET", r"/api/links/suggest", self.api_link_suggest)
+        R("GET", r"/api/sources/suggest", self.api_source_suggest)
         R("GET", r"/api/mentions/(?P<mid>mn-[0-9a-f]+)", self.api_mention)
         R("POST", r"/api/mentions/(?P<mid>mn-[0-9a-f]+)/(?P<verb>reply|suggest)", self.api_mention_verb)
         R("POST", r"/api/mentions/(?P<mid>mn-[0-9a-f]+)/sources", self.api_mention_sources)
@@ -542,10 +544,20 @@ class LivePages:
                         "words": hub.short_title(rec, seen=True),
                         "about": " · ".join([rrt.label, *names[:1], *([key] if key else [])])})
 
-        # what is offered, best first: the record the words name exactly (its key, number or identifier), then the
-        # records whose title starts with the words, then those with the words elsewhere in the title, then those whose
-        # key, number or identifier starts with them, then the records with the words in their body. The order inside
-        # each is the order found.
+        for rec, target in self._found(me, q):
+            if len(out) >= self.LINK_SUGGESTIONS:
+                break
+            add(rec, target)
+        hub.note_list(me, shown, how="search", what="links", text=q)
+        return {"records": out}
+
+    def _found(self, me: dict, q: str) -> list[tuple[dict, str | None]]:
+        """The records the words ``q`` find, best first, each as the member may see it and with the name it was found by (its
+        key, number or identifier) or None: the record the words name exactly (its key, number or identifier), then the
+        records whose title starts with the words, then those with the words elsewhere in the title, then those whose
+        key, number or identifier starts with them, then the records with the words in their body. The order inside
+        each is the order found."""
+        hub = self.hub
         cands: dict[str, list] = {}  # ref -> [rank, record, the name it is linked by]
 
         def want(rec, rank, target=None):
@@ -572,11 +584,28 @@ class LivePages:
                 want(rec, 3, got["name"])
         for rec in hub.search_records(me, None, text=q, limit=10 * self.LINK_SUGGESTIONS):
             want(rec, 4)
-        for _, rec, target in sorted(cands.values(), key=lambda c: c[0]):  # stable: the order found within a rank
+        return [(rec, target) for _, rec, target in sorted(cands.values(), key=lambda c: c[0])]  # stable: the order found within a rank
+
+    def api_source_suggest(self, req):
+        """``GET /api/sources/suggest?q=...``: the records a step's ``sources`` or an agent's ``answer_sources`` may name, found
+        as the link box finds them, for the control that chooses one. Each is ``{"title", "about", "reach"}``: ``reach`` is
+        how much of it may be taken (all that is kept in it, for one that holds others; the record; its files), each as
+        ``{"value", "words"}``: the source in the form a definition keeps, and in words (``source_words.offer_record``). Only
+        records the member may read, and the list is on the track as any search is."""
+        me, hub = req["me"], self.hub
+        q = " ".join(str(req["query"].get("q") or "").split())[:100]
+        out, shown = [], []
+        for rec, _ in self._found(me, q) if len(q) >= 2 else ():
+            t = rec.get("resourceType") or ""
             if len(out) >= self.LINK_SUGGESTIONS:
                 break
-            add(rec, target)
-        hub.note_list(me, shown, how="search", what="links", text=q)
+            if hub.record_type(t) is None or not hub.may_read(me, t) or not hub.reachable([rec]) or hub.is_gone(rec):
+                continue
+            one = source_words.offer_record(hub, rec, hub.short_title(rec, seen=True))
+            if one:
+                out.append(one)
+                shown.append(rec)
+        hub.note_list(me, shown, how="search", what="sources", text=q)
         return {"records": out}
 
     def api_mention(self, req, mid):
