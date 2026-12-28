@@ -264,13 +264,14 @@ padding:0 8px;min-width:24px;text-align:center}
 /* the Urgent band: first on Your work and on a chart, at every width */
 .urgent-band{border:1px solid var(--danger);border-left-width:4px;border-radius:var(--radius);background:var(--danger-bg);padding:8px 16px;margin:0 0 16px}
 .urgent-band h2{margin:4px 0 8px;color:var(--danger-fg);display:flex;align-items:center;gap:8px}
-.urgent-band .u-row{padding:8px 0;border-top:1px solid var(--border)}
-.urgent-band .u-row:first-child{border-top:0}
-.urgent-band .u-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
-.urgent-band .u-head form{margin-left:auto}
-.urgent-band .u-value{color:var(--fg)}
-.urgent-band .u-work{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:4px}
-.urgent-band .u-go{margin-left:auto}
+:is(.urgent-band,.late-line) .u-row{padding:8px 0;border-top:1px solid var(--border)}
+:is(.urgent-band,.late-line) .u-row:first-child{border-top:0}
+:is(.urgent-band,.late-line) .u-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+:is(.urgent-band,.late-line) .u-head form{margin-left:auto}
+:is(.urgent-band,.late-line) .u-value{color:var(--fg)}
+:is(.urgent-band,.late-line) .u-work{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:4px}
+:is(.urgent-band,.late-line) .u-go{margin-left:auto}
+.late-line{margin:0 0 16px}
 .lane.urgent{color:var(--danger-fg)}
 .run-now{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0}.run-now dt{font-weight:600;color:var(--subtle)}.run-now dd{margin:0}
 details.cancel-work>summary{list-style:none;cursor:pointer}details.cancel-work>summary::-webkit-details-marker{display:none}details.cancel-work[open]>summary{margin-bottom:8px}

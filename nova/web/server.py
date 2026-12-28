@@ -1610,7 +1610,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         path = self._nav_path(req, me)
         inbox = self.hub.engine.inbox(me, titles=False) if me else []   # counted and weighed here, never named
         mine = [i for i in inbox if i["kind"] != "notice"]
-        urgent = len(self._urgent(me, inbox, named=False)) if me else 0
+        urgent = len(self._urgent(me, inbox, named=False, whose="mine")) if me else 0
         sps = [f'/{sd["path"]}' for sd in self.subjects]
         hrefs = ["/", "/board", "/runs", *sps, "/schedule", "/records"] + [f"/records/{t}" for t in self.shortcuts(me)] \
             + [f"/views/{v.id}" for v in self._sidebar_views(me)]
@@ -2226,12 +2226,22 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         return (it.get("kind") not in ("notice", "hold") and it.get("status") in ("open", "claimed")
                 and (it.get("priority") == "urgent" or self._overdue(it)))
 
-    def _urgent(self, me, items: list | None = None, *, named: bool = True) -> list[dict]:
-        """This member's urgent work, one group per record (else per run): urgent or overdue work in their roles or
-        hands, and the escalation notices sent to them about work still not done. A notice sent again and again
-        about the same work counts up on its row; it is not a row of its own each time. ``named=False``: the rows are
-        not titled (a caller that counts them)."""
+    def _urgent(self, me, items: list | None = None, *, named: bool = True, whose: str = "") -> list[dict]:
+        """Urgent work among ``items`` (by default this member's inbox), one group per record (else per run): urgent
+        or overdue work, and the escalation notices sent to them about work still not done. A notice sent again and
+        again about the same work counts up on its row; it is not a row of its own each time. ``whose``: ``"mine"``,
+        only work this member may take or has (Your work's Urgent band and the sidebar's count, which so agree);
+        ``"others"``, only late work that is not theirs to take (the line under the band); empty, all of it (a record's
+        page, which shows the record's urgent work whoever has it). ``named=False``: the rows are not titled (a caller
+        that counts them)."""
         eng = self.hub.engine
+        reach = self.reach_of(me) if whose else None
+
+        def wanted(w) -> bool:
+            if not whose:
+                return True
+            mine = w["eligible"] if "eligible" in w else eng.eligibility(me, w, reach)[0]
+            return mine if whose == "mine" else not mine and (self._overdue(w) or bool(w.get("escalated")))
         items = eng.inbox(me, include_ineligible=True) if items is None else items
         groups: dict = {}
         runs: dict = {}
@@ -2250,7 +2260,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             return groups[key]
 
         for it in items:
-            if self._is_urgent(it):
+            if self._is_urgent(it) and wanted(it):
                 group(it)["work"][it["id"]] = it
         # the late work of every escalation notice, found in one query for them all (not one for each notice)
         asked = [n for n in items if n["kind"] == "notice" and n["status"] in ("open", "claimed") and n.get("step_id")
@@ -2264,9 +2274,9 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         for n in items:
             if n["kind"] != "notice" or n["status"] not in ("open", "claimed") or not n.get("step_id"):
                 continue
-            late = self._late_work_of(me, n, pool)
+            late = [w for w in self._late_work_of(me, n, pool) if wanted(w)]
             if not late:
-                continue  # a notice about work since done, or not about late work: an ordinary notice
+                continue  # a notice about work since done, not about late work, or not asked for: an ordinary notice
             g = group(n)
             g["notices"].append(n)
             for w in late:
@@ -2332,6 +2342,35 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         ``about`` names, a row says the work alone, not that record's name again."""
         if not groups and not records:
             return ""
+        rows = self._urgent_rows(me, groups, here=here, about=about)
+        busy = {g["run"].get("record") for g in groups} | {v for g in groups for v in ((g["run"].get("ctx") or {}).get("input") or {}).values() if isinstance(v, str)}
+        for rt, r, state in records:
+            ref = f"{rt.id}/{r['id']}"
+            if ref in busy:
+                continue
+            rows.append(f'<li class="u-row"><div class="u-head"><b>{e(rt.label)}</b> <span class="badge overdue">'
+                        f'{e(state)}</span> <span class="u-value"><a href="{e(self.record_href(ref))}">'
+                        f'{e(self.hub.title(r))}</a></span><span class="u-go"><a class="btn primary" '
+                        f'href="{e(self.record_href(ref))}">Open</a></span></div></li>')
+        return (f'<section class="urgent-band" aria-labelledby="urgent-h"><h2 id="urgent-h">Urgent '
+                f'<span class="badge urgent">{len(rows)}</span></h2><ul class="plain">{"".join(rows)}</ul></section>')
+
+    def _late_line(self, me, groups: list[dict]) -> str:
+        """One plain line under the Urgent band: how much late work this member may see is with others, and with whom.
+        It opens to the same rows as the band's, so whoever may take it over still does so there."""
+        work = {w["id"]: w for g in groups for w in g["work"]}
+        if not work:
+            return ""
+        held = [holder(w) for w in work.values()]
+        names = list(dict.fromkeys(n for h in held if (n := self.member_name(h["member"]) or self._agent_of_role(h["role"])
+                                                       or self._holder_role(h["role"]))))
+        more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+        with_ = f', with {", ".join(names[:3])}{more}' if names else ""
+        return (f'<details class="section late-line"><summary>Late in your groups: {len(work)}{e(with_)}</summary>'
+                f'<ul class="plain">{"".join(self._urgent_rows(me, groups))}</ul></details>')
+
+    def _urgent_rows(self, me, groups: list[dict], *, here: str = "/", about: str | None = None) -> list[str]:
+        """The rows of ``_urgent``'s groups, as the band and the line under it list them."""
         eng = self.hub.engine
         rows = []
         for g in groups:
@@ -2377,17 +2416,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             head = f'<a href="{e(self.record_href(own))}">{e(title)}</a>' if named else e(title)
             rows.append(f'<li class="u-row"><div class="u-head"><b>{head}</b>{told}'
                         f'{f" <span class=u-value>{value}</span>" if value else ""}{ack}</div>{"".join(asks)}</li>')
-        busy = {g["run"].get("record") for g in groups} | {v for g in groups for v in ((g["run"].get("ctx") or {}).get("input") or {}).values() if isinstance(v, str)}
-        for rt, r, state in records:
-            ref = f"{rt.id}/{r['id']}"
-            if ref in busy:
-                continue
-            rows.append(f'<li class="u-row"><div class="u-head"><b>{e(rt.label)}</b> <span class="badge overdue">'
-                        f'{e(state)}</span> <span class="u-value"><a href="{e(self.record_href(ref))}">'
-                        f'{e(self.hub.title(r))}</a></span><span class="u-go"><a class="btn primary" '
-                        f'href="{e(self.record_href(ref))}">Open</a></span></div></li>')
-        return (f'<section class="urgent-band" aria-labelledby="urgent-h"><h2 id="urgent-h">Urgent '
-                f'<span class="badge urgent">{len(rows)}</span></h2><ul class="plain">{"".join(rows)}</ul></section>')
+        return rows
 
     def post_notices_ack(self, req):
         """Dismiss several notices at once (an Urgent row's escalations): each one this member may acknowledge."""
@@ -2411,13 +2440,14 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         doing = [i for i in mine if self._under_way_with(me, i, reach)]
         ready = [i for i in mine if i["kind"] not in ("notice", "hold") and i["id"] not in {d["id"] for d in doing}]
         other = [i for i in items if not i["eligible"]]
-        urgent = self._urgent(me, items)
+        urgent = self._urgent(me, items, whose="mine")
         folded = {n["id"] for g in urgent for n in g["notices"]}
         notices = [n for n in notices if n["id"] not in folded]
         waiting = self.hub.waiting_approvals(me)
         if waiting:   # a change waiting for approval is in its own section: the notice that said so is not listed again
             notices = [n for n in notices if not (n.get("output") or {}).get("waits")]
-        parts = [self._modules_stopped_band(me), self._get_set_up(me), self._urgent_band(me, urgent)]
+        parts = [self._modules_stopped_band(me), self._get_set_up(me), self._urgent_band(me, urgent),
+                 self._late_line(me, self._urgent(me, items, whose="others"))]
         if holds:
             parts.append(f'<h2>Waiting for your approval ({len(holds)})</h2>'
                          f'<p class="muted">High-risk work by agents you own. Nothing happens until you decide.</p>'
