@@ -47,7 +47,7 @@ restart. What still needs a file, or the command line, is listed after the table
 | Modules | `/modules` | which modules are installed, each installed one with why it is here |
 | Workflows | `/workflows` | how work moves: draw it in the diagram editor, or edit its JSON |
 | Record types | `/define/types` | what you keep records of: fields, lifecycle states, signature meanings. A type's page opens on a preview of its states and its create form, with what the workflow writes and what a move asks for below it. A proposed version shows the same preview before it is approved: a field that is new, changed or moved says so in its label, removed fields are listed after the form, and the text's changes fold under it |
-| Record structure | `/define/structure` | what is part of what, and the links between records |
+| Record structure | `/define/structure` | what is part of what, and the links between records. A type with several owners is drawn once, under the first, and names the others; dragging it onto one more adds that one, and its panel is where one is taken away |
 | Views | `/define/views` | boards, tables and dashboards |
 | Blocks | `/blocks` | reusable steps: Python, an agent prompt, or a call to an outside engine |
 | Skills | `/define/skills` | what agents know how to do: instructions, and the shape of the answer |

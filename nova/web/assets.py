@@ -7409,6 +7409,7 @@ STRUCTURE_CSS = """
 .st-svg .st-node.selected rect{fill:var(--selected-bg);stroke:var(--selected-fg);stroke-width:2}
 .st-svg .st-node.proposed rect{stroke:var(--warning);stroke-dasharray:5 3}
 .st-svg .st-badge{fill:var(--warning-fg);font-size:11px}
+.st-svg .st-node .st-also{fill:var(--subtle);font-size:11px}
 .st-svg .drop rect{stroke:var(--success);stroke-width:3;fill:var(--success-bg)}
 .st-svg .dragging{opacity:.75;cursor:grabbing}.st-svg.is-dragging .st-arcs{opacity:.25}
 .st-svg .st-part{fill:none;stroke:var(--border-bold);stroke-width:1.5}
@@ -7424,8 +7425,9 @@ STRUCTURE_CSS = """
 CSS = CSS + STRUCTURE_CSS
 
 STRUCTURE_JS = r"""
-// The record structure (/define/structure): drag a type onto another to propose making it a part of that one, or
-// onto "Top level"; hovering a type lights its links; a tick shows what reference fields point at too.
+// The record structure (/define/structure): drag a type onto another to propose making it a part of that one (as well,
+// when it has several owners: a drag takes none of them away, and the words say what a change ends), or onto "Top
+// level"; hovering a type lights its links; a tick shows what reference fields point at too.
 (function () {
   const svg = document.querySelector(".st-svg");
   if (!svg) return;
@@ -7477,13 +7479,17 @@ STRUCTURE_JS = r"""
     setTimeout(() => d.n.removeEventListener("click", stop, true), 0);
     if (!d.over) return;
     d.over.classList.remove("drop");
-    const owner = d.over.dataset.type || "";
+    const owner = d.over.dataset.type || "", partOf = d.n.dataset.partOf, several = "several" in d.n.dataset;
+    if (owner ? d.n.dataset.owners.split(" ").includes(owner) : !partOf) return;  // where it is already: no change
     const f = dlg.querySelector("form");
+    f.elements.op.value = owner && several ? "add-owner" : "owner";
     f.elements.type.value = d.n.dataset.type;
     f.elements.owner.value = owner;
-    dlg.querySelector("#st-move-what").textContent = owner
-      ? `Make ${d.n.dataset.label} part of ${d.over.dataset.label}? Each will belong to one, and be shown on its page.`
-      : `Make ${d.n.dataset.label} stand alone, part of nothing?`;
+    const ends = partOf ? ` They will no longer be part of ${partOf}.` : "";
+    dlg.querySelector("#st-move-what").textContent = !owner
+      ? `Make ${d.n.dataset.label} stand alone, part of nothing?${ends}`
+      : several ? `Let ${d.n.dataset.label} be part of ${d.over.dataset.label} as well? They stay part of ${partOf}. To take one away, select the type and change what it is part of.`
+      : `Make ${d.n.dataset.label} part of ${d.over.dataset.label}? Each will belong to one, and be shown on its page.${ends}`;
     dlg.showModal();
     f.elements.note.focus();
   });
