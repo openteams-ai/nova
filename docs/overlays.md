@@ -723,7 +723,9 @@ transaction: it installs the module, renames every version of what is renamed (v
 checked before and written anew after, and the text as it was approved is kept beside it), and says the new names in runs and
 their work, access lists, agents' skills and settings. Runs under way go on at the step and the version they were at. Then the
 module's text is put in force. Where the organization had changed a definition itself, its own text stays in force and the
-module's is proposed; what it had retired stays retired. History is not rewritten: the track says the old names, and a
+module's is proposed; what it had retired stays retired. A workflow the module had once and does another way now (`replaces`
+in its `module.json`) is taken over too and retired at once, as the module's own upgrade would: its runs are stopped, with the
+reason, and the module's `UPGRADES` carry over who might start it. History is not rewritten: the track says the old names, and a
 link to a workflow, view or skill under its old id still opens it.
 
 **It is refused, before anything is written**, while a change to one of these definitions, to an agent's skills or to an

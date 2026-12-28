@@ -600,6 +600,7 @@ CARRY = '''
 
 def carry_on(hub, actor):
     hub.db.set_setting("test_carried", [*(hub.db.get_setting("test_carried") or []), "dms-carry"])
+    hub.db.set_setting("test_started_by", hub._groups_on("workflow:dms-old-check", "starter"))
     return {"carried": 1}
 
 
@@ -645,6 +646,8 @@ def test_a_module_upgrade_stops_the_runs_of_a_workflow_it_replaces_and_carries_r
                                                                     [e for e in hub.db.events.find({"run_id": stopped["id"]})])
     assert hub.db.get_setting("test_carried") == ["dms-carry"]  # carried on once, by the module's own code
     assert "dms-carry" in hub.db.get_setting("pack_upgrades_done")
+    assert hub.db.get_setting("test_started_by") == ["workshop-manager"]   # who might start the old one, still there to be carried over
+    assert hub._active_row("workflow", "dms-old-check") is None
     hub.run_pack_upgrades()
     assert hub.db.get_setting("test_carried") == ["dms-carry"]  # and not again
 

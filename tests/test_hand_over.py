@@ -10,7 +10,8 @@ import secrets
 
 import pytest
 
-from conftest import TEST_URI, M
+import defs
+from conftest import TEST_URI, M, set_access
 from nova import cli, module_store, remarks
 from nova import pack as packmod
 from nova.handover import text_swap, value_swap
@@ -544,6 +545,54 @@ def test_a_workflow_under_way_that_names_what_the_module_lacks_is_said(tmp_path,
     with pytest.raises(Invalid) as exc:
         hand_over(tmp_path, modules_dir, state, desk=True)
     assert any("workflow north-desk-ticket names north.desk-count, which the module does not have" in p for p in exc.value.problems)
+
+
+def test_a_workflow_the_module_does_another_way_now_is_taken_and_retired_as_its_own_upgrade_would(tmp_path, modules_dir):
+    """The overlay had a workflow of its own that the module had too once and has replaced since: the hand-over is not refused for naming it, its runs are
+    stopped, and who the organization let start it is there for the module to carry over."""
+    old = overlay(tmp_path, 1, OLD, ["rooms"])
+    tidy = {"id": "looked-at", "from": "looking", "to": "looked", "do": [{"id": "tidy", "title": "Tidy up", "action": "{c}tidy"}]}   # code the module has no more either
+    put(old, "workflows", {**AGAIN, "id": "{d}weekly", "title": "Every week, the old way", "edge": [tidy]}, OLD)
+    (old / "scripts" / "desk.py").write_text(said(CODE.replace('ACTIONS = {', 'ACTIONS = {"{c}tidy": act_count, '), OLD))
+    defs.edit(old / "pack", lambda p: p["access"]["workflows"].update({"north-desk-weekly": {"start": ["readers"], "exits": {"looked-at": ["readers"]}}}))
+    h = Hub(tmp_path / "state", pack=str(old))
+    h.install(str(old))
+    set_access(h, "north-desk-weekly", start=["desk"], by="lee", approved_by="kai")   # a list the organization changed: no overlay says it
+    _, ticket = start(h)
+    room = h.create_record(M(h, "lee"), "Room", {"name": "Blue"})
+    weekly = h.engine.start(M(h, "lee"), "north-desk-weekly", record=f"Room/{room['id']}")
+    lists = ('def upgrade_lists(hub, actor):\n    hub.db.set_setting("test_started_by", hub._groups_on("workflow:desk-weekly", "starter"))\n    return {}\n\n\n'
+             'UPGRADES = {"{u}lists": upgrade_lists, ')
+    the_desk(modules_dir, replaces=["desk-weekly"], code=CODE.replace("UPGRADES = {", lists))
+    h, out = hand_over(tmp_path, modules_dir, tmp_path / "state", desk=True)
+    assert "workflow desk-weekly" in out["handed_over"]["modules"]["desk"]["took"]
+    gone = h.db.runs.get(weekly["id"])
+    assert (gone["workflow_id"], gone["status"]) == ("desk-weekly", "cancelled")
+    assert h._active_row("workflow", "desk-weekly") is None and h._active_row("workflow", "desk-ticket")
+    for h in (h, Hub(tmp_path / "state")):
+        assert h.pack_problem is None and h.module_problems == {} and h.verify()["problems"] == []
+    assert h.db.get_setting("test_started_by") == ["desk"]
+    do(h, ticket, "answer", "lee", {"note": "Opened a window"})          # and the rest goes on
+    assert h.db.runs.get(ticket)["status"] == "completed"
+
+
+def test_a_workflow_replaced_by_a_module_that_is_here_already_is_retired_too(tmp_path, modules_dir):
+    defs.edit(modules_dir / "rooms" / "module", lambda m: m["module"].update(replaces=["rooms-weekly"]))
+    old = overlay(tmp_path, 1, OLD, ["rooms"])
+    put(old, "workflows", {**AGAIN, "id": "north-rooms-weekly"}, OLD)
+    defs.edit(old / "pack", lambda p: p["access"]["workflows"].update({"north-rooms-weekly": {"start": ["desk"], "exits": {"looked-at": ["readers"]}}}))
+    h = Hub(tmp_path / "state", pack=str(old))
+    h.install(str(old))
+    room = h.create_record(M(h, "lee"), "Room", {"name": "Blue"})
+    weekly = h.engine.start(M(h, "lee"), "north-rooms-weekly", record=f"Room/{room['id']}")
+    the_desk(modules_dir)
+    d = overlay(tmp_path, 2, NEW, ["rooms", "desk"], hand_over=[{**HAND_OVER[0], "names": {"north-rooms-": "rooms-"}}, HAND_OVER[1]])
+    h = Hub(tmp_path / "state")
+    h.approve_module_code(M(h, "kai"), "desk")
+    h.review_pack(M(h, "kai"), str(d))
+    h.upgrade_pack(M(h, "lee"))
+    assert (h.db.runs.get(weekly["id"])["workflow_id"], h.db.runs.get(weekly["id"])["status"]) == ("rooms-weekly", "cancelled")
+    assert h._active_row("workflow", "rooms-weekly") is None and h._active_row("workflow", "north-rooms-weekly") is None
 
 
 def test_a_new_organization_on_the_same_overlay_has_nothing_to_hand_over(tmp_path, modules_dir):

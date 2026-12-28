@@ -2706,16 +2706,17 @@ class CatalogMixin:
         return out
 
     def _retire_now(self, actor: dict, kind: str, did: str, reason: str = "", proposed_by: str | None = None,
-                    in_flight: bool = False, by_module: bool = False, alone: dict | None = None) -> None:
+                    in_flight: bool = False, by_module: bool = False, alone: dict | None = None, keep_start: bool = False) -> None:
         """Retire at once: after a second policy owner approved it, or when a module that brought it is removed or
         upgraded (the module change itself was reviewed by two people). ``in_flight``: the organization's own upgrade
-        leaves it out (``Pack.left_out``), and what still follows it (records, runs under way) goes on as it is."""
+        leaves it out (``Pack.left_out``), and what still follows it (records, runs under way) goes on as it is. ``keep_start``: the list of
+        who might start a workflow is left, for the module that does its work another way to carry over (``carry_exit_lists``)."""
         table, col = self.KINDS[kind]
         row = self._retirable(kind, did, in_flight=in_flight, by_module=by_module)
         with self.db:
             self.db[table].update({col: did, "status": "active"}, {"$set": {"status": "retired"}}, many=True)
             self.db.del_setting(f"retire_request:{kind}:{did}")
-            if kind == "workflow":
+            if kind == "workflow" and not keep_start:
                 self.authz.delete(self.authz.read(obj=f"workflow:{did}", relation="starter"))
             self._defs_reset()
             self.track.append(actor, f"{kind}.retired", f"{kind}:{did}",

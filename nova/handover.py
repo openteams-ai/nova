@@ -15,7 +15,9 @@ like any, does the rest in its one transaction, or nothing at all:
 * what is handed over **belongs to the module** (``<kind>.handed_over``), and the module's text is in force. Where the organization
   had changed a definition itself, its text stays in force and the module's is proposed, as an upgrade of a module does; one it
   had retired stays retired;
-* a definition of a module that the overlay had replaced goes back to that module's own text.
+* a definition of a module that the overlay had replaced goes back to that module's own text;
+* a workflow the module had once and does another way now (``[module] replaces``) becomes the module's too, and is retired as an upgrade of
+  the module retires it: its runs are stopped, and the module's ``UPGRADES`` carry on what was its own.
 
 Records are not touched: a record type keeps its id, so records, keys, history and signatures are as they were. History is not
 rewritten either: the track, a record's earlier versions and who added a file go on saying the old names, and
@@ -93,6 +95,7 @@ class HandOver:
     given: dict = field(default_factory=dict)       # (kind, id as it is after) -> the module it goes to
     back: dict = field(default_factory=dict)        # (kind, id) -> the module whose own text comes back
     schemes: dict = field(default_factory=dict)     # scheme id -> the module it goes to
+    replaced: dict = field(default_factory=dict)    # workflow id as it is after -> the module, which does that work another way now
     named: set = field(default_factory=set)         # (kind, id) the overlay names, whoever has it now
     install: list = field(default_factory=list)     # (module as loaded, as it is offered, what its installation says of its review)
     texts: dict = field(default_factory=dict)       # (kind, id as it is after) -> what the overlay in force ships of it
@@ -149,6 +152,7 @@ class HandOverMixin:
             starts += list(entry["names"])
             h.renamed.update({(k, old): names[old] for k, old in found["renamed"]})
             h.given.update({(k, names[old]): to for k, old in found["renamed"]})
+            h.replaced.update({names[old]: m for k, old in found["renamed"] if k == "workflow" and names[old] in self._replaced_by(m)})
             h.given.update({x: to for x in found["given"]})
             h.back.update({x: to for x in found["back"]})
             h.schemes.update({s: to for s in found["schemes"]})
@@ -174,7 +178,7 @@ class HandOverMixin:
         for kind, (table, col) in self.KINDS.items():
             if kind not in KIND_KEYS:
                 continue
-            ships = getattr(m, packmod.HAND_OVER[KIND_KEYS[kind]][1])
+            ships = {*getattr(m, packmod.HAND_OVER[KIND_KEYS[kind]][1]), *(self._replaced_by(m) if kind == "workflow" else ())}
             for did in self.db[table].distinct(col, {col: {"$in": list(names)}}) if names else []:
                 if names[did] in ships:
                     found["renamed"].append((kind, did))
@@ -192,12 +196,17 @@ class HandOverMixin:
         return found
 
     @staticmethod
-    def _names_of(entry: dict, m: packmod.Pack) -> dict[str, str]:
-        """Every id the module has that begins as ``names`` says ids begin now, by the id it had: its definitions', and its
+    def _replaced_by(m: packmod.Pack) -> list[str]:
+        """The workflows the module does another way now (``[module] replaces``): an organization that never had the module may have them still."""
+        return list(m.organization.get("replaces") or [])
+
+    @classmethod
+    def _names_of(cls, entry: dict, m: packmod.Pack) -> dict[str, str]:
+        """Every id the module has, or had and replaced, that begins as ``names`` says ids begin now, by the id it had: its definitions', and its
         code's (a stand-in's ``research:<skill>`` by the skill)."""
         now = {i for attr in ("workflow_sources", "skills", "block_sources", "view_sources", *packmod.CODE_TABLES, *packmod.READ_TABLES)
                for i in getattr(m, attr)}
-        now = {i.rpartition(":")[2] for i in now if isinstance(i, str)}
+        now = {i.rpartition(":")[2] for i in now if isinstance(i, str)} | set(cls._replaced_by(m))
         out = {}
         for new in now:
             start = max((s for s in entry["names"].values() if new.startswith(s)), key=len, default=None)
@@ -241,6 +250,8 @@ class HandOverMixin:
                 did, src = row[col], row["source"]
                 if row["status"] == "proposed" and ((kind, did) in mine or word(src) != src):
                     out.append(f"version {row['version']} of the {kind} {did} waits for approval: approve or decline it first")
+                if kind == "workflow" and h.renamed.get((kind, did)) in h.replaced:
+                    continue   # retired by this upgrade, its runs stopped: what it names is not needed any more
                 if left and (row["status"] == "active" or kind == "workflow" and (did, row["version"]) in used):
                     lost = sorted({x for x in left.findall(src) if x not in h.names})
                     if lost:
@@ -395,6 +406,9 @@ class HandOverMixin:
         try:
             for m, offered, extra in h.install:
                 self._put_module_in(actor, m, offered, extra)
+            for did, m in sorted(h.replaced.items(), key=lambda x: x[0]):
+                if self._active_row("workflow", did):
+                    self._retire_replaced_workflow(actor, m, did, h.root)
         finally:
             self._handing = None
 

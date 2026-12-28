@@ -3813,10 +3813,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     if kind == "type" and did in new.replaces_types.values():
                         continue  # retired below, once its records are the new type's
                     if kind == "workflow" and did in (new.organization.get("replaces") or []):
-                        for r in self.db.runs.find({"workflow_id": did, "status": "running"}, fields=["id"]):
-                            self.engine.stop(actor, r["id"], f"the {new.id} module {new.version} does this work "
-                                                             f"another way", root)
-                    self._retire_now(actor, kind, did, f"The {new.id} module {new.version} no longer has it", by_module=True)
+                        self._retire_replaced_workflow(actor, new, did, root)
+                    else:
+                        self._retire_now(actor, kind, did, f"The {new.id} module {new.version} no longer has it", by_module=True)
                 defs = list(self._module_definitions(new))
                 # its new types all go in, then each is checked, as on install: they may point at each other
                 fresh = [(did, src) for kind, did, src in defs if kind == "type" and f"type {did}" in plan["new"]]
@@ -3866,6 +3865,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.keep_groups()
         return {"module": new.id, "version": new.version, "proposed": proposed, "plan": plan,
                 **({"retyped": retyped} if retyped else {}), "unread": web_access.unread_list(new), **reach}
+
+    def _retire_replaced_workflow(self, actor: dict, m: packmod.Pack, wid: str, root: int) -> None:
+        """Retire a workflow the module does another way now (``[module] replaces``): its runs are stopped, with the reason, and who might start it stays
+        known, for the module's ``UPGRADES`` to carry over."""
+        for r in self.db.runs.find({"workflow_id": wid, "status": "running"}, fields=["id"]):
+            self.engine.stop(actor, r["id"], f"the {m.id} module {m.version} does this work another way", root)
+        self._retire_now(actor, "workflow", wid, f"The {m.id} module {m.version} no longer has it", by_module=True, keep_start=True)
 
     def _retype_upgrade(self, actor: dict, part: packmod.Pack, root: int) -> dict:
         """What an upgrade does for the types a module (or connector) renamed (``replaces_types``): the old type is
