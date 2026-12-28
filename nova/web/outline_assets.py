@@ -51,6 +51,19 @@ color:var(--fg);text-decoration:none;outline:none}
 .ot-row .ot-lock{flex:none;margin-left:4px}
 .ot-n{flex:none;margin-left:auto;min-width:20px;padding:0 6px;box-sizing:border-box;border-radius:10px;background:var(--neutral);
 color:var(--subtle);font-size:11px;line-height:18px;font-weight:600;text-align:center}
+/* the buttons a row shows on hover lie over its end: every row keeps that much clear of its title all the time (by which
+   buttons it has: --ot-plus for the "+", --ot-move for that and those that move the row), so a title reads the same with
+   the pointer on it as without, and no row changes height under it. The room is an empty box at the end of the row, the
+   count beside it (it steps aside on hover); where a row is very narrow it takes no more than two fifths, so some of the
+   title is always left */
+.ot-node{--ot-plus:0px;--ot-move:0px}
+.ot-node:has(>.ot-add){--ot-plus:32px}
+.ot-node:has(>.ot-tools>*){--ot-move:62px}
+.ot-node:has(>.ot-tools>.ot-pick){--ot-move:84px}
+.ot-node:has(>.ot-tools>.ot-pick~.ot-away){--ot-move:114px}
+.ot-row::after{content:"";order:1;flex:none;margin-left:-4px;--room:min(max(var(--ot-plus),var(--ot-move)),40%);width:var(--room)}
+.ot-row:has(>.ot-n)::after{width:max(0px,var(--room) - 24px)}
+.ot-row>.ot-n{order:2}
 .ot-row .ot-dot+.ot-n,.ot-row .ot-name+.ot-n{margin-left:auto}
 .ot-row:has(.ot-dot,.ot-lock) .ot-n{margin-left:8px}.ot-row .ot-name+.ot-dot{margin-right:auto}
 .ot-empty{padding:6px 8px 6px 4px;color:var(--subtlest);font-size:13px;line-height:20px;font-style:italic}
@@ -71,7 +84,7 @@ color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--b
 .otree .ot-menu li{list-style:none}
 .otree .ot-menu a{display:block;padding:4px 8px;border-radius:var(--radius-sm);white-space:nowrap;color:var(--fg)}
 .otree .ot-menu a:hover{background:var(--neutral);text-decoration:none}
-@media (hover:none){.otree .ot-add{opacity:1}.otree .ot-row{padding-right:34px}}
+@media (hover:none){.otree .ot-add{opacity:1}}
 @media (max-width:640px){
   .ot-bar{padding-left:12px}.otree .ot-top{padding:4px}
   .ot-name{padding:3px 2px}
@@ -93,6 +106,12 @@ color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--b
 /* a column too narrow for a title and its key gives the room to the title (the tooltip keeps the key) */
 .otree.ot-nav{container-type:inline-size}
 @container (max-width:280px){.ot-nav .ot-name .key{display:none}}
+/* narrower still, the title comes before the buttons that move a row: with the pointer only the "+" shows (the row is still
+   dragged, and moved from its own page); the keyboard, and a selection under way, still show them */
+@container (max-width:240px){
+  .ot-nav .ot-row::after{--room:var(--ot-plus)}
+  .ot-nav:not(.ot-selecting) .ot-tools:not(:focus-within){opacity:0!important;pointer-events:none}
+}
 /* ---- a row dragged to another place (OUTLINE_JS): the grip shows on a row that may be moved; a place that takes it lights up,
    one that refuses it is dimmed (its reason is its tooltip and is said in the notice); the notice says what moved, with Undo */
 .ot-grip{flex:none;width:8px;height:14px;margin-left:-8px;opacity:0;cursor:grab;pointer-events:none;
@@ -131,7 +150,7 @@ dialog.ot-picker::backdrop{background:rgba(0,0,0,.35)}
 .ot-picker h2{margin:0 0 8px;font-size:16px;line-height:22px}.ot-picker input[type=search]{width:100%;box-sizing:border-box;margin:0 0 8px}
 .ot-picker select{width:100%;box-sizing:border-box}.ot-picker .ot-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
 .ot-note span.ot-line{display:block}
-@media (hover:none){.otree .ot-tools{opacity:1}.otree .ot-row{padding-right:90px}.ot-node:has(>.ot-tools>.ot-away)>details>.ot-row{padding-right:120px}}
+@media (hover:none){.otree .ot-tools{opacity:1}}
 .ot-still .ot-chev::before{transition:none}
 @media (prefers-reduced-motion:reduce){.ot-chev::before{transition:none}}
 """
