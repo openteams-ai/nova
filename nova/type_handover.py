@@ -297,6 +297,9 @@ class TypeHandOverMixin:
         out = []
         now, then = who_sees(definitions.own_without_others(g.text(was), "")), who_sees(definitions.own_without_others(text, ""))
         differ = sorted(k for k in {*now, *then} if now.get(k) != then.get(k))
+        private = (then.get("members") or {}).get("restricted")
+        if "members" not in now and private and private not in {f["name"] for f in remarks.loads(was).get("field") or []}:
+            differ.remove("members")   # it only lets a record say from now on that it is private: none does yet
         if differ:
             out.append(f"{new} does not say the same as {old} about who sees its records ({', '.join(differ)}): others could see them")
         fields = {f["name"]: f.get("type", "string") for f in remarks.loads(text).get("field") or []}
@@ -326,34 +329,33 @@ class TypeHandOverMixin:
 
     # ------------------------------------------------------------------ who may do what
     def _who_may_now(self, g: GivenTypes) -> dict[str, dict]:
-        """What each active member may do with the records of each type, and how many of those kept in a scope they reach, by the names
-        as they are after: what must be the same after as before. What may be done with the type that takes over is asked only after:
+        """What each active member may do with the records of each type, and how many of them they reach, by the names as they are
+        after: what must be the same after as before. What may be done with the type that takes over is asked only after:
         ``_types_ready`` has seen that nobody had anything of it that the other's lists do not say."""
-        from . import reach
         from .hub import SCHEME_RELATIONS
         done = all(self._active_row("type", old) is None for old in g.types)
         types = list(self.record_types())
-        scoped = [t for t in types if t in reach.plan_of(self).scoped]
-        out = {}
+        every, out = {t: self.db.records.count({"type": t}) for t in types}, {}
         for m in self.members():
             if m["status"] != "active":
                 continue
             here, may = self.reach(m), {}
             for t in types:
+                new, limit = g.types.get(t, t), here.filter(t)
                 if done or t not in g.types.values():
-                    may[g.types.get(t, t)] = sorted(a for a in SCHEME_RELATIONS if self.allowed(m, a, ("type", t)))
-            for t in scoped:
-                limit, of = here.filter(t), f"{g.types.get(t, t)}, reached"
-                may[of] = may.get(of, 0) + self.db.records.count({"$and": [{"type": t}, limit]} if limit else {"type": t})
+                    may[new] = sorted(a for a in SCHEME_RELATIONS if self.allowed(m, a, ("type", t)))
+                # (of every type, one nobody can be kept out of too: what is kept in it may be closed to somebody after)
+                may[f"{new}, reached"] = may.get(f"{new}, reached", 0) + (self.db.records.count({"$and": [{"type": t}, limit]}) if limit else every[t])
             out[m["id"]] = {"name": m["name"], **may}
         return out
 
     def _same_as_before(self, g: GivenTypes, before: dict[str, dict]) -> None:
-        """Raises when who may do what is not what it was (``before``): the transaction around it then undoes everything."""
+        """Raises when who may do what is not what it was (``before``): the transaction around it then undoes everything. A type
+        the new version no longer has is not asked about: it had no records (``_check_upgrade_keeps``)."""
         from .hub import Invalid
-        now = self._who_may_now(g)
+        now, here = self._who_may_now(g), {"name", *self.record_types()}
         differ = [f"{may['name']}: {t}: {was}, and it would be {now.get(mid, {}).get(t)}" for mid, may in sorted(before.items())
-                  for t, was in sorted(may.items()) if now.get(mid, {}).get(t) != was]
+                  for t, was in sorted(may.items()) if t.partition(",")[0] in here and now.get(mid, {}).get(t) != was]
         if differ:
             raise Invalid(f"the {g.by.id} module {g.by.version} would change who may do what, so nothing was changed", differ[:20])
 
