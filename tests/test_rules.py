@@ -8518,7 +8518,7 @@ def test_a_value_reads_as_a_person_writes_it_while_what_leaves_the_hub_stays_exa
     key = hub.key_of(f"Account/{acc['id']}")
     said = f"{key} {hub.short_title(hub.records.read('Account', acc['id']))}"  # its key and its title
     assert key and w["value"](row, "account") == said
-    assert viewmod.ref_words(hub, M(hub, "noor"), f"Account/{acc['id']}") == f"Account/{acc['id']}"  # not hers
+    assert viewmod.ref_words(hub, M(hub, "noor"), f"Account/{acc['id']}") == "Not shown"  # a record noor can't open
     assert viewmod.ref_words(hub, M(hub, "noor"), {"reference": "Practitioner/amara"}) == \
         hub.member("amara")["name"]
     app = App(hub, dev=False)
@@ -12001,7 +12001,7 @@ def test_a_view_over_a_tables_rows_counts_each_row_once_and_says_what_it_leaves_
     subject's request adds none of its rows, and the widget says how many records it left out
     (``records_numbers``); a reference followed from a row needs the reader to read the type it names."""
     from test_view_numbers import _books, _lockbox as _directive, _show
-    p1, _, cash, sales = _books(hub)
+    p1, _, _, _ = _books(hub)
     _directive(hub, p1, withhold_classes=["workshop-service"], allow_members=[{"reference": "Practitioner/amara"}])
     w = dict(type="Entry", rows="lines", measure="sum(lines.*.amount_in - lines.*.amount_out)")
     assert _show(hub, "amara", kind="count", type="Entry", rows="lines")["number"] == 7
@@ -12009,7 +12009,7 @@ def test_a_view_over_a_tables_rows_counts_each_row_once_and_says_what_it_leaves_
     amara = _show(hub, "amara", kind="chart", group_by="lines.*.account.region", **w)
     assert amara["counts"] == {"East": Decimal("11.50"), "West": Decimal("-11.50")} and amara["aside"] is None
     noor = _show(hub, "noor", kind="chart", group_by="lines.*.account", **w)
-    assert noor["counts"] == {cash: Decimal("1.50"), sales: Decimal("-1.50")}
+    assert noor["counts"] == {"Not shown": Decimal("0.00")}  # accounts noor can't open are one group
     assert noor["aside"] == "1 record withheld from you at its subject's request is not counted"
     assert _show(hub, "noor", kind="chart", group_by="lines.*.account.region", **w)["note"] == \
         "needs access to workshop-billing records"

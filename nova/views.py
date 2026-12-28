@@ -231,7 +231,8 @@ database (``nova/views_query.py`` says how, and what they may hold); a board gro
 records as they are.
 
 Every widget is computed for the member looking at it: records only from data classes they may read, items and
-runs only with what visibility allows.
+runs only with what visibility allows. What a widget of records reads, and what its viewer may see of it, is one answer for
+every kind of widget (``nova/views_access.py``).
 
 The graphical editor (``nova/web/dashboard_pages.py``) works on the document ``doc_of`` reads from the text
 and writes it back with ``to_text``; what it offers (kinds, sources, operators) is ``editor_spec``, from the lists
@@ -250,6 +251,7 @@ from . import acting
 from . import remarks
 from . import expr
 from . import schema
+from . import views_access
 from . import views_query
 from .natural import natural_key
 from .workflows import DefinitionError
@@ -661,8 +663,7 @@ def board_key(hub, member: dict, w: dict, rows: list, stops: dict | None = None)
     """What puts a record on a board of its type's states in its column: its state, or, when its own work is at a stop
     that is no state (Collecting items, while the batch is a Draft) or ended at an outcome that is none (``Hub.stops_of``:
     Accepted, while it stays Released), that stage, so the card is where its page and every list say it is. A board by any other field groups by the field as it is."""
-    def plain(r):
-        return str(_value(r, w["group_by"]) or "none")
+    plain = _grouped(hub, member, w, w["group_by"], rows)
     rt = hub.record_type(w["type"]) if w.get("source") == "records" and w.get("type") else None
     if not (rt and rt.lifecycle and w["group_by"] in (rt.lifecycle["path"], rt.lifecycle.get("field"))):
         return plain
@@ -1291,8 +1292,8 @@ def _value(row: dict, path: str):
 
 def ref_words(hub, member: dict, raw, reach=None):
     """A reference in a cell: a member by name; a record by its key and title (REQ-3 Weighs under 120 g) when the
-    member may read its type and reach the record (under scopes; ``reach``: theirs, when the caller has it), else as
-    it is."""
+    member may open it (``views_access.may_open``; ``reach``: theirs, when the caller has it), else "Not shown"; one that
+    is gone as it is."""
     ref = schema.ref_of(raw)
     if not ref or "/" not in ref:
         return raw
@@ -1302,12 +1303,10 @@ def ref_words(hub, member: dict, raw, reach=None):
             return hub.member(rid)["name"]
         except Exception:  # noqa: BLE001 - gone: its reference
             return ref
-    if not (hub.record_type(t) and hub.may_read(member, t)) or (reach or hub.reach(member)).keeps_from(ref):
-        return ref
-    rec = hub.records.read(t, rid)
-    if not rec:
-        return ref
-    return hub.labelled(rec, short=True)
+    if not views_access.may_open(hub, member, ref, reach):
+        return views_access.NOT_SHOWN
+    rec = hub.records.read(t, rid) if hub.record_type(t) else None
+    return hub.labelled(rec, short=True) if rec else ref
 
 
 def _words_value(hub, member: dict, rtype: str | None, every_kind: bool = False):
@@ -1355,14 +1354,15 @@ def _words_value(hub, member: dict, rtype: str | None, every_kind: bool = False)
         if f is None:
             if path == "title" and rt and row.get("resourceType") in (None, rt.id):  # how the record is named
                 return hub.title(row)
-            return _value(row, path)
+            ref = views_access.pointed_at(rt, row, path) if rt else None  # what is kept beside a reference (its display)
+            return _value(row, path) if not ref or views_access.may_open(hub, member, ref, reach) else views_access.NOT_SHOWN
         # a list: each of its values as its item's field says (``requirements`` of ``requirements.*``, or a list field)
         item = f if f.get("list") or f.get("people") else next((g for g in rt.fields
                                                                  if g["path"] == f["path"] + ".*"), None)
         raw = schema.first(row, f["path"])
         if item is not None and isinstance(raw, list):
             said = [one(item, x) for x in raw]
-            return ", ".join(str(x) for x in said if x not in (None, "")) or None
+            return ", ".join(str(x) for x in views_access.once(said) if x not in (None, "")) or None
         if f["type"] not in ("reference", "member", "choice") and not f.get("people"):
             return _value(row, f["path"])
         return one(f, _value(row, f["path"]) if f["type"] == "choice" else raw)
@@ -1474,7 +1474,7 @@ ITEM_TIMES = ("created_at", "due_at", "claimed_at", "done_at")      # and that a
 def _item_value(hub, member: dict):
     """A work item's cell: who holds it (``held_by``, as every page says it: who took it, else whom it was given to,
     else "anyone in" its role) and any other member by name, the record it is about (``record``) by its key and
-    title when the member may read it (else its type's label), a time in the organization's zone; anything else as
+    title when the member may open it (else "Not shown"), a time in the organization's zone; anything else as
     ``_value`` gives it."""
     from . import clock
     try:
@@ -1510,8 +1510,8 @@ def _item_value(hub, member: dict):
             rt = hub.record_type(t)
             if rt is None:
                 return ref
-            if not hub.may_read(member, t) or reach.keeps_from(ref):
-                return rt.label
+            if not views_access.may_open(hub, member, ref, reach):
+                return views_access.NOT_SHOWN
             try:
                 rec = hub.records.read(t, rid)
             except Exception:  # noqa: BLE001 - since deleted
@@ -1524,6 +1524,12 @@ def _item_value(hub, member: dict):
             return clock.shown(v, zone) if v and zone else v
         return _value(row, path)
     return value
+
+
+def _run_value(hub, member: dict, rows: list[dict]):
+    """A run's cell: as ``_value`` gives it, its record only when the member may open it."""
+    named = views_access.group_of(hub, member, {"source": "runs"}, "record", rows, lambda r: _value(r, "record"))
+    return lambda row, path: named(row) if path == "record" else _value(row, path)
 
 
 def _signature_value(hub):
@@ -1552,21 +1558,22 @@ def kinds_base(hub, rtype: str) -> str:
     return base.id if base is not None else rtype
 
 
-def rows_for(hub, member: dict, w: dict, ctx: dict | None = None) -> tuple[list[dict], str | None]:
+def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None) -> tuple[list[dict], str | None]:
     """The widget's rows for this member, and a note when some were not shown. In a view of one record (``ctx``,
-    from ``context``): records about it."""
+    from ``context``): records about it. ``seen``: what they see of it (``views_access.seen_by``), when the caller has it."""
     note = None
     if w["source"] == "signatures":
         rows, note, _ = signature_rows(hub, member, w, ctx)
         return rows, note
     if w["source"] == "records":
-        if not hub.may_read(member, w["type"]):
-            return [], f"needs access to {hub.class_of(w['type'])} records"
+        seen = seen or views_access.seen_by(hub, member, w, ctx)
+        if seen.note:
+            return [], seen.note
         aside = hub.asks_for_gone(hub.record_type(w["type"]), w["where"])   # what is put aside is in no view but one that asks for it
         if views_query.subtree_via(hub, w):  # a tree by its own tree field: all that is below the one it is of
             rows, note = views_query.subtree_rows(hub, member, w, ctx)
         elif w.get("via"):  # the records whose field names the one the view is of
-            rows, note = views_query.via_rows(hub, member, w, ctx)
+            rows, note = views_query.via_rows(hub, member, w, ctx, seen)
         elif (ctx or {}).get("about"):  # its subject named by its own type or one above it: each a search
             rows = [r for ref in ctx["about"] for r in hub.search_records(member, w["type"], limit=None, subject=ref, aside=aside)]
         elif w.get("every_kind"):  # every kind of page in its tree that the member may read, not the type's own alone
@@ -1582,8 +1589,6 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None) -> tuple[list[
                                         if node is not None else
                                         expr.holds(w["where"], {"record": r, "row": r, "today": today, **scope(ctx)}))]
         rows.sort(key=lambda r: schema.record_date(rt, r), reverse=True)
-        if acting.is_model(member):  # kinds of a type may name a scheme of their own: each is asked for itself
-            rows = [r for r in rows if hub.may_read(member, r.get("resourceType") or w["type"])]
         if acting.reads_as_model(member):  # an agent is given a kept-outside page's text framed, in a list as on the page
             from . import keep
             rows = keep.framed_all(hub, member, rows)
@@ -1816,7 +1821,8 @@ def _sections(hub, member: dict, w: dict, rows: list[dict], ctx: dict | None = N
     """A list split by a reference field: ``{"field", "sections": [{"ref", "title", "rows"}], "unsectioned"}``. A
     section is each record the field may point at that the member reads (one in a final state only when it has
     rows), then each one the rows name that is not among them; the rows that point at none are the last section,
-    ``unsectioned`` in the words of the widget. A widget that gives ``sections_where`` has only the records that hold
+    ``unsectioned`` in the words of the widget. The rows that point at a record the member can't open are one section,
+    "Not shown", with no ``ref`` (``views_access.closed``). A widget that gives ``sections_where`` has only the records that hold
     it as sections (a record the rows name that does not is still shown, with its rows, but is not one to drop a row
     into: ``section_refusal``). None when the field is not a reference (``check_view`` says so)."""
     rt = hub.record_type(w["type"])
@@ -1826,6 +1832,8 @@ def _sections(hub, member: dict, w: dict, rows: list[dict], ctx: dict | None = N
     by: dict[str | None, list[dict]] = {}
     for r in rows:
         by.setdefault(schema.ref_of(schema.first(r, f["path"])), []).append(r)
+    shut = views_access.closed(hub, member, by)
+    unseen = [r for ref in [k for k in by if k in shut] for r in by.pop(ref)]
     out, seen = [], set()
     for t in f["target"]:
         if not hub.may_read(member, t):
@@ -1841,13 +1849,15 @@ def _sections(hub, member: dict, w: dict, rows: list[dict], ctx: dict | None = N
                 continue
             seen.add(ref)
             out.append({"ref": ref, "title": hub.title(rec), "rows": by.get(ref, []), "final": final})
-    for ref in sorted(k for k in by if k and k not in seen):  # one it names that the member does not read
+    for ref in sorted(k for k in by if k and k not in seen):  # one it names that is not among them
         try:
             name = hub.title(hub.read_record(member, ref))
         except Exception:  # noqa: BLE001 - not theirs to read: said so, never shown
             name = "A record you may not read"
         out.append({"ref": ref, "title": name, "rows": by[ref], "final": False, "offered": _offered(hub, member, w, ref,
                                                                                                    ctx)})
+    if unseen:
+        out.append({"ref": "", "title": views_access.NOT_SHOWN, "rows": unseen, "final": False, "offered": False})
     return {"field": f["name"], "sections": out, "unsectioned": by.get(None, []),
             "label": w.get("unsectioned") or "Not in " + (f["label"] or f["name"]).lower()}
 
@@ -1940,6 +1950,14 @@ def _stage_words(hub, member: dict, w: dict, rows: list, stops: dict | None = No
     return out
 
 
+def _grouped(hub, member: dict, w: dict, path: str, rows: list):
+    """What puts each of ``rows`` in its group by ``path``: its value as written ("none" for none), and those that point at a
+    record the member can't open together (``views_access.group_of``)."""
+    def plain(r):
+        return str(_value(r, path) or "none")
+    return views_access.group_of(hub, member, w, path, rows, plain) if hub is not None else plain
+
+
 def _lanes(d: dict, rows: list, w: dict, hub=None, member: dict | None = None, key=None, places=None) -> None:
     """A board's lanes: ``d["lanes_of"]`` is each value of the ``lanes`` field (none last) with its own columns, a
     column's rows at most ``limit``, and ``d["lane_counts"]`` how many rows each holds; ``d["groups"]`` is then what
@@ -1949,8 +1967,9 @@ def _lanes(d: dict, rows: list, w: dict, hub=None, member: dict | None = None, k
     ``key``: the column a row is in (``board_key``), else the ``group_by`` field's value."""
     key = key or (lambda r: str(_value(r, w["group_by"]) or "none"))
     by: dict = {}
+    in_lane = _grouped(hub, member or {}, w, w["lanes"], rows)
     for r in rows:
-        lane = by.setdefault(str(_value(r, w["lanes"]) or "none"), {})
+        lane = by.setdefault(in_lane(r), {})
         lane.setdefault(key(r), []).append(r)
     names: dict = {}
     rt = hub.record_type(w["type"]) if hub is not None and w.get("type") else None
@@ -2022,30 +2041,37 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
         if w["kind"] == "links":
             out.append({**w, "note": None, "total": len(w["links"]), "rows": [], "value": _value})
             continue
+        seen = views_access.seen_by(hub, member, w, ctx)
+        if seen.note:  # nothing of it: no rows, no number, and the line that says what it needs
+            nothing = views_query.empty(seen.note) if w["kind"] not in ("table", "list", "tree", "timeline") else {
+                "note": seen.note, "total": 0, "rows": []}
+            out.append({**w, **nothing, "groups": {}, "value": _value, "refused": True})
+            continue
+        w = seen.widget
         recs: dict = {}
         if w["source"] == "signatures":
             rows, note, recs = signature_rows(hub, member, w, ctx)
         if w["kind"] == "history":  # each day's number, read from the record's versions
             from .views_history import history_numbers
-            d, seen = history_numbers(hub, member, w, ctx)
-            if seen:
-                hub.note_list(member, seen, how="view", what=f"view:{view.id}")
+            d, listed = history_numbers(hub, member, w, ctx, seen)
+            if listed:
+                hub.note_list(member, listed, how="view", what=f"view:{view.id}")
             out.append({**w, **d, "value": _value})
             continue
         if views_query.computed(hub, w):  # its numbers are worked out, not counted from rows it lists
             if w["source"] == "signatures":
-                d, seen = views_query.signature_numbers(hub, member, w, rows, note)
+                d, listed = views_query.signature_numbers(hub, member, w, rows, note)
             else:
-                d, seen = views_query.records_numbers(hub, member, w, ctx)
-            if seen:
-                hub.note_list(member, seen, how="view", what=f"view:{view.id}")
+                d, listed = views_query.records_numbers(hub, member, w, ctx, seen)
+            if listed:
+                hub.note_list(member, listed, how="view", what=f"view:{view.id}")
             out.append({**w, **d, "value": _value})
             continue
         if w["source"] != "signatures":
-            rows, note = rows_for(hub, member, w, ctx)
+            rows, note = rows_for(hub, member, w, ctx, seen)
         value = (_words_value(hub, member, w["type"], w.get("every_kind", False)) if w["source"] == "records"
                  else _signature_value(hub) if w["source"] == "signatures"
-                 else _item_value(hub, member) if w["source"] == "items" else _value)
+                 else _item_value(hub, member) if w["source"] == "items" else _run_value(hub, member, rows))
         # a record being revised while a version of it is in use (a released document with a draft revision) reads in
         # the state in use, in a table's status column, a sort by it and a tree's lozenge, as its page and board say
         faces = hub.in_force_rows(rows) if w["source"] == "records" and w.get("type") else {}
@@ -2088,7 +2114,7 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
         elif w["kind"] in ("board", "chart"):
             groups: dict = {}
             key = board_key(hub, member, w, rows, stops) if w["kind"] == "board" else \
-                (lambda r: str(_value(r, w["group_by"]) or "none"))
+                _grouped(hub, member, w, w["group_by"], rows)
             for r in rows:
                 groups.setdefault(key(r), []).append(r)
             reach = _reach(hub, member, w, rows, ctx, stops) if w["kind"] == "board" and w["source"] == "records" else None
