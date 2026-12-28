@@ -212,7 +212,9 @@ def _pack() -> dict:
 def _module() -> dict:
     return _table(COMMON | {"module", "requires"}, {"module": _table(
         {"id", "name", "version", "requires", "requires_core", "summary", "changes", "replaces", "replaces_types",
-         "shortcuts", "needs_groups", "libraries"}, {**_prose("summary", "changes"), "id": {"type": "string"},
+         "hand_over", "shortcuts", "needs_groups", "libraries"}, {**_prose("summary", "changes"), "id": {"type": "string"},
+        "hand_over": _list(_table({"to", "types", "schemes", "remark"}, {"to": {"type": "string"}, **{
+            k: {"type": "object", "additionalProperties": {"type": "string"}} for k in ("types", "schemes")}}, closed=True)),
         "libraries": _list({"type": "string"}), "needs_groups": _list(_table(
              {"id", "name", "description", "people_only", "agents_only"},
              {**_prose("description"), "id": {"type": "string"}, "name": {"type": "string"}, "people_only": {"type": "boolean"},

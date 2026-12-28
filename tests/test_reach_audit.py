@@ -69,6 +69,10 @@ FUNCTIONS = {
     ("nova/seed_owner.py", "_signed"): "part of the same load: which records a signature covers as they stand, for it to leave alone; only refs",
     ("nova/handover.py", "_rename_in_work"): "an overlay upgrade renames a workflow it hands over: it reads which workflow each "
                                              "record follows, to write the new name, and shows nothing to anyone",
+    ("nova/type_handover.py", "_types_ready"): "whether there is any record under the scheme that takes over: a yes or no that refuses an "
+                                               "upgrade, for the policy owner who puts it in force; nothing of a record is returned",
+    ("nova/type_handover.py", "_hand_types_over"): "an approved module upgrade gives a type to another module: it reads only the ids of the "
+                                                   "records that type has already, to remember them; nothing is returned to a member",
     ("nova/retype.py", "retype_records"): "an approved module upgrade renames a type: it rewrites every record of "
                                           "the old type in place; nothing is returned to a member",
     ("nova/retype.py", "_retype_type"): "moves one type's records to the new type id in batches, for the upgrade; "

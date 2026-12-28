@@ -69,6 +69,7 @@ from .tapas_people import TapasMixin
 from .handover import HandOverMixin
 from .places import kept_at, moves_by_place
 from .retype import RetypeMixin
+from .type_handover import TypeHandOverMixin, say_new_names
 from .agent_frames import NEVER_FROM_AN_OVERLAY, FramesMixin
 from .agent_workers import WorkersMixin
 from .policy import PolicyMixin
@@ -350,7 +351,7 @@ class _OutsideCalls:
 
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin, OrderMixin,
-          RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, AccessEditMixin,
+          RetypeMixin, HandOverMixin, TypeHandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, AccessEditMixin,
           DeletionMixin, WorkersMixin, GatesMixin, DropRevisionMixin, AssigneesMixin, ReportersMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
@@ -1526,6 +1527,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if old := packmod.too_old(p, {mid: v for mid in self.installed_modules() if (v := self.module_version(mid))}):
             raise Invalid(f"the organization pack {p.version} builds on {', '.join(old)}: upgrade "
                           f"{'it' if len(old) == 1 else 'them'} first, then the organization pack")
+        behind = [m.id for m in p.modules if self.types_to_hand_over(m)]   # read by names that are not in force here yet
+        if behind:
+            raise Invalid(f"the {' and '.join(behind)} module{'s hand' if len(behind) > 1 else ' hands'} a record type over to another module "
+                          f"and {'are' if len(behind) > 1 else 'is'} not in force here as Nova has it: upgrade that first, then the organization pack")
         handed = self._hand_over_ready(actor, p, alone)   # definitions of its own that a module has now (nova/handover.py)
         # the definitions below are checked against the roles and data classes this pack brings, not the ones in
         # force before it (a new workflow may use a new data class); put back if the upgrade does not go through
@@ -2141,6 +2146,23 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Module ids, in install order."""
         return list(self.db.get_setting("modules", []) or [])
 
+    def _modules_in_order(self, new: packmod.Pack) -> None:
+        """Keep the installed modules so that each comes after what it builds on (they are loaded in that order), when a new version
+        of one builds on a module installed after it."""
+        mods, out, begun = self.installed_modules(), [], set()
+        needs = {mid: new.requires if mid == new.id else self.module_requires(mid) for mid in mods}
+
+        def put(mid):
+            if mid in needs and mid not in begun:
+                begun.add(mid)
+                for r in needs[mid]:
+                    put(r)
+                out.append(mid)
+        for mid in mods:
+            put(mid)
+        if out != mods:
+            self.db.set_setting("modules", out)
+
     def _module_code_sha(self, mid: str) -> str | None:
         """The pack.py a policy owner installed or upgraded to last, from the signed track."""
         force = self._module_in_force(mid)
@@ -2331,6 +2353,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 changed = True
             self._modules_seen = mark
             if changed:
+                self._forget_renames()   # (the other process may have handed a type over to another module)
+                say_new_names(new)
                 self.pack = new
                 self._defs_reset()
                 self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "modules.reloaded",
@@ -2474,7 +2498,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return str(version) if version is not None else m.version if m is not None else None
 
     def _check_builds_on(self, m: packmod.Pack, verb: str) -> None:
-        """What a module builds on is installed here at the version it needs (``requires = ["dms>=24"]``)."""
+        """What a module builds on is installed here at the version it needs (``requires = ["dms>=24"]``), and it has no record
+        type that is another here since (an older version of a module that renamed or handed it over)."""
+        self._not_renamed_away([t for t in m.type_sources if t not in m.replaces_types])
         old = packmod.too_old(m, {r: self.module_version(r) for r in m.requires_version if r in self.installed_modules()})
         if old:
             raise Invalid(f"the {m.id} module builds on {', '.join(old)}: upgrade "
@@ -3368,6 +3394,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             packmod.remove_module(self.pack, m)
             self._defs_reset()
             raise
+        self.module_problems.pop(m.id, None)   # (the organization's pack named it already, and nobody had installed it)
         self._modules_noted(m.id)
         self._upgrades_after(actor)  # what the module does to records an earlier install left, when it can
         self.keep_groups()   # the groups it brings
@@ -3640,7 +3667,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 "code_changed": m.module_sha256 != (self._module_code_sha(m.id) or ""), "roles": [],
                 "data_classes": [], "grants_added": [], "grants_removed": [],
                 "retyped": [f"{old} becomes {new}" for new, old in m.replaces_types.items()
-                            if self.records.search(old, limit=1, aside=True)]}
+                            if self.db.records.exists({"type": old})],
+                **self.hand_over_plan(m)}
         plan["unread"] = web_access.unread_declared(m)  # what its code (read, not run) lets send an agent's words unread
         plan["reviewed_by"] = self.module_code_reviewers(m.id, m)
         plan["changes"] = str(m.organization.get("changes") or "").strip()  # its own note of what this version changed
@@ -3692,7 +3720,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for kind, (table, col) in self.KINDS.items():  # what this version no longer ships
             for did in self.db[table].distinct(col, {"module": m.id}):
                 if (self._owner_of(kind, did) == m.id and (kind, did) not in ships and self._active_row(kind, did)
-                        and f"{kind}:{did}" not in overrides):
+                        and f"{kind}:{did}" not in overrides and not (kind == "type" and any(did in x["types"] for x in m.gives))):
                     if kind == "screen" and any(f"type {rt.id}" not in plan["removed"] for rt, _ in self.shown_as(did)):
                         continue   # a type in force still shows it (its change waits for approval): a later upgrade retires it
                     plan["removed"].append(f"{kind} {did}")
@@ -3878,13 +3906,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._check_builds_on(new, "upgrade")
         self._check_upgrade_keeps(new, plan)
         extra = self._require_code_review(actor, new, self._module_digest(new.id), alone)
+        given = self._types_ready(actor, new, alone)   # record types another module has now (nova/type_handover.py)
         new = self._load_reviewed(new, self.pack.left_out)
+        held = self._held_for_hand_over() if given else None
         if old is not None:
             packmod.remove_module(self.pack, old)
         try:
             packmod.add_module(self.pack, new)
         except ValueError as exc:
-            if old is not None:
+            if held:
+                self._put_back(held)
+            elif old is not None:
                 packmod.add_module(self.pack, old)
             raise Invalid(str(exc)) from None
         proposed = []
@@ -3903,6 +3935,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                      f"module to version {new.version}"),
                                                  "pack_py_sha256": new.module_sha256})
                 self._prune_module(new.id)
+                self._modules_in_order(new)
+                handed: dict = {}
+                if given:   # first: what is compared, proposed and checked below says the new names
+                    before = self._who_may_now(given)
+                    handed = self._hand_types_over(actor, given, root)
+                    plan = {**self.module_plan(name, new), **{k: plan[k] for k in ("handed_over", "along", "code_names")}}
                 part = packmod.Pack(**{**new.__dict__, "roles": [r for r in new.roles if r["id"] in plan["roles"]],
                                        "data_classes": [d for d in new.data_classes
                                                         if d["id"] in plan["data_classes"]]})
@@ -3956,24 +3994,33 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         proposed.append({"kind": kind, "id": did,
                                          **self._propose(kind, actor, did, src, note, together=sets.get((kind, did)),
                                                          module=None if (kind, did) in new.extensions else new.id)})
-                retyped = self._retype_upgrade(actor, new, root) if new.replaces_types else {}
+                retyped = {**handed, **(self._retype_upgrade(actor, new, root) if new.replaces_types else {})}
                 self.module_problems.pop(new.id, None)
                 self._defs_reset()
                 self._scopes_ready()
                 self._modules_changed()
+                if given:
+                    self._modules_noted(new.id)
+                    for mid in given.along:   # what would no longer find the records under the old name
+                        proposed += self.upgrade_module(actor, mid, alone)["proposed"]
+                    self._same_as_before(given, before)
                 self.retire_undefined_role_assignments(actor, f"the {new.id} module {new.version}")
                 reach = self.reach_sweep(actor, f"the {new.id} module was upgraded")
         except Exception:
-            packmod.remove_module(self.pack, new)
-            if old is not None:
-                packmod.add_module(self.pack, old)
+            if held:
+                self._put_back(held)
+            else:
+                packmod.remove_module(self.pack, new)
+                if old is not None:
+                    packmod.add_module(self.pack, old)
             self._defs_reset()
             raise
         self._modules_noted(new.id)
         self._upgrades_after(actor)  # what the new version does to the records the old one left, when it can
         self.keep_groups()
         return {"module": new.id, "version": new.version, "proposed": proposed, "plan": plan,
-                **({"retyped": retyped} if retyped else {}), "unread": web_access.unread_list(new), **reach}
+                **({"retyped": retyped} if retyped else {}), "along": given.along if given else [],
+                "unread": web_access.unread_list(new), **reach}
 
     def _retire_replaced_workflow(self, actor: dict, m: packmod.Pack, wid: str, root: int) -> None:
         """Retire a workflow the module does another way now (``[module] replaces``): its runs are stopped, with the reason, and who might start it stays
@@ -4906,7 +4953,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if kind in ("type", "scheme"):
             if action not in SCHEME_RELATIONS:
                 raise ValueError(f"{action!r} is not an action on records (view, create, edit, delete, move)")
-            return SCHEME_RELATIONS[action], f"scheme:{self.class_of(target[1]) if kind == 'type' else target[1]}"
+            return SCHEME_RELATIONS[action], f"scheme:{self.class_of(target[1]) if kind == 'type' else self.renamed_scheme(target[1])}"
         if kind == "workflow" and action == "start":
             return "starter", f"workflow:{target[1]}"
         if kind == "exit" and action == "take":
@@ -10092,6 +10139,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ``origin`` (``{step, edge}``) says which step, on which edge, made it. ``imported`` (``{import, row}``): an
         import made it, from that row of its file (``importer``); its event says so."""
         rt = self._creatable(rtype)
+        rtype = rt.id   # (asked for by the id it had before a module renamed it: one of the type it is now)
         if rt.made_by and not self._made_by_its_workflow(member, rt, run_id):  # only its workflow makes one
             one = schema.a_an(schema.mid_sentence(rt.label))
             raise Denied(f"{one[0].upper()}{one[1:]} is made by a workflow, not by hand: {rt.made_by['says']}")

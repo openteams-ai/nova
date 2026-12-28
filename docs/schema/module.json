@@ -27,6 +27,43 @@
             }
           ]
         },
+        "hand_over": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "remark": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              },
+              "schemes": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "to": {
+                "type": "string"
+              },
+              "types": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
         "id": {
           "type": "string"
         },

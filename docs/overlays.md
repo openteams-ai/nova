@@ -817,10 +817,53 @@ approve; until then the active versions, which name the old type, work for the r
 setting `type_renames`), so a second rename of the same type finds its way.
 
 The upgrade is refused while the old type belongs to another module, or there are records of the new type already. The
-keys stay with the records: an organization that has `POL-1` says `"types": {"Document": {"key": "POL"}}` in its overlay (above),
-and the new type takes the key its records were given (the type's own default, `DOC`, is what a new hub's records get).
+keys stay with the records: one that was `POL-1` stays `POL-1`, and a new record takes the new type's key. An organization that
+wants to go on counting says `"types": {"Document": {"key": "POL"}}` in its overlay (above).
 Reached through `nova overlay upgrade`: the retype happens when the module is upgraded, the overlay's words come with the
-overlay's own upgrade, which a second policy owner approves.
+overlay's own upgrade, which a second policy owner approves. No type can be defined under the old id again: that name means the new
+type.
+
+### A module gives one of its types to another module (`hand_over` in `module.json`)
+
+A type that began in one module may be of use to every module. A new version of the module that has it can give it to a module it
+builds on (core contract 1.145):
+
+```json
+{
+  "module": {
+    "id": "files",
+    "version": "2",
+    "requires": ["rooms"],
+    "hand_over": [{"to": "rooms", "types": {"Den": "Room"}, "schemes": {"dens": "rooms"}}]
+  }
+}
+```
+
+`types` and `schemes` say the id each had here and the id it has there. The version no longer ships either of them, and each later
+version goes on saying so: what was handed over once is not handed over again.
+
+**Order of work.** The receiving module is installed first (the upgrade is refused until it is). Then the module that gives is
+reviewed by one policy owner and upgraded by another, as any is. An installed module whose files name the old type and that has a
+newer version here is upgraded in the same go, and is reviewed first too; `nova module plan files` and the module's page say which.
+The overlay is not changed: what it says by the old names (its access lists, its words for the type) is read by the new ones.
+
+**What the upgrade does**, in one transaction, all of it or nothing:
+
+- the records become the other type's in place, exactly as with `replaces_types` above: ids, keys, versions, links, signatures and
+  history stay, and an old address still opens the record;
+- the scheme's five access lists become the other scheme's, those changed under Settings too;
+- what the organization says of the type itself (its label, a field of its own) stays said, and so does what other modules add;
+- the definitions in force that name the old type or scheme name the new one, with nothing to approve: each is checked against its
+  seal before and sealed anew after (`<kind>.renamed`), and the text as it was approved is kept beside it.
+
+At the end Nova asks again, for every member, what they may do with each type and how many of the records kept in a private place
+they reach. One answer that is not what it was undoes the upgrade, and the refusal names who and what.
+
+**It is refused, before anything is written**, while a change to one of these definitions or lists waits for approval; when the
+receiving scheme has other lists of its own already; when the new type says something else about who sees its records, or lacks a
+field the old one has; when it took over another type before; and when the code of an installed module names the old type and there
+is no newer version of it. The organization's own code that names it (an overlay script, a block, an action) goes on running and
+still finds the records by the old name; the plan lists it, so that a person changes it.
 
 ### Models off the premises (`models.hosted`)
 

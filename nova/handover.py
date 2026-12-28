@@ -330,22 +330,25 @@ class HandOverMixin:
             rows = [r for r in self.db[table].find({}, sort=[col, "version"])
                     if (kind, r[col]) in h.renamed or word(r["source"]) != r["source"]]
             for row in sorted(rows, key=lambda r: (r[col], r["status"] == "active", r["version"])):
-                was, did = row[col], h.renamed.get((kind, row[col]), row[col])
-                approved = row["status"] in ("active", "retired")
-                if approved:
-                    self._require_sealed(kind, row)   # never a new seal on a text that was changed outside change control
-                src = word(row["source"])
-                self.db[table].delete({"_id": row["_id"]})
-                self.db[table].insert({**row, "_id": f"{did}@{row['version']}", col: did, "source": src,
-                                       "was": {"id": was, "source": row["source"]}})
-                if approved:
-                    self.track.append(actor, f"{kind}.renamed", f"{kind}:{did}", cause=root, data={
-                        "version": row["version"], "from": was, "in_force": row["status"] == "active",
-                        "source_sha256": _sha(src), "from_sha256": _sha(row["source"])})
+                self._row_renamed(actor, kind, row, h.renamed.get((kind, row[col]), row[col]), word(row["source"]), root)
         known = {k: h.renamed.get((k.partition(":")[0], v), v) for k, v in (self.db.get_setting(self.DEFINITION_RENAMES) or {}).items()}
         known.update({f"{kind}:{old}": new for (kind, old), new in h.renamed.items()})
         self.db.set_setting(self.DEFINITION_RENAMES, known)
         self._defs_reset()
+
+    def _row_renamed(self, actor: dict, kind: str, row: dict, did: str, src: str, root: int) -> None:
+        """One version of a definition, by the new names: under ``did``, saying ``src``, the text as it was approved beside it."""
+        table, col = self.KINDS[kind]
+        was, approved = row[col], row["status"] in ("active", "retired")
+        if approved:
+            self._require_sealed(kind, row)   # never a new seal on a text that was changed outside change control
+        self.db[table].delete({"_id": row["_id"]})
+        self.db[table].insert({**row, "_id": f"{did}@{row['version']}", col: did, "source": src,
+                               "was": {"id": was, "source": row["source"]}})
+        if approved:
+            self.track.append(actor, f"{kind}.renamed", f"{kind}:{did}", cause=root, data={
+                "version": row["version"], "from": was, "in_force": row["status"] == "active",
+                "source_sha256": _sha(src), "from_sha256": _sha(row["source"])})
 
     # settings that say names and are written by this upgrade itself, or hold what was signed
     NOT_SWAPPED = ("pack", "overlay", "pack_config", "organization", "track_verified", DEFINITION_RENAMES)

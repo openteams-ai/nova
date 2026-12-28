@@ -64,7 +64,7 @@ class Plan:
 
 def plan_of(hub) -> Plan:
     """The hub's :class:`Plan` (kept with its definitions, so a change of a type makes it anew)."""
-    return hub._worked_out(("reach plan",), lambda: _plan(hub.record_types()))
+    return hub._worked_out(("reach plan",), lambda: _plan(hub.record_types(), hub.type_renames()))
 
 
 def plan_stamp(hub) -> str:
@@ -81,8 +81,10 @@ def plan_stamp(hub) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def _plan(rts: dict) -> Plan:
-    p = Plan()
+def _plan(rts: dict, renames: dict | None = None) -> Plan:
+    """``renames``: the type ids a module renamed, each with the id it has now (``Hub.type_renames``). A type whose text in
+    force still names its owner by the old id is under it as before: what is private stays so."""
+    p, now = Plan(), renames or {}
     for t, rt in rts.items():
         if rt.members:
             p.scopes[t] = rt.members
@@ -101,7 +103,7 @@ def _plan(rts: dict) -> Plan:
             f = rt.field(rt.access)
             roots = []
             for target in f["target"] if f else []:
-                roots += [p.roots[s] for s in p.scopes if rts[s].is_a(target)]
+                roots += [p.roots[s] for s in p.scopes if rts[s].is_a(now.get(target, target))]
             if roots:
                 p.scoped[t] = rt.access
                 p.falls[t] = tuple(dict.fromkeys(roots))
@@ -113,7 +115,7 @@ def _plan(rts: dict) -> Plan:
         for t, rt in rts.items():
             if t in p.scoped or not rt.owner:
                 continue
-            owners = [o for o in p.scoped if any(rts[o].is_a(x) for x in rt.owner["target"])]
+            owners = [o for o in p.scoped if any(rts[o].is_a(now.get(x, x)) for x in rt.owner["target"])]
             if owners:
                 p.scoped[t] = rt.owner["field"]
                 p.falls[t] = tuple(dict.fromkeys(r for o in owners for r in p.falls[o]))
