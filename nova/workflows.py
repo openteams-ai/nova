@@ -298,6 +298,13 @@ def parts_list(data: dict, in_parts: dict):
     return value if isinstance(value, list) else None
 
 
+def names_for(data: dict, over: str) -> list[str]:
+    """The names a field's ``lines_for`` asks a line for each of: the list ``over`` names in what the step reads, each once and in its order;
+    [] when there is none, or what is there is no list of names."""
+    got = parts_list(data, {"over": over}) or []
+    return list(dict.fromkeys(got)) if all(isinstance(n, str) and n.strip() for n in got) else []
+
+
 def _step_in_parts(raw: dict, kind: str, step, where: str) -> tuple[dict | None, list[str]]:
     """A step's ``in_parts`` (``nova/agents/runner.py``, ``AgentRunner._parts``): the agent works through a list the step reads one
     element at a time. ``over`` names a context entry holding the list (or ``<entry>.<field>`` when the entry is a table holding it);
@@ -963,6 +970,10 @@ def parse(source: str, catalog=None) -> Workflow:
                 problems.append(f"{where}: a task's outcomes are at least two different ways it can end")
             if any(f["name"] == "outcome" for f in step.fields):
                 problems.append(f"{where}: a task with outcomes keeps its outcome in 'outcome'; name the field otherwise")
+        for f in step.fields:
+            if isinstance(f.get("lines_for"), str) and f["lines_for"] and (kind != "task" or parts_entry(f["lines_for"], step.context) is None):
+                problems.append(f"{where}: field {f['name']}: lines_for {f['lines_for']!r} is not one of the context entries of its task "
+                                f"({', '.join(step.context) or 'it has none'}), or one and a field of it that holds the list")
         for f in step.fields:  # a field asked only for some of the ways its task ends names its own
             if f.get("outcomes") is not None and (kind != "task" or set(f["outcomes"]) - set(step.outcomes)):
                 problems.append(f"{where}: field {f['name']!r}: outcomes names the ways this task ends that ask it "

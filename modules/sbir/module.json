@@ -11,12 +11,13 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.111",
+    "requires_core": "1.112",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "9",
+    "version": "10",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "changes": [
+      "10: an agent on a local model fills every field it is shown (#419). It is given a box for each field of the part, where before it wrote a list of lines and often stopped after one, so that the part was refused and went to a person. What is asked, checked and kept is the same, and a hosted model is asked as before. No stored data changes. Needs core 1.112.",
       "9: every move of a batch or a submission changes its state (#535). An export that cannot be read, an accept that cannot make its submissions, Check again with no released template and Score again with nobody to score are refused in words, and the work stays open with whoever answered; before, the record went round to the same state. Make a new template has a state of its own, Template being made, until the template is released or the lead chooses another way. Needs core 1.111.",
       "8: a month's batch has one workflow (#535): the clock on the 1st, or a lead by hand, starts Review a month's new topics, and its first act makes the batch. The workflow Check for new topics is gone; a run of it that was waiting is stopped, and a lead starts that month's batch by hand. The state that only picked what to research is gone too: that is done as the lead keeps the review. Who may start it is carried over. A batch under way finishes on the version it started with. Needs core 1.110.",
       "7: the analyst agent's work on a submission is two states (#535): Being researched, and Being filled, where each part of the documents is a sub-task that shows as planned, in progress, done or failed. The states that only looked for the template, for the web or for the next part are gone: the template is found as the submission is made. An organization's own list of who fills is carried over. A submission under way finishes on the version it started with. Approve dms 92 first.",

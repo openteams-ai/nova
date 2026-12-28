@@ -6157,6 +6157,9 @@ class Engine:
             out["frames"] = given
         if per_visit:
             out["per_visit"] = per_visit
+        lines = {f["name"]: names for f in fields if f.get("lines_for") and (names := wfmod.names_for(data, f["lines_for"]))}
+        if lines:   # the names each such list takes a line for, as the step reads them now
+            out["lines_for"] = lines
         if step.in_parts:  # the agent works through a list one element at a time (``AgentRunner._parts``)
             out["step"]["in_parts"] = dict(step.in_parts)
         kept = item.get("agent_draft")

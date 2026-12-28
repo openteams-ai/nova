@@ -46,9 +46,11 @@ def normalize(spec: dict) -> dict:
     # ``same``: a reference input's limit to the record's own scope: the name of a field the workflow's record and
     # each type the input takes both have (a parcel's site), and only a record with the same value of it
     # may be picked; ``makes``: a reference input that names the place a record is kept (a space or a folder): the type of
-    # record the work makes there, so the picker offers only the places that type may be kept in (``nova/places.py``)
+    # record the work makes there, so the picker offers only the places that type may be kept in (``nova/places.py``);
+    # ``lines_for``: a task's list whose lines are ``<name> | <words>``, one for each of the names a list the step reads holds
+    # (``<context entry>.<field>``): an agent on a local model is given a box for each, so that none is left out (``models.boxed``)
     for k in ("choices", "choices_from", "labels", "default", "max_length", "min", "max", "target", "of_record",
-              "active", "hidden", "group", "scale", "unit", "roles", "agents", "outcomes", "empty", "same", "makes"):
+              "active", "hidden", "group", "scale", "unit", "roles", "agents", "outcomes", "empty", "same", "makes", "lines_for"):
         if k in spec:
             f[k] = spec[k]
     # ``help_links``: where a record's key stands in the help (``nova/keylinks.py``), kept by the code that wrote those words, so
@@ -70,6 +72,10 @@ def check_spec(spec: dict) -> list[str]:
     if labels is not None and not (isinstance(labels, dict) and spec.get("type") in ("choice", "list")
                                    and all(isinstance(v, str) for v in labels.values())):
         problems.append(f"field {spec.get('name')!r}: labels are a choice's words, e.g. {{ soon = \"This week\" }}")
+    if "lines_for" in spec and not (spec.get("type") == "list" and isinstance(spec["lines_for"], str) and spec["lines_for"].strip()
+                                    and not spec.get("choices") and not spec.get("choices_from")):
+        problems.append(f"field {spec.get('name')!r}: lines_for is for a list without choices, and names the list the step reads whose "
+                        f"names each take a line, e.g. \"provider:rooms.names\"")
     empty = spec.get("empty")
     if empty is not None and not (isinstance(empty, str) and empty.strip() and len(empty) <= 60
                                   and spec.get("type") == "choice"):

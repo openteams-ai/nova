@@ -305,6 +305,7 @@
               "name": "fields",
               "label": "Fields of the chunk",
               "type": "list",
+              "lines_for": "provider:dms-next-to-fill.tags",
               "help": "one line for each tag of the chunk, once each: its tag, a bar, then the value (topic_number | N261-001); leave the value empty (TAG |) for one that cannot be answered, and it is marked {REQUIRES INPUT} for a person to fill"
             },
             {

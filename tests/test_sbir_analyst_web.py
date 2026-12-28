@@ -142,7 +142,9 @@ def test_a_note_in_a_submission_may_name_a_page_the_analyst_opened_and_no_other_
     ref = accepted(team, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
     agent, iid = team.member(AGENT), item_for(team, run_of(team, ref, WF), "fill")
     team.engine.claim(agent, iid)
-    tags = team.engine.context(agent, iid)["context"]["provider:dms-next-to-fill"]["tags"]
+    view = team.engine.context(agent, iid)
+    tags = view["context"]["provider:dms-next-to-fill"]["tags"]
+    assert tags and view["lines_for"] == {"fields": tags}    # a local model gets a box for each, so that it leaves none out (#419)
     lines = [f"{t} | 2027-02-01" for t in tags]
 
     def answer(note, fields=None):

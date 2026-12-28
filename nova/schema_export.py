@@ -144,7 +144,7 @@ def _action() -> dict:
 # What a declared parameter or output field takes: ``fields.normalize`` keeps these (and it passes any other key by).
 SPEC_KEYS = {"name", "label", "type", "required", "help", "choices", "choices_from", "labels", "default", "max_length", "min",
              "max", "target", "of_record", "active", "hidden", "scale", "unit", "roles", "agents", "outcomes", "empty",
-             "same", "makes"}
+             "same", "makes", "lines_for"}
 
 
 # --------------------------------------------------------------------------------------- the files of a unit itself

@@ -51,6 +51,7 @@
             "type": "string"
           },
           "labels": {},
+          "lines_for": {},
           "makes": {},
           "max": {},
           "max_length": {},
@@ -130,6 +131,7 @@
             "type": "string"
           },
           "labels": {},
+          "lines_for": {},
           "makes": {},
           "max": {},
           "max_length": {},

@@ -383,6 +383,28 @@ def every_field(schema: dict) -> dict:
             "properties": {k: v if k in must else _nullable(v) for k, v in props.items()}}
 
 
+MOST_IN_A_BOX = 2000   # characters a model may write in one box of :func:`boxed`: a small model may write on without end
+
+
+def boxed(schema: dict, lines: dict) -> dict:
+    """``schema`` (:func:`envelope`) with each list of ``lines`` (``{field: names}``, the step's ``lines_for``) asked for as a box for each
+    name, all of them required. A list of lines may end anywhere, and a small model ends it after one; a server that holds the answer to its
+    schema has it write every box. :func:`lined` makes the lines of them again."""
+    answer = schema["properties"]["answer"]
+    props = {**answer["properties"], **{f: {
+        "type": "object", "properties": {n: {"type": "string", "maxLength": MOST_IN_A_BOX} for n in names}, "required": list(names),
+        "additionalProperties": False, "description": "a box for each name: only what goes after its bar, empty when it has no answer"}
+        for f, names in lines.items() if f in answer["properties"]}}
+    return {**schema, "properties": {**schema["properties"], "answer": {**answer, "properties": props}}}
+
+
+def lined(out: dict, lines: dict) -> dict:
+    """An answer to :func:`boxed`, its boxes as the lines the step's field is: ``<name> | <words>``, each on one line."""
+    got = {f: [f"{n} | {' '.join(str(v or '').split())}".rstrip() for n, v in out["answer"][f].items()]
+           for f in lines if isinstance((out.get("answer") or {}).get(f), dict)}
+    return {**out, "answer": {**out["answer"], **got}} if got else out
+
+
 def _nullable(prop: dict) -> dict:
     kind = prop.get("type")
     out = {**prop, "type": [kind, "null"] if isinstance(kind, str) else kind}
@@ -1000,7 +1022,8 @@ class Ollama:
         user = {"role": "user", "content": prompt}
         if pictures:
             user["images"] = [base64.b64encode(p["data"]).decode() for p in pictures]
-        body = {"model": model, "format": schema, **WHOLE_OR_NOTHING,
+        lines = ctx.get("lines_for") or {}
+        body = {"model": model, "format": boxed(schema, lines) if lines else schema, **WHOLE_OR_NOTHING,
                 "options": {"num_ctx": num_ctx()},
                 "think": self.think(level),
                 "messages": [{"role": "system", "content": system}, user]}
@@ -1010,7 +1033,7 @@ class Ollama:
             raise (OutOfRoom if resp.get("done_reason") == "length" else ModelError)(
                 f"the model gave no answer (stopped: {resp.get('done_reason') or 'unknown'}, "
                 f"{resp.get('prompt_eval_count', '?')} tokens read)")
-        return parse_answer(msg["content"], cut=resp.get("done_reason") == "length")
+        return lined(parse_answer(msg["content"], cut=resp.get("done_reason") == "length"), lines)
 
     def read(self, model, prompt, pictures, ctx) -> str:
         """What a reading model writes for the pictures, asked ``prompt`` as it is (``/api/generate``: no system
