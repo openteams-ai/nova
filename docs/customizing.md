@@ -50,6 +50,7 @@ restart. What still needs a file, or the command line, is listed after the table
 | Record structure | `/define/structure` | what is part of what, and the links between records. A type with several owners is drawn once, under the first, and names the others; dragging it onto one more adds that one, and its panel is where one is taken away |
 | Views | `/define/views` | boards, tables and dashboards |
 | Blocks | `/blocks` | reusable steps: Python, an agent prompt, or a call to an outside engine |
+| Gates | `/define/gates` | what has to hold before a record takes a way out of a state ([Writing workflows](workflows.md#gates-what-has-to-hold-before-a-record-takes-a-way-out)) |
 | Skills | `/define/skills` | what agents know how to do: instructions, and the shape of the answer |
 | Groups | `/records` (type Group) | each group of people (and agents): its members, its history and its comments. A group is a record; people join it from the people page |
 | Access | `/settings/access` | who may do what, by person and by group, read only. Change a scheme's lists on its record type's **Access** tab, and a workflow's Start and exit lists on the workflow's |
@@ -1211,6 +1212,7 @@ its Python lives:
 | `PROVIDERS` | computed context for a piece of work |
 | `GUARDS` | hard rules on an answer, from a person or an agent |
 | `CHECKS` | hard rules on a move a condition cannot say, such as one that reads the organization's settings |
+| `GATES` | gates on a workflow's way out that a condition cannot say |
 | `STANDINS` | fixed answers, so tests need no model |
 | `summarize`, `facts`, `register` | labels, headline facts and registration |
 

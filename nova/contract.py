@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.112"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.118"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -158,6 +158,7 @@ CORE_CONTRACT = "1.112"  # 1.1: a decimal field (exact text) and a table field (
 # 1.110: a workflow about a record may be started with none, by its schedule or by hand, and make it as its first act (``start.makes``, #535): the run has no record until that automation has answered. ``Hub.carry_exit_lists`` carries a workflow's Start list too (``":start"``).
 # 1.111: an edge's automation may refuse the answer that took the edge, in its own words (``refuses``, #535): nothing of the answer is kept or signed, and the work stays open. A new version of a workflow with a way out that leads back to the state it leaves is refused; one in force since before still runs.
 # 1.112: a task's list field may say ``lines_for`` (``<context entry>.<field>``, a list of names the step reads): its lines are ``<name> | <words>``, one for each name, and an agent on a local model is given a box for each, so that none is left out (#419). The step's view says which names under ``lines_for``.
+# 1.118: gates (``nova/gates.py``): a definition of the kind ``gate`` says what has to hold before a record takes a way out of a state, about the ``person`` who makes the move or about the ``record``, for the record types it names (``types``), as a condition (``must``, which says ``me`` when it is about a person) or as code; a module or an overlay brings its own in ``gates/<id>.json`` with their functions in ``GATES`` of its pack.py or scripts, and Nova brings ``named-in``, ``in-group``, ``not-earlier``, ``field-value`` and ``been-in``, whose ids are taken. An edge lists the gates it asks in ``gates``, with their settings, nested in ``any`` and ``all``. An older core refuses an edge with the key. ``hand_over`` takes ``gates`` too (#603).
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

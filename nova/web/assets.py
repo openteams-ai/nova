@@ -1308,6 +1308,7 @@ ICONS = {
     "access": '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
     "settings": '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1'
                 'M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+    "gate": '<path d="M4 21V6M20 21V6M4 10h16M4 16h16M9 10v6M15 10v6"/>',
     # one icon for one meaning: these keep the settings, the views, the filters and the charts from sharing a picture
     "organization": '<path d="M4 21V5l8-2v18"/><path d="M12 9h8v12"/><path d="M8 8h1M8 12h1M8 16h1M16 13h1M16 17h1"/>',
     "type": '<path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="9" cy="9" r="1.2"/>',
