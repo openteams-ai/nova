@@ -21,8 +21,8 @@ from .. import decimals
 from .. import type_changes
 from ..workflows import DefinitionError
 
-KINDS = {"types": ("type", "Record types", "record type"), "views": ("view", "Views", "view"),
-         "skills": ("skill", "Skills", "skill"), "workflows": ("workflow", "Workflows", "workflow"),
+KINDS = {"types": ("type", "Record types", "record type"), "screens": ("screen", "Screens", "screen"),
+         "views": ("view", "Views", "view"), "skills": ("skill", "Skills", "skill"), "workflows": ("workflow", "Workflows", "workflow"),
          "blocks": ("block", "Blocks", "block"), "actions": ("action", "Actions", "action")}
 # The pages of a workflow, a block and an action are their own (``/workflows``, ``/blocks``, ``/actions``); here they are
 # only retired.
@@ -38,7 +38,14 @@ HELP = {
              'workflow makes are that workflow\'s edges, not listed here; <code>"by": "workflow"</code> is for a move no '
              'edge of it makes (another workflow\'s, a signature\'s).</li>'
              '<li><code>"signature"</code>: a list; each has a <code>meaning</code> people sign with, the <code>roles</code> '
-             'and <code>states</code> it is allowed in, and <code>moves_to</code> to move the record when signed.</li>'),
+             'and <code>states</code> it is allowed in, and <code>moves_to</code> to move the record when signed.</li>'
+             '<li><code>"screens"</code>: the screens its records share with other record types, each name and the screen it means: '
+             '<code>{"create": "case-intake"}</code>. <code>create</code>, <code>edit</code> and <code>view</code> are its forms and '
+             'its page; any other name is yours. <code>"screen"</code>, a list, draws one for this type alone.</li>'),
+    "screen": ('<li><code>id</code>, <code>title</code> and <code>summary</code> (what it is for).</li><li><code>"tab"</code>, a list: '
+               'each tab has a <code>label</code> and its <code>fields</code>, by name, in the order they are shown. A field is on '
+               'one tab.</li><li>It names no record type: a record type that uses it says so in its <code>"screens"</code>, and has '
+               'every field the screen shows. A change here shows on all of them.</li>'),
     "view": ('<li><code>id</code>, <code>title</code>, <code>summary</code>, <code>nav</code> (in the sidebar) and '
              '<code>roles</code> (who sees it there).</li><li><code>"widget"</code>, a list: <code>kind</code> (count, '
              'table, list, board, chart, line, tree, timeline, links), <code>source</code> (records, items, runs, signatures), '
@@ -65,7 +72,7 @@ class DefinitionPages:
     """Mixed into the web App."""
 
     def definition_routes(self, R):
-        k = "(?P<kinds>types|views|skills)"
+        k = "(?P<kinds>types|screens|views|skills)"
         R("GET", rf"/define/{k}", self.page_definitions)
         R("GET", rf"/define/{k}/new", self.page_definition_edit)
         R("POST", rf"/define/{k}/propose", self.post_definition_propose)
@@ -77,7 +84,7 @@ class DefinitionPages:
           self.post_definition_verb)
         R("GET", r"/define/together/(?P<tid>[\w-]+)", self.page_together)
         R("POST", r"/define/together/(?P<tid>[\w-]+)/(?P<verb>approve|withdraw)", self.post_together)
-        R("POST", r"/define/(?P<kinds>types|views|skills|workflows|blocks|actions)/(?P<did>[\w-]+)/"
+        R("POST", r"/define/(?P<kinds>types|screens|views|skills|workflows|blocks|actions)/(?P<did>[\w-]+)/"
                   r"(?P<verb>retire|approve-retire|withdraw-retire)",
           self.post_definition_retire)
         R("POST", r"/define/not-used/(?P<kind>workflow|type|view)/(?P<did>[\w-]+)/(?P<verb>propose|approve|withdraw)",
@@ -97,6 +104,10 @@ class DefinitionPages:
             elif kind == "type":
                 what = schema.counted(len(df.fields), "field") + (f", {schema.counted(len(df.lifecycle['states']), 'status', 'statuses')}" if df.lifecycle else "") \
                     + (f", {schema.counted(len(df.signatures), 'signature')}" if df.signatures else "")
+            elif kind == "screen":
+                used = hub.shown_as(d["id"])
+                what = schema.counted(len(df.fields), "field") + f", {schema.counted(len(df.tabs), 'tab')}; " + (
+                    "shown on " + ", ".join(rt.label for rt, _ in used) if used else "no record type uses it yet")
             elif kind == "view":
                 n = len(getattr(df, "widgets", []))
                 what = f"{n} widget{'' if n == 1 else 's'}: " + ", ".join(
@@ -149,7 +160,8 @@ class DefinitionPages:
         if active:
             text = (f'<details class="section"><summary>The text of v{active["version"]} (JSON)</summary>'
                     f'<pre class="code">{e(active["source"])}</pre></details>')
-            summary = self._type_summary(did, active["version"]) if kind == "type" else ""
+            summary = self._type_summary(did, active["version"]) if kind == "type" else \
+                self._screen_summary(did, active["version"]) if kind == "screen" else ""
             main.append(summary + text if summary else
                         f'<div class="section"><h2>In force: v{active["version"]}</h2>'
                         f'<pre class="code">{e(active["source"])}</pre></div>')
@@ -203,7 +215,7 @@ class DefinitionPages:
 
     @staticmethod
     def _impact_notes(impact: list[str]) -> str:
-        """What a proposed record type, view or skill changes, for its approver."""
+        """What a proposed record type, screen, view or skill changes, for its approver."""
         return "".join(f'<div class="flash warning"><p>{e(n)}</p></div>' for n in impact) or \
             "<p class='muted'>Nothing changes for records, workflows or agents.</p>"
 
@@ -228,7 +240,7 @@ class DefinitionPages:
             said = "No version is in force: everything in this one is new."
         elif was is None:
             said = f"v{active['version']}, the version in force, cannot be read, so no change is marked."
-        elif not type_changes.compare(was, rt):
+        elif not type_changes.compare(was, rt, self.hub.screen_for):
             said = f"Its fields are those of v{active['version']}, the version in force."
         else:
             said = (f"Compared with v{active['version']}, the version in force: a field that changes says how, and one it "
@@ -380,7 +392,7 @@ class DefinitionPages:
             why = ev["data"].get("reason")
             said = (f'<p>{"Withdrawn" if ev["actor"] == row["author"] else "Declined"} by {self.who(ev["actor"])}'
                     f'{": " + e(why) if why else ""}. None of it came into force.</p>')
-        pages = {"type": "/define/types/", "view": "/define/views/", "workflow": "/workflows/"}
+        pages = {"type": "/define/types/", "screen": "/define/screens/", "view": "/define/views/", "workflow": "/workflows/"}
         links = "".join(f'<li><a href="{pages[k]}{e(r[hub.KINDS[k][1]])}#v{r["version"]}">'
                         f'{e(schema.sentence(hub._together_name(k, r)))}</a>, v{r["version"]}</li>' for k, r in rows)
         return f'<div class="card" role="status">{said}<ul>{links}</ul></div>'
@@ -440,6 +452,10 @@ class DefinitionPages:
                 out.append(f'<p class="muted">\u201c{e(title(new))}\u201d runs for its records in place of '
                            f'\u201c{e(title(old))}\u201d.</p>')
         out.append(self.type_preview(rt))
+        shared = [f'<li>{e(schema.sentence(name))}: <a href="/define/screens/{e(rt.shared_screens[name])}">{e(sc.title)}</a></li>'
+                  for name, sc in self.hub.screens_of(rt).items() if name in rt.shared_screens]
+        if shared:
+            out.append(f'<h3>Screens it shares</h3><ul>{"".join(shared)}</ul>')
         rows = "".join(
             f'<tr><td>{e(str(f.get("label") or schema.default_label(str(f["name"]))))}</td>'
             f'<td>{e(self._field_kind(f))}</td><td>{"Yes" if f.get("required") else ""}</td></tr>'
@@ -457,6 +473,17 @@ class DefinitionPages:
             '<p class="muted">No workflow asks anyone to decide on its records.</p>'))
         out.append("</div>")
         return "".join(out)
+
+    def _screen_summary(self, did: str, version) -> str:
+        """A screen in force: what it shows, tab by tab, and where it is used."""
+        sc = self.hub.screen(did)
+        used = "".join(f'<li><a href="/define/types/{e(rt.id)}">{e(rt.label)}</a>: {e(", ".join(names))}</li>'
+                       for rt, names in self.hub.shown_as(did))
+        tabs = "".join(f'<h3>{e(t["label"] or "Details")}</h3><ul>' + "".join(f"<li><code>{e(n)}</code></li>" for n in t["fields"])
+                       + "</ul>" for t in sc.tabs)
+        return (f'<div class="section"><h2>In force: v{e(str(version))}</h2>' + (f"<p>{e(sc.summary)}</p>" if sc.summary else "")
+                + f'{tabs}<h2>Where it is used</h2>' + (f"<ul>{used}</ul>" if used else '<p class="muted">No record type uses it yet: '
+                  'one does once its <code>screens</code> name it.</p>') + "</div>")
 
     @staticmethod
     def _field_kind(f: dict) -> str:
@@ -504,6 +531,7 @@ class DefinitionPages:
         what = {"workflow": "Stop using it. Work already under way finishes on the version it began on; the records "
                             "it walked keep their history. Another policy owner approves it before it stops.",
                 "block": "Stop using it. Another policy owner approves it before it stops.",
+                "screen": "Stop using it. Another policy owner approves it before it stops.",
                 "action": "Stop using it. No workflow can use it after that; work already under way finishes with the "
                           "version it began with. Another policy owner approves it before it stops."}.get(
             kind, "Stop using it. Records of a retired type stay readable, with their history and signatures, but are "
@@ -1304,7 +1332,8 @@ def apply_op(doc: dict, verb: str, arg: str, parent=None) -> bool:
         if 0 <= i < len(moves):
             moves.pop(i)
     elif verb == "add-screen":
-        if not any("create" in (x.get("on") or []) or x.get("id") == "create" for x in screens):
+        shared = doc.get("screens") if isinstance(doc.get("screens"), dict) else {}
+        if "create" not in shared and not any("create" in (x.get("on") or []) or x.get("id") == "create" for x in screens):
             new = {"id": "create", "on": ["create"],
                    "tab": [{"label": "Main", "fields": _asked_of_new(doc, parent)}]}
         else:
@@ -1880,7 +1909,12 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     # ---- screens
     screens = [x for x in doc.get("screen") or [] if isinstance(x, dict)]
     form.append(f'<h2 class="fb-h">Screens</h2><input type="hidden" name="s.n" value="{len(screens)}">')
-    if not screens:
+    shared = doc.get("screens") if isinstance(doc.get("screens"), dict) else {}
+    if shared:
+        form.append('<p class="muted">Shared with other record types: ' + ", ".join(
+            f'{e(str(n))} is <a href="/define/screens/{e(str(sid))}">{e(str(sid))}</a>' for n, sid in shared.items())
+            + '. Which ones it uses is changed under Text.</p>')
+    elif not screens:
         form.append('<p class="muted">No screens: forms show every field, in order.</p>')
     for i, sc in enumerate(screens):
         p, a = f"s.{i}.", f"b-s{i}"

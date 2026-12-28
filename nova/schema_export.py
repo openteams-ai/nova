@@ -18,7 +18,7 @@ import re
 from pathlib import Path
 
 from . import pack as packmod
-from . import actions, blocks, fields, schema, states, views
+from . import actions, blocks, fields, schema, screens, states, views
 
 DRAFT = "https://json-schema.org/draft/2020-12/schema"
 TEXT = {"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}   # text, or its lines
@@ -69,6 +69,7 @@ def _type() -> dict:
     screen = _table(k["screen"], {"tab": _list(tab), "fields": _list({"type": "string"}), "on": _list({"type": "string"})},
                     closed=True)
     root = {"field": _list(field), "lifecycle": lifecycle, "screen": _list(screen),
+            "screens": {"type": "object", "additionalProperties": {"type": "string"}},
             "signature": _list(_table(k["signature"], closed=True)),
             "link": _list(_table(k["link"], closed=True)), "links": {"type": "object"},
             "check": _list(_table(k["check"], {"message": TEXT}, closed=True)),
@@ -104,6 +105,14 @@ def _view() -> dict:
                                               "roles": _list({"type": "string"})}, closed=False, top=True,
                  title="A Nova view")
     out["required"] = ["id", "title"]
+    return out
+
+
+def _screen() -> dict:
+    tab = _table(schema.KEYS["tab"], {"fields": _list({"type": "string"})}, closed=True)
+    out = _table(screens.KEYS, {"tab": _list(tab), "id": {"type": "string"}, "title": {"type": "string"}, "summary": TEXT},
+                 closed=True, top=True, title="A Nova screen several record types may use")
+    out["required"] = ["id", "title", "tab"]
     return out
 
 
@@ -211,7 +220,7 @@ def _extension() -> dict:
 
 def schemas() -> dict[str, dict]:
     """``{file name: schema}`` for every kind of definition."""
-    out = {"type": _type(), "workflow": _workflow(), "view": _view(), "skill": _skill(), "block": _block(),
+    out = {"type": _type(), "workflow": _workflow(), "view": _view(), "screen": _screen(), "skill": _skill(), "block": _block(),
            "action": _action(), "pack": _pack(), "module": _module(), "connector": _connector(), "base": _base(), "extension": _extension()}
     return {f"{name}.json": {"$schema": DRAFT, "$id": f"{name}.json", **body} for name, body in out.items()}
 
@@ -235,12 +244,12 @@ def schema_for(path: Path) -> str | None:
     if path.suffix != ".json":
         return None
     if path.stem in ("pack", "module", "connector", "base") and "extends" not in parts \
-            and path.parent.name not in ("types", "workflows", "skills", "blocks", "views"):
+            and path.parent.name not in ("types", "workflows", "skills", "blocks", "views", "screens"):
         return f"{path.stem}.json"
     if path.parent.parent.name == "extends" or (len(parts) > 2 and parts[-3] == "extends"):
         return "extension.json"
     return {"types": "type.json", "workflows": "workflow.json", "skills": "skill.json", "blocks": "block.json",
-            "views": "view.json", "base": "type.json"}.get(path.parent.name)
+            "views": "view.json", "screens": "screen.json", "base": "type.json"}.get(path.parent.name)
 
 
 def validate(sch: dict, data, where: str = "") -> list[str]:

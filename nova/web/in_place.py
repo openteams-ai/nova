@@ -38,11 +38,12 @@ class InPlace:
         ref_of = lambda r: f"{r.get('resourceType') or w['type']}/{r['id']}"  # noqa: E731
         stored = hub.records.read_many([ref_of(r) for r in w["rows"]])  # the rules read the record whole, not as shown
         whys: dict = {}
+        shown = {t: rt and hub.screen_for(rt, "edit") for t in {ref.split("/", 1)[0] for ref in stored} for rt in [hub.record_type(t)]}
 
         def draw(r, c, html_: str, first: bool, headed: bool) -> str:
             ref = ref_of(r)
             rec, rt = stored.get(ref), hub.record_type(ref.split("/", 1)[0])
-            f = schema.in_place(rt, c["path"]) if rec and rt else None
+            f = schema.in_place(rt, c["path"], shown[rt.id]) if rec and rt else None
             if f is None:
                 return html_
             if ref not in whys:
@@ -73,7 +74,7 @@ class InPlace:
         f = rt.field(name)
         if f is None:
             raise NotFound(f"{schema.a_an(schema.mid_sentence(rt.label)).capitalize()} has no field {name!r}")
-        if schema.in_place(rt, name) is None:
+        if schema.in_place(rt, name, hub.screen_for(rt, "edit", rec)) is None:
             raise Invalid(f"{f['label']} is changed by a move, not in a list" if rt.lifecycle and f["path"] == rt.lifecycle["path"]
                           else f"{f['label']} is not changed in a list")
         whole = hub.records.read(rtype, rid) or rec

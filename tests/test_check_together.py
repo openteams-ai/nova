@@ -212,7 +212,7 @@ def test_nothing_stays_stored_or_cached(hub, monkeypatch, fails):
 
 
 def test_a_kind_that_is_not_proposed_together_or_one_named_twice_is_refused(hub):
-    with pytest.raises(Invalid, match="only record types, workflows and views are checked together, not a skill"):
+    with pytest.raises(Invalid, match="only record types, screens, workflows and views are checked together, not a skill"):
         hub.check_together([*pair(), {"kind": "skill", "id": "x", "source": "{}"}])
     with pytest.raises(Invalid, match="the type EquipmentLoan is named twice"):
         hub.check_together([*pair(), pair()[0]])

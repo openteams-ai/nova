@@ -406,6 +406,12 @@
         "additionalProperties": false
       }
     },
+    "screens": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
     "short_title": {},
     "signature": {
       "type": "array",

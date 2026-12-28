@@ -48,11 +48,12 @@ class Changes(NamedTuple):
         return bool(self.new or self.removed or self.changed or self.moved)
 
 
-def compare(old: schema.RecordType, new: schema.RecordType) -> Changes:
-    """What ``new`` changes in the fields of ``old``."""
+def compare(old: schema.RecordType, new: schema.RecordType, screen_for=schema.RecordType.own_screen) -> Changes:
+    """What ``new`` changes in the fields of ``old``. ``screen_for``: which screen a type's records have under a name: the hub's
+    ``screen_for``, which knows the shared ones too, or, for types read without a hub, the type's own."""
     before, after = ({f["name"]: f for f in rt.fields} for rt in (old, new))
     changed = {n: how for n in after if n in before and (how := _differ(before[n], after[n]))}
-    was, now = _form(old), _form(new)
+    was, now = _form(old, screen_for), _form(new, screen_for)
     fillable = _fillable(old) & _fillable(new)   # else what the form asks for follows from who writes it
     came = [n for n in after if n in fillable and (n in was) != (n in now)]   # on the form or off it, so no move in it
     for n in came:
@@ -68,14 +69,14 @@ def _fillable(rt) -> set[str]:
                                                          and schema.written_by(rt, f) == "anyone"}
 
 
-def _form(rt) -> dict[str, str | None]:
-    """The fields the create form asks for, in its order, each with the tab it is in: those of the type's screen, else all a
+def _form(rt, screen_for) -> dict[str, str | None]:
+    """The fields the create form asks for, in its order, each with the tab it is in: those of its create screen, else all a
     person could fill in (with no tab)."""
-    tabs = rt.screen("create")
-    if tabs is None:
+    screen = screen_for(rt, "create")
+    if screen is None:
         fill = _fillable(rt)
         return {f["name"]: None for f in rt.fields if f["name"] in fill}
-    return {n: t["label"] for t in tabs for n in t["fields"]}
+    return {n: t["label"] for t in screen.tabs for n in t["fields"]}
 
 
 def _order(form: dict, fields: dict) -> list[str]:

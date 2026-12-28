@@ -1158,6 +1158,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                  ("/define/types", "Record types", "what the organization keeps records of", "type"),
                  ("/define/structure", "Record structure", "what is part of what, and the links between records",
                   "structure"),
+                 ("/define/screens", "Screens", "what the forms and pages of several record types show", "screen"),
                  ("/define/views", "Views", "boards and tables of records", "view"),
                  ("/blocks", "Blocks", "reusable steps", "block"),
                  ("/actions", "Actions", "code that does one thing to a record", "code"),
@@ -4033,7 +4034,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         if kind == "block" and rest:
             return e(self.hub.definition_title("block", rest) or "a block")
         words = {"step": "a step", "item": "a work item", "member": "a member", "role": "a group", "block": "a block",
-                 "type": "a record type", "view": "a view", "skill": "a skill", "module": "a module"}
+                 "type": "a record type", "screen": "a screen", "view": "a view", "skill": "a skill", "module": "a module"}
         if kind in words and rest:
             m = self.hub.db.members.get(rest) if kind == "member" else None
             return e(m["name"]) if m else words[kind]

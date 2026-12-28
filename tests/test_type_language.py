@@ -853,10 +853,10 @@ def test_a_create_screen_shows_every_required_field_but_the_state():
     owned = PAGE + 'owner = "Part"\n' + due + PAGE_STATUS
     assert problems(owned + screen.format('"keeper"')) == [missing("due"), missing("owned_by"), missing("title")]
     assert problems(owned + screen.format('"title", "due"')) == [missing("owned_by")]
-    shown = ok(owned + screen.format('"title", "due", "owned_by"')).screen("create")
-    assert [n for tab in shown for n in tab["fields"]] == ["title", "due", "owned_by"]
+    shown = ok(owned + screen.format('"title", "due", "owned_by"')).own_screen("create")
+    assert [n for tab in shown.tabs for n in tab["fields"]] == ["title", "due", "owned_by"]
     required = PAGE_STATUS.replace('type = "choice"', 'type = "choice"\nrequired = true')
-    assert ok(PAGE + required + screen.format('"title"')).screen("create"), "its lifecycle gives the state"
+    assert ok(PAGE + required + screen.format('"title"')).own_screen("create"), "its lifecycle gives the state"
 
 
 def test_a_parent_field_may_point_at_another_kind_only_under_a_base_that_names_a_tree():
