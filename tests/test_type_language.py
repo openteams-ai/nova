@@ -805,6 +805,60 @@ def test_a_field_of_the_base_a_type_repeats_says_only_what_it_changes():
         assert any(p.endswith(wrong) for p in problems(src)), src
 
 
+def _above(doc: dict, parent=None) -> list[tuple[str, str]]:
+    return [(f["name"], of) for f, of in schema.fields_above(doc, parent)]
+
+
+def test_the_fields_a_type_has_without_writing_them_say_which_type_they_come_from():
+    page = [("title", "Page"), ("body", "Page"), ("parent", "Page"), ("keeper", "Page")]
+    assert _above({"extends": "Page"}) == page and _above({}) == _above({"extends": "Record"}) == []
+    assert _above({"extends": "Nowhere"}) == []
+    # one it writes is its own, typed or not; one held in another field, or not kept, is not there
+    assert _above({"extends": "Page", "field": [{"name": "keeper", "label": "Editor"}, {"name": "body", "type": "markdown"}]}) \
+        == [("title", "Page"), ("parent", "Page")]
+    assert _above({"extends": "Page", "base": {"title": "subject_line", "body": False}}) == page[2:]
+    assert ("cancelled", "Booking") not in _above({"extends": "Booking", "base": {"cancelled": {"when": "record.off"}}})
+    # a base under a base
+    folder = schema.fields_above({"extends": "Folder"})
+    assert [(f["name"], of) for f, of in folder] == [(n, "Folder") for n, _ in page]
+    assert [f["show"] for f, _ in folder] == [True, False, True, True]
+    # the core's reference to its owner is given by the type itself
+    owned = schema.fields_above({"extends": "Page", "owner": "Part"})
+    assert [(f["name"], of) for f, of in owned] == [("owned_by", ""), *page]
+    assert owned[0][0]["required"] and owned[0][0]["target"] == ["Part"]
+    assert _above({"owner": ["Part"], "field": [{"name": "owned_by", "label": "On"}]}) == []
+    # a kind of a kind: all its parent has, the base's among them, and the parent's reference to its owner once
+    task = ok(PAGE.replace("Memo", "Task") + 'owner = ["Part", "Dock"]\n[base]\nbody = false\n[[field]]\nname = "due"\ntype = "date"\n')
+    bug = {"id": "Bug", "extends": "Task", "owner": ["Part"], "field": [{"name": "due", "required": True}]}
+    assert _above(bug, task) == [("owned_by", "Task"), ("title", "Task"), ("parent", "Task"), ("keeper", "Task")]
+
+
+@pytest.mark.parametrize("bad", [
+    {"owner": 5}, {"owner": {}}, {"owner": [["Part"]]}, {"owner": ["Part", "Part"]}, {"owner": "Part", "part_of": "due"},
+    {"base": "body"}, {"base": ["body"]}, {"field": "title"}, {"field": {"name": "title"}}, {"field": ["title", 3, {"name": ["title"]}]}])
+def test_a_badly_shaped_text_gives_no_field_for_what_it_says_wrongly_and_no_error(bad):
+    assert _above({"extends": "Page", **bad}) == [("title", "Page"), ("body", "Page"), ("parent", "Page"), ("keeper", "Page")]
+
+
+def test_a_base_field_held_by_something_that_is_no_field_name_is_not_one_the_type_has():
+    assert _above({"extends": "Page", "base": {"title": 5, "body": {"is": "x"}, "parent": ["a", "b"]}}) == [("keeper", "Page")]
+    assert _above({"extends": ["Page"]}) == _above({"extends": 3}) == []
+
+
+def test_a_create_screen_shows_every_required_field_but_the_state():
+    """One missing from it would make every new record fail: refused, naming the field, wherever the field comes from."""
+    screen = '[[screen]]\nid = "create"\non = ["create"]\nfields = [{}]\n'
+    due = '[[field]]\nname = "due"\ntype = "date"\nrequired = true\n'
+    missing = lambda n: f"screen create: {n} is required, so the create screen shows it"  # noqa: E731
+    owned = PAGE + 'owner = "Part"\n' + due + PAGE_STATUS
+    assert problems(owned + screen.format('"keeper"')) == [missing("due"), missing("owned_by"), missing("title")]
+    assert problems(owned + screen.format('"title", "due"')) == [missing("owned_by")]
+    shown = ok(owned + screen.format('"title", "due", "owned_by"')).screen("create")
+    assert [n for tab in shown for n in tab["fields"]] == ["title", "due", "owned_by"]
+    required = PAGE_STATUS.replace('type = "choice"', 'type = "choice"\nrequired = true')
+    assert ok(PAGE + required + screen.format('"title"')).screen("create"), "its lifecycle gives the state"
+
+
 def test_a_parent_field_may_point_at_another_kind_only_under_a_base_that_names_a_tree():
     elsewhere = '[[field]]\nname = "parent"\ntype = "reference"\ntarget = ["Elsewhere"]\n'
     assert ok(PAGE + elsewhere).parent == "parent"           # another kind of page (the catalog says which exist)

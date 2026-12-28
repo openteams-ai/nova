@@ -811,7 +811,7 @@ class DefinitionPages:
             doc = doc_from_form(f)
             if verb == "form":
                 return self._builder(req, did, doc, note=note)
-            if apply_op(doc, verb, arg):
+            if apply_op(doc, verb, arg, self._parent_of(doc)):
                 return self._builder(req, did, doc, note=note, focus=focus_after(doc, verb, arg))
             source = json_dumps(doc)
         if verb == "preview":
@@ -832,6 +832,12 @@ class DefinitionPages:
         return self._builder(req, did, doc, note=note, notice="Nova accepts this. Propose it when it is ready.",
                              ok=True)
 
+    def _parent_of(self, doc: dict):
+        """The record type of the organization ``doc`` extends; None for one that extends none, or a core base type (which has
+        no page, no lifecycle and no version: ``schema.fields_above`` reads its fields)."""
+        ext = doc.get("extends")
+        return self.hub.record_types().get(ext) if isinstance(ext, str) else None
+
     def _builder(self, req, did, doc, *, note="", problems=None, notice="", ok=False, focus=""):
         body, additions, _ = self._builder_form(did, doc, note=note, problems=problems, notice=notice, ok=ok, focus=focus)
         body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
@@ -849,8 +855,7 @@ class DefinitionPages:
         known = hub.record_types()
         types = sorted(set(known) | set(schema.bases()))
         labels = {t: str(getattr(known.get(t) or schema.bases().get(t), "label", "") or t) for t in types}
-        ext = doc.get("extends")
-        parent = known.get(ext) if isinstance(ext, str) else None  # a type of the organization: its fields and lifecycle are inherited
+        parent = self._parent_of(doc)  # a type of the organization: its fields and lifecycle are inherited
         saved = known.get(did) if did else None
         workflow_moves = [t for t in (saved.lifecycle or {}).get("transition", []) if t.get("by") == "workflow"] \
             if saved is not None and saved.lifecycle else []
@@ -860,7 +865,8 @@ class DefinitionPages:
             and under is not None else []
         body = render_builder(doc, did=did, types=types, classes=classes, module_fields=mod_fields,
                               problems=problems or [], note=note, notice=notice, ok=ok, focus=focus, labels=labels,
-                              parent=parent, workflow_moves=workflow_moves, in_force_moves=in_force)
+                              parent=parent, workflow_moves=workflow_moves, in_force_moves=in_force,
+                              above=schema.fields_above(doc, parent))
         return body, additions, labels
 
     def api_definition_check(self, req, kinds):
@@ -1216,8 +1222,26 @@ def _field_extras(f: dict, p: str, fd: dict, s) -> None:
         fd["column"] = cols
 
 
-def apply_op(doc: dict, verb: str, arg: str) -> bool:
-    """Add, remove or move a part of the document, for a button of the builder; False for any other button."""
+def _asked_of_new(doc: dict, parent) -> list[str]:
+    """What a new create screen starts with: the fields a record must have, those the type has without writing them first. Its
+    state is left out: its lifecycle gives it."""
+    own_lc = doc.get("lifecycle") if isinstance(doc.get("lifecycle"), dict) else None
+    state = ((parent.lifecycle if parent is not None else None) or {}).get("field") \
+        or (own_lc.get("field") or "status" if own_lc is not None else None)
+
+    def needed(x: dict) -> bool:
+        """Whether a field it writes is required, as it says or, where it does not say, as the field it narrows is."""
+        name = x["name"]
+        under = parent.field(name) if parent is not None else None if "type" in x else schema.repeated_base_field(doc, name)
+        return bool(x.get("required", (under or {}).get("required"))) or name == schema.OWNER_FIELD and bool(doc.get("owner"))
+    own = [x for x in doc.get("field") or [] if isinstance(x, dict) and x.get("name")]
+    return [n for n in [*(f["name"] for f, _ in schema.fields_above(doc, parent) if f["required"]),
+                        *(x["name"] for x in own if needed(x))] if n != state]
+
+
+def apply_op(doc: dict, verb: str, arg: str, parent=None) -> bool:
+    """Add, remove or move a part of the document, for a button of the builder; False for any other button. ``parent``: the
+    organization's type it extends, if any."""
     nums = [int(x) for x in arg.split(".") if x.isdigit()]
     i = nums[0] if nums else -1
     fields = doc.get("field") if isinstance(doc.get("field"), list) else []
@@ -1282,7 +1306,7 @@ def apply_op(doc: dict, verb: str, arg: str) -> bool:
     elif verb == "add-screen":
         if not any("create" in (x.get("on") or []) or x.get("id") == "create" for x in screens):
             new = {"id": "create", "on": ["create"],
-                   "tab": [{"label": "Main", "fields": [x["name"] for x in fields if x.get("required")]}]}
+                   "tab": [{"label": "Main", "fields": _asked_of_new(doc, parent)}]}
         else:
             new = {"id": "", "tab": [{"fields": []}]}
         doc["screen"] = screens + [new]
@@ -1498,20 +1522,25 @@ def _type_options(types, labels) -> list[tuple[str, str]]:
 
 
 def render_builder(doc: dict, *, did, types, classes, module_fields, problems, note, notice, ok, focus, labels=None,
-                   parent=None, workflow_moves=(), in_force_moves=()) -> str:
+                   parent=None, workflow_moves=(), in_force_moves=(), above=()) -> str:
     """The builder's form for ``doc``: what ``doc_from_form`` reads back into the same document. ``parent``: the type
-    it extends, when that is one of the organization's (its fields show, read only, and its lifecycle is its own: the
-    form edits only the moves it narrows)."""
+    it extends, when that is one of the organization's (its lifecycle is its own: the form edits only the moves it
+    narrows). ``above``: the fields it has without writing them (``schema.fields_above``), which show read only and may
+    be ticked wherever a field is named."""
     fields = [x for x in doc.get("field") or [] if isinstance(x, dict)]
     names = [str(x.get("name", "")) for x in fields]
     parent_words = str((labels or {}).get(parent.id) or parent.id) if parent is not None else ""
     base_words = str((labels or {}).get(str(doc.get("extends") or "")) or doc.get("extends") or "")
-    inherited = [x for x in (parent.fields if parent is not None else []) if x["name"] not in names]
+    from_words = parent_words or base_words
+    inherited = [f for f, of in above if of]
     narrow = parent is not None and bool(parent.lifecycle)
-    pick = [n for n in names if n] + [n for n in module_fields if n not in names]
-    pick_opts = [(n, n + (" (module)" if n not in names else "")) for n in pick] \
-        + [(x["name"], f'{x["name"]} (from {parent_words})') for x in inherited if x["name"] not in pick]
-    pick = pick + [x["name"] for x in inherited if x["name"] not in pick]
+    given = {**{f["name"]: f" (from {from_words})" if of else " (its owner)" for f, of in above},
+             **dict.fromkeys(module_fields, " (module)"), **dict.fromkeys(names, "")}
+    # in the order the type has them: what its parent writes, narrowed or not, then its own, then what the core gives it
+    first = [x["name"] for x in parent.doc.get("field") or [] if x["name"] in given] if parent is not None else []
+    pick_opts = [(n, n + given[n]) for n in dict.fromkeys([*first, *names, *module_fields, *given]) if n]
+    unseen = {f["name"] for f, _ in above if f["show"] is False}  # no form draws one: not offered for a screen
+    screen_opts = [(n, words) for n, words in pick_opts if n not in unseen]
     uniq = doc.get("unique")
     uniq_ok = uniq is None or (isinstance(uniq, list) and all(
         isinstance(k, str) or (isinstance(k, list) and all(isinstance(n, str) for n in k)) for k in uniq))
@@ -1676,7 +1705,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
         opened = " open" if (not name or any(k == a or k.startswith(a + "-") for k in errs)
                              or focus.startswith(a + "-")) else ""
         gist = " · ".join([schema.field_type_words(kind)] + (["required"] if fd.get("required") else [])
-                          + ([f"narrows the field from {schema.mid_sentence(parent_words or base_words)}"] if under else [])
+                          + ([f"narrows the field from {schema.mid_sentence(from_words)}"] if under else [])
                           + ([", ".join(map(str, fd.get("choices") or []))] if fd.get("choices") and not is_lc else [])
                           + (["→ " + ", ".join(dict(_type_options(tg, labels)).get(t, t) for t in tg)] if tg else []))
         dflt = fd.get("default")
@@ -1743,13 +1772,14 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                if i < len(fields) - 1 else "")
             + btn(f"del-field:{i}", "Remove", aria=f"Remove {title}") + '</div></div>')
     if inherited:
-        form.append(f'<details class="fb-inherited"><summary><b>Fields from {e(parent_words)}</b> '
-                    f'<span class="muted">{len(inherited)}, read only: change them on '
-                    f'<a href="/define/types/{e(urllib.parse.quote(parent.id))}">{e(parent_words)}</a></span></summary>'
+        where = f'{e(from_words)} comes with Nova' if parent is None else \
+            f'change them on <a href="/define/types/{e(urllib.parse.quote(parent.id))}">{e(from_words)}</a>'
+        form.append(f'<details class="fb-inherited"{" open" if parent is None else ""}><summary><b>Fields from {e(from_words)}</b> '
+                    f'<span class="muted">{len(inherited)}, read only: {where}</span></summary>'
                     '<ul class="fb-mod-fields">' + "".join(
                         f'<li><b>{e(str(x.get("label") or x["name"]))}</b> <code>{e(x["name"])}</code> '
                         f'<span class="muted">{e(schema.field_type_words(x["type"]))}{", required" if x.get("required") else ""} · from '
-                        f'{e(parent_words)}</span></li>' for x in inherited)
+                        f'{e(from_words)}</span></li>' for x in inherited)
                     + '</ul><p class="muted">To change one for this type only, add a field of the same name above: it '
                     'gives only what it changes.</p></details>')
     if module_fields:
@@ -1866,7 +1896,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
             q = f"{p}t.{j}."
             part.append(f'<div class="fb-tab">' + text(f"{a}-t{j}-label", q + "label", f"Tab {j + 1}",
                                                          tab.get("label", ""))
-                        + chips(f"{a}-t{j}-fields", q + "fields", "Fields on it, in order", pick_opts,
+                        + chips(f"{a}-t{j}-fields", q + "fields", "Fields on it, in order", screen_opts,
                                 tab.get("fields") or [])
                         + '<div class="actions">' + btn(f"del-tab:{i}.{j}", "Remove tab",
                                                         aria=f"Remove tab {j + 1}") + '</div></div>')
