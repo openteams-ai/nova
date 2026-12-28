@@ -2426,7 +2426,7 @@ function editor(root, boot) {
       const ids = [from], on = type === "start" ? "start" : e.id;
       e.do.forEach((a) => {
         if (routeOnly(a)) {  // drawn from the stop before it (where what it reads was done), never a stop itself
-          if (type !== "start" && stateById(a.to)) diverts.push({ a, e, from: ids[ids.length - 1], to: "s:" + a.to });
+          if (stateById(a.to)) diverts.push({ a, e, from: ids[ids.length - 1], to: "s:" + a.to });
           return;
         }
         // its title in whole words on up to three lines, and when it runs (or what does it) on up to two
@@ -2529,9 +2529,11 @@ function editor(root, boot) {
       }
     }
     for (const d of diverts) {  // a way the edge may go instead, when its condition holds
-      const tip = `${stepTitle(d.a)}: ${edgeName(d.e)} goes to ${stateName(d.a.to)} instead when ${said(d.a.when)}`;
-      const label = saidNew(mk("do", d.a), stepTitle(d.a) + fromTo(d.e, d.a.to) + (d.e.to ? " instead of " + stateName(d.e.to) : "") + ", on " + edgeName(d.e) + ", when " + said(d.a.when));
-      wire(`d:${d.e.id}:${d.a.id}`, d.from, d.to, Object.assign({ cond: true, alt: true, on: isSel(d.a), tag: tagOf(mk("do", d.a)) },
+      const enters = d.e === wf.start;  // a record may enter in another state than its first
+      const tip = `${stepTitle(d.a)}: ${enters ? "a record" : edgeName(d.e)} ${enters ? "enters in" : "goes to"} ${stateName(d.a.to)} instead when ${said(d.a.when)}`;
+      const label = saidNew(mk("do", d.a), stepTitle(d.a) + (enters ? ", to " + stateName(d.a.to) : fromTo(d.e, d.a.to)) + (d.e.to ? " instead of " + stateName(d.e.to) : "")
+        + ", on " + (enters ? "the way a record enters" : edgeName(d.e)) + ", when " + said(d.a.when));
+      wire(`d:${enters ? "start" : d.e.id}:${d.a.id}`, d.from, d.to, Object.assign({ cond: true, alt: true, on: isSel(d.a), tag: tagOf(mk("do", d.a)) },
         named(stepTitle(d.a), tip, label, keyOf("do", d.a, d.e), () => choose("do", d.a, d.e), d.a)));
     }
     for (const n of ns.values()) if (n.kind === "do") {  // an automation that sends the record on, or back when it fails

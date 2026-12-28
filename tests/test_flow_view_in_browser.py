@@ -456,7 +456,7 @@ READ = SCRIPT + """
 # dms-document as Tab goes through it: the start; each stage, the names of its ways out left to right and top to bottom,
 # then the automations on them, way by way; the stage no way leads to, last
 DMS_ORDER = [
-    "start",
+    "start", "do:start:from-review", "do:start:from-released", "do:start:from-retiring",   # and where else a document may enter
     "state:draft", "edge:send",
     "state:review", "edge:return", "edge:approve", "do:return:returned", "do:return:tell-author", "do:approve:first-number",
     "do:approve:publish", "do:approve:ask-trainees",
@@ -486,8 +486,11 @@ def reads_in_order(got, flow):
     edges = {e["id"]: e for e in flow["edge"]}
     labels = {s["id"]: s["label"] for s in flow["state"]}
     action = {(e["id"], a["id"]): a for e in flow["edge"] for a in e.get("do", [])}
+    enters = [f"do:start:{a['id']}" for a in flow["start"].get("do", [])]  # read first, as written: what runs, and where else a record may enter
+    assert [p["pick"] for p in picked[1:1 + len(enters)]] == enters
+    assert all(", on the way a record enters" in p["name"] for p in picked[1:1 + len(enters)])
     stage, ways, names_at, last, seen = None, [], [], (-1, -1), []
-    for p in picked[1:]:
+    for p in picked[1 + len(enters):]:
         kind, *ids = p["pick"].split(":")
         rerouting = kind == "do" and set(action.get((ids[0], ids[1]), {})) >= {"when", "to"} and not {"action", "block"} & set(action[ids[0], ids[1]])
         if kind == "state":
@@ -497,6 +500,11 @@ def reads_in_order(got, flow):
         edge = edges[ids[0]]
         assert edge["from"] == stage, (p["pick"], "read after", stage)
         a, b = labels[edge["from"]], labels[edge["to"]]
+        ran = [i for i, x in enumerate(edge["do"][:[x["id"] for x in edge["do"]].index(ids[1])]) if {"action", "block"} & set(x)] if rerouting else []
+        if ran:  # another state after an automation has run: read right after the automation its line leaves
+            assert last == (ways.index(ids[0]), ran[-1]), (p["pick"], "not read after what it follows")
+            seen.append(p["pick"])
+            continue
         if kind == "edge" or rerouting:  # a name on a wire: left to right, then top to bottom
             assert last == (-1, -1), (p["pick"], "a way's name after the automations began")
             centre = ((p["at"][0] + p["at"][2]) / 2, (p["at"][1] + p["at"][3]) / 2)
@@ -557,6 +565,7 @@ def read_stage_by_stage(hub, workflow, who, width, height, zoom, most):
 def test_a_large_workflow_is_read_stage_by_stage_with_every_stop_named_apart(monkeypatch, width, height, zoom, most):
     names = read_stage_by_stage(station.org(monkeypatch), "station-permit", "sophie", width, height, zoom, most)
     assert names["edge:withdraw"] == "Withdraw the application, from With the surveyor to Withdrawn; runs 3 automations on the way"
+    assert names["do:start:no-form"].startswith("Wait for a permit form, to Permit form missing instead of Finding the permit form, on the way a record enters, when ")
     assert names["do:withdraw:withdraw-said"] == "Automation: Say why it was withdrawn, on Withdraw the application from With the surveyor"
 
 

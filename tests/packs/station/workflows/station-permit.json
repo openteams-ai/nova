@@ -23,7 +23,24 @@
   "record": "SitePack",
   "start": {
     "to": "finding",
-    "label": "Application made"
+    "label": "Application made",
+    "remark": "What a record's way in may run, and where else it may enter: drawn and read before any stage.",
+    "do": [
+      {
+        "id": "came-in",
+        "title": "Note that the application came in",
+        "action": "record.update",
+        "params": {
+          "ref": "{{run.record}}"
+        }
+      },
+      {
+        "id": "no-form",
+        "title": "Wait for a permit form",
+        "to": "form-missing",
+        "when": "came-in.reference == ''"
+      }
+    ]
   },
   "state": [
     {
