@@ -4474,6 +4474,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             "actions": self._action_catalog(),
             "record_fields": self._record_fields(me),
             "providers": sorted(set(CORE_PROVIDERS) | set(pack.providers if pack else {})),
+            "sources": source_words.offer_types(self.hub, me) if me else [],
             "data_classes": [{"id": d["id"], "name": d.get("name", d["id"])} for d in (pack.all_data_classes() if pack else [])],
             "subject": self.main["type"] if self.main else "", "subject_label": self.main["label"] if self.main else "",
             "subject_about": schema.a_an(schema.mid_sentence(self.main["label"])) if self.main else "",
@@ -4525,6 +4526,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         boot = json.dumps({"data": data if visual else None, "catalog": self._catalog(req["me"]), "problems": problems or [],
                            "places": self._places(req["me"], data, problems or []),
                            "words": condition_words(data) if visual else {}, "old": old,
+                           "source_words": source_words.said_in(self.hub, req["me"], data) if visual else {},
                            "agent_work": self._draft_agent_work(source) if visual else [],
                            "unnamed": self._draft_unnamed(source),
                            "locked_id": bool(wid), "graph": f"nova.graph-edit.{wid or ''}"},  # dragged places, the editor's own
@@ -4605,6 +4607,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             problems = exc.problems
         return {"ok": not problems, "problems": problems, "places": self._places(req["me"], data, problems, model),
                 "data": data, "source": source, "old": is_old_form(data), "words": condition_words(data),
+                "source_words": source_words.said_in(self.hub, req["me"], data),
                 "agent_work": self._draft_agent_work(source), "ends": self._draft_ends(source),
                 "unnamed": self._draft_unnamed(source)}
 
@@ -6652,7 +6655,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                             f'{" checked" if prof.get("max_risk", "low") == r else ""}> {r.capitalize()}</label>'
                             for r in ("low", "medium", "high"))
             titles = hub.skill_choices()
-            boxes = "".join(f'<label class="radio multi"><input type="checkbox" class="opt-input" name="skills" value="{e(k)}"'
+            boxes = "".join(f'<label class="radio multi" data-pick-row="{e(titles[k])}" data-pick-about="{e(k)}">'
+                            f'<input type="checkbox" class="opt-input" name="skills" value="{e(k)}"'
                             f'{" checked" if k in prof.get("skills", []) else ""}> {e(titles[k])}</label>'
                             for k in sorted(titles, key=lambda k: titles[k].casefold()))
             out.append(f'<h2>What it may do</h2><form method="post" action="/team/{e(mid)}/profile" class="card">'
@@ -6664,7 +6668,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                        f'{self._model_picks(mid, prof)}'
                        f'<fieldset class="choices options"><legend>Highest risk it may take</legend>{risks}</fieldset>'
                        f'{self._thinking_picks(mid, prof)}'
-                       f'<fieldset class="choices options"><legend>Skills</legend>{boxes}</fieldset>'
+                       f'<fieldset class="choices options"><legend>Skills</legend><div class="pick-from" data-pick="Skills it has" '
+                       f'data-pick-hint="Search skills">{boxes}</div></fieldset>'
                        f'<fieldset class="choices options"><legend>Records</legend><label class="radio multi">'
                        f'<input type="checkbox" class="opt-input" name="direct_writes" value="1"'
                        f'{" checked" if prof.get("direct_writes") else ""}> It may change records directly, '

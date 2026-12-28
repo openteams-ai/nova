@@ -480,9 +480,13 @@ class PolicyPages:
             opts = f'<option value=""{"" if chosen.get(name) else " selected"}>Not given</option>' + "".join(
                 f'<option value="{e(name)}@{e(v)}"{" selected" if chosen.get(name) == v else ""}>Version {e(v)}'
                 f'{" (" + words + ")" if words else ""}</option>' for v, words in versions)
-            about = f'<small class="help">{e(there["description"])}</small>' if there and there["description"] else ""
-            out.append(f'<div class="field"><label>{e(name)}<select name="frame">{opts}</select></label>{about}</div>')
-        return "".join(out) or '<p class="muted">The registry lists no Frame Nova may read.</p>'
+            said = there["description"] if there and there["description"] else ""
+            about, mark = (f'<small class="help">{e(said)}</small>', f' data-pick-about="{e(said)}"') if said else ("", "")
+            out.append(f'<div class="field" data-pick-row="{e(name)}"{mark}><label>{e(name)}<select name="frame">{opts}</select>'
+                       f'</label>{about}</div>')
+        if not out:
+            return '<p class="muted">The registry lists no Frame Nova may read.</p>'
+        return f'<div class="pick-from" data-pick="Frames given" data-pick-hint="Search Frames">{"".join(out)}</div>'
 
     def frame_choices(self, f: dict, now: list[dict]) -> list[str]:
         """The Frames chosen in a form, as ``name@version``: those given now in the order they are given, then the others."""
