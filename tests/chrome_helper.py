@@ -160,7 +160,7 @@ _ONTO_3_AND_4 = ("import fcntl, os, sys\n"
 
 
 class _DevTools:
-    def __init__(self, exe: str, tmp: str, deadline: float):
+    def __init__(self, exe: str, tmp: str, deadline: float, args: tuple = ()):
         theirs_in, self.out = os.pipe()
         self.inp, theirs_out = os.pipe()
         env = dict(os.environ)
@@ -168,12 +168,17 @@ class _DevTools:
             env["LD_LIBRARY_PATH"] = os.environ["NOVA_TEST_CHROME_LIBS"]
         self.proc = subprocess.Popen(
             [sys.executable, "-c", _ONTO_3_AND_4, str(theirs_in), str(theirs_out), exe, "--headless", "--disable-gpu",
-             "--no-sandbox", "--remote-debugging-pipe", f"--user-data-dir={tmp}/profile"],
+             "--no-sandbox", "--remote-debugging-pipe", f"--user-data-dir={tmp}/profile", *args],
             pass_fds=(theirs_in, theirs_out), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True)  # its own process group, so close() ends its children too
         os.close(theirs_in)
         os.close(theirs_out)
         self.deadline, self.buffer, self.events, self.n = deadline, b"", [], 0
+
+    def quit(self) -> None:
+        """Chrome ends as a person ends it, and writes what it keeps to the end (``--log-net-log``)."""
+        self.call("Browser.close")
+        self.proc.wait(max(1.0, self.deadline - time.monotonic()))
 
     def close(self) -> None:
         with contextlib.suppress(ProcessLookupError):
@@ -217,15 +222,15 @@ class _DevTools:
 
 @contextlib.contextmanager
 def chrome_tab(url: str, *, cookie: tuple[str, str] | None = None, window: tuple[int, int] | None = None,
-               downloads: str | None = None, timeout: int = 180):
+               downloads: str | None = None, timeout: int = 180, args: tuple = ()):
     """A tab on ``url``, loaded, driven through DevTools (real keys, real time): yields ``(chrome, tab, run)``, ``run``
-    evaluating a script in the page and returning its value. ``window``: the page's size. Skips when no Chrome is
-    expected and none is found."""
+    evaluating a script in the page and returning its value. ``window``: the page's size. ``args``: Chrome's own, besides.
+    Skips when no Chrome is expected and none is found."""
     exe = find_chrome()
     if not exe:
         pytest.skip("no headless Chrome here")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # a killed child may still be writing
-        chrome = _DevTools(exe, tmp, time.monotonic() + timeout)
+        chrome = _DevTools(exe, tmp, time.monotonic() + timeout, args)
         try:
             if downloads:
                 chrome.call("Browser.setDownloadBehavior", {"behavior": "allow", "downloadPath": downloads,
