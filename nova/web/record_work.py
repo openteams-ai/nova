@@ -859,8 +859,8 @@ class RecordWork:
 
     def _move_buttons(self, rt, rec, st, url: str, may: list[dict]) -> str:
         """The moves a member may make now, as buttons: the forward one loud, a correction or an ending in red, the
-        rest quiet. One that asks for something (fields, a filled-in field, a comment, a signature) opens its screen;
-        one that asks nothing is made at once, after a confirmation that says what follows."""
+        rest quiet. One that asks for something (``Hub.move_asks``) opens its screen, in a dialog; one that asks nothing
+        is made on the press, with no "Are you sure?", but for one whose type says something first (``confirm``)."""
         by_state, later = self.move_buttons_by_state(rt, rec, st, url, may)
         return "".join("".join(v) for v in by_state.values()) + later
 
@@ -883,17 +883,15 @@ class RecordWork:
             if t is None or m["to"] not in ok:
                 continue
             kind = "danger-subtle" if self._undoing(t) else "primary" if m["to"] == ahead else "secondary"
-            asks = m["asks"] or m["requires"] or m["sign"] or m["comment"] or m.get("assign") or m.get("answers")
-            if asks:
+            if m["asks_first"]:
                 out.setdefault(m["to"], []).append(
                     f'<a class="btn {kind}" href="{url}/move?to={e(urllib.parse.quote(m["to"]))}" '
                     f'data-modal>{e(m["label"])}…</a>')
                 continue
             said = self.move_confirm(rt, t, rec or {})
-            confirm = (f' data-confirm="{e(said)}"' if said else
-                       f' data-confirm="Move it to {e(schema.mid_sentence(m["state_label"]))}?"' if kind != "primary" else "")
+            confirm = f' data-confirm="{e(said)}"' if said else ""
             out.setdefault(m["to"], []).append(
-                f'<form method="post" action="{url}/move" class="inline">'
+                f'<form method="post" action="{url}/move" class="inline" data-quick>'
                 f'<input type="hidden" name="to" value="{e(m["to"])}">'
                 f'<input type="hidden" name="_version" value="{e(str(((rec or {}).get("meta") or {}).get("versionId", "")))}">'
                 f'<button class="{kind}"{confirm}>{e(m["label"])}{"…" if said else ""}</button></form>')

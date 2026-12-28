@@ -48,8 +48,8 @@ def lifecycle_fit(rt: schema.RecordType, wf) -> list[str]:
     - a move an edge of the workflow makes (where it goes, a diversion or an ``on_fail`` included) is not written
       again as a transition ``by = "workflow"``. Such a row is still the type's to write for a move made from
       outside its own run (another workflow's, a signature), for one from a value the workflow has no state for,
-      and for one it attaches ``asks``, ``requires``, ``sign`` or a ``check`` to (an edge that makes the move
-      keeps it);
+      and for one it attaches ``asks``, ``requires``, ``sign``, ``confirm`` or a ``check`` to (an edge that makes the
+      move keeps it);
     - a value that only the workflow moves a record out of, over the type's moves and the workflow's edges
       together, says in ``abandoned`` where the record goes if that work is cancelled (itself, if it stays): the
       check a type makes of its own moves alone (``schema._parse``) cannot see the edges."""
@@ -69,7 +69,7 @@ def lifecycle_fit(rt: schema.RecordType, wf) -> list[str]:
                 made.setdefault((e["from"], to), e["id"])
     for t in rows:
         if t["by"] != "workflow" or t["asks"] or t["requires"] or t["sign"] or t["screen"] or t.get("check") \
-                or t.get("stamp") or t.get("writes"):
+                or t.get("stamp") or t.get("writes") or t.get("confirm"):
             continue
         problems += [f"lifecycle.transition to {t['to']!r}: the {wf.id} workflow already moves a record from {f!r} "
                      f"to {t['to']!r} (its edge {made[f, t['to']]}); leave it out"

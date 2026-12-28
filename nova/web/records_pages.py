@@ -4866,18 +4866,17 @@ class RecordPages:
         st, to = rt.state_of(rec), f.get("to", "")
         t = rt.transition(st, to)
         asked = t["asks"] if t else []
-        needed = hub.move_assignments(ref, to, me) if t else []  # who does the work it sets going: chosen on its screen
         answers = hub.move_answers(me, ref, to) if t else []  # a step the move does: its own fields, on the screen too
-        screened = bool(t and (asked or t["comment"] or t.get("sign") or t["requires"] or needed or answers))
+        screened = bool(t and hub.move_asks(me, rt, ref, hub.records.read(rtype, rid) or rec, t))
         back = self.safe_back(f.get("_back"))  # from a board: back to it
-        if f.get("_ask") and t and t["by"] == "workflow":  # a board's Move to… for an edge: the dialog of its step
-            edge = self._edge_moves(rt, hub.records.read(rtype, rid) or rec, me, back).get(to)
-            if edge:
-                raise self._redirect(edge["href"])
-        if f.get("_ask") and screened and t["by"] != "workflow":
-            # a board's Move to…: a move that asks for something shows its screen first
-            q = urllib.parse.urlencode({"to": to, **({"_back": back} if back else {})})
-            raise self._redirect(f"/records/{rtype}/{rid}/move?{q}")
+        if f.get("_ask"):  # a card's move, as it is offered now (whatever the board that sent it was drawn with)
+            offer = self._record_moves(rt, rec, me, back).get(to) or {}
+            if offer.get("how") == "screen":  # it asks for something: the dialog that asks for it, first
+                raise self._redirect(offer["href"])
+            if offer.get("item"):  # an edge of its workflow that asks for nothing: the step is done, as its dialog would send it
+                sent = {"_dialog": "1", "_back": back or self.record_href(ref), "outcome": offer["outcome"]}
+                return self.post_item({**req, "body": urllib.parse.urlencode({k: v for k, v in sent.items() if v}).encode()},
+                                      offer["item"], "complete")
         try:
             if t:  # a move this member may not make is refused for that, before anything asked of them
                 no = next((x for x in hub.transition_screen(me, ref)["may_not"] if x["to"] == to), None)
@@ -4912,8 +4911,9 @@ class RecordPages:
             code = 409 if isinstance(exc, Conflict) else 403 if isinstance(exc, Denied) else 422
             if f.get("_screen") or screened:  # the move's screen again, saying why, typed kept
                 raise Rendered(code, self._move_page(req, rt, rec, to, form=f, problem=exc, back=back)) from None
-            if back:  # from a board: why, in the dialog, the card back where it was
-                raise self.refused_move(req, hub.title(rec), exc, back) from None
+            if back or req.get("headers", {}).get("x-modal"):  # from a board, or a button the page's script
+                # sends: why, in the dialog over the page, the card back where it was
+                raise self.refused_move(req, hub.title(rec), exc, back or self.record_href(ref)) from None
             page = self.page_record({**req, "query": {}, "_work": {"error": exc}}, rtype, rid)
             raise Rendered(code, page) from None
         if rt.only_aside and to in rt.lifecycle["gone"]:   # it is not where it was any more: on to what held it
@@ -5473,32 +5473,35 @@ class RecordPages:
 
     def _record_moves(self, rt, rec, me, back: str = "") -> dict:
         """Where a record's card may go: the moves its page offers this member now (``Hub.move_options``: the
-        record page's reasons; not those only a workflow makes, which its step's form makes); one that asks for
-        fields or a comment opens its transition screen. The record's own type moves it (a board of an abstract
-        type holds records of the types under it). The edges its workflow's open step may take come after
-        (``_edge_moves``)."""
-        rt = self.hub.record_type(rec.get("resourceType") or "") or rt
-        raw = self.hub.records.read(rt.id, rec["id"]) or rec
-        out = {}
-        for o in self.hub.move_options(me, self.hub.type_for(rt, raw), f"{rt.id}/{rec['id']}", raw):
+        record page's reasons; not those only a workflow makes, which its step's form makes). One that asks for
+        nothing is made at once (``how`` "post"); one that asks for something, or says something first
+        (``Hub.move_asks``, ``confirm``), opens its transition screen in a dialog ("screen", at ``href``). The record's
+        own type moves it (a board of an abstract type holds records of the types under it). The edges its workflow's
+        open step may take come after (``_edge_moves``)."""
+        hub = self.hub
+        rt = hub.record_type(rec.get("resourceType") or "") or rt
+        ref, raw = f"{rt.id}/{rec['id']}", hub.records.read(rt.id, rec["id"]) or rec
+        now, out = hub.type_for(rt, raw), {}
+        for o in hub.move_options(me, now, ref, raw):
             t = o["t"]
             if o["why"] or t["by"] == "workflow" or t["to"] in out:
                 continue
-            asks = bool(t["asks"] or t["comment"])
+            asks = bool(t.get("confirm")) or hub.move_asks(me, now, ref, raw, t)
+            q = urllib.parse.urlencode({"to": t["to"], **({"_back": back} if back else {})})
             out[t["to"]] = {"how": "screen" if asks else "post",
                             "label": (t["label"] if t.get("label") and not t["label"].startswith("Move to ")
                                       else self._state_words(rt, t["to"])) + ("…" if asks else ""),
-                            **({"href": f"/records/{rt.id}/{rec['id']}/move?"
-                                        + urllib.parse.urlencode({"to": t["to"]})} if asks else {})}
+                            **({"href": f"/records/{ref}/move?{q}"} if asks else {})}
         for to, m in self._edge_moves(rt, raw, me, back).items():
             out.setdefault(to, m)
         return out
 
     def _edge_moves(self, rt, raw: dict, me, back: str = "") -> dict:
-        """Where a record moved by its workflow's edges may go from here, by the dialog its record page opens for each:
-        the open step's outcome the member may give, one per state it leads to (``to``: ``{"how": "screen", "label",
-        "href"}``). A board's drag to such a column opens that dialog (its required person picker among them); the
-        step is done, and the record moves, when it is submitted."""
+        """Where a record moved by its workflow's edges may go from here: the open step's outcome the member may give, one
+        per state it leads to. One that asks for nothing (``Engine.asks_first``) is ``{"how": "post", "label", "item",
+        "outcome"}``: a drop on its column does the step, and so makes the move (``_post_move``). Any other opens the
+        dialog its record page opens for it, its required person picker among them (``{"how": "screen", "label",
+        "href"}``); the step is done, and the record moves, when that is submitted."""
         hub, ref = self.hub, f"{rt.id}/{raw['id']}"
         rt = hub.type_for(rt, raw)
         lc = rt.lifecycle
@@ -5515,13 +5518,17 @@ class RecordPages:
         verb = "decide" if step.kind == "gate" else "answer"
         iid = item.get("id") or item.get("_id")
         out = {}
+
+        def way(label: str, outcome: str) -> dict:
+            if not hub.engine.asks_first(me, run, step, outcome):
+                return {"how": "post", "label": label, "item": iid, "outcome": outcome}
+            q = urllib.parse.urlencode({**({"outcome": outcome} if outcome else {}), **({"_back": back} if back else {})})
+            return {"how": "screen", "label": f"{label}…", "href": f"/items/{iid}/{verb}" + (f"?{q}" if q else "")}
         for t in lc["transition"]:
             if (t["by"] != "workflow" or t.get("edge") not in edges or t["to"] == cur or t["to"] in out
                     or t.get("abandon") or t.get("entry") or not schema.leaves(lc, t, cur)):
                 continue
-            q = urllib.parse.urlencode({**({"outcome": t["edge"]} if step.outcomes else {}),
-                                        **({"_back": back} if back else {})})
-            out[t["to"]] = {"how": "screen", "label": f"{t['label']}…", "href": f"/items/{iid}/{verb}" + (f"?{q}" if q else "")}
+            out[t["to"]] = way(t["label"], t["edge"] if step.outcomes else "")
         from ..states import resting_stops
         rests = resting_stops(wf.shape or {}, rt.states())  # an outcome's column: the record stays, the work ends there
         for x in (wf.shape or {}).get("edges") or []:
@@ -5529,9 +5536,7 @@ class RecordPages:
                 continue
             for to in x.get("lands") or ():
                 if rests.get(to) == cur and to not in out:
-                    q = urllib.parse.urlencode({"outcome": x["id"], **({"_back": back} if back else {})})
-                    out[to] = {"how": "screen", "label": f"{x.get('label') or self._state_words(rt, to)}…",
-                               "href": f"/items/{iid}/{verb}?{q}"}
+                    out[to] = way(x.get("label") or self._state_words(rt, to), x["id"])
         return out
 
     def _view_tile(self, w, r, moving=None, back: str = "", me=None) -> str:

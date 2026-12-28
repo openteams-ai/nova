@@ -2824,11 +2824,12 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 f'{opts}</select><button class="secondary">Move</button></form></div>')
 
     def refused_move(self, req, what: str, exc: Exception, back: str):
-        """A move the server would not make: why, in the dialog over the board (a page without the script)."""
+        """A move the server would not make: why, in the dialog over the board or the record's page (a page of its own
+        without the script)."""
         code = getattr(exc, "status", None) or (403 if isinstance(exc, Denied) else 422)
         body = (f'<div data-modal-body><div class="flash error" role="alert">'
                 f'{self.refusal_html(exc, f"{what} was not moved: ")}</div><p><a class="btn secondary" '
-                f'href="{e(back)}" data-modal-close>Back to the board</a></p></div>')
+                f'href="{e(back)}" data-modal-close>Back</a></p></div>')
         return Rendered(code, self.layout(req, "Not moved", body))
 
     def post_board_move(self, req):
@@ -3428,27 +3429,35 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         w = self._work_parts(me, item, iid, step, kept, back=back, on_record=on_record)
         if w["buttons"] is None:  # it cannot be taken, or shown: only what says why
             return w["head"]
-        said = ("Each opens what that decision signs and what follows it." if w["kind"] == "gate"
-                else "Each opens what to note for it and what follows it." if w["outcomes"]
+        asks = [b for b in w["buttons"] if not b.get("sends")]
+        each = "Each" if len(asks) == len(w["buttons"]) else "Each with “…”"  # the others are done on the press
+        said = ("" if not asks else "Each opens what that decision signs and what follows it." if w["kind"] == "gate"
+                else f"{each} opens what to note for it and what follows it." if w["outcomes"]
                 else "Opens what this step asks you to fill in.")
         deciding = (f'<div class="section rw-decide"><h2>{"Decide" if w["kind"] == "gate" else "Do it"}</h2>'
                     f'<div class="rw-moves" role="group" '
                     f'aria-label="{"Your decision" if w["kind"] == "gate" else "How it went"}">'
-                    f'{"".join(self.work_button_html(b) for b in w["buttons"])}</div><p class="muted">{said}</p></div>')
+                    f'{"".join(self.work_button_html(b) for b in w["buttons"])}</div>'
+                    + (f'<p class="muted">{said}</p>' if said else "") + '</div>')
         about = (f'<div class="section"><h2>About this step</h2><div class="card">{e(w["about"])}</div></div>'
                  if w["about"] else "")
         return "".join(w["up"]) + deciding + w["head"] + about + w["tail"]
 
     def work_button_html(self, b: dict) -> str:
-        """One of a step's buttons (``_work_parts``): a link that opens the dialog for that outcome."""
+        """One of a step's buttons (``_work_parts``): a link that opens the dialog for that outcome, or, for one that asks
+        for nothing (``sends``), a button that ends the step at once: the form that dialog would have sent."""
+        if b.get("sends"):
+            hidden = "".join(f'<input type="hidden" name="{e(k)}" value="{e(v)}">' for k, v in b["sends"].items() if v)
+            return (f'<form method="post" action="{b["action"]}" class="inline" data-quick>{hidden}'
+                    f'<button class="{b["kind"]}">{e(b["label"])}</button></form>')
         return f'<a class="btn {b["kind"]}" href="{b["href"]}" data-modal>{e(b["label"])}…</a>'
 
     def _work_parts(self, me, item, iid, step, kept: dict | None = None, *, back: str = "",
                     on_record: bool = False) -> dict:
         """A person's step in the pieces the page places apart: ``buttons`` (one for each way it can end, as
-        ``{"outcome", "label", "kind", "href"}``; None when the step cannot be taken or shown, and then ``head``
-        says why); ``kind`` ("gate" or "task") and ``outcomes`` (whether it has outcomes); ``about`` (the step's
-        own instructions); ``up`` (what is read before the buttons, an agent's draft from outside words, with its
+        ``{"outcome", "label", "kind", "href"}``, with ``action`` and ``sends``, the form it posts, where that way asks for
+        nothing (``Engine.asks_first``); None when the step cannot be taken or shown, and then ``head`` says why);
+        ``kind`` ("gate" or "task") and ``outcomes`` (whether it has outcomes); ``about`` (the step's own instructions); ``up`` (what is read before the buttons, an agent's draft from outside words, with its
         callout); ``head`` (the request and any callout not already up) and ``tail`` (the rest, after the about
         text: what to link first, what it reads, the draft). ``_work_form`` puts them in one column."""
         eng = self.hub.engine
@@ -3542,6 +3551,9 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                        for i, o in enumerate(outs)] or [
                 {"outcome": "", "label": (step.edge_label if step else None) or "Done", "kind": "primary",
                  "href": f'/items/{e(iid)}/answer?{tail_q[5:]}'}]
+            for b in buttons if step else []:  # one that asks for nothing ends the step on the press
+                if not eng.asks_first(me, run, step, b["outcome"]):
+                    b.update(action=f"/items/{e(iid)}/complete", sends={"_dialog": "1", "_back": back, "outcome": b["outcome"]})
         return {"buttons": buttons, "kind": "gate" if st["kind"] == "gate" else "task", "outcomes": any(b["outcome"] for b in buttons),
                 "about": st.get("instructions") or "", "up": up, "head": "".join(head), "tail": "".join(tail)}
 
@@ -3554,6 +3566,13 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         more = "".join(f"<li>{e(x)}</li>" for x in lines[1:])
         return (f'<div class="flash warning step-warning" role="note"><p>{e(lines[0])}</p>'
                 + (f'<ul>{more}</ul>' if more else "") + '</div>')
+
+    def _way_says(self, run: dict, step, outcome: str) -> str:
+        """What the move that ending the step this way makes says before it is made (its type's ``confirm``), as a line of
+        the step's dialog; "" when it says nothing."""
+        made = self.hub.engine.way_move(run, step, outcome)
+        said = self.move_confirm(made[0], made[2], made[1]) if made else ""
+        return f'<p class="move-follows">{e(said)}</p>' if said else ""
 
     def outcome_word(self, step, outcome: str) -> str:
         """An outcome in words: on a workflow written as states and edges, its edge's label."""
@@ -3624,7 +3643,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         err = (f'<div class="flash error" role="alert">{self.refusal_html(error, "That did not go through: ")}'
                f'<p>Nothing was decided. What you typed is kept below.</p></div>' if error is not None else "")
         body = (f'<div data-modal-body>{err}<p><b>{e(step.title)}</b> <span class="muted">·</span> {e(about)}</p>'
-                + self.step_warning(me, run, step)
+                + self.step_warning(me, run, step) + self._way_says(run, step, outcome)
                 + (f'<div class="card"><p class="muted">What follows</p><ul class="plain then">{then}</ul></div>'
                    if then else '<p class="muted">Nothing else follows from it in this workflow.</p>')
                 + f'<form method="post" action="/items/{e(iid)}/decide" class="card stack">{hidden}'
@@ -3691,7 +3710,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             err = (f'<div class="flash error" role="alert">{self.refusal_html(error, "That did not go through: ")}'
                    '<p>Nothing was saved. What you typed is kept below.</p></div>')
         body = (f'<div data-modal-body>{err}<p><b>{e(step.title)}</b> <span class="muted">·</span> {e(about)}</p>'
-                f'{self.step_warning(me, run, step)}{then}<form method="post" action="/items/{e(iid)}/complete" class="card stack">{hidden}'
+                f'{self.step_warning(me, run, step)}{self._way_says(run, step, outcome)}{then}'
+                f'<form method="post" action="/items/{e(iid)}/complete" class="card stack">{hidden}'
                 f'<input type="hidden" name="_dialog" value="1">{fields}{self._assign_fields(run, step, outcome, kept, me)}'
                 f'<div class="filters"><button class="primary">{e(label)}</button>'
                 f'<a class="btn secondary" href="{e(cancel)}" data-modal-close>Cancel</a></div></form></div>')

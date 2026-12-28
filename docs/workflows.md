@@ -518,8 +518,8 @@ it is in force, and when an overlay or module installs both.
 - **A move is written once.** The type does not repeat a move one of its workflow's edges makes. A transition
   `"by": "workflow"` is still the type's to write for a move no edge of its own workflow makes (another workflow's
   run retiring the policy it replaces, a signature's `moves_to`), for a move from a value the workflow has no state
-  for, and where the type attaches `asks`, `requires` or `sign` to the move: an edge that makes the same move then
-  goes through that transition.
+  for, and where the type attaches `asks`, `requires`, `sign` or `confirm` to the move: an edge that makes the same move
+  then goes through that transition.
 
 **The order to change them in.** Add to the type first, then to the workflow: a new state's value goes on the
 field (without it the run alone keeps that stop), and a state that only the workflow will leave gets its `abandoned`
@@ -971,9 +971,26 @@ say what such a move needs:
 }
 ```
 
-This sits in the record type. `asks` are what the move's screen asks for, written with the state in one go. `requires` are
-what must hold something once it has moved; the type's field rules check them. A move may also carry `sign` (for example
+This sits in the record type. `asks` are what the move's screen asks for each time, written with the state in one go.
+`requires` are what must hold something once it has moved; the type's field rules check them, and a field listed only there
+is asked for only while the record holds nothing in it. A move may also carry `sign` (for example
 `"sign": "Approved"`): the mover signs with that meaning, one of the type's `signature` meanings.
+
+**A move that asks for nothing is made at once**, on the press of its button on the record's page or the drop of its card on
+a board, with no dialog and no "Are you sure?". The page stays where it was. A move opens its dialog, and is made when that is
+sent, when any of these holds:
+
+- it asks for a field, a comment or a signature;
+- someone is to be picked for the work it sets going;
+- the step it ends asks for a field for that way out, or warns of something now (`warn`);
+- it is a decision (a gate), whose dialog always offers a comment;
+- it puts the record aside, which is deleting it;
+- its transition says `confirm`: the words to show before it is made (`"confirm": "The client is told at once."`). On the
+  record's page a move made by hand shows them as a question; a board, and a workflow's edge, show them in the dialog.
+
+The same rule holds for a move made by hand and for an edge of the record's workflow (`Hub.move_asks`, `Engine.asks_first`).
+The page only follows it: whatever a page sends, the server checks what the move needs and refuses one that skips it, with
+nothing moved.
 
 A move that does the open step also asks for the step's own fields, those the move does not ask itself (`Hub.move_answers`:
 the move's dialog shows them beside the picks for the next work, sent as `task:<field>`): one submit answers the task
@@ -1026,7 +1043,8 @@ write that leaves `again` as it was starts nothing.
 `Hub.transition_screen(actor, ref)` returns two lists for the record page:
 
 - The moves the actor may make now. Each has its label, the fields it asks for (with their definitions and values),
-  what it requires, the signature it asks for, and whether it is the forward move.
+  what it requires, the signature it asks for, whether it asks for anything at all (`asks_first`), and whether it is the
+  forward move.
 - The moves they may not make, each with the reason in words.
 
 `Hub.record_timeline(viewer, ref)` tells the record's history in words, oldest first. It covers:
@@ -1049,7 +1067,8 @@ agent answers with JSON. Both answers are validated the same way. With several e
 with a button per edge (unsigned).
 
 - `fields`: the output, as a list of field objects. A task needs fields, or a skill that defines
-  them.
+  them. One that only people do (`"persons_only": true`) and that is its state's only work, with one way on, may have none:
+  ending it is the move, made on the press.
 - `"review_of": "draft"`: the person sees earlier work's output as a draft, prefilled into the form.
 - `"persons_only": true`: agents may not take it.
 - `"internet": ["search", "fetch", "mcp:<server id>"]`: what an agent that reads the web may read for this step, and only a
