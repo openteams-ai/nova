@@ -414,6 +414,7 @@ class Pack:
             if s.action and not self.knows_action(s.action):
                 problems.append(f"on_cancel {s.id}: there is no action {s.action!r} (actions: {self.known_actions()})")
             problems += self._param_problems(s, f"on_cancel {s.id}")
+        given = {f["name"] for f in wf.inputs}
         for s in wf.steps:
             for r in (s.escalate_to, s.people_role, *s.reassign_by):
                 if r and r not in roles:
@@ -443,6 +444,10 @@ class Pack:
                     elif not any(x.startswith("record:") for x in s.context):
                         problems.append(f"step {s.id}: context {c!r}: say the scheme the run's record is read in "
                                         f"too (record:<scheme>): the file is that record's")
+                elif c.startswith("input."):   # else whoever does the work is shown an empty line for it
+                    if c[6:].split(".")[0] not in given:
+                        problems.append(f"step {s.id}: context {c!r}: the start form has no field {c[6:].split('.')[0]!r}"
+                                        + (f" (it has {', '.join(sorted(given))})" if given else " (it asks nothing)"))
                 elif c.startswith("provider:"):
                     name = c[9:]
                     if not self.knows_provider(name):
