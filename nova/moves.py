@@ -316,18 +316,18 @@ class MovesMixin:
 
     def move_record(self, actor: dict, ref: str, to: str, values: dict | None = None, signature=None, *,
                     comment: str | None = None, expected_version: str | None = None, assign: dict | None = None,
-                    assign_required: bool = False, answer: dict | None = None) -> dict:
+                    assign_required: bool = False, answer: dict | None = None, cause: int | None = None) -> dict:
         """``assign``: who does each piece of people's work the move sets going (``move_assignments``); with
         ``assign_required`` (a page's move) every one must be chosen. ``answer``: for a move that does the open step,
         what the person wrote for that step's own fields (``move_answers``), so one submit answers the task and moves
-        the record. Then ``_move_record``."""
+        the record. ``cause``: the track event that asked for it (an MCP call). Then ``_move_record``."""
         picks = {}
         if assign is not None or assign_required:
             picks = self.engine.pick_problems(self.move_assignments(ref, to, actor, values), assign,
                                               required=assign_required)
         with self.engine.holding(picks), self.engine.answering(answer, ref):
             return self._move_record(actor, ref, to, values, signature, comment=comment,
-                                     expected_version=expected_version)
+                                     expected_version=expected_version, cause=cause)
 
     def move_answers(self, actor: dict, ref: str, to: str, opened=None) -> list[dict]:
         """The fields of the open step that a move to ``to`` does (``step_makes_move``), which the move itself does
@@ -350,7 +350,7 @@ class MovesMixin:
                 and fieldmod.asked(f, "")]
 
     def _move_record(self, actor: dict, ref: str, to: str, values: dict | None = None, signature=None, *,
-                     comment: str | None = None, expected_version: str | None = None) -> dict:
+                     comment: str | None = None, expected_version: str | None = None, cause: int | None = None) -> dict:
         """Move the record to ``to`` through its lifecycle transition, writing ``values`` (the fields the move asks
         for) and the state in one transaction; refused, in words, unless ``actor`` may make that move now
         (``move_refusal``) and what it requires is filled in. ``signature``: for a transition with ``sign``, the
@@ -407,7 +407,7 @@ class MovesMixin:
                                                 "meaning": t["sign"], **self._signed_extra(signed_rec)})
             elif sig:
                 raise Invalid(f"moving it to {schema.mid_sentence(rt.state_label(to))} is not signed")
-            return self.update_record(actor, ref, after, _signature=seq, comment=comment,
+            return self.update_record(actor, ref, after, _signature=seq, comment=comment, cause=cause,
                                       expected_version=expected_version, _stamp_at=at if seq else None, _moved=True)
 
     def _step_by_move(self, rt, ref: str, rec: dict, member: dict, t: dict, cause: int) -> bool:

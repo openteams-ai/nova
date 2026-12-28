@@ -272,6 +272,7 @@ def test_every_installed_module_has_a_server_with_tools_from_its_definitions(hub
     assert "review" in move and "released" not in move  # only the review workflow approves
     assert jo["search_document"]["annotations"]["readOnlyHint"] is True
     assert jo["move_document"]["annotations"]["destructiveHint"] is True
+    assert [jo[n]["annotations"]["destructiveHint"] for n in ("update_document", "move_to_place")] == [False, False]
     # what the workshop's own types say, on the organization's server, and nothing of a module's
     assert "search_customer" in names(hub, "organization", "jo") and "search_document" not in names(hub, "organization", "jo")
     # references are a record's key, name or Type/id, of the kinds the field takes; choices are enums
