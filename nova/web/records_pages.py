@@ -5092,8 +5092,10 @@ class RecordPages:
         ``ctx``: a view of one record over a period (``views.context``)."""
         from .. import views as viewmod
         computed = viewmod.compute(self.hub, me, v, ctx, viewmod.quick_chosen(req["query"], v) if live else None)
+        # with values changed in place, all of it is drawn again after a save: its counts, order and sums follow the value
+        area = '<div data-ip-area>{}</div>' if live and any(w.get("edit") for w in computed) else "{}"
         if not any(w.get("grid") for w in computed):
-            return "".join(self.view_widget(req, me, w, v.title, live=live) for w in computed)
+            return area.format("".join(self.view_widget(req, me, w, v.title, live=live) for w in computed))
         cells, spots = [], viewmod.placed(computed)
         # a widget's rows only place it: the grid has a row between each two edges (a widget's top or bottom), none
         # that nothing starts or ends at, so a view that asks for more rows than its widgets fill leaves no gap
@@ -5102,7 +5104,7 @@ class RecordPages:
             top, bottom = edges[g["y"]], edges[g["y"] + g["h"]]
             cells.append(f'<div class="dash-cell k-{e(w["kind"])}" style="grid-column:{g["x"] + 1}/span {g["w"]};'
                          f'grid-row:{top + 1}/span {bottom - top}">{self.view_widget(req, me, w, v.title, live=live)}</div>')
-        return f'<div class="dash-grid">{"".join(cells)}</div>'
+        return area.format(f'<div class="dash-grid">{"".join(cells)}</div>')
 
     def view_widget(self, req, me, w, fallback: str = "", *, live: bool = True) -> str:
         """One computed widget (``views.compute``) as HTML."""
@@ -5199,21 +5201,18 @@ class RecordPages:
                     f"<div class='board'{ranked}>{cols or self._view_empty(w)}</div></div>")
         from ..views import shown_columns
         cols = shown_columns(w)  # its own, else what names each row (work: the step, its record, who holds it)
+        change = self.cell_changer(req, me, w) if live and w.get("edit") else None  # what may be changed where it is read
         if w["kind"] == "list" and w.get("rank"):
-            return self._ranked_list(me, w, head, cols, live)
+            return self._ranked_list(me, w, head, cols, live, change)
         if w["kind"] == "list":
-            items = "".join(
-                f'<li>{self._view_cell(w, r, cols[0], True, tag=True)}'
-                + "".join(f' <span class="muted">{keep_dates(self._cell_words(x))}</span>' for x in
-                          (w["value"](r, c["path"]) for c in cols[1:]) if x not in (None, ""))
-                + "</li>" for r in w["rows"])
+            items = "".join(f"<li>{self._list_row(w, r, cols, change)}</li>" for r in w["rows"])
             return f"<div class='section'>{head}{self._view_add(me, w)}" + (
                 f"<ul class='dash-list'>{items}</ul>" if items else self._view_empty(w)) + "</div>"
         keyed = w["source"] == "records" and any(hub.key_shown(r) for r in w["rows"])  # a Key column, as a list has
         heads = ("<th scope='col'>Key</th>" if keyed else "") + "".join(
             f"<th scope='col'>{e(c['label'])}</th>" for c in cols)
         body = "".join("<tr>" + (f'<td class="key">{e(hub.key_shown(r))}</td>' if keyed else "") + "".join(
-            f"<td>{self._view_cell(w, r, c, i == 0)}</td>" for i, c in enumerate(cols)) + "</tr>"
+            f"<td>{self._view_cell(w, r, c, i == 0, change=change)}</td>" for i, c in enumerate(cols)) + "</tr>"
             for r in w["rows"])
         return f"<div class='section'>{head}{self._view_add(me, w)}" + (
             f"<div class='tablewrap'><table><thead><tr>{heads}</tr></thead><tbody>{body}</tbody></table></div>"
@@ -5369,7 +5368,7 @@ class RecordPages:
         return re.sub(r"^<(a|div|li) ", lambda m: f'<{m.group(1)} data-place="{e(ref)}" data-version="{e(ver)}" '
                                                   f'draggable="true" ', html_, count=1)
 
-    def _ranked_list(self, me, w, head: str, cols: list, live: bool) -> str:
+    def _ranked_list(self, me, w, head: str, cols: list, live: bool, change=None) -> str:
         """A list in manual order (``order = "rank"``), as it is split into sections when it says (``sections``): a
         section for each record the field may point at, then one for the rows that point at none. Whoever may edit
         the type drags a row to a place, and to another section, which sets the field with its place."""
@@ -5377,10 +5376,7 @@ class RecordPages:
         may = bool(live and rt and self._may_write(me, rt.id))
 
         def row(r) -> str:
-            li = (f'<li class="rank-row">{self._view_cell(w, r, cols[0], True, tag=True)}'
-                  + "".join(f' <span class="muted">{keep_dates(self._cell_words(x))}</span>' for x in
-                            (w["value"](r, c["path"]) for c in cols[1:]) if x not in (None, ""))
-                  + "</li>")
+            li = f'<li class="rank-row">{self._list_row(w, r, cols, change)}</li>'
             return self._placeable(li, w, r) if may else li
         split = w.get("split")
         if split is None:
@@ -5459,15 +5455,24 @@ class RecordPages:
         from .. import markup
         return markup.inline(val)
 
-    def _view_cell(self, w, r, c, first, tag: bool = False) -> str:
+    def _list_row(self, w, r, cols: list, change=None) -> str:
+        """A list's row: its first column opens the record, the others that have a value beside it, and with ``change``
+        (``InPlace.cell_changer``) those with none that may be given one."""
+        beside = ((c, keep_dates(self._cell_words(w["value"](r, c["path"])))) for c in cols[1:])
+        return self._view_cell(w, r, cols[0], True, tag=True, change=change) + "".join(
+            f' <span class="muted">{x}</span>' for x in (
+                change(r, c, words, False, False) if change else words for c, words in beside) if x)
+
+    def _view_cell(self, w, r, c, first, tag: bool = False, change=None) -> str:
         """A row's value in a view's table or list, as HTML: a date in it is kept whole ("2026-11-" / "30" never).
-        ``tag``: the first cell of a list row, which is led by its record's key (a table has a Key column)."""
+        ``tag``: the first cell of a list row, which is led by its record's key (a table has a Key column). ``change``: what
+        makes it the link that changes the value, where the member may (``InPlace.cell_changer``)."""
         val = w["value"](r, c["path"])
         text = self._markdown_cell(w, c["path"], val) if not first else None
         text = keep_dates(self._cell_words(val)) if text is None else text
-        return (self._key_tag(w, r) if tag and first else "") + (
-            f'<a href="{e(self._view_href(w, r))}">{text or e(r.get("id", ""))}</a>'
-            + (self._kind_badge(w["type"], r) if w.get("every_kind") else "") if first else text)
+        shown = (f'<a href="{e(self._view_href(w, r))}">{text or e(r.get("id", ""))}</a>'
+                 + (self._kind_badge(w["type"], r) if w.get("every_kind") else "") if first else text)
+        return (self._key_tag(w, r) if tag and first else "") + (change(r, c, shown, first, True) if change else shown)
 
     def _board_moves(self, me, w):
         """The record type whose lifecycle a board widget shows (grouped by its state), when the member may move
