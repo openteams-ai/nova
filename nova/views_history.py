@@ -43,9 +43,9 @@ from bisect import bisect_right
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
-from . import clock, decimals, expr, schema
-from .views_query import (MAX_SERIES, MONTHS, NUMERIC, OTHER, DATES, Col, Labels, _WORDS, _exact, _names, _rights, empty,
-                          measure_paths, order, parse_measure, resolve, text_of, via_field)
+from . import clock, decimals, expr, schema, views_access
+from .views_query import (MAX_SERIES, MONTHS, NUMERIC, OTHER, DATES, Col, Labels, _WORDS, _exact, _names, empty, measure_paths,
+                          order, parse_measure, resolve, text_of, via_field)
 
 MAX_DAYS = 366
 MAX_RECORDS = 5000
@@ -307,16 +307,18 @@ def _versions(hub, kin: list[str], bounds: list[str], about: list[str] | None, m
     return out
 
 
-def history_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict, list[dict]]:
-    """A history chart's numbers for the member, and the records whose titles it shows (to be noted as listed)."""
+def history_numbers(hub, member, w: dict, ctx: dict | None = None, seen=None) -> tuple[dict, list[dict]]:
+    """A history chart's numbers for the member, and the records whose titles it shows (to be noted as listed). ``seen``:
+    what they see of it (``views_access.seen_by``), when the caller has it."""
     from . import visibility
     from .records import LocalRecordStore
     from .views import scope
     rt = hub.record_type(w["type"]) if w.get("type") else None
     if rt is None:
         return empty(f"there is no record type {w.get('type')!r}"), []
-    if not hub.may_read(member, rt.id):
-        return empty(f"needs access to {hub.class_of(rt.id)} records"), []
+    may = seen or views_access.seen_by(hub, member, w, ctx)
+    if may.note:
+        return empty(may.note), []
     if not isinstance(hub.records, LocalRecordStore):
         return empty("it is worked out in Nova's own record store, and this organization keeps its records elsewhere"), []
     try:
@@ -324,11 +326,6 @@ def history_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict
         node = expr.Parser(w["where"]).parse() if w.get("where") else None
     except (ValueError, expr.ExprError) as exc:
         return empty(f"it cannot be worked out: {exc}"), []
-    wpaths = [p.split(".", 1)[1] for p in expr.paths(w["where"]) if p.split(".")[0] in ("record", "row")
-              and "." in p] if w.get("where") else []
-    note = _rights(hub, member, rt, {"m": cols["m"], "g": cols["g"], "s": None, "x": None, "rows": None}, wpaths)
-    if note:
-        return empty(note), []
     try:
         zone = hub.engine.zone()
         first, last = window_days(hub, w, ctx)
@@ -341,7 +338,7 @@ def history_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict
     drawn = (min(last, today) - first).days + 1         # those with a count: up to today
     # the instant each day begins, in the organization's zone, as the track writes it: a version is on the day it falls in
     bounds = [clock.stamp(datetime.combine(first + timedelta(days=i), time.min), zone) for i in range(drawn + 1)]
-    kin = hub.readable_family(member, rt.id)
+    kin = list(may.kinds)
     about = (ctx or {}).get("about")
     try:
         found = _versions(hub, kin, bounds, about, member, hub.gone_ids(kin, aside=hub.asks_for_gone(rt, w.get("where"))))
@@ -354,9 +351,6 @@ def history_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict
             named_by = via_field(rt, w["via"], hand=False)  # its versions hold fields, not links
         except ValueError as exc:
             return empty(f"it cannot be worked out: {exc}"), []
-        hidden = visibility.hides_path(hub, member, rt.id, named_by["path"])
-        if hidden:
-            return empty(f"needs access to {hidden.get('data_class')} records"), []
     kept: set[str] = set()  # the records that left the viewed one, which go on counting as they stood when they left
     if w.get("kept") and named_by and (ctx or {}).get("of"):
         try:
@@ -409,6 +403,11 @@ def history_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict
                     b[days[i]] += amount
                     b[nxt] -= amount
     labels = Labels(hub, member)
+    shut = labels.closed(gc, dn)
+    for diff in (dn, dm):  # the records the member can't open are one line
+        ones = [diff.pop(k) for k in list(diff) if k in shut]
+        if ones:
+            diff[views_access.NOT_SHOWN] = [sum(day) for day in zip(*ones)]
     series = _series(hub, w, cols, dn, dm, drawn, labels)
     unit = mc.unit if mc else ""
     texts = lambda vs: [text_of(v, unit) if v is not None else "–" for v in vs]  # noqa: E731
