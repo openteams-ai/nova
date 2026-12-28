@@ -63,6 +63,7 @@ from .tapas_people import TapasMixin
 from .handover import HandOverMixin
 from .retype import RetypeMixin
 from .agent_frames import NEVER_FROM_AN_OVERLAY, FramesMixin
+from .agent_workers import WorkersMixin
 from .policy import PolicyMixin
 from .groups import GROUPS_SEEN, GroupsMixin
 from .deletion import DeletionMixin
@@ -333,7 +334,8 @@ class _OutsideCalls:
 
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin,
-          RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin, DeletionMixin):
+          RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin, DeletionMixin,
+          WorkersMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None):
@@ -5060,9 +5062,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         take-over or an acknowledgement. An agent the pack lets comment (``web_comments``) may also answer a mention
         (``/api/mentions/<id>/reply``; the hub checks it is its own, and open) or read the record the mention is on
         (``/api/mentions/<id>/sources``; ``Mentions.read_tool`` makes the same web checks itself) and acknowledge its own open mention
-        notice (``/api/items/<id>/ack``; checked here, and again by the bottom guard)."""
+        notice (``/api/items/<id>/ack``; checked here, and again by the bottom guard). Any of them says that its own worker is
+        running (``/api/me/alive``), which writes nothing of the organization's."""
         if not (self.is_web_agent(member) and method == "POST"):
             return False
+        if path == "/api/me/alive":
+            return True
         if self.WEB_ROUTES.fullmatch(path) is not None:
             return True
         if not self.web_comments(member):

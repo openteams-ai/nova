@@ -68,6 +68,9 @@ nova token <agent> --as <its sponsor> > agent.token      # the sponsor issues it
 nova agents run --agent <agent> --url http://127.0.0.1:8200 --token-file agent.token
 ```
 
+Whatever works an agent's inbox, in the server or apart from it, says so to Nova as it goes, so Nova knows whether each
+agent's work moves and, if it does not, why and who can put it right.
+
 Outside dev mode, people sign in with their member id and a passphrase of their own. A member admin issues a
 one-time setup code (Team page, or `nova member passphrase-link <member> --as <member admin>`), and the
 person sets their passphrase at `/setup`. Someone already signed in sets or changes theirs under **Your
