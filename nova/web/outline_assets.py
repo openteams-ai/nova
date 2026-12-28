@@ -220,9 +220,11 @@ OUTLINE_JS = r"""
       open().forEach((d) => { d.open = false; const s = d.querySelector("summary"); if (s) s.focus(); });
     });
   }
-  // ---- a row dragged to another place: a record is moved by dropping its row on a space or a folder (Hub.place: no new version).
-  // The server draws which rows may be moved (data-move, data-type) and which rows are places (data-place) with the types each
-  // refuses and why (data-refuses, from Places.problem); the page adds what the tree itself says (a place is never the row
+  // ---- a row dragged to another place: a record is moved by dropping its row on one that may hold it, a space, a folder or a record it
+  // may sit under (Hub.place: no new version).
+  // The server draws which rows may be moved (data-move, data-type) and which rows are places (data-place), with the types each
+  // takes (data-takes), those it refuses now and why (data-refuses, from Places.problem), and once on the tree the words for a
+  // place that never holds a type (data-not-a-place); the page adds what the tree itself says (a place is never the row
   // dragged or inside it). The drop is asked of the server, which checks again and answers in JSON: the path it is in now, or
   // why not. Another space asks first. After a move the tree is drawn again, and a notice says what moved, with Undo (a second move).
   let note = null, noteTimer = 0;
@@ -295,17 +297,21 @@ OUTLINE_JS = r"""
     const title = (el) => { const t = el.querySelector(".ot-title"); return t ? t.textContent.trim() : ""; };
     const placeOf = (src) => {   // the place a row is in now: the row of the place above it
       const up = src.closest("li.ot-node").parentElement.closest("li.ot-node");
-      const r = up && up.querySelector("[data-place]");
-      return r ? r.dataset.place : "";
+      const r = up && up.querySelector(".ot-row");   // its own row, the first in it: a row below it may be a place too
+      return (r && r.dataset.place) || "";
     };
     const pathOf = (r) => {   // a place as its path reads: Space › Folder › Folder
       const out = [];
       for (let li = r.closest("li.ot-node"); li; li = li.parentElement.closest("li.ot-node")) out.unshift(title(li.querySelector(".ot-row")));
       return out.join(" › ");
     };
+    const never = tree.dataset.notAPlace ? JSON.parse(tree.dataset.notAPlace) : {};
+    const takes = (src, place) => (place.dataset.takes || "").split(" ").includes(src.dataset.type);   // whether its type may ever hold it
+    const called = (place) => { const k = place.querySelector(".key"); return k ? k.textContent.trim() : title(place); };   // by its key, as the server names it
     function why(src, place) {   // why this place will not take the row ``src``, or ""
       const li = src.closest("li.ot-node");
       if (li && li.contains(place)) return "It cannot be put in itself or inside itself.";
+      if (!takes(src, place)) return (never[src.dataset.type] || "{place} does not take it.").replace("{place}", () => called(place));
       const refuses = place.dataset.refuses ? JSON.parse(place.dataset.refuses) : {};
       return refuses[src.dataset.type] || "";
     }
@@ -354,6 +360,10 @@ OUTLINE_JS = r"""
       });
       clearTimeout(hover);
     }
+    function reveal(t, to) {   // the place a row went to, open, with what it is in: a row that held nothing is drawn folded
+      const r = t && Array.from(t.querySelectorAll("[data-place]")).find((x) => x.dataset.place === to);
+      for (let d = r && r.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+    }
     async function move(refs, to) {   // each row moved and checked on its own (by the page, then by the server); what was refused is said
       const place = rows().find((r) => r.dataset.place === to);
       if (!place) return;
@@ -380,12 +390,14 @@ OUTLINE_JS = r"""
       picked.clear();
       if (!done.length) { if (refused.length) say(refused, true); return; }
       const fresh = await redraw(tree);
+      reveal(fresh, to);
       const lines = [done.length === 1 ? "Moved “" + (done[0].got.title || done[0].name) + "” to " + done[0].got.path + "."
                                        : "Moved " + done.length + " items to " + done[0].got.path + ".", ...refused];
       say(lines, refused.length > 0, async () => {
         const back = [], stuck = [];
         for (const d of done) { const r = await send(d.ref, d.got.from); if (r.ok) back.push(r); else stuck.push("“" + d.name + "” was not moved back: " + r.error); }
-        await redraw(fresh || tree);
+        const again = await redraw(fresh || tree);
+        done.forEach((d) => reveal(again, d.got.from));
         say([back.length === 1 ? "Moved “" + (back[0].title || done[0].name) + "” back to " + back[0].path + "."
                                : "Moved " + back.length + " items back.", ...stuck], stuck.length > 0);
       });
@@ -405,6 +417,7 @@ OUTLINE_JS = r"""
         const q = find.value.trim().toLowerCase();
         sel.textContent = "";
         rows().forEach((r) => {
+          if (!takes(src, r)) return;   // it can never go there: not in the list (one that refuses it for now is, with its reason)
           const o = document.createElement("option"), path = pathOf(r), no = why(src, r);
           if (q && !path.toLowerCase().includes(q)) return;
           o.value = r.dataset.place;

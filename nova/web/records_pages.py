@@ -4283,7 +4283,7 @@ class RecordPages:
         tree = Tree(self, nodes, current=ref, adds=adds, opened=(nav["top"],) if nav["top"] else (), me=me)
         tops = "".join(tree.draw(n) for n in nodes) or '<li class="ot-empty">None yet</li>'
         return (f'<nav class="subnav" aria-label="{e(label)} and pages"><div class="treenav">'
-                f'<div class="otree ot-nav ot-still" data-tree="{e(spaces[0] if spaces else "nav:" + rtype)}">{bar}'
+                f'<div class="otree ot-nav ot-still" data-tree="{e(spaces[0] if spaces else "nav:" + rtype)}"{tree.attrs()}>{bar}'
                 f'<ul class="ot-list ot-top" aria-label="{e(label)}">{tops}</ul></div></div></nav>')
 
     @staticmethod
