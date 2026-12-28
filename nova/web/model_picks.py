@@ -1,12 +1,14 @@
-"""The drop-downs an AI model is picked from, grouped by where the model runs.
+"""The drop-downs an AI model is picked from, grouped by where the model runs: no page asks a person to type a model's id.
 
 An agent's profile (:func:`model_options`) offers the models here and, of those off the premises, only what the organization
-allows (``ModelGateway.policy``): allowing another is decided under Settings, Where data goes, by two policy owners."""
+allows (``ModelGateway.policy``). Allowing another is decided under Settings, Where data goes, by two policy owners, so that
+form (:func:`hosted_field`) offers every hosted model the server's keys reach, and takes no other (:func:`check_hosted`)."""
 
 from __future__ import annotations
 
 import html
 
+from ..hub import Invalid
 from ..models import default_model
 
 e = html.escape
@@ -14,6 +16,7 @@ e = html.escape
 HERE = {"ollama": "On this server", "litellm": "On this server (through LiteLLM)", "standin": "No model"}
 NOT_LISTED = "Not yet allowed for this agent: the organization must list it among its hosted models"
 NONE_ALLOWED = "The organization allows none of these yet: a policy owner proposes one under Settings, Where data goes"
+NONE_LISTED = "{} lists no models for this key"
 
 
 def _backend(spec: str) -> str:
@@ -77,9 +80,48 @@ def model_options(hub, got: dict, current: str, *, agent: str = "", sees: bool =
     for h in got["hosted"]:
         if not sees and not hosted[h["provider"]]:
             lists = any(_backend(r["spec"]) == h["backend"] for r in rows)
-            why = NONE_ALLOWED if lists else f"{h['provider']} lists no models for this key"
+            why = NONE_ALLOWED if lists else NONE_LISTED.format(h["provider"])
             hosted[h["provider"]] = [f"<option disabled>{e(why)}</option>"]
     standin = here.pop(HERE["standin"], [])
     out += "".join(_group(label, options) for label, options in here.items())
     out += "".join(_hosted_group(provider, options) for provider, options in hosted.items())
     return out + (_group(HERE["standin"], standin) if standin else "")
+
+
+def hosted_choices(hub) -> list[dict]:
+    """The hosted models a policy owner may propose for an agent, provider by provider: ``{backend, provider, why, models}``.
+    ``models`` are those the server's keys reach and an approval here can list (``ModelGateway.hostable``); ``why`` says, when
+    there are none, what is missing: hosted models are off, there is no key, the provider did not answer or lists none."""
+    got, out = hub.models.offered(hosted_only=True), []
+    for h in got["hosted"]:
+        rows = [r for r in got["models"] if _backend(r["spec"]) == h["backend"] and hub.models.hostable(r["spec"])]
+        out.append({**h, "why": h["why"] or (None if rows else NONE_LISTED.format(h["provider"])), "models": rows})
+    return out
+
+
+def hosted_field(choices: list[dict], hid: str, *, exclude: str = "", current: str = "") -> tuple[str, bool]:
+    """The Model field of a form that proposes a hosted model, from :func:`hosted_choices`, and whether there is one to choose
+    (else the select is disabled, with why under it, and the form's button is to be). ``exclude``: the model being replaced.
+    ``current``: what was chosen on a form shown again. ``hid`` is the id of the line under it."""
+    groups, why = "", []
+    for h in choices:
+        rows = [r for r in h["models"] if r["spec"] != exclude]
+        if rows:
+            groups += _hosted_group(h["provider"], [
+                f'<option value="{e(r["spec"])}"{" selected" if r["spec"] == current else ""}>{e(_label(r))}</option>' for r in rows])
+        else:
+            why.append(h["why"] or f"{h['provider']} lists no other model for this key")
+    control = (f'<select name="spec" required aria-describedby="{hid}"><option value="">Choose a model</option>{groups}</select>'
+               if groups else f'<select name="spec" disabled aria-describedby="{hid}"><option>No model to choose</option></select>')
+    says = ". ".join([*(["The models this server's keys reach now"] if groups else []), *why])
+    return f'<div class="field"><label>Model{control}</label><small id="{hid}" class="help">{e(says)}.</small></div>', bool(groups)
+
+
+def check_hosted(hub, spec: str) -> None:
+    """Refuse a hosted model the form does not offer: a post made by hand gets no further than the drop-down. Asked only of a
+    provider that answered; with one that did not, or of another kind of model, ``Hub.propose_hosted`` says what is wrong."""
+    if not spec:
+        raise Invalid("choose a model")
+    for h in hosted_choices(hub):
+        if h["backend"] == _backend(spec) and not h["why"] and spec not in {r["spec"] for r in h["models"]}:
+            raise Invalid(f"{spec} is not among the models {h['provider']} lists for this server's key: choose one from the list")
