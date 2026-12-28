@@ -299,7 +299,7 @@ class HandOverMixin:
         Both are read with the new names, so it says the same before the renames and after."""
         shipped = h.texts.get((kind, did))
         return bool(row) and (shipped is None or not remarks.same_meaning(
-            self._own_text(text_swap(h.names)(row["source"]), ""), self._own_text(shipped, "")))
+            self._own_text(text_swap(h.names)(self._said_here(kind, row)), ""), self._own_text(shipped, "")))
 
     # ------------------------------------------------------------------ within the upgrade's transaction
     def _hand_over_names(self, actor: dict, h: HandOver, p: packmod.Pack) -> None:

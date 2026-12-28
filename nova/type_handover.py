@@ -372,8 +372,10 @@ class TypeHandOverMixin:
         for old, new in sorted(g.types.items()):
             src, own = g.texts.get(new, (None, False))
             if src is not None and not remarks.same_meaning(src, self._active_row("type", new)["source"]):
-                self._put_version(actor, "type", new, src, f"What was {old} of the {g.by.id} module: what is said of it here stays", "" if own else g.to[old],
-                                  root, "type.upgraded")
+                v = self._put_version(actor, "type", new, src, f"What was {old} of the {g.by.id} module: what is said of it here stays", "" if own else g.to[old],
+                                      root, "type.upgraded")
+                if own:   # kept beside it: what the organization ran, which its overlay may give back later (``_said_here``)
+                    self.db.type_versions.set(f"{new}@{v}", {"was": {"id": old, "source": self._active_row("type", old)["source"], "joined": True}})
         self._name_anew(actor, g, root)
         counted = self.retype_records(actor, {new: old for old, new in g.types.items()}, root)
         for old, new in sorted(g.types.items()):
@@ -439,6 +441,18 @@ class TypeHandOverMixin:
             prefs = m.get("prefs") or {}
             if swap(prefs) != prefs:
                 db.members.set(m["_id"], {"prefs": swap(prefs)})
+
+    def _said_here(self, kind: str, row: dict) -> str:
+        """What the organization says in a definition in force, by the names of now: of a type that took another's records over, the text
+        it had for that one, not the text made of it and of the module's."""
+        was = (row.get("was") or {}) if kind == "type" else {}
+        return renamed_text(was["source"], *names_of(self.pack.modules)) if was.get("joined") else row["source"]
+
+    def _nothing_new(self, kind: str, row: dict, src: str) -> bool:
+        """Whether an overlay's text is the one a type in force was made of when it took another's records over: it changes nothing then,
+        and is not proposed over what the type also says since."""
+        return bool((row.get("was") or {}).get("joined")) and remarks.same_meaning(
+            self._own_text(self._said_here(kind, row), ""), self._own_text(src, ""))
 
     # ------------------------------------------------------------------ in the process
     def _held_for_hand_over(self) -> tuple:
