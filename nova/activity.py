@@ -152,7 +152,9 @@ class ActivityMixin:
         if wf is None:
             return []
         shape = wf.shape
-        automated = {s["id"]: bool(s.get("automated")) for s in shape.get("states") or []}
+        # a state Nova leaves by itself once its work is done: an automated one, or one whose work is done in order and ends with a script
+        automated = {s["id"]: bool(s.get("automated") or s.get("in_order") and wf.step(s["work"][-1]).kind == "automation")
+                     for s in shape.get("states") or []}
         steps = run.get("steps") or {}
         running = run.get("status") == "running"
         withheld = bool(view.run_withheld(run))

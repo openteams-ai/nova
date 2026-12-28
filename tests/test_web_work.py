@@ -218,6 +218,84 @@ def test_one_unread_automation_may_send_the_agent_s_words_as_they_are_and_nothin
     says(wf_of(edge_do=twice), "more than one automation that says unread = true")
 
 
+SUBTASKS = ('internet = ["search", "fetch"]\nsubtasks = "provider:%s"\n[state.work.save]\nid = "note"\n'
+            'action = "%s"\n%sparams = { body = "%s" }\n')
+
+
+def test_the_save_of_a_sub_task_an_agent_does_from_outside_words_is_held_to_the_same_rule():
+    """Work done as sub-tasks saves each answer itself (``save``), in place of the one unread automation its edge may carry."""
+    def save(of="left", action="note.add", unread="unread = true\n", body="{{write.body}}", **kw):
+        return wf_of(work=SUBTASKS % (of, action, unread, body), **kw)
+    assert problems(save()) == []
+    assert len(web_access.unread_in(save(), PACK)) == 1                            # its approver is told, as of an edge's
+    says(save(unread=""), "its save, note, runs before a person has decided")
+    says(save(action="message.send"), "message.send is not one (those are note.add)")
+    says(save(body="hi {{write.body}}"), "exactly one placeholder")
+    says(save(body="fixed"), "sends nothing of write's")
+    says(save(edge_do=UNREAD.replace('id = "note"', 'id = "note2"')), "more than one automation that says unread = true")
+    says(save(edge_do='[[edge.do]]\nid = "x"\naction = "message.send"\nparams = { body = "fixed" }\n'), "runs x before a person has decided")
+    says(save(ctx=""), "does not list write in its context")
+    says(save(of="mail"), "gives words strangers wrote")                           # a title is shown wherever work is listed
+    # a person's own sub-tasks send nothing unread
+    own = source().replace(
+        'persons_only = true\n', 'persons_only = true\nsubtasks = "provider:left"\nsave = { id = "own", action = "note.add", unread = true, '
+        'params = { body = "{{check.ok}}" } }\n', 1)
+    says(parsed(own), "belongs only on the save of work an agent does from outside words (check is not that)")
+
+
+PERSONS = 'persons_only = true\n[[state.work.fields]]\nname = "seen"\nlabel = "Seen"\ntype = "text"\n'   # a person's own piece
+
+
+def in_turn(*later, save=UNREAD.replace("[[edge.do]]", "[state.work.save]")):
+    """The drafting workflow whose first state is done in order: the agent's task, its answer kept there by ``save``, then ``later``."""
+    text = source(ctx='"write", "rewrite"').replace('id = "draft"\n', 'id = "draft"\nin_order = true\n', 1)
+    head, tail = text.split('[[edge]]\nid = "to-review"', 1)
+    return parsed(head + save + "".join(later) + '[[edge]]\nid = "to-review"' + tail)
+
+
+def piece(wid, kind="automation", more='action = "note.count"\n'):
+    return f'[[state.work]]\nid = "{wid}"\ntitle = "{wid.capitalize()}"\nkind = "{kind}"\n{more}'
+
+
+REWRITE = piece("rewrite", "task", 'skill = "writer"\n[state.work.save]\nid = "note2"\naction = "note.add"\nunread = true\nparams = { body = "{{rewrite.body}}" }\n'
+                '[[state.work.fields]]\nname = "body"\nlabel = "Body"\ntype = "text"\n')
+
+
+def test_work_that_follows_an_agent_s_outside_work_in_its_state_comes_after_an_unread_save_only():
+    """In a state done in order, what comes after such work runs before a person has decided on it, as a state after its edge would: only once
+    its unread ``save`` has kept what the agent wrote, and none of it reads that."""
+    assert problems(in_turn(piece("tidy"))) == []
+    assert problems(in_turn(REWRITE, piece("tidy"))) == []                          # another agent's piece, its own answer kept the same way
+    says(in_turn(piece("tidy"), save=""), "tidy comes after it in the same state, before a person has decided")
+    says(in_turn(piece("tidy", more='action = "note.count"\nparams = { body = "{{write.body}}" }\n')), "step tidy: reads what write wrote")
+    says(in_turn(piece("tidy", more='action = "note.count"\nwhen = "write.body != null"\n')), "step tidy: reads what write wrote")
+
+
+def test_the_record_moves_after_outside_work_only_when_a_script_of_the_state_comes_last():
+    """A move into one of the record's own states follows on from a script that comes last, never from the agent's own work."""
+    statuses = frozenset({"draft", "review", "done"})
+
+    def said(wf):
+        return web_access.work_problems(wf, READER, PACK, statuses)
+    assert said(in_turn(piece("tidy"))) == []
+    for wf in (in_turn(), in_turn(piece("tidy"), REWRITE), in_turn(piece("tidy"), piece("look", "task", PERSONS))):
+        assert any("finishing it would move the record" in p for p in said(wf)), said(wf)
+
+
+def test_an_unread_save_may_lead_on_to_an_agent_s_own_next_work_but_not_past_a_person():
+    """Once kept, what the agent wrote may be followed by another state of an agent's: that reads nothing of it. One where a person works too is
+    where a person decides, so it is held to showing them."""
+    def flow(more="", unread=UNREAD, beside=""):
+        text = source(ctx='"rewrite"', edge_do=unread).replace('to = "review"', 'to = "polish"', 1).replace("body = \"{{write.body}}\" }\n[[state]]\nid = \"done\"",
+                                                                                                    "body = \"{{rewrite.body}}\" }\n[[state]]\nid = \"done\"")
+        return parsed(text + '[[state]]\nid = "polish"\nlabel = "Polish"\n' + REWRITE.replace('skill = "writer"\n', 'skill = "writer"\n' + more) + beside
+                      + '[[edge]]\nid = "polished"\nfrom = "polish"\nto = "review"\n')
+    assert problems(flow()) == []
+    says(flow(unread=""), "where not everything is for a person only")               # nothing has kept it
+    says(flow(beside=piece("look", "task", PERSONS)), "where not everything is for a person only")
+    says(flow('context = ["write"]\n'), "step rewrite: reads what write wrote")
+
+
 AGAIN = ('[[edge]]\nid = "again"\nfrom = "review"\nto = "redo"\n'
          '[[state]]\nid = "redo"\nlabel = "Redo"\n[[state.work]]\nid = "rewrite"\ntitle = "Rewrite"\nkind = "task"\n'
          'skill = "writer"\ninternet = ["search"]\n[[state.work.fields]]\nname = "body"\n'

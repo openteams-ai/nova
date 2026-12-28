@@ -107,6 +107,8 @@ class FlowDetails:
                     "the first way out whose condition holds.")
         if not works:
             return "The record waits here." if st["out"] else "Where the record ends."
+        if st.get("in_order"):
+            return "The work below is done one piece after the other, in this order. The record leaves once the last is done."
         who = _list(sorted({self._role_name(w.role) for w in works if w.role}))
         return (f"The record waits here for {who} to do the work below." if who
                 else "The record waits here for the work below to be done.")
@@ -148,6 +150,13 @@ class FlowDetails:
         for r in w.requires_links:
             items.append({"k": "Needs", "t": f"At least {r['min']} {r['rel']} link" + ("" if r["min"] == 1 else "s")
                                               + (f" from {r['from']}" if r.get("from") else "") + " before it is done"})
+        save = (st.get("saves") or {}).get(w.id)
+        if w.subtasks:
+            items.append({"k": "Done as sub-tasks", "t": "One after the other, until nothing is left. The record stays in this state meanwhile.",
+                          "s": f"listed by: {w.subtasks[9:]}"})
+        if save:
+            saved = self._automation_item(ctx, None, save, 1)
+            items.append({**saved, "k": f"{'After each' if w.subtasks else 'Then'}: {saved['k'].split('. ', 1)[1]}"})
         if w.not_by:
             items.append({"k": "Not by", "t": _list([self._not_by(ctx, n) for n in w.not_by])})
         if w.internet:

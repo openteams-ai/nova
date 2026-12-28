@@ -313,6 +313,8 @@ def export_bpmn(workflow) -> str:
             w, h = 100, 80
         _doc(el, s.get("instructions"))
         _ext(el, "step", s)
+        if s.get("subtasks"):  # done over and over, in its state, until nothing is left
+            ET.SubElement(el, q(BPMN, "standardLoopCharacteristics"))
         if kind == "wait":
             if s.get("until"):
                 ced = ET.SubElement(el, q(BPMN, "conditionalEventDefinition"), {"id": f"Until_{sid}"})

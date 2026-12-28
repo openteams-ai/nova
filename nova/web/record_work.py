@@ -406,6 +406,8 @@ class RecordWork:
                     steps.append(f'<p><a class="btn secondary" href="/items/{e(item["id"])}">Open the approval</a></p>')
                 if visible and item["kind"] == "task" and (panel := self._scratch_html(me, item, step)):
                     scratch.append(panel)  # what the agent has written so far, read only, with how far it is: in the Details tab
+            if item and (subs := self._subtasks_html(me, run, wf, viewer, again, back)):
+                steps.append(subs)  # work done as sub-tasks: every one planned, and how far each is
             if item and (kids := self._child_work_html(me, run, wf, item, again, back)):
                 steps.append(kids)  # work side by side (or once per person): each piece, who holds it, its button
             # the work as a whole: cancelling it, or why not
@@ -503,21 +505,13 @@ class RecordWork:
                 cstep = wf.step(kid["step_id"])
             except KeyError:
                 cstep = None
+            if cstep is not None and cstep.subtasks:
+                continue   # listed with the sub-tasks planned and done (``_subtasks_html``)
             if cstep is None or not self.may_see_item(me, kid, run):
                 lines.append('<li class="rw-kid"><span class="muted">A piece of work you may not see</span></li>')
                 continue
             live = kid.get("status") in ("open", "claimed", "held")
-            do = ""
-            if live and kid.get("kind") in ("task", "gate") and eng.eligibility(me, kid)[0]:
-                mine = again if again.get("iid") == iid else {}
-                err = mine.get("error")
-                refused = (f'<div class="flash error" role="alert">{self.refusal_html(err, "That did not go through: ")}'
-                           f'<p>Nothing was saved. What you typed is kept below.</p></div>' if err else "")
-                w = self._work_parts(me, kid, iid, cstep, mine.get("kept"), back=back, on_record=True)
-                do = (refused + "".join(w["up"]) + (f'<span class="rw-moves" role="group">'
-                                                    f'{"".join(self.work_button_html(b) for b in w["buttons"])}</span>'
-                                                    if w["buttons"] else "") + w["head"] + w["tail"]
-                      + self._item_actions(me, kid, back=back))
+            do = self._child_do(me, kid, cstep, again, back) if live else ""
             lines.append(f'<li class="rw-kid"><b>{e(cstep.title)}</b> <span class="muted">·</span> '
                          f'{self.holder_html(kid)} <span class="muted">·</span> '
                          f'<span class="rw-kid-state">{e(said.get(kid.get("status"), str(kid.get("status") or "")))}</span>'
@@ -526,6 +520,45 @@ class RecordWork:
             return ""
         return (f'<div class="rw-step rw-kids"><h3>Work going on side by side</h3>'
                 f'<ul class="plain">{"".join(lines)}</ul></div>')
+
+    def _child_do(self, me, kid: dict, step, again: dict, back: str) -> str:
+        """What the member may do to an open child item, on the record's page: its button, and its item's own actions. Empty when it
+        is not theirs to do."""
+        if kid.get("kind") not in ("task", "gate") or not self.hub.engine.eligibility(me, kid)[0]:
+            return ""
+        mine = again if again.get("iid") == kid["id"] else {}
+        err = mine.get("error")
+        refused = (f'<div class="flash error" role="alert">{self.refusal_html(err, "That did not go through: ")}'
+                   f'<p>Nothing was saved. What you typed is kept below.</p></div>' if err else "")
+        w = self._work_parts(me, kid, kid["id"], step, mine.get("kept"), back=back, on_record=True)
+        return (refused + "".join(w["up"]) + (f'<span class="rw-moves" role="group">'
+                                              f'{"".join(self.work_button_html(b) for b in w["buttons"])}</span>'
+                                              if w["buttons"] else "") + w["head"] + w["tail"]
+                + self._item_actions(me, kid, back=back))
+
+    SUBTASK = {"planned": ("Planned", ""), "in-progress": ("In progress", "prog"), "done": ("Done", "done"), "failed": ("Failed", "removed")}
+
+    def _subtasks_html(self, me, run: dict, wf, viewer, again: dict, back: str) -> str:
+        """The work of the record's state that is done as sub-tasks: each one planned, in progress, done or failed, in order, with
+        who has or did it and, for whoever may do the open one, its button. Nothing once all are done (the History tells them) and
+        nothing of work the member may not see. Why one failed is in the Stuck box, with the way to try it again."""
+        out = []
+        for step in wf.steps:
+            subs = self.hub.engine.subtasks(run, step) if step.subtasks else []
+            if all(s["state"] == "done" for s in subs) or not viewer.step_visible(wf, step.id)[0]:
+                continue
+            rows = []
+            for s in subs:
+                kid = self.hub.db.items.get(s["item"]) if s["item"] else None
+                kid = {**kid, "id": s["item"]} if kid and self.may_see_item(me, kid, run) else None
+                live = kid and kid.get("status") in ("open", "claimed", "held")
+                rows.append(f'<li class="rw-kid"><b>{e(s["title"])}</b> {self._loz(self.SUBTASK, s["state"])}'
+                            + (f' {self.holder_html(kid)}' if kid else "") + (self._urgency(kid) if live else "")
+                            + (self._child_do(me, kid, step, again, back) if live else "") + "</li>")
+            done = sum(s["state"] == "done" for s in subs)
+            out.append(f'<div class="rw-step rw-kids rw-subtasks"><h3>{e(step.title)} <span class="muted">{done} of {len(subs)} done</span></h3>'
+                       f'<ul class="plain">{"".join(rows)}</ul></div>')
+        return "".join(out)
 
     # ------------------------------------------------------------------------------- an agent's scratchpad
     SCRATCH_NOTE = ("An agent wrote this while it worked, after reading words written outside the organization: read it, "

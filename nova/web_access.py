@@ -799,13 +799,22 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
     automations and ``when``s on the edges out of F may read W's output, since a person has it by then; at most one for
     each piece of outside work (each W has its one edge E, so a workflow where an agent drafts, a person sends it back
     and the agent drafts again may send each draft). E then leads to a state for a person only (as above) or to a state worked by automations alone,
-    whose automations and edges read what A made and never W's output."""
+    whose automations and edges read what A made and never W's output, or to a state of an agent's own next work, held to the same.
+
+    When W's answer is kept in its state (``save``), A is that script instead of an automation on E. It is held to everything said of A
+    above, E then carries no automation at all, a ``save`` that does not say ``unread = true`` is refused (it would run before a person
+    has decided), and what lists its sub-tasks (``subtasks``) is no provider of outside words: its titles are shown.
+
+    Where S's work is done in order (``in_order``), what comes after W in S comes after an unread A only, as a state after E does, and
+    reads nothing of W's. E may move the record when the last piece is an automation: the move then follows on from that, not from W."""
     outside = outside_of(pack)
     unread_ok = unread_of(pack)
     steps = list(wf.steps)
     out_of = [s for s in steps if outside_kind(s, web_roles, outside)]
     marked = [(e, a) for e in (wf.shape or {}).get("edges", []) + ([wf.shape["start"]] if wf.shape else [])
               for a in e.get("do") or [] if isinstance(a, dict) and "unread" in a]
+    scripts = {wid: a for st in (wf.shape or {}).get("states", []) for wid, a in (st.get("saves") or {}).items()}
+    marked += [(None, a) for a in scripts.values() if "unread" in a]
     problems: list[str] = []
     if not out_of and not marked and not any(s.internet for s in steps):
         for s in steps:  # a decision an agent could take that reads what a stranger wrote
@@ -840,6 +849,9 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
         if s.internet and not agent_may(s):
             problems.append(f"step {s.id}: names internet, but no agent could take the step (it is for people only, "
                             f"or has no skill)")
+        if s.subtasks and s.subtasks[9:] in outside:
+            problems.append(f"step {s.id}: what lists its sub-tasks, {s.subtasks[9:]}, gives words strangers wrote, and each title is shown "
+                            f"where work is listed: name a provider of the organization's own words")
     servers = {m["id"] for m in (getattr(pack, "internet", None) or {}).get("mcp", [])}
     for w in out_of:
         at = f"step {w.id}"
@@ -862,7 +874,13 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
                             f"the agent wrote goes to a person and nowhere else")
             continue
         e = outs[0]
-        if e["to"] in lifecycle:
+        here = state_of.get(w.at_state, {})
+        later = here["work"][here["work"].index(w.id) + 1:] if here.get("in_order") and w.id in here.get("work", []) else []
+        kept = scripts.get(w.id, {}).get("unread") is True   # an unread script keeps its answer before anything after it
+        if later and not kept:
+            problems.append(f"{at}: {', '.join(later)} come{'s' if len(later) == 1 else ''} after it in the same state, before a person has "
+                            f"decided on what the agent wrote: only once its save, which says unread = true, has kept it may other work follow")
+        if e["to"] in lifecycle and not (later and kept and wf.step(later[-1]).kind == "automation"):
             problems.append(f"{at}: {w.title} is done by an agent that reads outside words, and finishing it would move "
                             f"the record {f'from {w.at_state} ' if w.at_state in lifecycle else ''}to {e['to']}. Its "
                             f"draft must reach a person before the record changes: put the person's decision in a state "
@@ -872,13 +890,20 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
         t_people = bool(t_work) and all(person_only(x) for x in t_work)
         plain = [a for a in do if not a.get("unread")]
         marks = [a for a in do if a.get("unread")]
+        script = scripts.get(w.id)   # run on each answer, before E is taken
+        if script and not script.get("unread"):
+            problems.append(f"{at}: its save, {script.get('id') or '?'}, runs before a person has decided on what the agent wrote: only one "
+                            f"that says unread = true may")
+        elif script:
+            marks = [script, *marks]
         if plain:
             problems.append(f"{at}: the edge {e['id']} runs {', '.join(str(a.get('id') or '?') for a in plain)} before a "
                             f"person has decided on what the agent wrote: an edge out of such work carries nothing "
                             f"(only one automation that says unread = true may)")
         if len(marks) > 1:  # at most one for each piece of outside work: its edge E carries one
             problems.append(f"{at}: the edge {e['id']} has more than one automation that says unread = true (one for "
-                            f"each step an agent does from outside words may)")
+                            f"each step an agent does from outside words may"
+                            + (", and its save is it)" if script and script.get("unread") else ")"))
         readers = set()
         tstate[w.id] = {e["to"]} if t_people else set()
         if t_people:
@@ -890,8 +915,9 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
             readers |= {x.id for x in t_work}
             for e2 in edges_from.get(e["to"], []):
                 readers |= {x.id for x in by_edge.get(e2["id"], [])}
-        elif marks and state_of.get(e["to"], {}).get("automated") and t_work:
-            pass   # the record-keeping that follows an unread send reads what that made, never W
+        elif marks and t_work and (state_of.get(e["to"], {}).get("automated") or all(x.kind == "task" and not person_only(x) or x.kind == "automation"
+                                                                                       for x in t_work)):
+            pass   # what follows an unread send, record-keeping or an agent's own next work, reads what that made, never W
         else:
             problems.append(f"{at}: the edge {e['id']} leads to {e['to']}, where not everything is for a person only "
                             f"(\"persons_only\": true, or a decision with \"signer\": \"person\", or a task assigned to one "
@@ -937,6 +963,10 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
             if a["unread"] is not True or not any(e is x[1] for x in unreads):
                 problems.append(f"automation {a.get('id') or '?'}: unread = true belongs only on the one edge that "
                                 f"leaves a step an agent does from outside words")
+    for wid, a in scripts.items():
+        if a.get("unread") and not any(a is x[2] for x in unreads):
+            problems.append(f"automation {a.get('id') or '?'}: unread = true belongs only on the save of work an agent does from "
+                            f"outside words ({wid} is not that)")
     for w, e, a in unreads:
         where = f"automation {a.get('id') or '?'}"
         extra = sorted(set(a) - {"id", "title", "kind", "action", "params", "unread", "on_fail"})
@@ -996,12 +1026,13 @@ def unread_in(wf, pack=None) -> list[str]:
     ``workflow <id>: <step> (<action>): <what the module says it does>``."""
     table = unread_of(pack)
     out = []
+    marks = [a for st in (wf.shape or {}).get("states", []) for a in (st.get("saves") or {}).values() if a.get("unread") is True]
     for e in [*((wf.shape or {}).get("edges", [])), *([wf.shape["start"]] if (wf.shape or {}).get("start") else [])]:
-        for a in e.get("do") or []:
-            if isinstance(a, dict) and a.get("unread") is True:
-                action = str(a.get("action") or "")
-                words = (table.get(action) or {}).get("words") or "sends what the agent wrote, without a person reading it"
-                out.append(f"workflow {wf.id}: {a.get('title') or a.get('id')} ({action}): {words}")
+        marks += [a for a in e.get("do") or [] if isinstance(a, dict) and a.get("unread") is True]
+    for a in marks:
+        action = str(a.get("action") or "")
+        words = (table.get(action) or {}).get("words") or "sends what the agent wrote, without a person reading it"
+        out.append(f"workflow {wf.id}: {a.get('title') or a.get('id')} ({action}): {words}")
     return out
 
 

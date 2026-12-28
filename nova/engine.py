@@ -48,7 +48,7 @@ from . import scratch as pad
 from . import web_access
 from .visibility import kept_by_reach
 from . import workflows as wfmod
-from .states import ARRIVE, FAILED
+from .states import ARRIVE, FAILED, state_of
 from .db import utcnow
 from .store import DuplicateKey, RUNS_NEWEST, RUNS_OLDEST
 from .backends import backend_for, _timeout as engine_timeout
@@ -1199,6 +1199,20 @@ PAGES_KEPT = 16  # step visits whose fetched pages an engine holds in memory (``
 _PAGES_LOCK = threading.Lock()
 
 
+# the most sub-tasks one piece of work is done in, in one stay in its state (``subtasks``): a list that never empties is stopped
+MAX_SUBTASKS = 200
+
+
+def _subtasks_done(run: dict, task: str) -> int:
+    """How many sub-tasks of the work are done in the stay it is in: the run's rounds at the end that are their answers."""
+    n = 0
+    for lap in reversed(run.get("laps") or []):
+        if not lap.get("answer"):
+            break
+        n += lap["answer"] == task
+    return n
+
+
 class Engine:
     ZONE_FOR = 2  # seconds ``zone`` goes on with the time zone it read before it reads the setting again
 
@@ -1563,7 +1577,6 @@ class Engine:
         that land there, the work of the states before it) is not run, and one move into the state is counted as
         made so its work is set going. What lies ahead (the work of the states it can reach, and the edges out of
         them) is the run's as in any other."""
-        from .states import ROUTE
         shape = wf.shape or {}
         edges = {e["id"]: e for e in [shape.get("start") or {}, *(shape.get("edges") or [])] if e.get("id")}
         reach, todo = {state}, [state]  # the states a record in ``state`` can still come to
@@ -1577,12 +1590,9 @@ class Engine:
                             todo.append(to)
         run = self.run(run_id)
         for s in wf.steps:
-            behind = (s.at_state not in reach) if s.at_state else \
-                (edges[s.on_edge].get("from") not in reach) if s.on_edge in edges else \
-                s.id.endswith(ROUTE.format(state="")) and s.id[:-len(ROUTE.format(state=""))] not in reach
-            if behind:
+            if state_of(wf, s) not in reach:   # the start edge's own steps too
                 run["steps"][s.id] = {"state": "skipped"}
-        into = [a for s in wf.steps if s.at_state == state for a in s.after]
+        into = [a for s in wf.steps if s.at_state == state for a in s.after if a not in s.follows]
         for i, sid in enumerate(dict.fromkeys(into)):
             run["steps"][sid] = {"state": "done", "by": actor["id"], "moved": True} if i == 0 else {"state": "skipped"}
         for sid, (st, out) in (carry or {}).items():  # work of this state the run taken over from had done: not again
@@ -1879,7 +1889,6 @@ class Engine:
         rt = hub.type_at(hub.record_type(ref.split("/", 1)[0]), ref) if back is not None else None
         if rt is None or (rt.lifecycle and at in rt.states()):
             return False  # no move back round, or one back to a status: that ends the pass (``_re_enter``)
-        from .states import ROUTE
         to = back.state
         shape = wf.shape or {}
         edges = {e["id"]: e for e in [shape.get("start") or {}, *(shape.get("edges") or [])] if e.get("id")}
@@ -1892,13 +1901,10 @@ class Engine:
                         if x not in reach:
                             reach.add(x)
                             todo.append(x)
-        route = ROUTE.format(state="")
-        again = [s for s in wf.steps if ((s.at_state in reach) if s.at_state else
-                                         (edges[s.on_edge].get("from") in reach) if s.on_edge in edges else
-                                         (s.id.endswith(route) and s.id[:-len(route)] in reach))]
+        again = [s for s in wf.steps if state_of(wf, s) in reach]
         # the moves into the stop (not the loop's: ``lands``) say its work may start, as the first time: one is
         # counted as made, as a run taken up there counts one (``_take_up_at``)
-        into = list(dict.fromkeys(a for s in wf.steps if s.at_state == to for a in s.after))
+        into = list(dict.fromkeys(a for s in wf.steps if s.at_state == to for a in s.after if a not in s.follows))
         head = hub.track.head()
         lap = {"seq": head["seq"] if head else 0, "at": utcnow(), "to": to, "steps": copy.deepcopy(run["steps"]),
                "ctx": {}, "reset": []}
@@ -1918,6 +1924,64 @@ class Engine:
             run["picks"] = {k: v for k, v in run["picks"].items() if k not in again_keys}
             hub.db.runs.set(run["id"], {"picks": run["picks"]})
         self._save(run)  # the picks the move that sent it back made are kept (``_picks``), for the work it sets going
+        return True
+
+    def _left(self, run: dict, step) -> list[str]:
+        """What is left of work done as sub-tasks (``subtasks``), as its provider lists it now: the title of each, in the order they are
+        done. One provider's answer for everyone, so it is read for no one in particular."""
+        name = step.subtasks.split(":", 1)[1]
+        fn = CORE_PROVIDERS.get(name) or (self.hub.pack.providers.get(name) if self.hub.pack else None)
+        if fn is None:
+            raise ValueError(f"there is no provider {name!r}, which lists what is left of {step.title!r}")
+        got = fn(self, run, step, None)
+        if not isinstance(got, list) or not all(isinstance(x, str) and x.strip() for x in got):
+            raise ValueError(f"{name}, which lists what is left of {step.title!r}, gave no list of titles")
+        return [" ".join(x.split())[:200] for x in got]
+
+    def subtasks(self, run: dict, step) -> list[dict]:
+        """The sub-tasks of a piece of work in the stay its record is in, in order: ``{"title", "state", "by", "item", "error"}``. ``state``
+        is ``planned`` (listed, or open and not taken yet), ``in-progress`` (someone has it, or its answer is being saved), ``done``
+        (saved) or ``failed`` (its answer could not be saved: ``error`` says why; a policy owner tries it again). Empty when nothing was
+        left to do, and for work that has none."""
+        st = (run.get("steps") or {}).get(step.id) or {}
+        if not step.subtasks or not (st.get("about") or st.get("over")):
+            return []
+        out = [{"title": o["title"], "state": "done", "by": o.get("by"), "item": o.get("item"), "error": None} for o in st.get("over") or []]
+        if st.get("about"):
+            saves = next((s.id for s in self.hub.workflow(run["workflow_id"], run["version"])[0].steps if s.answers == step.id), None)
+            saved = (run["steps"].get(saves) or {})
+            item = self.hub.db.items.get(st["item"]) if st.get("item") else None
+            taken = bool(item and (item.get("claimed_by") or item["status"] == "held"
+                                   or any(h.get("taken_at") for h in item.get("history") or [])))
+            state = ("failed" if saved.get("state") == "failed" else "done" if saved.get("state") == "done"
+                     else "in-progress" if st.get("state") == "done" or taken else "planned")
+            out.append({"title": st["about"], "state": state, "by": st.get("by") or (item or {}).get("claimed_by"), "item": st.get("item"),
+                        "error": saved.get("error") if state == "failed" else None})
+        return out + [{"title": t, "state": "planned", "by": None, "item": None, "error": None} for t in st.get("planned") or []]
+
+    def _next_subtask(self, run: dict, wf) -> bool:
+        """The answer to a sub-task was saved and something is left of the work: the next one is opened, a visit of its own with its
+        own conversation and budgets, in the same state. No edge is taken and the record does not move, so nothing else of the run is
+        touched: other work of the state goes on as it is. The run keeps each sub-task done as it keeps a time round (``run.laps``), so
+        its history tells each. A person who does the work keeps it. True when one was opened."""
+        save = next((s for s in wf.steps if s.answers and run["steps"][s.id]["state"] == "done"
+                     and (run["ctx"].get(s.id) or {}).get("left")), None)
+        if save is None:
+            return False
+        task, head = wf.step(save.answers), self.hub.track.head()
+        given, again = run["ctx"].get(task.id) or {}, [task.id, save.id]
+        was = run["steps"][task.id]
+        over = [*(was.get("over") or []), {"title": was.get("about") or task.title, "item": was.get("item"), "by": was.get("by")}]
+        then = {**copy.deepcopy(run["steps"]), task.id: {k: v for k, v in was.items() if k not in ("over", "planned")}}   # the lists stay on the run once
+        laps = [*(run.get("laps") or []), {
+            "seq": head["seq"] if head else 0, "at": utcnow(), "to": task.at_state, "answer": task.id, "reset": again,
+            "steps": then, "ctx": {sid: copy.deepcopy(run["ctx"][sid]) for sid in again if sid in run["ctx"]}}]
+        self.hub.db.runs.set(run["id"], {"laps": laps})
+        run["steps"][task.id], run["steps"][save.id] = {"state": "pending", "over": over}, {"state": "pending"}
+        if given.get("by_kind") == "person" and not task.assign_to:
+            run["picks"] = {**(run.get("picks") or {}), f"{run['workflow_id']}/{task.id}": given["by"]}
+            self.hub.db.runs.set(run["id"], {"picks": run["picks"]})
+        self._save(run)
         return True
 
     def stop(self, actor: dict, run_id: str, why: str, cause: int | None) -> None:
@@ -2584,7 +2648,7 @@ class Engine:
         hub = self.hub
         for sid in sorted(self._waiting_on(wf, step.id) - {fid}):
             s = wf.step(sid)
-            if s.on_edge == fb.on_edge and run["steps"][sid]["state"] == "pending":  # its edge's: never runs now
+            if s.on_edge == fb.on_edge and run["steps"][sid]["state"] == "pending":  # its edge's, or the one a script on an answer leaves by
                 run["steps"][sid] = {"state": "skipped"}
                 hub.track.append(actor, "step.skipped", f"step:{sid}", run_id=run["id"], cause=cause,
                                  data={"step": sid, "failed": step.id})
@@ -2891,6 +2955,8 @@ class Engine:
                     return
             if self._go_round(run, wf, cause):  # moved back round a loop to a stop of its own: its work there again
                 run = self.run(run_id)
+            if self._next_subtask(run, wf):  # a sub-task is saved and something is left: the next one, in the same state
+                run = self.run(run_id)
             for step in wf.steps:
                 st = run["steps"][step.id]
                 if st["state"] == "waiting":
@@ -2951,10 +3017,16 @@ class Engine:
                                                                        if hub.pack else None)
                                 if fn is None:
                                     raise ValueError(f"there is no action {step.action!r}")
+                                listed = wf.step(step.answers) if step.answers and wf.step(step.answers).subtasks else None
+                                if listed and _subtasks_done(run, listed.id) >= MAX_SUBTASKS:
+                                    raise ValueError(f"{listed.title!r} has had {MAX_SUBTASKS} sub-tasks and its list still "
+                                                     f"names more: the script that lists what is left needs a look")
                                 if step.for_each:
                                     output, params = self._for_each(run, step, fn, actor, live, cause)
                                 else:
                                     output = self._act(fn, run, step, params, actor, cause)
+                                if listed:  # kept or not at one with what is left: a list that cannot be read keeps nothing
+                                    output = {**output, "left": self._left(self.run(run_id), listed)}
                             if step.state:
                                 self._move_record(run, step, actor, cause)
                     except Exception as exc:  # an automation that fails stops the run and asks a person
@@ -2976,6 +3048,20 @@ class Engine:
                                              run_id=run_id, cause=seq, data={"step": step.id, "each": []})
                             break
                         st.update(state="active", people=people, cause=seq)
+                    elif step.subtasks:  # one after the other: a child item for the first that is left
+                        try:
+                            left = self._left(run, step)
+                        except Exception as exc:  # noqa: BLE001 - as an automation that fails: told, and tried again by a policy owner
+                            self._step_failed(run, wf, step, self.automation_actor(run), exc, seq)
+                            break
+                        if not left:
+                            run["ctx"][step.id] = {"by": None}
+                            st.update(state="done", by=self.automation_actor(run)["id"])
+                            self._save(run)
+                            hub.track.append(self.automation_actor(run), "step.done", f"step:{step.id}",
+                                             run_id=run_id, cause=seq, data={"step": step.id, "left": []})
+                            break
+                        st.update(state="active", cause=seq, about=left[0], planned=left[1:])
                     else:  # placed on the run's item, or a child of it, once every step ready now is known
                         st.update(state="active", cause=seq)
                     self._save(run)
@@ -4123,7 +4209,7 @@ class Engine:
     @staticmethod
     def _entry(step, route: dict, item_id: str, **more) -> dict:
         """One step in an item's history."""
-        return {"step": step.id, "title": step.title, "kind": step.kind, "role": route.get("role"),
+        return {"step": step.id, "title": more.pop("title", step.title), "kind": step.kind, "role": route.get("role"),
                 "assignee": route.get("assignee"), "started_at": utcnow(), "taken_at": None, "done_at": None,
                 "by": None, "outcome": None, "due_at": route.get("due_at"), "escalated": 0, "item": item_id, **more}
 
@@ -4153,15 +4239,17 @@ class Engine:
             cause = ev.get("cause")
         return ""
 
-    def _new_item(self, run: dict, step, cause: int, *, parent: dict, person: str | None = None) -> str:
-        """A child item of the run's item (``parent``): a step people work beside another, or once per person."""
+    def _new_item(self, run: dict, step, cause: int, *, parent: dict, person: str | None = None, about: str = "") -> str:
+        """A child item of the run's item (``parent``): a step people work beside another, or once per person, or a sub-task
+        (``about``: which one, in its title)."""
         item_id = _new_id("item")
+        title = f"{step.title}: {about}" if about else step.title
         route = self._route(run, step, person)
         self.hub.db.items.insert(_item_doc(
             self.hub, id=item_id, run_id=run["id"], step_id=step.id, kind=step.kind,
-            title=run["title"], step_title=step.title, status="open", cause=cause,
+            title=run["title"], step_title=title, status="open", cause=cause,
             parent_id=parent["id"], step_started_at=utcnow(),
-            history=[self._entry(step, route, item_id)], note=self.hand_note(cause), **route))
+            history=[self._entry(step, route, item_id, title=title)], note=self.hand_note(cause), **route))
         self.hub.db.items.update({"_id": parent["id"]}, {"$push": {"children": item_id, "wave": item_id},
                                                          "$set": {"updated_at": utcnow()}})
         if not route["assignee"] and (not route["role"] or not self.hub.step_holders(
@@ -4255,7 +4343,7 @@ class Engine:
         wf, _ = hub.workflow(run["workflow_id"], run["version"])
         free = parent["status"] == "waiting"
         ready = [s for s in wf.steps if run["steps"][s.id]["state"] == "active" and not run["steps"][s.id].get("item")]
-        single = [s for s in ready if not s.for_each]
+        single = [s for s in ready if not s.for_each and not s.subtasks]
         if ready and parent.get("wave"):
             # a new wave of work: the pieces finished before it are no part of it ("waiting on 2 of 4" counts what is
             # still open and what this wave made, never the earlier state's finished ones). Where a piece of this
@@ -4274,6 +4362,8 @@ class Engine:
             if s.for_each:
                 st.update(item=parent["id"], each=[self._new_item(run, s, at, parent=parent, person=p)
                                                    for p in st.pop("people", [])])
+            elif s.subtasks:  # always an item of its own, so each one done stays to be seen, with who did it
+                st["item"] = self._new_item(run, s, at, parent=parent, about=st.get("about") or "")
             elif free and len(single) == 1:
                 self._move(run, parent, s, at)
                 st["item"] = parent["id"]
@@ -4295,7 +4385,11 @@ class Engine:
             return
         wave = parent.get("wave") or []
         still = hub.db.items.count({"_id": {"$in": wave}, "status": {"$in": list(OPEN_WORK)}}) if wave else 0
-        words = [f"waiting on {still} of {len(wave)}"] if still else []
+        subs = [(s, st) for s in wf.steps if s.subtasks and (st := run["steps"][s.id])["state"] == "active"]
+        words = [f"{s.title}: {len(st.get('over') or [])} of {len(st.get('over') or []) + 1 + len(st.get('planned') or [])} done" for s, st in subs]
+        others = len(wave) - len(subs)   # the sub-tasks count themselves
+        if still > len(subs) or still and not subs:
+            words.append(f"waiting on {still - len(subs)} of {others}")
         waits = [s for s in wf.steps if run["steps"][s.id]["state"] == "waiting"]
         tz = self.zone()
         for s in waits:
@@ -6992,7 +7086,8 @@ class Engine:
                 run["steps"][step.id] = {**st, "state": "done", "by": member["id"]}
         else:
             run["ctx"][step.id] = answer
-            run["steps"][step.id] = {"state": "done", "item": item["id"], "by": member["id"]}
+            run["steps"][step.id] = {"state": "done", "item": item["id"], "by": member["id"],
+                                     **{k: st[k] for k in ("about", "over", "planned") if step.subtasks and st.get(k)}}
         self._save(run)
         if member["kind"] == "agent" and RISK_ORDER[step.risk] == 1:
             self.alert(run, step, f"{member['name']} did '{step.title}' ({step.risk} risk): take a look",

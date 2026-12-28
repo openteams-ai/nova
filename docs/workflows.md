@@ -204,10 +204,13 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   on each state of it. The record's page then draws the phases in place of the states, so a workflow with many small
   steps reads as a few stages. A phase made only of Nova's own automations is not drawn.
 - **Its work** (the `work` list of a state) is what is done while the record is there. It is either **a person's** (`task` or
-  `gate`: an agent may do a task; a decision is signed, so it is offered to people only, never to an agent, whatever its `signer` or `agent_criteria`) or **automated** (`automation` or `wait`), never both on one state. Several pieces
+  `gate`: an agent may do a task; a decision is signed, so it is offered to people only, never to an agent, whatever its `signer` or `agent_criteria`) or **automated** (`automation` or `wait`), and both only where they are done in order (`in_order`, below). Several pieces
   of work may each have their own `when`: the ones that hold are done (a critical result's review is urgent, any
   other is not). Work takes any key a piece of work can have (see [Work and automations](#work-and-automations)),
   except `after`, `outcomes` and `state`, which the workflow works out from its states and edges.
+- **A state says where the record is.** It is not there to run a script or to go round: a script that has to run before or after someone's
+  work, and work that repeats, belong inside the state (see "Work inside one state" below). A record that is being filled is in one state,
+  "Being filled", however many parts there are.
 - **An edge** (an item of `edge`) is a way out of a state: `id`, `label`, `from`, `to`, `when`, `help` and `do`. **People
   choose the edge, never the state it leads to.**
   - From **a person's state** with several edges out, the work's outcomes are the edge ids, in order, shown as one
@@ -735,7 +738,7 @@ when the item reached the current work.
 
 While an automation runs or a wait waits, the item says so ("waiting: Send the reminder", "waiting until 9 Mar
 09:00") and is in nobody's to-do list. Work that runs side by side (several pieces on one state whose `when` all
-hold), and a task done once per person (`"for_each": "{{input.reviewers}}"`), are **child items**: each has its own
+hold), a task done once per person (`"for_each": "{{input.reviewers}}"`), and each sub-task (`subtasks`), are **child items**: each has its own
 key, is listed on the run's item, and closes back into it (its work joins the history). The run's item says
 "waiting on 1 of 2" until they are done. Notices are separate items, as before.
 
@@ -1051,6 +1054,9 @@ with a button per edge (unsigned).
 - `"sources_for": "{{record.keeper}}"`: whom the sources are read for, a template as `assign_to` (else whoever started the run).
 - `"scratch": true` (or `{"expected": 30}`, how many sections the agent is to write; plain skill tasks): the agent keeps its work
   in a scratchpad with the item. See "A scratchpad on a step" below.
+- `"save": {"id", "title", "action", "params", "on_fail", "unread"}` (a task; core contract 1.107): the script that keeps the answer, run in
+  the state before the record leaves it. `"subtasks": "provider:<name>"` beside it: the work is done as sub-tasks, one after the other, each
+  kept as it is made. See "Work inside one state" below.
 - `"in_parts": {"over": "provider:topics", "key": "topic", "notes": [...], "calls": 12, "prompts": 3, "chars": 20000, "web_chars": 24000, "max": 50, "settle": "open questions"}`
   (plain skill tasks, never with `for_each`): the agent works through a list the step reads one element at a time. See "Working
   through a list in parts" below.
@@ -1133,6 +1139,59 @@ who may not see the item does not see it.
   what it said. What people see does not change.
 - **On the track.** Each write is `agent.scratch` on the item: the section, the part and its size, never the words. A refused call
   is there too, with why.
+
+#### Work inside one state: sub-tasks, and pieces done in order
+
+Changing state moves a record on. Work that repeats (score each criterion, fill each part of a document) does not, and neither does a
+script that prepares someone's work or keeps what they wrote. Do not give either a state of its own, or an edge that leads back.
+
+```json
+{
+  "id": "reviewing", "label": "Being reviewed", "in_order": true,
+  "work": [
+    { "id": "begin", "title": "See what to score by", "kind": "automation", "action": "sbir.start-scoring" },
+    { "id": "score", "title": "Score a criterion", "kind": "task", "skill": "sbir-reviewer",
+      "subtasks": "provider:left-to-score",
+      "save": { "id": "save-score", "action": "sbir.save-score", "params": { "score": "{{score.score}}", "why": "{{score.why}}" } } },
+    { "id": "leave", "title": "Leave the suggestions in the documents", "kind": "automation", "action": "sbir.leave-suggestions" }
+  ]
+}
+```
+
+**`in_order: true`** on a state: its pieces of work are done one after the other, in the order listed.
+
+- People's and agents' work and scripts may be mixed there. Without it, the pieces of a state are all open at once.
+- A piece whose `when` does not hold is passed over, and the next has its turn. Its `when` is read when its turn comes, so it may read what
+  an earlier piece gave.
+- The state has exactly one way out, with no `when`, and Nova takes it once the last piece is done.
+- **Who does each piece is a list of its own**, by the piece's id, where the organization's `access` lists the exits:
+  `"exits": {"score": ["sbir-reviewer"], "improve": ["sbir-analyst"]}`. So one state may hold the work of several groups, and none of them
+  does another's. A piece's id is therefore not an edge's id too.
+
+**`save`** on a task: the action run on its answer, in the state, before anything that follows.
+
+- It is Nova's or a module's action, not one of the organization's own.
+- **A save that fails** stops there: the record's page says why, and a policy owner tries it again. With `"on_fail": "<another state>"` the
+  record goes there instead (only where no other work of the state can be open: it has one piece, or they are done in order).
+- For an agent that reads outside words, `save` takes the place of the one automation its edge may carry, under the same rule
+  (see [An agent that reads outside words](#an-agent-that-reads-outside-words)): it says `"unread": true`, and the edge then has none.
+
+**`subtasks`** beside it: the work is done piece by piece.
+
+- It names a data provider that lists **what is left**, as titles in the order they are done. It is read when the work starts and after each
+  answer, so a save may shorten the list by more than one, or add to it. It is asked for no one in particular (its `member` is None).
+  When it is empty as the work starts, no one is asked and nothing is saved.
+- `save` runs on each answer. The save and the reading of what is left are one: if either fails, neither happened.
+- **The sub-tasks are done one after the other.** Each is an item of its own, with its own conversation, budgets and `per_visit`
+  providers, so an agent does not see what it answered to the one before. An agent that stops goes on with the first one left. The
+  provider that gives the step its material says which one it is on: the first that is left.
+- **Each is planned, then in progress, then done or failed.** All are planned when the work starts. The record's page lists them
+  with who has or did each ("2 of 5 done"), and its History tells each one done.
+- Later work reads the last answer as `{{score.<field>}}`.
+- At most 200 sub-tasks are done in one stay. A list that still names more is stopped, in words.
+
+`in_parts`, below, is for work whose pieces make **one** answer: the agent works through a list inside one visit and writes a single
+answer at the end.
 
 #### Working through a list in parts
 

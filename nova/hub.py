@@ -10099,7 +10099,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if s is not None and item.get("assignee") and not s.assign_to:
                 picks[f"{wid}/{s.id}"] = item["assignee"]
         given = {sid: (st, (run.get("ctx") or {}).get(sid)) for sid, st in (run.get("steps") or {}).items()
-                 if st.get("state") == "done" and sid in steps and steps[sid].at_state == state}
+                 if st.get("state") == "done" and sid in steps
+                 and (steps[sid].at_state == state or (steps[sid].answers and steps[steps[sid].answers].at_state == state))}
         with self.db:
             self.engine.stop(actor, run_id, said, None)
             with self.engine.holding(picks):
@@ -12955,6 +12956,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if s.scratch is not None and (not o or o.scratch is None):
                 notes.append(f"'{s.title}' gives an agent a scratchpad: the sections it writes there are kept with the work "
                              f"and the people on it can read them.")
+        for s in new.steps:
+            o = old_steps.get(s.id)
+            if s.follows and not (o and o.follows):
+                notes.append(f"'{s.title}' is done after '{new.step(s.follows[0]).title}', in the same state: its work is done in order.")
+            if s.subtasks and (not o or o.subtasks != s.subtasks):
+                notes.append(f"'{s.title}' is done as sub-tasks, one after the other, as {s.subtasks[9:]} lists them: each answer is saved as "
+                             f"it is made, and the record stays in its state until none is left.")
         for s in new.steps:
             o = old_steps.get(s.id)
             if s.in_parts and (not o or o.in_parts != s.in_parts):

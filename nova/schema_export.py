@@ -83,9 +83,10 @@ def _type() -> dict:
 # ------------------------------------------------------------------------------------------------------ a workflow
 def _workflow() -> dict:
     k = states.KEYS
-    work = _table(k["work"], {"instructions": TEXT, "fields": {"type": "array"}}, closed=True)
+    save = _table(k["save"], {"params": {"type": "object"}}, closed=True)
+    work = _table(k["work"], {"instructions": TEXT, "fields": {"type": "array"}, "subtasks": {"type": "string"}, "save": save}, closed=True)
     auto = _table(k["automation"], {"params": {"type": "object"}}, closed=True)
-    state = _table({"id", "label", "tone", "help", "work", "remark"}, {"work": _list(work), "id": {"type": "string"}},
+    state = _table({"id", "label", "tone", "help", "work", "in_order", "remark"}, {"work": _list(work), "id": {"type": "string"}, "in_order": {"type": "boolean"}},
                    closed=False)
     edge = _table({"id", "label", "from", "to", "when", "do", "help", "outcome", "remark"}, {"do": _list(auto)}, closed=False)
     root = {"trigger": _table(k["trigger"], closed=True),

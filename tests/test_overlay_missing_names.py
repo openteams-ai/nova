@@ -112,7 +112,7 @@ def test_the_modules_page_says_it_to_a_policy_owner_and_to_no_one_else(installed
 
 
 def step(sid, action=None, context=(), warn=None):
-    return SimpleNamespace(id=sid, action=action, context=list(context), warn=warn)
+    return SimpleNamespace(id=sid, action=action, context=list(context), warn=warn, subtasks=None)
 
 
 def flow(*steps, start_guard=None, on_cancel=()):

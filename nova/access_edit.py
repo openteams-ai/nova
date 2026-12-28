@@ -84,18 +84,24 @@ class AccessEditMixin:
     def _edges_of(self, wf) -> list[dict]:
         """A workflow's exits (the edges out of its states) with the words that tell them apart: ``from_label`` and
         ``to_label`` (the states' words, as written), ``said`` (``from Review: Approve``) and ``automatic`` (the work of its
-        state is an automation and the exit lists no group: Nova takes it itself, and no group does)."""
+        state is an automation, or is done in order, and the exit lists no group: Nova takes it itself, and no group does). A piece of
+        work done in order (``in_order``) is listed as an exit is, by its own id (``piece``): who does it is said there."""
         states = {s["id"]: s for s in (wf.shape or {}).get("states", [])}
 
         def word(sid):
             return str((states.get(sid) or {}).get("label") or sid)
         out = []
+        for sid, s in states.items():   # work done in order: Nova takes the way out, and each piece has a list of its own
+            for step in [wf.step(w) for w in s["work"]] if s.get("in_order") else []:
+                if step.kind != "automation" and step.kind != "wait":
+                    out.append({"id": step.id, "label": step.title, "from": sid, "to": sid, "from_label": word(sid), "to_label": word(sid),
+                                "said": f"in {word(sid)}: {step.title}", "automatic": False, "piece": True})
         for e_ in (wf.shape or {}).get("edges", []):
             label = e_.get("label") or e_["id"]
             out.append({"id": e_["id"], "label": label, "from": e_.get("from"), "to": e_.get("to"),
                         "from_label": word(e_.get("from")), "to_label": word(e_.get("to")),
                         "said": f"from {word(e_.get('from'))}: {label}",
-                        "automatic": bool((states.get(e_.get("from")) or {}).get("automated"))
+                        "automatic": any((states.get(e_.get("from")) or {}).get(k) for k in ("automated", "in_order"))
                         and not self._groups_on(f"exit:{wf.id}/{e_['id']}", "taker")})
         return out
 

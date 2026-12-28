@@ -43,7 +43,9 @@ edges' steps read it, never the conditions, so an edge that changes what they re
 routes the record; on a person's state it says whether the edge is offered. A record type with no state field of its
 own may still be walked: the run keeps where it is (``run["at"]``). A state with no work and no edge out is where the record ends. A state may name
 several pieces of work, each with its own ``when`` (a critical result's review is urgent): the one that holds is
-done. The record's type says which values its state field takes (every state here is one of them, where the type
+done. With ``in_order`` they are done one after the other, people's work and scripts mixed; a task's ``save`` is the script that keeps its
+answer in the state, and with ``subtasks`` the task is done piece by piece there. So a state says where the record is, and never stands for
+a script to run or a round to go. The record's type says which values its state field takes (every state here is one of them, where the type
 has a state field), the moves people make by hand, and where a record goes when its work is cancelled
 (``abandoned``). The moves the workflow makes are its edges, and its states' words and tones are said here: the type
 repeats neither (``catalog.lifecycle_fit``).
@@ -174,6 +176,19 @@ def end_states(shape: dict) -> list[str]:
     return [st["id"] for st in shape.get("states") or [] if st.get("id") and st["id"] not in out_of]
 
 
+def state_of(wf, step) -> str | None:
+    """The state a step of the workflow belongs to: the one its work is done in, whose answer it keeps, whose way out it runs on, or
+    chooses. None for the start edge's own steps, and for a step of a workflow written as steps."""
+    if step.at_state:
+        return step.at_state
+    if step.answers:
+        return wf.step(step.answers).at_state
+    route = ROUTE.format(state="")
+    if step.id.endswith(route):
+        return step.id[:-len(route)]
+    return next((e.get("from") for e in (wf.shape or {}).get("edges") or [] if step.on_edge and e.get("id") == step.on_edge), None)
+
+
 def came_along(shape: dict, stop: str) -> str | None:
     """Where every edge into ``stop`` comes from, when they all come from one state (None for a stop entered from
     several, or by the start alone): where a run at it came from, when it did not keep that itself (``run.came``)."""
@@ -182,7 +197,7 @@ def came_along(shape: dict, stop: str) -> str | None:
 
 
 # what the workflow works out from its states and edges, and no author writes on work or on an automation
-WORKED_OUT = ("state", "route", "needs", "on_edge", "edge_label", "at_state", "exits", "outcome_when", "outcome_labels")
+WORKED_OUT = ("state", "route", "needs", "on_edge", "edge_label", "at_state", "exits", "outcome_when", "outcome_labels", "answers", "follows")
 # what a workflow says, and where: a key that is none of these is a slip of the pen, refused rather than ignored
 KEYS = {
     "workflow": {"id", "title", "summary", "record", "trigger", "input", "deadline", "new_record", "on_cancel",
@@ -196,9 +211,10 @@ KEYS = {
              "not_by", "signer", "meaning", "meanings", "meanings_if_did", "say_why", "why_words", "unsigned", "checked", "agent_criteria", "action", "params",
              "persons_only", "block", "due", "escalate_to", "reassign_by", "priority", "assign_to", "default_to", "people_role", "for_each",
              "where", "until", "for", "at", "timeout", "moves", "requires_links", "internet", "internet_optional", "sources", "sources_for", "scratch", "in_parts",
-             "fields_from", "warn"},
+             "fields_from", "warn", "subtasks", "save"},
     "automation": {"id", "title", "kind", "when", "action", "block", "params", "for_each", "where", "context",
                    "after", "to", "on_fail", "unread", "run_anyway"},
+    "save": {"id", "title", "action", "params", "on_fail", "unread"},
 }
 
 
@@ -541,6 +557,51 @@ def _automations(table: dict, where: str, problems: list[str]) -> list:
     return list(do)
 
 
+def _saved(w: dict, where: str, outs: list, in_turn: bool, known, problems: list[str]) -> dict | None:
+    """Work whose answer a script keeps as it is made, in the state it is done in (``save``), here as the step that script is run as:
+    after the task, before the way out of its state. With ``subtasks`` the work is done piece by piece, one after the other: the
+    provider named lists what is left, and while something is, the next sub-task is opened in the same state (``Engine._next_subtask``)
+    and no edge is taken. A ``save`` that fails may send the record elsewhere (``on_fail``), along the state's one way out: only where no
+    other work of the state can be open then (``in_turn``: it has one piece, or they are done in order)."""
+    of, s = w.get("subtasks"), w.get("save")
+    if of is None and s is None:
+        return None
+    if of is not None and not (isinstance(of, str) and re.fullmatch(r"provider:[a-z][a-z0-9_.\-]*", of)):
+        problems.append(f"{where}: subtasks names the provider that lists what is left, as \"provider:<name>\"")
+    if not isinstance(s, dict):
+        problems.append(f"{where}: save is the script that keeps its answer{' to each sub-task' if of is not None else ''}: its id, action and params")
+        return None
+    a = dict(s)
+    problems += unknown(f"{where}: save", a, "save")
+    _plain_id(f"{where}: save", a.get("id"), problems)
+    if w.get("kind", "task") != "task" or w.get("for_each"):
+        problems.append(f"{where}: {'subtasks' if of is not None else 'save'} is for a task, not a decision, a wait, an automation or a task done once "
+                        f"per person (for_each)")
+    if len(outs) != 1:
+        problems.append(f"{where}: save: the state has exactly one way out, taken once the answer is kept{' and nothing is left' if of is not None else ''}")
+    if not isinstance(a.get("action"), str) or not a["action"]:
+        problems.append(f"{where}: save names its action, the script that keeps the answer")
+    elif a["action"].startswith("own."):   # a worker runs it, outside the transaction that says what is left
+        problems.append(f"{where}: save is an action of Nova's or of a module's, not one of the organization's own")
+    fail = a.pop("on_fail", None)
+    if fail is not None:
+        if fail not in known:
+            problems.append(f"{where}: save: on_fail {fail!r} is not one of the workflow's states")
+            fail = None
+        elif outs and fail == outs[0]["from"]:
+            problems.append(f"{where}: save: on_fail names the state the work is in; a failure goes to another state, or is left to a policy "
+                            f"owner to try again (leave on_fail out)")
+            fail = None
+        elif not in_turn:
+            problems.append(f"{where}: save: on_fail would move the record while other work of its state is open: give the state one piece "
+                            f"of work, or have its pieces done in order (in_order)")
+            fail = None
+    a.setdefault("title", f"Save: {w.get('title') or w.get('id')}")
+    a.update(kind="automation", answers=w.get("id"), after=[w.get("id")], needs=[w.get("id")], on_fail=fail,
+             when=f"{w.get('id')}.by != null")   # nothing was left when the state was entered: no answer, so nothing to save
+    return a
+
+
 def made_by_workflow(sid) -> bool:
     """Whether a step is one the workflow makes for itself (``<edge>--to``, ``<state>--route``, ``<step>--failed``):
     how the engine moves the record along an edge, not work anyone reads as a step of its own."""
@@ -628,17 +689,30 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     # where a walk of the graph begins: the entry's state and the states its automations divert to; a start that
     # only runs automations leads where its first real edge starts
     seeds = [entry["to"], *[a.get(k) for a in entry["do"] if isinstance(a, dict) for k in ("to", "on_fail") if a.get(k)]]
-    loops = _loops(edges, state_ids, [x for x in seeds if x] or ([edges[0]["from"]] if edges else []))
+    # where a save sends the record when it fails is along its state's way out, as an edge's own automation's is
+    fails_to: dict = {}
+    for s in raw_states:
+        for w in (s.get("work") if isinstance(s.get("work"), list) else [s.get("work")]):
+            a = w.get("save") if isinstance(w, dict) else None
+            if isinstance(a, dict) and a.get("on_fail") and a["on_fail"] != str(s.get("id", "")):
+                fails_to.setdefault(str(s.get("id", "")), []).append({"on_fail": a["on_fail"]})
+    loops = _loops([{**e, "do": [*fails_to.get(e["from"], []), *e["do"]]} if e["from"] in fails_to else e for e in edges], state_ids,
+                   [x for x in seeds if x] or ([edges[0]["from"]] if edges else []))
     steps: list[dict] = []
     works: dict[str, list[dict]] = {}
+    scripts: dict[str, list[dict]] = {}  # state -> the scripts that keep the answers of its work (``save``)
     routes: dict[str, dict] = {}  # automated state -> the step that decides which edge it leaves by
     lands: dict[str, list[str]] = {sid: [] for sid in state_ids}  # state -> steps that may move the record there
     shape_states = []
     for si, s in enumerate(raw_states):
         since = len(problems)
         sid = str(s.get("id", ""))
-        if set(s) - {"id", "label", "tone", "phase", "work", "help"}:
-            problems.append(f"{state_said(sid)}: a state takes id, label, tone, phase, help and work (what is done there)")
+        if set(s) - {"id", "label", "tone", "phase", "work", "help", "in_order"}:
+            problems.append(f"{state_said(sid)}: a state takes id, label, tone, phase, help, work (what is done there) and in_order (its work "
+                            f"is done one piece after the other)")
+        if s.get("in_order") not in (None, True, False):
+            problems.append(f"{state_said(sid)}: in_order is true or false")
+        in_order = s.get("in_order") is True
         if s.get("phase") is not None and (not isinstance(s["phase"], str) or not s["phase"].strip()):
             problems.append(f"{state_said(sid)}: phase is a few words, the stage of the workflow its record's page shows it in")
         ws = s.get("work") or []
@@ -655,9 +729,13 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         compiled = []
         kinds = {w.get("kind", "task") for w in ws}
         automated = bool(ws) and kinds <= {"automation", "wait"}
-        if kinds & {"automation", "wait"} and not automated:
-            problems.append(f"{state_said(sid)}: a state is worked by people or automated, not both: give the automation "
-                            f"a state of its own, or put it on an edge")
+        if kinds & {"automation", "wait"} and not automated and not in_order:
+            problems.append(f"{state_said(sid)}: a state is worked by people or automated, not both at once: have its pieces done one after "
+                            f"the other, in the order listed (in_order = true), or put the automation on an edge")
+        turns = in_order and not automated and len(ws) > 1   # its pieces take turns, and the record leaves once the last is done
+        if turns and (len(outs) != 1 or outs[0]["when"]):
+            problems.append(f"{state_said(sid)}: its work is done in order, so it has exactly one way out, with no condition, taken once "
+                            f"the last piece is done")
         if automated and len(outs) > 1:
             for e in outs[:-1]:
                 if not e["when"]:
@@ -695,6 +773,13 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                 w["state"] = outs[0]["to"]  # moving the record along its one edge by hand does the task
             w["at_state"] = sid
             w["exits"] = [e["id"] for e in outs]   # the edges out of its state: who takes them is the organization's ``access``
+            if turns:   # Nova takes the way out: who does each piece is a list of its own in ``access``, by the piece's id
+                w["exits"] = [w.get("id")]
+                if any(w.get("id") == e["id"] for e in edges):
+                    problems.append(f"{where}: its id is an edge's too: a piece of work done in order has a list of its own in access, "
+                                    f"by its id, so give one of them another")
+            if in_order and compiled:   # it waits for the piece before it, and for the script that keeps that one's answer
+                w["follows"] = [compiled[-1].get("id"), *[a.get("id") for a in scripts.get(sid, []) if a["answers"] == compiled[-1].get("id")]]
             if not automated and alone and len(outs) == 1 and w.get("kind", "task") == "task" and not outs[0]["when"] \
                     and not _may_divert(outs[0]):
                 # one way on: the task is that move, so moving the record along it on its page does the task
@@ -702,6 +787,13 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             if not automated and alone and len(outs) == 1 and w.get("kind", "task") == "task" and not outs[0]["when"]:
                 w["edge_label"] = outs[0]["label"]  # what the button that does it says, as an outcome's label would
             w["place"] = ("work", state_at[si], wi)
+            script = _saved(w, where, outs, alone or in_order, known, problems)
+            w.pop("save", None)
+            if script:
+                script["place"] = w["place"]
+                scripts.setdefault(sid, []).append(script)
+                for k in ("state", "on_edge", *(["edge_label"] if w.get("subtasks") else [])):   # its way out is taken once it is kept
+                    w.pop(k, None)
             compiled.append(w)
             placed(problems, before, *w["place"])
         placed(problems, since, "state", state_at[si])
@@ -709,6 +801,9 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         shape_states.append({"id": sid, "label": s.get("label"), "tone": s.get("tone"), "help": str(s.get("help") or ""),
                              **({"phase": s["phase"].strip()} if isinstance(s.get("phase"), str) and s["phase"].strip() else {}),
                              "work": [w.get("id") for w in compiled], "out": [e["id"] for e in outs],
+                             **({"in_order": True} if turns else {}),
+                             **({"saves": {a["answers"]: {k: a[k] for k in ("id", "title", "action", "params", "unread", "on_fail") if a.get(k)}
+                                               for a in scripts[sid]}} if sid in scripts else {}),
                              "automated": automated})
         if automated and any(e["when"] for e in outs):
             # the first edge whose condition holds, decided once, when the work is done: the edges' own steps read
@@ -719,21 +814,41 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                            "needs": [w.get("id") for w in compiled], "place": ("state", state_at[si])}
             for e in outs:
                 e["route"] = f"{rid}.edge == '{e['id']}'"
+    def failing(e: dict, a: dict, to: str) -> None:
+        """The move an automation's ``on_fail`` makes instead of its edge's own. Never runs on its own: the engine does it when the
+        automation fails."""
+        fid = FAILED.format(step=a.get("id"))
+        steps.append({"id": fid, "kind": "automation", "state": to,
+                      "title": f"Move to {names.get(to, to)} ({a.get('title') or a.get('id')} failed)",
+                      "after": [a.get("id")], "needs": [a.get("id")], "on_edge": e["id"], "when": "false",
+                      "place": a["place"]})
+        if (e["id"], to) not in loops:
+            lands.setdefault(to, []).append(fid)
+        if to not in e["lands"]:
+            e["lands"].append(to)
+
     # each edge's automations, then the step that moves the record along it
     for ei, e in enumerate([entry, *edges]):
         at_edge = edge_at[ei - 1] if ei else -1  # -1: [start]
         frm_works = works.get(e["from"], []) if e["from"] else []
         anchors = [w.get("id") for w in frm_works]
-        first = anchors  # what the edge's steps wait for: the work, and the choice of the way out if one is made
+        saved = scripts.get(e["from"], [])   # what the edge's steps wait for: the work, with the scripts run on its answers, and
+        first = anchors + [a.get("id") for a in saved]   # the choice of the way out if one is made
         if "route" in e:
             chosen = e["route"]
-            first = anchors + [routes[e["from"]]["id"]]
+            first = first + [routes[e["from"]]["id"]]
         elif e["from"] and len(out_of.get(e["from"], [])) > 1:
             chosen = _either([f"{a}.outcome == '{e['id']}'" for a in anchors])
         else:
             chosen = None
         diverts, done = [], []
         e["steps"], e["lands"] = [], [e["to"]] if e["to"] else []
+        for a in saved:   # the scripts that keep the answers come first, and one that fails may send the record along this edge elsewhere
+            on_fail = a.pop("on_fail", None)
+            steps.append(a)
+            if on_fail:
+                failing(e, a, on_fail)
+                e.setdefault("scripts", []).append(a["id"])
         for j, a in enumerate(e["do"]):
             if not isinstance(a, dict):
                 problems.append(Problem(f"edge {e['id']}: do is a list of automations ([[edge.do]])", ("edge", at_edge)))
@@ -788,15 +903,8 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             steps.append(a)
             done.append(a.get("id"))
             e["steps"].append(a.get("id"))
-            if on_fail:  # never runs on its own: the engine does it when the automation fails
-                steps.append({"id": FAILED.format(step=a.get("id")), "kind": "automation", "state": on_fail,
-                              "title": f"Move to {names.get(on_fail, on_fail)} ({a.get('title') or a.get('id')} failed)",
-                              "after": [a.get("id")], "needs": [a.get("id")], "on_edge": e["id"], "when": "false",
-                              "place": a["place"]})
-                if (e["id"], on_fail) not in loops:
-                    lands.setdefault(on_fail, []).append(FAILED.format(step=a.get("id")))
-                if on_fail not in e["lands"]:
-                    e["lands"].append(on_fail)
+            if on_fail:
+                failing(e, a, on_fail)
         if e["to"]:
             arrive = ARRIVE.format(edge=e["id"])
             steps.append({"id": arrive, "title": f"Move to {names.get(e['to'], e['to'])}", "kind": "automation",
@@ -811,9 +919,12 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     for si, sid in enumerate(state_ids):
         for w in works.get(sid, []):
             w["after"] = list(lands.get(sid, []))
+            follows = w.get("follows") or []
             if not w["after"]:
                 problems.append(Problem(f"{state_said(sid)}: no edge leads into it, so its work is never done: add an "
                                         f"edge whose to is {sid!r}, or make it the start's to", ("state", state_at[si])))
+            if follows:   # done in its turn, even after a piece that was not needed: only the ways in say whether it is
+                w["needs"], w["after"] = list(w["after"]), [*w["after"], *follows]
             work_steps.append(w)
     shape = {"start": entry, "states": shape_states, "edges": edges}
     return work_steps + list(routes.values()) + steps, shape

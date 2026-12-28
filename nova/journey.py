@@ -735,7 +735,7 @@ class _Journey:
         claimed = next((e for e in reversed(evs) if e["action"] == "item.claimed"), None)
         item = self.items.get(st.get("item")) if st.get("item") else None
         given = [] if withheld or claimed is None else [f"{f['name']} {f['version']}" for f in (claimed.get("data") or {}).get("frames") or []]
-        line = {"kind": "work", "title": step.title or sid, "at": opened["at"] if opened else None,
+        line = {"kind": "work", "title": f"{step.title or sid}: {st['about']}" if st.get("about") else step.title or sid, "at": opened["at"] if opened else None,
                 "done_at": None, "seconds": None, "by": None, "for": None, "assigned": None, "people_only": False,
                 "passed": None, "since": None, "chose": None,
                 "signed": False, "approved_by": None, "via_move": via_move, "error": None, "thoughts": thoughts,

@@ -151,6 +151,9 @@
           "id": {
             "type": "string"
           },
+          "in_order": {
+            "type": "boolean"
+          },
           "label": {},
           "remark": {
             "anyOf": [
@@ -220,12 +223,42 @@
                 "requires_links": {},
                 "review_of": {},
                 "risk": {},
+                "save": {
+                  "type": "object",
+                  "properties": {
+                    "action": {},
+                    "id": {},
+                    "on_fail": {},
+                    "params": {
+                      "type": "object"
+                    },
+                    "title": {},
+                    "unread": {},
+                    "remark": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                },
                 "say_why": {},
                 "scratch": {},
                 "signer": {},
                 "skill": {},
                 "sources": {},
                 "sources_for": {},
+                "subtasks": {
+                  "type": "string"
+                },
                 "timeout": {},
                 "title": {},
                 "unsigned": {},
