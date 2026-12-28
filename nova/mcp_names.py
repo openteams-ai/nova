@@ -54,20 +54,24 @@ def settled(hub, member: dict, what: str, target: str | None, a: dict, batch=Non
     ``batch``: the changes made before it in the same call (``mcp_several.Batch``), whose records go by ``$1``, ``$2``."""
     if member.get("kind") == "service":  # a program sends ids, and is answered as before
         return a
-    names = _Names(hub, member, batch)
+    names = Names(hub, member, batch)
     out = names.call(what, target, dict(a))
-    if names.problems:
-        raise Unsettled(names.problems, names.matches)
+    names.done()
     return out
 
 
-class _Names:
+class Names:
     """One call's names: what each means, and all that could not be settled."""
 
     def __init__(self, hub, member, batch=None):
         self.hub, self.member, self.batch = hub, member, batch
         self.problems: list[str] = []
         self.matches: list[dict] = []
+
+    def done(self) -> None:
+        """Every name was settled, or Unsettled with all that were not."""
+        if self.problems:
+            raise Unsettled(self.problems, self.matches)
 
     # ------------------------------------------------------------------------ each tool's arguments
     def call(self, what, target, a) -> dict:
@@ -242,7 +246,11 @@ class _Names:
         said = str(said).strip()
         if (mid := said.removeprefix("member:")) in {str(x).removeprefix("member:") for x in now or [] if x}:
             return mid  # who it names already
-        among = naming.people_offered(self.hub, f, now)
+        return self.one_of(where, said, naming.people_offered(self.hub, f, now))
+
+    def one_of(self, where: str, said: str, among: list[dict]) -> str:
+        """The id of the person meant, of ``among``."""
+        said = str(said).strip()
         if said.lower() == "me":
             if any(m["id"] == self.member["id"] for m in among):
                 return self.member["id"]
