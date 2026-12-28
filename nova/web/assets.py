@@ -3612,6 +3612,38 @@ function editor(root, boot) {
   } else check();
 }
 
+// Where the page goes once something posted from it was done (``go``: the server's X-Redirect). The page the person is
+// on already is drawn again as they left it, how far down it they are included; after a move, on the tab they had open too.
+const MOVES = /[/](?:move|complete|decide)$/;
+function onward(go, moved) {
+  const to = new URL(NovaPfx.url(go), location.href);
+  if (to.pathname === location.pathname && (to.search === location.search || (moved && !to.search))) { location.reload(); return; }
+  to.hash = "";
+  NovaPfx.go(to.href);
+}
+// A move that asks for nothing (a form marked data-quick, a button of a record's workflow strip) is made on the press, from
+// where the person is. Why the server refused it comes in the dialog over the page, with what it asks for when it asks for
+// something after all. Without the script the form posts as any other.
+function quickMoves(modal) {
+  document.addEventListener("submit", async (ev) => {
+    const f = ev.target;
+    if (!(f instanceof HTMLFormElement) || !f.hasAttribute("data-quick") || ev.defaultPrevented) return;
+    ev.preventDefault();
+    f.dataset.posted = "1";  // busy until the answer is here
+    let res, text;
+    try {
+      res = await fetch(f.action, { method: "POST", body: new URLSearchParams(new FormData(f)), credentials: "same-origin",
+        headers: { "X-Modal": "1" } });
+      text = await res.text();
+    } catch (e) { f.submit(); return; }  // no answer from here: the plain form says what happened
+    const go = res.headers.get("X-Redirect");
+    if (go) { onward(go, true); return; }
+    freeForm(f);
+    const got = modal.extract(text);
+    modal.show(got.html || "<p>That did not work.</p>", got.title, true, true);
+  });
+}
+
 // A form in a dialog over the page, like Create in an issue tracker: a link marked data-modal loads its page and
 // shows that page's [data-modal-body] (or its main form) in a <dialog>. Sending stays in the dialog: a refusal is
 // shown there with what was typed kept; success goes where the server sends it. Without the script, links are pages.
@@ -3907,7 +3939,7 @@ function formModal() {
       const data = new URLSearchParams(new FormData(f, ev.submitter || undefined));
       const res = await fetch(f.action, { method: "POST", body: data, credentials: "same-origin", headers: { "X-Modal": "1" } });
       const go = res.headers && res.headers.get("X-Redirect");  // done: where to go next, not sent there (the page is drawn once, by the browser)
-      if (res.ok && go) { dirty = false; const u = new URL(NovaPfx.url(go), location.href); u.hash = ""; NovaPfx.go(u.href); return; }
+      if (res.ok && go) { dirty = false; onward(go, MOVES.test(new URL(f.action, location.href).pathname)); return; }
       if (res.ok && res.redirected) { dirty = false; NovaPfx.go(res.url); return; }
       const text = await res.text();
       if (res.ok && text.indexOf("data-modal-stay") >= 0) {  // what to tell the caller now: shown, not reloaded away
@@ -3945,6 +3977,7 @@ function formModal() {
 // move, and the board is then redrawn from the server. A refusal puts the card back and says why in the dialog. A
 // move that asks for fields or a comment opens its screen in the dialog instead. Mouse: native drag and drop; touch
 // and pen: press and hold, then drag.
+const ASKS = /[/](?:move|answer|decide|delete)$/;  // the dialogs a move opens when it asks for something
 function boards(modal) {
   const live = el("div", { class: "visually-hidden", role: "status", "aria-live": "polite" });
   document.body.appendChild(live);
@@ -3969,7 +4002,11 @@ function boards(modal) {
     const doc = new DOMParser().parseFromString(text, "text/html");
     const fresh = doc.querySelectorAll("main .board"), mine = document.querySelectorAll("main .board");
     if (fresh.length !== mine.length) return false;
-    mine.forEach((b, i) => b.replaceWith(document.adoptNode(fresh[i])));
+    mine.forEach((b, i) => {
+      const at = b.scrollLeft, now = document.adoptNode(fresh[i]);
+      b.replaceWith(now);
+      now.scrollLeft = at;  // a wide board stays where it was scrolled to
+    });
     return true;
   }
   function count(col, by, inHead) {  // a column with a limit says "4 of 3" and that it is over, as the server does; a card still goes in
@@ -3999,6 +4036,12 @@ function boards(modal) {
     if (target) { target.appendChild(card); count(target, 1); count(home, -1); }
     card.classList.add("pending"); card.setAttribute("aria-busy", "true");
     live.textContent = "Moving…";
+    const stay = () => {
+      if (target) { count(target, -1); count(home, 1); }
+      from.insertBefore(card, next);
+      card.classList.remove("pending"); card.removeAttribute("aria-busy");
+      live.textContent = "Not moved.";
+    };
     const data = new URLSearchParams(new FormData(form));
     data.set("to", to);
     let res = null, text = "";
@@ -4008,6 +4051,11 @@ function boards(modal) {
     } catch (e) { res = null; }
     if (res && res.ok) {
       const at = new URL(res.url, location.href);
+      if (ASKS.test(at.pathname)) {  // it asks for something since the board was drawn: its dialog, the card where it was
+        stay();
+        modal.open(at.pathname + at.search, m.label, here);
+        return;
+      }
       if (at.pathname !== location.pathname) { NovaPfx.go(res.url); return; }
       if (!redraw(text)) { location.reload(); return; }
       live.textContent = "Moved to " + (m.label || to).replace(/…$/, "") + ".";
@@ -4015,11 +4063,7 @@ function boards(modal) {
       if (again && viaKeys) (again.querySelector("select") || again.querySelector("a") || again).focus();
       return;
     }
-    // refused, or no answer: back where it was, and why
-    if (target) { count(target, -1); count(home, 1); }
-    from.insertBefore(card, next);
-    card.classList.remove("pending"); card.removeAttribute("aria-busy");
-    live.textContent = "Not moved.";
+    stay();  // refused, or no answer: back where it was, and why
     if (!res) { form.submit(); return; }  // no answer from here: the plain form says what happened
     const got = modal.extract(text);
     modal.show(got.html || "<p>That did not work.</p>", "Not moved", true, true);
@@ -4851,6 +4895,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".avatar-menu").forEach(avatarMenu);
   document.querySelectorAll(".top form.search").forEach(searchSuggest);
   modal = formModal();
+  quickMoves(modal);
   wire(document);
   redrawOnSave();
   docFocus();
