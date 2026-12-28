@@ -337,7 +337,29 @@ def _types(hub, sid: str) -> list[schema.RecordType]:
     ids = set(_owned(hub, "type", sid))
     if sid == ORGANIZATION and hub.pack:  # a type the pack names in a data class but ships no schema for
         ids |= {t for t in hub.pack.record_types() if hub._owner_of("type", t) is None}
+    ids |= _given_on(hub, sid)
     return [rt for tid, rt in hub.record_types().items() if tid in ids and not hub.accounts_only(tid)]
+
+
+def _given_on(hub, sid: str) -> set[str]:
+    """The types the module ``sid`` handed over to another module here (``hand_over`` in its module.json): its server goes on offering
+    their records to those a policy owner let connect to it, with the tokens they have, as it did before."""
+    m = next((m for m in (hub.pack.modules if hub.pack else []) if m.id == sid), None)
+    return {hub.renamed_type(old) for x in (m.gives if m else []) for old in x["types"] if old in hub.type_renames()}
+
+
+def _by_old_name(hub, ts: list[dict], name: str) -> dict | None:
+    """The tool a call means that names a type as it was called before a module renamed it or handed it over
+    (``search_den`` for ``search_room``), among those the member has; None when there is none."""
+    sid, _, tool = name.rpartition(SEPARATOR)
+    for old in hub.type_renames():
+        new, end = hub.renamed_type(old), "_" + slug(old)
+        if tool.endswith(end):
+            now = tool[:-len(end)] + "_" + slug(new)
+            found = [t for t in ts if t.get("_tool", t["name"]) == now and t["_call"][1] == new]
+            if found:
+                return next((t for t in found if t.get("_server", sid) == sid), found[0])
+    return None
 
 
 def _workflows(hub, sid: str):
@@ -807,9 +829,10 @@ def all_name(sid: str, name: str) -> str:
 def all_tools(hub, member: dict, opened) -> list[dict]:
     """The tools of each server in ``opened`` (those this credential may open), under their names on ``all``; each
     carries ``_server`` and ``_tool``, where the call goes (``all`` itself for several changes at once, each of which goes
-    to its own)."""
+    to its own). A type a module handed over is offered once: by the module that has it now, where that server is open too."""
+    twice = {sid: {t for t in _given_on(hub, sid) if hub._owner_of("type", t) in opened} for sid in opened}
     out = [{**t, "name": all_name(sid, t["name"]), "_server": sid, "_tool": t["name"]}
-           for sid in opened for t in tools(hub, sid, member) if t["_call"][0] != "several"]
+           for sid in opened for t in tools(hub, sid, member) if t["_call"][0] != "several" and t["_call"][1] not in twice[sid]]
     several = mcp_several.tool(out, _obj) if member.get("kind") == "person" else None  # one, whose changes are on any of them
     return [*out, {**several, "name": all_name(ALL, several["name"]), "_server": ALL, "_tool": several["name"]}] if several else out
 
@@ -1462,7 +1485,7 @@ def handle(hub, sid: str, member: dict, msg, *, session: str | None = None, sess
             name, args = params.get("name"), params.get("arguments") or {}
             if not isinstance(name, str) or not isinstance(args, dict):
                 raise RpcError(INVALID_PARAMS, "name is text and arguments an object")
-            tool = next((t for t in mine() if t["name"] == name), None)
+            tool = next((t for t in mine() if t["name"] == name), None) or _by_old_name(hub, mine(), name)
             if tool is None and acts_as_agent(member):
                 tool = next((t for t in of(_anyone(member)) if t["name"] == name), None)
             server_id = name.split(SEPARATOR, 1)[0]
@@ -1477,7 +1500,7 @@ def handle(hub, sid: str, member: dict, msg, *, session: str | None = None, sess
                 result = call_tool(hub, its, member, tool["_tool"], args,
                                    conn={**opened[its], **{k: v for k, v in conn.items() if k == "client_info"}})
             else:
-                result = call_tool(hub, sid, member, name, args, ts=mine(), conn=conn)
+                result = call_tool(hub, sid, member, tool["name"], args, ts=mine(), conn=conn)
             if tool is not None and (sid == ALL or acting.is_model(member)) \
                     and not tool["_call"][0].startswith("sources_"):  # their words hold the passages already
                 result = _with_data(result)

@@ -864,6 +864,9 @@ The overlay is not changed: what it says by the old names (its access lists, its
 At the end Nova asks again, for every member, what they may do with each type and how many of its records
 they reach. One answer that is not what it was undoes the upgrade, and the refusal names who and what.
 
+Over MCP nothing is lost either: the server of the module that gave the type goes on offering its records, to those a policy owner let
+connect to it and with the tokens they have; a call by a tool's old name (`search_den`) does what the new one (`search_room`) does.
+
 **It is refused, before anything is written**, while a change to one of these definitions or lists waits for approval; when the
 receiving scheme has other lists of its own already; when the new type says something else about who sees its records (that one
 may be marked private from now on is no such thing), or lacks a field the old one has; when it took over another type before; and when the code of an installed module names the old type and there
