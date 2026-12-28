@@ -1836,6 +1836,10 @@ class CatalogMixin:
                         views_query.columns_of(self.record_type, rt, w)
                     except ValueError as exc:
                         problems.append(f"{where}: {exc}")
+                if rt and w.get("edit") and not any(schema.in_place(rt, c["path"]) for c in viewmod.shown_columns(w)):
+                    offers = ", ".join(f["name"] for f in schema.in_place_fields(rt)) or "none"
+                    problems.append(f"{where}: edit: none of its columns is a field of {rt.label} that is changed in a list "
+                                    f"(those are: {offers})")
                 if rt and w.get("order") and not schema.rank_field(rt):
                     problems.append(f"{where}: order = \"rank\" keeps the order people drag records to, and "
                                     f"{rt.label} has no field that holds it (a string field with rank = true)")

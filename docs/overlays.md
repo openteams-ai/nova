@@ -2306,6 +2306,7 @@ A view (`views/<id>.json`) is a page of widgets on a 12-column grid. Whoever ope
 | `type` | the record type (for records: required; for sign-offs: those on that type, else on every type the reader may read) |
 | `where` | a condition over `record` (records) or `row` (the rest) |
 | `columns`, `sort`, `descending`, `limit` | a table's or list's columns (a column's heading is its `label`, else the field's own label, else its path in words), its order, and at most how many rows (25, up to 1000). A choice sorts in the order its field lists its values (a lifecycle's in the lifecycle's), never alphabetically; the rows with no value come last |
+| `edit` | `true`, for a table or list of records: a value is changed where it is read, by whoever may change it (see Change in place, below). Left out, the list only shows |
 | `group_by` | a board's columns, a chart's bars, a timeline's bands. A choice's columns and bars follow its own order too, the group with no value last (a board names it "Not set") |
 | `lanes` | a board only: a row of columns for each value of this field (as it is, not a date by month), the ones with no value last as "Not set" ("Unassigned" for a person field). A row is titled as a card shows the field: a person by name, a reference by its record's key and title, a choice by its label; the rows are in the order of those titles. A card is dragged to the columns of its own row; the field is not the one that makes the columns |
 | `order` | `"rank"`, for a list or board of records: the order people gave them by dragging (see Manual order, below) |
@@ -2402,6 +2403,23 @@ view from 1, `of`) with a drop into another section, and the place is refused in
 list offers: "<title> is not one of the sections this list offers, so a row is not dropped into it". A request that does
 not say which list is checked by the field's own rules alone (`same`, below), which are the lasting ones. A view whose `order` names a type with no rank field, or whose
 `sections` field is not a reference to one record, is refused when it is saved, naming the type and the field.
+
+**Change in place.** A table or list of records with `"edit": true` lets a person change a value where they read it: each
+value they may change is a link that opens a form of that one field in its cell. Enter or Save saves it, Escape or Cancel
+leaves it, and opening another value saves the one that was changed. It works with the keyboard and on a phone; without
+the page's script the form is a page of its own.
+
+It is the same edit as on the record's page: the same checks, one version, one `record.updated` on the track. So the switch
+gives nobody a right they do not have. A value has no editor, and the server refuses it, when the person may not edit the
+type, when the field is in a scheme they may not edit or its `change_by` leaves them out, and when the record's state locks
+it or its period is closed. A form is of the version it was opened from: when someone else changed the record first,
+nothing is saved, and the form says who it was and what the value is now.
+
+The fields are those that hold one plain value: `string`, `text`, `number`, `decimal`, `boolean`, `date`, `datetime`,
+`choice`, `member` and a `reference` to one record. Never the state (a move changes it), never what says where the record is
+kept (its owner, its parent, what it is part of), and only the fields on the type's own edit screen where it has one. The
+others are changed on the record's page. A view that says `edit` with no such column is refused, naming the fields it could
+show.
 
 A path is a field's name or path. A computed widget may follow one reference to a field of the record it names
 (`customer.owner`, when `customer` is one reference to one type), and may group a date by `:day`, `:week` (from its

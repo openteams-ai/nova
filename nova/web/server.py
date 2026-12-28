@@ -116,6 +116,7 @@ from .work_panel import WorkPanel
 from .workflow_editor import condition_words, editor_text, is_old_form, places, source_of
 from .mcp_pages import McpPages
 from .passes import PassPages
+from .in_place import InPlace
 from .live_pages import LivePages
 from .action_pages import ActionPages
 from .module_pages import ModulePages
@@ -166,7 +167,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -317,6 +318,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         self.calendar_routes(R)
         self.live_routes(R)
         self.work_routes(R)
+        self.in_place_routes(R)
         self.record_routes(R)
         self.deletion_routes(R)
         self.dashboard_routes(R)
@@ -5267,7 +5269,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         if (f.get("list") and typ not in ("list", "table", "object", "json")  # several values, held as one list
                 or typ == "list" and choices is not None):  # (a step's list of choices: several of them)
             return self._several(f, choices, val, cid, ids, req, helps)
-        if choices is not None and typ != "member" and len(choices) <= self.CARDS:
+        if choices is not None and typ != "member" and len(choices) <= self.CARDS and not f.get("_one_line"):
             return self._option_cards(f, [(str(c["value"]), self.human(c["label"]) if str(c["label"]) == str(c["value"])
                                            else str(c["label"])) for c in choices],
                                       [] if val is None else [str(x) for x in val] if isinstance(val, list)

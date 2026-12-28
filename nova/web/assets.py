@@ -4073,7 +4073,7 @@ function ranked(modal) {
   document.addEventListener("pointerdown", (ev) => {
     if (ev.pointerType === "mouse" || press) return;
     const card = ev.target.closest && ev.target.closest("[data-ranked] [data-place]");
-    if (!card || card.dataset.moves || ev.target.closest("a,button,select,input")) return;
+    if (!card || card.dataset.moves || ev.target.closest("a,button,select,input,textarea,.ip-open")) return;
     press = { card, x: ev.clientX, y: ev.clientY, on: false, ghost: null, id: ev.pointerId };
     press.timer = setTimeout(() => {
       if (!press) return;
@@ -4664,7 +4664,7 @@ function wire(root) {
   });
 }
 
-window.PH = { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick, wire };  // for the live editor's script, which follows
+window.PH = { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick, wire, freeForm, dialog: () => modal };  // for the scripts that follow
 document.addEventListener("DOMContentLoaded", () => {
   wideTables();
   document.querySelectorAll(".avatar-menu").forEach(avatarMenu);
@@ -6663,7 +6663,7 @@ function dashEditor(root) {
       const allowed = spec.kinds[v].sources;
       if (allowed.length && !allowed.includes(src(w) || "records")) w.source = allowed[0];
       if (v === "links") for (const k of ["source", "type", "workflow", "role", "status", "where", "filter", "columns", "group_by", "lanes", "sort", "descending", "limit", "rows", "measure", "x", "series", "start", "end"]) delete w[k];
-      for (const k of ["group_by", "lanes", "columns", "sort", "limit", "rows", "measure", "x", "series", "start", "end"]) if (!has(w, k)) delete w[k];
+      for (const k of ["group_by", "lanes", "columns", "edit", "sort", "limit", "rows", "measure", "x", "series", "start", "end"]) if (!has(w, k)) delete w[k];
       if (!has(w, "sort")) delete w.descending;
       if (w.kind !== "board") delete w.column;  // a board's own columns (written in the text) go with it
       if (w.kind === "board" && w.group_by && (bucketOf(w.group_by) || !fieldBy(w, w.group_by))) delete w.group_by;
@@ -6673,7 +6673,7 @@ function dashEditor(root) {
     if (w.kind === "links") return linksPanel(w);
     if (ks.sources.length > 1) {
       panel.append(field("Shows", select_(ks.sources.map((k) => [k, spec.sources[k]]), s, (v) => {
-        for (const k of ["type", "workflow", "role", "status", "where", "filter", "columns", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end"]) delete w[k];
+        for (const k of ["type", "workflow", "role", "status", "where", "filter", "columns", "edit", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end"]) delete w[k];
         w.source = v === "records" ? undefined : v;
         if (v === "records") delete w.source;
         defaults(w); changed(); drawCanvas(); drawPanel();
@@ -6681,7 +6681,7 @@ function dashEditor(root) {
     }
     if (s === "records") {
       panel.append(field("Record type", select_(cat.types.map((t) => [t.id, t.label]), w.type, (v) => {
-        for (const k of ["where", "filter", "columns", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end"]) delete w[k];
+        for (const k of ["where", "filter", "columns", "edit", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end"]) delete w[k];
         w.type = v; defaults(w); changed(); drawCanvas(); drawPanel();
       }, w.type ? undefined : "Choose a type")));
       const tables = (typeOf(w) || {}).tables || [];
@@ -6756,6 +6756,10 @@ function dashEditor(root) {
         "At most eight lines; the rest are added up as Other."));
     }
     if (has(w, "columns")) columnsPanel(w);
+    if (has(w, "edit") && s === "records") panel.append(
+      el("label", { class: "radio dz-check" }, el("input", { type: "checkbox", id: "dz-edit", checked: !!w.edit,
+        onchange: (ev) => set(w, "edit", ev.target.checked || undefined) }), "Change values in the list"),
+      el("p", { class: "muted small" }, "By whoever may change them on the record's page. A status is changed by a move."));
     if (has(w, "sort")) {
       const fs = fieldsOf(w).filter((f) => f.filter !== false);
       const box = el("div", { class: "dz-row" },
@@ -8024,6 +8028,11 @@ JS = JS_SHIM + JS
 from .outline_assets import OUTLINE_CSS, OUTLINE_JS  # noqa: E402
 CSS = CSS + OUTLINE_CSS
 JS = JS + OUTLINE_JS
+
+# a value changed where a list shows it (``in_place.py``)
+from .in_place_assets import IN_PLACE_CSS, IN_PLACE_JS  # noqa: E402
+CSS = CSS + IN_PLACE_CSS
+JS = JS + IN_PLACE_JS
 
 # ---- the tokens, once: type scale, radii and breakpoints
 # The style sheet is written in pieces, by many hands; this is the one place that holds it to the tokens (the type scale

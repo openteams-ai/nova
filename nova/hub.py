@@ -142,8 +142,12 @@ class ProviderMissing(Invalid):
 
 
 class Conflict(Invalid):
-    """The thing changed since the caller read it."""
+    """The thing changed since the caller read it. ``who``: the name of whoever changed it, where it is known."""
     status = 409
+
+    def __init__(self, message: str, problems: list[str] | None = None, *, who: str = ""):
+        super().__init__(message, problems)
+        self.who = who
 
 
 def _unique_value(v, f: dict):
@@ -8809,16 +8813,23 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if member.get("kind") == "automation" or getattr(self, "_upgrading", False) or run_id is not None:
             return
         for f in rt.fields:
-            by = f.get("change_by")
-            if not by or schema.get(before, f["path"]) == schema.get(rec, f["path"]):
-                continue
-            named = {str(x).removeprefix("member:") for n in by["fields"] for v in schema.get(before, rt.field(n)["path"])
-                     for x in (v if isinstance(v, list) else [v]) if x}
-            if member["id"] in named or set(by["roles"]) & set(self.roles_of(member["id"])):
-                continue
-            who = [rt.field(n)["label"].lower() for n in by["fields"]] + [
-                (self.role(r)["name"] if self._role_known(r) else r).lower() for r in by["roles"]]
-            raise Denied(f"{f['label']}: only the {' or a '.join(who)} may change it")
+            if f.get("change_by") and schema.get(before, f["path"]) != schema.get(rec, f["path"]) \
+                    and (why := self.change_by_refusal(member, rt, f, before)):
+                raise Denied(why)
+
+    def change_by_refusal(self, member: dict, rt: schema.RecordType, f: dict, rec: dict) -> str | None:
+        """Why ``member`` may not change the field ``f`` of the record as it stands (``rec``) by its ``change_by``, or None:
+        the one question a save and a list that offers the field to be changed both ask."""
+        by = f.get("change_by")
+        if not by:
+            return None
+        named = {str(x).removeprefix("member:") for n in by["fields"] for v in schema.get(rec, rt.field(n)["path"])
+                 for x in (v if isinstance(v, list) else [v]) if x}
+        if member["id"] in named or set(by["roles"]) & set(self.roles_of(member["id"])):
+            return None
+        who = [rt.field(n)["label"].lower() for n in by["fields"]] + [
+            (self.role(r)["name"] if self._role_known(r) else r).lower() for r in by["roles"]]
+        return f"{f['label']}: only the {' or a '.join(who)} may change it"
 
     def _check_edit_by(self, member: dict, rt: schema.RecordType, ref: str, before: dict, after: dict,
                        run_id: str | None) -> None:
@@ -10287,7 +10298,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     {"_id": last["actor"]}) else "someone"
                 raise Conflict(f"{who} changed this record while you were editing it (it is now version {now}; you "
                                f"started from version {expected_version}). Nothing was saved: open it again, then make "
-                               f"your change.")
+                               f"your change.", who=who)
             after = {**before, **{k: v for k, v in data.items() if k not in ("resourceType", "id", "meta")}}
             after = {k: v for k, v in after.items() if v is not None}  # None clears a field
             after = schema.exact(rt, after)
@@ -11224,6 +11235,34 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except Invalid as ex:
             return str(ex)
         return None
+
+    def edit_refusal(self, member: dict, rt, ref: str, rec: dict) -> str | None:
+        """Why ``member`` may not edit the record ``rec`` by hand as it stands, in words, or None: the questions a save asks of
+        the record as a whole (``update_record``), asked before anyone types. The type's Edit list, a record deleted, locked
+        or held by its package, a draft that is only some people's (``edit_by``) and a closed period. ``field_refusal`` asks
+        about one of its fields. A save still asks all of them itself."""
+        if rt.abstract or not self.may_write(member, rt.id):
+            return f"{member['name']} may not write {self.records_words(rt.id)}"
+        why = self.edit_lock_refusal(member, rt, rec) or self.edit_by_refusal(member, self.type_for(rt, rec), ref, rec)
+        if why:
+            return why
+        try:
+            self._check_period(rt, rec, {**rec, "\x00edit": True})  # any change at all
+        except Invalid as ex:
+            return str(ex)
+        return None
+
+    def field_refusal(self, member: dict, rt, f: dict, rec: dict) -> str | None:
+        """Why ``member`` may not change the field ``f`` of a record they may edit (``edit_refusal``), in words, or None: a
+        field kept in a scheme of its own, withheld from them at its subject's request, one the record does not show as it
+        stands, or one only some people change (``change_by``)."""
+        masked = self.restrictions.mask(member, rec)
+        if not (visibility.may_field(self, member, f) and visibility.may_field(self, member, f, write=True)) \
+                or masked and (masked["whole"] or any(g["name"] == f["name"] for g in masked["fields"])):
+            return f"{member['name']} may not change {f['label']}"
+        if not schema.shows(rt, f, rec):
+            return f"{f['label']} does not apply to this {schema.mid_sentence(rt.label)} as it stands"
+        return self.change_by_refusal(member, rt, f, rec)
 
     def _check_package_lock(self, rt, before: dict | None, after: dict, member: dict, run_id: str | None) -> None:
         """A record the package it is below governs (``[package]``) is not added, changed, moved in or moved out while the

@@ -64,6 +64,9 @@ own notes):
   records that hold the condition (read as a widget's ``where`` is, over the section's record: ``of`` the record the view
   is of, ``me``) become sections, and a row is not dropped into one the list does not offer. ``unsectioned`` is what that
   last section is called.
+- ``edit`` (table and list of records): true lets a value be changed where it is read, by whoever may change it on the
+  record's own page (``schema.in_place_fields``: one plain value; never a status, which a move changes, nor where the
+  record is kept). Left out: the list only shows.
 - ``limit``, and ``grid`` (where it sits on a 12-column grid: ``x`` and ``w`` are columns, ``y`` and ``h`` rows).
 
 A board's columns are the states of the workflows its cards follow (``card_states``). It may name them itself, and add
@@ -268,9 +271,9 @@ KINDS = {
     "count": {"label": "Number", "about": "How many records or items match, or a total of their values",
               "sources": SOURCES, "options": ["filter", "rows", "measure"], "size": [3, 2]},
     "table": {"label": "Table", "about": "Rows with the columns you choose", "sources": SOURCES,
-              "options": ["filter", "columns", "sort", "limit"], "size": [12, 4]},
+              "options": ["filter", "columns", "edit", "sort", "limit"], "size": [12, 4]},
     "list": {"label": "List", "about": "A short list: each row's first column, the others beside it",
-             "sources": SOURCES, "options": ["filter", "columns", "sort", "limit"], "size": [6, 4]},
+             "sources": SOURCES, "options": ["filter", "columns", "edit", "sort", "limit"], "size": [6, 4]},
     "board": {"label": "Board", "about": "A column per value, with a card per row", "sources": ("items", "runs", "records"),
               "options": ["filter", "group_by", "lanes", "columns", "limit"], "size": [12, 5]},
     "chart": {"label": "Bar chart", "about": "How many rows have each value, or a total for each", "sources": SOURCES,
@@ -498,6 +501,13 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
     elif every and src != "records":
         problems.append(f"{where}: every_kind is for a widget of records")
         every = False
+    edit = w.get("edit", False)
+    if not isinstance(edit, bool):
+        problems.append(f"{where}: edit is true or false: whether a value is changed where the list shows it")
+        edit = False
+    elif edit and (kind not in ("table", "list") or src != "records"):
+        problems.append(f"{where}: edit is for a table or a list of records")
+        edit = False
     return ({"kind": kind, "source": src, "title": str(w.get("title", "")), "type": w.get("type"),
              "workflow": w.get("workflow"), "status": status, "role": w.get("role"), "where": w.get("where"),
              "via": via.strip() if via else None, "columns": cols, "group_by": w.get("group_by"), "sort": sort,
@@ -508,7 +518,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
              "sections_where": sections_where, "unsectioned": unsectioned, "quick": quick, "days": w.get("days"), "window": w.get("window"),
              "stack": bool(w.get("stack")), "guide": bool(w.get("guide")), "kept": w.get("kept"),
              "start": w.get("start"), "end": w.get("end"), "add": add, "empty": empty, "progress": progress,
-             "every_kind": every}, problems)
+             "every_kind": every, "edit": edit}, problems)
 
 
 def _add_empty_progress(w: dict, kind: str, src, via, where: str, problems: list[str]):
@@ -1044,7 +1054,7 @@ TOP = ("id", "title", "summary", "of", "period", "lead", "nav", "roles", "defaul
 WIDGET_KEYS = ("kind", "title", "source", "type", "via", "workflow", "role", "status", "where", "rows", "measure", "x",
                "series", "columns", "group_by", "lanes", "stack", "days", "window", "kept", "guide", "sort", "descending", "limit",
                "links", "grid", "column", "order", "sections", "unsectioned", "quick", "start", "end", "add", "empty",
-               "progress", "every_kind")
+               "progress", "every_kind", "edit")
 def _prefix(source: str | None) -> str:
     return "row." if source in ("items", "runs", "signatures") else "record."
 
@@ -1114,12 +1124,13 @@ def to_text(doc: dict) -> str:
             one["remark"] = w["remark"]
         for k in WIDGET_KEYS + tuple(x for x in w if x not in WIDGET_KEYS and x != "remark"):
             v = w.get(k)
-            if v is None or v == "" or v == [] or (k in ("descending", "stack", "guide", "every_kind") and not v):
+            if v is None or v == "" or v == [] or (k in ("descending", "stack", "guide", "every_kind", "edit") and not v):
                 continue
             if k == "source" and (v == "records" or kind == "links"):
                 continue
             if kind == "links" and k in ("type", "workflow", "role", "status", "where", "rows", "measure", "x",
-                                         "series", "columns", "group_by", "lanes", "sort", "descending", "limit", "quick", "start", "end"):
+                                         "series", "columns", "group_by", "lanes", "sort", "descending", "limit", "quick", "start", "end",
+                                         "edit"):
                 continue
             if k == "columns":  # a column with no label of its own is just its path
                 v = [c["path"] if isinstance(c, dict) and set(c) == {"path"} or

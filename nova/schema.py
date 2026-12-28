@@ -4677,6 +4677,30 @@ def form_fields(rt: RecordType, moves: bool = False) -> list[dict]:
             and not (f["type"] == "list" and any(g["path"] == f["path"] + ".*" for g in rt.fields))]
 
 
+# What a value changed where a list shows it may be: one control on one line (a long text, a small box). Formatted text,
+# lists, tables, structures and files are changed on the record's own page.
+IN_PLACE = ("string", "text", "number", "decimal", "boolean", "date", "datetime", "choice", "member", "reference")
+
+
+def in_place_fields(rt: RecordType) -> list[dict]:
+    """The fields a person may change in a list (a view's ``edit``): those its edit form offers (``form_fields``, and only
+    those on the type's own edit screen where it has one) that hold one plain value. Never the state (a move changes it),
+    nor where a record is kept (its owner, its parent, what it is part of) or its place in a manual order."""
+    screen = rt.screen("edit")
+    shown = {n for t in screen for n in t["fields"]} if screen is not None else None
+    kept = {(rt.owner or {}).get("path"), (rt.part_of or {}).get("path"), rt.parent,
+            (rt.field(rt.parent) or {}).get("path") if rt.parent else None}
+    return [f for f in form_fields(rt) if f["type"] in IN_PLACE and not f.get("list") and "*" not in f["path"]
+            and not f.get("rank") and not f.get("advanced") and f["path"] not in kept
+            and "*" not in (f.get("target") or ()) and (shown is None or f["name"] in shown)]
+
+
+def in_place(rt: RecordType, path: str) -> dict | None:
+    """The field a list's column shows (named by its name or its path), when it is one of ``in_place_fields``."""
+    f = rt.field(path) or next((g for g in rt.fields if g["path"] == path), None)
+    return next((g for g in in_place_fields(rt) if g is f), None)
+
+
 def list_columns(rt: RecordType) -> list[dict]:
     """The fields a list of a type's records shows beside its title and status: for a part, its owner first; else the
     one subject it is about (a visit's client: whose it is), else the record a type is keyed from (its keys'
