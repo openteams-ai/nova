@@ -154,7 +154,7 @@ def test_keeping_the_review_writes_the_topics_table_in_the_templates_topics_plac
 
 def test_a_second_run_in_the_month_has_its_label_in_its_word_file_in_the_review_draft_and_at_the_close(templated):
     first = reviewed(templated)
-    templated.engine.start(templated.member("priya"), "sbir-monthly")          # by hand: the month's second run
+    templated.engine.start(templated.member("priya"), "sbir-batch")          # by hand: the month's second run
     second = ref_of("SbirBatch", next(b for b in batches(templated) if b["run"] == 1))
     assert held(templated, first)["month"] == "December 2026"
     draft_review(templated, second)
@@ -209,7 +209,7 @@ def test_a_person_s_words_in_a_summary_field_stay_when_the_batch_closes(template
 def test_a_batch_with_no_topics_gets_the_template_with_its_summary_fields_filled(templated, monkeypatch):
     sbir_gov(templated, monkeypatch, FakeSbir({}), agencies=["DOE"])
     templated.engine._now = NOON
-    templated.engine.start(templated.member("priya"), "sbir-monthly")
+    templated.engine.start(templated.member("priya"), "sbir-batch")
     for _ in range(2):
         templated._lib.collect.collect(templated, NOON)
     (b,) = batches(templated)
@@ -272,7 +272,7 @@ def test_closing_a_plain_batch_still_puts_the_summary_section_after_its_note_and
     assert words.count("Monthly summary") == 1 and "Month: December 2026" in words and not held(firm, ref)
     sbir_gov(firm, monkeypatch, FakeSbir({}), agencies=["DOE"])
     firm.engine._now = NOON.replace(month=2)
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     for _ in range(8):          # the stand-in's three Agency records are asked one after the other
         firm._lib.collect.collect(firm, NOON.replace(month=2))
     (b,) = [x for x in batches(firm) if x["period"] == "2027-01" or x["topic_count"] == 0]
@@ -306,7 +306,7 @@ def test_the_test_organization_keeps_the_templates_in_their_own_private_space_an
     for space, more in ((templates, []), (documents, ["sbir-researcher", "sbir-reviewer"])):   # the work's space is reached by the researcher and the reviewer agents too
         assert space["private"] is True and sorted(space["reach_roles"]) == sorted([*roles, *more])   # the templates are read by no more people than the work
     assert [d["owned_by"]["reference"] for d in templates_of(org)] == [f"DocumentSpace/{templates['id']}"]
-    org.engine.start(org.member("priya"), "sbir-monthly")
+    org.engine.start(org.member("priya"), "sbir-batch")
     (batch,) = [b for b in org.records.search("SbirBatch", limit=None)]
     assert org.owner_chain(batch)[-1] == f"DocumentSpace/{documents['id']}"      # the month's batch is filed in SBIR Documents
     assert not [d for d in org.records.search("Document", limit=None) if d["id"] == batch["id"] and d.get("template")]

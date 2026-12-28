@@ -232,7 +232,7 @@ def guard_review(values, ctx, hub=None):
 
 # --------------------------------------------------------------------------------------------------------- the start
 def start_allowed(values, ctx, hub=None) -> list[str]:
-    """The monthly workflow's start guard: only a settings problem is refused, in words, to everyone. There is no limit of one batch a month: a person's start
+    """The start guard of the batch's workflow: only a settings problem is refused, in words, to everyone. There is no limit of one batch a month: a person's start
     opens the month's next run (the clock's own start does nothing when the month has a batch)."""
     if hub is None:
         return []

@@ -360,7 +360,7 @@ def collect(hub, now) -> dict:
 
 # ------------------------------------------------------------------------------------------------ opening the month
 def act_open_batch(engine, run, step, params, actor):
-    """``sbir.open-batch``: the monthly workflow's one automation. Makes this month's batch ("SBIR topics: December 2026", the organization's ``name`` first, keeper:
+    """``sbir.open-batch``: the first act of the batch's own workflow, which starts with none (``start.makes``). Makes this month's batch ("SBIR topics: December 2026", the organization's ``name`` first, keeper:
     the lead the organization's settings name, when they hold the lead role; else the one person who holds it; else whoever started the run, when that is a lead; else the run stops and says so) in the Topics folder of the month's folder ("December 2026") of the organization's SBIR space (a document space found by its
     name or key, or made when it is not there; the month's folders, Topics, Proposals and Submissions, made with it), and does
     nothing when the clock starts it and the month already has one (a person's start always opens the month's next run, labelled -1, -2). The batch's own workflow starts with it, and the clock's collection fills it."""
@@ -387,7 +387,7 @@ def act_open_batch(engine, run, step, params, actor):
     _lb().pages.ensure_space(hub, actor, cfg, owner, "templates_space")   # a new organization has neither space: both are made with its first month
     month = _lb().pages.month_folders(hub, actor, f"DocumentSpace/{space['id']}", period, run.get("id"))
     made = hub.create_record(actor, "SbirBatch", {"title": f"{cfg['name']} topics: {label}", "period": period, "run": number, "keeper": owner,
-                                                  "parent": {"reference": month["topics"]}}, run_id=run.get("id"))
+                                                  "parent": {"reference": month["topics"]}}, run_id=run.get("id"), start_workflow=False)
     ref = f"SbirBatch/{made['id']}"
     return {"reference": ref, "made": True, "summary": f"Opened the batch for {label}."}
 

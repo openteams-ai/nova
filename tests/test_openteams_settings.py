@@ -55,7 +55,7 @@ def test_the_openteams_overlay_installs_without_the_six_and_keeps_the_review_and
     assert firm.pack.left_out["workflows"] == sorted(LEFT_OUT)
     for wid in LEFT_OUT:
         assert not firm.db.workflow_versions.exists({"workflow_id": wid}), wid
-    assert {"dms-document", "sbir-monthly"} <= ids("workflow")
+    assert {"dms-document", "sbir-batch"} <= ids("workflow")
     assert "TrainingRecord" not in ids("type") and "dms-training" not in ids("view")
     assert {"Document", "DocumentSpace", "DocumentFolder"} <= ids("type") and "dms-documents" in ids("view")
     assert firm.view("base-trainingrecord-list") is None and firm.record_type("TrainingRecord") is None
@@ -105,7 +105,7 @@ def test_the_shipped_overlay_is_document_control_its_sbir_work_and_its_agencies_
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=89", "sbir>=7"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=89", "sbir>=8"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["groups"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"

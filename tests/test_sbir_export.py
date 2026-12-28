@@ -134,7 +134,7 @@ def begun(h, monkeypatch, **settings):
     """A month a lead has begun, its topics not collected yet, and SBIR.gov (invented), which would answer."""
     fake = sbir_gov(h, monkeypatch, **settings)
     h.engine._now = NOON
-    h.engine.start(h.member("priya"), "sbir-monthly")
+    h.engine.start(h.member("priya"), "sbir-batch")
     (b,) = batches(h)
     return fake, ref_of("SbirBatch", b)
 

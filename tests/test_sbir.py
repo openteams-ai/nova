@@ -130,9 +130,9 @@ def run_of(h, ref, workflow=None, *, status=None):
 
 
 def opened(h, who="priya"):
-    """This month's batch, made by a lead starting the monthly workflow by hand, and (the stand-in) collected."""
+    """This month's batch, made by a lead starting its workflow by hand, and (the stand-in) collected."""
     h.engine._now = NOON
-    h.engine.start(h.member(who), "sbir-monthly")
+    h.engine.start(h.member(who), "sbir-batch")
     (b,) = batches(h)
     h._lib.collect.collect(h, NOON)
     return ref_of("SbirBatch", b)
@@ -461,7 +461,7 @@ def csv_export(solicitations) -> bytes:
 def test_the_module_loads_with_its_own_sbir_definitions_and_its_workflows_lead_the_agent_s_drafts_to_a_person():
     org = packmod.load(str(ORG))
     m = next(x for x in org.modules if x.id == "sbir")
-    own = {"sbir-monthly", "sbir-batch", "sbir-submission"}
+    own = {"sbir-batch", "sbir-submission"}
     assert own <= set(m.workflow_sources) and {"sbir-review", "sbir-fill"} <= set(m.skills)
     assert not {"sbir-proposal", "sbir-withdraw-late"} & set(m.workflow_sources) and "sbir-application" not in m.skills
     assert [x.id for x in org.modules] == ["dms", "sbir"] and m.requires == ["dms"]
@@ -532,7 +532,7 @@ def test_the_module_installs_on_document_control_and_its_workflows_pass_the_core
     assert {m.id for m in firm.pack.modules} >= {"dms"} and "wiki" not in {m.id for m in firm.pack.modules} and "contracts" not in {m.id for m in firm.pack.modules}
     assert {"sbir.open-batch", "sbir.load-export", "sbir.keep-review", "sbir.accept-batch", "sbir.fill-document"} <= set(firm.pack.actions)
     assert {"sbir-batch", "sbir-topic", "sbir-kept-review"} <= set(firm.pack.providers) and "sbir.collect" in firm.pack.ticks
-    for wid in ("sbir-monthly", "sbir-batch", "sbir-submission"):
+    for wid in ("sbir-batch", "sbir-submission"):
         firm.check_workflow(next(m for m in firm.pack.modules if m.id == "sbir").workflow_sources[wid])
     web_roles = firm.web_roles()
     assert "sbir-analyst" in web_roles
@@ -544,14 +544,14 @@ def test_the_module_installs_on_document_control_and_its_workflows_pass_the_core
 
 def test_the_workflows_are_the_module_s_own_and_listed_so(firm):
     """Each belongs to the module (not to the organization, nor to document control), and is changed through the module's upgrade."""
-    for kind, ids in (("workflow", ("sbir-monthly", "sbir-batch", "sbir-submission")),
+    for kind, ids in (("workflow", ("sbir-batch", "sbir-submission")),
                       ("skill", ("sbir-review", "sbir-fill")),
                       ("view", ("sbir-batches", "sbir-submissions")), ("type", ("SbirBatch", "SbirPackage"))):
         for did in ids:
             assert firm._owner_of(kind, did) == "sbir", (kind, did, firm._owner_of(kind, did))
     flows = {w["workflow"].id for w in firm.workflows()}
-    assert {"sbir-monthly", "sbir-batch", "sbir-submission"} <= flows and not {"sbir-proposal", "sbir-withdraw-late"} & flows
-    assert firm.pack.ticks["sbir.collect"] and firm.workflow("sbir-monthly")[0].id == "sbir-monthly"
+    assert {"sbir-batch", "sbir-submission"} <= flows and not {"sbir-monthly", "sbir-score-again", "sbir-proposal", "sbir-withdraw-late"} & flows
+    assert firm.pack.ticks["sbir.collect"] and firm.workflow("sbir-batch")[0].schedule == "monthly 1 09:00"
 
 
 def test_the_scheme_sbir_is_the_agencies_and_no_agent_holds_it(firm):
@@ -590,8 +590,8 @@ def test_the_clock_opens_one_batch_a_month_and_a_start_by_hand_in_the_same_month
     firm.engine.tick(NOON + timedelta(hours=3))                 # the same slot: nothing more
     firm.engine.tick(datetime(2026, 12, 2, 9, 0))               # the clock never doubles a month
     assert len(batches(firm)) == 1
-    firm.engine.start(firm.member("priya"), "sbir-monthly")      # by hand: a second run, no refusal
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")      # by hand: a second run, no refusal
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     got = sorted(batches(firm), key=lambda x: x["run"])
     assert [x["run"] for x in got] == [0, 1, 2] and {x["period"] for x in got} == {"2026-12"}
     assert [x["title"].rsplit(": ", 1)[1] for x in got] == ["December 2026", "December 2026-1", "December 2026-2"]
@@ -601,14 +601,14 @@ def test_the_clock_opens_one_batch_a_month_and_a_start_by_hand_in_the_same_month
     assert names == ["sbir-2026-12-topics.json", "sbir-2026-12-1-topics.json", "sbir-2026-12-2-topics.json"]
     firm.engine._now = datetime(2027, 1, 1, 9, 0)
     firm.engine.tick(datetime(2027, 1, 1, 9, 0))                # the next month's slot: numbering starts again
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     jan = sorted((x for x in batches(firm) if x["period"] == "2027-01"), key=lambda x: x["run"])
     assert [x["title"].rsplit(": ", 1)[1] for x in jan] == ["January 2027", "January 2027-1"]
 
 
 def test_a_lead_s_start_comes_first_and_the_clock_after_it_adds_none_and_the_labels_come_from_one_function(firm):
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     firm.engine.tick(NOON)
     assert [x["run"] for x in batches(firm)] == [0]
     cf = firm._lib.config
@@ -618,22 +618,23 @@ def test_a_lead_s_start_comes_first_and_the_clock_after_it_adds_none_and_the_lab
 
 def test_only_a_lead_starts_it_by_hand_and_the_start_does_nothing_twice_when_the_clock_comes_after(firm):
     firm.engine._now = NOON
-    assert refused(lambda: firm.engine.start(firm.member("ethan"), "sbir-monthly"), Denied)
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    assert refused(lambda: firm.engine.start(firm.member("ethan"), "sbir-batch"), Denied)
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     firm.engine.tick(NOON)                                       # the clock's own start finds the month's batch and makes none
     assert len(batches(firm)) == 1
-    run = next(r for r in firm.engine.runs(limit=50) if r["workflow_id"] == "sbir-monthly" and r["started_by"] != "priya")
+    run = next(r for r in firm.engine.runs(limit=50) if r["workflow_id"] == "sbir-batch" and r["started_by"] != "priya")
     out = next(e["data"]["output"] for e in firm.db.events.find({"run_id": run["id"], "action": "action.ran"}))
     assert out["made"] is False and "already has its batch" in out["summary"]
+    assert run["status"] == "completed" and not run.get("record") and not firm.db.items.find_one({"run_id": run["id"], "status": {"$in": ["open", "claimed", "waiting"]}})   # it ends there: nobody is asked
 
 
 def test_a_settings_problem_is_said_in_words_and_the_lead_must_hold_the_role(firm):
     settings_with(firm, max_topics=0)
-    assert "the most topics is a whole number from 1 to 200" in refused(lambda: firm.engine.start(firm.member("priya"), "sbir-monthly"))[0]
+    assert "the most topics is a whole number from 1 to 200" in refused(lambda: firm.engine.start(firm.member("priya"), "sbir-batch"))[0]
     settings_with(firm, api="http://sbir.example/api")
-    assert "https address" in refused(lambda: firm.engine.start(firm.member("priya"), "sbir-monthly"))[0]
+    assert "https address" in refused(lambda: firm.engine.start(firm.member("priya"), "sbir-batch"))[0]
     settings_with(firm, lead="ethan")                              # Ethan holds no lead role: the starter, a lead, owns it
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     assert batches(firm)[0]["keeper"] == "priya"
 
 
@@ -709,7 +710,7 @@ def test_the_api_writes_what_it_was_narrowed_by_too(firm, monkeypatch):
     sols = standin_solicitations(firm)
     sbir_gov(firm, monkeypatch, FakeSbir({"DOE": [sols[0]]}), agencies=["DOE"], keywords=["python"])
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     firm._lib.collect.collect(firm, NOON)
     (b,) = batches(firm)
     assert b["narrowed_to"] == "Agencies: DOE · Programs: SBIR, STTR · Keywords: python"
@@ -740,7 +741,7 @@ def test_it_pages_through_the_public_api_one_page_a_tick_and_asks_for_open_solic
     fake = sbir_gov(firm, monkeypatch, FakeSbir({"DOE": [sols[0], sols[2]], "NSF": [sols[1]]}), agencies=["DOE", "NSF"])
     monkeypatch.setattr(firm._lib.config, "PAGE_ROWS", 1)
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     (b,) = batches(firm)
     ref = ref_of("SbirBatch", b)
     for n in range(4):
@@ -778,7 +779,7 @@ RECORDED_CSV = (
 def test_it_reads_the_websites_csv_first_in_one_read_and_asks_the_api_nothing(firm, monkeypatch):
     fake = sbir_gov(firm, monkeypatch, FakeSbir(), site=FakeSite(RECORDED_CSV), agencies=["DOE"])
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     (b,) = batches(firm)
     ref = ref_of("SbirBatch", b)
     out = firm._lib.collect.collect(firm, NOON)
@@ -803,7 +804,7 @@ def test_the_website_refusing_sends_the_batch_to_the_api_and_the_csv_is_not_aske
     fake = sbir_gov(firm, monkeypatch, FakeSbir({"DOE": [sols[0], sols[2]]}), agencies=["DOE"])   # the website refuses (no CSV)
     monkeypatch.setattr(firm._lib.config, "PAGE_ROWS", 1)
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     (b,) = batches(firm)
     ref = ref_of("SbirBatch", b)
     out = firm._lib.collect.collect(firm, NOON)
@@ -817,7 +818,7 @@ def test_the_website_refusing_sends_the_batch_to_the_api_and_the_csv_is_not_aske
 def started(h) -> str:
     """This month's one batch, opened by the lead and waiting for its topics."""
     h.engine._now = NOON
-    h.engine.start(h.member("priya"), "sbir-monthly")
+    h.engine.start(h.member("priya"), "sbir-batch")
     (b,) = batches(h)
     return ref_of("SbirBatch", b)
 
@@ -871,7 +872,7 @@ def test_a_csv_that_is_not_a_topic_export_is_a_failed_route_not_a_batch(firm, mo
     sols = standin_solicitations(firm)
     fake = sbir_gov(firm, monkeypatch, FakeSbir({"DOE": sols[:1]}), site=FakeSite(b"<html>maintenance</html>"), agencies=["DOE"])
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     firm._lib.collect.collect(firm, NOON)
     assert len(fake.calls) == 1 and len(fake.site.calls) == 1                           # tried, refused in words, then the API
 
@@ -892,7 +893,7 @@ def test_a_page_that_is_too_large_is_asked_again_smaller_and_is_not_a_failure(fi
     fake = sbir_gov(firm, monkeypatch, FakeSbir({"": sols}))
     fake.fail = outside.Failed("the reply is larger than the 2 MB allowed")
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     (b,) = batches(firm)
     ref = ref_of("SbirBatch", b)
     firm._lib.collect.collect(firm, NOON)
@@ -907,13 +908,13 @@ def test_a_second_month_leaves_out_what_an_earlier_batch_held_and_an_empty_month
     sols = standin_solicitations(firm)
     sbir_gov(firm, monkeypatch, FakeSbir({"DOE": [sols[0]], "NSF": [sols[1]]}), agencies=["DOE"])
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     firm._lib.collect.collect(firm, NOON)
     first = batches(firm)[0]
     assert first["topic_count"] == 3 and first["left_out"] == 0
     settings_with(firm, agencies=["DOE", "NSF"])
     firm.engine._now = datetime(2027, 1, 1, 9, 0)
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     for _ in range(2):
         firm._lib.collect.collect(firm, NOON)
     second = batches(firm)[1]
@@ -922,7 +923,7 @@ def test_a_second_month_leaves_out_what_an_earlier_batch_held_and_an_empty_month
     assert second["left_out"] == 3                                                  # DOE's three topics, held by December's batch
     # a third month with nothing new: closed by itself, saying so
     firm.engine._now = datetime(2027, 2, 1, 9, 0)
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     for _ in range(2):
         firm._lib.collect.collect(firm, NOON)
     third = batches(firm)[2]
@@ -946,7 +947,7 @@ def runs_of_the_month(h, how_many) -> list[str]:
     """That many runs of December, started one right after the other before the clock has collected any, in the order they were opened."""
     h.engine._now = NOON
     for _ in range(how_many):
-        h.engine.start(h.member("priya"), "sbir-monthly")
+        h.engine.start(h.member("priya"), "sbir-batch")
     return [ref_of("SbirBatch", b) for b in sorted(batches(h), key=lambda b: b["run"])]
 
 
@@ -987,7 +988,7 @@ def test_two_leads_who_start_a_run_at_the_same_moment_open_two_runs_with_a_numbe
     def start(who):
         try:
             at_once.wait(30)
-            firm.engine.start(firm.member(who), "sbir-monthly")
+            firm.engine.start(firm.member(who), "sbir-batch")
         except Exception as exc:  # noqa: BLE001 - shown by the assert below
             failed.append(exc)
     threads = [threading.Thread(target=start, args=(who,)) for who in ("priya", "sophie")]
@@ -1102,7 +1103,7 @@ def test_three_failed_reads_in_a_row_say_so_on_the_batch_and_ask_the_lead_for_th
     fake = sbir_gov(firm, monkeypatch)
     fake.fail = outside.Refused(403, "Forbidden")
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     (b,) = batches(firm)
     ref = ref_of("SbirBatch", b)
     for n in (1, 2):
@@ -1123,7 +1124,7 @@ def test_a_failure_that_is_not_the_service_s_is_counted_too_and_a_good_read_ends
     sols = standin_solicitations(firm)
     fake = sbir_gov(firm, monkeypatch, FakeSbir({"DOE": sols[:1]}), agencies=["DOE"])   # the agencies the organization follows are asked one at a time
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     (b,) = batches(firm)
     fake.fail = RuntimeError("SBIR.gov's answer was not what was asked")   # not the service's own refusal
     firm._lib.collect.collect(firm, NOON)
@@ -1136,7 +1137,7 @@ def test_a_failure_that_is_not_the_service_s_is_counted_too_and_a_good_read_ends
 def test_nothing_read_in_three_days_goes_to_the_export_too(firm, monkeypatch):
     monkeypatch.setattr(firm._lib.collect, "collect", lambda hub, now: {})              # the clock's collection reads nothing
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     (b,) = batches(firm)
     ref = ref_of("SbirBatch", b)
     firm.engine.tick(NOON + timedelta(days=1))
@@ -1152,7 +1153,7 @@ def to_load(h, monkeypatch, **settings):
     fake = sbir_gov(h, monkeypatch, **settings)
     fake.fail = outside.Failed("down")
     h.engine._now = NOON
-    h.engine.start(h.member("priya"), "sbir-monthly")
+    h.engine.start(h.member("priya"), "sbir-batch")
     (b,) = batches(h)
     for n in range(3):
         h._lib.collect.collect(h, NOON + timedelta(hours=n))   # each after the wait the last failure asked for
@@ -1211,7 +1212,7 @@ def timed_out(h, monkeypatch, fake=None):
     sols = standin_solicitations(h)
     fake = sbir_gov(h, monkeypatch, fake or FakeSbir({"DOE": sols}), agencies=["DOE"])   # each agency the organization follows is asked for in turn: one here
     h.engine._now = NOON
-    h.engine.start(h.member("priya"), "sbir-monthly")
+    h.engine.start(h.member("priya"), "sbir-batch")
     (b,) = batches(h)
     h.engine._now = NOON + timedelta(days=4)
     h.engine.tick(NOON + timedelta(days=4))                  # the wait times out and the module's own clock work runs after it
@@ -1239,7 +1240,7 @@ def test_a_batch_closed_without_review_holds_nothing_back_from_next_month(firm, 
     b = read(firm, ref)
     assert b["status"] == "released" and not b["topics"] and b["topic_count"] == 0
     firm.engine._now = datetime(2027, 1, 1, 9, 0)
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     firm._lib.collect.collect(firm, datetime(2027, 1, 1, 9, 5))
     january = batches(firm)[1]
     assert january["period"] == "2027-01" and january["topic_count"] == 10 and january["left_out"] == 0   # not dropped as held
@@ -1349,7 +1350,7 @@ def good_review(h, ref):
 
 def test_the_batch_s_status_is_true_while_it_is_collected_drafted_and_read(firm, monkeypatch):
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     (b,) = batches(firm)
     ref = ref_of("SbirBatch", b)
     assert read(firm, ref)["status"] == "draft" and stop(firm, ref) == "pending"      # collecting topics
@@ -2079,7 +2080,7 @@ def test_the_demo_makes_the_private_sbir_documents_space_and_a_started_batch_is_
     [space] = [s for s in team.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Documents"]
     assert space["private"] is True and sorted(space["reach_roles"]) == sorted(sbir_code(team).config.WORK_ROLES)   # the researcher agent's too, for its step about a batch
     assert not [s for s in team.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Submissions"]
-    team.engine.start(team.member("priya"), "sbir-monthly")
+    team.engine.start(team.member("priya"), "sbir-batch")
     [b] = batches(team)
     assert team.owner_chain(b)[-1] == f"DocumentSpace/{space['id']}"        # the month's batch is filed in SBIR Documents
 
@@ -2159,7 +2160,7 @@ def test_rejecting_writes_who_rejected_the_batch_and_why_in_its_summary(firm):
 def test_a_batch_with_no_topics_says_so_in_its_summary_and_is_released_with_no_one_signing(firm, monkeypatch):
     sbir_gov(firm, monkeypatch, FakeSbir({}), agencies=["DOE"])
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     for _ in range(2):
         firm._lib.collect.collect(firm, NOON)
     (b,) = batches(firm)
@@ -2178,7 +2179,7 @@ def test_a_batch_released_without_topics_names_who_released_it_and_why_in_its_su
     fake = sbir_gov(firm, monkeypatch)
     fake.fail = outside.Refused(403, "Forbidden")
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     (b,) = batches(firm)
     ref = ref_of("SbirBatch", b)
     for n in (1, 2, 3):
@@ -2448,7 +2449,7 @@ def test_the_test_organization_makes_no_batch_and_the_lead_starts_the_month_from
     assert all(s["private"] is True for s in spaces) and {s["name"]: sorted(s["reach_roles"]) for s in spaces} == {
         "SBIR Documents": sorted([*roles, "sbir-researcher", "sbir-reviewer"]), "SBIR Templates": roles}
     lb, priya = sbir_code(team), team.member("priya")
-    team.engine.start(priya, "sbir-monthly")     # as the lead does, from the SBIR space
+    team.engine.start(priya, "sbir-batch")     # as the lead does, from the SBIR space
     [b] = batches(team)
     assert b["period"] == lb.config.month_of(team) and b["keeper"] == "priya" and stop(team, ref_of("SbirBatch", b)) == "pending"
     lb.collect.collect(team, team.engine.now())            # the clock's collection, as the server's tick runs it
@@ -2562,7 +2563,7 @@ def test_a_reply_of_a_shape_nobody_expected_is_counted_as_a_failed_read_and_neve
     odd = {**sols[0], "solicitation_topics": [{**sols[0]["solicitation_topics"][0], "subtopics": "none"}, "not a topic", 7]}
     fake = sbir_gov(firm, monkeypatch, FakeSbir({"DOE": [odd, {**sols[1], "solicitation_topics": 7}]}), agencies=["DOE"])
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     (b,) = batches(firm)
     ref = ref_of("SbirBatch", b)
     firm._lib.collect.collect(firm, NOON)                                                  # a list that is not a list is none
@@ -2572,7 +2573,7 @@ def test_a_reply_of_a_shape_nobody_expected_is_counted_as_a_failed_read_and_neve
     sbir_gov(firm, monkeypatch, FakeSbir({"DOE": sols}), agencies=["DOE"])
     monkeypatch.setattr(firm._lib.source, "narrow", lambda *a, **k: (_ for _ in ()).throw(TypeError("a stranger's shape")))
     firm.engine._now = datetime(2027, 1, 1, 9, 0)
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     firm._lib.collect.collect(firm, datetime(2027, 1, 1, 9, 5))
     assert batches(firm)[1]["fetch_failures"] == 1 and not batches(firm)[1].get("fetch_error")
 
@@ -2593,7 +2594,7 @@ def test_a_rate_limit_is_waited_out_without_counting_and_a_failure_backs_off_bef
     sols = standin_solicitations(firm)
     fake = sbir_gov(firm, monkeypatch, FakeSbir({"": sols}))
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     (b,) = batches(firm)
     ref = ref_of("SbirBatch", b)
     fake.fail = outside.RateLimited(clock.utc(NOON, firm.engine.zone()) + timedelta(hours=2))
@@ -2621,7 +2622,7 @@ def test_removing_an_agency_mid_collection_starts_the_cursor_again_and_is_no_fai
     sols = standin_solicitations(firm)
     fake = sbir_gov(firm, monkeypatch, FakeSbir({"DOE": [sols[0]], "NSF": [sols[1]]}), agencies=["DOE", "NSF"])
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     (b,) = batches(firm)
     ref = ref_of("SbirBatch", b)
     firm._lib.collect.collect(firm, NOON)                                       # DOE read; NSF is next
@@ -2813,7 +2814,7 @@ def test_the_batch_page_hides_the_collectors_bookkeeping_until_a_read_has_failed
     fake = sbir_gov(firm, monkeypatch)
     fake.fail = outside.Refused(403, "Forbidden")
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     (b,) = batches(firm)
     ref = ref_of("SbirBatch", b)
     tok = token(firm, "priya")
@@ -2893,7 +2894,7 @@ def test_a_batch_names_next_only_the_state_its_work_reaches_and_its_board_has_no
     page = call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]
     assert read(firm, ref)["status"] == "draft"
     assert _stages(page) == [("past", "Being reviewed"), ("now", "Draft · Deciding on the draft"),
-                             ("future", "Picking what to research"), ("future", "Assigning topics"), ("future", "Being redrafted")]   # kept, dropped, or another draft
+                             ("future", "Being researched"), ("future", "Assigning topics"), ("future", "Being redrafted")]   # kept, dropped, or another draft
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     assert strip.count('class="wfs-do"') == 3 and 'class="wfs-act"' not in strip    # each answer on the stage it leads to
     assert "by its workflow" not in page and 'class="wfs-next"' not in page
@@ -3218,7 +3219,7 @@ def test_the_space_is_made_when_it_is_missing_as_a_document_space(firm):
     assert read(firm, ref)["title"] == "SBIR topics: December 2026"
     # found again next time, never made twice
     firm.engine._now = datetime(2027, 1, 1, 9, 0)
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     assert len([p for p in firm.records.search("DocumentSpace", limit=None) if p["name"] == "SBIR files"]) == 1
     second = [b for b in batches(firm) if b["period"] == "2027-01"][0]
     assert second["title"] == "SBIR topics: January 2027" and schema.ref_of(second["owned_by"]) == month_folders(firm, "2027-01")["topics"]
@@ -3281,7 +3282,8 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
     assert [edges[e]["label"] for e in ("keep", "keep-again")] == ["Keep it", "Keep it"]
     table = "Write the month's topics as a table in the batch's Word document"
     assert dos["keep"] == dos["keep-again"] == ["Say in the Word document who kept the review, and give each topic the analyst's fit and reason",
-                                                 f"{table}, with the analyst's fit, recommendation and reason"]
+                                                 f"{table}, with the analyst's fit, recommendation and reason",
+                                                 "See which topics are worth looking up on the web", "Go on to the assigning with nothing to research"]
     assert dos["drop"] == dos["drop-again"] == ["Make the batch's Word document the month's topics, in place of the review", table]
     assert dos["drafted"] == ["Write the draft review into the batch's Word document"]
     assert dos["redrafted"] == ["Write the second draft review into the batch's Word document, in place of the first"]
@@ -3330,8 +3332,8 @@ def test_a_changed_sbir_workflow_and_file_of_code_go_through_the_module_s_review
     hub = Hub(state, pack=str(ORG))
     install_with_people(hub)
     assert hub.pack_problem is None and "sbir.collect" in hub.pack.ticks and hub.overlay_overrides() == []
-    assert hub._active_row("workflow", "sbir-monthly") and hub._owner_of("workflow", "sbir-monthly") == "sbir"
-    defs.edit(mods / "sbir" / "workflows" / "sbir-monthly", lambda d: d.update(title="Open each month's SBIR batch"))
+    assert hub._active_row("workflow", "sbir-batch") and hub._owner_of("workflow", "sbir-batch") == "sbir"
+    defs.edit(mods / "sbir" / "workflows" / "sbir-batch", lambda d: d.update(title="Open each month's SBIR batch"))
     tell = mods / "sbir" / "lib" / "tell.py"
     tell.write_text(tell.read_text() + "\nREVIEWED_CHANGE = True\n")
     again = Hub(state)
@@ -3345,7 +3347,7 @@ def test_a_changed_sbir_workflow_and_file_of_code_go_through_the_module_s_review
         again.upgrade_module(again.member(owners[1]), "sbir")
     again.approve_module_code(again.member(owners[0]), "sbir")
     out = again.upgrade_module(again.member(owners[1]), "sbir")
-    assert {(d["kind"], d["id"]) for d in out["proposed"]} == {("workflow", "sbir-monthly")}   # proposed, for the other owner to approve
+    assert {(d["kind"], d["id"]) for d in out["proposed"]} == {("workflow", "sbir-batch")}   # proposed, for the other owner to approve
     after = Hub(state)
     assert after.pack_problem is None and not after.module_problems and "sbir.tell" in after.pack.actions
     assert sbir_code(after).tell.REVIEWED_CHANGE is True
@@ -3520,23 +3522,15 @@ def _start_by_hand(web, firm, who, wid):
 def test_starting_the_monthly_check_by_hand_lands_on_the_batch_it_opened_and_the_dialog_says_what_start_does(firm, web):
     from test_web import call
     firm.engine._now = NOON
-    code, dialog = call(web, "GET", "/start/sbir-monthly", token(firm, "priya"))
+    code, dialog = call(web, "GET", "/start/sbir-batch", token(firm, "priya"))
     assert code == 200
     first = re.search(r'<p class="muted">(.*?)</p>', dialog, re.S).group(1)
     assert first == "Opens a batch of new solicitation topics for review. The clock opens the month&#x27;s first on the 1st; starting it by hand opens the month&#x27;s next one (December 2026-1 once the month has one)."
-    code, where = _start_by_hand(web, firm, "priya", "sbir-monthly")
+    code, where = _start_by_hand(web, firm, "priya", "sbir-batch")
     (b,) = batches(firm)
     assert code == 303 and where == f"/records/SbirBatch/{b['id']}"        # the batch's page (no prefix: the gateway adds it), not the run's
-    # it is the one record the run's actions named: with two named (or none), the run's own page is where they go
-    app, priya = App(firm, dev=False), firm.member("priya")
-    run = next(r for r in firm.engine.runs(limit=20) if r["workflow_id"] == "sbir-monthly")
-    wf = firm.workflow("sbir-monthly")[0]
-    assert app._opened_href(priya, wf, run) == f"/records/SbirBatch/{b['id']}"
-    ctx = firm.db.runs.get(run["id"])["ctx"]
-    firm.db.runs.set(run["id"], {"ctx": {**ctx, "open": {**ctx["open"], "other": "SbirPackage/abc123"}}})
-    assert app._opened_href(priya, wf, run) is None
-    firm.db.runs.set(run["id"], {"ctx": {**ctx, "open": {"summary": "Nothing was made."}}})
-    assert app._opened_href(priya, wf, run) is None
+    (run,) = [r for r in firm.engine.runs(limit=20) if r["workflow_id"] == "sbir-batch"]            # one run: it made the batch and is about it
+    assert run["record"] == f"SbirBatch/{b['id']}" and run["status"] == "running" and run["started_by"] == "priya"
 
 
 # --------------------------------------------------------------------------------- released records are final, withdrawals discard
@@ -3681,7 +3675,7 @@ def _waits(page: str) -> str:
 
 def test_the_batch_s_strip_shows_its_stages_in_each_of_them_and_says_what_it_waits_for_and_who(firm, web, monkeypatch):
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-batch")
     (b,) = batches(firm)
     ref = ref_of("SbirBatch", b)
     page = lambda: call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]      # noqa: E731
@@ -3711,8 +3705,7 @@ def test_the_batch_s_strip_shows_its_stages_in_each_of_them_and_says_what_it_wai
     shown = call(web, "GET", f"/records/{ref}/workflow", token(firm, "priya"))[1]
     dialog = re.findall(r'<li class="wfs-(past|now|future)"[^>]*>(?:<span class="visually-hidden">Now: </span>)?'
                         r'(?:<span class="wfs-ring">)?<span class="loz[^"]*">([^<]*)</span>', shown.split('wfs-stages', 1)[1])
-    assert dialog == [("past", w) for w in ("Collecting topics", "Being reviewed", "Deciding on the draft", "Picking what to research",
-                                            "Assigning topics")] + [("now", "Released")]
+    assert dialog == [("past", w) for w in ("Collecting topics", "Being reviewed", "Deciding on the draft", "Assigning topics")] + [("now", "Released")]
 
 
 def test_a_batch_off_the_main_course_shows_the_stage_it_is_at_in_its_place(firm, monkeypatch):
@@ -3747,7 +3740,7 @@ def test_the_batch_header_is_a_key_and_a_title_with_its_status_only_in_the_strip
 def test_the_clock_s_collection_fails_in_words_when_every_agency_is_retired_and_the_lead_is_still_the_one_the_settings_name(firm, monkeypatch):
     sbir_gov(firm, monkeypatch, FakeSbir({}), lead="daniel")
     firm.engine._now = NOON
-    firm.engine.start(firm.member("priya"), "sbir-monthly")                   # a batch waits for its topics
+    firm.engine.start(firm.member("priya"), "sbir-batch")                   # a batch waits for its topics
     me = {"id": "pack:sbir-tests", "kind": "automation", "name": "Demo", "status": "active"}
     firm.create_record(me, "Agency", {"name": "Department of Energy", "identifier": "DOE", "responsible": "priya", "retired": True})
     with pytest.raises(ValueError) as e:                                                 # not a silent skip: the engine counts it and tells the escalation role

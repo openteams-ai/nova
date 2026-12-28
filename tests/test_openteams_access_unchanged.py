@@ -15,8 +15,7 @@ NEWER_HERE = NEWER + (
     "exit:sbir-submission/check-again:",
     "exit:sbir-submission/use-this:", "exit:sbir-submission/new-template:",
     "exit:sbir-submission/withdraw-missing:",   # the submission's finding of its template and Template missing
-    "exit:sbir-batch/nothing-to-research:", "exit:sbir-batch/to-look-up:",   # #464: Nova's own ways past and to the web research
-    "exit:sbir-batch/researched:",   # and the researcher agent's, which its group alone takes
+    "exit:sbir-batch/researched:",   # #464: the researcher agent's, which its group alone takes
     "exit:sbir-submission/researched:", "exit:sbir-submission/research-again:",
     "exit:sbir-submission/without-research:",   # #464: the deep research before the fill
     "exit:sbir-submission/score:", "exit:sbir-submission/verify:",
@@ -46,6 +45,8 @@ def as_called_now(action: str) -> str:
         if kind in ("exit", "workflow") and rest.startswith(old):
             action = f"{kind}:{new}{rest.removeprefix(old)}"
             break
+    if action == "workflow:sbir-monthly:start":   # the clock or a lead starts the batch's own workflow (#535)
+        return "workflow:sbir-batch:start"
     was = "exit:sbir-submission/filled:"   # the way out of the fill: its list is the work's own, now that the fill is done in order (#535)
     return "exit:sbir-submission/fill:" + action.removeprefix(was) if action.startswith(was) else action
 

@@ -23,11 +23,10 @@ sign = ["sarah", "sophie", "daniel"]   # who types a passphrase on camera (accep
 ack = ["sarah", "ethan", "chloe", "sophie", "daniel"]
 # dev is left to the build: a rehearsal skips passphrases; the final take must not be in dev mode (D2 of #173)
 
-# The nested strip (DIRECTIONS.md, "A nested strip"): the monthly check, its batch and a submission, each level with its
+# The nested strip (DIRECTIONS.md, "A nested strip"): the month's batch and a submission, each level with its
 # workflow's own words (modules/sbir/workflows), on the happy path: a state's label, or the phase several states share
 # (Research), as a record's own page names them.
 track = [
-  {name = "Monthly check", stages = ["The month began", "Batch opened"]},
   {name = "Batch", stages = ["Collecting topics", "Being reviewed", "Deciding on the draft", "Assigning topics", "Released"]},
   {name = "Submission", stages = ["Research", "Being filled", "Agent review", "With the SME", "Management review", "With document control", "Released, to submit"]},
 ]
@@ -121,19 +120,12 @@ between_at = 8
 kind = "workflow"
 title = "SBIR proposals: the whole workflow"
 between = "Agents draft. People decide and sign. Nova keeps the record."
-reveal = [2, 2, 3, 3, 4, 4, 4, 5, 5, 6, 6, 7, 7, 8, 9]
+reveal = [2, 3, 4, 4, 4, 5, 5, 6, 6, 7, 7, 8, 9]
 between_at = 10
 
 [[scene.3.card.lanes]]
-name = "Monthly check"
-states = [
-  {name = "The month began", who = "hub", does = "on a schedule"},
-  {name = "Batch opened", who = "hub", does = ""},
-]
-
-[[scene.3.card.lanes]]
 name = "SBIR batch"
-sub = "one a month"
+sub = "one a month, on a schedule"
 states = [
   {name = "Collecting topics", who = "hub", does = "from SBIR.gov"},
   {name = "Being reviewed", who = "agent", does = "drafts a review"},
@@ -157,17 +149,17 @@ states = [
 ]
 
 [scene.4]
-# The lead starts the month by hand, off camera (Start work → "Check for new topics": the clock would on the 1st, 09:00). Then
+# The lead starts the month by hand, off camera (Start work → "Review a month's new topics": the clock would on the 1st, 09:00). Then
 # the workflow's schedule and the skill the analyst agent is given, on camera.
 prep = [
   {goto = "/", once = true},
   {click = "Start work", dialog = true, once = true},
-  {click = "Check for new topics", dialog = true, once = true},
+  {click = "Review a month's new topics", dialog = true, once = true},
   {click = "css=dialog[open] button.primary", nav = true, once = true},
-  {goto = "/workflows/sbir-monthly"},
+  {goto = "/workflows/sbir-batch"},
 ]
 steps = [
-  {at = 1, stage = "The month began", level = "Monthly check"},
+  {at = 1, stage = "Collecting topics", level = "Batch"},
   {at = 1, lower = "Whitepaper: an Op, triggered on a schedule"},
   {at = 1, box = 1, on = "row=On schedule"},
   {at = 2, after = true, unbox = "all"},
@@ -189,7 +181,6 @@ prep = [
   {goto = "/"},
 ]
 steps = [
-  {at = 1, stage = "Batch opened", level = "Monthly check"},
   {at = 1, stage = "Deciding on the draft", level = "Batch"},
   {at = 1, lower = "Whitepaper: a Cog drafts, a Gate decides"},
   {at = 1, point = "Read the review, then keep it"},
@@ -444,8 +435,7 @@ steps = [
 # Daniel, on the submission: History, then the organization's Track.
 prep = [{switch = "daniel", to = "/SBIR-1"}]
 steps = [
-  {at = 1, track = true, stage = "Batch opened", level = "Monthly check"},
-  {at = 1, stage = "Released", level = "Batch"},
+  {at = 1, track = true, stage = "Released", level = "Batch"},
   {at = 1, stage = "Released, to submit", level = "Submission"},
   {at = 1, lower = "Whitepaper: the Track"},
   {at = 1, click = "css=a[href*='tab=history']", nav = true},

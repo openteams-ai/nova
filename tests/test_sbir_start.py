@@ -15,10 +15,10 @@ from test_web import call, token
 
 
 def test_the_sbir_types_name_the_workflow_that_makes_them(firm):
-    assert firm.record_type("SbirBatch").made_by["workflow"] == "sbir-monthly"
+    assert firm.record_type("SbirBatch").made_by["workflow"] == "sbir-batch"
     assert firm.record_type("SbirPackage").made_by["workflow"] == "sbir-batch"
     assert schema.made_only_by_workflow(firm.record_type("SbirBatch")) == firm.record_type("SbirBatch").made_by["says"]
-    assert firm.workflow("sbir-monthly") and firm.workflow("sbir-batch")   # each names a workflow that is there
+    assert firm.workflow("sbir-batch") and firm.workflow("sbir-batch")   # each names a workflow that is there
     assert firm.record_type("Document").made_by is None                                         # a document is made by hand
 
 
@@ -45,7 +45,7 @@ def test_start_offers_no_bare_sbir_batch_or_submission_and_nothing_made_by_hand_
     assert firm.may_create(priya, "Document")
     # the form of one says who makes it, instead of an empty form
     code, page = call(web, "GET", "/records/SbirBatch/new", tok)
-    assert code == 403 and "made by a workflow" in page and "Check for new topics" in page
+    assert code == 403 and "made by a workflow" in page and "Review a month&#x27;s new topics" in page
     # and nobody makes one by hand any other way
     space = firm.records.search("DocumentSpace", limit=None)[0]
     with pytest.raises(Denied) as e:
@@ -58,17 +58,17 @@ def test_start_offers_no_bare_sbir_batch_or_submission_and_nothing_made_by_hand_
 def test_start_lists_only_what_can_be_started_from_it_with_each_description_whole(firm, web):
     tok = token(firm, "priya")
     page = call(web, "GET", "/start", tok)[1]
-    wf = firm.workflow("sbir-monthly")[0]
+    wf = firm.workflow("sbir-batch")[0]
     said = " ".join(wf.summary.split())
-    assert wf.title in page and 0 < len(said) <= 200 and said.startswith("Opens a batch of new solicitation topics")   # short: says what it does
+    assert wf.title.replace("'", "&#x27;") in page and 0 < len(said) <= 200 and said.startswith("Opens a batch of new solicitation topics")   # short: says what it does
     shown = " ".join(" ".join(wf.summary.split()).split())
     text = re.sub(r"<[^>]+>", "", page).replace("&#x27;", "'").replace("&amp;", "&").replace("&quot;", '"')
     assert shown in " ".join(text.split())                                    # whole: no ellipsis
     # work about a record that is there is started on that record: its names make no sense in a list
-    for title in ("Use this template", "Fill in its fields", "Make a template from this folder", "Review a month's new topics"):
+    for title in ("Use this template", "Fill in its fields", "Make a template from this folder", "Take an SBIR submission to the agency&#x27;s answer"):
         assert title not in page, title
     for w in firm.workflows():
-        if w["workflow"].record and not w["workflow"].new_record:
+        if w["workflow"].record and not (w["workflow"].new_record or w["workflow"].makes):
             assert f'href="/start/{w["workflow"].id}"' not in page
 
 
@@ -119,16 +119,16 @@ def test_only_a_run_of_its_own_workflow_makes_a_record_that_names_one(firm):
     priya = firm.member("priya")
     space = firm.records.search("DocumentSpace", limit=None)[0]
     folder = firm.create_record(priya, "DocumentFolder", {"title": "Submissions", "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
-    ref = opened(firm)                                                   # the monthly run made the batch
+    ref = opened(firm)                                                   # its own run made the batch
     other = next(r for r in firm.engine.runs(record=ref, limit=50) if r["workflow_id"] == "sbir-batch")
     fref = f"DocumentFolder/{folder['id']}"
     data = {"title": "Sensor topic", "topic_number": "DEMO-1", "batch": {"reference": ref}, "parent": {"reference": fref}, "owned_by": {"reference": fref}, "keeper": "ethan"}
     firm.create_record(NOVA, "SbirPackage", data, run_id=other["id"], start_workflow=False)          # its workflow's own run: fine
-    monthly = next(r for r in firm.engine.runs(limit=50) if r["workflow_id"] == "sbir-monthly")
+    copying = firm.engine.start(priya, "dms-folder-to-template", record=fref, inputs={"where": f"DocumentSpace/{space['id']}", "title": "A template"})
     with pytest.raises(Denied):                                          # a run of any other workflow is not
-        firm.create_record(NOVA, "SbirPackage", data, run_id=monthly["id"], start_workflow=False)
+        firm.create_record(NOVA, "SbirPackage", data, run_id=copying["id"], start_workflow=False)
     with pytest.raises(Denied):
-        firm.create_record(NOVA, "SbirBatch", {"title": "Another", "period": "2027-01", "owned_by": {"reference": fref}}, run_id=other["id"])
+        firm.create_record(NOVA, "SbirBatch", {"title": "Another", "period": "2027-01", "owned_by": {"reference": fref}}, run_id=copying["id"])
 
 
 def test_a_template_made_from_a_folder_holding_a_batch_holds_a_plain_document_and_starts_no_batch_workflow(firm):
@@ -185,3 +185,23 @@ def test_whether_start_has_anything_stops_at_the_first_and_is_worked_once_for_a_
     assert app.has_start(req) is True and len(calls) <= 3
     seen = len(calls)
     assert app.has_start(req) is True and len(calls) == seen              # asked once for the request
+
+
+def test_who_could_start_the_monthly_check_may_start_the_batch_s_own_workflow(firm):
+    """Its own list named who starts sbir-monthly, which is gone: the module's upgrade carries it over, once, and leaves a list there is."""
+    def starters():
+        return firm.workflow_lists("sbir-batch")["start"]
+
+    def upgrade():
+        firm._defs_reset()
+        firm.db.set_setting("pack_upgrades_done", [u for u in firm.db.get_setting("pack_upgrades_done") or [] if u != "sbir-6-batch-list"])
+        firm.run_pack_upgrades()
+    assert starters() == ["sbir-lead"]
+    firm.authz.write([("workflow:sbir-monthly", "starter", "group:sbir-manager#member")])
+    upgrade()
+    assert starters() == ["sbir-lead"]
+    firm.authz.delete([("workflow:sbir-batch", "starter", "group:sbir-lead#member")])
+    upgrade()
+    assert starters() == ["sbir-manager"]
+    sbir = next(m for m in firm.pack.modules if m.id == "sbir")
+    assert "sbir-monthly" in sbir.organization["replaces"] and "sbir-monthly" not in {w["workflow"].id for w in firm.workflows()}

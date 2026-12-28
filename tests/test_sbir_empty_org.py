@@ -68,7 +68,7 @@ def test_installing_the_organization_makes_no_people_and_no_sbir_records(empty):
 
 def test_the_first_month_makes_both_spaces_and_a_plain_batch_document_for_the_one_lead(empty):
     person(empty, "lena")
-    empty.engine.start(empty.member("lena"), "sbir-monthly")
+    empty.engine.start(empty.member("lena"), "sbir-batch")
     (batch,) = batches(empty)
     assert batch["period"] == "2026-12" and batch["keeper"] == "lena" and batch["status"] == "draft"   # the only lead keeps it
     spaces = {s["name"]: s for s in empty.records.search("DocumentSpace", limit=None)}
@@ -115,14 +115,14 @@ def test_no_one_in_the_lead_group_stops_the_run_and_a_lead_added_later_opens_the
     assert batches(empty) == []
     assert "nobody is in the SBIR lead group" in str(stuck_notice(empty))
     person(empty, "lena")
-    empty.engine.start(empty.member("lena"), "sbir-monthly")   # the person who mends it tries the month again
+    empty.engine.start(empty.member("lena"), "sbir-batch")   # the person who mends it tries the month again
     assert [b["keeper"] for b in batches(empty)] == ["lena"]
 
 
 def test_a_lead_who_starts_the_month_keeps_it_when_there_are_several_and_none_named(empty):
     person(empty, "lena")
     person(empty, "mark")
-    empty.engine.start(empty.member("mark"), "sbir-monthly")
+    empty.engine.start(empty.member("mark"), "sbir-batch")
     assert [b["keeper"] for b in batches(empty)] == ["mark"]
 
 
@@ -130,7 +130,7 @@ def test_a_named_lead_who_is_not_in_the_group_is_no_lead(empty):
     person(empty, "lena")
     person(empty, "ruth", ["sbir-sme"])
     name_the_lead(empty, "ruth")
-    empty.engine.start(empty.member("lena"), "sbir-monthly")
+    empty.engine.start(empty.member("lena"), "sbir-batch")
     assert [b["keeper"] for b in batches(empty)] == ["lena"]
 
 

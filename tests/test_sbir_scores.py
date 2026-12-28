@@ -771,6 +771,6 @@ def test_an_organization_whose_lists_name_the_old_exits_keeps_who_does_what(fill
     assert lists() == {**pieces, "verify": ["sbir-lead"]}
     assert [a["id"] for a in h.engine.agents_that_could(h.workflow(WF)[0].step("score"))] == [REVIEWER]
     sbir = next(m for m in h.pack.modules if m.id == "sbir")
-    assert sbir.organization["replaces"] == ["sbir-score-again"] and not {"sbir-score-again"} & {w["workflow"].id for w in h.workflows()}   # an upgrade ends the runs of it there are
+    assert "sbir-score-again" in sbir.organization["replaces"] and not {"sbir-score-again"} & {w["workflow"].id for w in h.workflows()}   # an upgrade ends the runs of it there are
     assert h.carry_exit_lists(act, WF, {"score": "scored", "nowhere": "scored"}) == 0            # once, and never for what the workflow has not
     assert h.verify()["ok"] if "ok" in h.verify() else h.verify()["events"]

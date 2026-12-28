@@ -73,3 +73,12 @@ def upgrade_review_lists(hub, actor):
 def upgrade_analyst_lists(hub, actor):
     """sbir-5-analyst-lists: the same for the fill, a state done in order since sbir 7."""
     return _carry(hub, actor, "fill", {"fill": "filled"})
+
+
+def upgrade_batch_list(hub, actor):
+    """sbir-6-batch-list: the clock or a lead starts the batch's own workflow, with no workflow before it, so who may start sbir-monthly may start that one."""
+    try:
+        wf, _ = hub.workflow("sbir-batch")
+    except Exception:  # noqa: BLE001 - not in force yet, whatever the reason
+        return None
+    return {"lists": hub.carry_exit_lists(actor, "sbir-batch", {":start": "sbir-monthly:start"})} if wf.makes else None

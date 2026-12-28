@@ -1,26 +1,24 @@
 {
   "id": "sbir-batch",
   "title": "Review a month's new topics",
-  "summary": [
-    "A month's batch of new topics, from collected to released. The clock collects the topics (or, when SBIR.gov does not",
-    "answer, the lead attaches the month's export and loads it); the analyst agent drafts a review of them against what the company",
-    "has done (its own controlled documents), and its review is written into the batch's Word document at once, under a note that says",
-    "who drafted it (an agent's is marked as not checked by a person); the lead reads it there and keeps it (what they changed in it stays), has it redrafted once (the new draft",
-    "replaces it; the first stays in the History), or drops it. When the lead keeps it, the researcher agent looks up on the web each topic it rated",
-    "strong or possible (it is given only what the agency published), and what it found is added to the end of the document, marked as not checked. Then the lead picks an SME in the Assignee drop-down of each topic to pursue, in",
-    "the table of topics in the batch's Word document, and accepts the batch, which makes a submission (a package of the released submission template's documents, filled by the analyst agent) for each",
-    "assigned topic and writes its key in the table; or rejects the whole batch. Every way the",
-    "batch ends releases it, signed by the lead (accepted, rejected, or closed without topics), or by the workflow when a month found no",
-    "new topics, and puts the month's summary into its Word document, right after the note. The batch is",
-    "a controlled document: it is a draft while the analyst and the lead work and released when it closes, and where the work is now is the",
-    "step or task that is open (the states between draft and released are stops of this workflow, not statuses). The agent only drafts: its",
-    "words are text a stranger wrote, so they go only into the draft batch's own Word document, marked so, and nothing is made or moved",
-    "before the lead decides."
-  ],
+  "summary": "Opens a batch of new solicitation topics for review. The clock opens the month's first on the 1st; starting it by hand opens the month's next one (December 2026-1 once the month has one).",
   "record": "SbirBatch",
+  "trigger": {
+    "schedule": "monthly 1 09:00",
+    "start_guard": "sbir.start"
+  },
   "start": {
     "to": "pending",
-    "label": "Batch opened"
+    "label": "Batch opened",
+    "makes": "open",
+    "remark": "Started with no record, by the clock or by a lead: its first act makes the month's batch, and the run is about it from then on. The clock finds the month's batch there already when a lead was first, and the run ends.",
+    "do": [
+      {
+        "id": "open",
+        "title": "Open this month's batch",
+        "action": "sbir.open-batch"
+      }
+    ]
   },
   "state": [
     {
@@ -310,21 +308,6 @@
       ]
     },
     {
-      "id": "to-research",
-      "label": "Picking what to research",
-      "tone": "waiting",
-      "help": "Nova looks for topics the kept review rated strong or possible: on to the researcher agent when there are any, straight on to assigning the topics when there are none, when there is no researcher agent, or when agents cannot search the web on this server (a comment on the batch says which).",
-      "work": [
-        {
-          "id": "pick",
-          "title": "See which topics are worth looking up on the web",
-          "kind": "automation",
-          "action": "sbir.pick-research",
-          "params": {}
-        }
-      ]
-    },
-    {
       "id": "researching",
       "label": "Being researched",
       "tone": "active",
@@ -547,7 +530,7 @@
       "id": "keep",
       "label": "Keep it",
       "from": "to-keep",
-      "to": "to-research",
+      "to": "researching",
       "do": [
         {
           "id": "file",
@@ -631,6 +614,18 @@
               }
             ]
           }
+        },
+        {
+          "id": "pick",
+          "title": "See which topics are worth looking up on the web",
+          "action": "sbir.pick-research",
+          "params": {}
+        },
+        {
+          "id": "no-research",
+          "title": "Go on to the assigning with nothing to research",
+          "to": "under-review",
+          "when": "pick.topics == 0"
         }
       ]
     },
@@ -754,7 +749,7 @@
       "id": "keep-again",
       "label": "Keep it",
       "from": "to-keep-again",
-      "to": "to-research",
+      "to": "researching",
       "do": [
         {
           "id": "file-again",
@@ -838,6 +833,18 @@
               }
             ]
           }
+        },
+        {
+          "id": "pick-again",
+          "title": "See which topics are worth looking up on the web",
+          "action": "sbir.pick-research",
+          "params": {}
+        },
+        {
+          "id": "no-research-again",
+          "title": "Go on to the assigning with nothing to research",
+          "to": "under-review",
+          "when": "pick-again.topics == 0"
         }
       ]
     },
@@ -926,20 +933,6 @@
           }
         }
       ]
-    },
-    {
-      "id": "nothing-to-research",
-      "label": "Nothing to look up on the web",
-      "from": "to-research",
-      "to": "under-review",
-      "when": "pick.topics == 0"
-    },
-    {
-      "id": "to-look-up",
-      "label": "Topics to look up on the web",
-      "from": "to-research",
-      "to": "researching",
-      "remark": "Taken when the edge above does not hold: the way out of an automated state is the first edge, in the order written, whose condition holds, so this one needs none; it has none so that the strip draws the whole course through the research."
     },
     {
       "id": "researched",
@@ -1076,7 +1069,21 @@
     }
   ],
   "remark": [
-    "The stops (pending, to-load, drafting, to-keep, redrafting, to-keep-again, to-research, researching, under-review) are not values of a controlled document's status:",
+    "A month's batch of new topics, from collected to released. The clock collects the topics (or, when SBIR.gov does not",
+    "answer, the lead attaches the month's export and loads it); the analyst agent drafts a review of them against what the company",
+    "has done (its own controlled documents), and its review is written into the batch's Word document at once, under a note that says",
+    "who drafted it (an agent's is marked as not checked by a person); the lead reads it there and keeps it (what they changed in it stays), has it redrafted once (the new draft",
+    "replaces it; the first stays in the History), or drops it. When the lead keeps it, the researcher agent looks up on the web each topic it rated",
+    "strong or possible (it is given only what the agency published), and what it found is added to the end of the document, marked as not checked. Then the lead picks an SME in the Assignee drop-down of each topic to pursue, in",
+    "the table of topics in the batch's Word document, and accepts the batch, which makes a submission (a package of the released submission template's documents, filled by the analyst agent) for each",
+    "assigned topic and writes its key in the table; or rejects the whole batch. Every way the",
+    "batch ends releases it, signed by the lead (accepted, rejected, or closed without topics), or by the workflow when a month found no",
+    "new topics, and puts the month's summary into its Word document, right after the note. The batch is",
+    "a controlled document: it is a draft while the analyst and the lead work and released when it closes, and where the work is now is the",
+    "step or task that is open (the states between draft and released are stops of this workflow, not statuses). The agent only drafts: its",
+    "words are text a stranger wrote, so they go only into the draft batch's own Word document, marked so, and nothing is made or moved",
+    "before the lead decides.",
+    "The stops (pending, to-load, drafting, to-keep, redrafting, to-keep-again, researching, under-review) are not values of a controlled document's status:",
     "the batch is a draft through all of them, and the edges that close it move it to released. The record page's strip shows the open stop."
   ]
 }

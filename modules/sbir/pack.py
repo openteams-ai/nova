@@ -9,7 +9,7 @@ Word document, keep it or drop it, pick the topics to research on the web and wr
 submission's documents with the analyst's answers, write the closed batch's summary into its Word document, tell the lead and the managers of a withdrawal
 or the agency's answer),
 ``PROVIDERS`` (what the analyst is shown: the topics, framed as words from outside, and a submission's kept review; what the researcher is shown: the topics alone), ``GUARDS`` (the hard
-rules on its drafts and on a person's decisions on them, and the monthly start's own words), ``STANDINS`` (the model-free analyst),
+rules on its drafts and on a person's decisions on them, and the own words of a batch's start), ``STANDINS`` (the model-free analyst),
 ``TICKS`` (the collection, every 60 seconds, one ask at a time), ``PAGES`` (the open topics and the submissions, by closing date; what is
 still open in each submission), ``PANELS`` (the same on a submission's own page), ``OUTSIDE`` and ``UNREAD``. The other files, in ``lib/``, hold what these call.
 
@@ -433,4 +433,5 @@ UPGRADES = {
     "sbir-3-reviewer-reach": lib.upgrades.upgrade_reviewer_reach,
     "sbir-4-review-lists": lib.upgrades.upgrade_review_lists,
     "sbir-5-analyst-lists": lib.upgrades.upgrade_analyst_lists,
+    "sbir-6-batch-list": lib.upgrades.upgrade_batch_list,
 }

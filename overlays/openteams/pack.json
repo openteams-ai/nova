@@ -1,7 +1,7 @@
 {
-  "version": "57",
+  "version": "58",
   "base": "base",
-  "requires": ["dms>=89", "sbir>=7"],
+  "requires": ["dms>=89", "sbir>=8"],
   "hand_over": [
     {
       "to": "dms",
@@ -534,6 +534,7 @@
         "start": ["document-author"]
       },
       "sbir-batch": {
+        "start": ["sbir-lead"],
         "exits": {
           "loaded": ["sbir-lead"],
           "close": ["sbir-lead"],
@@ -548,9 +549,6 @@
           "accept": ["sbir-lead"],
           "reject-all": ["sbir-lead"]
         }
-      },
-      "sbir-monthly": {
-        "start": ["sbir-lead"]
       },
       "sbir-solicitation": {
         "exits": {

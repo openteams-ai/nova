@@ -30,7 +30,7 @@ VIDEOS = ROOT / "marketing" / "videos"
 FIXTURES = VIDEOS / "fixtures"
 DIRECTIONS = VIDEOS / "directions" / "openteams-ceo.toml"
 SCENES = 15   # of the script the directions follow, which its author has not yet put on main
-WORKFLOWS = {"Monthly check": "sbir-monthly", "Batch": "sbir-batch", "Submission": "sbir-submission"}
+WORKFLOWS = {"Batch": "sbir-batch", "Submission": "sbir-submission"}
 RECORDS = {"Batch": "SBIRB-1", "Submission": "SBIR-1"}
 
 
