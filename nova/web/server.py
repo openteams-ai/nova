@@ -103,6 +103,7 @@ from .definitions_pages import HELP_REMARK, DefinitionPages
 from .flow_details import FlowDetails
 from .structure_pages import StructurePages
 from .type_preview import TypePreview
+from . import viewport
 from .search_pages import SearchPages
 from .policy_pages import PolicyPages
 from .access_pages import AccessPages
@@ -421,12 +422,15 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             SIGNED_IN_THROUGH.set(None)
 
     STATIC = {"/static/app.css": ("text/css; charset=utf-8", CSS), "/static/app.js": ("text/javascript; charset=utf-8", JS),
-              "/static/nova.svg": ("image/svg+xml", ICON_SVG)}
+              "/static/nova.svg": ("image/svg+xml", ICON_SVG),
+              viewport.SCRIPT_PATH: ("text/javascript; charset=utf-8", viewport.page_script())}
 
     def _dispatch(self, method, path, query, is_api, req, headers):
         if method == "GET" and path in self.STATIC:
             ctype, text = self.STATIC[path]
             return 200, {"Content-Type": ctype, "Cache-Control": "no-cache"}, text.encode()
+        if method == "GET" and path == viewport.FRAME_PATH:  # the sealed frame's document: no data, and a policy of its own
+            return 200, *viewport.frame()
         if method == "GET" and path.startswith("/static/vendor/"):  # the vendored scripts (nova/web/vendor), by digest
             script = vendor_scripts().get(path.rpartition("/")[2])
             if script is not None:
