@@ -40,7 +40,7 @@ import threading
 from collections import OrderedDict
 
 from . import fields as fieldmod
-from . import acting, export, keep, mcp_names, mcp_several, query, schema, sources, visibility, web_access
+from . import acting, export, keep, mcp_moves, mcp_names, mcp_several, query, schema, sources, visibility, web_access
 from . import views as viewmod
 from .db import utcnow
 from .hub import Conflict, Denied, HubError, Invalid, NotFound
@@ -393,15 +393,16 @@ def left_its_start(rt: schema.RecordType, member: dict, rec: dict) -> str | None
 
 
 def moves_for(rt: schema.RecordType, member: dict) -> list[dict]:
-    """The lifecycle moves this member may make by hand: none reserved to workflows, none into force for agents, and
-    none at all for an agent (a person takes a record on from its start: :func:`left_its_start`)."""
+    """The lifecycle moves this member may make by hand over MCP: none reserved to workflows, none a person signs or that
+    puts the record into force (a person makes it on the record's page), and none at all for an agent (a person takes a
+    record on from its start: :func:`left_its_start`)."""
     if member.get("kind") == "agent":
         return []
     out = []
     for t in (rt.lifecycle or {}).get("transition", []):
         if t["by"] == "workflow":
             continue
-        if acts_as_agent(member) and puts_in_force(rt, t):
+        if t.get("sign") or puts_in_force(rt, t):
             continue
         out.append(t)
     return out
@@ -520,6 +521,7 @@ VERSION_PROP = {"type": "string", "description": "the version you read (meta.ver
                                                  "since is never overwritten"}
 READ = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 WRITE = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False}
+PUT_RIGHT = ("update", "move_to_place")  # never destructive: the version before is kept, and a place is moved back to
 CHANGE = {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False}
 
 
@@ -556,7 +558,7 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
     def add(t):
         if t["name"] not in names and len(t["name"]) <= 128:
             names.add(t["name"])
-            out.append(t)
+            out.append({**t, "annotations": {**t["annotations"], "destructiveHint": False}} if t["_call"][0] in PUT_RIGHT else t)
     for rt in _types(hub, sid):
         n, lab, pl = slug(rt.id), rt.label, rt.plural
         if not hub.may_read(member, rt.id):
@@ -630,7 +632,9 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                                      ["id", "version", "to"]),
                  "annotations": {**CHANGE, "title": f"Change the kind of {schema.a_an(lab.lower())}"},
                  "_call": ("change_kind", rt.id)})
-        moves = moves_for(rt, member)
+        hand = moves_for(rt, member)
+        edges = mcp_moves.by_task(hub, rt) if member.get("kind") == "person" else []
+        moves = [*hand, *edges]
         if moves:
             need = []
             for t in moves:
@@ -639,16 +643,20 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                 must = [rt.field(x)["name"] for x in t["requires"] if rt.field(x)]
                 need.append(f"{t['label']}: {frm} -> {t['to']}"
                             + (f" (fields: {', '.join(extra)})" if extra else "")
-                            + (f" (must be filled: {', '.join(must)})" if must else ""))
-            mfields = [f for f in fs if any(f["name"] in t["asks"] for t in moves)]
+                            + (f" (must be filled: {', '.join(must)})" if must else "")
+                            + (" (finishes the open task)" if t in edges else "")
+                            + (" (cannot be taken back)" if mcp_moves.for_good(rt, t) else ""))
+            mfields = [f for f in fs if any(f["name"] in t["asks"] for t in hand) and f["name"] not in mcp_moves.ARGUMENTS]
             mprops, _ = _fields_props(hub, mfields, all_optional=True)
-            mprops = {"id": ID_PROP, "version": VERSION_PROP,
-                      "to": {"type": "string", "enum": sorted({t["to"] for t in moves}), "description": "the state"},
-                      **mprops, "comment": {"type": "string", "description": "why (kept when the move asks for one)"}}
+            mprops = {"id": ID_PROP, "version": VERSION_PROP, **mprops, **mcp_moves.properties(rt, hand, edges),
+                      "comment": {"type": "string", "description": "why (kept when the move asks for one)"}}
             add({"name": f"move_{n}", "title": f"Move {schema.a_an(lab.lower())}",
-                 "description": f"Move {schema.a_an(lab.lower())} along its lifecycle. The moves: " + "; ".join(need) + ".",
+                 "description": f"Move {schema.a_an(lab.lower())} along its lifecycle. The moves: " + "; ".join(dict.fromkeys(need)) + ". "
+                                f"When something is needed first (who does the next work, a field), nothing is changed and the "
+                                f"answer lists it under missing. Approving and signing are a person's, on the record's page.",
                  "inputSchema": _obj(mprops, ["id", "version", "to"]),
-                 "annotations": {**CHANGE, "title": f"Move {schema.a_an(lab.lower())}"}, "_call": ("move", rt.id)})
+                 "annotations": {**(CHANGE if any(mcp_moves.for_good(rt, t) for t in moves) else WRITE),
+                                 "title": f"Move {schema.a_an(lab.lower())}"}, "_call": ("move", rt.id)})
     for wf in _workflows(hub, sid):
         if not hub.can(member, "starter", f"workflow:{wf.id}"):
             continue
@@ -814,7 +822,7 @@ def _check(s: dict, v) -> list[str]:
     if t == "string":
         if not isinstance(v, str):
             return ["expected text"]
-        if "enum" in s and v not in s["enum"]:
+        if s.get("enum") and v not in s["enum"]:
             return [f"{v[:40]!r} is not one of {', '.join(s['enum'])}"]
         if "pattern" in s and not re.search(s["pattern"], v):
             return [f"{v[:40]!r} is not in the expected form"]
@@ -945,7 +953,10 @@ def _answer(hub, sid: str, member: dict, tool: dict, args: dict, seq: int, how: 
     what, target = tool["_call"]
     versioned = batch is not None and "version" in tool["inputSchema"].get("required", [])
     given = args.get("version") if versioned and isinstance(args, dict) else None
-    problems = check_args(tool["inputSchema"], {**args, "version": given or "-"} if versioned and isinstance(args, dict) else args)
+    asked = tool["inputSchema"]
+    if what == "move":  # any state is taken: one that is not offered is refused in words of its own (a person's, on the page)
+        asked = {**asked, "properties": {**asked["properties"], "to": {**asked["properties"]["to"], "enum": None}}}
+    problems = check_args(asked, {**args, "version": given or "-"} if versioned and isinstance(args, dict) else args)
     if problems:
         raise Invalid("the arguments have problems", problems)
     if sid != SETUP:
@@ -955,7 +966,7 @@ def _answer(hub, sid: str, member: dict, tool: dict, args: dict, seq: int, how: 
         args = {**args, "version": batch.version(ref, given)}
         if not args["version"]:
             raise Invalid("the arguments have problems", ["version: is required"])
-    return _run(hub, sid, member, what, target, args, seq, how)
+    return _run(hub, sid, member, what, target, args, seq, how, batch)
 
 
 def _conn_data(conn: dict | None) -> dict:
@@ -1018,7 +1029,7 @@ def _query(hub, member, a: dict) -> dict:
             "_text": " ".join([f"{len(rows)} record{'' if len(rows) == 1 else 's'}, {many}.", *notes])}
 
 
-def _run(hub, sid, member, what, target, a, seq, how) -> dict:
+def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
     if what not in web_access.READ_CALLS and hub.is_answer_only(member):  # whatever listed the tool: it reads only
         raise Denied(web_access.barred_words(member, "use this tool", hub.answer_only_why(member)))
     if sid == SETUP:
@@ -1177,24 +1188,13 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
                                     comment=a.get("comment"))
             return {**_summary(hub, rt, rec), "_text": f"changed {ref}"}
         rt = hub.type_for(rt, before)  # the moves of the workflow this record follows
-        st = rt.state_of(before)
-        t = rt.transition(st, a["to"])
-        allowed = moves_for(rt, member)
-        if t is None:
-            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} does not move from {st!r} to {a['to']!r}")
-        if t not in allowed:
-            if member.get("kind") == "agent":
-                raise Refused(f"a person moves {schema.a_an(schema.mid_sentence(rt.label))} on, never an agent: an agent makes one and "
-                              f"changes it only at its first state ({schema.mid_sentence(rt.state_label(rt.lifecycle.get('initial')))})")
-            if t["by"] == "workflow":
-                raise Refused(f"only a workflow moves {schema.a_an(schema.mid_sentence(rt.label))} to {a['to']!r}")
-            raise Refused(f"moving {schema.a_an(schema.mid_sentence(rt.label))} to {a['to']!r} puts it into force: a person does that, "
-                          f"never an agent")
-        data = _values(rt, a, {k: v for k, v in before.items() if k != "meta"}, only=t["asks"])
-        data = schema.put(data, rt.lifecycle["path"], a["to"])
-        rec = hub.update_record(member, ref, data, cause=seq, expected_version=a["version"],
-                                comment=a.get("comment") if t["comment"] or t["to"] in (rt.lifecycle.get("gone") or []) else None)
-        return {**_summary(hub, rt, rec), "_text": f"{ref} is {a['to']}"}
+        if member.get("kind") == "agent":
+            raise Refused(f"a person moves {schema.a_an(schema.mid_sentence(rt.label))} on, never an agent: an agent makes one and "
+                          f"changes it only at its first state ({schema.mid_sentence(rt.state_label(rt.lifecycle.get('initial')))})")
+        rec, lost = mcp_moves.move(hub, member, rt, ref, before, a, seq, batch)
+        now = _summary(hub, rt, rec)
+        return {**now, "link": mcp_moves.link(ref), **({"note": lost} if lost else {}),
+                "_text": f"{ref} is {now['state'] or 'moved'}: its page is {mcp_moves.link(ref)}" + (f". {lost}" if lost else "")}
     if what == "start":
         run = eng.start(member, target, record=a.get("record"), inputs=a.get("input") or {}, cause=seq)
         _mark_run(hub, member, run)

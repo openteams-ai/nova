@@ -23,13 +23,15 @@ class NoneSaved(Invalid):
     def __init__(self, refused: list, of: int):
         super().__init__(f"nothing was saved: {len(refused)} of the {of} changes {'was' if len(refused) == 1 else 'were'} refused"
                          if of > 1 else "nothing was saved: the change was refused")
-        said = [{"change": n, "tool": name, "reason": str(why), "problems": list(getattr(why, "problems", None) or [])}
-                for n, name, why in refused]
+        more = {n: getattr(why, "more", None) or {} for n, _, why in refused}
+        said = [{"change": n, "tool": name, "reason": str(why), "problems": list(getattr(why, "problems", None) or []),
+                 **{k: v for k, v in more[n].items() if isinstance(v, str)}} for n, name, why in refused]
         self.problems = [f"change {s['change']} ({s['tool']}): " + ("; ".join(s["problems"]) or s["reason"]) for s in said]
         self.more = {"changes": said}
-        for n, _, why in refused:  # what each asks (which of two people), with the change it is about
-            for k, rows in (getattr(why, "more", None) or {}).items():
-                self.more.setdefault(k, []).extend({"change": n, **r} for r in rows)
+        for n in more:  # what each asks (which of two people, who does the next work), with the change it is about
+            for k, rows in more[n].items():
+                if isinstance(rows, list):
+                    self.more.setdefault(k, []).extend({"change": n, **r} for r in rows)
         kinds = {getattr(why, "kind", None) for _, _, why in refused}
         self.kind = kinds.pop() if len(kinds) == 1 else None  # all of them ask which: so does the answer
         self.on_track = {"changes": [{k: s[k] for k in ("change", "tool", "reason")} for s in said]}
