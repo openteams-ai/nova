@@ -7357,10 +7357,47 @@ class Engine:
                     started.append(self.start(starter, wf.id, record=ref if wf.record in kin else None, inputs=inputs,
                                               cause=cause, via_automation=True, before=altered or None))
             except Exception as exc:  # noqa: BLE001 - a trigger that cannot start is reported, not fatal to the write
-                self.hub.track.append(self.automation_actor_for(wf), "trigger.failed", ref, cause=cause,
-                                      data={"workflow": wf.id, "event": wf.event, "error": str(exc)})
+                self._trigger_failed(w, rt, ref, change, exc, cause)
         self.recheck_waits(cause, ref)
         return started
+
+    CHANGED = {"created": "was made", "updated": "was changed", "transitioned": "moved", "signed": "was signed"}
+
+    def _trigger_failed(self, w: dict, rt, ref: str, change: str, exc: Exception, cause: int) -> None:
+        """A workflow that listens for a record's events did not start on one: the track says so (``trigger.failed``, with
+        each of the problems when the error lists them) and the escalation role gets an urgent notice, on a run of its own
+        (as ``_unhandled`` gives one). The notice names the workflow and the record by its key; what was wrong quotes the
+        record's values, so it stays in the track, for those who read them. One notice for each workflow and record while
+        it is open, however often the record changes. A type's own workflow that is walking the record already is no
+        failure to tell of."""
+        hub, wf = self.hub, w["workflow"]
+        actor, problems = self.automation_actor_for(wf), list(getattr(exc, "problems", None) or [])[:20]
+        seq = hub.track.append(actor, "trigger.failed", ref, cause=cause, data={
+            "workflow": wf.id, "version": w["row"]["version"], "event": wf.event, "error": str(exc),
+            **({"problems": problems} if problems and problems != [str(exc)] else {})})
+        try:
+            with hub.db:  # a savepoint: telling of it never fails the write
+                if (rt.workflow or {}).get("id") == wf.id and hub.db.runs.find_one(
+                        {"workflow_id": wf.id, "record": ref, "status": "running"}, fields=["id"]):
+                    return
+                told = hub.db.items.find({"kind": "notice", "status": {"$in": ["open", "claimed"]}, "output.about": ref},
+                                         fields=["run_id"])
+                if told and hub.db.runs.find_one({"_id": {"$in": [i["run_id"] for i in told]},
+                                                  "workflow_id": UNHANDLED_WORKFLOW, "ctx.event.workflow": wf.id},
+                                                 fields=["id"]):
+                    return
+                n = len(problems) or 1
+                run_id = home_run(hub, UNHANDLED_WORKFLOW, title=f"A workflow that did not start: {wf.title}",
+                                  started_by=actor["id"], cause=seq, record=ref,
+                                  ctx={"event": {"type": wf.event, "workflow": wf.id}})
+                self.alert({"id": run_id}, None,
+                           f"Urgent: \u201c{wf.title}\u201d did not start when the {schema.mid_sentence(rt.label)} "
+                           f"{hub.key_of(ref) or ref.split('/', 1)[1]} {self.CHANGED.get(change, 'was changed')} "
+                           f"({n} problem{'s' if n != 1 else ''}; the track says which). Do by hand what the workflow "
+                           f"was to do, and check its trigger and start form.",
+                           role=hub.organization.get("escalation_role"), cause=seq, priority="urgent", about=ref)
+        except Exception:  # noqa: BLE001 - the track has the failure
+            pass
 
     def _where_holds(self, wf, rec: dict) -> bool:
         try:

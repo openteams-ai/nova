@@ -1850,6 +1850,10 @@ moving it has not finished with (it has not set the next state's work going yet)
 escalation group, and neither stops the others nor the move that settled). A type above the record's own hears its records' events as well, unless the record's type says that a workflow of its own runs
 instead (`instead_of`, core 1.94: "A kind's own workflow in place of its parent's" in [overlays.md](overlays.md)).
 
+A start by a record event takes the start form from the record's own fields of the same name. Where the workflow cannot start,
+the record is written all the same, the track has `trigger.failed` with the problems, and the organization's escalation
+group gets an urgent notice naming the workflow and the record: one for each workflow and record while it is open.
+
 An event workflow about a record may say `trigger.where` too: it starts only for a record the condition holds for. The
 condition reads `record` and, for a type keyed from another record (`"key": { "from": ... }`), `scope`, that other record as
 stored: `"where": "scope.review == true"` is for the records whose scope asks for it. A start by hand the condition refuses says only that

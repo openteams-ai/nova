@@ -188,7 +188,7 @@ Useful `organization` settings:
 | Key | What it does |
 |---|---|
 | `name`, `timezone`, `jurisdiction`, `data_residency` | who the organization is, and whose clock "today" follows |
-| `escalation_role` | the group that gets work nobody else can take, and events no workflow took |
+| `escalation_role` | the group that gets work nobody else can take, events no workflow took, and record events a workflow could not start on |
 | `office_format` | `word` (the default) or `opendocument`: what an exported record or list is made as (Word and Excel, or OpenDocument); Settings > Organization > Office files, "Exports are made as" |
 | `blank_kinds` | the blank files offered to start a document from: a list of extensions (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`), at least one. A new organization starts with `odt`, `ods` and `odp`; an older one without the key follows `office_format` (Word, Excel and PowerPoint, or the OpenDocument three). Only kinds the field `accept`s and Collabora can edit are offered; Settings > Organization > Office files, "Blank files offered" (not there where nothing edits office files: the document control module does) |
 | `search_seconds` | the longest one advanced search may take, in seconds, from 1 to 30 (2 when it is not set); Settings > Organization, "Advanced search" |
