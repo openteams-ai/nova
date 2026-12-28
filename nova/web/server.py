@@ -53,6 +53,8 @@ from ..integrations import oidc as oidc_mcp, tapas
 from .. import workflows as wfmod
 from ..backends import engines
 from ..engine import handed_at
+from ..live import COMMENT_WORKFLOW, comment_workflow
+from ..mentions import MENTION_WORKFLOW, mentions_of
 from ..sandbox import ALLOWED_IMPORTS, TIMEOUT as SANDBOX_TIMEOUT
 from ..integrations import gateway, tapas
 from ..authz import SCHEME_RELATIONS
@@ -2933,10 +2935,11 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 here = next((x for x in (wf.shape or {}).get("states") or [] if x["id"] == r["at"]), None)
                 now = [(here or {}).get("label") or r["at"]] if here else now
             wf = wf or wfs.get(r["workflow_id"])
+            walks = comment_workflow().title if self._is_mention(r) else wf.title if wf else r["workflow_id"]
             # Work is done on its record's page (as in Jira): a row opens the record, not the run's steps
             href = self.run_href(r)
             rows.append(f'<tr><td><a href="{e(href)}">{e(self.hub.run_title(req["me"], r))}</a></td>'
-                        f'<td>{e(wf.title if wf else r["workflow_id"])}</td>'
+                        f'<td>{e(walks)}</td>'
                         f'<td>{e(", ".join(now))}</td><td>{self._loz(self.RUN_STATUS, r["status"])}</td>'
                         f'<td>{self.who(r["started_by"])}</td><td class="muted" style="white-space:nowrap">'
                         f'{self._at(r["updated_at"])}</td></tr>')
@@ -3264,7 +3267,9 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             rec = (self._ref_html(me, run["record"])
                    or f'<a href="{e(self.record_href(run["record"]))}">{e(run["record"])}</a>')
             dl.append((rt.label if rt else "Record", rec))
-        dl += [("Workflow", f'<a href="/workflows/{e(wf.id)}">{e(wf.title)}</a> v{run["version"]}'),
+        if item["kind"] == "notice" and (where := self._mentioned_in(me, run)):
+            dl.append(("Mentioned in", where))
+        dl += [("Workflow", self._workflow_html(run, wf)),
                ("Work", f'<a href="{e(self.run_href(run))}">{e(self.hub.run_title(req["me"], run))}</a>'),
                ("Created", self._at(item["created_at"])), ("Updated", self._at(item["updated_at"]))]
         details = ('<aside class="details"><h3>Details</h3><dl>'
@@ -4265,7 +4270,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             elif len(st["out"]) > 1:
                 how = "The person who does the work chooses the way out"
             elif st["out"]:
-                how = "Once the work is done it moves on"
+                how = "Once the work is done it moves on" if st["work"] else ""
             else:
                 how = "It ends here"
             ways = "".join(edge_block(edges[x], st.get("automated")) for x in st["out"])
@@ -4348,7 +4353,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                        f'<input name="reason" required></label> <button class="danger">Cancel this work</button>'
                        f'</form></details>')
         dl = [("Status", self._loz(self.RUN_STATUS, run["status"])),
-              ("Workflow", f'<a href="/workflows/{e(wf.id)}">{e(wf.title)}</a> v{run["version"]}')]
+              ("Workflow", self._workflow_html(run, wf))]
         about = run["subject"] if run.get("subject") and run["subject"] != run.get("record") else run.get("record")
         sc = self.subject_cfg(about)
         if sc:
@@ -4364,7 +4369,49 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 f'<div class="section"><h2>Steps</h2><div class="subtasks">{"".join(rows)}</div></div>'
                 f'<div class="section"><h2>Activity</h2>{self._activity(events, me)}</div>')
         return self.layout(req, self._run_heading(me, run, wf), f'<div class="issue wide"><div>{main}</div>{details}</div>',
-                           crumbs=[("/runs", "All work"), (f"/workflows/{wf.id}", wf.title)], actions=actions)
+                           crumbs=[("/runs", "All work"), self._workflow_of(run, wf)], actions=actions)
+
+    def _comment_workflow_href(self) -> str:
+        """Where a comment's own workflow is drawn (``live.comment_workflow``). An organization that has a workflow of that id
+        from before keeps its page: Nova's is then at the mention's."""
+        return f"/workflows/{MENTION_WORKFLOW if self.hub.versions(COMMENT_WORKFLOW) else COMMENT_WORKFLOW}"
+
+    @staticmethod
+    def _is_mention(run) -> bool:
+        """Whether a run carries the notice of a mention: on every page that is a step, Told, of a comment's workflow,
+        whatever the mention was made in. The run itself keeps the id ``mention``."""
+        return run.get("version") == 0 and run["workflow_id"] == MENTION_WORKFLOW
+
+    def _workflow_of(self, run, wf) -> tuple[str, str]:
+        """The page and the title of the workflow a run is on."""
+        if self._is_mention(run):
+            return self._comment_workflow_href(), comment_workflow().title
+        return f"/workflows/{wf.id}", wf.title
+
+    def _workflow_html(self, run, wf) -> str:
+        """The workflow a run is on, linked, with the version it runs (Nova's own has none) or, for a mention, its step."""
+        href, title = self._workflow_of(run, wf)
+        more = " · Told" if self._is_mention(run) else f' v{run["version"]}' if run["version"] else ""
+        return f'<a href="{e(href)}">{e(title)}</a>{more}'
+
+    def _mentioned_in(self, me, run) -> str:
+        """What a mention was made in, for its notice, linked: a comment on the record leads there; a comment inside a file
+        is the file's own, so it names the file and leads to the record. Empty for any other notice, and where the record is
+        kept from ``me``."""
+        row = self.hub.db.mentions.get((run.get("ctx") or {}).get("mention") or "")
+        if not row or Viewer(self.hub, me).run_names_kept(run):
+            return ""
+        at = str(row.get("anchor") or "")
+        if at.startswith("file:"):
+            named = row.get("file") and not mentions_of(self.hub).field_hidden(me, row)
+            words = f'a comment in the file {row["file"]}' if named else "a comment in its file"
+        elif at.startswith("c-"):
+            words = "a comment"
+        elif at.startswith("step:"):   # given to an agent by a step of the record's workflow
+            return ""
+        else:
+            words = "its text"
+        return f'<a href="{e(self.run_href(run))}">{e(words)}</a>'
 
     def _run_heading(self, me, run, wf) -> str:
         """A run page's title: the work and whom it is about ("Appointment request: Ellen MacLeod (born …)") when this
@@ -4782,6 +4829,10 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         me, hub = req["me"], self.hub
         versions = hub.versions(wid)
         if not versions:
+            if wid in (MENTION_WORKFLOW, COMMENT_WORKFLOW):   # one page for both: a mention is a step of a comment's
+                if (at := self._comment_workflow_href()) != f"/workflows/{wid}":
+                    raise Redirect(at)
+                return self._page_comment_workflow(req)
             if wid in hub.home_workflows():
                 return self._page_own_workflow(req, wid)
             raise NotFound(f"there is no workflow {wid!r}")
@@ -4859,6 +4910,15 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         wf = self.hub.workflow(wid, 0)[0]
         body = (f'<p>{e(wf.summary)}</p><p class="muted">This is one of Nova\'s own workflows. It carries notices to the people '
                 'they are for; nobody proposes or edits it.</p>')
+        return self.layout(req, wf.title, body, crumbs=[("/workflows", "Workflows")])
+
+    def _page_comment_workflow(self, req):
+        """A comment's own workflow, drawn as any other is, read only: its two states, its two moves and Told."""
+        wf = comment_workflow()
+        body = (f'<p>{e(wf.summary)}</p><p class="muted">This is one of Nova\'s own workflows, the same in every organization; '
+                'nobody proposes or edits it. A comment written inside a file belongs to the file and has no states here; an @ '
+                'in it sends the same notice.</p>'
+                f'<div class="section"><h2>How it flows</h2>{self._states_view(wf)}</div>')
         return self.layout(req, wf.title, body, crumbs=[("/workflows", "Workflows")])
 
     @staticmethod

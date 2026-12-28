@@ -4,6 +4,7 @@ stored on a file before that stay readable as comments on the record. No Collabo
 
 import io
 import json
+import re
 import urllib.parse
 import zipfile
 
@@ -156,6 +157,24 @@ def test_a_file_comment_mention_gives_the_passage_and_the_first_words_of_the_fil
     hub.update_record(M(hub, "rana"), ref, {"file": att})
     long = mentions_of(hub).context(M(hub, AGENT), _mention_item(hub, AGENT)["output"]["mention"])["document"]
     assert len(long["text"]) == 6000 and long["text"].startswith("a" * 5000 + "\nb") and long["more"] is True
+
+
+def test_the_notice_of_an_at_in_a_files_comment_names_the_file_and_links_only_pages_that_open(doc, monkeypatch):
+    hub, ref, _ = doc
+    jo = M(hub, "jo")
+    (row,) = mentions_of(hub).mention(M(hub, "rana"), ref, "@jo tighten this", anchor="file:file:t1", quote="tighten this",
+                                      field="file", file="Visitors.odt", comment="t1")
+    app, item = App(hub, dev=False), hub.engine.item(row["item"])
+    look = lambda: str(app.page_item({"me": jo, "query": {}, "path": f"/items/{item['id']}"}, item["id"]))
+    page = look()
+    assert re.search(rf'<dt>Mentioned in</dt><dd><a href="/records/{ref}">a comment in the file Visitors\.odt</a></dd>', page)
+    assert '<a href="/workflows/comment">Comment</a> · Told' in page and "/workflows/mention" not in page
+    for wid in re.findall(r'href="/workflows/([\w-]+)"', page):
+        assert app.page_workflow({"me": jo, "query": {}, "path": f"/workflows/{wid}"}, wid)
+    # the file's name is not said to whom the field it is in is kept from
+    from nova import visibility
+    monkeypatch.setattr(visibility, "hidden_fields", lambda hub, me, rt, *a: [f for f in rt.fields if f["name"] == "file"])
+    assert "a comment in its file</a>" in look()
 
 
 def test_a_passage_of_a_field_the_member_may_not_read_is_not_given(doc, monkeypatch):

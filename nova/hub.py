@@ -11875,7 +11875,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _own_id_problems(self, wid: str) -> list[str]:
         """Why a workflow may not be proposed under ``wid``: Nova's own workflow of that id has a page, and it would become
         this one's. An organization that has one of the id already goes on changing it."""
-        if wid not in self.home_workflows() or self.versions(wid):
+        from .live import COMMENT_WORKFLOW
+        if wid not in (*self.home_workflows(), COMMENT_WORKFLOW) or self.versions(wid):
             return []
         return [f"id: {wid!r} is the id of one of Nova's own workflows: give this one another id"]
 

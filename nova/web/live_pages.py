@@ -17,7 +17,7 @@ import urllib.parse
 
 from .. import history, keep, schema
 from ..hub import Denied, Invalid, NotFound
-from ..live import live_fields, live_of, names
+from ..live import COMMENT_EDGES, COMMENT_SHAPE, live_fields, live_of, names
 from .. import markup
 from .. import decimals
 from . import source_words
@@ -410,19 +410,19 @@ class LivePages:
                           f'{self._suggestion_html(me, c, r, url=url, may_write=may_write, back=back)}'
                           f'{"" if closed else self._delete_form(me, r, f"{url}/comments/{e(c["id"])}/replies/{e(r["id"])}/delete", nxt)}</li>'
                           for r in c["replies"])
-        may_resolve = (c["by"] == me["id"] or may_write) and not closed
-        verb = "reopen" if c["resolved"] else "resolve"
-        act = (f'<form method="post" action="{url}/comments/{e(c["id"])}/{verb}" class="inline">{nxt}'
-               f'<button class="subtle">{"Reopen" if c["resolved"] else "Resolve"}</button></form>'
-               if may_resolve else "")
+        state = next(x for x in COMMENT_SHAPE["states"] if x["id"] == self.live.state_of(c))
+        loz = f'<span class="loz {self.TONE_CLASS[state["tone"]]}">{e(state["label"])}</span>'
+        moves = state["out"] if not closed and self.live.may_move(me, ref, c, may_write) else []
+        act = "".join(f'<form method="post" action="{url}/comments/{e(c["id"])}/{x}" class="inline">{nxt}'
+                      f'<button class="subtle">{e(COMMENT_EDGES[x]["label"])}</button></form>' for x in moves)
         return (f'<li class="thread{" resolved" if c["resolved"] else ""}{" by-agent" if c.get("agent") else ""}" '
                 f'id="{e(c["id"])}" data-comment="{e(c["id"])}">'
                 f'{f"<p class=\"muted c-on-file\">About the file {e(on)}</p>" if on else ""}'
                 f'{quote}'
-                + (f'<p class="muted c-deleted">{e(self.live.DELETED_WORDS)}</p>' if c.get("deleted") else
+                + (f'<p class="muted c-deleted">{e(self.live.DELETED_WORDS)} {loz}</p>' if c.get("deleted") else
                    f'<p class="c-by">{self.who(c["by"])}{self._agent_mark(c)} <span class="muted">'
                    f'{self._at(c["at"])}</span>'
-                   f'{" <span class=loz>resolved</span>" if c["resolved"] else ""}'
+                   f' {loz}'
                    f'{" <span class=loz>kept from an agent</span>" if c.get("kept") else ""}</p>'
                    # an answer kept from an agent is its markdown: read as formatted text, as a page is (the "@"s in
                    # it stay words); a person's comment is plain text
@@ -434,7 +434,17 @@ class LivePages:
                    f'<details class="c-reply"><summary>Reply</summary><form method="post" '
                    f'action="{url}/comments/{e(c["id"])}/reply" class="stack">{nxt}<label>Reply<textarea name="body" '
                    f'rows="2" required data-at="{e(ref)}"></textarea></label><button>Reply</button></form></details>')
-                + f'{act}</li>')
+                + f'{act}{self._moves_html(c)}</li>')
+
+    MOVED = {"resolve": "resolved it", "reopen": "reopened it"}
+
+    def _moves_html(self, c) -> str:
+        """The moves a comment took, folded, oldest first: who, which, whether by a reply, and when; nothing while it took none."""
+        rows = "".join(f'<li>{self.who(m["by"]) if m.get("by") else "Someone"} {self.MOVED[m["edge"]]}'
+                       f'{" by reply" if m["how"] == "reply" else ""}'
+                       f'{f" <span class=muted>{self._at(m["at"])}</span>" if m.get("at") else ""}</li>'
+                       for m in self.live.history(c)[1:])   # (the first is that it was written, which the thread says)
+        return f'<details class="c-history"><summary>History</summary><ul class="plain">{rows}</ul></details>' if rows else ""
 
     DELETE_ASK = "Delete this comment? It is removed from the page; the record keeps it."
 
