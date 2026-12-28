@@ -406,7 +406,7 @@ def test_the_mcp_core_names_no_module_or_organization(hub):
     words = set(packmod.MODULES_DIR.glob("*/module.json"))
     banned = {d.parent.name for d in words} | {"Document", "Customer", "workshop"}
     root = Path(nova.__file__).parent
-    for f in (root / "mcp.py", root / "mcp_bridge.py", root / "web" / "mcp_pages.py"):
+    for f in (*root.glob("mcp*.py"), root / "naming.py", root / "web" / "mcp_pages.py"):
         for node in ast.walk(ast.parse(f.read_text())):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 for w in banned:

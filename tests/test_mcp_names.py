@@ -100,16 +100,19 @@ def test_a_person_out_of_sight_is_never_named(hub_ids):
     assert read(hub, ids["chore"])["doer"] == "sarah"
     # who is on a private crew is not told to one who is not
     for crew in (ids["closed"], hub.key_of(ids["closed"]), "Night crew"):
-        res = call(hub, "bo", "create_chore", {"what": "Look", "crew": crew, "doer": "Sarah"})
-        assert res["isError"] and "Chen" not in json.dumps(res)
+        for said in ("Sarah", "Nadia"):  # one on it, and one nobody is: neither is told who else might be meant
+            res = call(hub, "bo", "create_chore", {"what": "Look", "crew": crew, "doer": said})
+            assert res["isError"] and "Chen" not in json.dumps(res) and "Olive" not in json.dumps(res)
 
 
 def test_a_change_to_a_record_out_of_reach_says_nothing_of_who_may_be_named(hub_ids):
     hub, ids = hub_ids
     olive = hub.member("olive")
     chore = hub.create_record(olive, "Chore", {"what": "Night round", "crew": {"reference": ids["closed"]}})
-    res = call(hub, "bo", "update_chore", {"id": chore["id"], "version": "1", "doer": "Sarah"})
-    assert res["isError"] and "Chen" not in json.dumps(res) and "Night" not in json.dumps(res)
+    for said in ("Sarah", "Nadia"):
+        res = call(hub, "bo", "update_chore", {"id": chore["id"], "version": "1", "doer": said})
+        said = json.dumps(res)
+        assert res["isError"] and not [x for x in ("Chen", "Olive", "Night", ids["closed"]) if x in said]
 
 
 # ------------------------------------------------------------------------------------------ records
