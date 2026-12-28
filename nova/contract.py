@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.113"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.114"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -159,6 +159,7 @@ CORE_CONTRACT = "1.113"  # 1.1: a decimal field (exact text) and a table field (
 # 1.111: an edge's automation may refuse the answer that took the edge, in its own words (``refuses``, #535): nothing of the answer is kept or signed, and the work stays open. A new version of a workflow with a way out that leads back to the state it leaves is refused; one in force since before still runs.
 # 1.112: a task's list field may say ``lines_for`` (``<context entry>.<field>``, a list of names the step reads): its lines are ``<name> | <words>``, one for each name, and an agent on a local model is given a box for each, so that none is left out (#419). The step's view says which names under ``lines_for``.
 # 1.113: a move that asks for nothing is made on the press or the drop, on the record's page and on a board, by hand or along a workflow's edge (``Hub.move_asks``, ``Engine.asks_first``; ``transition_screen`` says ``asks_first``, #562). A field a move ``requires`` and does not list in ``asks`` is asked for only while it is empty; a type's row for an edge's move may say ``confirm``; and a ``persons_only`` task that is its state's only work, with one way on, may have no fields.
+# 1.114: an organization's first owner (``Hub.make_first_owner``) is in every group a person may be in as they are made (``Hub.groups_for_a_person``, which a loaded seed's new owner is given too), so they can make the first space (#561); before, only in those that approve changes and manage members. A module that finds its person by a group finds the owner in it too. An organization that has an owner is not changed. The page of a tree with nothing in it says who may make the first.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

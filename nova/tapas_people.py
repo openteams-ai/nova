@@ -172,29 +172,26 @@ class TapasMixin:
                                      how="NOVA_TAPAS_OWNER, the first time they opened a fresh install")
 
     def make_first_owner(self, name: str, *, email: str = "", tapas_id: str = "", how: str = "") -> dict | None:
-        """The organization's first owner, made by the installer: a person in the groups that hold ``policy_owner`` and
-        ``member_admin``, with the organization's ``owner`` relation, and then every agent the overlay says is
-        sponsored by ``"first-owner"`` (an agent has no Tapas name to be found by, so it is made with the person who
-        is accountable for it). Used for the first visit of ``NOVA_TAPAS_OWNER`` and by ``nova init --owner``. None when
-        the organization has a policy owner already."""
+        """The organization's first owner, made by the installer: a person in every group a person may be in
+        (``Hub.groups_for_a_person``: nobody changes their own groups, and there is nobody else here to do it for them, so
+        without it they could not make the first of what a group's list lets someone make), with the organization's
+        ``owner`` relation, and then every agent the overlay says is sponsored by ``"first-owner"`` (an agent has no Tapas
+        name to be found by, so it is made with the person who is accountable for it). Used for the first visit of
+        ``NOVA_TAPAS_OWNER`` or ``NOVA_GATEWAY_OWNER`` and by ``nova init --owner``. None when the organization has a
+        policy owner already: whoever that is, and whoever owns it later, keeps the groups they have."""
         from .hub import Invalid, member_ref
         name = " ".join(str(name or "").split())
         if not name:
             raise Invalid("the first owner needs a name")
         installer = {"id": f"tapas:{tapas_id}" if tapas_id else "installer:first-owner", "kind": "installer"}
-
-        def granted(rel):
-            return {t[2].removeprefix("group:").removesuffix("#member")
-                    for t in self.authz.read(obj="organization:main", relation=rel) if t[2].startswith("group:")}
-        owners, admins = granted("policy_owner"), granted("member_admin")
-        roles = sorted(owners & admins) or sorted(owners | admins)  # one role that does both, else the roles that do
+        roles = self.groups_for_a_person()
         mid = self._free_member_id(_slug(name) or "owner")
         with self.db:
             if self.policy_owner_count() or (tapas_id and self.member_by_tapas(tapas_id)):  # another visit got there first
                 return self.member_by_tapas(tapas_id) if tapas_id else None
             self._create_member(installer, {"id": mid, "kind": "person", "name": name, "email": email, "roles": roles,
                                             **({"external_id": tapas_id} if tapas_id else {})})
-            if not roles:
+            if not self.privileged_roles() & set(roles):   # no group of a person's approves changes or manages members
                 self.authz.write([("organization:main", "policy_owner", f"member:{mid}"),
                                   ("organization:main", "member_admin", f"member:{mid}")])
             self.authz.write([("organization:main", "owner", member_ref(mid))])
