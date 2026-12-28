@@ -206,9 +206,9 @@ def test_a_timeline_counts_under_each_bar_what_is_done_of_what_the_reader_may_re
     assert _done(got) == {"Launch": (2, 4), "Later": (0, 1)}
     only = _show(hub, "amara", **line, progress={**GOOD, "where": "record.hours > 0"})
     assert _done(only) == {"Launch": (1, 3), "Later": (0, 1)}  # the condition picks what is counted, done and all
-    # the front desk reads plans but no chore: each bar is there, with nothing to count under it
+    # the front desk reads plans but no chore: each bar is there, and no count is said of what is under it
     jo = _show(hub, "jo", **line, progress=GOOD)
-    assert _done(jo) == {"Launch": (0, 0), "Later": (0, 0)}
+    assert {b["title"] for b in jo["bars"]} == {"Launch", "Later"} and not any("done" in b or "of" in b for b in jo["bars"])
     assert hub.may_read(M(hub, "jo"), "Plan") and not hub.may_read(M(hub, "jo"), "Chore")
 
 

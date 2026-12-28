@@ -1316,6 +1316,7 @@ What holds, whichever way you import:
   run, undone. A file has at most 2,000 rows; split a larger one.
 - A blank cell leaves its field as it is. A row for a record already there (`match`) changes only what differs, and
   one that changes nothing writes nothing, so an exported list imports back as it was.
+- A reference cell that says `Not shown` (an export's words for a record its reader can't open) leaves its field as it is too.
 - A cell is read as an export writes it: a reference as `Type/id`, `Title (Type/id)` or the record's key; a person
   by id or name; yes/no; a list with `;` between its values; a decimal with its unit after it.
 - The file is kept, one `records.imported` event names it with the counts, and each record's own event names the

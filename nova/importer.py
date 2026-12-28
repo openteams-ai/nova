@@ -54,6 +54,7 @@ import re
 from . import decimals, remarks, schema
 from .hub import Conflict, Denied, HubError, Invalid, NotFound, _unique_value
 from .records import fold
+from .views_access import NOT_SHOWN
 
 MAX_ROWS = 2000
 FORMATS = ("csv", "ndjson")
@@ -337,6 +338,12 @@ def _blank(v) -> bool:
     return v is None or (isinstance(v, str) and not v.strip()) or v in ([], {})
 
 
+def _not_shown(f: dict, raw) -> bool:
+    """Whether a reference cell, or one of a list of them, is an export's words for a record its reader can't open: it names
+    nothing, so the field stays as it is (a blank cell's rule), and the exported list imports back as it was."""
+    return f["type"] == "reference" and isinstance(raw, str) and NOT_SHOWN in (x.strip() for x in raw.split(";"))
+
+
 # ---------------------------------------------------------------------------------------------- values
 class _Cells:
     """Turns cells into field values for one import, finding the records and members they name (each once)."""
@@ -505,7 +512,7 @@ def _build(m: Mapping, cells: _Cells, nos: list[str], rows: list[dict]) -> dict:
         f, got = c["field"], None
         for n, r in zip(nos, rows):
             raw = r.get(c["column"])
-            if _blank(raw):
+            if _blank(raw) or _not_shown(f, raw):
                 continue
             v = cells.value(f, raw, data, c)
             if got is None:
