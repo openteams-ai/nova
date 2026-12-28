@@ -153,10 +153,10 @@ today across it. It only shows: nothing on it moves a record, and each bar opens
       "where": "record.status != 'dropped'", "limit": 500
     }
 
-``start`` and ``end`` are date or time fields of the type: where the bar begins and ends. ``group_by`` is a field of its
-own records, one band of bars for each value (left out: one band). A record with one of the two dates is drawn as a
-point; one with neither is not drawn, and is counted in a line under the chart. ``limit`` is the most bars drawn (the
-rest are counted, not drawn).
+``start`` and ``end`` are date or time fields of the type, or ``meta.lastUpdated`` (when the record last changed): where
+the bar begins and ends. ``group_by`` is a field of its own records, one band of bars for each value (left out: one
+band). A record with one of the two dates is drawn as a point; one with neither is not drawn, and is counted in a line
+under the chart. ``limit`` is the most bars drawn (the rest are counted, not drawn).
 
 A view may be of one record (``of``), over a period: it opens as a tab on that record's page, or at
 ``/views/<id>?of=Client/7f3a&from=2026-01-01&through=2026-03-31``, and is in no sidebar::
@@ -1653,10 +1653,19 @@ def timeline_of(hub, member: dict, w: dict, rows: list[dict], value, ctx: dict |
     ``end`` days; one of them None for a record that holds only the other, which is drawn as a point), the most the
     widget's limit says, ``cut`` (dated records past it), ``undated`` (records holding neither date, counted and not
     drawn) and ``rows`` (the records drawn, for the member's access trail). With ``progress`` each bar also has
-    ``done`` and ``of`` (``progress_of``)."""
+    ``done`` and ``of`` (``progress_of``). When a record last changed is kept in UTC, and drawn on its day in the
+    organization's zone, as the line for today is."""
+    from . import clock
     rt = hub.record_type(w["type"])
-    paths = [(rt.field(w[k]) or {}).get("path") for k in ("start", "end")]  # a field since removed holds no date
-    both = [(r, *(_day(schema.first(r, p)) if p else None for p in paths)) for r in rows]
+    changed = views_query.CHANGED
+    paths = [changed if w[k] == changed else (rt.field(w[k]) or {}).get("path")  # a field since removed holds no date
+             for k in ("start", "end")]
+    zone = hub.engine.zone() if changed in paths else None
+
+    def day(r, p):
+        v = schema.first(r, p) if p else None
+        return _day(clock.shown(v, zone) if p == changed else v)
+    both = [(r, *(day(r, p) for p in paths)) for r in rows]
     dated = [x for x in both if x[1] or x[2]]
     bars = []
     for r, a, b in dated[: w["limit"]]:

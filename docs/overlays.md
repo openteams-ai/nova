@@ -2310,7 +2310,7 @@ A view (`views/<id>.json`) is a page of widgets on a 12-column grid. Whoever ope
 | `lanes` | a board only: a row of columns for each value of this field (as it is, not a date by month), the ones with no value last as "Not set" ("Unassigned" for a person field). A row is titled as a card shows the field: a person by name, a reference by its record's key and title, a choice by its label; the rows are in the order of those titles. A card is dragged to the columns of its own row; the field is not the one that makes the columns |
 | `order` | `"rank"`, for a list or board of records: the order people gave them by dragging (see Manual order, below) |
 | `sections`, `unsectioned` | a list in manual order, split by a reference field, and the words for the last section (the rows that point at none) |
-| `start`, `end` | a timeline's two date fields (dates or times of the type): a bar runs from one to the other, both days included |
+| `start`, `end` | a timeline's two date fields (dates or times of the type, or `meta.lastUpdated`, when the record last changed): a bar runs from one to the other, both days included |
 | `measure` | `sum(path)`, `avg(path)`, `min(path)` or `max(path)` (min and max also of a date); on a number, a chart or a line; `sum(a - b)` a net of two |
 | `rows` | a table of the type (`"lines"`): a number, a chart or a line of records counts each of its rows once |
 | `x`, `series` | a line's date and what it draws a line for |
@@ -2411,8 +2411,9 @@ A timeline (`"kind": "timeline"`, `type`, `start`, `end`, optionally `group_by`,
 each record as a bar from its `start` date to its `end` date, in a band for each value of `group_by` (none: one band), with a
 line across for today, and each bar opens its record. A record with only one of the two dates is drawn as a point; a record
 with neither is not drawn, and a line under the chart counts them. It only shows: nothing on it moves a record. `start` and
-`end` must be date or time fields of the type, and `group_by` a field of its own records (not a date by month, nor one a
-reference reaches). In a view `of` a type it draws that record's related records, as every widget does.
+`end` must be date or time fields of the type, or `meta.lastUpdated` (when the record last changed), and `group_by` a field
+of its own records (not a date by month, nor one a reference reaches). In a view `of` a type it draws that record's related
+records, as every widget does.
 
 A timeline's `"progress": {"type": "Task", "via": "parent", "done": "record.status == 'done'", "where": "record.status !=
 'wont-do'"}` says, on each bar, how much of what is under its record is done: the records of `type` whose `via` field
