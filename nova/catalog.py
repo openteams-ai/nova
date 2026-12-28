@@ -1875,8 +1875,8 @@ class CatalogMixin:
                              and "*" not in f["path"]]
                     for k in ("start", "end"):
                         f = rt.field(w[k]) if w.get(k) else None
-                        if not w.get(k):
-                            continue  # said by the widget
+                        if not w.get(k) or w[k] == views_query.CHANGED:
+                            continue  # none: said by the widget; when it last changed: every record has it
                         if f is None:
                             problems.append(f"{where}: {k}: {rt.label} has no field {w[k]!r} (its date fields: "
                                             f"{', '.join(dates) or 'none'})")
