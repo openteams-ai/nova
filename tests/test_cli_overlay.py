@@ -47,7 +47,7 @@ def test_unknown_overlay_and_missing_one(scratch, capsys):
         cli.main(["--state", str(scratch), "init", "--overlay", "nowhere"])
     with pytest.raises(SystemExit) as stopped:
         cli.main(["--state", str(scratch), "init"])
-    assert stopped.value.code == 2 and "name what to set up" in capsys.readouterr().err
+    assert stopped.value.code == 2 and "say what to set up" in capsys.readouterr().err
 
 
 def test_init_takes_an_overlay_only(scratch, capsys):

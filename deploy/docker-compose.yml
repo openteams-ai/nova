@@ -1,6 +1,6 @@
 # Nova and, optionally, the rest of the stack. Everything stays on this host (PHIA: data in Canada).
 #
-#   docker compose -f deploy/docker-compose.yml run --rm hub init --overlay openteams
+#   docker compose -f deploy/docker-compose.yml run --rm hub init --name "Northside Station" --timezone America/Halifax --owner "Your Name"
 #   docker compose -f deploy/docker-compose.yml up hub                      # Nova and its MongoDB (local tuples)
 #   docker compose -f deploy/docker-compose.yml --profile identity up       # + Keycloak
 #   docker compose -f deploy/docker-compose.yml --profile authz up          # + OpenFGA

@@ -37,14 +37,14 @@ server, set `NOVA_DATABASE` to its URI. The database is named `nova` unless the 
 ## 3. Set up an organization
 
 ```sh
-nova init --overlay openteams --owner "Your Name"   # the overlay's definitions in force; you are its first owner
-# an overlay by example name (from overlays/) or by path; afterwards `nova overlay status`
-nova agents run --once      # the agents take what is theirs in the inbox, then stop
+nova init --name "Northside Station" --timezone America/Halifax --owner "Your Name"   # nothing in it yet; you are its first owner
+# or from an overlay, by example name (from overlays/) or by path: nova init --overlay openteams --owner "Your Name"
 nova verify                 # check the track: its hash chain, seals and signatures
 ```
 
-`init` starts the organization empty: the overlay's workflows, types and skills are in force, and there are no records and
-no people but you. (Behind Tapas, `NOVA_TAPAS_OWNER` names the first owner instead of `--owner`: their first visit makes them
+With a name and a time zone, `init` starts an organization that holds Setup, you, and nothing else: you add modules, people and
+spaces from its own pages. With an overlay, the overlay's groups, agents, workflows, types and skills are in force from the start, and
+there are no records and no people but you. (Behind Tapas, `NOVA_TAPAS_OWNER` names the first owner instead of `--owner`: their first visit makes them
 the owner. See [Nova as a Tapas app](tapas.md).) `init` prints what it set up (members and workflows). Each agent is given Nova's default model, a local model
 through Ollama (`ollama/qwen3.5:4b`), written into its profile. If Ollama is not running, the agents pass their
 work to people, saying the model could not be reached. To try Nova with no model at all, set
@@ -143,7 +143,7 @@ the environment (`NOVA_SECRET`), not from `state/.secret`.
 
 ```sh
 cp deploy/env.example deploy/.env      # then set NOVA_SECRET in it
-docker compose -f deploy/docker-compose.yml run --rm hub init --overlay openteams
+docker compose -f deploy/docker-compose.yml run --rm hub init --name "Northside Station" --timezone America/Halifax --owner "Your Name"
 docker compose -f deploy/docker-compose.yml up hub
 ```
 

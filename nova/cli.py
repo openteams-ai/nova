@@ -1,5 +1,6 @@
 """nova: set up an organization, serve it, run its agents, check its track.
 
+    nova init --name "Name" --timezone America/Halifax --owner "Name"   one with nothing in it yet, and its first owner
     nova init --overlay <name or path>          an overlay by example name or path
     nova init --overlay <name or path> --owner "Name"   the same, with the first owner named (installs without Tapas)
     nova overlay status|review|upgrade           the installed overlay, under change control
@@ -59,6 +60,7 @@ import re
 import shlex
 import stat
 import sys
+import tempfile
 from pathlib import Path
 
 from .anchors import SetupError
@@ -165,9 +167,34 @@ def _resolve_overlay(what: str) -> str:
     raise SystemExit(f"no overlay at {what}, and none named {what} in {', '.join(map(str, packmod.OVERLAYS_DIRS))}")
 
 
+def _own_overlay(args, top: Path) -> Path:
+    """The overlay of an organization that starts with none: a folder made in ``top`` that says its name and its time zone and stands on
+    the base organization. It is kept, changed and exported as any other overlay is."""
+    from .tapas_people import _slug
+    name, timezone = " ".join((args.name or "").split()), (args.timezone or "").strip()
+    if not name or not timezone:
+        print('say what to set up: --name "<the organization\'s name>" --timezone <a name like America/Halifax>, for one that starts '
+              "with nothing in it yet (or --overlay <path or example name>, or --seed)", file=sys.stderr)
+        raise SystemExit(2)
+    folder = top / (_slug(name) or "organization")
+    folder.mkdir()
+    (folder / "pack.json").write_text(remarks.dumps({
+        "version": "1", "base": "base", "organization": {"id": folder.name, "name": name, "timezone": timezone}}))
+    return folder
+
+
 def cmd_init(args):
+    if args.overlay or args.seed:
+        if args.name or args.timezone:
+            raise SystemExit("--name and --timezone are for an organization that starts without an overlay: an overlay or a seed says its own")
+        return _init(args)
+    with tempfile.TemporaryDirectory() as top:
+        return _init(args, own=Path(top))
+
+
+def _init(args, own: Path | None = None):
     sd = state_dir(args)
-    overlay = getattr(args, "overlay", None)
+    overlay = args.overlay
     if getattr(args, "if_new", False) and not args.force:
         # before anything is read: a hub that is there runs the copy it keeps, so no overlay folder has to be there
         with database() as store:
@@ -175,10 +202,8 @@ def cmd_init(args):
                 print(f"the database {store.name} already holds an organization: nothing to set up")
                 return
     seed_dir, manifest, path, pin = getattr(args, "seed", None), None, None, None
-    if not overlay and not seed_dir:
-        print("name what to set up: --overlay <path or example name> (or --seed, a seed that carries its own)",
-              file=sys.stderr)
-        raise SystemExit(2)
+    if own is not None:
+        overlay = str(_own_overlay(args, own))
     if getattr(args, "sha256", None) and not seed_dir:
         raise SystemExit("--sha256 pins a seed: it goes with --seed")
     if overlay:
@@ -217,6 +242,8 @@ def cmd_init(args):
         return
     hub = build_hub(args, pack=path, access_warnings=False)
     hub.install(path)
+    if own is not None:   # the folder goes: the copy in the database is the only one
+        hub.db.set_setting("pack", overlay_store.KEPT + Path(path).name)
     hub.db.set_setting("overlay", hub.db.get_setting("pack"))  # alongside `pack`: later commands know the overlay
     if getattr(args, "owner", None):  # an install without Tapas: the first owner is named here, by the installer
         try:
@@ -226,8 +253,8 @@ def cmd_init(args):
             raise SystemExit(str(exc)) from None
     say_access_warnings(hub)  # now that its workflows are in force
     p = hub.organization
-    print(f"{p.get('name')} is set up in the database {name} (state in {sd}/) with the {overlay} "
-          f"overlay: "
+    print(f"{p.get('name')} is set up in the database {name} (state in {sd}/) "
+          f"{f'with the {overlay} overlay' if own is None else 'with nothing in it yet'}: "
           f"{len(hub.members())} members, "
           f"{len(hub.workflows())} workflows.")
     anchors = hub.track.anchors
@@ -246,7 +273,7 @@ def cmd_serve(args):
     from .web.server import serve
     hub = _once_open(lambda: build_hub(args))
     if not hub.pack:
-        raise SystemExit("no organization here yet; run `nova init --overlay <overlay>` first")
+        raise SystemExit("no organization here yet; run `nova init` first")
     oidc = None
     if os.environ.get("KEYCLOAK_URL"):
         from .integrations.keycloak import HUB_CLIENT, KeycloakAuth
@@ -1225,7 +1252,7 @@ def cmd_module_review(args):
 def _need_overlay(args) -> None:
     with database() as store:
         if not store.get_setting("overlay"):
-            raise SystemExit("no overlay is installed here; set one up with `nova init --overlay <overlay>`")
+            raise SystemExit("no overlay is installed here; set one up with `nova init`")
 
 
 # phase 1: the overlay is the installed pack (its required modules are the pack's modules), so these are the same
@@ -1729,7 +1756,7 @@ def cmd_openfga_init(args):
 
     local = Hub(state_dir(args))
     if not local.pack:
-        raise SystemExit("run `nova init --overlay <overlay>` first; the local tuples are copied into the new store")
+        raise SystemExit("run `nova init` first; the local tuples are copied into the new store")
     name = local.organization.get("id", "organization")
     store = post("/stores", {"name": f"nova-{name}"})
     model = post(f"/stores/{store['id']}/authorization-models", model_json())
@@ -1792,10 +1819,12 @@ def main(argv=None):
     ap.add_argument("--state", help="state directory (default $NOVA_STATE or ./state)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("init", help="set up an organization from an overlay")
-    p.add_argument("--overlay", help="the overlay to set up: a directory holding one, or the name of an example "
-                                     "under overlays/ (required without --seed; with it, run this one in place of the "
-                                     "seed's own)")
+    p = sub.add_parser("init", help="set up an organization: one with nothing in it yet, or from an overlay or a seed")
+    p.add_argument("--name", help="the organization's name, for one that starts with nothing in it yet: modules, groups and people are "
+                                  "added from its own pages")
+    p.add_argument("--timezone", metavar="ZONE", help="with --name: its time zone (America/Halifax)")
+    p.add_argument("--overlay", help="the overlay to set up, in place of --name: a directory holding one, or the name of an example "
+                                     "under overlays/ (with --seed, run this one in place of the seed's own)")
     p.add_argument("--owner", metavar="NAME",
                    help="the first owner's name, for an install without Tapas (under Tapas the first visit by NOVA_TAPAS_OWNER "
                         "makes the first owner): a person who is a policy owner and member admin and holds the organization's "

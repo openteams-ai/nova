@@ -1,7 +1,6 @@
-"""The Helm chart's init container sets the organization up from exactly one of an overlay and a seed. Needs ``helm`` (to
+"""The Helm chart's init container sets the organization up from exactly one of its name, an overlay and a seed. Needs ``helm`` (to
 render the chart); skipped without it."""
 
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -26,22 +25,27 @@ def _chart(*values) -> str:
                           check=True).stdout
 
 
-def test_an_overlay_is_set_up_by_its_name_and_the_default_is_the_chart_s():
+def test_an_overlay_is_set_up_by_its_name():
     assert render("overlay=station") == (0, 'args: ["init", "--if-new", "--overlay", "station"]')
-    default = re.search(r"^overlay: (\S+)", (CHART / "values.yaml").read_text(), re.M).group(1)
-    assert render() == (0, f'args: ["init", "--if-new", "--overlay", "{default}"]')
+
+
+def test_an_organization_starts_without_an_overlay_by_its_name_and_time_zone():
+    assert render("organization.name=Northside Station", "organization.timezone=America/Halifax") == \
+        (0, 'args: ["init", "--if-new", "--name", "Northside Station", "--timezone", "America/Halifax"]')
 
 
 def test_a_seed_takes_the_overlay_s_place_pinned_or_not():
-    assert render("overlay=", "seed.path=/state/seed.h5") == (0, 'args: ["init", "--if-new", "--seed", "/state/seed.h5"]')
-    assert render("overlay=", "seed.path=/state/seed.h5", "seed.sha256=abc123") == \
+    assert render("seed.path=/state/seed.h5") == (0, 'args: ["init", "--if-new", "--seed", "/state/seed.h5"]')
+    assert render("seed.path=/state/seed.h5", "seed.sha256=abc123") == \
         (0, 'args: ["init", "--if-new", "--seed", "/state/seed.h5", "--sha256", "abc123"]')
 
 
 @pytest.mark.parametrize("values, says", [
-    (("seed.path=/state/seed.h5",), "exactly one of overlay and seed.path"),
-    (("overlay=",), "exactly one of overlay and seed.path"),
-    (("seed.sha256=abc123",), "seed.sha256 pins a seed")])
+    (("overlay=station", "seed.path=/state/seed.h5"), "exactly one of organization.name"),
+    (("overlay=station", "organization.name=Northside Station", "organization.timezone=UTC"), "exactly one of organization.name"),
+    ((), "exactly one of organization.name"),
+    (("organization.name=Northside Station",), "organization.name and organization.timezone go together"),
+    (("overlay=station", "seed.sha256=abc123"), "seed.sha256 pins a seed")])
 def test_neither_or_both_is_refused_in_words(values, says):
     code, out = render(*values)
     assert code != 0 and says in out

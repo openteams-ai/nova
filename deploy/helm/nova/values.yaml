@@ -6,10 +6,16 @@ image:
   tag: "0.1.0"
   pullPolicy: IfNotPresent
 
-overlay: openteams    # the organization (an overlay: a name under overlays/ or a path), set up by the init job on first install
+# The organization, set up on the first install: exactly one of the three below.
+# One that starts with nothing in it yet: Setup and its first owner. Modules, groups and people are added from its own pages.
+organization:
+  name: ""              # Northside Station
+  timezone: ""          # America/Halifax
 
-# Or start the organization from a seed (`nova seed save`), which carries its own overlay: set seed.path and `overlay: ""`
-# (exactly one of the two). The path is read by the init container, on the first install only, so it is a file it can see
+# Or an overlay, a name under overlays/ or a path.
+overlay: ""
+
+# Or a seed (`nova seed save`), which carries its own overlay. The path is read by the init container, on the first install only, so it is a file it can see
 # (on a volume of hub.extraVolumes, or in the image). seed.sha256 pins it (`nova seed check` prints it); a seed whose
 # overlay holds code is loaded only when pinned, and so is one with a module that the image does not have and no
 # publisher Nova trusts signed.

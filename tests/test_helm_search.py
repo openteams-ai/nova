@@ -16,7 +16,7 @@ OUTSIDE = "http://searxng.search.svc:8080"
 
 
 def _helm(*values, chart=CHART):
-    sets = [a for v in ("image.repository=example/nova", *values) for a in ("--set", v)]
+    sets = [a for v in ("image.repository=example/nova", "overlay=station", *values) for a in ("--set", v)]
     return subprocess.run(["helm", "template", "t", str(chart), *sets], capture_output=True, text=True, timeout=120)
 
 

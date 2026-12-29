@@ -6,8 +6,12 @@ and, for a cluster with Nebari's operator, `deploy/nebari/nova.nebariapp.yaml`.
 
 ```sh
 kubectl create secret generic nova-secret --from-literal=NOVA_SECRET="$(openssl rand -hex 32)"
-helm install my deploy/helm/nova --set image.repository=<registry>/nova --set image.tag=<tag>
+helm install my deploy/helm/nova --set image.repository=<registry>/nova --set image.tag=<tag> \
+  --set organization.name="Northside Station" --set organization.timezone=America/Halifax
 ```
+
+The organization starts with nothing in it but Setup and its first owner, who adds modules, people and spaces from there. Set
+`overlay` or `seed.path` in place of `organization` to start from one of those.
 
 ## One sign-in on a cluster
 
