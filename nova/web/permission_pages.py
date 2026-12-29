@@ -27,6 +27,7 @@ class PermissionPages:
         R("POST", HOME, self.post_permissions_new)
         R("GET", rf"{HOME}/(?P<rid>[\w-]+)/line", self.page_permission_line)
         R("POST", rf"{HOME}/(?P<rid>[\w-]+)/line", self.post_permission_line)
+        R("POST", rf"{HOME}/(?P<rid>[\w-]+)/earlier", self.post_permission_earlier)
         R("GET", rf"{HOME}/of/(?P<ref>{space_choice.ORGANIZATION}|[A-Za-z]\w*/[\w-]+)", self.page_space_permissions)
         R("POST", rf"{HOME}/of/(?P<ref>{space_choice.ORGANIZATION}|[A-Za-z]\w*/[\w-]+)", self.post_space_permissions)
 
@@ -54,8 +55,35 @@ class PermissionPages:
         made = '<p class="muted">Who may make a record in a space is what Create says there, and no other list is asked.</p>' if rows else ""
         add = f'<p><a class="btn secondary" href="{e(at)}" data-modal>Add types</a></p>' if writes and not own else ""
         return (f'<section class="children who-may" aria-labelledby="who-may-h"><h2 id="who-may-h">Who may do what</h2>{said}{table}{made}'
-                f'{self._closed_types(lines)}{add}</section>' + self._what_it_changes(ref, rec)
+                f'{self._closed_types(lines)}{add}{self._earlier(ref, lines) if writes else ""}</section>' + self._what_it_changes(ref, rec)
                 + self._permissions_waiting(me, lambda r: r["payload"]["to"] == ref))
+
+    def _earlier(self, ref: str, lines: list[dict]) -> str:
+        """The way to put back what an earlier version said: into a draft, which is approved again; of Standard, by a proposal for each list."""
+        opts = "".join(f'<option value="{n}">Version {n}, {e(self._at(x["at"]))}</option>' for n, x in permission_lines.earlier(self.hub, ref, lines).items())
+        if not opts:
+            return ""
+        how = "Each list that differs is proposed, and another policy owner approves it." if ref == permission_lines.STANDARD else "It is put into this draft."
+        return (f'<details class="earlier"><summary>Put an earlier version back</summary><form method="post" action="{HOME}/{e(urllib.parse.quote(ref.partition("/")[2]))}/earlier" '
+                f'class="stack"><label>Which one<select name="version">{opts}</select></label><p class="muted">{how}</p>'
+                f'<div class="filters"><button class="secondary">Put it back</button></div></form></details>')
+
+    def post_permission_earlier(self, req, rid):
+        hub, me, f = self.hub, req["me"], self.form(req)
+        ref, own = f"{permission_lines.TYPE}/{rid}", f"{permission_lines.TYPE}/{rid}" == permission_lines.STANDARD
+        if own and not self._owner(me):
+            raise Denied(f"who may do what is changed by {hub.policy_owners_words()}")
+        rec = hub.read_record(me, ref, stored=True) if own else self._draft_of(me, rid)[1]
+        n = str(f.get("version") or "")
+        back = permission_lines.earlier(hub, ref, rec.get("lines") or []).get(int(n) if n.isdigit() else 0)
+        if back is None:
+            raise Invalid("there is no such earlier version")
+        if own:
+            hub.propose_lists_back(me, back["lines"], int(n))
+        else:
+            hub.update_record(me, ref, {**rec, "lines": back["lines"]}, expected_version=(rec.get("meta") or {}).get("versionId"))
+        from .server import Redirect
+        raise Redirect(f"{self.record_href(ref)}#who-may-h")
 
     def in_no_space(self, me: dict, ref: str) -> str:
         """On the page of the one that records in no space go by, the way to choose another for them."""

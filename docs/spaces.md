@@ -89,6 +89,9 @@ What follows from them:
   organization that wants that writes one of its own. Before it is approved, its page says
   who would gain and who would lose what, by name, and the approver is shown it again. A draft gives nobody anything. Policy owners write one, themselves: no
   agent, chat or automation does. Whoever manages members reads it too.
+- **To put back what one said before**, a policy owner opens **Put an earlier version back** on its page and picks one of the versions that were
+  approved. Of one the organization wrote, that is there while it is a draft: the draft then says what that version said, and counts once it is
+  approved. Of Standard, each access list that differs is proposed, and another policy owner approves it.
 - **To give a space another permission specification**, a policy owner chooses **Change it** beside it on the space's page, and is shown for each of
   them who would gain and who would lose. Another policy owner approves it, on the page of the one it is given. An approver who may not open the space is told what changes, and
   not which space it is. It holds at once for all that the space has.
@@ -178,7 +181,8 @@ specifications it is set up by. A space the reader may not open is counted there
 - **It holds automations and runs none.** No workflow, schedule, own action or import is about what is in it, and a step of a workflow in
   another space that reaches for one is refused, also when only its run shows what it reaches. An automation could otherwise change the
   rules it runs by. Nova's own steps stay: telling the approver, reminders, putting an approved version in force.
-- **Everyone here may read it**, as they may read the definitions' pages. Definitions change only by a proposal that a second policy
+- **Everyone here may read it**, as they may read the definitions' pages, and no change to an access list takes that away: whoever changes how the
+  organization works always gets back to it. Definitions change only by a proposal that a second policy
   owner approves (or the organization's owner alone, with a reason).
 
 An organization that has a record type of its own called `Setup` keeps it, and has the definitions' records without the space.

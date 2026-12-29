@@ -139,6 +139,15 @@ class SetupSpaceMixin:
         """Why nobody makes, changes, converts or deletes the space."""
         return f"Setup is not {what} by hand: there is one, Nova keeps it, and it is always there"
 
+    def setup_lists_refusal(self, scheme: str, lists: dict) -> str | None:
+        """Why the lists of ``scheme`` are not changed to ``lists``, or None: everyone views Setup, so whoever changes how the organization works
+        can always get back to it. What else is on its lists gives nobody anything: Nova alone writes what is there by them."""
+        from .access_edit import EVERYONE
+        rt = self.setup_type()
+        if rt is None or rt.data_class != scheme or "view" not in lists or EVERYONE in lists["view"]:
+            return None
+        return "everyone views Setup: without that, those who change how the organization works could lock themselves out of it"
+
     def setup_type_problems(self, rt: schema.RecordType) -> list[str]:
         """What is wrong with a type that is, or is kept in, the space: only Nova says what that is."""
         row = self._active_row("type", rt.id)

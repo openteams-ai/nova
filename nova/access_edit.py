@@ -296,6 +296,8 @@ class AccessEditMixin:
                 raise Invalid(f"{permission_lines.WHO_WRITES}: that is not changed here")
             now = self.scheme_lists(sid)
             changed = {a: self._clean_groups(lists[a]) for a in ACTIONS if a in lists and self._clean_groups(lists[a]) != now[a]}
+            if why := self.setup_lists_refusal(sid, changed):
+                raise Invalid(why)
             payload.update(id=sid, lists=changed)
             key, name = f"scheme:{sid}", self._class_label(sid)
             what = f"the access to {name} records"
@@ -333,6 +335,23 @@ class AccessEditMixin:
         return self._policy_propose(actor, "access", key, payload, note, f"A change to {what} waits for your approval",
                                     f"{actor.get('name') or actor['id']} proposed a change to {what}. A second policy owner "
                                     f"approves it, on its Access tab.", self.access_href(key))
+
+    def propose_lists_back(self, actor: dict, lines: list[dict], version: int) -> list[dict]:
+        """Propose, for each access scheme, the lists that ``lines`` of an earlier version of Standard give it, where they differ from now. A
+        scheme, or a group, that is gone since is left out: it comes back with what brought it."""
+        from .hub import Invalid
+        known, out = set(self.group_names()), []
+        with self.db:
+            for line in lines:
+                sid = line["lists"]
+                if sid == permission_lines.SCHEME or sid not in self.data_class_ids():
+                    continue
+                then = {a: [g for g in line[a] if g in known] for a in ACTIONS}
+                if then != self.scheme_lists(sid):
+                    out.append(self.propose_access(actor, ("scheme", sid), then, f"Back to version {version} of Standard"))
+        if not out:
+            raise Invalid("that version says what the lists say now")
+        return out
 
     def access_href(self, key: str) -> str:
         """The page a change to these lists is read and approved on."""
@@ -405,6 +424,8 @@ class AccessEditMixin:
             sid = p["id"]
             if sid not in self.data_class_ids():
                 raise Invalid(f"there is no access scheme {sid} now: propose this again")
+            if why := self.setup_lists_refusal(sid, p["lists"]):   # (proposed before this was asked)
+                raise Invalid(why)
             for a, groups in p["lists"].items():
                 want[(f"scheme:{sid}", SCHEME_RELATIONS[a])] = self._clean_groups(groups)
                 local.setdefault("schemes", {}).setdefault(sid, {})[a] = want[(f"scheme:{sid}", SCHEME_RELATIONS[a])]

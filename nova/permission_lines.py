@@ -86,6 +86,18 @@ def copy_of(hub, ref: str) -> list[dict]:
     return [line for line in lines if line["types"]]
 
 
+def earlier(hub, ref: str, now: list[dict]) -> dict[int, dict]:
+    """What the specification ``ref`` said each time it was approved, by the number of the version, the last first: for the earlier ones
+    that say something else than ``now``, and each once."""
+    tid, _, rid = ref.partition("/")
+    out, seen = {}, [now]
+    for row in hub.db.record_versions.find({"type": tid, "id": rid, f"data.{approved.STATUS}": approved.IN_FORCE}, sort=[("version", -1)]):
+        if (lines := row["data"].get("lines") or []) not in seen:
+            seen.append(lines)
+            out[row["version"]] = {"lines": lines, "at": row["at"]}
+    return out
+
+
 def problems(hub, rec: dict) -> list[str]:
     """What is wrong with one that somebody writes, in words. ``standard`` is Nova's to write. What each line says is checked whole, however
     it came here: it may have been sent and not filled in on the page."""
