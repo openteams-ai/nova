@@ -5852,8 +5852,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def beyond_roles(self, actor: dict) -> set[str]:
         """Roles that reach further than the actor does themselves: reading or writing a restricted data class they
-        may not, opening what a person asked to withhold, or reaching every record of a closed scope they do not
-        (a scope's override role, ``scope_override_roles``). Giving one to anyone waits for a second policy owner,
+        may not, opening what a person asked to withhold, reaching every record of a closed scope they do not
+        (a scope's override role, ``scope_override_roles``), or on a limit that keeps the actor out
+        (``limited_groups_beyond``). Giving one to anyone waits for a second policy owner,
         so a member admin never reaches a client's file, or a private space, through an account they hand out (a
         person's included)."""
         memo = self._reach_memo
@@ -5866,6 +5867,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 out |= roles
         for roles in self.scope_override_roles(actor).values():
             out |= roles
+        out |= self.limited_groups_beyond(actor)
         if memo is not None:
             memo[key] = set(out)
         return out

@@ -565,3 +565,21 @@ def test_a_list_asks_the_database_once_whatever_is_limited(yard):
         h.set_limit(M(h, "sam"), r, SEE, people=["sam", "jo"])
     more = reads(3) - few
     assert 0 < more == reads(12) - many <= 6, (few, many, reads(3), reads(12))
+
+
+# ------------------------------------------------------------------------------------------------ the groups on one
+def test_a_group_on_a_limit_that_keeps_the_giver_out_waits_for_a_second_policy_owner(yard):
+    h, at = yard
+    h.authz.delete([("group:document-author", "member", "member:rana")])
+    rana = M(h, "rana")
+    assert "document-author" not in [*rana["roles"], *h.beyond_roles(rana)]
+    h.set_limit(M(h, "sam"), at["level 2"], SEE, people=["sam"], groups=["document-author"])
+    assert "document-author" in h.beyond_roles(rana) and "document-author" not in h.beyond_roles(M(h, "sam"))
+    h.set_roles(rana, "jo", [*M(h, "jo")["roles"], "document-author"])
+    assert h.role_request("jo") and "document-author" not in M(h, "jo")["roles"] and at["deep"] not in sees(h, "jo")
+    h.set_limit(M(h, "sam"), at["level 2"], SEE, people=["sam", "rana"], groups=["document-author"])
+    assert "document-author" not in h.beyond_roles(rana)
+    h.set_limit(M(h, "sam"), at["top"], CHANGE, people=["sam"], groups=["document-author"])   # who may change it, too
+    assert "document-author" in h.beyond_roles(rana)
+    h.lift_limit(M(h, "sam"), at["top"], CHANGE)
+    assert "document-author" not in h.beyond_roles(rana)

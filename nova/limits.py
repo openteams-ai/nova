@@ -482,6 +482,17 @@ class LimitsMixin:
         """Whether there may be somebody who can't open a record they may read the type of: a type falls under a scope, or something is limited."""
         return bool(self.scoped_types()) or in_use(self)
 
+    def limited_groups_beyond(self, actor: dict) -> set[str]:
+        """The groups that a limit of either kind names on a record ``actor`` may not open, or, for one on changing it, may not change by
+        that limit: whoever is given one of them can do there what ``actor`` can't (``Hub.beyond_roles``)."""
+        out, reach = set(), self.reach(actor)
+        for kind in KINDS:
+            for row in self.db.records.find({f"limits.{kind}.at": {"$exists": True}}, fields=["limits"]):
+                named = set(row["limits"][kind]["groups"])
+                if named - out and (reach.keeps_from(row["_id"]) or not reach.is_on(row["limits"][kind])):
+                    out |= named
+        return out
+
     # ------------------------------------------------------------------ showing one
     def limits_told(self, member: dict, ref: str, *, reach=None) -> Told:
         """What the page of ``ref`` shows ``member`` of its limits. Refused, for someone who may not open it, as opening it is."""
