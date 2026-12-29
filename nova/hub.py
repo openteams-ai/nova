@@ -11488,7 +11488,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         the record as a whole (``update_record``), asked before anyone types. The type's Edit list, a record deleted, locked
         or held by its package, a draft that is only some people's (``edit_by``) and a closed period. ``field_refusal`` asks
         about one of its fields. A save still asks all of them itself."""
-        if rt.abstract or not self.may_write(member, rt.id):
+        if is_member_type(rt):   # by whom each field is for, not by the type's Edit list (``people.py``)
+            if not self.may_change_members(member, ref):
+                return "a member's record is changed by whoever manages members"
+        elif rt.abstract or not self.may_write(member, rt.id):
             return f"{member['name']} may not write {self.records_words(rt.id)}"
         why = self.edit_lock_refusal(member, rt, rec) or self.edit_by_refusal(member, self.type_for(rt, rec), ref, rec)
         if why:
@@ -11509,6 +11512,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return f"{member['name']} may not change {f['label']}"
         if not schema.shows(rt, f, rec):
             return f"{f['label']} does not apply to this {schema.mid_sentence(rt.label)} as it stands"
+        if is_member_type(rt):
+            return self.member_field_refusal(member, self.member_ref_of(rec["id"]), f, rec=rec)
         return self.change_by_refusal(member, rt, f, rec)
 
     def _check_package_lock(self, rt, before: dict | None, after: dict, member: dict, run_id: str | None) -> None:
