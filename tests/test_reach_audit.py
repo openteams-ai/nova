@@ -194,6 +194,13 @@ FUNCTIONS = {
     ("nova/approved.py", "put"): "whether a record that Nova itself brings is there already; only the reference it was given comes back",
     ("nova/specifications.py", "_give"): "Nova's own bookkeeping, as the hub: each space that names no specification is given the first one; "
                                          "nothing is shown",
+    ("nova/shown.py", "_who"): "whom the hub asks to fill a screen in: only the assignee is read of the record, and nobody is asked who may not "
+                               "open and edit it (``why_not``)",
+    ("nova/shown.py", "_ask"): "the same ask, as the hub: which screen the record has, for a piece of work of whoever may open the record",
+    ("nova/finished.py", "__init__"): "whether the work on each is finished, by its reference: put on records that the reader is already shown, "
+                                      "or into a query that their reach is in; no record comes back",
+    ("nova/pull_back.py", "take_back_offer"): "asked by the record's own page and by its page to take it back, once either has read it as the "
+                                              "member; nothing for anyone but who sent it on",
     ("nova/people.py", "_keep_member_record"): "Nova's own bookkeeping, as the hub: reads the member's record only to put it in step with "
                                               "their account; nothing is shown",
     ("nova/people.py", "sync_member_records"): "the same for every member, in one query: only ids come back",
