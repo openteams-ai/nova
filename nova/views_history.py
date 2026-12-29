@@ -268,6 +268,17 @@ def _reached(hub, kin: list[str], frag: dict, ids: list[str] | None = None) -> l
     return [r["id"] for r in hub.db.records.find({"$and": [flt, frag]}, fields=["id"])]
 
 
+def _as_told(hub, member, kin: list[str], found: dict[str, list[dict]], end: str) -> dict[str, list[dict]]:
+    """``found`` (each record's versions, oldest first) without what the member is told nothing of: of a record being revised
+    whose draft they are not shown (``Hub.faces``), the versions after the one in force, as its history says it to them. One
+    whose versions here are all the draft's stands as the one in force left it."""
+    for ref, row in hub.faces(member, kin).items():
+        rows = found.get(rid := ref.partition("/")[2])
+        if rows:
+            found[rid] = [r for r in rows if r["version"] <= row["version"]] or ([row] if row["at"] < end else [])
+    return found
+
+
 def _versions(hub, kin: list[str], bounds: list[str], about: list[str] | None, member=None, gone=frozenset()):
     """Each record's versions that matter, ``{id: [row, ...]}`` oldest first: the latest before the window (one) and
     those written in it; with ``about``, every version of each record that ever named it, up to the window's end.
@@ -343,7 +354,8 @@ def history_numbers(hub, member, w: dict, ctx: dict | None = None, seen=None) ->
     kin = list(may.kinds)
     about = (ctx or {}).get("about")
     try:
-        found = _versions(hub, kin, bounds, about, member, hub.gone_ids(kin, aside=hub.asks_for_gone(rt, w.get("where"))))
+        found = _as_told(hub, member, kin, _versions(hub, kin, bounds, about, member, hub.gone_ids(
+            kin, aside=hub.asks_for_gone(rt, w.get("where")))), bounds[-1])
     except ValueError as exc:
         return empty(str(exc)), []
     about_set = set(about or [])

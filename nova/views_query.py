@@ -45,6 +45,7 @@ import json
 import math
 import re
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -459,13 +460,16 @@ def via_problem(type_of, rt, name: str, of: str) -> str | None:
     return None
 
 
-def via_ids(hub, rt, f: dict, refs: list[str], where: str | None = None, kinds=None) -> list[str]:
+def via_ids(hub, rt, f: dict, refs: list[str], where: str | None = None, kinds=None, member: dict | None = None) -> list[str]:
     """The records of ``rt`` (and the types under it; ``kinds``: of these alone) whose field ``f`` names one of ``refs``
     (the record a view is of, under its own type and each type above it), read from the links index, each once, in order. Not one put aside,
-    unless ``where`` (the widget's condition) asks for those."""
+    unless ``where`` (the widget's condition) asks for those. The links are the draft's of a record being revised: one whose
+    revision in force names it is among them for a ``member`` who is shown that one, and the caller reads the field."""
     kin = set(hub.family(rt.id) if kinds is None else kinds)
     found = hub.db.links.find({"to_ref": {"$in": list(refs)}, "rel": f["rel"]}, sort=[("from_ref", 1)])
     named = {x["from_ref"] for x in found if x["from_ref"].partition("/")[0] in kin}
+    if not f.get("hand"):
+        named |= {ref for ref, row in hub.faces(member, sorted(kin)).items() if _names(row["data"], f, refs)}
     return sorted(named if hub.asks_for_gone(rt, where) else named - hub.gone_among(named))
 
 
@@ -490,8 +494,9 @@ def via_rows(hub, member, w: dict, ctx: dict | None, seen=None) -> tuple[list[di
         f = via_field(rt, w["via"])
     except ValueError as exc:
         return [], f"it cannot be worked out: {exc}"
-    got = hub.records.read_many(via_ids(hub, rt, f, refs, w.get("where"), seen.kinds))
-    return hub.reachable(hub.redact_all(member, [r for r in got.values() if r and _names(r, f, refs)])), None
+    got = hub.records.read_many(via_ids(hub, rt, f, refs, w.get("where"), seen.kinds, member))
+    shown = hub.as_shown(member, [r for r in got.values() if r])
+    return hub.reachable(hub.redact_all(member, [r for r in shown if _names(r, f, refs)])), None
 
 
 def subtree_via(hub, w: dict) -> bool:
@@ -839,23 +844,26 @@ class Where:
         return self.cond(n)
 
 
-def face_stages(versions: str, faces: dict[str, dict], at: str = "") -> list[dict]:
+def face_stages(versions: str, faces: dict[str, dict], at: str = "", where: Iterable[str] = ()) -> list[dict]:
     """The stages that put the revision in force in the place of a draft (``Hub.faces``: ``{Type/id: its version row}``) in
     each record of a pipeline, or in the record a reference named (``at``: the ``h0`` of :meth:`Pipeline._hop`), so all that
     reads the record after them reads what its page shows: its values, and never the draft's. ``versions``: the
-    collection the versions are kept in. Nothing for no such record."""
+    collection the versions are kept in; ``where``: the paths that say where a record is kept, which stay the record's own (a
+    move makes no version). Nothing for no such record. ``Hub.face_stages`` is the way to it."""
     if not faces:
         return []
     refs = sorted(faces)
     data, rid = (f"{at}.data", f"${at}._id") if at else ("data", "$_id")
     which = {"$let": {"vars": {"i": {"$indexOfArray": [{"$literal": refs}, rid]}}, "in": {"$cond": [
         {"$gte": ["$$i", 0]}, {"$arrayElemAt": [{"$literal": [faces[r]["_id"] for r in refs]}, "$$i"]}, ""]}}}
-    return [{"$set": {"_face": which}},
+    where = list(where)
+    return [{"$set": {"_face": which, **({"_kept": {f"p{i}": f"${data}.{p}" for i, p in enumerate(where)}} if where else {})}},
             {"$lookup": {"from": versions, "localField": "_face", "foreignField": "_id",
                          "pipeline": [{"$project": {"data": 1}}], "as": "_face"}},
             {"$set": {data: {"$cond": [{"$gt": [{"$size": "$_face"}, 0]}, {"$mergeObjects": [
                 {"$arrayElemAt": ["$_face.data", 0]}, {"meta": f"${data}.meta"}]}, f"${data}"]}}},
-            {"$unset": "_face"}]
+            *([{"$set": {f"{data}.{p}": f"$_kept.p{i}" for i, p in enumerate(where)}}] if where else []),
+            {"$unset": ["_face", "_kept"]}]
 
 
 class Pipeline:
@@ -875,9 +883,10 @@ class Pipeline:
         self.reach_cond = hub.there_filter(member, kin, aside=hub.asks_for_gone(rt, where))   # nor what is put aside
         self.hop_reach = hub.reach_filter(member, None)
         if via:  # a view of one record: the records whose field ``via`` names it (the links index says which)
-            first["_id"] = {"$in": via_ids(hub, rt, via, about or [], where, kin)}
+            first["_id"] = {"$in": via_ids(hub, rt, via, about or [], where, kin, member)}
         elif about:  # ... or the records about it, by its reference under any type it is
             first["subject"] = {"$in": list(about)}
+        self.kin = kin
         self.stages: list[dict] = [{"$match": {"$and": [first, self.reach_cond]}}]
         if via and via.get("path"):  # the field is read, to be sure of what a rel shared by two fields of a type says
             held = _walk("$data", via["path"].removesuffix(".*"))
@@ -932,9 +941,9 @@ class Pipeline:
         return {"$cond": [{"$or": conds}, None, v]} if conds else v
 
     # ---------------------------------------------------------------- values
-    def _hop(self, f: dict, row: bool = False) -> int:
-        """The reference ``f`` followed (a column of the rows counted, ``row``: from each row), or the person a member field names,
-        to the record Nova keeps of them."""
+    def _hop(self, f: dict, target: str, row: bool = False) -> int:
+        """The reference ``f`` followed to a record of ``target`` (a column of the rows counted, ``row``: from each row), or the person a
+        member field names, to the record Nova keeps of them, read as its own page shows it."""
         if f["path"] not in self.hops:
             i = len(self.hops)
             at = _walk("$_rows", f["path"].rpartition(".*.")[2]) if row else _walk("$data", f["path"])
@@ -945,7 +954,8 @@ class Pipeline:
                 {"$lookup": {"from": self.coll, "localField": f"r{i}", "foreignField": "_id",
                              "pipeline": [*([{"$match": self.hop_reach}] if self.hop_reach else []),
                                           {"$project": {"type": 1, "subject": 1, "data": 1}}], "as": f"h{i}"}},
-                {"$set": {f"h{i}": {"$arrayElemAt": [f"$h{i}", 0]}}}])
+                {"$set": {f"h{i}": {"$arrayElemAt": [f"$h{i}", 0]}}},
+                *self.hub.face_stages(self.member, self.hub.family(target), f"h{i}")])
             self.hops[f["path"]] = i
         return self.hops[f["path"]]
 
@@ -962,7 +972,7 @@ class Pipeline:
         """A column's value in each record (a table's column: its values in the record's rows; a column of the rows
         counted: its value in the row), masked."""
         if col.hop:
-            i = self._hop(col.hop, col.row)
+            i = self._hop(col.hop, col.target, col.row)
             kin = self.hub.readable_family(self.member, col.target)   # a kind the member may not read: no value
             base = {"$cond": [{"$in": [f"$h{i}.type", kin]}, f"$h{i}.data", None]}
             rt, subj, rid = self.hub.record_type(col.target), f"$h{i}.subject", f"$h{i}._id"
@@ -1055,7 +1065,9 @@ class Pipeline:
             proj[name] = e
         if self.rows:
             proj["h"] = "$_h"
-        out = [*self.stages, *(self.unwind() + self.after if self.rows else []), {"$project": proj}]
+        # each record as the member is shown it, before anything of it is read
+        out = [self.stages[0], *self.hub.face_stages(self.member, self.kin), *self.stages[1:],
+               *(self.unwind() + self.after if self.rows else []), {"$project": proj}]
         if match is not None:
             out.append({"$match": {"$expr": {"$or": ["$h", match]} if self.rows else match}})
         if group:
@@ -1204,7 +1216,7 @@ class Labels:
         elif rid and hub.record_type(t) and hub.may_read(self.member, t):
             rec = hub.records.read(t, rid)
             if rec:
-                red = hub.redact(self.member, rec)
+                red = hub.face_of(self.member, rec)
                 self.seen.append(red)
                 out = hub.short_title(red)
         self._titles[ref] = out

@@ -238,7 +238,7 @@ class WorkPanel:
         for n, kid in enumerate(kids):
             rtype = kid["ref"].split("/", 1)[0]
             krt = hub.record_type(rtype)
-            rec = hub.redact(me, hub.records.read(*kid["ref"].split("/", 1)))  # a stub when out of their reach
+            rec = hub.face_of(me, hub.records.read(*kid["ref"].split("/", 1)))  # a stub when out of their reach
             st = schema.first(rec, krt.lifecycle["path"]) if rec and krt and krt.lifecycle else None
             name = self._family_link(kid["ref"], rec) if hub.may_read(me, rtype) else \
                 f'<span class="muted">{e(krt.label if krt else rtype)}</span>'
@@ -291,7 +291,7 @@ class WorkPanel:
         the record is out of the member's reach: ``me`` is asked when the record is read here)."""
         if me is not None and self.reach_of(me).keeps_from(ref):
             return ""  # one out of the member's reach is not named, keyed or linked, whoever asks
-        rec = rec if rec is not None else self.hub.redact(me, self.hub.records.read(*ref.split("/", 1)))
+        rec = rec if rec is not None else self.hub.face_of(me, self.hub.records.read(*ref.split("/", 1)))
         name = self.hub.short_title(rec) if rec else ref
         return f'{self.key_tag_of(rec, name)}<a href="{e(self.record_href(ref))}">{e(name)}</a>'
 
@@ -381,7 +381,7 @@ class WorkPanel:
         at = run.get("at")
         ref = str(run.get("record") or "")
         if not at and rt is not None and rt.lifecycle and "/" in ref:
-            rec = self.hub.redact(viewer.me, self.hub.records.read(*ref.split("/", 1)))
+            rec = self.hub.face_of(viewer.me, self.hub.records.read(*ref.split("/", 1)))
             at = schema.first(rec, rt.lifecycle["path"]) if rec else None
         words = {x["id"]: x.get("label") or x["id"] for x in wf.shape.get("states") or []}
         out = []
@@ -401,7 +401,7 @@ class WorkPanel:
         if rt is None or not rt.lifecycle or rec_ref == ref or "/" not in rec_ref \
                 or not self.hub.may_read(me, rt.id):
             return ""
-        rec = self.hub.redact(me, self.hub.records.read(*rec_ref.split("/", 1)))
+        rec = self.hub.face_of(me, self.hub.records.read(*rec_ref.split("/", 1)))
         st = schema.first(rec, rt.lifecycle["path"]) if rec else None
         return f" {self._state_loz(st, rt)}" if st else ""
 

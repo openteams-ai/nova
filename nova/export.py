@@ -563,7 +563,7 @@ def trace(hub, member, ref: str, graph: str, way: str) -> Export:
     header = ["level", "record", "title", "status", "reached from", "by", "with"]
     rows, refs = [], []
     for depth, r, x, came, rel in got["rows"]:
-        holder = hub.redact(member, hub.records.read(*came.split("/", 1))) if way == "down" else x  # as they see it
+        holder = hub.face_of(member, hub.records.read(*came.split("/", 1))) if way == "down" else x  # as they see it
         target = r if way == "down" else came
         words = []
         for f in group["fields"]:
@@ -702,7 +702,7 @@ def gather(hub, member, ref: str) -> tuple[list[dict], int]:
             return False
         rec = rec or hub.records.read(*r.split("/", 1))
         if rec and not hub.is_gone(rec):   # one put aside is not in the file
-            shown = hub.redact(member, rec)
+            shown = hub.face_of(member, rec)
             if not hub.reachable([shown]):  # out of their reach under scopes: left out, and counted with the rest
                 hidden.add(r)
                 return False

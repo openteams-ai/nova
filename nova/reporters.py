@@ -82,7 +82,7 @@ class ReportersMixin:
             if was != to:
                 self.records.report(rtype, rid, to)
                 self.track.append(member, "record.reported", ref, data={"from": was, "to": to})
-        return self.redact(member, self.records.read(rtype, rid))
+        return self.face_of(member, self.records.read(rtype, rid))
 
     # ------------------------------------------------------------------ records from before
     def _reporters_ready(self, chunk: int = 500) -> int:

@@ -1506,7 +1506,7 @@ def signature_rows(hub, member: dict, w: dict, ctx: dict | None = None) -> tuple
             continue
         if ref not in recs:
             raw = hub.records.read(t, rid)
-            recs[ref] = hub.redact(member, raw) if raw else None
+            recs[ref] = hub.face_of(member, raw) if raw else None
             of[ref] = hub.subject_of(raw) if raw and about else None
         if about and of[ref] not in about:
             continue

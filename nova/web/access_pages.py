@@ -79,7 +79,7 @@ class AccessPages:
     def _reported_closed(self, me, ref: str) -> bool:
         """Whether the report's reader may not open the record: its kind, its scope, or a directive that withholds it whole. The
         report never names such a one, and finds it by nothing but its address."""
-        rec = None if self._record_closed(me, ref) else self.hub.redact(me, self.hub.records.read(*ref.split("/", 1)))
+        rec = None if self._record_closed(me, ref) else self.hub.face_of(me, self.hub.records.read(*ref.split("/", 1)))
         return rec is None or bool((withheld(rec) or {}).get("whole"))
 
     def _reported_recent(self, me, types: list[str], limit: int) -> list[dict]:

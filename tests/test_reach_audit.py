@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent / "nova"
 
 # What makes a function safe to read raw: it hands nothing to a member without one of these.
-GUARDS = {"redact", "redact_all", "kept_from", "keeps_from", "reach", "kept_by_reach", "search_records",
+GUARDS = {"redact", "redact_all", "face_of", "kept_from", "keeps_from", "reach", "kept_by_reach", "search_records",
           "read_record", "_seen", "_require_reach", "require_reach", "reachable", "within_reach", "_reach_arg",
           "reach_filter", "reach_of"}  # _seen: a page's reading of a record for the member (redact)
 
@@ -272,6 +272,16 @@ def test_nothing_asks_a_directive_alone_whether_a_record_is_kept_from_a_member()
             if isinstance(n, ast.Attribute) and n.attr == "withholds_from":
                 found.append(f"{rel}:{n.lineno}")
     assert found == [], "ask Hub.kept_from(member, ref, reaching=...) instead:\n" + "\n".join(found)
+
+
+def test_a_stored_record_is_shown_as_its_page_shows_it_and_not_only_redacted():
+    """``redact`` takes any version of a record and says nothing of a draft: a record read from the store on the spot goes through
+    ``face_of``, which gives who is not shown the draft of one being revised its version in force."""
+    found = [f"{rel}:{n.lineno}" for rel, tree in _modules() for n in ast.walk(tree)
+             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "redact"
+             and any(isinstance(x, ast.Attribute) and x.attr == "read" and isinstance(x.value, ast.Attribute) and x.value.attr == "records"
+                     for a in n.args for x in ast.walk(a))]
+    assert found == [], "ask Hub.face_of(member, rec):\n" + "\n".join(found)
 
 
 def test_a_function_that_reads_a_record_raw_goes_through_redact_or_reach_or_says_why_not():

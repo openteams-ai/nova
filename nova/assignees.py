@@ -177,7 +177,7 @@ class AssigneesMixin:
             now = self.records.read(rtype, rid)
             if self.assignee_of(now) != to:
                 self._give(member, ref, now, to)
-        return self.redact(member, self.records.read(rtype, rid))
+        return self.face_of(member, self.records.read(rtype, rid))
 
     def assign_by_workflow(self, actor: dict, ref: str, to: str, *, run_id: str | None = None, cause: int | None = None) -> bool:
         """A workflow's automation gives the record to the person ``to`` (``record.assign``), by the rules of a person who does: they

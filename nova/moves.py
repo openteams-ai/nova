@@ -655,6 +655,10 @@ class MovesMixin:
             elif run.get("status") == "completed" and st is not None \
                     and resting_stops(wf.shape or {}, rt.states()).get(at) == st:
                 out[ref] = {"at": at, "ended": True, "status": st, "run": run, "wf": wf}
+        waits = [ref for ref, stop in out.items() if not stop["ended"]]
+        if waits:   # nor where the work on a draft waits, to who is not shown that draft: their record is the revision in force
+            for ref in self._faces_among(member, self.records.read_many(waits).values()):
+                del out[ref]
         return out
 
     def finished(self, recs) -> set[str]:

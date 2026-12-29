@@ -613,11 +613,11 @@ class LivePages:
 
         found = hub.find_listed(me, q)
         if found and found.get("ref"):  # named exactly: offered whatever kind it is, as it was named
-            rec = hub.redact(me, hub.records.read(*found["ref"].split("/", 1)))
+            rec = hub.face_of(me, hub.records.read(*found["ref"].split("/", 1)))
             if rec:
                 want(rec, 0, found.get("identifier") or found.get("number") or found["key"])
         for got in hub.names_starting(me, q, limit=self.LINK_SUGGESTIONS):  # named in part: as it would be named
-            rec = hub.redact(me, hub.records.read(*got["ref"].split("/", 1)))
+            rec = hub.face_of(me, hub.records.read(*got["ref"].split("/", 1)))
             if rec:
                 want(rec, 3, got["name"])
         for rec in hub.search_records(me, None, text=q, limit=10 * self.LINK_SUGGESTIONS):

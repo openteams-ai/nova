@@ -3218,7 +3218,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
             for rec in hub.records.search(t, limit=None, **hub._reach_arg(me, [t])):
                 if hub.subject_of(rec) != about or not schema.is_active(rt, rec):
                     continue
-                label, key, under_way = self.hub.title(hub.redact(me, rec)), "", False
+                label, key, under_way = self.hub.title(hub.face_of(me, rec)), "", False
                 if rt.is_a("Booking"):
                     seen = schema.project(rt, rec, hub.member_types())
                     if seen.get("cancelled"):
@@ -4618,7 +4618,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
             rtype, rid = run["record"].split("/", 1)
             rt = hub.record_type(rtype)
             try:
-                r = hub.redact(me, hub.records.read(rtype, rid))
+                r = hub.face_of(me, hub.records.read(rtype, rid))
             except HubError:
                 r = None
             field = ((rt.lifecycle or {}).get("field") if rt else None)
@@ -5603,7 +5603,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
         text = rt.label
         if self._may_read(me, rtype):
             try:
-                shown = rec if redacted and rec else self.hub.redact(me, rec if rec else self.hub.records.read(rtype, rid))
+                shown = rec if redacted and rec else self.hub.face_of(me, rec if rec else self.hub.records.read(rtype, rid))
             except HubError:
                 shown = None
             if shown:
@@ -7504,7 +7504,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
             return f'<span class="muted">{e(rt.label)} you may not open</span>'
         if rt is not None:
             own = self.hub.resolve_ref(to)
-            rec = self.hub.redact(me, self.hub.records.read(*own.split("/", 1))) if own else None
+            rec = self.hub.face_of(me, self.hub.records.read(*own.split("/", 1))) if own else None
             if rec is not None:
                 return self._family_link(own, rec)
         return e(to)

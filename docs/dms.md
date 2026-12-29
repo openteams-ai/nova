@@ -191,8 +191,9 @@ keeping it, a decline of the proposal, is not signed).
   whoever it is with (`reassign_by`).
 - released: in force until it is revised (back to draft, the next revision) or superseded. The release sets *Effective
   from*, *Review by* (a year on) and asks each person the document names to read it (`dms-training`).
-  While a released document is revised everyone who only reads it sees the revision in force: its page and file, its status in
-  lists, tables, trees, the status filter and boards, and in the office suite (the draft's file does not open for them).
+  While a released document is revised everyone who only reads it sees the revision in force: its page and file, its status and
+  every other field in lists, tables, trees, boards, charts, numbers, exports and an assistant's tools, what a filter, a sort or a
+  search finds it by, and in the office suite (the draft's file does not open for them).
   The draft is beside it; whoever writes it, or holds work on it (the approver at its review), is shown there what it changes,
   each field as it was and as it is now.
 - revisions: a document or template that was released has a **Revisions** tab on its page, beside Details and History:

@@ -265,9 +265,11 @@ def kept_at(rt, rec: dict) -> str | None:
     return up or (schema.ref_of(schema.first(rec, rt.owner["path"])) if rt.owner else None)
 
 
-def kept_where(rt, rec: dict, there: dict) -> dict:
-    """``rec`` as if it were kept where ``there`` (another version of it) is: its owner and its parent are that one's, the rest its own."""
-    paths = {p for p in ((rt.owner or {}).get("path"), rt.parent and rt.field(rt.parent)["path"]) if p}
+def kept_where(rt, rec: dict, there: dict, listed: bool = False) -> dict:
+    """``rec`` as if it were kept where ``there`` (another version of it) is: its owner and its parent are that one's, the rest its own.
+    ``listed``: and where it is listed there (``schema.place_paths``)."""
+    paths = schema.place_paths(rt) if listed else \
+        {p for p in ((rt.owner or {}).get("path"), rt.parent and rt.field(rt.parent)["path"]) if p}
     for path in paths:
         rec = schema.put(rec, path, schema.first(there, path))
     return {k: v for k, v in rec.items() if v is not None or k not in paths}

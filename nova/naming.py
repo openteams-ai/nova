@@ -100,7 +100,7 @@ def told(hub, member: dict, ref: str) -> dict | None:
     """The record ``ref`` as the reader sees it, or None: there is none, or it is not theirs to be told of. Every record looked up
     for a name is read here, so what a name finds never depends on one the reader may not see."""
     rec = hub.records.read(*ref.split("/", 1)) if may_be_told(hub, member, ref) else None
-    return hub.redact(member, rec) if rec else None
+    return hub.face_of(member, rec) if rec else None
 
 
 def records_called(hub, member: dict, said: str, types: list[str] | None = None) -> tuple[list[dict], bool]:

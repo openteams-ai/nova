@@ -87,7 +87,7 @@ def move(hub, member: dict, rt, ref: str, before: dict, a: dict, seq: int, batch
                 _by_task(hub, member, ref, before, way, a, seq, batch)
             keeps = way["step"] is None and _keeps_comment(rt, way["t"], rt.state_of(before))
             lost = "" if keeps or not str(a.get("comment") or "").strip() else f"“{way['t']['label']}” keeps no comment, so yours was not kept"
-            return hub.redact(member, hub.records.read(*ref.split("/", 1))), lost
+            return hub.face_of(member, hub.records.read(*ref.split("/", 1))), lost
     except HubError as exc:  # whatever it was refused for, the page is where the person looks
         exc.more = {**getattr(exc, "more", {}), "link": link(ref)}
         raise

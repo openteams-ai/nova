@@ -367,7 +367,7 @@ class RecordPages:
             if not refs:
                 return ""
             def title(r):
-                return hub.short_title(hub.redact(me, hub.records.read(*r.split("/", 1))) or {})
+                return hub.short_title(hub.face_of(me, hub.records.read(*r.split("/", 1))) or {})
             items = "".join(f'<li><a href="{e(self.record_href(r))}">{e(title(r))}</a></li>' for r in refs[:50])
             more = f'<p class="muted">and {len(refs) - 50} more</p>' if len(refs) > 50 else ""
             return f"<h2>{e(words)} ({len(refs)})</h2><ul>{items}</ul>{more}"
@@ -2397,11 +2397,12 @@ class RecordPages:
         return self.page_saved_filters(req, done="Renamed." if verb == "rename" else "Deleted.")
 
     def _seen(self, me, ref: str, read=None) -> dict | None:
-        """The record ``ref`` as the member may see it (redacted), or None: there is none, or it is out of their
-        reach under scopes (a page that names a record it reads says nothing of one that is)."""
+        """The record ``ref`` as the member may see it (``Hub.face_of``: its revision in force, where they are not shown its
+        draft), or None: there is none, or it is out of their reach under scopes (a page that names a record it reads says
+        nothing of one that is)."""
         if me is not None and self.reach_of(me).keeps_from(ref):
             return None
-        rec = self.hub.redact(me, read(ref) if read else self.hub.records.read(*ref.split("/", 1)))
+        rec = self.hub.face_of(me, read(ref) if read else self.hub.records.read(*ref.split("/", 1)))
         return rec if rec and self.hub.reachable([rec]) else None
 
     def _linked_records(self, me, rtype, rt, ref) -> list[dict]:

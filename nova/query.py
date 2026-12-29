@@ -596,8 +596,7 @@ class _Compiler:
         before = len(pipe.stages)
         self.exprs[name] = pipe.read(col)
         if len(pipe.stages) > before:  # followed for the first time: the record it names, as its own page shows it
-            self.joins += [*pipe.stages[before:], *vq.face_stages(self.hub.db.record_versions.c.name, self.hub.faces(
-                self.member, self.hub.family(target.id)), f"h{pipe.hops[ref['path']]}")]
+            self.joins += pipe.stages[before:]
         self.hops.add(head)
         today = self.today.isoformat()
         self.infos[name] = _Info(name, inner["type"], [(target, inner)],

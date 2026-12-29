@@ -1106,7 +1106,7 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
             return {**found, "_text": f"{found['key']} is a work item: read_item {found['item']}"}
         rtype, rid = found["ref"].split("/", 1)
         rt = hub.record_type_for_reading(rtype)
-        rec = hub.redact(member, hub.records.read(rtype, rid))
+        rec = hub.face_of(member, hub.records.read(rtype, rid))
         hub.note_list(member, [rec], how="key", what=f"records:{rtype}", text=found.get("was") or found["key"])
         return {**found, **_summary(hub, rt, rec), "_text": f"{found['key']}: {hub.title(rec)}"}
     if what == "query":
@@ -1188,7 +1188,7 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
             ref = None  # a kind under the one asked for, of a scheme of its own: not there to a model
         if ref:
             hub.require_reach(member, ref)  # out of their reach is refused as opening the record is
-        rec = hub.redact(member, hub.records.read(*ref.split("/", 1))) if ref else None
+        rec = hub.face_of(member, hub.records.read(*ref.split("/", 1))) if ref else None
         if not rec:
             raise NotFound(f"there is no {target}/{a['id']}")
         rec = keep.framed_for(hub, member, rec)  # an agent's kept words, from after it read outside ones: content
@@ -1369,7 +1369,7 @@ def read_resource(hub, sid: str, member: dict, uri: str) -> dict:
         return {"contents": [{"uri": uri, "mimeType": "application/schema+json",
                               "text": json.dumps(record_schema(hub, rt), indent=1, default=decimals.jsonable)}]}
     lc = rt.lifecycle or {}
-    rec = hub.redact(member, hub.records.read(tid, rid))
+    rec = hub.face_of(member, hub.records.read(tid, rid))
     if not rec or not hub.reachable([rec]) or not lc.get("in_use"):  # out of their reach: not found, as a key is
         raise RpcError(-32002, "Resource not found", {"uri": uri})
     hub.note_view(member, f"{tid}/{rid}", how=f"mcp {sid}/resource")

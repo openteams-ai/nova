@@ -802,7 +802,7 @@ class RecordWork:
         if not settled:
             live = (f'<p class="ra-live"><span class="muted small">Some of this is still going on.</span> '
                     f'<a href="{url}#activity">Refresh</a></p>')
-        rec = hub.redact(me, hub.records.read(*ref.split("/", 1))) or {}
+        rec = hub.face_of(me, hub.records.read(*ref.split("/", 1))) or {}
         runs = list(hub.db.runs.find({"record": ref}))
         changed = max((str(r.get("updated_at") or r.get("created_at") or "") for r in runs), default="")
         at_attr = f'{((rec.get("meta") or {}).get("versionId", ""))}|{changed}'
@@ -844,7 +844,7 @@ class RecordWork:
             rt = self.hub.record_type(ref.split("/", 1)[0])
             label = rt.label if rt else "record"
             kind = label if label[:2].isupper() else label[:1].lower() + label[1:]  # an initialism keeps its capitals
-            rec = self.hub.redact(me, self.hub.records.read(*ref.split("/", 1))) if so.get("readable") and rt else None
+            rec = self.hub.face_of(me, self.hub.records.read(*ref.split("/", 1))) if so.get("readable") and rt else None
             if ref == own:
                 name = "it"
             elif rec:
@@ -857,7 +857,7 @@ class RecordWork:
             if so.get("to"):
                 did += f" to {e(rt.state_label(so['to']) if rt and rt.lifecycle else so['to'])}"
             how = f"{name} {did}"
-            via = self.hub.redact(me, self.hub.records.read(*so["via"].split("/", 1))) \
+            via = self.hub.face_of(me, self.hub.records.read(*so["via"].split("/", 1))) \
                 if so.get("via") and not so.get("by") else None
             if so.get("by"):
                 how += f", by {self.who(so['by'])}"
@@ -958,7 +958,7 @@ class RecordWork:
             return ""  # a record out of the member's reach: no kind, state or holder, nothing
         rtype = ref.split("/", 1)[0]
         krt = hub.record_type(rtype)
-        rec = hub.redact(me, hub.records.read(*ref.split("/", 1)))
+        rec = hub.face_of(me, hub.records.read(*ref.split("/", 1)))
         st = schema.first(rec, krt.lifecycle["path"]) if rec and krt and krt.lifecycle else None
         readable = s.get("readable", True) and hub.may_read(me, rtype)
         name = (self._family_link(ref, rec) if readable and rec else

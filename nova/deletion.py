@@ -301,7 +301,7 @@ class DeletionMixin:
             self.following.changed(member, ref, rec, cause=ev)
             shownmod.finished(self.engine, [ref], member, ev, f"the {schema.mid_sentence(rt.label)} was deleted")
         self._restrictions_changed(rt)
-        return self.redact(member, self.records.read(rtype, rid))
+        return self.face_of(member, self.records.read(rtype, rid))
 
     def _delete_by_move(self, member: dict, rt, ref: str, rec: dict, why: str, values, signature, expected_version) -> dict:
         from .hub import Invalid

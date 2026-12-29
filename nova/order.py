@@ -108,7 +108,7 @@ class OrderMixin:
         self.records.rank({ref: rank})
         self.track.append(member, "record.placed", ref, data={"in": parent, "from": ranks.under(rec, parent), "to": rank["at"],
                                                               **({"first": first} if first else {})})
-        return self.redact(member, self.records.read(*ref.split("/", 1)))
+        return self.face_of(member, self.records.read(*ref.split("/", 1)))
 
     def _rank_between(self, member: dict, ref: str, parent: str, after: str | None, before: str | None) -> tuple[dict | None, int]:
         """The rank of ``ref`` put between two records under ``parent``: ``after`` (the one above it) and ``before`` (the one below

@@ -73,7 +73,7 @@ from .owners import OwnersMixin, Package
 from .sign_in_groups import SignInGroupsMixin
 from .tapas_people import TapasMixin
 from .handover import HandOverMixin
-from .places import kept_at, moves_by_place
+from .places import kept_at, kept_where, moves_by_place
 from .retype import RetypeMixin
 from .type_handover import TypeHandOverMixin, say_new_names
 from .agent_frames import NEVER_FROM_AN_OVERLAY, FramesMixin
@@ -7182,12 +7182,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _in_force_for(self, member: dict | None, rec: dict) -> dict | None:
         """The version row in force of a record being revised, when this member is not shown its draft; else None."""
-        rt = self.record_type(rec.get("resourceType") or "")
-        lc = rt.lifecycle if rt else None
-        if not lc or not lc.get("in_use") or schema.first(rec, lc["path"]) not in lc.get("revising", []) \
-                or self.sees_draft(member, f"{rt.id}/{rec['id']}"):
-            return None
-        return self._in_force_row(rt, rec)
+        return next(iter(self._faces_among(member, [rec]).values()), None)
 
     def _told_through(self, viewer: dict | None, ref: str) -> tuple[int, int | None] | None:
         """For a record being revised that the viewer has no part in, how far its history is told to them: ``(version,
@@ -7211,9 +7206,38 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def face_of(self, member: dict | None, rec: dict | None, reach=None) -> dict | None:
         """The stored record as the member may see it: redacted, and, for a record being revised that they have no
         part in, the revision in force in the draft's place (its values and files; the record's own meta)."""
-        row = self._in_force_for(member, rec) if rec else None
-        shown = {**row["data"], "meta": rec.get("meta")} if row else rec
-        return visibility.redact(self, member, shown, reach=reach)
+        return visibility.redact(self, member, self.as_shown(member, [rec])[0] if rec else rec, reach=reach)
+
+    def as_shown(self, member: dict | None, recs) -> list[dict]:
+        """These stored records with the revision in force in the place of each draft the member is not shown, in the same order and
+        not redacted yet: its values and files, with the record's own meta and the place it is kept now (a move makes no version)."""
+        recs = list(recs)
+        faces = self._faces_among(member, recs)
+        if not faces:
+            return recs
+        out = []
+        for rec in recs:
+            row = faces.get(f"{rec.get('resourceType')}/{rec.get('id')}") if rec else None
+            out.append(kept_where(self.record_type(rec["resourceType"]), {**row["data"], "meta": rec.get("meta")}, rec, listed=True)
+                       if row else rec)
+        return out
+
+    def _faces_among(self, member: dict | None, recs) -> dict[str, dict]:
+        """``{Type/id: the version row in force}`` for each of these stored records that is being revised and whose draft the member
+        is not shown (``sees_draft``). The one place that says so: a record's page, a list, a count and a chart all ask here."""
+        if member is None or member.get("kind") == "automation":
+            return {}
+        revised: dict[str, dict | None] = {}   # by type: its lifecycle, where the member may be kept from a draft of it
+        held = []
+        for rec in recs:
+            t = (rec or {}).get("resourceType") or ""
+            if t not in revised:
+                rt = self.record_type(t) if t else None
+                lc = rt.lifecycle if rt else None
+                revised[t] = lc if lc and lc.get("in_use") and lc.get("revising") and not self.may_write(member, t) else None
+            if revised[t] and schema.first(rec, revised[t]["path"]) in revised[t]["revising"]:
+                held.append(rec)
+        return {ref: row for ref, row in self.in_force_rows(held).items() if not self.holds_work_on(member, ref)} if held else {}
 
     def faces(self, member: dict | None, kin) -> dict[str, dict]:
         """``{Type/id: the version row in force}`` for every record of these types that is being revised and whose draft
@@ -7227,9 +7251,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not lc or not lc.get("in_use") or not lc.get("revising") or self.may_write(member, tid):
                 continue
             rows = self.db.records.find({"type": tid, f"data.{lc['path']}": {"$in": list(lc["revising"])}}, fields=["data"])
-            out.update((ref, row) for ref, row in self.in_force_rows([r["data"] for r in rows]).items()
-                       if not self.holds_work_on(member, ref))
+            out.update(self._faces_among(member, [r["data"] for r in rows]))
         return out
+
+    def face_stages(self, member: dict | None, kin, at: str = "") -> list[dict]:
+        """What a pipeline over records of these types needs to read each as the member is shown it (``faces``,
+        ``views_query.face_stages``: ``at``, the record a reference named). Nothing where no draft is kept from them."""
+        from .views_query import face_stages
+        faces = self.faces(member, kin)
+        where = {p for t in {ref.partition("/")[0] for ref in faces} for p in schema.place_paths(self.record_type(t))}
+        return face_stages(self.db.record_versions.c.name, faces, at, sorted(where))
 
     def _refuse_reach(self, member: dict, ref: str, rtype: str, scope: str | None, what: str, words: str) -> None:
         """A write is refused for want of reach: ``access.denied`` (kept though the write's transaction is undone: ref
@@ -7339,12 +7370,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def redact(self, member: dict | None, rec: dict | None) -> dict | None:
         """What the member may see of a record (visibility.redact): every record handed to a member goes through
         it, on every page, list, export, API and agent context. Without the fields of a data class they may not read,
-        what a subject's directive withholds, and a record out of their reach (a stub that says nothing of it)."""
+        what a subject's directive withholds, and a record out of their reach (a stub that says nothing of it). It takes any
+        version of a record, so it says nothing of a draft: a stored record goes through ``face_of``."""
         return visibility.redact(self, member, rec)
 
     def redact_all(self, member: dict | None, recs) -> list[dict]:
+        """Stored records as the member may see them, as ``face_of`` gives each: a list of them never tells of a draft their
+        page does not show."""
         reach = self.reach(member)  # one for the lot: what it read of the scopes it asks of once
-        return [visibility.redact(self, member, r, reach=reach) for r in recs]
+        return [visibility.redact(self, member, r, reach=reach) for r in self.as_shown(member, recs)]
 
     # ------------------------------------------------------------------ access scoped to a record's members (reach.py)
     def reach(self, member: dict | None):
@@ -7408,9 +7442,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         so the page, its offset and the total are of what they may read. ``joins`` and ``max_ms``: see the store's
         ``search`` (``TooCostly`` when it takes longer). ``aside``: with the records put aside by their lifecycle (a folder
         removed, a draft discarded), which a list and a search leave out (``_listed_where``); one deleted by the core's mark
-        is left out always (``LocalRecordStore._filter``). ``as_seen``: matched, ordered and given as the record's page
-        shows each one (``_search_as_seen``): a query's, whose ``match`` is not asked whether it names a state of what is
-        put aside (``nova/query.py`` asks for those with ``aside``).
+        is left out always (``LocalRecordStore._filter``). A record being revised is
+        matched, ordered and given at its revision in force to who is not shown the draft (``faces``). ``as_seen``: and by the
+        words its page shows of each one (``_search_as_seen``): a query's, whose ``match`` is not asked whether it names a state
+        of what is put aside (``nova/query.py`` asks for those with ``aside``).
         A type takes in every type under it (one data class: a type under another keeps its parent's); one type with
         ``kinds`` false, its own records alone.
         ``member`` None (a lookup that sees only what every reader does) and the hub's own automation are not
@@ -7434,8 +7469,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if listed and not hasattr(self.records, "reindex"):
             raise Invalid("a list is filtered and sorted in Nova's own record store, and this organization keeps its "
                           "records elsewhere")
-        if as_seen:
-            listed.update(self._search_as_seen(member, kin, text, joins))
+        if as_seen or (match or order or joins or text) and hasattr(self.records, "reindex"):
+            listed.update(self._search_as_seen(member, kin, text, joins, as_seen))
         # reach: what the member may reach under scopes, in the query itself, so the rows, the offsets and every count
         # beside them leave out what is out of reach (a store that cannot be filtered keeps no scoped types)
         frag = self._listed_where(member, kin, None if as_seen else match, aside)   # (a query says for itself what it asks for)
@@ -7530,16 +7565,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """What the pipeline ``stages`` make of the records :meth:`count_records` would count for the member, asked the same way: a
         total never takes in a record its list would not show. The stages read each record as the member's list matches it
         (``as_seen``), and mask what is withheld from them themselves (``listing.Columns``)."""
-        kin, asked = self._counted(member, rtype, text, match, joins, max_ms, aside, as_seen)
+        kin, asked = self._counted(member, rtype, text, match, joins, max_ms, aside, as_seen, stages=True)
         if kin == []:
             return []
         if not hasattr(self.records, "grouped"):
             raise Invalid("totals are worked out in Nova's own record store, and this organization keeps its records elsewhere")
         return self.records.grouped(kin, stages, **asked)
 
-    def _counted(self, member: dict | None, rtype, text, match, joins, max_ms, aside: bool, as_seen: bool) -> tuple[list | None, dict]:
-        """The types a count (or a total) takes in for the member (none: nothing to count; None: every type) and what the store
-        is asked with."""
+    def _counted(self, member: dict | None, rtype, text, match, joins, max_ms, aside: bool, as_seen: bool,
+                 stages: bool = False) -> tuple[list | None, dict]:
+        """The types a count (or, with ``stages``, a total) takes in for the member (none: nothing to count; None: every type)
+        and what the store is asked with."""
         if isinstance(rtype, list) and not rtype:
             return [], {}
         kin = self._kin_of(member, rtype)
@@ -7562,29 +7598,29 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for k, v in (("match", match), ("joins", joins), ("max_ms", max_ms)):
             if v is not None:
                 extra[k] = v
-        if as_seen:
-            extra.update(self._search_as_seen(member, kin, text, joins))
+        if as_seen or match or joins or text or stages:
+            extra.update(self._search_as_seen(member, kin, text, joins, as_seen))
         return kin, {**extra, "reach": self._listed_where(member, kin, None if as_seen else match, aside)}
 
-    def _search_as_seen(self, member: dict | None, kin: list[str] | None, text: str | None, joins: list | None) -> dict:
+    def _search_as_seen(self, member: dict | None, kin: list[str] | None, text: str | None, joins: list | None,
+                        words: bool = True) -> dict:
         """What a search and its count are given so that they read each record as its page shows it to the member, and not
         as it is stored (``joins`` and ``by_hand`` of the store's ``search``): a record being revised that they have no part
         in is its revision in force (``faces``), and the words index is not believed where it holds more than they are
-        shown (a draft's words, a file's kept from a hosted model, what a directive withholds): those records are read here."""
-        from .views_query import face_stages
+        shown (a draft's words, a file's kept from a hosted model, what a directive withholds): those records are read here.
+        ``words`` False: of those, a draft's alone."""
         kin = list(kin) if kin else [t for t in self.record_types() if member is None or self.may_read(member, t)]
-        faces = self.faces(member, kin)
-        out: dict = {}
-        if faces or joins:
-            out["joins"] = [*face_stages(self.db.record_versions.c.name, faces), *(joins or [])]
-        if not text:
+        swap = self.face_stages(member, kin)
+        out: dict = {"joins": [*swap, *(joins or [])]} if swap or joins else {}
+        if not text or not (words or swap):
             return out
+        faces = self.faces(member, kin) if swap else {}
         from .records import has_words
         self._search_ready(kin)
         yes = {ref for ref, row in faces.items() if has_words(self.redact(member, row["data"]), text)}
         no = set(faces) - yes
         about, whole = set(), []   # the subjects something is withheld of, and the types whose file words are
-        for t in kin:
+        for t in kin if words else ():
             rt = self.record_type_for_reading(t)
             mk = self.restrictions.masks_for(member, rt)
             about |= mk["subjects"] | {r.split("|", 1)[1] for r in mk["records"]} | {s for ss in mk["fields"].values() for s in ss}
@@ -8597,7 +8633,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             seen.add(up)
             rec = self.records.read(*up.split("/", 1))
             if rec and self.may_read(member, rec["resourceType"]):
-                shown = self.redact(member, rec)
+                shown = self.face_of(member, rec)
                 if not self.reachable([shown]):  # above one they may not reach: the way up ends there
                     break
                 out.append(shown)
@@ -8620,7 +8656,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rel = krt.field(krt.parent)["rel"] or krt.parent
             kids += [self.records.read(*r["from_ref"].split("/", 1)) for r in self.db.links.find(
                 {"to_ref": ref, "rel": rel, "from_ref": {"$regex": f"^{re.escape(kt)}/"}})]
-        return self.in_order(self.reachable(self.redact(member, k) for k in kids if k and not self.is_gone(k)))
+        return self.in_order(self.reachable(self.redact_all(member, [k for k in kids if k and not self.is_gone(k)])))
 
     # ------------------------------------------------------------------ parts and links
     def part_types(self, rtype: str) -> list[schema.RecordType]:
@@ -9305,8 +9341,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             readable = [r for r in todo if self.record_type(r.split("/", 1)[0])
                         and self.may_read(member, r.split("/", 1)[0])]
             got = self.records.read_many(readable) if readable else {}
+            shown = dict(zip(got, self.as_shown(member, got.values())))
             for r in todo:
-                rec = self.redact(member, got.get(r)) if r in got and not self.is_gone(got[r]) else None
+                rec = self.redact(member, shown.get(r)) if r in got and not self.is_gone(got[r]) else None
                 if (visibility.withheld(rec) or {}).get("scope") or r in got and rec is None:   # (one put aside is left out too)
                     apart.add(r)
                 seen_ok[r] = None if not rec or (visibility.withheld(rec) or {}).get("whole") else rec
@@ -12139,7 +12176,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         carried = whole(last)
         if not carried:
             return False
-        from .places import kept_where, moves_by_place
         rt = self.record_type_for_reading(rtype)
         if moves_by_place(self, rt):   # moved since, which makes no version (``place``): where it is kept is no part of what was signed
             rec = kept_where(rt, rec, carried)
@@ -12233,7 +12269,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 continue
             dc = rt.data_class
             if self.allowed(member, "view", ("scheme", dc)):
-                shown = self.redact(member, rec)
+                shown = self.face_of(member, rec)
                 gone = visibility.withheld(shown)
                 if gone and gone.get("scope"):
                     continue  # out of reach (the query leaves these out already): not listed, not counted
