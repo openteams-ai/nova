@@ -151,5 +151,6 @@ class WorkersMixin:
         return None
 
     def _no_worker(self, seen: str | None) -> str:
-        since = f"No worker has been seen since {clock.shown(seen, self.engine.zone())}" if seen else "No worker has ever been seen"
-        return f"{since}. Whoever looks after the server starts one."
+        if not seen:   # nor may one be missing: it says so of itself for an agent that was just added
+            return "No worker has ever been seen. One that is running shows here within a few minutes; else whoever looks after the server starts one."
+        return f"No worker has been seen since {clock.shown(seen, self.engine.zone())}. Whoever looks after the server starts one."

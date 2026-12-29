@@ -77,7 +77,7 @@ def test_a_worker_counts_as_running_for_three_of_its_intervals_and_never_less_th
 def test_an_agent_no_worker_ever_worked_for_says_so(hub, at):
     assert hub.worker_status(SCRIBE) == {
         "running": False, "seen_at": None, "where": None,
-        "why": "No worker has ever been seen. Whoever looks after the server starts one."}
+        "why": "No worker has ever been seen. One that is running shows here within a few minutes; else whoever looks after the server starts one."}
 
 
 def test_an_agent_switched_off_says_so_before_anything_of_its_worker(hub, at):
