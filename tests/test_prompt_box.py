@@ -293,6 +293,23 @@ def test_code_that_fails_goes_back_once_with_the_kind_of_error_and_its_line(box)
     assert box.request("liam", "POST", there, do="failed", after=second, kind="TypeError", line="2")[0] == 422
 
 
+def test_words_nothing_came_of_are_still_in_the_box_and_still_about_the_picture_they_would_change(box):
+    wrong, there = {**BARS, "title": ""}, lambda run: box.request("liam", "GET", f"/records/{box.open}/draw?asked={run['id']}")[2]
+    first = box.ask("Points for each status")
+    box.works(wrong, wrong)
+    page = there(first)
+    assert "could not draw it" in page and "What do you want to see?" in page and ">Points for each status</textarea>" in page and 'name="after"' not in page
+    done = box.ask("Points for each status")
+    box.works(BARS)
+    assert "></textarea>" in there(done)   # (what was drawn isn't asked for again)
+    change = box.ask("Those open", after=done["id"])
+    box.works(wrong, wrong)
+    page = there(change)
+    assert "What should be different?" in page and ">Those open</textarea>" in page and f'name="after" value="{change["id"]}"' in page
+    again = box.got(box.ask("Those in hand", after=change["id"]))
+    assert again["before"]["title"] == "Points by status" and again["words"] == ["Points for each status", "Those in hand"]
+
+
 def test_there_is_a_box_only_where_a_picture_may_be_kept_and_an_agent_that_draws_is_needed(hub):
     plans = Plans(hub)
     ask = lambda who, ref: App(hub, dev=True).handle("GET", f"/records/{ref}/draw", {"cookie": f"nova_as={M(hub, who)['id']}"}, b"")

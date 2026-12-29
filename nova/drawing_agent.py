@@ -252,9 +252,10 @@ NOBODY = "no agent draws pictures here yet: a policy owner gives one the skill â
 
 
 def as_it_is(hub, member: dict, rec: dict, earlier: dict) -> tuple[dict | None, list[str]]:
-    """The picture that is being changed, as the agent is given it, and what was asked for it so far."""
+    """The picture that is being changed, as the agent is given it, and what was asked for it so far (of an asking that nothing came of, what
+    was asked before it)."""
     if earlier:
-        return earlier.get("answer") or earlier.get("before"), earlier["words"]
+        return (earlier["answer"], earlier["words"]) if earlier.get("answer") else (earlier.get("before"), earlier["words"][:-1])
     if not hub.record_type(rec["resourceType"]).is_a(pictures.PICTURE):
         return None, []
     code = drawings.runs(hub, member, ref) if (ref := schema.ref_of(rec.get("drawing"))) else None

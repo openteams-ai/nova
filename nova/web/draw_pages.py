@@ -83,7 +83,10 @@ class DrawPages:
             words = schema.sentence(drawing_agent.NOBODY)
             out.append(f'<p>{e(words)}' + (' <a href="/team">Team</a>' if hub.is_policy_owner(me) else "") + "</p>")
         elif not waits:
-            out.append(self._box(run if ask.get("answer") else None, agent, kept, changes))
+            answered = ask.get("answer")
+            if run and not answered and not kept:   # what was asked is there to be put another way
+                kept = {"words": ask["words"][-1]}
+            out.append(self._box(run if answered or ask.get("before") else None, agent, kept, changes))
         title = "Change it in words" if changes else "Draw a picture"
         page = self.layout(req, title, "".join(out) + scripts, crumbs=[*self.location_crumbs(me, rt, ref), (self.record_href(ref), hub.short_title(rec)), (None, title)])
         return viewport.around(page, prefixmod.taken(req["headers"])) if live else page
