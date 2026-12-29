@@ -520,7 +520,7 @@ class RecordPages:
         hub = self.hub
         rt = hub.record_type(rtype)
         own = hub.own_workflows(rt) if rt else set()  # its moves, not work about it: each one a record of the type may follow
-        if hub.engine.held_refusal(ref):   # its package keeps it as it was (withdrawn): no work is offered on it
+        if hub.engine.held_refusal(ref, me):   # its package keeps it as it was (withdrawn): no work is offered on it
             return ""
 
         def walking(wf) -> bool:
@@ -3974,6 +3974,7 @@ class RecordPages:
         face = {**used["data"], "meta": {**(rec.get("meta") or {}), "rows_left_out": schema.rows_left_out(used["data"])}} if used else told
         locked = bool(lc and st in lc.get("locked", []))
         held = hub.package_lock(rec, rt)   # the package that locks it, while it holds what is below it (its record's own lock aside)
+        lock_said = held is not None and (may_write or hub.package_told(held, me))   # said in its place: else only what any record says
         by_hand = [f["name"] for f in rt.fields if schema.filled_in_by_hand(rt, f) and visibility.may_field(hub, me, f, write=True)] \
             if may_write and not locked and held is None and not (lc and rt.is_final(st)) else []
         on_screen = [*on_screen[:1], *screensmod.saying(rt, on_screen[1:], face, by_hand)]
@@ -4074,7 +4075,7 @@ class RecordPages:
                                                             else "")
                             if rt.is_final(st) else "closing a period: a signed move reopens it.")
                          + f'{reverse}</p></div>')
-        elif locked and not editing and held is None:  # what really changes it: a move that reopens it, not one that only moves it on
+        elif locked and not editing and not lock_said:  # what really changes it: a move that reopens it, not one that only moves it on
             how = schema.reopened_words(rt, st)
             notes.append(f'<div class="flash info"><p>{e(self._a_label(rt))} that is '
                          f'<b>{e(schema.mid_sentence(rt.status_label(st)))}</b> is not edited. {e(how)}</p></div>')  # the status's words
@@ -4093,10 +4094,10 @@ class RecordPages:
                          f'it stays here to read, with its history and signatures, and can no longer be changed. A policy '
                          f'owner can install the module again.</p></div>')
         said = hub.package_words(me, ref, hub.records.read(rtype, rid) or rec, rt) if not editing else None  # the package it is in, or what it holds
-        # one banner, in the words of the package's lock: what it offers, it would refuse. It is said of a record its own state locks too:
-        # the move that reopens the record waits until the package is changed
-        if held is not None and not final and not editing and naming.may_be_told(hub, me, held.ref):
-            said = hub.package_lock_words(held)
+        # one banner, in the words of the package's lock: what it offers, it would refuse (and to a writer, why there is no Edit). It is said
+        # of a record its own state locks too: the move that reopens the record waits until the package is changed
+        if lock_said and not final and not editing:
+            said = hub.package_lock_words(held, me)
         if said:
             notes.append(f'<div class="flash info"><p>{e(said)}</p></div>')
         out_of_use = hub.obsolete_words(me, rt, rec) if lc and not editing else None  # out of use: since when, and by what

@@ -960,12 +960,13 @@ def upgrade_documents_to_pages(hub, actor):
     return {"documents_moved": moved, "documents_taken_up": taken, "more": len(rows) == hub.UPGRADE_BATCH}
 
 
-def check_folder_tree(record: dict, hub, before=None) -> list[str]:
+def check_folder_tree(record: dict, hub, before=None, member=None) -> list[str]:
     """dms.folder-tree, a rule of every write of a document, a document folder, a template or a document package: one in a
     folder is owned by it, and one at the top of the tree is owned by a space. The write already fills one from the other
     (``Hub.owner_follows_parent``), so only a disagreement reaches here, such as an owner given by hand that is not the
     folder it sits in. A template or a document package is kept in a space or a folder that is not below another one, and a
-    folder that is moved below one holds none: a package holds documents and folders, never another package."""
+    folder that is moved below one holds none: a package holds documents and folders, never another package. ``member``: whom
+    the words are for (``Hub.package_told``)."""
     owner, up = _ref(record.get("owned_by")), _ref(record.get("parent"))
     out = []
     if up:
@@ -985,26 +986,29 @@ def check_folder_tree(record: dict, hub, before=None) -> list[str]:
     if inside is None:
         return out
     if rt.package:
-        return [f"{(rt.label or rt.id)} is not kept below {hub._package_name(inside)}: a package holds documents and folders, "
+        return [f"{(rt.label or rt.id)} is not kept below {hub._package_name(inside, member)}: a package holds documents and folders, "
                 f"never another template or document package. Keep it in a space or a folder outside it."]
     if rt.id == "DocumentFolder" and record.get("id"):   # a folder moved below a package that holds one
         for r in hub.owned_below(f"{rt.id}/{record['id']}"):
             below = hub.record_type_for_reading(r.split("/", 1)[0])
             if below is not None and below.package:
-                return [f"This folder holds {hub.key_of(r) or r}, so it is not moved into {hub._package_name(inside)}: a "
+                told = bool(member) and hub.may_know_of(member, r)
+                into = f"into {hub._package_name(inside, member)}" if hub.package_told(inside, member) else "there"
+                return [f"This folder holds {(hub.key_of(r) or r) if told else 'a package'}, so it is not moved {into}: a "
                         f"package holds documents and folders, never another package."]
     return out
 
 
-def check_folder_removable(record: dict, hub) -> list[str]:
+def check_folder_removable(record: dict, hub, member=None) -> list[str]:
     """dms.folder-removable, on the move that removes a folder: it holds nothing, and a template or a document package it is in
     is a draft (one in none is in nothing that was released). What was put aside in it (a folder removed, a draft discarded)
     counts as nothing; whatever else it holds, of any kind, is said by how many there are (``Hub.holds_words``)."""
     pkg = hub.package_of(record, hub.record_type_for_reading(record.get("resourceType") or "DocumentFolder"))
     if pkg is not None and pkg.hold != "editable":
-        name, state = hub._package_name(pkg), schema.mid_sentence(pkg.rt.state_label(pkg.state))
-        return [schema.Sentence(hub.package_lock_words(pkg) if pkg.hold in ("locked", "frozen") else
-                                f"{name} is {state}: a folder is removed only while what it is in is a draft.")]
+        name, state = hub._package_name(pkg, member), schema.mid_sentence(pkg.rt.state_label(pkg.state))
+        return [schema.Sentence(hub.package_lock_words(pkg, member) if pkg.hold in ("locked", "frozen") else
+                                f"{name} is {state}: a folder is removed only while what it is in is a draft." if hub.package_told(pkg, member) else
+                                f"A folder is removed only while {name} is a draft.")]
     held = hub.holds_words(f"{record['resourceType']}/{record['id']}") if record.get("id") else ""
     return [schema.Sentence(held)] if held else []
 

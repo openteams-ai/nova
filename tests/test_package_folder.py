@@ -576,6 +576,49 @@ def test_a_leaf_with_work_of_its_own_open_does_not_move_into_a_package(yard):
     assert h.package_of(h.records.read("Leaf", out["id"])).ref == ref(b)
 
 
+def test_who_may_not_open_the_package_is_told_a_package_it_is_in_and_no_more(yard, monkeypatch):
+    """No module here: whatever type a package is, the words a refusal is made of ask who they are for, once and in one place."""
+    h = yard
+    b = binder(h)
+    sec = make(h, "Section", {"title": "Hulls", **under(b)})
+    a, out = leaf(h, sec), leaf(h, shelf_of(h, b), "Outside")
+    old = make(h, "Binder", {"title": "Old file", **under(shelf_of(h, b))})
+    low = make(h, "Section", {"title": "Loose", **under(old)})
+    leaf(h, low, "Keel plan")
+    release(h, old)   # let go: its leaf is walked by its own workflow again
+    acts = {"a package below it": lambda: make(h, "Crate", {"title": "Spares", **under(sec)}),
+            "move it by hand": lambda: move(h, a, "withdrawn"),
+            "write its state": lambda: edit(h, a, {"status": "withdrawn"}),
+            "one with work open": lambda: edit(h, out, under(sec)),
+            "a folder with work open in it": lambda: edit(h, low, under(sec))}
+
+    def said() -> dict[str, str]:
+        got = {}
+        for name, act in acts.items():
+            with pytest.raises((Invalid, Denied)) as no:
+                act()
+            got[name] = str(no.value)
+        return got
+    name = h.key_of(ref(b)) or "Annual file"
+    assert not [n for n, w in said().items() if name not in w]
+    may = h.may_read
+    shut = lambda m, t: may(m, t) and t not in ("Binder", "Crate")   # noqa: E731
+    monkeypatch.setattr(h, "may_read", shut)
+    others = said()
+    assert not [(n, x) for n, w in others.items() for x in (name, "Annual file", "BND", "Binder", "binder", "drafting") if x in w], others
+    words = {"a package below it": "a crate is not made below a package it is in: a package holds records, never another package",
+             "move it by hand": "it is moved by the workflow of a package it is in, not by a person",
+             "write its state": "It is moved by the workflow of a package it is in, not by hand",
+             "one with work open": "): it is moved there when that is done", "a folder with work open in it": "). It is moved there when that is done"}
+    assert not {n: w for n, w in others.items() if words[n] not in w}
+    monkeypatch.setattr(h, "may_read", may)
+    release(h, b)
+    monkeypatch.setattr(h, "may_read", shut)
+    with pytest.raises(Invalid) as no:
+        leaf(h, sec, "New")
+    assert str(no.value).startswith("A package it is in takes nothing new.")
+
+
 def test_a_folder_with_work_of_its_own_open_below_it_does_not_move_into_a_package(yard):
     h = yard
     old = binder(h, "Released file")

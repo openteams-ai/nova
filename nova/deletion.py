@@ -230,9 +230,10 @@ class DeletionMixin:
             raise Invalid(_kept(rt, st))
         pkg = self.package_of(rec, rt) if self.package_types() and not rt.package else None
         if pkg is not None and pkg.hold != "editable":
-            name, state = self._package_name(pkg), schema.mid_sentence(pkg.rt.state_label(pkg.state))
-            raise Invalid(self.package_lock_words(pkg) if pkg.governs else
-                          f"{name} is {state}: what it holds is deleted only while it is a draft.")
+            name, state = self._package_name(pkg, member), schema.mid_sentence(pkg.rt.state_label(pkg.state))
+            raise Invalid(self.package_lock_words(pkg, member) if pkg.governs else
+                          f"{name} is {state}: what it holds is deleted only while it is a draft." if self.package_told(pkg, member) else
+                          f"What {name} holds is deleted only while that is a draft.")
         changed = {**rec, "\x00edit": True}   # any change at all: a part of a locked record, a date in a closed period
         self._check_part_lock(rt, rec, changed, member, None)
         self._check_period(rt, rec, changed)
@@ -431,7 +432,7 @@ class DeletionMixin:
                               "What it was kept in is deleted too: that is restored first.")
         pkg = self.package_of(rec, rt) if self.package_types() and not rt.package else None
         if pkg is not None and pkg.hold != "editable":
-            raise Invalid(self.package_lock_words(pkg) if pkg.governs else self.package_closed_words(pkg))
+            raise Invalid(self.package_lock_words(pkg, member) if pkg.governs else self.package_closed_words(pkg, member))
         self._check_unique(rt, rec, None, member)
         self._check_reversal(rt, None, rec)   # (what it reversed may be reversed by another now)
         if self.booking_clashes(rt, rec):

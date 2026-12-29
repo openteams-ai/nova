@@ -9273,7 +9273,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             today = ctx["today"]
             for c in rt.checks:  # a rule that names code (``CHECKS``), judged of the change: the record and what it was
                 if c.get("code") and expr.holds(c.get("when"), ctx):
-                    problems += self.code_check_problems(rt, c["code"], rec, today, before=before)
+                    problems += self.code_check_problems(rt, c["code"], rec, today, before=before, member=member)
         if problems:
             raise Invalid(f"the {schema.mid_sentence(rt.label)} has problems", problems)
 
@@ -10739,7 +10739,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     if why:
                         raise Invalid(why)
                     after = self.stamped(rt, t, after, _mover or member, _stamp_at)  # before its checks read them
-                    why = self.move_check_refusal(rt, ref, t, after)  # the move's own checks, whoever makes it
+                    why = self.move_check_refusal(rt, ref, t, after, member=member)  # the move's own checks, whoever makes it
                     if why:
                         raise Invalid(why)
                     if rt.package and not getattr(self, "_upgrading", False):  # waits on work open below; needs its signature
@@ -11181,13 +11181,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return (f"to move {schema.with_article(schema.mid_sentence(rt.label))} to {schema.mid_sentence(rt.state_label(t['to']))}, "
                 f"fill in {', '.join(empty)}")
 
-    def move_check_refusal(self, rt, ref: str, t: dict, rec: dict, *, bare: bool = False) -> str | None:
+    def move_check_refusal(self, rt, ref: str, t: dict, rec: dict, *, bare: bool = False, member: dict | None = None) -> str | None:
         """Why a move's checks (``[[lifecycle.transition.check]]``) refuse it for the record as it would be once
         moved, in the pack's words; None when they hold. The parts and the records pointing at it that a check reads
         are read for the hub, whatever the mover may see: the refusal says only the check's message. A check that
         names code (``code``) is run as :meth:`code_check_problems` runs it, and says its own problems (one it says as a
         ``schema.Sentence`` is a whole sentence, said alone, whatever ``bare`` is). ``bare``: only
-        what does not hold, without the ``to move a job to done`` that leads it."""
+        what does not hold, without the ``to move a job to done`` that leads it. ``member``: whom the words are for."""
         checks = t.get("check") or []
         if not checks:
             return None
@@ -11205,7 +11205,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if not schema.check_holds(c, ctx):
                     failed.append(c["message"])
             elif expr.holds(c.get("when"), ctx):  # while its when holds (none: always)
-                failed += self.code_check_problems(rt, c["code"], ctx["record"], today)
+                failed += self.code_check_problems(rt, c["code"], ctx["record"], today, member=member)
         if not failed:
             return None
         if all(isinstance(p, schema.Sentence) for p in failed):  # each says itself: nothing leads it
@@ -11215,18 +11215,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return (f"to move {schema.with_article(schema.mid_sentence(rt.label))} to {schema.mid_sentence(rt.state_label(t['to']))}: "
                 f"{'; '.join(failed)}")
 
-    def code_check_problems(self, rt, code: str, record: dict, today: str, before: dict | None = None) -> list[str]:
+    def code_check_problems(self, rt, code: str, record: dict, today: str, before: dict | None = None,
+                            member: dict | None = None) -> list[str]:
         """What a move's check that names code (``code = "<id>"``: ``CHECKS`` in a pack's or module's pack.py) says
         does not hold of ``record`` (the record as it would be once moved, by its field names and as stored), in
         words; [] when it holds. It is given ``hub`` (to read what the organization has on file: its settings, other
-        records), ``today`` and ``record_type`` (its type) when it takes them; it reads, never writes. It fails
-        closed: a check that is not loaded (its code waits for review, or nothing brings it) refuses the move."""
+        records), ``today``, ``record_type`` (its type) and ``member`` (whom its words are for, so that it names no record they may
+        not be told of) when it takes them; it reads, never writes. It fails closed: a check that is not loaded (its code waits for review, or nothing brings it) refuses the move."""
         fn = (self.pack.checks if self.pack else {}).get(code)
         if fn is None:
             why = self.code_not_running("type", rt.id) if self.pack else None
             return [f"it cannot be checked now ({code}): the code that checks it is not running"
                     + (f" ({why})" if why else "")]
-        problems = fn(record, **packmod.taken(fn, hub=self, today=today, record_type=rt, before=before)) or []
+        problems = fn(record, **packmod.taken(fn, hub=self, today=today, record_type=rt, before=before, member=member)) or []
         if isinstance(problems, str):
             problems = [problems]
         return [p if isinstance(p, schema.Sentence) else str(p) for p in problems if p]
@@ -11658,12 +11659,26 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         row = self.db.runs.get(run_id) if run_id else None
         return (row or {}).get("record") or None
 
-    def _package_name(self, pkg) -> str:
+    IN_A_PACKAGE = "a package it is in"
+
+    def package_told(self, pkg, member: dict | None) -> bool:
+        """Whether what is said of a package names it to ``member``, whom the words are for: they may be told of it as of any record
+        (``naming.may_be_told``). Everything said of a package that holds a record asks this, here; where the answer is no it says ``a
+        package it is in`` (``_package_name``) and nothing else of it: not its kind, where it is or who has it. No member, or
+        automation, is no: whoever reads those words later is not known."""
+        return bool(member and member.get("id")) and naming.may_be_told(self, member, pkg.ref)
+
+    def _package_name(self, pkg, member: dict | None, instead: str = IN_A_PACKAGE) -> str:
+        """A package's key, else its title, for ``member``; ``instead`` to one who may not be told of it (``package_told``)."""
+        if not self.package_told(pkg, member):
+            return instead
         return self.key_of(pkg.ref) or self.title(self.records.read(*pkg.ref.split("/", 1))) or pkg.ref
 
-    def _package_said(self, pkg) -> str:
-        """``PKG-12 is in review (locked)``: where a package is and what that holds, in words."""
-        return f"{self._package_name(pkg)} is {schema.mid_sentence(pkg.rt.state_label(pkg.state))} ({pkg.hold.replace('_', ' ')})"
+    def _package_said(self, pkg, member: dict | None) -> str:
+        """``PKG-12 is in review (locked)``: where a package is and what that holds, in words for ``member`` (``package_told``)."""
+        if not self.package_told(pkg, member):
+            return "A package it is in is closed to changes"
+        return f"{self._package_name(pkg, member)} is {schema.mid_sentence(pkg.rt.state_label(pkg.state))} ({pkg.hold.replace('_', ' ')})"
 
     @staticmethod
     def _not_edited_words(rt, st: str) -> str:
@@ -11738,7 +11753,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if rt.package:
             inside = self.package_of(after, rt, any_kind=True)
             if inside:
-                raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} is not made below {self._package_name(inside)}: "
+                raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} is not made below {self._package_name(inside, member)}: "
                               f"a package holds records, never another package")
             return
         was = self.package_of(before, rt) if before is not None else None
@@ -11750,27 +11765,33 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         changed_state = bool(rt.lifecycle and before is not None and rt.state_of(before) != rt.state_of(after))
         for pkg in dict.fromkeys(p for p in (was, now) if p):
             if pkg.hold == "let_go" and pkg is now and (was is None or was.ref != pkg.ref) and ran != pkg.ref:
-                raise Invalid(f"{self.package_closed_words(pkg)} Its {plural} are not {'added' if before is None else 'moved in'}")
+                raise Invalid(f"{self.package_closed_words(pkg, member)} Its {plural} are not {'added' if before is None else 'moved in'}")
             if pkg.hold in ("locked", "frozen") and not (pkg.hold == "locked" and ran == pkg.ref):
                 how = ("added" if before is None else "moved in" if pkg is now and (was is None or was.ref != pkg.ref)
                        else "moved out" if pkg is was and (now is None or now.ref != pkg.ref) else "changed")
-                holder = pkg.holder
-                raise Invalid(f"{self._package_said(pkg)}: its {plural} are not {how} while it is"
+                holder = pkg.holder if self.package_told(pkg, member) else None
+                raise Invalid(f"{self._package_said(pkg, member)}: its {plural} are not {how} while it is"
                               + (f". {holder} holds it" if holder else ""))
             if pkg.governs and changed_state and ran != pkg.ref \
                     and not (pkg.hold == "editable" and schema.first(after, rt.lifecycle["path"]) in (rt.lifecycle.get("gone") or ())):
-                raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} in {self._package_name(pkg)} is moved by that "
+                if not self.package_told(pkg, member):
+                    raise Invalid(f"It is moved by the workflow of {self.IN_A_PACKAGE}, not by hand")
+                raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} in {self._package_name(pkg, member)} is moved by that "
                               f"package's own workflow while it is {schema.mid_sentence(pkg.rt.state_label(pkg.state))}, not by hand")
         if before is not None and now and now.governs and (was is None or was.ref != now.ref):
             ref = f"{rt.id}/{before['id']}"
             run = next((r for r in self.db.runs.find({"record": ref, "status": "running"}, fields=["id", "title", "workflow_id", "version"])
                         if not shownmod.is_shown(r)), None)
             if run:
-                raise Invalid(f"{self.title(before)} is still in the work “{run['title']}” (run {run['id']}): it joins "
-                              f"{self._package_name(now)} when that is done")
-            self._check_below_not_running(ref, before, now)
+                raise Invalid(f"{self.title(before)} is still in the work “{run['title']}” (run {run['id']}): "
+                              f"{self._joins(now, member)} when that is done")
+            self._check_below_not_running(ref, before, now, member)
 
-    def _check_below_not_running(self, ref: str, rec: dict, pkg) -> None:
+    def _joins(self, pkg, member: dict | None) -> str:
+        """``it joins PKG-12``, of a record on its way into a package, in words for ``member`` (``package_told``)."""
+        return f"it joins {self._package_name(pkg, member)}" if self.package_told(pkg, member) else "it is moved there"
+
+    def _check_below_not_running(self, ref: str, rec: dict, pkg, member: dict | None) -> None:
         """A record that moves into a package that governs takes what it owns with it: none of those of the types the
         package holds may have a run open of its own workflow (the package suspends it, and it would later try to change
         a record under the package's hold). Refused in words: how many, and which record each is."""
@@ -11790,7 +11811,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if busy:
             raise Invalid(f"{self.title(rec)} has {len(busy)} record{'s' if len(busy) != 1 else ''} below it with work of "
                           f"its own open: " + "; ".join(busy[:3]) + (f"; and {len(busy) - 3} more" if len(busy) > 3 else "")
-                          + f". It joins {self._package_name(pkg)} when that is done")
+                          + f". {schema.sentence(self._joins(pkg, member))} when that is done")
 
     def package_move_refusal(self, member: dict, rt, ref: str, rec: dict, to: str, *, signature: int | None = None,
                              signs: str | None = None) -> str | None:
@@ -11872,15 +11893,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return not rt.doc.get("adds_when") or schema.expr.holds(
             rt.doc["adds_when"], schema.check_context(rt, rec, self.engine.now().date().isoformat()))
 
-    def package_closed_words(self, pkg) -> str:
-        """Why a package that let go of what it held (it is released) takes nothing new: ``DPKG-1 is released: it takes
-        nothing new.`` The Location pick, a start's guard and the write all say it."""
-        return f"{self._package_name(pkg)} is {schema.mid_sentence(pkg.rt.state_label(pkg.state))}: it takes nothing new."
+    def package_closed_words(self, pkg, member: dict | None) -> str:
+        """Why a package that let go of what it held (it is released) takes nothing new, in words for ``member`` (``package_told``): ``DPKG-1
+        is released: it takes nothing new.`` The Location pick, a start's guard and the write all say it."""
+        if not self.package_told(pkg, member):
+            return "A package it is in takes nothing new."
+        return f"{self._package_name(pkg, member)} is {schema.mid_sentence(pkg.rt.state_label(pkg.state))}: it takes nothing new."
 
-    def package_lock_words(self, pkg) -> str:
-        """The one banner of a record a package locks: ``Locked: part of the template TPL-1, which is released. Revise
-        TPL-1 to change it.`` (what changes the package, by the move a person makes: the same words as a record's own lock)."""
-        name, state = self._package_name(pkg), schema.mid_sentence(pkg.rt.state_label(pkg.state))
+    def package_lock_words(self, pkg, member: dict | None) -> str:
+        """The one banner of a record a package locks, in words for ``member``: ``Locked: part of the template TPL-1, which is released.
+        Revise TPL-1 to change it.`` (what changes the package, by the move a person makes: the same words as a record's own
+        lock); to one who may not be told of the package (``package_told``), only that one holds it, however it does."""
+        if not self.package_told(pkg, member):
+            return "Locked: it is in a package that is not open to you, and stays as it is while that package holds it."
+        name, state = self._package_name(pkg, member), schema.mid_sentence(pkg.rt.state_label(pkg.state))
         ways = schema.reopened_by(pkg.rt, pkg.state)
         how = f"{' or '.join(ways['hand'])} {name} to change it." if ways["hand"] else schema.reopened_words(pkg.rt, pkg.state)
         return f"Locked: part of the {schema.mid_sentence(pkg.rt.label)} {name}, which is {state}. {how}"
@@ -11889,7 +11915,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """What a record's page says of its package, in words: a record a package governs: where the package is and who
         holds it (``In PKG-12: in review (locked), held by Dana Lee``); a package: only that the signature it needs, once given, no
         longer covers what it holds, and what changed since (what it holds, and that a signature waits, the page says elsewhere).
-        None: nothing to say. The package is asked for as any record is (``naming.may_be_told``)."""
+        None: nothing to say, or not to them (``package_told``)."""
         if rt.package:
             meaning = rt.package["signed"]
             sig = next((x for x in self._signatures_of(ref, rec) if x["meaning"] == meaning and x["valid"]), None) if meaning else None
@@ -11898,14 +11924,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             covers = self.signed_covers(member, ref, sig)
             return f"The signature {meaning!r} no longer covers what this holds: {covers[:1].lower()}{covers[1:]}."
         pkg = self.package_of(rec, rt)
-        if pkg is None or not naming.may_be_told(self, member, pkg.ref):
+        if pkg is None or not self.package_told(pkg, member):
             return None
         holder = pkg.holder if pkg.hold in ("editable", "locked") else None   # nobody works on what is frozen or let go
         pec = self.records.read(*pkg.ref.split("/", 1)) or {}
         word, number = self.version_words(member, pkg.ref) if pkg.rt.version else ("version", "")
         shown = f", {word} {number}" if word != "version" and pec.get(pkg.rt.version) not in (None, "") else ""   # a number it was given
         hold = f" ({pkg.hold.replace('_', ' ')})" if pkg.hold in ("editable", "locked") else ""
-        name, state = self._package_name(pkg), schema.mid_sentence(pkg.rt.state_label(pkg.state))
+        name, state = self._package_name(pkg, member), schema.mid_sentence(pkg.rt.state_label(pkg.state))
         kept = f". Kept as it was when {name} was {state}: nothing in it changes" if pkg.hold == "frozen" else ""
         ptype, pid = pkg.ref.split("/", 1)
         # where the package is, as its own page says it (its status, then the stop its work is at), not its status alone

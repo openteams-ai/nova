@@ -107,8 +107,10 @@ class MovesMixin:
         if pkg is not None and pkg.governs and actor.get("kind") != "automation" \
                 and not (pkg.hold == "editable" and to in ((rt.lifecycle or {}).get("gone") or ())):   # put aside: a person's, while editable
             if to in ((rt.lifecycle or {}).get("gone") or ()) and pkg.hold in ("locked", "frozen"):   # a person's, once it is editable
-                return self.package_lock_words(pkg)
-            return (f"it is in {self._package_name(pkg)}, which is {schema.mid_sentence(pkg.rt.state_label(pkg.state))}: that package's "
+                return self.package_lock_words(pkg, actor)
+            if not self.package_told(pkg, actor):
+                return f"it is moved by the workflow of {self.IN_A_PACKAGE}, not by a person"
+            return (f"it is in {self._package_name(pkg, actor)}, which is {schema.mid_sentence(pkg.rt.state_label(pkg.state))}: that package's "
                     f"own workflow moves it, not a person")
         if t["by"] == "workflow":
             return f"only its workflow moves it to {where}"
@@ -201,9 +203,9 @@ class MovesMixin:
                             for src in (c.get("must"), c.get("when")) if src for p in expr.paths(src) for q in asked):
             moved = self.stamped(rt, t, schema.put(dict(rec), rt.lifecycle["path"], t["to"]), actor)  # made by them
             if step is not None and self.step_makes_move(step, t["to"]):
-                why = self.move_check_refusal(rt, ref, t, moved, bare=True)
+                why = self.move_check_refusal(rt, ref, t, moved, bare=True, member=actor)
                 return self.engine.cant(step, why) if why else None
-            return self.move_check_refusal(rt, ref, t, moved, bare=bare)
+            return self.move_check_refusal(rt, ref, t, moved, bare=bare, member=actor)
         return None
 
     def edge_move_refusals(self, actor: dict, rt, ref: str, targets) -> dict[str, str]:

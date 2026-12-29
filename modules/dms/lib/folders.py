@@ -405,15 +405,16 @@ def _taken_words(hub, rtype: str, where: str, title: str, source: str, what: str
             f"another place.") if _same_name(hub, rtype, where, title, source) else ""
 
 
-def _place_words(hub, where: str, source: str, what: str, rtype: str) -> str:
-    """Words when a new ``what`` (a record of the type ``rtype``) may not be kept in ``where`` (a space or a folder), else ``""``.
+def _place_words(hub, where: str, source: str, what: str, rtype: str, member: dict | None) -> str:
+    """Words for ``member`` when a new ``what`` (a record of the type ``rtype``) may not be kept in ``where`` (a space or a folder), else ``""``.
     It is the hub's one question (``Hub.places().problem``) that the Location picker asks of each place it offers, so a place
     refused here is one the picker never offered, and one offered is one the server takes: a start is refused in its dialog and
     never fails later."""
     if "/" not in where or hub.records.read(*where.split("/", 1)) is None:
         return ""   # the action's own words say so
-    why = hub.places().problem(hub.record_type(rtype), where, source=source)
-    return f"The new {what} cannot be kept in {_name(hub, where)}. {why} Pick another location." if why else ""
+    places = hub.places(member)
+    why = places.problem(hub.record_type(rtype), where, source=source)
+    return f"The new {what} cannot be kept {'in ' + _name(hub, where) if places.reaches(where) else 'there'}. {why} Pick another location." if why else ""
 
 
 def _make_or_find(hub, actor, rtype: str, where: str, title: str, source: str, data: dict, run_id, what: str) -> tuple[str, bool]:
@@ -498,7 +499,7 @@ def act_use_template(engine, run, step, params, actor, released: dict | None = N
     if "/" not in where or not hub.records.read(*where.split("/", 1)):
         raise ValueError("Say where the new package is kept: a space or a folder.")
     kind = _package_kind(hub, params.get("kind"))
-    if (why := _place_words(hub, where, tpl, "package", kind)):
+    if (why := _place_words(hub, where, tpl, "package", kind, _starter(hub, run, actor))):
         raise ValueError(why)
     reader = _starter(hub, run, actor)
     if not may_read_record(hub, reader, tpl, hub.records.read(*tpl.split("/", 1)) or {}):
@@ -562,7 +563,7 @@ def act_template_from_folder(engine, run, step, params, actor):
         raise ValueError(gone)
     if where == folder or folder in hub.owner_chain(hub.records.read(*where.split("/", 1))):
         raise ValueError("The template cannot be kept in the folder it is made from: pick a space or a folder outside it.")
-    if (why := _place_words(hub, where, folder, "template", "Template")):
+    if (why := _place_words(hub, where, folder, "template", "Template", _starter(hub, run, actor))):
         raise ValueError(why)
     template, _ = _make_or_find(hub, actor, "Template", where, title, folder, {"keeper": keeper}, run["id"], "template")
     result = copy_tree(hub, actor, folder, template, keeper=keeper, mode="from-folder", run_id=run["id"],
@@ -770,7 +771,7 @@ def start_guard_use(values, ctx, hub=None) -> list[str]:
                 out.append(why)
             where = _ref(values.get("where"))
             title = str(values.get("title") or "").strip()
-            place = _place_words(hub, where, ref, "package", "DocumentPackage") if where else ""
+            place = _place_words(hub, where, ref, "package", "DocumentPackage", by) if where else ""
             if place:
                 out.append(place)
             taken = _taken_words(hub, "DocumentPackage", where, title, ref, "package") if where and title and not place else ""
@@ -800,7 +801,7 @@ def start_guard_from_folder(values, ctx, hub=None) -> list[str]:
         if rec is not None and (where == folder or folder in hub.owner_chain(rec)):
             place = "The template cannot be kept in the folder it is made from: pick a space or a folder outside it."
         else:
-            place = _place_words(hub, where, folder, "template", "Template")
+            place = _place_words(hub, where, folder, "template", "Template", _starter(hub, ctx.get("run") or {}, None))
         if place:
             out.append(place)
     title = str(values.get("title") or "").strip()

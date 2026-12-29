@@ -101,7 +101,7 @@ class OrderMixin:
             raise Denied(why)
         held = self.package_lock(rec, rt)
         if held is not None:
-            raise Invalid(self.package_lock_words(held))
+            raise Invalid(self.package_lock_words(held, member))
         rank, first = self._rank_between(member, ref, parent, after, before)
         if rank is None:
             return self.redact(member, rec)

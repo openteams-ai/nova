@@ -1574,7 +1574,7 @@ class Engine:
         bad = self._check_references(wf, record or subject, values, None if via_automation else actor)
         if bad:
             raise Invalid("the start form has problems", bad)
-        if not via_automation and make is None and (why := self.held_refusal(record)):
+        if not via_automation and make is None and (why := self.held_refusal(record, actor)):
             raise Invalid(why)  # its package keeps it as it was: said before the workflow's own words on it
         if wf.start_guard:  # the workflow's own words on why it cannot start: said before anything is written
             self._start_guard(wf, actor, record, subject, values)
@@ -1831,11 +1831,12 @@ class Engine:
                 scope = (self.hub.records.read(*ref.split("/", 1)) if ref else None) or {}
         return {"record": person_paths.People(self.hub).reading(rec, rt), "scope": scope, "run": {"today": self.now().date().isoformat()}}
 
-    def held_refusal(self, record: str | None) -> str | None:
+    def held_refusal(self, record: str | None, member: dict | None = None) -> str | None:
         """Why no work is started by hand about ``record``, or None: the package it is below freezes it (one withdrawn)
         while its own state would let it change (a draft), so any work on it would change what the package keeps as it
         was. A record its own lifecycle locks (one released) is only read by work started on it, which goes on (a
-        released template filled into a new document); a record that goes through no stages (a folder) too."""
+        released template filled into a new document); a record that goes through no stages (a folder) too. ``member``: whom
+        the words are for (``Hub.package_told``)."""
         hub = self.hub
         if not record or "/" not in record:
             return None
@@ -1851,7 +1852,9 @@ class Engine:
         pkg = hub.package_of(rec, rt)
         if pkg is None or pkg.hold != "frozen":
             return None
-        return (f"{hub.short_title(rec)} is kept as it was when {hub._package_name(pkg)} was "
+        if not hub.package_told(pkg, member):
+            return f"{hub.short_title(rec)} is kept as it is by {hub.IN_A_PACKAGE}: no work is started on it"
+        return (f"{hub.short_title(rec)} is kept as it was when {hub._package_name(pkg, member)} was "
                 f"{schema.mid_sentence(pkg.rt.state_label(pkg.state))}: no work is started on it")
 
     def where_refusal(self, wf, record: str | None) -> str | None:
@@ -2548,7 +2551,7 @@ class Engine:
         if empty or not t.get("check"):
             return empty
         moved = self.hub.stamped(rt, t, moved, member or {})  # as the move would stamp it, made by whoever does it
-        return self.hub.move_check_refusal(rt, ref, t, schema.exact(rt, moved), bare=True)
+        return self.hub.move_check_refusal(rt, ref, t, schema.exact(rt, moved), bare=True, member=member)
 
     def _into_force(self, run: dict, step, values: dict) -> str | None:
         """Why finishing a task would put its record into force (``mcp.puts_in_force``), in words, or None: by the

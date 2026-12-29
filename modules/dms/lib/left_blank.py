@@ -55,9 +55,9 @@ def _name(doc: dict) -> str:
     return str(doc.get("title") or "The document")
 
 
-def _place_problem(hub, ref: str, doc: dict | None) -> str:
-    """Why a document cannot be marked or unmarked now whoever asks, in words; "" when it can: it is a draft, in a document
-    package that is being drafted."""
+def _place_problem(hub, ref: str, doc: dict | None, member: dict | None = None) -> str:
+    """Why a document cannot be marked or unmarked now whoever asks, in words for ``member``; "" when it can: it is a draft, in a
+    document package that is being drafted."""
     if doc is None or not hub.is_a(ref.split("/", 1)[0], "Document"):
         return "This is not a controlled document."
     if doc.get("status") != "draft":
@@ -66,7 +66,7 @@ def _place_problem(hub, ref: str, doc: dict | None) -> str:
     if pkg is None or not hub.is_a(pkg.ref.split("/", 1)[0], "DocumentPackage"):
         return f"{_name(doc)} is not in a document package: only a document of a package is intentionally left blank."
     if pkg.hold != "editable":
-        return (f"{hub.key_of(pkg.ref) or 'The package'} is not being drafted now, so which of its documents are left blank "
+        return (f"{(hub.key_of(pkg.ref) or 'The package') if hub.package_told(pkg, member) else 'A package it is in'} is not being drafted now, so which of its documents are left blank "
                 f"does not change.")
     return ""
 
@@ -78,13 +78,13 @@ def _by_run(hub, row: dict) -> bool:
                                         or (hub.db.members.get(who) or {}).get("kind") == "automation")
 
 
-def agent_refusal(hub, ref: str, doc: dict | None = None) -> str:
+def agent_refusal(hub, ref: str, doc: dict | None = None, member: dict | None = None) -> str:
     """Why no agent may mark this document as left blank, in words; "" when one may. An agent marks only a document that its
     template says is needed only at times (``needed_when``) and that nobody has written in since the package was made: every
     word in its fields is what the making wrote or what Nova filled from a record, no person changed it, and no person took the
     mark off it before."""
     doc = doc or hub.records.read(*ref.split("/", 1))
-    if (why := _place_problem(hub, ref, doc)):
+    if (why := _place_problem(hub, ref, doc, member)):
         return why
     name, rtype, rid = _name(doc), *ref.split("/", 1)
     if is_blank(doc):
@@ -132,9 +132,9 @@ def mark(engine, actor: dict, ref: str, reason, by: str, run_id: str | None) -> 
     hub = engine.hub
     doc = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
     member = hub.db.members.get(str(by or "")) or {}
-    why = _place_problem(hub, ref, doc)
+    why = _place_problem(hub, ref, doc, member)
     if not why and member.get("kind") != "person":
-        why = agent_refusal(hub, ref, doc)
+        why = agent_refusal(hub, ref, doc, member)
     if not why and is_blank(doc):
         why = f"{_name(doc)} is already marked as intentionally left blank."
     if (why := why or reason_problem(reason)):
@@ -152,7 +152,7 @@ def unmark(engine, actor: dict, ref: str, by: str, run_id: str | None) -> dict:
     hub = engine.hub
     doc = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
     member = hub.db.members.get(str(by or "")) or {}
-    why = _off_problem(hub, ref, doc)
+    why = _off_problem(hub, ref, doc, member)
     if not why and member.get("kind") != "person":
         why = "Only a person says that a document marked as left blank is needed after all."
     if why:
@@ -164,8 +164,8 @@ def unmark(engine, actor: dict, ref: str, by: str, run_id: str | None) -> dict:
                                          "the form it had is not kept, so attach the file it needs.")}
 
 
-def _off_problem(hub, ref: str, doc: dict | None) -> str:
-    """Why the mark cannot be taken off now, in words; "" when it can. A document its package has released is its own again:
+def _off_problem(hub, ref: str, doc: dict | None, member: dict | None = None) -> str:
+    """Why the mark cannot be taken off now, in words for ``member``; "" when it can. A document its package has released is its own again:
     once it is revised it is a draft, and the mark comes off it there."""
     if doc is not None and not is_blank(doc):
         return f"{_name(doc)} is not marked as left blank."
@@ -173,7 +173,7 @@ def _off_problem(hub, ref: str, doc: dict | None) -> str:
         pkg = hub.package_of(doc)
         if pkg is not None and pkg.hold == "let_go":
             return ""
-    return _place_problem(hub, ref, doc)
+    return _place_problem(hub, ref, doc, member)
 
 
 # ------------------------------------------------------------------------------------------------------------- said
@@ -255,12 +255,17 @@ def _start(ctx, hub) -> tuple[str, dict | None]:
     return ref, hub.records.read(*ref.split("/", 1)) if "/" in ref else None
 
 
+def _by(hub, ctx) -> dict | None:
+    """Whoever starts the work: whom the guard's words are for."""
+    return hub.db.members.get(str((ctx.get("by") or {}).get("id") or ""))
+
+
 def start_guard_mark(values, ctx, hub=None) -> list[str]:
     """``trigger.start_guard`` of dms-leave-blank: said in words before anything is written. A page asks it with no reason yet."""
     if hub is None:
         return []
     ref, doc = _start(ctx, hub)
-    why = _place_problem(hub, ref, doc) or _may(hub, ref, doc, ctx.get("by") or {})
+    why = _place_problem(hub, ref, doc, _by(hub, ctx)) or _may(hub, ref, doc, ctx.get("by") or {})
     if not why and is_blank(doc):
         why = f"{_name(doc)} is already marked as {WORDS}."
     if not why and values:
@@ -273,7 +278,7 @@ def start_guard_unmark(values, ctx, hub=None) -> list[str]:
     if hub is None:
         return []
     ref, doc = _start(ctx, hub)
-    why = _off_problem(hub, ref, doc) or _may(hub, ref, doc, ctx.get("by") or {})
+    why = _off_problem(hub, ref, doc, _by(hub, ctx)) or _may(hub, ref, doc, ctx.get("by") or {})
     return [why] if why else []
 
 

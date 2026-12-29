@@ -15,8 +15,8 @@ from .owners import MAX_OWNER_DEPTH, Package
 
 
 class Places:
-    """An index of the places a record may be kept in. ``me``: the member the paths and the offer are for (what they may read);
-    None: everything (the server's own checks)."""
+    """An index of the places a record may be kept in. ``me``: the member the paths, the offer and the words of a refusal are for (what
+    they may read); None: everything (the server's own checks), and no package is named (``Hub.package_told``)."""
 
     def __init__(self, hub, me: dict | None = None):
         self.hub, self.me = hub, me
@@ -28,6 +28,7 @@ class Places:
         self._chain: dict[str, list[str]] = {}
         self._holds_package: dict[str, bool] = {}
         self._not_offered: dict[tuple, str] = {}
+        self._held_words: dict[str, str] = {}   # why a package takes nothing, said once for all it holds: its ref -> the words
 
     # ------------------------------------------------------------------ reading
     def load(self, kinds) -> "Places":
@@ -177,31 +178,35 @@ class Places:
         pt = self.type_of(ref)
         if place is None or pt is None or hub.deleted_mark(place):
             return "There is no such place."
-        name = hub.key_of(ref) or hub.title(place) or ref
+
+        def name() -> str:   # read only when it is said
+            return (hub.key_of(ref) or hub.title(place) or ref) if self.reaches(ref) else "That place"
+
         if rt is not None and rt.owner and not may_hold(pt, rt):
-            return not_a_place(rt, name)
+            return not_a_place(rt, name())
         mine = f"{rec['resourceType']}/{rec['id']}" if rec and rec.get("id") and rec.get("resourceType") else None
         why = self.not_offered(rt, ref, mine)
         if why:
             return why
         for src in (s for s in (source, mine) if s):
             if ref == src or src in self.chain(ref):
-                return f"{name} is {hub.key_of(src) or src} itself, or inside it."
+                return f"{name()} is {hub.key_of(src) or src} itself, or inside it."
         pkg = self.package_at(ref, itself=True)
-        if pkg is not None and pkg.hold in ("locked", "frozen"):
-            return hub.package_lock_words(pkg)
-        if pkg is not None and pkg.hold == "let_go":   # released: it governs nothing now, and takes nothing new
-            return hub.package_closed_words(pkg)
+        if pkg is not None and pkg.hold in ("locked", "frozen", "let_go"):   # let go (released): it governs nothing now, and takes nothing new
+            if pkg.ref not in self._held_words:
+                self._held_words[pkg.ref] = (hub.package_closed_words if pkg.hold == "let_go" else hub.package_lock_words)(pkg, self.me)
+            return self._held_words[pkg.ref]
         if self.closed(ref):
-            return f"{name} takes nothing new: it is closed."
+            return f"{name()} takes nothing new: it is closed."
         if rt is not None and rt.package:
             inside = self.any_package_at(ref)
             if inside is not None:
-                return (f"{name} is in {hub._package_name(inside)}: a package holds documents and folders, never another "
+                called = hub._package_name(inside, self.me, instead="a package")
+                return (f"{name()} is in {called}: a package holds documents and folders, never another "
                         f"template or document package.")
         elif rt is not None and mine and self.any_package_at(ref) is not None and self._holds_a_package(mine):
-            return (f"{hub.key_of(mine) or mine} holds a template or document package, so it is not kept in "
-                    f"{hub._package_name(self.any_package_at(ref))}: a package never holds another.")
+            return (f"{hub.key_of(mine) or mine} holds a template or document package, so it is not kept "
+                    f"{self._into(self.any_package_at(ref))}: a package never holds another.")
         return ""
 
     def space(self, ref: str) -> str | None:
@@ -218,6 +223,9 @@ class Places:
         if (key := (rt.id, space, mine)) not in self._not_offered:
             self._not_offered[key] = specifications.refusal(self.hub, rt, self.get(space), self.hub.owned_below(mine) if mine else (), self.me)
         return self._not_offered[key]
+
+    def _into(self, pkg) -> str:
+        return f"in {self.hub._package_name(pkg, self.me)}" if self.hub.package_told(pkg, self.me) else "there"
 
     def _holds_a_package(self, ref: str) -> bool:
         if ref not in self._holds_package:

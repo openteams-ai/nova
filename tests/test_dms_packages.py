@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from conftest import M, item_for, tree_org
-from dmstree import (decide, doc, folder, link, package, pdf, proposal_template, read, ref, release, release_contents, space, status,
-                     take_off_gate, target, tree_of, use)
+from dmstree import (decide, doc, folder, link, package, pdf, proposal_template, read, ref, release, release_contents, release_document, space,
+                     status, take_off_gate, target, tree_of, use)
 from nova import mcp
 from nova.hub import Denied, Invalid
 from test_module_workflows import open_run, runs, step_state
@@ -40,11 +40,20 @@ def send(h, p: dict, who: str = "sam") -> None:
     h.update_record(M(h, who), p["package"], {"status": "review"})
 
 
+NOT_NAMED = "Locked: it is in a package that is not open to you, and stays as it is while that package holds it."
+
+
+def packages_closed_to(h, monkeypatch, *who: str) -> None:
+    """From now on ``who`` may open no package and no template; they read and write documents as before."""
+    may = h.may_read
+    monkeypatch.setattr(h, "may_read", lambda m, t: may(m, t) and not (t in ("DocumentPackage", "Template") and (m or {}).get("id") in who))
+
+
 def test_a_document_s_page_asks_for_its_package_as_for_any_record(dms, server, monkeypatch):
     """Its banner names the package, open or locked, for who may open it; a reference to one is the address alone, as any is."""
     h = dms
-    p, may = a_package(h), h.may_read
-    monkeypatch.setattr(h, "may_read", lambda m, t: may(m, t) and not (t == "DocumentPackage" and (m or {}).get("id") == "noor"))
+    p = a_package(h)
+    packages_closed_to(h, monkeypatch, "noor")
     rt, key = h.record_type("Document"), h.key_of(p["package"])
 
     def asked(who: str) -> tuple:
@@ -57,6 +66,123 @@ def test_a_document_s_page_asks_for_its_package_as_for_any_record(dms, server, m
     got = json.loads(call(server, "GET", f"/api/records/{p['one']}", token(h, "noor"))[1])
     told = mcp.call_tool(h, "dms", M(h, "noor"), "read_document", {"id": p["one"].split("/")[1]})["structuredContent"]["record"]
     assert got["owned_by"] == told["owned_by"] == {"reference": p["package"]}
+
+
+def test_a_writer_s_page_of_a_locked_document_says_why_it_has_no_edit_whoever_may_open_the_package(dms, server, monkeypatch):
+    h = dms
+    p = a_package(h)
+    key = h.key_of(p["package"])
+
+    def page(r: str = p["one"]) -> str:
+        code, got = call(server, "GET", f"/records/{r}", token(h, "sam"))
+        assert code == 200
+        return got
+    release_document(h, p["two"])                                      # one its own state locks too, beside a draft
+    h.update_record(M(h, "sam"), p["package"], {"status": "review"})
+    for r in (p["one"], p["two"]):
+        assert f"Locked: part of the document package {key}, which is in review." in page(r) and NOT_NAMED not in page(r)
+    packages_closed_to(h, monkeypatch, "sam", "noor")
+    for r in (p["one"], p["two"]):
+        assert page(r).count(NOT_NAMED) == 1 and "edit=1" not in page(r) and key not in page(r) and "March review" not in page(r)
+    assert NOT_NAMED not in call(server, "GET", f"/records/{p['one']}", token(h, "noor"))[1]   # she has no Edit to miss
+    decide(h, p["package"], "return", note="Mend it", workflow="dms-package")
+    assert "edit=1" in page() and NOT_NAMED not in page()                                       # editable again: nothing to say
+
+
+SHUT = "A package it is in is closed to changes: its controlled documents are not {} while it is"
+UNNAMED = {   # what each act is refused with, to who may not open the package (NOT_NAMED where none is here)
+    "make a package in it": "Document package is not kept below a package it is in: a package holds documents and folders, never another",
+    "move a package in": "This folder holds a package, so it is not moved there: a package holds documents and folders, never another package.",
+    "drag a package in": "holds a template or document package, so it is not kept there: a package never holds another.",
+    "move it on": "it is moved by the workflow of a package it is in, not by a person",
+    "write its state": "It is moved by the workflow of a package it is in, not by hand",
+    "change it": SHUT.format("changed"), "add one": SHUT.format("added"), "move one out": SHUT.format("moved out"),
+    "start work on it": "Detail is kept as it is by a package it is in: no work is started on it",
+    "leave it blank": "A package it is in is not being drafted now, so which of its documents are left blank does not change."}
+UNNAMED_RELEASED = {"add one": "A package it is in takes nothing new. Its controlled documents are not added", "move one in": "A package it is in takes nothing new.",
+                    "restore one": "A package it is in takes nothing new.", "remove a folder": "A folder is removed only while a package it is in is a draft."}
+
+
+def refusals(h, acts: dict) -> dict[str, str]:
+    """What each act is refused with, and nothing written."""
+    out = {}
+    for name, act in acts.items():
+        with pytest.raises((Invalid, Denied)) as no:
+            act(M(h, "sam"))
+        out[name] = said(no)
+    return out
+
+
+@pytest.mark.parametrize("state", ["drafting", "review", "released", "withdrawn"])
+def test_a_refusal_names_the_package_to_who_may_open_it_and_to_another_says_a_package_it_is_in(dms, monkeypatch, state):
+    """The same acts by the same person, before and after packages are closed to them: every refusal names the package at first, and
+    then says nothing of it: not its key, title, kind, state or who has it."""
+    h = dms
+    take_off_gate(h, "dms-package")                                    # the package may go on with drafts in it
+    p = a_package(h)
+    monthly = target(read(h, p["package"])["owned_by"])
+    loose = ref(doc(h, "sam", "Loose", monthly))
+    shelf = ref(folder(h, "sam", "Shelf", monthly))
+    package(h, "Held elsewhere", shelf, "sam")
+    empty = ref(folder(h, "sam", "Empty", p["package"]))
+    old = ref(doc(h, "sam", "Old", p["package"]))
+    h.delete_record(M(h, "sam"), old, "Not wanted")
+    key, sam = h.key_of(p["package"]), M(h, "sam")
+    status_is = {**read(h, p["one"]), "status": "review"}
+    if state == "drafting":                                            # as in a package whose type leaves what it holds to no workflow of theirs
+        monkeypatch.setattr(h, "package_governs", lambda *_: True)
+    if state in ("review", "released"):
+        h.update_record(sam, p["package"], {"status": "review"})
+    if state == "released":
+        decide(h, p["package"], "approve", workflow="dms-package")
+    if state == "withdrawn":
+        h.update_record(sam, p["package"], {"status": "withdrawn", "withdrawn_because": "Not needed"})
+    left_blank = next(m for m in h.pack.modules if m.id == "dms").module.lib.left_blank
+
+    def restored(m):
+        if why := h.restore_refusal(m, old):
+            raise Invalid(why)
+
+    def blank(m):
+        why = left_blank.start_guard_mark({}, {"run": {"record": p["one"]}, "by": {"id": m["id"], "kind": "person"}}, h)
+        raise Invalid(" ".join(why))
+    locked = {"change it": lambda m: h.update_record(m, p["two"], {"change_summary": "Late"}),
+              "add one": lambda m: doc(h, m["id"], "New", p["folder"]),
+              "put it in order": lambda m: h.place(m, p["one"], p["package"], after=p["folder"]),
+              "move one in": lambda m: h.place(m, loose, p["folder"]),
+              "move one out": lambda m: h.place(m, p["one"], monthly),
+              "remove a folder": lambda m: h.move_record(m, empty, "removed", comment="Not needed"),
+              "delete it": lambda m: h.delete_record(m, p["two"], "Not needed"),
+              "restore one": restored}
+    nested = {"make a package in it": lambda m: h.create_record(m, "DocumentPackage", {"title": "Inside", "owned_by": link(p["folder"]), "parent": link(p["folder"])}),
+              "move a package in": lambda m: h.update_record(m, shelf, {"owned_by": link(p["folder"]), "parent": link(p["folder"])}),
+              "drag a package in": lambda m: h.place(m, shelf, p["folder"])}
+    acts = {"drafting": {**nested, "move it on": lambda m: h.move_record(m, p["one"], "review", {"change_summary": "Done"}),
+                         "write its state": lambda m: h._check_package_lock(h.record_type("Document"), read(h, p["one"]), status_is, m, None)},
+            "review": locked,
+            "released": {"add one": locked["add one"], "move one in": locked["move one in"], "restore one": restored,
+                         "remove a folder": locked["remove a folder"]},
+            "withdrawn": {**locked, "start work on it": lambda m: h.engine.start(m, "dms-document-fill", record=p["two"]), "leave it blank": blank}}[state]
+    told = refusals(h, acts)
+    assert not [n for n, w in told.items() if key not in w], told
+    packages_closed_to(h, monkeypatch, "sam")
+    others = refusals(h, acts)
+    of_it = (key, "March review", "Held elsewhere", "DPKG", "TPL-", "in review", "released", "withdrawn", "drafting", "frozen", "Sam Comeau", "Amara", "QA")
+    assert not [(n, x) for n, w in others.items() for x in of_it if x in w], others
+    said_now = {**UNNAMED, **(UNNAMED_RELEASED if state == "released" else {})}
+    assert not {n: w for n, w in others.items() if said_now.get(n, NOT_NAMED) not in w}
+
+
+def test_a_check_that_is_code_is_given_the_member_its_words_are_for(dms, monkeypatch):
+    h = dms
+    p, got = a_package(h), []
+    monkeypatch.setitem(h.pack.checks, "dms.folder-tree", lambda record, hub, member=None: got.append(member) or [])
+    monkeypatch.setitem(h.pack.checks, "dms.folder-removable", lambda record, hub, member=None: got.append(member) or [])
+    empty = ref(folder(h, "sam", "Empty", p["package"]))
+    assert got and {m["id"] for m in got} == {"sam"}
+    got.clear()
+    h.move_record(M(h, "sam"), empty, "removed", comment="Not needed")
+    assert got and {(m or {}).get("id") for m in got} == {"sam"}
 
 
 def test_a_package_has_the_five_states_and_no_issued_one(dms):

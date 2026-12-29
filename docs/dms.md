@@ -86,7 +86,8 @@ tree, and the tree's "+" offers the types that may be kept there and that a pers
 
 What a released or reviewed template holds is **locked**, and its page offers nothing the save would refuse: no Edit, Attach, Change
 kind, New document or add-under (the tree's "+" too). One banner says it: *Locked: part of the template TPL-1, which is released. Revise
-TPL-1 to change it.* (`Hub.package_lock`, `package_lock_words`).
+TPL-1 to change it.* (`Hub.package_lock`, `package_lock_words`). A writer who may not open that template or package reads that it is in one
+that is not open to them, and nothing else of it (`Hub.package_told`).
 
 **A withdrawn template comes back** (version 102) by **Pull back** on its page, with a reason: it is a draft again, given to somebody, and
 its number stays. Nothing is made from it until it is released again, as its next revision: the one that was withdrawn is in use for nobody.
