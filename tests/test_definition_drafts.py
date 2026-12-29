@@ -131,8 +131,8 @@ def test_one_that_something_else_came_into_force_under_is_looked_at_again_first(
 
 def test_no_drafts_are_kept_of_a_kind_that_has_none_nor_of_novas_own_workflows(yard):  # noqa: F811
     hub, _ = yard
-    with pytest.raises(Invalid, match="no drafts are kept of a skill"):
-        hub.keep_draft(M(hub, "bo"), "skill", '{"id": "x"}')
+    with pytest.raises(Invalid, match="no drafts are kept of a view"):
+        hub.keep_draft(M(hub, "bo"), "view", '{"id": "x"}')
     own = next(iter(hub.home_workflows()))
     with pytest.raises(Invalid, match="a draft is kept once it has an id"):
         hub.keep_draft(M(hub, "bo"), "workflow", remarks.dumps({**remarks.raw(flow()), "id": own}))
@@ -147,9 +147,13 @@ def pages(yard):  # noqa: F811
     app = App(yard[0], dev=True)
 
     def go(who, path, **form):
+        return post(who, path, list(form.items()))
+
+    def post(who, path, form):
         head = {"cookie": f"nova_as={who}", "sec-fetch-site": "same-origin", **({"content-type": "application/x-www-form-urlencoded"} if form else {})}
         code, headers, body = app.handle("POST" if form else "GET", path, head, urlencode(form).encode())
         return code, dict(headers).get("Location", ""), body.decode()
+    go.post = post
     return go
 
 

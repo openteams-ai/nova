@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.170"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.171"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -207,6 +207,7 @@ CORE_CONTRACT = "1.170"  # 1.1: a decimal field (exact text) and a table field (
 # 1.168: definitions are records (#623): the core base type ``Definition`` (what a definition is called and for, where it stands, the versions in force and in review, the module that brought it) and a type under it that Nova keeps for each kind of definition but views (``WorkflowDefinition``, ``TypeDefinition``, ...), one record for each definition, with its id, written in the transaction that writes its versions (``nova/definition_records.py``). Nobody makes, changes, imports, converts or deletes one, no workflow or action is about one, and no other type is under ``Definition``.
 # 1.169: definitions of every kind may be proposed and approved as one (#623): ``Hub.propose_together`` and ``Hub.check_together`` take a skill, gate, block and own action too, and ``Hub.join_together`` makes several changes that a member proposed one by one, and that still wait, into one (``<kind>.joined`` on the track, ``Hub.joinable``).
 # 1.170: drafts of a workflow (#623, ``nova/definition_drafts.py``): ``Hub.keep_draft``, ``Hub.send_draft`` and ``Hub.drop_draft``; a version may have the status ``draft``, which is one member's, changes in place and never runs; ``based_on`` on it is somebody else's draft it was begun from (``workflow.drafted`` and ``workflow.draft_dropped`` on the track).
+# 1.171: drafts of record types, screens, skills and gates too (#623): ``Hub.keep_draft`` and the rest take these kinds. A draft holds the organization's own text; what modules added is put back when it is sent.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
