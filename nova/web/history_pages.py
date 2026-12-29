@@ -28,7 +28,7 @@ e = html.escape
 
 PAGE = 50  # groups (writes) to a page
 KINDS = [("created", "★", "Created"), ("field", "✎", "Field"), ("move", "→", "Move"), ("signature", "✍", "Signature"),
-         ("file", "📎", "File"), ("comment", "💬", "Comment")]
+         ("file", "📎", "File"), ("comment", "💬", "Comment"), ("package", "📦", "Package")]
 CUT_LINE, CUT_LINES = 160, 12
 
 
@@ -190,8 +190,9 @@ class HistoryPages:
         several = (f'<option value="{e(asked["kind"])}" selected>'
                    f'{e(" or ".join(words.get(k, k) for k in asked["kind"].split(",") if k))}</option>'
                    if asked["kind"] and asked["kind"] not in words else "")
+        through = any(r["kind"] == "package" for r in rows) or asked["kind"] == "package"   # (offered where there is something to find)
         kinds = '<option value="">Any kind</option>' + "".join(
-            f'<option value="{k}"{sel(asked["kind"], k)}>{w}</option>' for k, _, w in KINDS) + several
+            f'<option value="{k}"{sel(asked["kind"], k)}>{w}</option>' for k, _, w in KINDS if k != "package" or through) + several
         active = any(asked[k] for k in ("actor", "kind", "from", "to"))
         return (f'<form method="get" action="{url}" class="filters hist-filters" aria-label="Filter the history">'
                 f'<input type="hidden" name="tab" value="history">'
@@ -225,6 +226,7 @@ class HistoryPages:
         ran = f'<ul class="plain muted hist-ran">{ran}</ul>' if ran else ""
         # (a change named as its kind is, "Created", "File", is said once)
         label = (f'<span class="muted">{e(r["change"])}</span>' if r["hidden"] else
+                 self._through(r["through"]) if r.get("through") else
                  f"<b>{e(r['change'])}</b>" if r["change"] != html.unescape(word) else "")
         more = ""
         for link in r.get("links") or []:
@@ -237,6 +239,12 @@ class HistoryPages:
         return (f'<tr><td class="hist-date{mark}">{self._at(r["at"])}</td><td class="hist-actor{mark}">{self._history_actor(r["actor"])}</td>'
                 f'<td class="hist-change">{change}</td><td class="hist-before">{"" if nothing else self._history_value(r, "before")}{self._history_diff(r, "before")}</td>'
                 f'<td class="hist-after">{"" if nothing else self._history_value(r, "after")}{self._history_diff(r, "after")}</td></tr>')
+
+    def _through(self, t: dict, to: str = "") -> str:
+        """What a package did, in words around a link to it (``package_history.words``): the rows and the stages say it the same.
+        ``to``: where it went, as HTML, for a line that has no column for it."""
+        what, between, after = t["words"]
+        return f'<b>{e(what)}</b>{to}{e(between)}<a href="{e(self.record_href(t["ref"]))}">{e(t["name"])}</a>{e(after)}'
 
     def _history_diff(self, r: dict, side: str) -> str:
         """What opens under a value that was cut (``side``: before or after): the whole of it as plain text, its lines kept, to read and

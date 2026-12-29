@@ -70,6 +70,7 @@ from .activity import ActivityMixin
 from . import gates
 from .gates import GatesMixin
 from .history import HistoryMixin
+from .elsewhere import Elsewhere
 from .journey import JourneyMixin
 from .order import OrderMixin
 from .owners import OwnersMixin, Package
@@ -92,6 +93,7 @@ from .pull_back import PullBackMixin
 from .revisions import DropRevisionMixin
 from .assignees import AssigneesMixin
 from .reporters import ReportersMixin
+from .package_history import PackageHistoryMixin
 from .under import UnderMixin
 from .access_edit import AccessEditMixin
 from .leaveout import LeaveOutMixin
@@ -379,7 +381,7 @@ class _OutsideCalls:
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin, OrderMixin,
           RetypeMixin, HandOverMixin, TypeHandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, AccessEditMixin,
           DeletionMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, PullBackMixin, AssigneesMixin, ReportersMixin, UnderMixin,
-          upgrades.UpgradesMixin):
+          upgrades.UpgradesMixin, PackageHistoryMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None, database: Store | None = None):
@@ -8013,7 +8015,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             reach = self.reach(member)  # one for the lot, and the type's hidden fields: the same in each version
             hidden = visibility.hidden_fields(self, member, rt) + visibility.from_files(self, member, rt)
             seen = [visibility.redact(self, member, r["data"], reach=reach, hidden=hidden) for r in rows]
-            return [{**{k: v for k, v in r.items() if k not in ("_id", "refs")}, "data": d} for r, d in zip(rows, seen)]
+            told = Elsewhere(self, member, ref, reach)  # a write by work on a record they may not open (its package) says not which
+            return [told.version({**{k: v for k, v in r.items() if k not in ("_id", "refs")}, "data": d}) for r, d in zip(rows, seen)]
 
     def named_refs(self, ref: str | None, name: str) -> list[str]:
         """The records a record names in one of its reference fields (``name``: the field, or the list it sits in,

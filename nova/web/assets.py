@@ -7900,7 +7900,7 @@ ol.jr-stages li.jr-line{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:cent
 .jr-move-head{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
 .jr-rail{color:var(--subtlest)}.jr-arrow{color:var(--subtlest)}
 .jr-tag{font-size:12px;line-height:16px;color:var(--subtle);border:1px solid var(--line);border-radius:var(--radius-sm);padding:0 4px}
-.jr-wrote,.jr-handnote{margin:4px 0 0}.jr-move ul.ra-list{margin:6px 0 0 4px}
+.jr-wrote,.jr-handnote{margin:4px 0 0}.jr-line>.jr-handnote{flex-basis:100%;margin:0 0 2px 32px}.jr-move ul.ra-list{margin:6px 0 0 4px}
 .jr-fold{margin:4px 0 0}.jr-fold>summary{cursor:pointer;color:var(--subtle);font-size:13px}
 .jr-fold ul{margin:4px 0 0 20px;padding:0;color:var(--subtle);font-size:13px;list-style:disc}
 ol.jr-stages .jr-fold li{padding:1px 0}

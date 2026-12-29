@@ -35,6 +35,7 @@ from datetime import datetime, timezone
 from . import clock, retrievals
 from . import schema, visibility
 from .activity import _action, _has, laps_of, said_of
+from .elsewhere import Elsewhere
 from .states import ARRIVE, FAILED, moved_by
 from .store import ASC
 
@@ -67,9 +68,10 @@ def _seconds(a, b) -> int | None:
 class JourneyMixin:
     def record_journey_token(self, viewer: dict, ref: str, *, thinking: bool = True) -> str:
         """What changes whenever the journey could: the last event of the runs about the record (their steps, their
-        messages), the last write of the record itself (a view is not one), whose workers run and who is asking. Cheap: nothing is
-        built, so a page that asks again and again is answered from a few index reads. ``thinking=False``: for a page
-        that shows no thinking (the list of changes), which a model's next words do not change."""
+        messages), the last write of the record itself (a view is not one), the same of each package it was below that they
+        may open, whose workers run and who is asking. Cheap: nothing is built, so a page that asks again and again is answered
+        from a few index reads. ``thinking=False``: for a page that shows no thinking (the list of changes), which a model's
+        next words do not change."""
         ids = [r["id"] for r in self.db.runs.find({"record": ref}, fields=["id"])]
         cut = self._told_through(viewer, ref)   # a draft the viewer has no part in changes nothing of what they are told
         upto = {"seq": {"$lt": cut[1]}} if cut and cut[1] is not None else {}
@@ -77,7 +79,15 @@ class JourneyMixin:
         b = self.db.events.max("seq", {"subject": {"$in": self.refs_of(ref)}, "action": {"$in": _OWN_ACTIONS}, **upto},
                                default=0)
         c = self.db.thoughts.max("tick", {"run_id": {"$in": ids}}, default=0) if ids and not upto and thinking else 0  # a model thinking
-        return hashlib.sha256(f"{viewer.get('id')}|{ref}|{a}|{b}|{c}|{self.workers_now()}".encode()).hexdigest()[:24]
+        said = f"{viewer.get('id')}|{ref}|{a}|{b}|{c}|{self.workers_now()}"
+        # the packages it was below, as the viewer is told of them: one they may not open changes nothing here
+        if packages := sorted({s["package"] for s in self.packages_told(viewer, ref)}):
+            runs = [r["id"] for r in self.db.runs.find({"record": {"$in": packages}}, fields=["id"])]
+            names = [n for p in packages for n in self.refs_of(p)]
+            work = self.db.events.max("seq", {"run_id": {"$in": runs}, **upto}, default=0) if runs else 0
+            own = self.db.events.max("seq", {"subject": {"$in": names}, "action": {"$in": _OWN_ACTIONS}, **upto}, default=0)
+            said += f"|{','.join(packages)}|{work}|{own}"
+        return hashlib.sha256(said.encode()).hexdigest()[:24]
 
     def record_journey(self, viewer: dict, ref: str) -> dict:
         """The record's journey as ``{"stages", "live", "busy", "going", "token"}``, oldest stage first::
@@ -94,6 +104,9 @@ class JourneyMixin:
                   | {"kind": "reported", "at", "by", "from", "to"} (who asked for it was corrected: no version)
                   | {"kind": "deleted" or "restored", "at", "by", "why"} (put aside, or back: no version)
                   | {"kind": "signature", "at", "by", "meaning"}
+                  | {"kind": "package", "at", "by", "package": {"ref", "name", "label"}, "move": {"label", "to", "to_label",
+                     "note": {"by", "text"}, "signed": {"meaning", "by"}}, "covers"} (a move of the package the record was in, or
+                    a signature over it: ``Hub.package_moves``. ``covers``: the signature names the record)
                   | {"kind": "handover", "what": "passed" | "asked-again" | "claimed" | "released" | "switched-off" |
                      "reassigned" | "passed-on" | "late", "title", "at", "by", "note", "from", "to", "level"}
                     (who has the work: an agent passed it up to people, a person sent it back to the agent, took it, gave
@@ -150,6 +163,7 @@ class _Journey:
     def __init__(self, hub, viewer, rt, ref):
         self.hub, self.viewer, self.rt, self.ref = hub, viewer, rt, ref
         self.view = visibility.Viewer(hub, viewer)
+        self.others = Elsewhere(hub, viewer, ref)
         self.names: dict = {}
         self.lc = rt.lifecycle or None
         self.states = set(rt.states()) if self.lc else set()
@@ -187,7 +201,9 @@ class _Journey:
             return None
 
     # ------------------------------------------------------------------ reading
-    def build(self) -> dict:
+    def read(self, work: bool = True) -> None:
+        """Read the record's changes and the runs about it. ``work``: with what the lines of its work say too (what agents
+        looked up and thought, the items open now), which its moves alone do not need."""
         hub, ref = self.hub, self.ref
         self.changes = hub._record_changes(self.viewer, self.rt, ref)
         cut = hub._told_through(self.viewer, ref)
@@ -229,10 +245,12 @@ class _Journey:
             sid = (e.get("data") or {}).get("step")
             if isinstance(sid, str):
                 self.by_step.setdefault((e["run_id"], sid), []).append(e)
+        self.looked, self.cites, self.thoughts, self.items = {}, {}, {}, {}
+        if not work:
+            return
         self.looked = retrievals.read(hub, ids, before, self.lap_of)   # what agents looked up, by (run, step)
         self.lookups = retrievals.Lines(hub, self.viewer, self.who)
         self.cites = retrievals.cited(hub, self.looked, before, self.lap_of)   # what each step's answer cites, by (run, step)
-        self.thoughts: dict = {}
         # thinking and open items are the run's as it is now, so a reader cut at a draft (``before``) is told neither (a
         # thought or an item kept on a step they are told of may be the draft's; the events above are what is theirs)
         if self.runs and before is None:
@@ -244,11 +262,29 @@ class _Journey:
              "kind": {"$ne": "notice"}}, fields=["id", "run_id", "step_id", "kind", "status", "claimed_by", "updated_at", "role", "assignee",
                                               "persons_only"])} \
             if self.runs and before is None else {}
+
+    def staged(self) -> tuple[list[dict], list[dict]]:
+        """The stages the record was in, each with the moves made in it, and the changes of where it is."""
         insts = [i for run in self.runs for i in self.edges_taken(run)]
         bounds = self.boundaries(insts)
         stages = self.stages(bounds)
         self.place_moves(stages, bounds, insts)
+        return stages, bounds
+
+    def moves_made(self) -> list[tuple[dict, str]]:
+        """The moves that took the record from one stage to the next, oldest first, each with the label of the stage it left:
+        what the history of a record in this one tells of it (``Hub.package_moves``). A move still has its private keys:
+        ``_seq`` (the event that set it going), ``_landed`` (the one that made it), ``_signed`` (the signature by hand that
+        made it) and ``_of`` (its run)."""
+        self.read(work=False)
+        return [(m, st["label"]) for st in self.staged()[0] for m in st["moves"] if m.get("_exit")]
+
+    def build(self) -> dict:
+        hub, ref = self.hub, self.ref
+        self.read()
+        stages, bounds = self.staged()
         self.place_lines(stages, bounds)
+        self.package_lines(stages)
         prev = None
         for n, st in enumerate(stages):
             st["key"] = f"s{n}"
@@ -516,8 +552,8 @@ class _Journey:
             if by and by["kind"] == "automatic" and came and run0.get("started_by"):
                 by = self.who(run0["started_by"]) or by  # a workflow made it: who asked for the work says more
             origin = self.hub.engine.started_by(run0) if came else None
-            if origin and self.hub.reach(self.viewer).keeps_from(origin["ref"]):
-                origin = None  # work on a record out of the viewer's reach started it: they are told nothing of it
+            if origin and not self.others.known(origin["ref"]):
+                origin = None  # work on a record the viewer may not open started it: they are told nothing of it
             entered = {"how": "started" if origin else first["kind"], "by": by,
                        "label": (origin or {}).get("label"), "from": (origin or {}).get("ref")}
         state0 = first["state"] if first is not None and self.lc else None
@@ -571,7 +607,8 @@ class _Journey:
             m.setdefault("signed", None)
             m.setdefault("comment", None)
             m.setdefault("note", None)
-            m["_exit"] = True
+            m.update(_exit=True, _landed=b["seq"], _signed=((c or {}).get("signed") or {}).get("seq"),
+                     _of=self.run(inst["_run"])["_of"] if inst else (c or {}).get("run"))
             stages[n]["moves"].append(m)
             made[b["seq"]] = m
         for inst in sorted(insts, key=lambda i: i["_seq"]):
@@ -684,6 +721,16 @@ class _Journey:
                 if not getattr(step, "at_state", None):
                     continue  # an edge's automation (its move tells it), or the choice of a way out
                 self.work_line(stages, bounds, last, run, wf, step)
+
+    def package_lines(self, stages: list[dict]) -> None:
+        """What the packages the record was below did meanwhile, in the stage the record was in then: a package's moves take
+        what it holds with them, so they are part of its history (``Hub.package_moves``, nothing of a package the viewer may
+        not open)."""
+        for m in self.hub.package_moves(self.viewer, self.ref):
+            self.stage_at(stages, m["seq"])["_lines"].append((m["seq"], {
+                "kind": "package", "at": m["at"], "by": m["by"], "package": m["package"],
+                "move": {"label": m["label"], "to": m["to"], "to_label": m["to_label"], "note": m["note"], "signed": m["signed"]},
+                "covers": m["covers"]}))
 
     def work_line(self, stages, bounds, last, run, wf, step) -> None:
         sid = step.id

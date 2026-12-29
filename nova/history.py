@@ -9,7 +9,7 @@ the record's versions, its track events and its comments once each, and gives pl
 ``note_links`` says where the note names a record by its key (``{"at", "key"}``: ``nova/keylinks.py``), put there by the code that wrote
 the note, never read out of its words; the page links each for a reader who may open the record.
 
-``kind`` is created, field, move, signature, file or comment. ``group`` is the write the row belongs to (the seq of its
+``kind`` is created, field, move, signature, file, comment or package (what the package it was in did: ``Hub.package_moves``). ``group`` is the write the row belongs to (the seq of its
 track event): a move's values, the signature that made it and what its edge ran share the move's group; a comment, or a
 signature given on its own, is a group alone; a version seeded with no event is the negative of its version number.
 ``actor.via`` (``{"seq", "id", "name"}``) is the member's own act that set an automation going (a decision, a move), however many
@@ -35,7 +35,8 @@ from __future__ import annotations
 
 import re
 
-from . import decimals, keep, keylinks, schema, visibility
+from . import decimals, keep, keylinks, package_history, schema, visibility
+from .elsewhere import Elsewhere
 from .store import ASC
 
 NONE = "—"
@@ -260,7 +261,7 @@ def _files_of(b, rec, f) -> list[dict]:
 class HistoryMixin:
     # The sources of rows, in the order they are read: each is a method that takes the build and returns rows. A source
     # an extension adds (what an agent read, say) is added here and reads the same build.
-    HISTORY_SOURCES = ("_history_writes", "_history_signatures", "_history_comments")
+    HISTORY_SOURCES = ("_history_writes", "_history_signatures", "_history_package", "_history_comments")
 
     def history_rows(self, viewer: dict, ref: str) -> list[dict]:
         """Every row of ``ref``'s history as ``viewer`` may read it, oldest first (a write's rows in the order its group
@@ -432,6 +433,21 @@ class HistoryMixin:
                                                                     "current": bool(s.get("current")), "valid": bool(s.get("valid"))}))
         return out
 
+    # ------------------------------------------------------------------------------------------ what its package did
+    def _history_package(self, b) -> list[dict]:
+        """Each move of a package the record was below, and each signature over one that names the record (``package_moves``: only of
+        a package the viewer may open), a group of its own. ``change`` says which package it came through, ``before`` and ``after``
+        the package's own stages. ``through``: ``{"ref", "name", "words"}``, the same words in the three parts around the
+        package's name (``package_history.words``), for a page that links it."""
+        out = []
+        for m in self.package_moves(b.viewer, b.ref):
+            said = package_history.words(m, schema.mid_sentence(b.rt.label))
+            out.append(b.row(seq=m["seq"], group=m["seq"], at=m["at"], actor=b.actor((m["by"] or {}).get("id"), run=m["run"]), version=None,
+                             sub=0, kind="package", change=f"{said[0]}{said[1]}{m['package']['name']}{said[2]}", before=m["from_label"],
+                             after=m["to_label"], note=(m["note"] or {}).get("text") or "",
+                             through={"ref": m["package"]["ref"], "name": m["package"]["name"], "words": said}))
+        return out
+
     # ------------------------------------------------------------------------------------------ the comments
     def _history_comments(self, b) -> list[dict]:
         from .live import Live
@@ -471,9 +487,9 @@ class _Build:
     def __init__(self, hub, viewer, rt, ref):
         self.hub, self.viewer, self.rt, self.ref = hub, viewer, rt, ref
         self.reads = _Reads(hub, viewer)
-        self.rows: dict = {}  # a member's row, read once
         self.names: dict = {}
-        self.runs: dict = {}
+        self.others = Elsewhere(hub, viewer, ref, self.reads.reach)
+        self.titles: dict = {}  # a run's workflow's title, by the run
         self.schemes: dict = {}
         rows = keep.framed_history(hub, viewer, ref, hub.record_history(viewer, ref))  # noted as viewed; an agent: framed
         self.versions = {v["version"]: v for v in rows}
@@ -482,7 +498,7 @@ class _Build:
         # a directive withholds every one of them (else it cannot be told which it was, and says only that it was hidden)
         self.scheme_hides = {f["label"] for f in visibility.hidden_fields(hub, viewer, rt)}
         self.changes = hub._record_changes(viewer, rt, ref)
-        self.vias = self._begun({self.set_going(self.versions.get(c.get("version")) or {}, c) for c in self.changes} - {None})
+        self.vias = self.others.acts_behind({self.set_going(self.versions.get(c.get("version")) or {}, c) for c in self.changes} - {None})
         self._activity = None
         self._openable: set | None = None
 
@@ -522,36 +538,18 @@ class _Build:
         """The event that set a run's write going: the one its version names, or for the move a run made, its event's cause."""
         return v.get("via") or (c.get("cause") if c["kind"] == "move" and v.get("run_id") else None)
 
-    def _begun(self, vias: set) -> dict:
-        """The act of a member behind each event in ``vias``, as that member's event, or None. An automated step follows on from the
-        one before it (``action.ran``), so each is followed back past those to what set the first of them going; a wait that ended, a
-        time that came, is no one's. One read for each step of the way, however many writes there are."""
-        events: dict = {}
-        at = {v: v for v in vias}
-        going = dict(at)
-        while going:
-            want = {s for s in going.values() if s not in events}
-            events.update({s: None for s in want})
-            events.update({e["seq"]: e for e in self.hub.db.events.find({"seq": {"$in": sorted(want)}},
-                                                                         fields=["seq", "action", "actor", "cause"])} if want else {})
-            going = {v: e["cause"] for v, s in going.items() if (e := events[s]) and e["action"] == "action.ran"
-                     and isinstance(e.get("cause"), int) and e["cause"] < s and not self.member(e["actor"])}
-            at.update(going)
-        return {v: events[s] if events[s] and self.member(events[s]["actor"]) else None for v, s in at.items()}
-
     def member(self, mid) -> dict | None:
         """The row of a member who acts for themselves (a person, an agent or a service), else None."""
-        if mid not in self.rows:
-            self.rows[mid] = self.hub.db.members.get(mid) if mid else None
-        row = self.rows[mid]
-        return row if (row or {}).get("kind") in ("person", "agent", "service") else None
+        return self.others.member(mid)
 
     def actor(self, mid, *, run=None, via=None, authors=None) -> dict:
         hub = self.hub
         row = self.member(mid)
         kind = row["kind"] if row else "automation"
-        name = hub._who(self.names, mid) if self.rows[mid] else (hub.actor_words(mid) or "Nova")
-        if kind == "automation" and run:
+        name = hub._who(self.names, mid) if self.others.members[mid] else (hub.actor_words(mid) or "Nova")
+        if kind == "automation" and run and not self.others.run_known(run):
+            mid = None   # the work of a record they may not open (the package this one is in): not said which, nor whose
+        elif kind == "automation" and run:
             title = self.workflow_title(run)
             if title:
                 name = f"the {title} workflow"
@@ -565,16 +563,16 @@ class _Build:
         return out
 
     def workflow_title(self, run_id) -> str | None:
-        if run_id not in self.runs:
-            row = self.hub.db.runs.get(run_id) if run_id else None
+        if run_id not in self.titles:
+            row = self.others.run(run_id)
             title = None
             if row:
                 try:
                     title = self.hub.workflow(row["workflow_id"], row.get("version"))[0].title
                 except Exception:  # noqa: BLE001 - a workflow since removed
                     title = row.get("workflow_id")
-            self.runs[run_id] = title
-        return self.runs[run_id]
+            self.titles[run_id] = title
+        return self.titles[run_id]
 
     # ------------------------------------------------------------------ what a move ran
     def ran(self, c) -> list[dict]:

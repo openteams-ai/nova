@@ -29,7 +29,7 @@ ROW_H = 14       # from one row of ticks to the next
 LEGEND_DY = 22   # from the last row of ticks to the legend
 MIN_SEG = 28.0   # the least a segment's width
 GLYPH = 6.4      # what one letter takes, for deciding whether a label fits in its segment
-SHAPES = {"created": "diamond", "field": "circle", "move": "triangle", "signature": "square", "file": "cross", "comment": "ring"}
+SHAPES = {"created": "diamond", "field": "circle", "move": "triangle", "signature": "square", "file": "cross", "comment": "ring", "package": "frame"}
 
 e = html.escape
 
@@ -104,6 +104,8 @@ def _mark(shape: str, x: float, y: float) -> str:
         return f'<rect x="{x - r:.1f}" y="{y - r:.1f}" width="{2 * r}" height="{2 * r}"/>'
     if shape == "cross":
         return (f'<path d="M{x - r:.1f} {y:.1f}H{x + r:.1f}M{x:.1f} {y - r:.1f}V{y + r:.1f}" class="hist-line"/>')
+    if shape == "frame":
+        return f'<rect x="{x - r:.1f}" y="{y - r:.1f}" width="{2 * r}" height="{2 * r}" class="hist-ring"/>'
     if shape == "ring":
         return f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" class="hist-ring"/>'
     return f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}"/>'
