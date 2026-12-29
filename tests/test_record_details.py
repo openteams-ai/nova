@@ -48,6 +48,18 @@ def test_what_the_header_says_is_not_a_row_and_all_values_has_it(hub):
     assert re.search(r'<div class="kv-foot"><span>Visit, changed \d{4}-\d\d-\d\d \d\d:\d\d\.</span>', page) and "About the record" not in page
 
 
+def test_a_title_made_of_several_fields_is_not_said_again_field_by_field(hub):
+    ellen = _ellen(hub)
+    page = ask(hub, "GET", f"/records/{ellen}", who="rana")[2]
+    shown, every = details_of(page)
+    title = words(page.split("<h1", 1)[1].split(">", 1)[1].split("</h1>", 1)[0])
+    assert title == f"{every['Given name']} {every['Family name']}" and not {"Given name", "Family name"} & set(shown)
+    assert shown["Date of birth"] == every["Date of birth"]   # the line under the title says it, the title does not: it was put on this tab
+    made = RecordDetails._makes_up
+    assert made("SOP-014 Handling a result", {"no": "SOP-014", "name": "Handling a result", "note": "result"}) == {"no", "name"}
+    assert made("Visit on Monday; noisy fan", {"why": "noisy fan"}) == set()   # the title says more: the reason is not all of it
+
+
 def test_the_followers_are_a_row_once_there_are_some(hub):
     ellen = _ellen(hub)
     page = tab_of(ask(hub, "GET", f"/records/{ellen}", who="rana")[2])

@@ -10,6 +10,7 @@ import html
 import re
 
 from .. import schema
+from .record_head import FACTS, unsaid
 
 e = html.escape
 LONG = 120  # a value of more characters than this is read across the page, not down half of it
@@ -17,13 +18,15 @@ LONG = 120  # a value of more characters than this is read across the page, not 
 
 class RecordDetails:
     def said_above(self, me, rt, rec: dict) -> set[str]:
-        """The fields (their paths) whose value the record's header says already: the one that holds its title, word for word, and the
-        ones that name whom it is about and what it is part of, which the line under the title links. Another field that names the same
-        record says something else (who reported it) and stays."""
+        """The fields (their paths) whose value the record's header says already: the one that holds its title, word for word, or the ones
+        its title is made of and nothing else (a number and a name), and the ones that name whom it is about and what it is part of,
+        which the line under the title links. Another field that names the same record says something else (who reported it) and stays."""
         subject, up = self.about_whom(me, rt, rec)
         linked = {f"{up['resourceType']}/{up['id']}"} if up else set()
         linked |= {subject} if subject and self._seen(me, subject) else set()
-        title, out = " ".join(self.hub.short_title(rec, seen=True).split()), set()
+        facts = self._fact_words(self.facts_of(rec)[:FACTS]) if self.is_subject_type(rt.id) else ()   # beside the title, and out of it: ``record_line``
+        title, out = " ".join(unsaid(self.hub.short_title(rec, seen=True), facts).split()), set()
+        words: dict[str, str] = {}   # path: what a one-line field says
         for f in sorted(rt.fields, key=lambda f: (f["path"] != (rt.part_of or {}).get("path"), f.get("rel") != "subject")):
             got = schema.get(rec, f["path"])
             if len(got) != 1:
@@ -31,9 +34,21 @@ class RecordDetails:
             if f["type"] == "reference" and (ref := schema.ref_of(got[0])) in linked:
                 linked.discard(ref)
                 out.add(f["path"])
-            elif isinstance(got[0], str) and f["type"] == "string" and " ".join(got[0].split()) == title:
-                out.add(f["path"])
-        return out
+            elif isinstance(got[0], str) and f["type"] == "string" and got[0].strip():
+                words[f["path"]] = " ".join(got[0].split())
+        whole = {p for p, w in words.items() if w == title}
+        return out | (whole or self._makes_up(title, words))
+
+    @staticmethod
+    def _makes_up(title: str, words: dict[str, str]) -> set[str]:
+        """The fields, of ``words``, that make up the whole title between them, each said once; none where the title says more than they do."""
+        rest, used = title, set()
+        for path, said in sorted(words.items(), key=lambda x: -len(x[1])):
+            left = re.sub(rf"(?<!\w){re.escape(said)}(?!\w)", " ", rest, count=1)
+            if left != rest:
+                rest = left
+                used.add(path)
+        return used if not re.search(r"\w", rest) else set()
 
     @staticmethod
     def wide_row(row: str) -> str:
