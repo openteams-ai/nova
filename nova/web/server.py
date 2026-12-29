@@ -1619,7 +1619,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
         organization, a module or a connector (a type under one is covered by it, as the subject's page lists its
         whole family); a list of a tree, or of pictures, that hangs under a type with its entry (documents under their
         space: that record's page and its navigator browse it); the list of the drawings (one is reached from the
-        picture it draws); a list whose types a written view the person sees already shows (the type
+        picture it draws) and of each kind of specification (Settings lists them); a list whose types a written view the person sees already shows (the type
         or a kind of it, in any widget); a list of a type the organization's written views show only to roles the person
         does not hold (the organization already says who lists it; a person who holds one of those roles has the
         written view, which covers the list as above); a list of records of a type the person's access never reads.
@@ -1646,7 +1646,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
             if any(w.get("kind") == "tree" and w.get("every_kind") for w in v.widgets):
                 return True
             types = {w.get("type") for w in v.widgets if w.get("kind") == "table"}
-            return bool(types) and all(t and (t == drawings.DRAWING_TYPE or any(self.hub.is_a(t, h) for h in have) or hangs(t)
+            return bool(types) and all(t and (t == drawings.DRAWING_TYPE or t in specifications.KINDS or any(self.hub.is_a(t, h) for h in have) or hangs(t)
                                               or any(self.hub.is_a(s, t) for s in shown)) for t in types)
 
         # the types a written view lists, for roles the person does not hold: the organization says who lists them
