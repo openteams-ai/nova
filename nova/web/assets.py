@@ -7872,10 +7872,12 @@ CSS = CSS + AUTH_CSS
 
 # The breakpoints, once (``on_tokens`` at the end of this file snaps every media query to them): a small phone, a phone, a
 # narrow screen (the sidebar is a drawer under it) and a mid one. The script's own: from the narrow screen to RAIL_MAX the
-# sidebar is a rail of icons, and under TREE_MIN the navigator starts folded.
+# sidebar is a rail of icons, and under TREE_MIN the navigator starts folded (under ROOM_MIN on a page that draws in it, with a
+# form beside the drawing: ``layout``'s ``room``).
 BREAKPOINTS = (480, 640, 900, 1100)
 RAIL_MAX = 1300
 TREE_MIN = 1366
+ROOM_MIN = 1700
 
 # ---- resizable columns: the sidebar, the navigator, the content. ``COLS_BOOT`` runs in the page before the shell is
 # drawn (so a saved width is there at first paint); ``COLS_JS`` (in app.js) makes the handles work. Both use the
@@ -8020,7 +8022,7 @@ function get(c){try{var n=parseInt(localStorage.getItem(key(c)),10);return n>0?n
 function put(c,n){try{if(n===D[c].def)localStorage.removeItem(key(c));else localStorage.setItem(key(c),String(n))}catch(e){}}
 function wide(){return root.clientWidth||innerWidth}
 /* the navigator starts folded below @TREE@ px (the content gets the room); a person's own choice, kept, wins */
-function dflt(c){var w=wide();return c==="side"?w>@NARROW@&&w<=@RAIL@:c==="nav"&&w<@TREE@}
+function dflt(c){var w=wide();return c==="side"?w>@NARROW@&&w<=@RAIL@:c==="nav"&&(w<@TREE@||"room"in root.dataset&&w<@ROOM@)}
 function saved(c){try{var v=localStorage.getItem(key(c)+".hidden");if(v==="1")return true;if(v==="0")return false}catch(e){}return null}
 function got(c){var v=saved(c);return v===null?dflt(c):v}
 /* the sidebar's own look follows its own state: collapsed it is a rail of icons, R wide; wider it is full (words). A person's
@@ -8056,7 +8058,7 @@ function maxOf(c){return c==="side"?Math.min(D.side.max,Math.max(D.side.min,room
   Math.min(D.nav.max,Math.max(D.nav.min,room()-eff("side")))}
 window.NovaCols={D:D,R:R,want:want,now:now,hid:hid,eff:eff,hide:hide,fit:fit,put:put,maxOf:maxOf,dflt:dflt,hasNav:HAS_NAV};
 fit();
-})();""".replace("@TREE@", str(TREE_MIN)).replace("@RAIL@", str(RAIL_MAX)).replace("@NARROW@", str(BREAKPOINTS[2]))
+})();""".replace("@TREE@", str(TREE_MIN)).replace("@ROOM@", str(ROOM_MIN)).replace("@RAIL@", str(RAIL_MAX)).replace("@NARROW@", str(BREAKPOINTS[2]))
 
 COLS_JS = r"""
 // The column handles: drag, arrow keys (Shift: bigger steps), double-click or Enter to go back to the default. The sidebar's
