@@ -92,10 +92,12 @@ class Transient(Exception):
 
 
 class Shut(Exception):
-    """Everyone is locked out while Nova is upgraded (``nova/lockout.py``)."""
+    """Everyone is locked out while Nova is upgraded, or while something else is done that takes that (``nova/lockout.py``). ``doing``: what,
+    as a sentence's beginning."""
 
     def __init__(self, mark: dict | None = None):
-        super().__init__(f"Nova is being upgraded, since {mark['at']}" if mark and mark.get("at") else "Nova was upgraded meanwhile")
+        self.doing = (mark or {}).get("doing") or "Nova is being upgraded"
+        super().__init__(f"{self.doing}, since {mark['at']}" if mark and mark.get("at") else "Nova was upgraded meanwhile")
 
 
 class TooMuch(Exception):

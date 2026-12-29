@@ -40,6 +40,10 @@ MODULES = {
                       "(checked when a type is proposed)",
     "nova/moves.py": "a move is the engine's, checked against the mover (update_record: reach as the writer), and "
                      "its assignments are offered through Engine.assignable (only people in reach)",
+    "nova/move_space.py": "a move to another space, as the hub makes it: it reads what goes along to give it its key, its workflow and its work. "
+                          "Hub.place has asked whether the member may change the record and give it a place there; the question and a refusal "
+                          "name a record under it only to who may open it (``Going.seen``: may and kept_from), by the title they are shown "
+                          "(face_of), and whoever can't open one any more is told nothing of where it is",
     "nova/order.py": "the order under a parent: it reads ranks and where records are kept, to write a rank. Hub.place has asked who "
                      "may first, a neighbour named is asked of kept_from, what is returned goes through redact, and in_order only "
                      "sorts what its caller has read for the member",

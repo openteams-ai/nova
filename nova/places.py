@@ -247,23 +247,6 @@ class Places:
                 for r in self.hub.owned_below(ref))
         return self._holds_package[ref]
 
-    def kept_in_words(self, rt, before: dict, after: dict) -> str:
-        """Why a record already made (``before``) may not be kept where ``after`` puts it, in words, or "": a record stays in the
-        space it is kept in (a private space's record is never put where another space's readers read it); it moves
-        within it."""
-        if not (rt.owner and rt.parent):
-            return ""
-        old = schema.ref_of(schema.first(before, rt.owner["path"]))
-        new = schema.ref_of(schema.first(after, rt.owner["path"]))
-        if not old or not new or old == new:
-            return ""
-        was, now = self.root(old), self.root(new)
-        if was == now:
-            return ""
-        hub = self.hub
-        who = hub.short_title(before) or "It"
-        return f"{who} is kept in {hub.title(self.get(was)) or was}: it moves only within it."
-
 
 def may_hold(place_type, rt) -> bool:
     """Whether a record of ``place_type`` may be the place a record of ``rt`` is kept in: one of the types that may own it, or a type

@@ -45,11 +45,7 @@ def refusal(hub, rt, data: dict, *, own_choice: bool = True) -> str | None:
     if rt.workflow and wf is None:
         return f"{begins}, and its workflow {rt.workflow['id']} is not in force, so what comes before {_said(rt, to)} is not known"
     moves = _moves(hub, rt, wf)
-    free, todo = set(), [first, *(rt.lifecycle.get("starts") or [])]
-    while todo:
-        if (st := todo.pop()) not in free:
-            free.add(st)
-            todo += [m["to"] for m in moves.get(st, ()) if not m["asks"]]
+    free = _free(rt, moves)
     if to in free:
         return None
     seen, queue = set(free), [(st, None) for st in sorted(free)]   # the shortest way there, and the first move on it that asks
@@ -64,6 +60,21 @@ def refusal(hub, rt, data: dict, *, own_choice: bool = True) -> str | None:
                     return (f"{begins}. On the way to {_said(rt, to)}, the move “{m['label']}” asks for {m['asks']}, which nobody "
                             f"gives by installing something")
     return f"{begins}, and no move leads from there to {_said(rt, to)}"
+
+
+def free_states(hub, rt, wf) -> set[str]:
+    """The states, and the stops inside them, that a record of ``rt`` gets to from where it begins by moves of ``wf`` (``rt`` has its
+    moves) that ask nobody: one that comes from another workflow may be taken up in these (``nova/move_space.py``)."""
+    return _free(rt, _moves(hub, rt, wf))
+
+
+def _free(rt, moves: dict[str, list[dict]]) -> set[str]:
+    free, todo = set(), [rt.lifecycle["initial"], *(rt.lifecycle.get("starts") or [])]
+    while todo:
+        if (st := todo.pop()) not in free:
+            free.add(st)
+            todo += [m["to"] for m in moves.get(st, ()) if not m["asks"]]
+    return free
 
 
 def _said(rt, st: str) -> str:

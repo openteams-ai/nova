@@ -63,14 +63,14 @@ def test_a_move_to_the_top_of_a_space_and_into_another_space(dms):
     h.place(M(h, "rana"), d, ref(a))
     top = read(h, d)
     assert target(top["owned_by"]) == ref(a) and not top.get("parent")      # at the top: no folder
-    h.place(M(h, "rana"), d, ref(b))
+    h.place(M(h, "rana"), d, ref(b), agreed=True)   # (what it asks first: tests/test_move_space.py)
     assert target(read(h, d)["owned_by"]) == ref(b)
     h.place(M(h, "rana"), d, ref(folder(h, "rana", "Elsewhere", b)))
     assert [e["data"]["to"] for e in moves(h, d)][:2] == [ref(a), ref(b)] and len(moves(h, d)) == 3
     # a folder moves with what is in it
     f = folder(h, "rana", "Whole", b)
     below = ref(doc(h, "rana", "Below", f))
-    h.place(M(h, "rana"), ref(f), ref(a))
+    h.place(M(h, "rana"), ref(f), ref(a), agreed=True)
     assert target(read(h, ref(f))["owned_by"]) == ref(a) and h.owner_chain(read(h, below)) == [ref(f), ref(a)]
 
 
@@ -84,7 +84,7 @@ def test_a_document_in_force_moves_with_its_revision_and_signatures_as_they_were
     before, n = read(h, d), versions(h, d)
     assert before["status"] == "released" and before["revision"] == 1
     signed = h.db.events.count({"action": "record.signed", "subject": d})
-    h.place(M(h, "rana"), d, ref(two))     # no revision needed
+    h.place(M(h, "rana"), d, ref(two), agreed=True)     # no revision needed
     now = read(h, d)
     assert target(now["owned_by"]) == ref(two)
     assert content(now) == content(before) and now["status"] == "released" and now["revision"] == 1
@@ -227,8 +227,10 @@ def note(h, title: str, owner, **more) -> str:
 
 
 def answered(server, h, r: str, to: str, who: str = "rana", **beside) -> tuple[int, dict]:
+    """What the server says to a move; to another space, once its question is agreed to."""
     code, body = call(server, "POST", f"/records/{r}/place", token(h, who), form={"to": to, **beside})
-    return code, json.loads(body) if isinstance(body, str) else body
+    got = json.loads(body) if isinstance(body, str) else body
+    return answered(server, h, r, to, who, **beside, agreed=got["ask"]["mark"]) if "ask" in got else (code, got)
 
 
 # owned by a space alone and sitting under its own kind: its owner and its parent are two different things

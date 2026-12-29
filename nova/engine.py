@@ -1314,10 +1314,12 @@ class Engine:
         # the people chosen, in the transition that is being made, for the work it sets going: "<workflow>/<step>" ->
         # member id (``assignments_needed``); read by ``_route`` for work that names no one itself
         self._picks: dict = {}
+        self._picks_checked = True
         # (run id, event) while that run's automation acts: the event that set it going, kept on the versions it writes
         self._via: tuple | None = None
         self._answer: dict = {}  # a move by hand that does the open step: that step's own answers, beside the move's
         self._answer_ref: str | None = None  # the record they were given for: no other record's step takes them
+        self._told: list | None = None  # who would be told of work now, kept for one notice of many (``telling_once``)
         # the words ``record.advance`` gives the move it makes, by the run whose work it finishes: the move's History
         # line says them (taken by the first move that run makes, while the advance is under way)
         self._saying: dict = {}
@@ -1509,8 +1511,10 @@ class Engine:
               cause: int | None = None, via_automation: bool = False, parent: str | None = None,
               allow_duplicate: bool = False, on_create: bool = False, previous: str | None = None,
               origin: dict | None = None, at_state: str | None = None, before: dict | None = None,
-              carry: dict | None = None) -> dict:
-        """``carry``: with ``at_state``, what the steps of that state already gave in the run this one takes over from,
+              carry: dict | None = None, began: str | None = None) -> dict:
+        """``began``: whose work it is that this run goes on with (a record that comes from another workflow): who is kept off a step
+        for having started it (``not_by``) is them, not ``actor``, who only moved the record.
+        ``carry``: with ``at_state``, what the steps of that state already gave in the run this one takes over from,
         ``{step id: (the step's state, its output)}``: those steps are done here, and not asked again.
         ``before``: for a run a change to its record started (``Engine.on_record``), what the change altered, as it was
         (``run.before.<field>``, only the fields that changed and are short).
@@ -1626,7 +1630,7 @@ class Engine:
         lc_type = hub.record_type((record or "").split("/")[0] or wf.record) if wf.record else None
         start_state = schema.first(got, lc_type.lifecycle["path"]) if record and lc_type and lc_type.lifecycle else \
             None
-        ctx = {"run": {"id": run_id, "record": record, "subject": subject, "started_by": actor["id"],
+        ctx = {"run": {"id": run_id, "record": record, "subject": subject, "started_by": began or actor["id"],
                        "start_state": start_state, **({"previous": previous} if previous else {}),
                        "workflow": wid, "parent": parent, **({"origin": origin} if origin else {}),
                        **({"before": before} if before else {}), "blocks": pins, "actions": action_pins, "skills": skills, "now": utcnow(),
@@ -1648,7 +1652,7 @@ class Engine:
                     if lc else None
             hub.db.runs.insert(_run_doc(id=run_id, n=hub.db.next_seq("runs"), workflow_id=wid, version=row["version"],
                                         title=title,
-                                        record=record, subject=subject, ctx=ctx, started_by=actor["id"],
+                                        record=record, subject=subject, ctx=ctx, started_by=began or actor["id"],
                                         steps={s.id: {"state": "skipped" if record and s.id == wf.makes else "pending"} for s in wf.steps}))
             seq = hub.track.append(actor, "run.started", record or "", run_id=run_id, cause=cause,
                                    data={"workflow": wid, "version": row["version"], "title": title, "input": values,
@@ -3758,17 +3762,18 @@ class Engine:
                 return str(done["by"])
         return None
 
-    def holding(self, picks: dict):
-        """While a transition is made: ``picks`` (checked) are who its new work goes to (``_route``)."""
+    def holding(self, picks: dict, *, if_they_may: bool = False):
+        """While a transition is made: ``picks`` (checked) are who its new work goes to (``_route``). ``if_they_may``: they are not checked,
+        so work whose ``not_by`` keeps off the person picked goes to whoever it would without them."""
         import contextlib
 
         @contextlib.contextmanager
         def held():
-            saved, self._picks = self._picks, dict(picks or {})
+            saved, self._picks, self._picks_checked = (self._picks, self._picks_checked), dict(picks or {}), not if_they_may
             try:
                 yield
             finally:
-                self._picks = saved
+                self._picks, self._picks_checked = saved
         return held()
 
     def answering(self, answer: dict | None, ref: str | None = None):
@@ -4395,6 +4400,8 @@ class Engine:
             key = f"{run['workflow_id']}/{step.id}"
             kept = run.get("picks") or {}
             who = self._picks.pop(key, None) or kept.get(key)
+            if who and not self._picks_checked and self.not_by_bar(run, step, self.hub.member(who)):
+                who = None
             if key in kept:
                 kept.pop(key)
                 self.hub.db.runs.set(run["id"], {"picks": kept})
@@ -4693,8 +4700,11 @@ class Engine:
         work: whoever did the step in any pass before this one is kept off a ``not_by`` naming it, all the way back
         along the chain of passes, not only in the last pass that did it. The piece of work ends where a pass put the
         record in use (its lifecycle's ``in_use``: a document released): a pass after that is the next revision, so who
-        wrote an approved revision may approve the next one, and two controllers never lock each other out."""
-        seen = {run["id"]}
+        wrote an approved revision may approve the next one, and two controllers never lock each other out.
+
+        A pass before the record was moved to another space may be another workflow's (``nova/move_space.py``), whose steps are
+        its own: where it has none of that name, whoever did any of its tasks did what comes before."""
+        seen, own = {run["id"]}, run["workflow_id"]
         while True:
             prev = ((run.get("ctx") or {}).get("run") or {}).get("previous")
             if not prev or prev in seen or len(seen) > 200:
@@ -4703,13 +4713,22 @@ class Engine:
             run = self.hub.db.runs.get(prev)
             if run is None or self._put_in_use(run):
                 return False
-            if self._answered(run["ctx"].get(step_id), mid) or self._approved(run, step_id, mid):
+            ids = {step_id} if run["workflow_id"] == own else self._stands_for(run, step_id)
+            if any(self._answered(run["ctx"].get(sid), mid) or self._approved(run, sid, mid) for sid in sorted(ids)):
                 return True
             for row in self.hub.db.items.find({"run_id": run["id"], "kind": {"$nin": ["notice", "hold"]}},
                                               fields=["history"]):
-                if any(e.get("step") == step_id and mid in (e.get("by"), e.get("holder"))
+                if any(e.get("step") in ids and mid in (e.get("by"), e.get("holder"))
                        for e in row.get("history") or []):
                     return True
+
+    def _stands_for(self, run: dict, step_id: str) -> set[str]:
+        """The steps of another workflow's run that count as ``step_id`` for who did it: the one of that name, else every task."""
+        try:
+            steps = self.hub.workflow_of(run)[0].steps
+        except Exception:  # noqa: BLE001 - a workflow no longer kept: by the name alone
+            return {step_id}
+        return {step_id} if any(s.id == step_id for s in steps) else {s.id for s in steps if s.kind == "task"}
 
     def _put_in_use(self, run: dict) -> bool:
         """Whether this run moved its record into its lifecycle's ``in_use`` state (a step landing there ran)."""
@@ -5917,6 +5936,20 @@ class Engine:
                                   cause=seq, by=member)
         return self.item(item_id)
 
+    def telling_once(self):
+        """While a change gives people the work of many records (a move to another space): nobody is told of each piece
+        (``told_of_work``). It gives a list, to which ``(the person, the record)`` is added for each; the caller tells them once."""
+        import contextlib
+
+        @contextlib.contextmanager
+        def held():
+            saved, self._told = self._told, []
+            try:
+                yield self._told
+            finally:
+                self._told = saved
+        return held()
+
     def told_of_work(self, run: dict, step, person: str, text: str, *, cause: int | None = None,
                      by: dict | None = None) -> str | None:
         """Work was given to the person ``person`` by name (a move that picked them, a reassignment, a switch-off that
@@ -5929,7 +5962,11 @@ class Engine:
         if not m or m["status"] != "active" or m["kind"] != "person":
             return None
         ref = run.get("record") if "/" in str(run.get("record") or "") else None
-        told = self._notice(run, step, text[:2000], assignee=person, cause=cause, about=ref, hands=True)
+        told = None
+        if self._told is not None:
+            self._told.append((person, ref))
+        else:
+            told = self._notice(run, step, text[:2000], assignee=person, cause=cause, about=ref, hands=True)
         if ref:  # one notice says it is theirs: the work's, which says what to do
             hub.given.close(ref, by or self.automation_actor(run), cause, "work on it was given to them", member=person)
             from .following import following_of

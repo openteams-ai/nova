@@ -267,6 +267,16 @@ class LocalRecordStore:
         self.db.records.update({"_id": f"{rtype}/{rid}"},
                                {"$set": {"workflow": workflow, "data.meta.workflow": workflow}})
 
+    def moved_over(self, rtype: str, rid: str, *, key: str | None = None, workflow: str | None = None, then: str | None = None) -> None:
+        """What a record is given by the space it was moved to (``nova/move_space.py``), with no new version: its ``key``, the ``workflow`` it
+        follows from now on, and the one it follows from its next change on (``then``, ``meta.then_workflow``; None: it goes on with
+        the one it has)."""
+        put = {**({"key": key, "kn": int(key.rsplit("-", 1)[1]), "data.meta.key": key} if key else {}),
+               **({"workflow": workflow, "data.meta.workflow": workflow} if workflow else {}),
+               **({"data.meta.then_workflow": then} if then else {})}
+        self.db.records.update({"_id": f"{rtype}/{rid}"}, {**({"$set": put} if put else {}),
+                                                           **({} if then else {"$unset": {"data.meta.then_workflow": ""}})})
+
     def give_workflow(self, rtype: str, workflow: str) -> int:
         """Give every record of ``rtype`` that holds no workflow this one, as ``pin`` does. How many were given it."""
         return self.db.records.update({"type": rtype, "workflow": None},
@@ -420,6 +430,7 @@ class LocalRecordStore:
             deleted = ((row.get("data") or {}).get("meta") or {}).get("deleted")   # only an upgrade writes a deleted record
             if rank is _AS_IT_IS:
                 rank = ((row.get("data") or {}).get("meta") or {}).get("rank")
+            then = ((row.get("data") or {}).get("meta") or {}).get("then_workflow")
             rec = {**new, "id": rid, "meta": {"versionId": str(version), "lastUpdated": utcnow(),
                                                                       **({"key": key_kept} if key_kept else {}),
                                                                       **({"workflow": follows} if follows else {}),
@@ -428,6 +439,7 @@ class LocalRecordStore:
                                                                       **({"agent": drafts} if drafts else {}),
                                                                       **({"kept": marked} if marked else {}),
                                                                       **({"rank": rank} if rank else {}),
+                                                                      **({"then_workflow": then} if then and then != follows else {}),
                                                                       **({"deleted": deleted} if deleted else {})}}
             self.db.records.set(row["_id"], {"data": rec, "subject": self.subject_fn(rec), "version": version,
                                              **({"key": key, "kn": int(key.rsplit("-", 1)[1])} if key else {}),

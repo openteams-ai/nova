@@ -177,19 +177,19 @@ def _offered(html: str, name: str = "where") -> dict:
     return options(html, name)
 
 
-def test_a_record_stays_in_its_space_by_a_tool_and_by_an_update_and_may_move_within_it(dms):
+def test_an_update_to_another_space_asks_first_a_tool_s_update_takes_no_place_and_one_within_its_space_is_made(dms):
     from nova import mcp
-    from nova.hub import Invalid
+    from nova.hub import MoveAsks
     h = dms
     rana = M(h, "rana")
     mine, other = space(h, "Private"), space(h, "Elsewhere")
     here, inner = folder(h, "rana", "Here", mine), folder(h, "rana", "Inner", mine)
     away = folder(h, "rana", "Away", other)
     d = doc(h, "rana", "A document", here)
-    with pytest.raises(Invalid) as e:
+    with pytest.raises(MoveAsks) as e:
         h.update_record(rana, ref(d), {"owned_by": {"reference": ref(away)}})
-    assert "is kept in Private: it moves only within it" in " ".join(e.value.problems)
-    with pytest.raises(Invalid):
+    assert "“Private” no longer lists it" in " ".join(e.value.problems)
+    with pytest.raises(MoveAsks):
         h.update_record(rana, ref(d), {"owned_by": {"reference": ref(other)}})
     assert target(read(h, ref(d))["owned_by"]) == ref(here)
     sid = next(s["id"] for s in mcp.servers(h) if not s.get("unavailable")

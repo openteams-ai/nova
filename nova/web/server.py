@@ -4312,7 +4312,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         "record.created": "created", "record.updated": "changed", "record.transitioned": "moved on",
         "record.signed": "signed", "record.attested": "attested", "record.viewed": "opened",
         "record.deleted": "deleted", "record.restored": "restored", "record.placed": "put in order", "record.moved": "moved to another place",
-        "record.rekeyed": "gave another key", "record.handed_over": "put on another workflow", "record.kept_ours": "kept the text as it was changed here",
+        "record.rekeyed": "gave another key", "record.handed_over": "put on another workflow", "record.not_moved": "could not move", "record.kept_ours": "kept the text as it was changed here",
         "record.listed": "added to another space", "record.unlisted": "took out of another space",
         "file.added": "added a file", "file.commented": "added comments in a file", "booking.overbooked": "overbooked a slot", "event.received": "received an event",
     }

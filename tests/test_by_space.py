@@ -13,7 +13,7 @@ from nova import acting, actions, approved, export, importer, mcp, schema, store
 from nova import permission_lines as lines
 from nova import specifications
 from nova.access_edit import ACTIONS
-from nova.hub import Denied, HubError, Invalid
+from nova.hub import Denied, HubError, Invalid, MoveAsks
 from test_module_added_pages import _get
 from test_kept_in_a_place import QUOTE, WORDS, everything, places, words  # noqa: F401 - places is a fixture
 from test_web import call, server, token  # noqa: F401 - server is a fixture
@@ -217,9 +217,12 @@ def test_a_record_follows_the_space_it_is_moved_to_at_once(two):
     """Whoever moves it may make one there; those who read it are those of the new space's lists, and of nothing older."""
     h, yard, shed = two
     kept = quote(h, "sam", yard, "Zephyr moves")
-    move = lambda to: h.update_record(M(h, "sam"), kept, {"owned_by": link(to)})   # noqa: E731
-    with pytest.raises(Denied):   # Sam may not make a quote in the shed
-        move(shed)
+    def move(to):
+        with pytest.raises(MoveAsks) as asks:
+            h.update_record(M(h, "sam"), kept, {"owned_by": link(to)})
+        h.update_record(M(h, "sam"), kept, {"owned_by": link(to)}, agreed=asks.value.ask["mark"])
+    with pytest.raises(Denied):   # Sam may not make a quote in the shed, and is not asked
+        h.update_record(M(h, "sam"), kept, {"owned_by": link(shed)})
     assert h.direct_owner(h.records.read(*kept.split("/"))) == yard
     joins(h, "sam", DESK)
     move(shed)
@@ -234,7 +237,9 @@ def test_a_folder_that_moves_takes_what_is_in_it_along(two):
     kept = quote(h, "sam", inside, "Zephyr goes along")
     assert not h.may(M(h, "jo"), "view", kept)
     joins(h, "sam", DESK)
-    h.place(M(h, "sam"), inside, shed)
+    with pytest.raises(MoveAsks) as asks:
+        h.place(M(h, "sam"), inside, shed)
+    h.place(M(h, "sam"), inside, shed, agreed=asks.value.ask["mark"])
     assert h.may(M(h, "jo"), "view", kept) and not h.may(M(h, "rana"), "view", kept)
 
 

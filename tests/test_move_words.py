@@ -37,7 +37,7 @@ def test_a_picture_says_what_is_seen_of_it_what_it_draws_and_for_whom_its_code_r
     code = "The code is approved for the whole organization, so it runs there at once." if approve else \
         "The code is not approved: until a policy owner approves it, only its writer has the drawing, and others see the data alone."
     assert asked(tabs, ref) == [f"{SEES}, the words that say what it should show and the code that draws it.", HERE, code]
-    tabs.hub.update_record(M(tabs.hub, "amara"), ref, {"owned_by": at(tabs.fair)})
+    tabs.hub.update_record(M(tabs.hub, "amara"), ref, {"owned_by": at(tabs.fair)}, agreed=True)
     seen = {who: drawn(tabs, who, ref) for who in ("liam", "sam")}   # Liam wrote the code
     assert [[r["record"] for r in x.answers[0].rows] for x in seen.values()] == [["Book the hall"]] * 2
     assert {who: x.code is not None for who, x in seen.items()} == {"liam": True, "sam": approve}

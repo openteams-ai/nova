@@ -264,10 +264,10 @@ def _goes_on(store: Store, prefix: str) -> bool:
 class LockOut:
     """``with LockOut(store, at="14:02") as side:`` everyone is locked out, and what is done to ``side`` takes the place of the
     database when the block ends; nothing of it does when the block, or this process, fails. ``at``: since when, as people read it.
-    ``begun`` is set once nobody comes in any more."""
+    ``begun`` is set once nobody comes in any more. ``doing``: what is done meanwhile, as everyone is told ("" : an upgrade)."""
 
-    def __init__(self, store: Store, at: str, begun: threading.Event | None = None):
-        self.store, self.at, self.begun = store, at, begun or threading.Event()
+    def __init__(self, store: Store, at: str, begun: threading.Event | None = None, doing: str = ""):
+        self.store, self.at, self.begun, self.doing = store, at, begun or threading.Event(), doing
         self.token = secrets.token_hex(6)
         self.owner = f"{st._HOST}:{os.getpid()}:{self.token}"
         self._ends = threading.Event()
@@ -280,7 +280,8 @@ class LockOut:
             with store.lock:   # with the writers' lease, so no transaction is open as the mark is set
                 store._take_lease()
                 try:
-                    marks.insert_one({"_id": SHUT, "token": self.token, "owner": self.owner, **_me(), "state": "aside", "at": self.at})
+                    marks.insert_one({"_id": SHUT, "token": self.token, "owner": self.owner, **_me(), "state": "aside", "at": self.at,
+                                      **({"doing": self.doing} if self.doing else {})})
                     marks.update_one({"_id": SHUT}, [{"$set": {"until": _STILL}}])
                 except DuplicateKeyError:
                     raise Shut(marks.find_one({"_id": SHUT}) or {}) from None
@@ -335,7 +336,7 @@ class LockOut:
             raise Ended("another process ended it" if ended else "something was written to the track meanwhile")
         except PyMongoError as exc:   # whether it was decided is on the database: whoever reaches it again goes by that
             if good:
-                raise Shut({"at": self.at}) from exc
+                raise Shut({"at": self.at, "doing": self.doing}) from exc
         finally:   # what could not be ended here (the database is away) is settled by whoever finds the mark
             self._ends.set()
             _AT_IT.discard(self.owner)

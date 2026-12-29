@@ -88,7 +88,7 @@ def test_a_record_goes_to_another_space_with_all_it_holds_or_not_at_all(two):
             hub.update_record(amara, ref, {"owned_by": {"reference": shed}})
         assert why in str(no.value)
         assert schema.ref_of(hub.records.read(*ref.split("/"))["owned_by"]) == open_
-    hub.update_record(amara, plain, {"owned_by": {"reference": shed}})
+    hub.update_record(amara, plain, {"owned_by": {"reference": shed}}, agreed=True)   # (what it asks first: tests/test_move_space.py)
     assert schema.ref_of(hub.records.read(*plain.split("/"))["owned_by"]) == shed
 
 
@@ -229,15 +229,15 @@ def test_a_place_out_of_reach_is_refused_as_one_that_is_not_there_whatever_it_of
 
 
 # ------------------------------------------------------------------------------------------------ the workflow a new record starts on
-def test_a_new_record_starts_on_the_workflow_its_space_gives_and_keeps_it(two):
+def test_a_record_starts_on_the_workflow_its_space_gives_and_keeps_it_until_it_goes_to_another(two):
     hub, open_, shed = two
     usual, posted = lend(hub, open_), lend(hub, shed)
     assert (carried(hub, usual), carried(hub, posted)) == (HAND, POST)
     assert runs(hub, usual) == [(HAND, "running")] and runs(hub, posted) == [(POST, "running")]
     assert moves(hub, usual) == {("asked", "lent"), ("lent", "back")} and moves(hub, posted) == {("asked", "posted"), ("posted", "back")}
     assert followed(hub, posted).state_label("posted") == "In the post"
-    hub.update_record(M(hub, "amara"), usual, {"owned_by": {"reference": shed}})   # to a space with another workflow: it keeps its own
-    assert carried(hub, usual) == HAND and runs(hub, usual) == [(HAND, "running")]
+    hub.update_record(M(hub, "amara"), usual, {"owned_by": {"reference": shed}}, agreed=True)   # to a space with another workflow: it has not begun
+    assert carried(hub, usual) == POST and sorted(runs(hub, usual)) == [(HAND, "cancelled"), (POST, "running")]
     approve(hub, change(hub, named(hub, shed, WORKFLOWS), workflows=[]))   # the space gives none now: its usual one, for new records
     assert carried(hub, lend(hub, shed)) == HAND and carried(hub, posted) == POST
 
