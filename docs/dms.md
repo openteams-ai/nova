@@ -193,7 +193,8 @@ keeping it, a decline of the proposal, is not signed).
   from*, *Review by* (a year on) and asks each person the document names to read it (`dms-training`).
   While a released document is revised everyone who only reads it sees the revision in force: its page and file, its status and
   every other field in lists, tables, trees, boards, charts, numbers, exports and an assistant's tools, what a filter, a sort or a
-  search finds it by, and in the office suite (the draft's file does not open for them).
+  search finds it by, and in the office suite (the draft's file does not open for them). Wherever a page names it (a link, a
+  choice in a form, the work about it) they read the name of the revision in force, not a new one the draft has.
   The draft is beside it; whoever writes it, or holds work on it (the approver at its review), is shown there what it changes,
   each field as it was and as it is now.
 - revisions: a document or template that was released has a **Revisions** tab on its page, beside Details and History:

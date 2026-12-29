@@ -1301,7 +1301,7 @@ class RecordPages:
                 # no scope yet: every one, each with the record it is of, to tell them apart
                 options += [(f"{t}/{r['id']}", self._path_label(r) if home or (within and pathed) else
                              self._with_scope(self.hub.labelled(r), r, tsf)
-                             if tsf is not None and not scope else self.hub.labelled(r)) for r in found[:PICK]]
+                             if tsf is not None and not scope else self.hub.labelled(r)) for r in self.hub.as_shown(me, found[:PICK])]
         if home or (within and pathed):   # named by their paths: in path order, so the tree reads from its root down
             options.sort(key=lambda o: o[1].casefold())
         have = {v for v, _ in options}
@@ -1687,7 +1687,7 @@ class RecordPages:
         other values (how many, which positions) go beside each record, and the field it came by when the graph has
         several. Past ``TRACE_ROWS`` the rest are counted, and the trace export has them all."""
         out = []
-        held = {ref: rec}
+        held = {ref: self.hub.face_of(me, rec)}
         for g in rt.graph_groups:
             by_rel = {f["rel"]: f for f in g["fields"]}
             for way in ("down", "up"):
@@ -3888,6 +3888,9 @@ class RecordPages:
         rt = hub.type_for(rt, rec)  # the moves of the workflow this record follows
         lc = rt.lifecycle
         st = schema.first(rec, lc["path"]) if lc else None
+        # whoever is not shown the draft of a record being revised is told no value of it, however the page is asked for
+        force = hub.in_use_version(me, ref) if lc and lc.get("in_use") and st in lc.get("revising", ()) and not hub.sees_draft(me, ref) else None
+        told = {**force["data"], "meta": {**(rec.get("meta") or {}), "rows_left_out": schema.rows_left_out(force["data"])}} if force else rec
         deleted = hub.deleted_mark(rec) is not None   # deleted: read, never written, until it is restored
         may_write = False if retired or deleted else hub.may_change_members(me, ref) if someone else hub.may_write(me, rtype)
         # a draft only some people edit (its lifecycle's ``edit_by``): to the others no Edit, no live editing, no file or
@@ -3913,7 +3916,7 @@ class RecordPages:
         # draft is beside it (``_draft_beside``). Editing it is of the draft itself.
         used = hub.in_use_version(me, ref) if lc and lc.get("in_use") and rt.layout != "page" \
             and not req["query"].get("edit") else None
-        face = {**used["data"], "meta": {**(rec.get("meta") or {}), "rows_left_out": schema.rows_left_out(used["data"])}} if used else rec
+        face = {**used["data"], "meta": {**(rec.get("meta") or {}), "rows_left_out": schema.rows_left_out(used["data"])}} if used else told
         locked = bool(lc and st in lc.get("locked", []))
         held = hub.package_lock(rec, rt)   # the package that locks it, while it holds what is below it (its record's own lock aside)
         by_hand = [f["name"] for f in rt.fields if schema.filled_in_by_hand(rt, f) and visibility.may_field(hub, me, f, write=True)] \
@@ -3967,11 +3970,11 @@ class RecordPages:
             fields += "".join(row(f) for f in rt.fields if self._linked_file(rt, f) and f["name"] not in view.fields)
         # all values: a raw field another field already shows in words (its parts) is left out, as is an empty one
         # (a list is not covered: a field on its first entry leaves the others unshown)
-        covered = lambda f: (not any(isinstance(v, list) for v in schema.get(rec, f["path"]))
+        covered = lambda f: (not any(isinstance(v, list) for v in schema.get(told, f["path"]))
                              and any(g is not f and g["path"].startswith(f["path"] + ".") for g in rt.fields))
-        adv_rows = "".join(self._kv_row(f, rec, re.sub(r'\s*\(as JSON\)$', '', f['label']))
+        adv_rows = "".join(self._kv_row(f, told, re.sub(r'\s*\(as JSON\)$', '', f['label']))
                            for f in rt.fields if f.get("advanced") and f.get("show", True) is not False
-                           and f not in unseen and not covered(f) and self._has_value(f, rec))
+                           and f not in unseen and not covered(f) and self._has_value(f, told))
         if self.is_subject_type(rtype) and hub.is_policy_owner(me):
             fields += (f"<tr><th>Privacy</th><td><a href='/access?subject={e(urllib.parse.quote(ref))}'>Who opened or "
                        f"changed this file</a></td></tr>")
@@ -4175,7 +4178,7 @@ class RecordPages:
             content.append(f'<section class="rec-lead" aria-label="{e(of_views[lead].title)}">'
                            f'{self.view_of_html(req, me, of_views[lead], ref, keep={"tab": lead})}</section>')
         content += belongs
-        cards = self._side_panels(me, ref, rt, rec) + [self.work_panel(me, ref, own=False, block=True, skip=listed_here)]
+        cards = self._side_panels(me, ref, rt, told) + [self.work_panel(me, ref, own=False, block=True, skip=listed_here)]
         cards = [c for c in cards if c]
         cards = f'<div class="rec-cards">{"".join(cards)}</div>' if cards else ""
         # a page framing an office file redraws its cards, tabs and file heads when a save changes the file
@@ -4195,9 +4198,9 @@ class RecordPages:
         # work, whoever reads the tab
         runs = hub.engine.runs(mentions=ref, member=me, work=True)
         if tab == "links":   # the panel (rows, states, unlink forms) is built only when it is open; a closed tab has its count
-            links_html, n_links = self._links(me, rt, rec, ref, read, beneath)
+            links_html, n_links = self._links(me, rt, told, ref, read, beneath)
         else:
-            links_html, n_links = "", self._links_count(me, rt, rec, ref, beneath)
+            links_html, n_links = "", self._links_count(me, rt, told, ref, beneath)
         n_versions = int(str((rec.get("meta") or {}).get("versionId") or 0) or 0)
         # a count on each tab that lists things: what is in it before it is opened
         revs = hub.revisions(me, ref)

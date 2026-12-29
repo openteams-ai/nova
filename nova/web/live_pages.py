@@ -147,7 +147,7 @@ class LivePages:
         used = hub.in_use_version(me, ref) if lc and lc.get("in_use") and tab == "details" else None
         show = req["query"].get("show")
         if used:
-            reading_used = show == "in-use" or (not may_write and show != "current")
+            reading_used = show == "in-use" or not may_write and (show != "current" or not hub.sees_draft(me, ref))
             when = str(used["at"])[:10]
             toggle = ""
             if may_write:

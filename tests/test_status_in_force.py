@@ -15,6 +15,7 @@ from nova.web.server import App
 from conftest import M, tree_org
 from dmstree import decide, doc, folder, in_force, link, pdf, read, ref, space
 from test_dms_revision import _released_then_revised
+from test_module_added_pages import _get
 from test_web import call as web, server, token  # noqa: F401 - server is a fixture
 from yardspace import shown, view_of
 
@@ -280,6 +281,67 @@ def test_mcp_tools_say_the_revision_in_force(revised):
     asks = f'type = Document and title = "{T}" and status = '
     assert tool("liam", "query_records", "core", query=asks + "draft")["total"] == 0
     assert tool("liam", "query_records", "core", query=asks + "released")["total"] == 1
+
+
+# ------------------------------------------------------------------------------------------------ its name, and its page by address
+NEW = "Whipping the slip"   # what the draft is called now
+RULE = {"id": "Rule", "key": "RUL", "label": "Rule", "scheme": "documents", "title": "{title}",
+        "field": [*CARD["field"][:2], {"name": "text", "type": "markdown"}, {"name": "limit"}, {"name": "tag", "advanced": True},
+                  {"name": "see", "type": "reference", "target": ["Rule"], "rel": "see"}],
+        "lifecycle": CARD["lifecycle"]}
+ISSUED = {"title": "Splicing", "text": "Tuck three strands", "limit": "ten fathoms", "tag": "with a fid"}
+DRAFT = {"title": "Seizing", "text": "Frap the turns", "limit": "twelve ells", "tag": "with a marlinspike"}
+
+
+def _rule(h, **more) -> str:
+    """A rule made as Hitching, issued as Splicing (see Reeving) and being revised as Seizing (see Lashing)."""
+    _accepted(in_force, h, {**RULE, **more})
+    sam = M(h, "sam")
+    reeving, lashing = (link(ref(h.create_record(sam, "Rule", {"title": t}))) for t in ("Reeving", "Lashing"))
+    d = ref(h.create_record(sam, "Rule", {**ISSUED, "title": "Hitching", "see": reeving}))
+    for change in ({"title": "Splicing"}, {"status": "issued"}, {"status": "draft"}, {**DRAFT, "see": lashing}):
+        h.update_record(sam, d, change)
+    return d
+
+
+def test_no_page_calls_it_by_the_name_of_its_draft_to_who_is_not_shown_it(revised):
+    """Undo: ``CatalogMixin._called_by`` gives back ``rec``."""
+    h, d = revised
+    in_force(h, LOOK)
+    sam = M(h, "sam")
+    look = ref(h.create_record(sam, "Look", {"what": "one", "document": link(d)}))
+    h.update_record(sam, d, {"title": NEW})
+    work = ["/board", "/runs", "/team/sam", "/views/dms-documents", "/api/runs", "/api/queue"]
+    named = [f"/records/{look}", f"/records/{look}?tab=links", f"/records/{look}/export?format=print",
+             "/records/Look"]   # (the list: the choices of its filter)
+    asked = [f"/records/{d}{x}" for x in ("", "?edit=1", "/moves", "/workflow", "/not-allowed", "/assign", "/reporter", "/delete",
+                                          "/drop-revision", "/take-back")]
+    told = {p: (T in page, NEW in page) for p in (*work, *named, *asked) for page in [_get(h, "liam", p)]}
+    assert {p: x for p, x in told.items() if x != (True, False)} == {}
+    assert [p for p in (*work, *named, asked[1]) if NEW not in _get(h, "sam", p)] == []   # who writes it: as it is now
+
+
+def test_a_version_from_before_the_one_in_force_keeps_its_own_name(dms):
+    h = dms
+    kind, _, rid = _rule(h).partition("/")
+    rows = h.db.record_versions.find({"type": kind, "id": rid}, sort=[("version", 1)])
+    for who, says in (("liam", ["Hitching", *["Splicing"] * 4]), ("sam", ["Hitching", *["Splicing"] * 3, "Seizing"])):
+        with h.reading_as(M(h, who)):
+            assert [h.title(r["data"]) for r in rows] == says, who
+
+
+@pytest.mark.parametrize("layout", ["record", "page"])
+def test_its_page_asked_for_any_way_says_no_value_of_its_draft_to_who_is_not_shown_it(dms, layout):
+    """Undo: ``told`` in ``page_record``, or ``sees_draft`` in ``live_parts``."""
+    h = dms
+    d = _rule(h, layout=layout)
+    draft, issued = [*DRAFT.values(), "Lashing"], [*ISSUED.values(), "Reeving"]
+    for q in ("", "?edit=1", "?show=current", "?show=in-use", "?edit=1&show=current"):
+        page = _get(h, "liam", f"/records/{d}{q}")
+        assert [w for w in draft if w in page] == [] and [w for w in issued if w not in page] == [], q
+    linked = {who: _get(h, who, f"/records/{d}?tab=links").split('id="tab-links"')[1] for who in ("liam", "sam")}
+    assert {who: ("Reeving" in x, "Lashing" in x) for who, x in linked.items()} == {"liam": (True, False), "sam": (False, True)}
+    assert [w for w in draft if w not in _get(h, "sam", f"/records/{d}?edit=1")] == []   # who writes it works on the draft
 
 
 # ------------------------------------------------------------------------------------------------ where the work on the draft is

@@ -1110,7 +1110,8 @@ class CatalogMixin:
 
     def title(self, rec: dict | None, *, seen: bool = False) -> str:
         """What a record is called: its type's own ``title``, else the pack's ``summarize``, else its base type's
-        title, else its type and id. Every page, picker and notice names records this way. A record a restriction
+        title, else its type and id. Every page, picker and notice names records this way, and one being revised by the
+        version its reader is shown (``_called_by``). A record a restriction
         withholds from anyone is named neutrally (a title travels), except to a reader shown it whole: ``seen``
         says ``rec`` is that reader's own view of it (``redact``), and it is not a stub."""
         if not rec:
@@ -1125,6 +1126,7 @@ class CatalogMixin:
                 seen and not ((rec.get("meta") or {}).get("withheld") or {}).get("whole")):
             return self.restrictions.neutral_title(rec)
         rt = self.record_type_for_reading(rtype) if rtype else None
+        rec = self._called_by(rt, rec)
         values = None
         if rt is not None and rt.classed_fields:  # a title travels (notices, pickers, the track): never from those
             from .visibility import strip
@@ -1156,6 +1158,28 @@ class CatalogMixin:
                 "it is not a record type of this organization" if self.pack else "there is no pack")
             logging.getLogger(__name__).warning("%s/%s is named by its type and id: %s", rtype, rec.get("id", ""), why)
         return f"{rtype} {rec.get('id', '')}".strip()
+
+    def _called_by(self, rt, rec: dict) -> dict:
+        """The version of ``rec`` it is named by to the reader this request is for (``read_as``): a record being revised goes by the
+        name of its version in force, to a reader who is not shown the draft (``Hub.as_shown``). Text for no reader in particular and
+        a title to match by are of ``rec`` as it is given, and so is the name of a version from before the one in force."""
+        once, lc = self.__dict__.get("_once"), rt.lifecycle if rt is not None else None
+        who = getattr(once, "reader", None)
+        if not who or who[0] is None or not lc or not lc.get("in_use") or not rec.get("id") \
+                or schema.first(rec, lc["path"]) not in lc.get("revising", ()) or getattr(once, "asking", False):
+            return rec
+        ref = f"{rt.id}/{rec['id']}"
+        row = self._title_memo_get(("in force", ref))
+        if row is None:
+            once.asking = True   # whether they have work on it may name records in turn: words nobody is told, as they are
+            try:
+                row = self._in_force_for(who[0], rec) or {}
+            finally:
+                once.asking = False
+            self._title_memo_put(("in force", ref), row)
+        if not row or row["version"] > int(str((rec.get("meta") or {}).get("versionId") or row["version"])):
+            return rec
+        return places.kept_where(rt, {**row["data"], "meta": rec.get("meta")}, rec, listed=True)
 
     def title_for_the_record(self, rec: dict | None) -> str:
         """A title put in text many people read and that stays (the track's ``summary``): for no reader in particular,
@@ -1196,6 +1220,7 @@ class CatalogMixin:
                 seen and not ((rec.get("meta") or {}).get("withheld") or {}).get("whole")):
             return self.restrictions.neutral_title(rec)
         rt = self.record_type_for_reading(rec.get("resourceType") or "")
+        rec = self._called_by(rt, rec)
         if rt is not None and rt.short_title:
             if rt.classed_fields:
                 from .visibility import strip
