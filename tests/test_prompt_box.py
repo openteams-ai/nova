@@ -125,8 +125,9 @@ def test_an_answer_that_would_not_work_goes_back_once_with_why(box):
 @pytest.mark.parametrize("change, why", [
     ({"chart": ""}, "or else code"), ({"title": ""}, "title:"),
     ({"data": []}, "one request or more"), ({"chart": "lines"}, "say what its totals are by"), ({"chart": "", "code": "let a = 1"}, "called draw"),
+    ({"chart": "", "code": "draw(data, {width: 600})"}, "called draw"),
     ({"data": [{**JOBS, "place": "SIT-1"}]}, "its place is here or everywhere")],
-    ids=["neither", "no-title", "no-data", "no-steps", "no-draw", "a-place"])
+    ids=["neither", "no-title", "no-data", "no-steps", "no-draw", "draw-not-defined", "a-place"])
 def test_an_answer_is_taken_only_when_it_could_be_drawn(box, change, why):
     run = box.ask()
     with pytest.raises(Invalid) as exc:

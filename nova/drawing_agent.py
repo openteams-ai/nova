@@ -340,7 +340,7 @@ def checked(hub, who: dict, said: dict, before: dict | None = None, *, places: b
     more = [] if title else ["title: say what the picture shows"]
     if chart in pictures.CHARTS and code:   # a small model gives both: Nova's own chart, where it can show the data
         chart, code = ("", code) if problems or pictures.lacking(asks, chart, None, columns) else (chart, "")
-    if code and not re.search(r"\bdraw\b", code):
+    if code and not re.search(r"\bfunction\s+draw\b|\bdraw\s*=(?!=)", code):
         more.append("code: it defines a function called draw")
     elif len(code) > drawings.MAX_CODE:
         more.append(f"code: at most {drawings.MAX_CODE:,} characters")
