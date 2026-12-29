@@ -31,9 +31,7 @@
       "name": "space",
       "label": "Space",
       "type": "reference",
-      "target": [
-        "Record"
-      ],
+      "target": ["Record"],
       "help": "whoever may open the space sees the view; empty for a view of the whole organization"
     },
     {

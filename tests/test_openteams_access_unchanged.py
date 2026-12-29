@@ -34,6 +34,9 @@ DIRECTOR_GIVEN = tuple(f"type:{t}:delete" for t in (
     "Document", "DocumentFolder", "DocumentPackage", "Template", "WatchedPage", "SbirBatch", "SbirPackage", "SbirTemplate",
     "Space", "SpacePicture", "Agency", "SbirSolicitation", "SolicitationPage")) + tuple(
     f"type:{t}:view" for t in ("Agency", "SbirSolicitation", "SolicitationPage"))
+# A director makes, changes, moves and deletes the organization's views (#554, 2026-12-28): their group approves changes, and the policy
+# owners' groups are the ones that the lists of the type View name.
+VIEWS_TOO = tuple(f"type:View:{a}" for a in ("create", "edit", "move", "delete"))
 MANAGER_TOO = tuple(a for a in DIRECTOR_GIVEN if not a.startswith("type:Agency:"))   # an SBIR manager viewed and deleted the agencies before
 GIVEN_LATER = {"sbir-analyst": ("type:Space:view",), "probe:director": DIRECTOR_GIVEN,
                "sophie": MANAGER_TOO, "daniel": MANAGER_TOO}   # the two directors, both SBIR managers besides
@@ -73,5 +76,6 @@ def test_a_director_was_given_nothing_but_those(tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     table = am.case_matrix(ROOT, "openteams", tmp_path, case=("overlays/openteams", None, "modules"), then=add_people)
     more = set(table["probe:director"]) - set(table["probe:everyone"]) - {"organization:member_admin", "organization:policy_owner"}
-    assert {a for a in more if a.startswith("type:")} == set(DIRECTOR_GIVEN)
+    assert {a for a in more if a.startswith("type:")} == {*DIRECTOR_GIVEN, *VIEWS_TOO}
+    more -= set(VIEWS_TOO)
     assert not any(a.endswith((":move", ":edit", ":create")) for a in more) and not any(a.startswith("exit:dms-") for a in more)

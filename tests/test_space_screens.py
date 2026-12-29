@@ -61,8 +61,8 @@ def test_one_type_is_shown_on_different_screens_in_two_spaces(two):
 def test_a_list_offers_to_change_what_the_screen_of_each_row_s_space_asks(two):
     hub, home, shed = two
     here, there = lend(hub, home), lend(hub, shed)
-    put(hub, "view", {"id": "loans", "title": "Loans", "widget": [
-        {"kind": "table", "title": "Loans", "type": "EquipmentLoan", "columns": ["item", "due"], "edit": True}]})
+    hub.save_view(M(hub, "amara"), json.dumps({"id": "loans", "title": "Loans", "widget": [
+        {"kind": "table", "title": "Loans", "type": "EquipmentLoan", "columns": ["item", "due"], "edit": True}]}))
     page = _get(hub, "amara", "/views/loans")
     assert [f"/records/{r}/field/due" in page for r in (here, there)] == [True, False]
 

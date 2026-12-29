@@ -162,9 +162,9 @@ def test_every_shipped_definition_reads_the_same_with_a_remark_on_each_of_its_ta
     text = path.read_text()
     data = remarks.raw(text)
     more = remarks.dumps(with_remarks(data))
-    assert remarks.loads(more) == remarks.loads(text) and more.count('"remark"') >= 1
+    assert remarks.loads(more) == remarks.loads(text) and more.count('"remark":') >= 1   # (the key: a view has a field of that name)
     plain = remarks.without_remarks(more)
-    assert '"remark"' not in plain and remarks.loads(plain) == remarks.loads(text)       # what an agent is shown
+    assert '"remark":' not in plain and remarks.loads(plain) == remarks.loads(text)       # what an agent is shown
     assert remarks.same_meaning(text, more)
 
 
