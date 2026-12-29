@@ -72,9 +72,10 @@ def type_source() -> str:
 def keep(hub, actor: dict | None = None) -> bool:
     """The type, its access scheme and who may read and write it, in force: made once a type in force points at a drawing, and its text
     kept in step with Nova's own until the organization changes it. Idempotent; True when there are drawings here."""
-    if not hub.pack or not any(DRAWING_TYPE in f["target"] for t in hub.record_types() if t != DRAWING_TYPE
-                               for f in (hub.record_type(t).references if hub.record_type(t) else ())):
-        return hub.record_type(DRAWING_TYPE) is not None
+    with hub.db:   # in one transaction, so each type, and each workflow and list it names, is read once
+        types = hub.record_types()
+    if not hub.pack or not any(DRAWING_TYPE in f["target"] for t, rt in types.items() if t != DRAWING_TYPE for f in rt.references):
+        return DRAWING_TYPE in types
     actor = actor if actor and actor.get("kind") == "automation" else HUB
     table, col = hub.KINDS["type"]
     row, src = hub._active_row("type", DRAWING_TYPE), type_source()

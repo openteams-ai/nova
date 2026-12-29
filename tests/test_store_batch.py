@@ -6,6 +6,8 @@ import pymongo.collection as pc
 
 import station
 from conftest import M
+from nova import drawings
+from nova.groups import HUB
 from nova.store import DuplicateKey, Transient
 from test_advance import _chore, chores  # noqa: F401  (the fixture and the helper of a record that walks a workflow)
 
@@ -273,9 +275,34 @@ MADE = {"reads": 76, "writes": 20}
 DONE = {"reads": 140, "writes": 48}
 
 
+def test_who_is_here_is_read_once_for_all_the_records_a_transaction_makes(chores, trips):
+    """Whose a record is when an automation makes it, and whom it may name, are asked of everyone here: once, not for each record."""
+    made = []
+    with chores.db:
+        for title in ("Sweep", "Mop", "Dust"):
+            chores.create_record(HUB, "Chore", {"title": title}, start_workflow=False)
+            made.append(len(trips.of("members", "find", "distinct")))
+    assert made[0] > 0 and made == [made[0]] * 3
+
+
+def test_whether_anything_is_drawn_reads_each_type_once(hub, monkeypatch):
+    asked = []
+    monkeypatch.setattr(pc.Collection, "find", _noting(pc.Collection.find, asked))
+    assert drawings.keep(hub) is False                                   # nothing here is drawn with a drawing
+    assert asked and len(asked) == len(set(asked))                       # no type, workflow or list is read a second time
+
+
+def _noting(real, asked):
+    def find(coll, flt=None, *a, **k):
+        asked.append((coll.name, repr(flt), repr(a)))
+        return real(coll, flt, *a, **k)
+    return find
+
+
 def test_one_install_of_an_overlay_with_document_control_stays_within_its_round_trips(monkeypatch):
     """Upper bounds for an install, and for the groups it keeps (``keep_groups``): the tuples it writes go in one read and one insert, and
-    the group records are read in one query. Measured alone on tests/packs/station: about 357 reads and 130 writes in all, of which keep_groups 103 and 46 (before: 523 and 248, 118 and 51); the tuples went one trip each (79)."""
+    the group records are read in one query. Measured alone on tests/packs/station: about 417 reads and 156 writes in all, of which keep_groups 129 and 59 (the
+    members' type is made there too, once); the tuples went one trip each (79)."""
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     trips = Trips(monkeypatch)
