@@ -1198,7 +1198,10 @@ changes hands afterwards.
   (to the queue) or `item.taken_over` (to the person) says `switched_off`.
 - **Who is told.** Whoever is given work by name, in any of these ways, and whoever work is sent back to by a move,
   gets a notice in Notices naming who gave it, and the reason when there is one ("Note from …"); they also follow the
-  record, unless they stopped following it. An agent is never told, and a person is not told of what they did
+  record, unless they stopped following it. A Note is read by whoever may open the record it was given on, which may be another
+  one than the work is about (a package returned, and the work on its documents set going again), and by whoever has the work,
+  when that is about the same record. For anyone else the work has no Note and its notice says only "“…” is yours to do.",
+  as of the moment they read it. An agent is never told, and a person is not told of what they did
   themselves. Work sent to a group's queue tells no one by name: they find it in Your work.
 - **History** tells who has the work as it happens: taken, given back, given to a person or back to the queue,
   passed up by an agent, sent back to the agent, late, and a switch-off ("Daniel was switched off: Review the draft

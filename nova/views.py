@@ -1701,12 +1701,13 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None, lef
             else {}
         found = hub.db.items.find({"status": {"$in": list(statuses)}, **kinds}, sort=[("created_at", -1), ("n", -1)],
                                   limit=1000, fields=["id", "run_id"])
-        hub.db.items.prefetch(r["id"] for r in found)   # each item, run and record these name: one read each, not one a row
+        # each item, run and record these name, and what is asked of their Notes: one read each, not one a row
+        hub.engine.notes_ahead([x for x in hub.db.items.prefetch(r["id"] for r in found) or () if x])
         hub.db.runs.prefetch(r["run_id"] for r in found)
         hub.db.records.prefetch(x["record"] for x in (hub.db.runs.get(i) for i in dict.fromkeys(r["run_id"] for r in found))
                                 if x and x.get("record"))
         for r in found:
-            it = hub.engine.item(r["id"])
+            it = hub.engine.item_told(member, hub.engine.item(r["id"]))
             run = hub.engine.run(it["run_id"])
             if kept_by_reach(hub, member, run.get("record")):
                 continue  # out of reach: not listed, not counted, whoever it is addressed to

@@ -1191,6 +1191,7 @@ _WAITING = {"$expr": {"$in": ["waiting", {"$map": {"input": {"$objectToArray": {
 
 
 OPEN_WORK = ("open", "claimed", "held")
+ANSWERS = ("item.completed", "gate.decided")   # the events of an answer given on work
 
 
 def _waits(run: dict) -> dict:
@@ -4525,7 +4526,7 @@ class Engine:
                 if isinstance(cause, int) else None
             if ev is None:
                 return ""
-            if ev["action"] in ("item.completed", "gate.decided"):
+            if ev["action"] in ANSWERS:
                 text = ((ev.get("data") or {}).get("output") or {}).get("comment")
                 text = text.strip() if isinstance(text, str) else ""
                 if not text:
@@ -4585,12 +4586,37 @@ class Engine:
         """The answer (an ``item.completed`` or ``gate.decided`` event) this ``cause`` leads back to, through the run's own
         automations, as ``hand_note`` follows it; None when it leads to no person's answer (a start, a timer)."""
         for _ in range(60):
-            ev = self.hub.db.events.find_one({"seq": cause}, fields=["seq", "action", "actor", "actor_kind", "cause", "run_id", "data.step"]) \
-                if isinstance(cause, int) else None
-            if ev is None or ev["action"] in ("item.completed", "gate.decided"):
+            ev = self.hub.db.events.get(cause) if isinstance(cause, int) else None
+            if ev is None or ev["action"] in ANSWERS:
                 return ev
             cause = ev.get("cause")
         return None
+
+    def notes_ahead(self, rows: list[dict]) -> list[dict]:
+        """``rows``, the items a list is about to give (``item_told``), once what is asked of the Note each came with is read for all of them:
+        the events that lead back to the answers, a query for each step back, the runs of those, what they were given on, and the work the
+        notices are about. Read ahead only where a request keeps what it reads (``Store.reads_once``)."""
+        db, told = self.hub.db, [r for r in rows if any(self._came_with(r))]
+        at, runs = {r["cause"] for r in told if isinstance(r.get("cause"), int)}, {r["run_id"] for r in told}
+        for _ in range(60):
+            evs = [ev for ev in at and db.events.prefetch(sorted(at)) or () if ev]
+            runs |= {ev["run_id"] for ev in evs if ev["action"] in ANSWERS and ev.get("run_id")}
+            at = {ev["cause"] for ev in evs if ev["action"] not in ANSWERS and isinstance(ev.get("cause"), int)}
+            if not at:
+                break
+        read = [run for run in runs and db.runs.prefetch(sorted(runs)) or () if run]
+        db.records.prefetch(sorted({run["record"] for run in read if "/" in str(run.get("record") or "")}))
+        works = {run["item"] for run in read if run.get("item")} if any(r.get("kind") == "notice" for r in told) else ()
+        kids = [i for work in works and db.items.prefetch(sorted(works)) or () if work for i in work.get("children") or ()]
+        if kids:
+            db.items.prefetch(sorted(kids))
+        return rows
+
+    @staticmethod
+    def _came_with(item: dict) -> tuple[bool, bool]:
+        """Whether an item has the Note of the answer that handed it on, and whether it is a notice that says who did."""
+        return (str(item.get("note") or "").startswith("Note from "),
+                item.get("kind") == "notice" and bool(item.get("hands") or ". Note from " in str(item.get("title") or "")))
 
     def _hand_told(self, run: dict, step, route: dict, cause, before: list) -> None:
         """Work set going for a named person is told them: who gave it to them (a person's move picked them, or the
@@ -4607,19 +4633,65 @@ class Engine:
         hub = self.hub
         ev = self._answer_event(cause)  # the answer that handed the work on: its person is who gave it
         by = (ev or {}).get("actor")
-        if by == who:
+        if by == who or not hub.db.members.get(who):
             return
         giver = (hub.db.members.get(by) or {}).get("name") if by and (ev or {}).get("actor_kind") == "person" else None
         note = self.hand_note(cause)  # "Note from <name>: <words>"
+        on = self._given_on(cause)
+        if on and on != (hub.db.runs.get(run["id"]) or {}).get("record") and not hub.may_know_of(hub.member(who), on):
+            giver, note = None, ""   # (as whoever reads it is told: ``item_told``)
         back = any(e.get("step") == step.id and e.get("done_at") for e in before)
-        what = step.title or step.id
+        self.told_of_work(run, step, who, self._hand_words(step.title or step.id, back, giver, note),
+                          cause=cause if isinstance(cause, int) else None, by=hub.member(by) if giver else None)
+
+    @staticmethod
+    def _hand_words(what: str, back: bool, giver: str | None = None, note: str = "") -> str:
+        """The words of a notice that work is somebody's (``_hand_told``): who gave it to them and the Note that came with it, when
+        those are said."""
         if back:
             head = f"\u201c{what}\u201d came back to you" + (f" from {giver}" if giver else "")
         else:
-            head = (f"{giver} gave you \u201c{what}\u201d" if giver else f"\u201c{what}\u201d is yours to do")
-        text = head + (f". {note}" if note else ".")
-        self.told_of_work(run, step, who, text, cause=cause if isinstance(cause, int) else None,
-                          by=hub.member(by) if giver else None)
+            head = f"{giver} gave you \u201c{what}\u201d" if giver else f"\u201c{what}\u201d is yours to do"
+        return head + (f". {note}" if note else ".")
+
+    def _given_on(self, cause) -> str | None:
+        """The record the answer was given on that handed work on (``cause`` leads back to it, as in ``hand_note``): the work's own, or
+        another one, as a package returned sets the work on its documents going again. None when no answer did, or one about none."""
+        ev = self._answer_event(cause)
+        on = (self.hub.db.runs.get(ev["run_id"]) or {}).get("record") if ev and ev.get("run_id") else None
+        return on if "/" in str(on or "") else None
+
+    def _has_work(self, member: dict, item: dict) -> bool:
+        """Whether the work of ``item`` is with ``member`` now: given to them, or taken by them. Of a notice, the work it is about."""
+        works = [item]
+        if item.get("kind") == "notice":   # the run's item, or, of steps at the same time, one under it
+            run = self.hub.db.items.get(self.run(item["run_id"]).get("item")) or {}
+            works = [w for w in (run, *self.hub.db.items.get_many(run.get("children") or ())) if w and w.get("step_id") == item.get("step_id")]
+        return any(w.get("status") in OPEN_WORK and member["id"] in (w.get("assignee"), w.get("claimed_by")) for w in works)
+
+    def item_told(self, member: dict | None, item: dict, reach=None) -> dict:
+        """``item`` with the Note that came with it, and a notice with who gave the work, only when ``member`` may know of the record
+        that was said on (``_given_on``, ``Hub.may_know_of``), or has the work (``_has_work``) and it is about that very record. Being
+        in a group that may take it is not enough. Asked whenever it is read, never only when it is written, so it holds for an item
+        stored before, and from the moment what they may open changes. A notice says "“…” is yours to do." in place of those
+        words. The item itself when all of it is told. ``None`` (the hub itself) is told all. ``reach``: theirs, when the caller has it."""
+        noted, hands = self._came_with(item)
+        if member is None or not (noted or hands):
+            return item
+        if hands:   # one who passed this very work on says so of it, and why: nothing of what came with it before
+            passed = self.hub.db.events.get(item["cause"]) if item.get("cause") else None
+            hands = (passed or {}).get("action") != "item.taken_over"
+        on, run = self._given_on(item.get("cause")), self.run(item["run_id"])
+        if not on or self.hub.may_know_of(member, on, reach) or on == run["record"] and self._has_work(member, item):
+            return item
+        out = {**item, "note": ""} if noted else dict(item)
+        if hands and not shownmod.is_shown(run):   # (a screen an automation shows says neither)
+            try:
+                what = self.step_of(item)[2].title or item["step_id"]
+            except Exception:  # noqa: BLE001 - a workflow that can't be read any more, or a step it no longer has
+                what = "Work"
+            out["title"] = self._hand_words(what, str(item["title"]).startswith(f"\u201c{what}\u201d came back to you"))
+        return out
 
     def _people_of(self, run: dict, step) -> list[str]:
         """The members a step done once per person is for: its ``for_each``, as member ids."""
@@ -5058,17 +5130,18 @@ class Engine:
         reads = lambda v: agent_screens.readable(self.hub, member, record, v)  # noqa: E731
         return {**item, "output": reads(out), **({"agent_draft": {**draft, "answer": reads(had)}} if had is not None else {})}
 
-    def item_given(self, member: dict, item: dict) -> dict:
+    def item_given(self, member: dict, item: dict, reach=None) -> dict:
         """``item`` as it is handed to ``member``: whole, but to an agent without what another step of the run left on it (one item
         walks them all): the answer, the draft, the send-back, the Note and the history entries of a step whose data it may
         not see (``visibility.Viewer.step_visible``), and what was read (``sources_seen``, ``internet_seen``, ``parts_seen``) at
         another visit than the one the item is at. A copy when anything is left out. ``inbox`` and ``queue`` give their items
         so, and the web's pages of one item. To a person, whole but for the answer of an earlier step that was given an input
-        they may not read; one with no such answer returns at once, so a list costs them nothing more."""
+        they may not read; one with no such answer returns at once, so a list costs them nothing more. To either, without a
+        Note that is not theirs to read (``item_told``, and ``reach``)."""
         made = next((e.get("step") for e in reversed(item.get("history") or []) if e.get("done_at") and e.get("kind") in ("task", "gate")),
                     item.get("step_id"))   # the step of the last answer given on it
         person = (member or {}).get("kind") != "agent"
-        item = self._answers_readable(member, item)
+        item = self.item_told(member, self._answers_readable(member, item), reach)
         if item.get("kind") == "notice" or (person and (item.get("output") is None or made == item.get("step_id"))):
             return item
         viewer = visibility.Viewer(self.hub, member)
@@ -5456,7 +5529,7 @@ class Engine:
         which isn't there for them at all (``nova/limits.py``). ``titles=False``: the rows
         say no ``run_title`` (a title costs the reads of its record: a caller that counts, or draws other words, leaves it
         out)."""
-        rows = self._open_items()
+        rows = self.notes_ahead(self._open_items())
         out = []
         self.hub.db.items.prefetch(r["id"] for r in rows)
         self.hub.db.runs.prefetch(r["run_id"] for r in rows)   # every run these name, read in one query (a page's request)
@@ -5500,7 +5573,7 @@ class Engine:
         about a record out of the member's reach is left out). ``theirs``: only those open to the member (``open_to``)."""
         out = []
         reach = self.hub.reach(member) if member is not None else None  # one for the whole board
-        for r in self._open_items():
+        for r in self.notes_ahead(self._open_items()):
             item = self.item(r["id"])
             run = self.run(item["run_id"])
             if member is not None and run["record"] and kept_by_reach(self.hub, member, run["record"], reach):

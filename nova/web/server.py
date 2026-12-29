@@ -2878,6 +2878,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                 runs[rid] = eng.run(rid)
             return runs[rid]
 
+        eng.notes_ahead([x for x in self.hub.db.items.prefetch(r["id"] for r in done_rows) or () if x])
         for r in done_rows:
             it = eng.item_given(me, eng.item(r["id"]))
             run = run_of(it["run_id"])
@@ -7529,7 +7530,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         if m:
             if me is None or not Viewer(self.hub, me).item_open(m.group(1)):
                 return f"In {self.NOT_THEIRS}"
-            return f'In the work item <a href="/items/{e(m.group(1))}">{e(self.hub.engine.item(m.group(1))["title"])}</a>'
+            row = self.hub.engine.item_told(me, self.hub.engine.item(m.group(1)))
+            return f'In the work item <a href="/items/{e(m.group(1))}">{e(row["title"])}</a>'
         m = re.fullmatch(r"run (run-[\w-]+)", how)
         if m:
             run = self.hub.db.runs.get(m.group(1))

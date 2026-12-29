@@ -609,7 +609,7 @@ class Store:
         self.memoized: set[str] = set()  # collections read once in a transaction (see the module's notes)
         self.memoized_gets: set[str] = set()  # collections whose reads of one document by its id are memoized, and no others
         self.read_once: set[str] = {"roles", "data_classes", "runs", "items", "links"}  # read once a request, whatever the read (``reads_once``)
-        self.read_once_gets: set[str] = {"records", "runs", "members", "items"}  # read once a request by their id
+        self.read_once_gets: set[str] = {"records", "runs", "members", "items", "events"}  # read once a request by their id
         self._request = threading.local()  # this thread's request: its reads, while a page that only reads is made
         self._steps = 0  # raised for the steps under way to read anew what they keep (``steps_read_anew``)
         self.on_begin: list = []  # called when a transaction has begun, before anything is read in it, in its thread
