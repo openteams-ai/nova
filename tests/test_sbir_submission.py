@@ -1238,14 +1238,20 @@ def test_the_batch_s_assign_step_offers_accept_and_reject_all_to_the_lead(firm):
 
 def test_work_given_and_not_yet_taken_offers_no_give_it_back_until_it_is_taken(fielded, firm, web):
     """Under the analyst agent's fill, the SME's step given to them ("given, not yet taken") offered "Give it back", which only a taken
-    step can be (``Engine.release``): pressing it failed. It is offered once they take it."""
+    step can be (``Engine.release``): pressing it failed. It is offered once they take it: a link in the "…" menu of the record's page to
+    its dialog, which holds the form. Before, the page has neither the link nor the form, and the dialog's address refuses."""
     ref = fielded["DEMO-C01-01"]
     iid = item_for(firm, running(firm, ref), "finish")
     tok = token(firm, "ethan")
     assert firm.engine.item(iid)["status"] == "open"
-    assert f'action="/items/{iid}/release"' not in call(web, "GET", f"/records/{ref}", tok)[1]
+    assert f"/items/{iid}/release" not in call(web, "GET", f"/records/{ref}", tok)[1]
+    code, dlg = call(web, "GET", f"/items/{iid}/release", tok)[:2]
+    assert code == 403 and "so there is nothing to give back" in dlg and f'action="/items/{iid}/release"' not in dlg
     firm.engine.claim(firm.member("ethan"), iid)
-    assert f'action="/items/{iid}/release"' in call(web, "GET", f"/records/{ref}", tok)[1]
+    page = call(web, "GET", f"/records/{ref}", tok)[1]
+    assert f'href="/items/{iid}/release' in page and "Give it back…</a>" in page
+    code, dlg = call(web, "GET", f"/items/{iid}/release", tok)[:2]
+    assert code == 200 and f'action="/items/{iid}/release"' in dlg
 
 
 def test_the_due_dates_come_from_the_topic_s_closing_date(fielded, firm):
