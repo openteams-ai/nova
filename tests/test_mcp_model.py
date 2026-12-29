@@ -400,7 +400,7 @@ def test_the_inbox_and_an_item_say_nothing_of_work_it_may_not_see(harbour):
     assert not {hearing["id"], inspect["id"]} & {i["id"] for i in box["items"]} and SECRET not in json.dumps(box)
     for it in (hearing, inspect):
         for tool in ("read_item", "claim_item", "release_item"):
-            assert refused(call(hub, "una", tool, {"item": it["id"]}), "denied") == acting.HIDDEN
+            assert refused(call(hub, "una", tool, {"item": it["id"]}), "not_found") == hub.engine.NO_ITEM
         refused(call(hub, "una", "complete_item", {"item": it["id"], "output": {"notes": "x"}}))
         assert hub.engine.item(it["id"])["status"] == "open"
 
