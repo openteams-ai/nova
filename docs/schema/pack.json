@@ -66,6 +66,12 @@
                   "type": "string"
                 }
               },
+              "limit": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "move": {
                 "type": "array",
                 "items": {

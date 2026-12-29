@@ -880,7 +880,7 @@ def load_module(name_or_path: str, expect_sha256: str | None = None, *, run_code
 # (``roles``, ``data_classes``, ``grants``, ``members[].roles``, a type's ``data_class``, a workflow's ``starters``, a
 # step's ``role``) is refused at load (``removed_keys``), saying the key to use. Inside, a group is held as a ``roles``
 # row and a scheme as a ``data_classes`` row (``Pack.roles``, ``Pack.data_classes``), as the database holds them.
-ACCESS_ACTIONS = ("view", "create", "edit", "delete", "move")
+ACCESS_ACTIONS = ("view", "create", "edit", "delete", "move", "limit")
 ORGANIZATION_POWERS = ("policy_owner", "member_admin", "break_glass")
 ACCESS_KEYS = ("schemes", "workflows", "organization")
 

@@ -305,7 +305,7 @@ What an overlay says:
   ],
   "schemes": [
     {
-      "remark": "A scheme is a name for one set of five lists. A type names its scheme (types/Brief.json: \"scheme\": \"briefs\"); dms declares documents.",
+      "remark": "A scheme is a name for one set of lists. A type names its scheme (types/Brief.json: \"scheme\": \"briefs\"); dms declares documents.",
       "id": "briefs",
       "name": "Client briefs",
       "restricted": true
@@ -343,7 +343,8 @@ What an overlay says:
         "create": ["analyst"],
         "edit": ["analyst"],
         "delete": ["director"],
-        "move": ["analyst", "director"]
+        "move": ["analyst", "director"],
+        "limit": ["analyst"]
       },
       "documents": {
         "view": ["everyone"],
@@ -442,7 +443,7 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   Move is moving a record between its states. Delete is moving it into a state that is gone (no record is ever erased). View
   is also allowed to anyone who may create, edit, delete or move. Limit is saying of one record which people and groups may see or change
   it (see *Who may see or change one record* in `docs/customizing.md`): it lets nobody read or change anything, and only a person who may also
-  edit the record can use it. It starts empty. A space has no such list: whoever may edit one may limit it. Create alone says who makes a record, by a form, an import, the
+  edit the record can use it. It is left out unless somebody is to limit records (core 1.233). A space has no such list: whoever may edit one may limit it. Create alone says who makes a record, by a form, an import, the
   API or a tool, with everything given as it is made (its files, links, rows and owner): Edit lets nobody make one, and Create lets nobody
   change one (core 1.225). A scheme is declared as `{"id", "name", "description",
   "restricted"?}`, by a module or by the overlay, and its lists are in the overlay's `access.schemes.<id>`. A record type names
@@ -484,7 +485,8 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
 - **Reading it.** Each type's page has an Access tab (its scheme's lists), each workflow's page has one (Start and each
   exit), the people page shows each person's groups, and `/settings/access` shows who may do what, by person and by group.
 - **Warnings.** An action nobody may take (a Delete list that names no group, a workflow nobody may start, an exit nobody
-  may take) is warned about in plain words, but for an empty Limit list, which is how that one starts (`warning: access: ...` when Nova starts, and with a workflow's change when it is proposed). The organization still runs.
+  may take) is warned about in plain words (`warning: access: ...` when Nova starts, and with a workflow's change when it is proposed), and so is a Limit
+  list for spaces, which says nothing. An empty Limit list is not: that is how it starts. The organization still runs.
   An organization that was in use before core 1.225 is told once, at its first start on it, which types have a group on Edit and not on Create:
   the track says it, and so does a notice to each policy owner. No list is changed.
   A group or a scheme that `access` names and nothing defines is refused, with the nearest id offered.

@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.231"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.233"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -278,6 +278,8 @@ CORE_CONTRACT = "1.231"  # 1.1: a decimal field (exact text) and a table field (
 # 1.230: ``Hub.why(member, ref, person)`` answers "Why can't someone open this?" (#682, ``nova/why.py``): ``Hub.may`` for each of ``permission_lines.ACTS``, with every step, for a person who may limit the record or is a policy owner, and may open it. It is on the track as ``access.asked`` (data: ``about``, the person asked about). A module's screen of a record's page can't have the address ``why``.
 # 1.219: each space says who may do what in it (#682): a fourth required reference on a type of spaces, to a ``PermissionSpecification`` in force (``permission_lines``), which nobody changes by editing the space. ``Hub.may`` asks the lists of the one the record's space follows (``PermissionsMixin.lists_for``; ``at=``: where a new record would be), and of a type alone whether there is anywhere the member may (``may_read``, ``may_write`` and the rest); a member's ``Hub.reach`` leaves out what the space's own does not let them view. ``Hub.reads_class(member, cls, where)`` asks of an access class what was taken from the record ``where``. A run's workflow is read by ``Hub.workflow_of(run)``: it and its steps say under which specification the run's record is kept (``Workflow.under``, ``Step.under``), by which who takes the work and who reads it are asked.
 # 1.220: a permission specification is written by a policy owner, in person, and approved by another (#682): one beside ``standard`` counts for the spaces that follow it, and each of its lines says seven things, of which ``comment`` is ``"view"`` or groups of its own: writing a comment asks ``Hub.may(member, "comment", rec)``. The authorizer's model has the relation ``commenter`` on a scheme (an OpenFGA store: ``nova openfga init`` again). A space that is there is given another one by ``Hub.propose_space_permissions``, with a second policy owner's approval.
+# 1.233: an overlay may name who may limit a record (#682): ``access.schemes.<id>.limit``, a list of groups like the other five, for a person on it who may edit the record too. Left out, nobody may, as before. For a scheme
+#        that only spaces (or records Nova keeps itself) name, it says nothing, and Nova says so when it starts: whoever may edit a space limits it. A list changed under Settings stays, as the others do.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

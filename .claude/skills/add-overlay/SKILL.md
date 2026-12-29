@@ -135,7 +135,8 @@ does what, then write:
 - `groups`: each group's `id`, `name` and `description` (`"people_only": true` keeps agents and services out of it; `"agents_only": true` keeps people out of it; not both), and each
   member's `groups`. `everyone` (every person, never an agent) is named in lists, never defined.
 - `access.schemes.<scheme>`: the five lists View, Create, Edit, Delete and Move, for every scheme a required module's types
-  name (read the module's `schemes` and the type's `scheme`; the module's description says what each is for).
+  name (read the module's `schemes` and the type's `scheme`; the module's description says what each is for). A sixth, `limit`, only
+  if some people should be able to limit one record to named people and groups; they have to be on Edit too.
 - `access.workflows.<workflow id>`: `start` (who may start it by hand) and `exits.<edge id>` (who may take that way out). An
   exit with no list uses the Move list of the workflow's type. The work in a state is done by, and picked from, the members
   of the groups that may take the exits out of it.

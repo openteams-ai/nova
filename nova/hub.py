@@ -59,7 +59,7 @@ from . import module_store
 from . import overlay_store
 from . import upgrades
 from . import workflows as wfmod
-from .authz import Authorizer, LocalAuthorizer, OLDER_NAMES, SCHEME_RELATIONS, newer
+from .authz import LIST_RELATIONS, Authorizer, LocalAuthorizer, OLDER_NAMES, SCHEME_RELATIONS, newer
 from .contract import TooOldToRun, check_still_runs
 from .db import Database, open_database, utcnow
 from .integrations import convert
@@ -3853,13 +3853,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     @staticmethod
     def _grant_tuples(p: packmod.Pack) -> list[tuple]:
-        """The tuples a pack's ``access`` lists come to (``schemes``: who views, creates, edits, deletes and moves;
+        """The tuples a pack's ``access`` lists come to (``schemes``: who views, creates, edits, deletes, moves and limits;
         ``workflows``: who takes each exit; ``organization``: who holds each of its powers), each as groups of the scheme,
         the exit or the organization. A workflow's Start list is written with the workflow's own (``_sync_starters``)."""
         tuples = []
         access = getattr(p, "access", None) or {}
         for sid, lists in sorted((access.get("schemes") or {}).items()):
-            for action, relation in SCHEME_RELATIONS.items():
+            for action, relation in LIST_RELATIONS.items():
                 tuples += [(f"scheme:{sid}", relation, _group_set(g)) for g in lists.get(action) or []]
         for wid, spec in sorted((access.get("workflows") or {}).items()):
             for edge, groups in sorted((spec.get("exits") or {}).items()):
@@ -3876,7 +3876,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ``people.MEMBERS_SEEN``, ``setup_space.SETUP_SEEN``, ``drawings.DRAWINGS_OPEN``, ``specifications.OPEN``),
         as is what it gave views (``views_open``, asked beside this); nor what a permission specification says, which is approved by itself."""
         return bool(_group_of(t[2]) is not None and not t[0].startswith(f"scheme:{permission_lines.TYPE}/") and tuple(t) not in (GROUPS_SEEN, MEMBERS_SEEN, SETUP_SEEN, *DRAWINGS_OPEN, *specifications.OPEN) and (
-            (t[0].startswith("scheme:") and t[1] in SCHEME_RELATIONS.values())
+            (t[0].startswith("scheme:") and t[1] in LIST_RELATIONS.values())
             or (t[0] == "organization:main" and t[1] in ("policy_owner", "member_admin", "break_glass"))
             or (t[0].startswith("exit:") and t[1] == "taker")))
 
@@ -5084,8 +5084,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def access_warnings(self) -> list[str]:
         """Warnings, in plain words, about the lists the organization's ``access`` spells out: an action on a scheme's
-        records that no group may take, everyone allowed to edit or delete, and a workflow or exit it names that is not
-        in force. Not problems: the organization runs. (A scheme the organization says nothing of in ``access`` is
+        records that no group may take, everyone allowed to edit or delete, a Limit list that says nothing (of spaces), and a
+        workflow or exit it names that is not in force. Not problems: the organization runs. (A scheme the organization says nothing of in ``access`` is
         read as its access class always was: a class only some read has no writers by design.)"""
         p = getattr(self, "pack", None)
         access = (getattr(p, "access", None) or {}) if p is not None else {}
@@ -5105,6 +5105,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 elif EVERYONE in groups and action in ("edit", "delete"):
                     out.append(f"Everyone may {self.ACCESS_VERBS[action]} {name} records: its {action} list names "
                                f"everyone, every person in the organization.")
+            said = permission_lines.limit_said(self, self.types_of_scheme(sid)) if access["schemes"][sid].get("limit") else ""
+            if said:
+                out.append(f"The access lists name who may limit {name} records, and that is no list. {said}")
         named = set(access.get("workflows") or {})
         for wid in sorted(named | {w["workflow"].id for w in self.workflows()}):
             try:
