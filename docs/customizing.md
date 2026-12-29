@@ -1339,7 +1339,7 @@ network, no page, no storage. No library's styles, pictures or pointer events wo
   and signed. They are shown the code, what it changes, and which pictures it reaches. Until then others see the data. A change is a
   new version, and the approved one goes on being drawn until the new one is approved.
 - **When it is not drawn**, the page says why: a drawing not approved or retired, a column it needs that the data lacks, or a request
-  that cannot be answered for this reader. The table is still there.
+  that cannot be answered for this reader. It opens on the table then, if the data can be answered.
 - **A drawing that took the page down** (code can use all the browser's memory) is not started by itself when the page opens again: it has
   a **Draw it** button.
 - **As a tab of its space.** A picture kept in a space has **Show as a tab…** in its menu, for whoever may edit the space. You give the

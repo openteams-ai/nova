@@ -160,14 +160,18 @@ class PicturePages:
             said.append("A model wrote the code that draws it.")
         if got.code is not None and got.code.ref and not got.code.approved:
             said.append("This is your draft: others see only its data until a policy owner approves the code.")
-        panes = {"picture": drawn, "data": self._picture_data(got.answers) or f'<p class="muted">{e(got.why)}</p>', "code": self._picture_code(me, rec, got)}
+        why = f'<p class="muted">{e(got.why)}</p>' if got.why else ""
+        data, nothing = self._picture_data(got.answers), not (runs or chart)
+        told = bool(data) and any(a.problem for a in got.answers)   # the data says itself what is wrong with it
+        panes = {"picture": drawn, "data": (why if nothing and not told else "") + data, "code": self._picture_code(me, rec, got)}
         given = ""
         if runs:
             given = json.dumps({"code": got.code.code, "library": viewport.library(got.code.code), "rows": got.rows(), "parts": got.parts(),
                                 "title": title}, ensure_ascii=False).replace("<", "\\u003c")
             given = f'<script type="application/json">{given}</script>'
         buttons = "".join(f'<button type="button" value="{p}" aria-pressed="false">{words}</button>' for p, words in PANES)
-        return (f'<section class="picture" data-picture="{e(ref)}" data-show="picture" aria-label="Picture">'
+        first = "data" if nothing and data else "picture"   # of a picture that is not drawn, what it would be drawn from, and why it is not
+        return (f'<section class="picture" data-picture="{e(ref)}" data-show="{first}" aria-label="Picture">'
                 f'<div class="dz-mode pic-tabs" role="group" aria-label="Show" hidden>{buttons}</div>'
                 + "".join(f'<div data-pane="{p}">{panes[p]}</div>' for p, _ in PANES)
                 + f'<p class="muted small">{e(" ".join(said))}</p>{given}</section>')

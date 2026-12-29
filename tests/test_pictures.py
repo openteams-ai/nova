@@ -163,6 +163,8 @@ def test_code_nobody_approved_is_on_its_writers_page_alone(plans):
     assert writer.given["code"] == CODE and "This is your draft" in writer.html
     assert other.given is None and "rowOf" not in other.html and "is not approved yet" in other.panes["picture"]
     assert other.names() == writer.names() == ["Door", "Gutter", "Roof", "Sign", "Tiles"]   # they have the table
+    assert ['data-show="picture"' in p.html for p in (writer, other)] == [True, False] and 'data-show="data"' in other.html   # it opens on what there is to see
+    assert "is not approved yet" in other.panes["data"] and "not approved" not in writer.panes["data"]
     done = plans.plan(drawing=at(plans.drawing()))
     assert plans.page("sam", done).given["code"] == CODE and "approved, in force" in plans.page("sam", done).panes["code"]
 
