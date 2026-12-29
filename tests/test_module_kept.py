@@ -693,7 +693,8 @@ def _page(hub, mid=None):
 
 def test_the_pages_say_which_version_runs_and_which_waits(tmp_path, mods):
     state, hub = _organization(tmp_path, mods)
-    assert "waits" not in _page(hub) and "there is nothing to upgrade" in _page(hub, "pump")
+    # (the page's own part: the sidebar says of Setup that it shows what waits for approval)
+    assert "waits" not in _page(hub).split('<main id="main"', 1)[1] and "there is nothing to upgrade" in _page(hub, "pump")
     _pump(mods, "2")
     words = "ersion 2 came with this Nova and waits for review; version 1, in force, goes on running until then."
     page = _page(hub)
