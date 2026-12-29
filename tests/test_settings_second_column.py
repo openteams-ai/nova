@@ -167,6 +167,12 @@ def test_the_column_folds_apart_from_the_works_navigator_and_is_a_button_on_a_ph
         run(press)
         assert run(state) == [28, False, "Show the list of blocks", ["nova.cols./.settings.nav.hidden"]]
         assert go("/workflows", state)[:3] == [28, False, "Show the list of workflows"]   # one choice for every setting
+    # the workflow editor draws in the room there is: it starts folded, and stays open for whoever opens it there
+    with tab(hub, "/workflows/new", 1440) as (run, go):
+        assert run(state)[:3] == [28, False, "Show the list of workflows"]
+        assert go("/workflows", state)[:2] == [260, True]
+        go("/workflows/new", press)
+        assert run(state)[:2] == [260, True] and go("/workflows/new", state)[:2] == [260, True]
     with tab(hub, "/workflows/workshop-referral", 390, 700) as (run, go):
         words = "document.querySelector('.pane-toggle[data-col=nav] .pane-name').textContent"
         assert run(state)[1:3] == [False, "Show the list of workflows"] and run(words) == "Workflows"

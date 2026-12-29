@@ -1074,11 +1074,11 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
     # ================================================================================================ pages
     def layout(self, req, title: str, body: str, *, crumbs=(), actions: str = "", subnav: str = "",
                heading: bool = True, above: str = "", status: str = "", bleed: bool = False,
-               wide: bool = False, scripts: tuple = ()) -> str:
+               wide: bool = False, room: bool = False, scripts: tuple = ()) -> str:
         """A page. ``status``: what sits beside its title (a record's state, who holds it, when it is due).
         ``bleed``: the page fills the window under the top bar, with no heading row and no padding. A page for
         no one signed in is a card on a quiet page (``AUTH_CSS``): Nova's mark, the organization, the heading, the
-        body; ``wide``: a wider card.
+        body; ``wide``: a wider card. ``room``: the page draws in the room it has (the second column starts folded on more windows).
         ``scripts``: vendored scripts (``assets.VENDOR_SCRIPTS``) this page loads after Nova's own: a page that doesn't ask loads none."""
         me = req.get("me")
         p = self.hub.organization
@@ -1087,7 +1087,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         theme = f' data-theme="{e(prefs["theme"])}"' if prefs.get("theme") in ("light", "dark") else ""
         mode = f' data-editor="{e(prefs["editor"])}"' if prefs.get("editor") else ""
         place = ' data-cols="settings"' if me and self._is_admin(req, me) else ""   # the settings' columns keep widths of their own
-        head = (f'<!doctype html><html lang="en"{theme}{mode}{place}><head><meta charset="utf-8">'
+        head = (f'<!doctype html><html lang="en"{theme}{mode}{place}{" data-room" if room else ""}><head><meta charset="utf-8">'
                 f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(title)} · {e(name)}</title>'
                 f'<link rel="icon" type="image/svg+xml" href="/static/nova.svg">'
                 f'<link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script>'
@@ -4564,7 +4564,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             '<button>Propose change</button><button name="both" value="1" hidden>Propose both</button></form></div>'
             f'<noscript><p>The diagram editor needs JavaScript. <a href="?plain=1">Edit the text instead.</a></p></noscript>'
             f'<script type="application/json" id="wf-boot">{boot}</script>')
-        return self.layout(req, title, body, crumbs=crumbs, scripts=("nodegraph.js",))
+        return self.layout(req, title, body, crumbs=crumbs, room=True, scripts=("nodegraph.js",))
 
     def post_propose(self, req):
         f = self.form(req)
