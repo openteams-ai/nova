@@ -373,6 +373,8 @@ def test_its_writer_is_told_why_not_and_only_the_owner_is_offered_to_approve_alo
     page, words = sign_in(wall.hub, server, "rana")
     html = page("GET", f"/records/{ref}/move?to=in-force")[1]
     assert "whoever wrote or changed it does not also approve it" in html and has_button(html) and "function draw" in html
+    strip = page("GET", f"/records/{ref}")[1].partition('id="strip"')[2].partition("</section>")[0]
+    assert f'href="/records/{ref}/move?to=in-force" data-modal>Approve alone…</a>' in strip and "Nothing is waiting for you" not in strip
     form = {"to": "in-force", "_screen": "1", "_sign_ok": "1", "_seen": wall.hub.record_digest(M(wall.hub, "rana"), ref), "passphrase": words}
     assert page("POST", f"/records/{ref}/move", form)[0] == 403 and wall.runs(ref, "sam") is None   # no reason: refused, as it says
     assert page("POST", f"/records/{ref}/move", {**form, "alone": "the only director"})[0] == 303
@@ -381,6 +383,7 @@ def test_its_writer_is_told_why_not_and_only_the_owner_is_offered_to_approve_alo
     wall.move(mine, "review", "amara")
     other, _ = sign_in(wall.hub, server, "amara")
     assert not has_button(other("GET", f"/records/{mine}/move?to=in-force")[1])
+    assert "alone…" not in other("GET", f"/records/{mine}")[1]
 
 
 # ------------------------------------------------------------------------------------------------ a signature that is a power's

@@ -605,6 +605,9 @@ class RecordWork:
         moves, later, put_aside = self.move_buttons_by_state(
             rt, rec, st, url, screen["may"], here=here, filled=bool(filled),
             offered=[x for a in acts for x in a["offered"]]) if in_strip else ({}, "", [])
+        for m in screen["may_not"] if in_strip else ():
+            if m.get("alone"):   # the rule of two people is all that keeps it from them: its dialog asks for their reason
+                moves[m["to"]] = [f'<a class="btn secondary" href="{url}/move?to={e(urllib.parse.quote(m["to"]))}" data-modal>{e(m["label"])} alone…</a>']
         # the words the page says its state in, so that its title does not (``unsaid``)
         states = [html.unescape(x) for h in [*status[:1], *([stopped] if stopped else [])] for x in re.findall(r">([^<>]+)<", h)]
         return {"head": head, "states": states, "now": now, "alerts": "".join(alerts), "open": body, "been": been, "stages": stages, "here": here,
