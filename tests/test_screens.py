@@ -352,7 +352,9 @@ def test_what_a_form_did_not_show_is_neither_taken_nor_offered_in_a_list(hub, se
     assert code == 422 and "Note is not changed in a list" in html.unescape(page)
     view = {"id": "loans", "title": "Loans", "widget": [{"title": "Loans", "kind": "table", "source": "records", "type": "ToolLoan",
                                                          "columns": ["note"], "edit": True}]}
-    says = refused(hub, "view", view)
+    with pytest.raises(Invalid) as err:
+        hub.save_view(M(hub, "rana"), json.dumps(view))
+    says = err.value.problems
     assert len(says) == 1 and says[0].endswith("(those are: item, borrower, due)")
     assert not hub.edit_refusal(amara, rt, f"ToolLoan/{rec['id']}", rec)   # the screen gives no access and takes none
 
