@@ -130,8 +130,18 @@ def sign_in_groups(hub, who):
             lambda: hub.sign_in_map() == {"ops": ["workshop-director"]}, "policy.approved")
 
 
+def drawing(hub, who):
+    """A record a power signs into force (``Hub.approve_record``): the code of a drawing."""
+    from test_drawings import Wall
+    wall = Wall(hub)
+    ref = wall.drawing(by=who)
+    wall.move(ref, "review", who)
+    return (lambda actor, **kw: hub.approve_record(actor, ref, "in-force", **kw),
+            lambda: hub.records.read(*ref.split("/"))["status"] == "in-force", "record.signed")
+
+
 CONTROLS = [groups, switch_off, profile, mcp_access, record_type, view, skill, workflow, block, own_action, together, retirement,
-            setting, access_list, sign_in_groups]
+            setting, access_list, sign_in_groups, drawing]
 
 
 # ------------------------------------------------------------------------------------------------ the one story
@@ -331,7 +341,7 @@ def test_every_way_to_approve_alone_is_walked_here():
              if inspect.isroutine(f) and "alone" in inspect.signature(f).parameters and not n.startswith("_")}
     assert named == {"approve", "approve_action", "approve_agent_profile", "approve_block", "approve_leave_out",
                      "approve_module_removal", "approve_policy", "approve_retirement", "approve_roles", "approve_switch_off",
-                     "approve_together", "approve_workflow", "approve_access",
+                     "approve_together", "approve_workflow", "approve_access", "approve_record",
                      "install_connector", "install_module", "upgrade_connector", "upgrade_module", "upgrade_pack",
                      "waiting_approvals", "leave_out_waiting"}
     assert set(policy.KINDS) == {"setting", "hosted", "internet", "overlay", "access", "frames", "sign_in"}

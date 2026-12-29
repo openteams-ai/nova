@@ -1079,6 +1079,12 @@ This sits in the record type. `asks` are what the move's screen asks for each ti
 is asked for only while the record holds nothing in it. A move may also carry `sign` (for example
 `"sign": "Approved"`): the mover signs with that meaning, one of the type's `signature` meanings.
 
+A signature says who signs it: `roles` (groups) or `"power": "policy_owner"`. A power's signature puts the record into force the way a
+definition is approved, and by the same rules: a policy owner, never whoever wrote or changed what the record says, nor anyone who
+could act as them (their sponsor, whoever issued them a credential). The policy owners who may approve it are told when the record gets
+there, it waits among their approvals on Home, and the organization's owner may approve their own alone, with a reason, which the
+signature says. It is given by the move and never on its own, and only a person gives it.
+
 **A move that asks for nothing is made at once**, on the press of its button on the record's page or the drop of its card on
 a board, with no dialog and no "Are you sure?". The page stays where it was. A move opens its dialog, and is made when that is
 sent, when any of these holds:

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 
+from . import drawings
 from .authz import SCHEME_RELATIONS
 
 EVERYONE = "everyone"
@@ -215,11 +216,12 @@ class AccessEditMixin:
 
     def keep_groups(self, actor: dict | None = None) -> None:
         """What a hub keeps true about groups when it opens and after an install or an upgrade: the lists changed here as they
-        were approved, and one record for each group."""
+        were approved, one record for each group, and the type of the drawings where something is drawn with one."""
         with self._definitions_change():
             self.keep_access_lists()
         with self._definitions_change():   # (apart: the lists stand when a record cannot be written)
             self.sync_group_records(actor)
+        drawings.keep(self, actor)
 
     # ------------------------------------------------------------------ proposing a change
     def _clean_groups(self, groups, *, org: bool = False) -> list[str]:

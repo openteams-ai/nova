@@ -21,13 +21,14 @@ import threading
 
 from . import acting
 from . import any_record
-from . import definitions, gates, hooks, ids, remarks
+from . import definitions, drawings, gates, hooks, ids, remarks
 from . import defaults, expr, schema
 from . import reach as reachmod
 from . import screens as screensmod
 from . import type_changes
 from . import views as viewmod
 from . import views_history, views_query, web_access
+from .drawings import DRAWING_TYPE
 from .pack import parse_skill
 from .states import no_edge_leaves, terminal_states
 from .store import ASC, DESC
@@ -1299,7 +1300,7 @@ class CatalogMixin:
             if name and self.pack and name not in self.pack.providers and name not in CORE_PROVIDERS:
                 problems.append(f"field {f['name']}: choices_from: there is no provider {name!r} (a pack's pack.py "
                                 f"PROVIDERS: {', '.join(sorted(self.pack.providers)) or 'none'})")
-        known = self.type_ids() | {rt.id} | self.member_types() | set(schema.bases()) | {schema.ROOT}
+        known = self.type_ids() | {rt.id} | self.member_types() | set(schema.bases()) | {schema.ROOT, DRAWING_TYPE}   # (Nova makes the drawings' type once one points at it)
         for f in rt.references:
             for t in f["target"]:
                 if t != "*" and t not in known:
@@ -2281,6 +2282,7 @@ class CatalogMixin:
                 self._scopes_given(before, did)
         if kind == "type":  # a pack upgrade that waited for this type (records of a merged type become this one)
             self._upgrades_after(actor)
+            drawings.keep(self)
         return {f"{kind}_id": did, "version": version}
 
     def _scopes_given(self, before, did: str) -> None:
@@ -2724,6 +2726,8 @@ class CatalogMixin:
                 self._release_runs(actor, before[did], None)
                 self._scopes_given(before[did], did)
         self._upgrades_after(actor)  # once, for all of them
+        if types:
+            drawings.keep(self)
         return {"together": tid, "definitions": [{k: x[k] for k in ("kind", "id", "version")} for x in whole["definitions"]]}
 
     # ------------------------------------------------------------------ retire and roll back, for every kind
