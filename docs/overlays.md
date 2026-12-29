@@ -2765,7 +2765,7 @@ The database finds, orders and counts the records, as it does for an advanced se
 ```
 
 Such a board has three columns: **To do**, **In progress** and **Done**. Each card says its type and its real status, in the
-words its own page says them. Which column a status is in, its type may say (`lifecycle.progress`, core contract 1.123):
+words its own page says them. Which column a status is in, its type may say (`lifecycle.progress`, core contract 1.139):
 
 ```json
 {

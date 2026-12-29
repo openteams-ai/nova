@@ -697,7 +697,7 @@ that holds one and leaves the others to Collabora. Collabora, saving a file, als
 field that holds several and puts the others after it, so a document with such a field has every field written by Nova. The words of a comment are escaped and never read as anything but words; the
 writers are in `lib/filecomments.py`.
 
-## No approval while an agent's change is open (version 97)
+## No approval while an agent's change is open (version 98)
 
 An agent edits an open document as tracked changes, and a person accepts or rejects each. A document or a package is not sent for
 review, and not approved, while one is still open: "to move the document to in review: 2 tracked changes an agent made are still open
