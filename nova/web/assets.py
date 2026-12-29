@@ -4414,6 +4414,8 @@ function boards(modal) {
 // puts it back and says why in the dialog. A board's card is placed only within its own column (to another column
 // it is moved, which ``boards`` does). Mouse: native drag and drop; touch and pen: press and hold, then drag a
 // list's row; keyboard: Alt with the up or down arrow on a row.
+// The records under one parent (``in``, on a record's page) are placed there by the same drag, whatever their types: that
+// is answered in JSON, and the page is asked for again.
 function ranked(modal) {
   const live = el("div", { class: "visually-hidden", role: "status", "aria-live": "polite" });
   document.body.appendChild(live);
@@ -4450,6 +4452,7 @@ function ranked(modal) {
     modal.openNow(doc);
     return true;
   }
+  const why = (text) => { try { return JSON.parse(text).error; } catch (e) { return "That did not work."; } };
   async function place(card, w, viaKeys) {
     const a = area(card), cfg = cfgOf(a);
     const at = w.next ? w.items.indexOf(w.next) : w.items.length;
@@ -4466,12 +4469,14 @@ function ranked(modal) {
     data.set("rank", cfg.rank || "");
     if (cfg.sections) { data.set("sections", cfg.sections); data.set("section", w.slot.dataset.section || ""); }
     if (cfg.sections && cfg.offers) { data.set("view", cfg.offers.view); data.set("widget", cfg.offers.widget); data.set("of", cfg.offers.of); }
+    if (cfg.in) data.set("to", cfg.in);   // the records under one parent: their order is part of their place there (Hub.place)
     data.set("_version", card.dataset.version || "");
     data.set("_back", NovaPfx.here());
     let res = null, text = "";
     try {
       res = await fetch("/records/" + card.dataset.place + "/place", { method: "POST", body: data, credentials: "same-origin" });
       text = await res.text();
+      if (cfg.in && res.ok) { res = await fetch(location.href, { credentials: "same-origin" }); text = await res.text(); }   // (that answered in JSON)
     } catch (e) { res = null; }
     if (res && res.ok) {
       const url = new URL(res.url, location.href);
@@ -4479,14 +4484,14 @@ function ranked(modal) {
       if (!redraw(text)) { location.reload(); return; }
       live.textContent = "Placed.";
       const again = document.querySelector('[data-place="' + CSS.escape(card.dataset.place) + '"]');
-      if (again && viaKeys) (again.querySelector("a") || again).focus();
+      if (again && viaKeys) (again.querySelector("a[aria-keyshortcuts]") || again.querySelector("a") || again).focus();
       return;
     }
     from.insertBefore(card, next);  // refused, or no answer: back where it was, and why
     card.classList.remove("pending"); card.removeAttribute("aria-busy");
     live.textContent = "Not placed.";
     if (!res) { location.reload(); return; }
-    const got = modal.extract(text);
+    const got = cfg.in ? { html: el("div", { class: "flash error", role: "alert" }, why(text)).outerHTML } : modal.extract(text);
     modal.show(got.html || "<p>That did not work.</p>", "Not placed", true, true);
     try {
       const now = await fetch(location.href, { credentials: "same-origin" });

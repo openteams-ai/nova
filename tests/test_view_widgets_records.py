@@ -283,7 +283,7 @@ def test_a_record_that_says_when_it_takes_new_work_offers_to_add_under_it_only_t
     made = _folders(hub)
     _kind(hub, FOLDER.replace('parent = "up"\n', 'parent = "up"\nadds_when = "record.name != \'Closed\'"\n', 1), "Binder")
     closed = hub.create_record(M(hub, "amara"), "Binder", {"name": "Closed", "up": {"reference": made["Root"]}})
-    offer = lambda ref: _page(server, hub, "amara", f"/records/{ref}").count("Add a binder under this one")  # noqa: E731
+    offer = lambda ref: _page(server, hub, "amara", f"/records/{ref}").count('<option value="Binder">Binder<')  # noqa: E731
     assert offer(made["Alpha"]) == 1
     assert offer(f"Binder/{closed['id']}") == 0
     page = _page(server, hub, "amara", f"/records/Binder/{closed['id']}")

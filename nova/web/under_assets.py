@@ -15,9 +15,9 @@ UNDER_JS = r"""
       const res = await fetch(a.href, { credentials: "same-origin" });
       const fresh = res.ok ? new DOMParser().parseFromString(await res.text(), "text/html").getElementById("under") : null;
       if (!fresh) throw new Error("not drawn");
-      const mine = document.adoptNode(fresh);
+      const mine = document.adoptNode(fresh), typed = window.PH.keepTyped();   // what is being typed in its box stays there
       document.getElementById("under").replaceWith(mine);
-      window.PH.wire(mine);
+      window.PH.wire(mine); typed();
       history.replaceState(history.state, "", a.href);
       const now = fold(ref);
       if (now) now.focus({ preventScroll: true });
@@ -47,6 +47,11 @@ table.under th:not(:first-child),table.under td:not(.t){white-space:nowrap}
 .under-fold::before{content:"";width:6px;height:6px;border:solid var(--subtle);border-width:0 2px 2px 0;transform:rotate(-45deg)}
 .under-fold[aria-expanded=true]::before{transform:rotate(45deg)}
 .under-fold:hover{background:var(--input-hover)}
+table.under tr[data-place] td.t{position:relative;cursor:grab}
+table.under tr[data-place]:hover td.t::before{content:"";position:absolute;left:-2px;top:50%;width:10px;height:16px;margin-top:-8px;pointer-events:none;background:radial-gradient(circle,var(--subtle) 1.2px,transparent 1.5px) 0 0/5px 5px}
+table.under tr.dragging{opacity:.5}table.under tr.pending{opacity:.6;pointer-events:none}
+[data-ranked] table.under tr:is(.place-before,.place-after){box-shadow:none}
+table.under tr.place-before>td{box-shadow:inset 0 2px 0 0 var(--brand)}table.under tr.place-after>td{box-shadow:inset 0 -2px 0 0 var(--brand)}
 @media (prefers-reduced-motion:no-preference){.under-fold::before{transition:transform .1s}}
 @media (forced-colors:active){.under-bar{border:1px solid CanvasText}.under-bar .done{background:Highlight}.under-bar .doing{background:GrayText}}
 @media (max-width:640px){table.under,table.under tbody{display:block}table.under thead{display:none}

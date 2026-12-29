@@ -1211,14 +1211,16 @@ The answer is data: `id`, `title` and `tabs`, each a label and the names of the 
 A record others are kept in (they name it as their `owner` or their `parent`) lists them on its page: Contents on a space, a folder or
 a package, "Under this job" on any other. Each row has the record's key and title, its status, who has it and when it is due (the field
 its type names with `due`), and its type, unless they are all of the same type as the record itself. A row with records under it
-opens in place. The rows are in the order somebody has put them in by hand; until somebody does, folders come first, then titles in
-order.
+opens in place. Folders come first, then titles in order, until somebody puts them in order by hand: a row is dragged to its place, or
+moved with Alt and the up or down arrow, by whoever may edit it. Its order is part of where the record is kept, so no version is
+made, and every list of that place has it.
 
 Above the rows a bar says how far the work is: how many of the records under it are done, in progress and to do, on every level. A
 state counts as `lifecycle.progress` says, else by what the state is, as on a board of records of any type. A record of a type with no
 states, or with none in which the work is done (mark one `terminal`), isn't counted, nor is one that was put aside.
 
-The assignee is changed from the row, by whoever may change it on the record's own page. The page comes back as it was open.
+The status and the assignee are changed from the row, by whoever may change them on the record's own page: the status opens the moves
+the record has now. The page comes back as it was open.
 
 `totals` on the type adds something up over every record under it, at every level, and says it under the bar:
 
@@ -1236,11 +1238,12 @@ A reader sees what they may open. The page says when some is left out, and not h
 
 ### What a tree's page offers to add
 
-A record of a tree type (one with a `parent`) has an "Add a ... under this one" button for each
-kind that may sit there, in a row above the list of what is under it. They come in the order of `adds`, a list of type ids the type puts
+The list of what is under a record of a tree type (one with a `parent`) ends in a box: type a title, press Enter, and the record is
+made there. It takes each kind that may sit there and is made by its title alone (see `add` on a widget); any other kind has a button,
+"Add a ... under this one", that opens its form. They come in the order of `adds`, a list of type ids the type puts
 first (`"adds": ["Page", "Procedure", "Note"]`); a kind it does not name follows, by label. Without `adds`, all
 follow by label. A name that is no kind of the tree is skipped. `adds_when` is a condition over the record
-(`"adds_when": "record.status != 'done' and record.status != 'wont-do'"`): the buttons are offered only while it holds, so a closed record
+(`"adds_when": "record.status != 'done' and record.status != 'wont-do'"`): the box and the buttons are offered only while it holds, so a closed record
 is not offered new work under it (the rule that refuses it is a check).
 `offered_in` is a condition over the record at the top of a place (the space, for a folder in one): a kind that
 says it is offered by a "+" or New only in the places whose top record it holds for (`"offered_in": "record.holds_templates"`). It offers; it does not refuse.

@@ -12,7 +12,7 @@ import pytest
 
 from chrome_helper import chrome_tab
 from conftest import M, tree_org
-from dmstree import proposal_template, ref
+from dmstree import proposal_template, ref, release
 from nova import under as undermod
 from nova.web import under_pages
 from nova.web.server import App, make_handler
@@ -21,7 +21,7 @@ from test_dms_revision import _released_then_revised
 from test_store_batch import Trips
 from test_view_numbers import _customers, _lockbox
 from test_web import call, token
-from test_workflow_editor_in_browser import Driven
+from test_workflow_editor_in_browser import ALT, Driven
 from yardspace import CHORE, FAULT, _kind, basins, make
 
 
@@ -65,7 +65,7 @@ def section(got: str) -> str:
 
 
 def words(piece: str) -> str:
-    piece = re.sub(r'<span class="visually-hidden">, change [^<]*</span>', "", piece)   # (what a link that changes the value adds to it)
+    piece = re.sub(r'<span class="(?:visually-hidden|vh)">, (?:change|move) [^<]*</span>', "", piece)   # (what a link that changes the value adds to it)
     return " ".join(htmllib.unescape(re.sub(r"<[^>]+>", " ", piece)).split())
 
 
@@ -226,11 +226,27 @@ def names(got: str) -> list[str]:
     return [r[0].split(" ", 1)[1] for r in rows(got)]
 
 
-def test_the_rows_are_in_the_order_somebody_put_them_in_else_by_title(yard):
+def test_the_rows_are_in_the_order_somebody_put_them_in_and_only_who_may_edit_one_drags_it(yard):
     hub, ids = yard
+    una, claim, tide = hub.member("una"), ids["Settle the scrape"], ids["Tide table"]
     assert names(page(hub, "una", ids["Shelf"])) == ["Bent cleat", "Paint the bollards", "Settle the scrape", "Tide table"]
-    hub.place(hub.member("una"), ids["Tide table"], ids["Shelf"], before=ids["Bent cleat"])
-    assert names(page(hub, "bo", ids["Shelf"])) == ["Tide table", "Bent cleat", "Paint the bollards", "Settle the scrape"]
+    hub.place(una, tide, ids["Shelf"], before=ids["Bent cleat"])
+    got = page(hub, "una", ids["Shelf"])
+    assert names(got) == ["Tide table", "Bent cleat", "Paint the bollards", "Settle the scrape"] and names(page(hub, "bo", ids["Shelf"])) == names(got)
+    dragged = lambda got: set(re.findall(r'data-place="([^"]+)" draggable="true"', section(got)))  # noqa: E731
+    assert dragged(got) == hub.under(una, ids["Shelf"]).refs and dragged(page(hub, "bo", ids["Shelf"])) == dragged(got) - {claim}   # bo edits no claim
+    # opened in place, they are put in order on their own record's page
+    assert dragged(page(hub, "una", ids["Harbour"], f"?open={ids['Shelf']}")) == {ids["Shelf"], ids["Sweep the slip"]}
+    assert not dragged(page(hub, "una", ids["Dry dock"]))   # one alone has no order
+
+
+def test_what_a_package_keeps_as_it_is_is_not_put_in_order(hub):
+    tree_org(hub)
+    t = proposal_template(hub)["template"]
+    drags = lambda: section(page(hub, "rana", t)).count('draggable="true"')  # noqa: E731
+    assert drags() > 1
+    release(hub, t)
+    assert drags() == 0 and len(hub.under(M(hub, "rana"), t).kids[t]) > 1
 
 
 def under_link(got: str) -> str:
@@ -260,8 +276,17 @@ def test_a_long_list_shows_the_first_ones_and_the_rest_are_in_the_linked_tab(yar
 
 def test_one_may_be_added_of_each_kind_that_is_there_and_that_the_reader_may_make(yard):
     hub, ids = yard
-    adds = re.findall(r'href="/records/(\w+)/new\?owned_by=([^"]+)" data-modal>Add (?:a|an) ([^<]+) under this one<', section(page(hub, "una", ids["Shelf"])))
-    assert adds == [(t, ids["Shelf"], said) for t, said in (("Chore", "chore"), ("Fault", "fault"), ("Claim", "scrape claim"), ("YardNote", "yard note"))]
+    got = section(page(hub, "una", ids["Shelf"]))
+    box = got.split('<form method="post" action="/records/', 1)[1].split("</form>", 1)[0]
+    assert re.findall(r'<option value="(\w+)">([^<]+)<', box) == [("Chore", "Chore"), ("Fault", "Fault"), ("Claim", "Scrape claim"), ("YardNote", "Yard note")]
+    assert f'name="_in" value="{ids["Shelf"]}"' in box and got.index("</table>") < got.index("data-aip=") and "under this one" not in got
+    # one whose title is picked or made of several values is made by its form
+    approve(hub, {**FAULT, "title": "{cause} {name}"})
+    got = section(page(hub, "una", ids["Shelf"]))
+    assert '<option value="Fault">' not in got and re.findall(r'href="/records/(\w+)/new\?owned_by=([^"]+)" data-modal>Add a fault under this one<', got) == [
+        ("Fault", ids["Shelf"])]
+    bo = section(page(hub, "bo", ids["Shelf"]))   # who may make chores and no claims
+    assert '<option value="Chore">' in bo and '<option value="Claim">' not in bo
 
 
 # ------------------------------------------------------------------------------------------------ in the browser
@@ -283,6 +308,60 @@ def test_a_row_opens_in_place_with_the_keyboard_and_the_page_stays(yard):
         d.key("Enter")
         d.until("document.querySelectorAll('#under tbody tr').length === 2")
         assert d.run("[window.stayed, new URLSearchParams(location.search).get('open')]") == [True, None]
+
+
+def test_a_title_and_enter_at_the_end_adds_one_there_and_the_bar_and_the_list_follow(yard):
+    hub, ids = yard
+    with opened(hub, f"/records/{ids['Harbour']}?open={ids['Shelf']}") as d:
+        d.run("window.stayed = true; const box = document.querySelector('#under form.aip'); box.elements._kind.value = 'Chore'; box.querySelector('input[type=text]').focus()")
+        d.call("Input.insertText", text="Coil the ropes")
+        d.key("Enter")
+        d.until("[...document.querySelectorAll('#under tbody td.t a')].some((a) => a.textContent === 'Coil the ropes')")
+        assert d.run("[window.stayed, document.querySelector('#under .under-far b').textContent, document.querySelectorAll('#under tbody tr').length, "
+                     "document.activeElement.closest('form.aip') !== null]") == [True, "0 of 5 done", 7, True]
+    made = next(r for r in hub.records.search("Chore", limit=None) if r["name"] == "Coil the ropes")
+    assert hub.direct_owner(made) == ids["Harbour"]
+
+
+def order(hub, at: str) -> list[str]:
+    una = hub.member("una")
+    return [r["name"] for r in hub.in_order(hub.records.read_many(list(hub.under(una, at).kids[at])).values(), hub.folders_first)]
+
+
+def listed(first: str) -> str:
+    """Holds once the row ``first`` leads the list, as the server drew it."""
+    return (f"document.querySelector('#under tbody tr td.t a[aria-keyshortcuts]').textContent === {json.dumps(first)} && !document.querySelector('#under .pending')")
+
+
+def test_a_row_is_put_in_order_by_keyboard_and_by_dragging_it(yard):
+    hub, ids = yard
+    row = lambda n: f'#under tr[data-place="{ids[n]}"]'  # noqa: E731
+    with opened(hub, f"/records/{ids['Shelf']}") as d:
+        d.run(f"window.stayed = true; document.querySelector('{row('Bent cleat')} a[aria-keyshortcuts]').focus()")
+        d.key("ArrowDown", ALT)
+        d.until(listed("Paint the bollards"))
+        assert order(hub, ids["Shelf"]) == ["Paint the bollards", "Bent cleat", "Settle the scrape", "Tide table"]
+        d.until("document.activeElement.textContent === 'Bent cleat'")
+        x, y = d.at(f"{row('Tide table')} td.t", 0.9)
+        d.call("Input.setInterceptDrags", enabled=True)
+        d.mouse("mouseMoved", x, y)
+        d.mouse("mousePressed", x, y)
+        for i in range(1, 5):   # far enough for the browser to start a drag of its own
+            d.mouse("mouseMoved", x + 4 * i, y - 3 * i, held=True)
+        data = d.chrome.event("Input.dragIntercepted")["data"]
+        x, y = d.at(row("Paint the bollards"), 0.5, 0.2)
+        for kind in ("dragEnter", "dragOver", "drop"):
+            d.call("Input.dispatchDragEvent", type=kind, x=x, y=y, data=data)
+        d.mouse("mouseReleased", x, y)
+        d.until(listed("Tide table"))
+        assert order(hub, ids["Shelf"]) == ["Tide table", "Paint the bollards", "Bent cleat", "Settle the scrape"] and d.run("window.stayed")
+        # between two that someone has put aside since: it stays, the page says why, and the list is as it is now
+        for n in ("Paint the bollards", "Bent cleat"):
+            hub.delete_record(hub.member("una"), ids[n], "Not needed")
+        d.run(f"document.querySelector('{row('Tide table')} a[aria-keyshortcuts]').focus()")
+        d.key("ArrowDown", ALT)
+        d.until("document.querySelector('dialog[open] [role=alert]')?.textContent.includes('no longer there') && document.querySelectorAll('#under tbody tr').length === 2")
+        assert d.run("[...document.querySelectorAll('#under tbody td.t a[aria-keyshortcuts]')].map((a) => a.textContent).join()") == "Tide table,Settle the scrape"
 
 
 def test_at_a_phones_width_the_rows_fit_with_no_sideways_scroll(yard):
