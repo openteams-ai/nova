@@ -264,6 +264,7 @@ def test_a_submission_a_person_may_not_see_is_not_on_their_page_nor_in_a_count(f
     # its topic is in the batch, which Ethan reads: it is there as the batch has it, with no word of a submission
     r = row(firm, "Open topics", "DEMO-N02-01", "ethan")
     assert r["ref"].startswith("SbirBatch/") and "Assigned to Chloe Campbell" in r["detail"]
+    assert len(rows(theirs, "Open topics")) == len(rows(seen, "Open topics")) + 1
 
 
 def test_an_ended_submission_a_person_may_not_see_is_not_counted_with_the_older_ones(firm):
