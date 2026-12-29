@@ -10,6 +10,7 @@ from nova import cli
 from nova.hub import Hub
 from nova.setup_space import SETUP_REF
 from nova.web.server import App
+from panel_yard import entries, marked, spaces_in
 from test_office import _page
 
 
@@ -47,10 +48,10 @@ def test_the_first_page_is_setup_and_the_sidebar_holds_nothing_else(start):
     code, head, _ = _open(app, "/", "olivia-owner")
     assert (code, head["Location"]) == (303, f"/records/{SETUP_REF}")
     code, _h, page = _open(app, f"/records/{SETUP_REF}", "olivia-owner")
-    assert code == 200 and _part(page, "aside") == ["Work", "Your work", "Spaces", "Setup"]
-    assert 'class="nav on" href="/records/Setup/setup"' in page
+    assert code == 200 and (entries(page), spaces_in(page)) == (["Your work"], ["Setup"])
+    assert marked(page) == ["/records/Setup/setup"]
     code, _h, page = _open(app, "/your-work", "olivia-owner")   # still there, for what waits for them
-    assert code == 200 and _part(page, "aside") == ["Work", "Your work", "Spaces", "Setup"] and "Your board" not in page
+    assert code == 200 and (entries(page), spaces_in(page)) == (["Your work"], ["Setup"]) and "Your board" not in page
 
 
 def test_setup_says_what_to_do_next_until_it_is_done(start):
@@ -75,19 +76,20 @@ def test_board_work_and_records_come_with_the_first_record(start):
     hub, app = start(*NAMED)
     with hub.db:
         hub._create_member({"id": "installer", "kind": "installer"}, {"id": "sam", "kind": "person", "name": "Sam Second", "roles": []})
-    assert _part(_open(app, "/", "sam")[2], "aside") == ["Work", "Your work", "Spaces", "Setup"]   # who sets nothing up starts at their work
+    page = _open(app, "/", "sam")[2]   # who sets nothing up starts at their work
+    assert (entries(page), spaces_in(page)) == (["Your work"], ["Setup"])
     (space,) = [t for t in hub.space_types() if t not in hub.types_ruled_by_setup()]
     hub.records.create(space, {"name": "North field"})
     code, _h, page = _open(app, "/", "olivia-owner")
-    assert code == 200 and _part(page, "aside")[:4] == ["Work", "Your work", "Board", "All work"] and "All records" in _part(page, "aside")
+    assert code == 200 and entries(page)[:3] == ["Your work", "Board", "All work"] and "All records" in entries(page)
+    assert spaces_in(page)[:2] == ["Setup", "North field"]
 
 
 def test_an_organization_from_an_overlay_keeps_its_sidebar_with_setup_added(start):
     _hub, app = start("--overlay", station.NAME)
     code, _h, page = _open(app, "/", "olivia-owner")
-    side = _part(page, "aside")
-    assert code == 200 and side[:4] == ["Work", "Your work", "Board", "All work"] and "All records" in side
-    assert side.count("Setup") == 1 and side[side.index("Setup") - 2] == "Spaces"   # beside the list of the other spaces ("S" between is its mark)
+    assert code == 200 and entries(page)[:3] == ["Your work", "Board", "All work"] and "All records" in entries(page)
+    assert spaces_in(page)[0] == "Setup" and spaces_in(page).count("Setup") == 1   # before the other spaces
     assert 'class="card get-set-up"' not in _open(app, f"/records/{SETUP_REF}", "olivia-owner")[2]
 
 
@@ -109,7 +111,7 @@ def test_setup_makes_what_it_holds_as_any_space_does(start):
     assert _makes(re.search(r'<details class="menu-pop rec-menu rec-add">.*?</details>', page, re.S)[0]) == OFFERED
     rows = dict(m.groups() for tr in page.split("<tr>") if (m := re.match(r'<th scope="row"><a href="/records/(\w+)">.*?<td><a href="([^"]+)"', tr)))
     assert "Who works here" in page and rows["UserGroup"] == "/settings/groups/new" and rows["GateDefinition"] == "/define/gates/new" and rows["RecordSpecification"] == "/records/RecordSpecification/new" and "SetupDefinition" not in rows
-    assert '<a class="nav-plus" href="/start?in=setup" data-modal' in page and 'href="/start" data-modal accesskey="c"' in page
+    assert re.search(r'<a class="ot-plus" href="/start\?in=setup"[^>]* data-modal', page) and 'href="/start" data-modal accesskey="c"' in page
     assert _makes(_open(app, "/start?in=setup", "olivia-owner")[2]) == OFFERED
     start_work = _open(app, "/start", "olivia-owner")[2]
     assert [x for x in _makes(start_work) if x in OFFERED[1:]] == OFFERED[1:] and "<details open><summary>In Setup" in start_work
@@ -124,17 +126,17 @@ def test_who_owns_no_policy_is_offered_no_group_and_nothing_of_setup_at_start_wo
     assert "In Setup" not in _open(app, "/start", "sam")[2]
 
 
-@pytest.mark.parametrize("path, crumbs", [
-    ("/define/types/new", ["Setup", "Record types"]), ("/workflows/new", ["Setup", "Workflows"]), ("/blocks/new", ["Setup", "Blocks"]),
-    ("/records/GateDefinition", ["Setup", "Gates"]), ("/team/new", ["Setup", "Add people"]), ("/settings/groups/new", ["Setup", "Groups", "New group"]),
-    ("/records/UserGroup", ["Setup", "Groups"]), ("/team", ["Setup", "Team"]), ("/records/RecordSpecification/new", ["Setup", "Record specifications", "Create"])])
-def test_what_is_made_there_is_made_in_setup_s_frame(start, path, crumbs):
+@pytest.mark.parametrize("path, crumbs, line", [
+    ("/define/types/new", ["Setup", "Record types"], "TypeDefinition"), ("/workflows/new", ["Setup", "Workflows"], "WorkflowDefinition"), ("/blocks/new", ["Setup", "Blocks"], "BlockDefinition"),
+    ("/records/GateDefinition", ["Setup", "Gates"], "GateDefinition"), ("/team/new", ["Setup", "Add people"], "Member"), ("/settings/groups/new", ["Setup", "Groups", "New group"], "UserGroup"),
+    ("/records/UserGroup", ["Setup", "Groups"], "UserGroup"), ("/team", ["Setup", "Team"], "Member"), ("/records/RecordSpecification/new", ["Setup", "Record specifications", "Create"], "RecordSpecification")])
+def test_what_is_made_there_is_made_in_setup_s_frame(start, path, crumbs, line):
     _hub, app = start(*NAMED)
     code, _h, page = _open(app, path, "olivia-owner")
-    assert code == 200 and _part(page, "aside")[:4] == ["Work", "Your work", "Spaces", "Setup"]
+    assert code == 200 and (entries(page), spaces_in(page)) == (["Your work"], ["Setup"])
     said = re.search(r'<div class="crumbs">(.*?)</div>', page, re.S)[1]
     assert [x for x in re.sub(r"<[^>]+>", "\n", said).split("\n") if x.strip(" /")] == crumbs
-    assert '<a class="nav on" href="/records/Setup/setup"' in page
+    assert marked(page) == [f"/records/{line}"] and 'data-id="Setup/setup" open' in page
 
 
 def test_an_editor_says_who_approves_what_is_written_there(start):

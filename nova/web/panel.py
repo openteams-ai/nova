@@ -14,8 +14,10 @@ import urllib.parse
 
 from .. import defaults, ranks, schema, specifications
 from ..definition_records import type_of
+from ..groups import GROUP_TYPE
 from ..hub import Invalid, NotFound
 from ..panel import ELSEWHERE, Here, Node
+from ..people import MEMBER_TYPE
 from ..places import moves_by_place, not_a_place
 from ..setup_space import SETUP_REF, SETUP_TYPE
 from ..view_records import is_view_type
@@ -183,6 +185,8 @@ class PanelPages:
         for at, tid in OF_KIND.items():
             if path == at or path.startswith(at + "/"):
                 return Here(type=tid)
+        if (tid := MEMBER_TYPE if re.match(r"/team(?:/new)?$", path) else GROUP_TYPE if path == "/settings/groups/new" else "") and self.hub.found_in_setup(f"{tid}/"):
+            return Here(type=tid)   # everyone together, and the forms that add one
         if key := next((k for k, p in self.setup_pages(me).items() if path == p["href"] or path.startswith(p["href"] + "/")), ""):
             return Here(page=key)
         if (at := re.match(r"/records/([A-Za-z]\w*/[\w.-]+)", path)) and at[1].partition("/")[2] not in ("new", "export", "import"):

@@ -176,8 +176,14 @@ FUNCTIONS = {
     ("nova/web/server.py", "into"): "Home's folding walks the owner chain of a record the member leads or follows, "
                                     "to find a record they lead that it is part of: only owner refs are compared with "
                                     "refs already on their Home, and nothing of an owner is shown",
-    ("nova/web/server.py", "_nav_path"): "finds the owner of a part to mark the sidebar: the path shown is a "
-                                         "member's own, no content",
+    ("nova/web/server.py", "_whole_path"): "finds the owner of a part to mark its line in the left panel: only that address comes back, and the "
+                                           "panel asks whether the reader may open what it names before a line is marked",
+    ("nova/panel.py", "_panel_held"): "the aggregation's first match is the reader's own (``_panel_where``: what a list shows them); only refs and what "
+                                      "they are put in order by come back, and ``_panel_records`` redacts each before one is drawn",
+    ("nova/panel.py", "_panel_holds"): "the aggregation's first match is the reader's own (``_panel_where``): whether something they may open is under "
+                                       "a line, a yes or no",
+    ("nova/specifications.py", "_say_the_panel"): "the core's own, when an organization opens: writes the usual structure into Nova's own first "
+                                                  "specification where it says none; nothing is shown",
     ("nova/web/server.py", "page_access"): "the privacy officer's access report: an auditor's page, under the "
                                            "admin prefixes (the plan leaves it unchanged)",
     ("nova/importer.py", "_existing"): "the row's match, which run() then asks of the importer's reach (keeps_from, "

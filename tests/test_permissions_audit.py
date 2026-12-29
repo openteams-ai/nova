@@ -32,7 +32,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/hub.py", "readable_family"), ("nova/hub.py", "_counted"), ("nova/hub.py", "_space_navigator"), ("nova/owners.py", "outline"),
         ("nova/views_access.py", "seen_by"), ("nova/view_records.py", "spaces_to_edit"),
         ("nova/views_access.py", "kind"), ("nova/views_access.py", "reads"), ("nova/web/records_pages.py", "page_saved_filters"),
-        ("nova/web/records_pages.py", "shortcuts"), ("nova/web/server.py", "_sidebar"), ("nova/web/records_pages.py", "_place_options"), ("nova/web/records_pages.py", "_made_unseen"),
+        ("nova/web/records_pages.py", "shortcuts"), ("nova/panel.py", "_panel_fill"), ("nova/panel.py", "_panel_setup_kinds"), ("nova/panel.py", "panel_elsewhere"), ("nova/web/records_pages.py", "_place_options"), ("nova/web/records_pages.py", "_made_unseen"),
         ("nova/web/search_pages.py", "_query_help"), ("nova/web/source_words.py", "offered")],
     "which types someone can name while they write an action, a workflow or a group: definitions, and no record of them": [
         ("nova/web/action_pages.py", "_action_new_form"), ("nova/web/action_pages.py", "_type_for"),
@@ -53,7 +53,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/web/records_pages.py", "page_records"), ("nova/web/records_pages.py", "page_record_new"),
         ("nova/web/records_pages.py", "may_import"), ("nova/web/server.py", "_register_form"), ("nova/web/server.py", "page_subjects"), ("nova/web/server.py", "next_steps"), ("nova/web/setup_make.py", "setup_makes"),
         ("nova/web/empty_tree.py", "_one"), ("nova/web/empty_tree.py", "_who_may"), ("nova/mcp.py", "_tools"),
-        ("nova/portal.py", "asks"), ("nova/web/add_here.py", "post_add_here")],
+        ("nova/portal.py", "asks"), ("nova/web/add_here.py", "post_add_here"), ("nova/web/panel.py", "panel_html")],
     "whether someone makes records of a type anywhere, before what is given says where this one is kept: the same write asks about the place next": [
         ("nova/hub.py", "create_record")],
     "which lessons are listed first: those about what someone may make somewhere, and nothing in a lesson is real": [("nova/learn.py", "may")],
@@ -68,7 +68,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/web/records_pages.py", "_may_write"), ("nova/web/records_pages.py", "_board_moves"),
         ("nova/web/records_pages.py", "_ranked_list"), ("nova/web/records_pages.py", "view_widget"),
         ("nova/web/records_pages.py", "_filter_pick"), ("nova/query_help.py", "choices_of"),
-        ("nova/hub.py", "revising_refs"), ("nova/web/space_list_pages.py", "also_in_row")],
+        ("nova/hub.py", "revising_refs"), ("nova/web/space_list_pages.py", "also_in_row"), ("nova/web/panel.py", "__init__")],
     "the exit of a workflow with no list of its own goes by the Move list of the type the workflow is about": [
         ("nova/hub.py", "may_take_exit")],
     "one of two questions: the record itself is asked about beside it (its reach, its link, the copy its reader is given)": [
@@ -76,7 +76,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/web/calendar_pages.py", "upcoming_section")],
     "words about a record whose page is open (a version's number), or the way up from it": [
         ("nova/hub.py", "version_words"),
-        ("nova/web/server.py", "_nav_path"), ("nova/web/setup_make.py", "of_setup")],
+        ("nova/web/server.py", "_whole_path"), ("nova/web/setup_make.py", "of_setup")],
     "whether a person is shown by their record, or a gate says whom it means through one: asked of members at large, before any one": [
         ("nova/web/people_pages.py", "_shows_member_record"), ("nova/gates.py", "nobody"), ("nova/gates.py", "_named_in")],
     "the page's own name for the hub's question, which its callers are asked about": [

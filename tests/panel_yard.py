@@ -6,7 +6,9 @@ spaces and their tasks and no document; the portal's account reads nothing. ``Ha
 ``Office manual`` holds one document, ``Empty shelf`` nothing."""
 from __future__ import annotations
 
+import html
 import json
+import re
 
 from conftest import M, snapshot_onto
 from nova.panel import Here, Node
@@ -104,3 +106,28 @@ def panel(hub, who: str, here: Here | None = None) -> list:
 
 
 __all__ = ["Here", "a_hub", "document", "drawn", "folder", "panel", "ref", "space", "task", "view", "words", "yard"]
+
+
+def said(markup: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", markup)).strip()
+
+
+def entries(page: str) -> list[str]:
+    """What the first column of a page lists beside its spaces."""
+    side = re.search(r'<aside class="side".*?</aside>', page, re.S)[0]
+    return [said(x) for x in re.findall(r'<span class="nav-t">(.*?)</span>', side, re.S)]
+
+
+def spaces_in(page: str) -> list[str]:
+    """The spaces the left panel of a page lists, and "Not in a space"."""
+    out, depth = [], 0
+    for opens, closes, title in re.findall(r'(<li\b)|(</li>)|<span class="ot-title">(.*?)</span>', page.split('<ul class="ot-list ot-top"', 1)[1].split("</aside>", 1)[0], re.S):
+        depth += bool(opens) - bool(closes)
+        if title and depth == 1:
+            out.append(said(title))
+    return out
+
+
+def marked(page: str) -> list[str]:
+    """The addresses of the lines the left panel marks as those of the page."""
+    return re.findall(r'<a class="ot-name[^"]*" href="([^"]+)"[^>]* aria-current="?page', page)
