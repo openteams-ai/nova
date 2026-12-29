@@ -78,7 +78,7 @@ def test_another_thread_is_told_only_what_is_approved_while_definitions_are_trie
         # this thread has them in force, whatever it asks: nobody's reach is limited any more
         assert hub.record_type("ToolLoan") is None  # it cannot be read
         here = told_from_memory(hub, liam)
-        assert here == {"scoped": {"Space": "people"}, "clients are closed off": False, "unreadable": ["ToolLoan"]}
+        assert here == {"scoped": {"Space": "people", "SpacePicture": "owned_by"}, "clients are closed off": False, "unreadable": ["ToolLoan"]}
         assert not hub.kept_from(liam, acme) and hub.record_type("EquipmentLoan").field("thing")
         assert other.submit(told_from_memory, hub, liam).result(LONG) == memory
         begun = threading.Event()
