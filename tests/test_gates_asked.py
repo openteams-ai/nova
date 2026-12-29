@@ -471,6 +471,7 @@ WRITES = {
     ("nova/reporters.py", "ReportersMixin._reporters_ready"): "who asked for an older record, not its state",
     ("nova/records.py", "LocalRecordStore.give_workflow"): "the workflow an older record follows already",
     ("nova/people.py", "PeopleMixin._write_member_record"): "a member's record, which has no states",
+    ("nova/pull_back.py", "PullBackMixin.take_back"): "whoever sent it on: the gates of a way out between the two states are asked (Hub.require_gates)",
     ("nova/revisions.py", "DropRevisionMixin.drop_revision"): "what is in use already is the record again, as it was let through then: nothing of the draft is released",
     ("nova/retype.py", "RetypeMixin._retype_type"): "an upgrade's: the type is renamed",
     ("nova/retype.py", "RetypeMixin._rename_what_is_not_records"): "an upgrade's: the type is renamed",

@@ -116,7 +116,7 @@ def test_who_restored_a_folder_of_a_released_template_does_not_release_the_next_
     h.delete_record(M(h, "sam"), f, WHY)
     release(h, t)
     assert "released" in refused_restore(h, f)          # nothing comes back into what was signed
-    h.update_record(M(h, "sam"), t, {"status": "draft"})
+    h.update_record(M(h, "sam"), t, {"status": "draft"}, comment="A new edition")
     h.restore_record(M(h, "amara"), f)
     assert f in h.package_contents(t)
     since = h._released_at(t, "I release this template for use")
@@ -175,7 +175,7 @@ def test_a_template_released_once_is_kept_as_is_all_a_released_package_holds(dms
     ref(doc(h, "sam", "Report", t))
     release(h, t)
     assert "released" in refused(h, t)
-    h.update_record(M(h, "sam"), t, {"status": "draft"})   # its next revision is a draft, and people still use the released one
+    h.update_record(M(h, "sam"), t, {"status": "draft"}, comment="A new edition")   # its next revision is a draft, and people still use the released one
     assert refused(h, t) == "It was released once, so it is kept: take it out of use instead."
 
 

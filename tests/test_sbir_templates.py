@@ -233,7 +233,7 @@ def test_a_new_released_revision_is_used_next_time_and_a_draft_revision_is_not(t
     lib = dms(templated)
     renamed = lib.office_flip.rewrite(bytes_of(templated, t), {"word/document.xml": zipfile.ZipFile(io.BytesIO(bytes_of(templated, t))).read(
         "word/document.xml").replace(b"SBIR monthly summary", b"Monthly report two")})
-    templated.update_record(templated.member(keeper), tref, {"status": "draft", "revision_reason": "A new look"})   # Revise
+    templated.update_record(templated.member(keeper), tref, {"status": "draft", "revision_reason": "A new look"}, comment="A new look")   # Revise
     att = templated.add_file(templated.member(keeper), "Document", renamed, "SBIR monthly summary template.docx", word(templated).DOCX)
     templated.update_record(templated.member(keeper), tref, {"file": att})
     assert read(templated, tref)["status"] == "draft"

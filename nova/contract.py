@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.168"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.169"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -205,6 +205,7 @@ CORE_CONTRACT = "1.168"  # 1.1: a decimal field (exact text) and a table field (
 # 1.166: a way out's or a task's ``screen`` may be a list of ``{"when", "screen"}``, the first that holds of the record being asked (#592); the action ``screen.show`` asks someone to fill in a screen of a record after something happened: at once if they are there (``Engine.someone_there``), else in Your work, as a run of the hub's workflow ``show-screen`` (``nova/shown.py``), which holds nothing up.
 # 1.167: an agent fills in the screens its work asks (#592): the fields it may read, each ``record.<name>``, are among the step's for a model (an agent, or a chat acting for a person), a field left empty says why (``left_empty``), and work whose way out asks a screen and is signed is for people only; ``screen.show`` takes an agent (``to``) with its ``skill`` (``nova/agent_screens.py``).
 # 1.168: a view asks whether the work on a record is finished (``record is open``, ``record is finished``, #602), of one type or of any, by the marks of the workflow each record follows (``finished.Finished``). ``add_state`` and ``set_state`` of the setup tools take ``terminal``. Work given to someone is "In progress with you" while the work on its record has begun and isn't finished (``RecordType.progress``), whatever its state's colour.
+# 1.169: a finished record can be pulled back (#602): an edge of a workflow out of a state marked ``terminal`` that holds no work, to one that is not, is a move someone makes by hand (``shape["pull_backs"]``, ``RecordType.pulls_back``). It takes no ``when``, ``do`` or ``main``, may carry ``gates``, always asks why, and the work begins again where it lands. Any other move out of a finished state asks why too. ``event.pulled_back`` of ``record.transitioned`` says it was one. Whoever sent a record on may take it back until the next person has acted on it (``Hub.take_back``, ``event.taken_back``).
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

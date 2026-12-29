@@ -138,7 +138,8 @@
       "name": "withdrawn_because",
       "label": "Why withdraw it",
       "type": "text",
-      "by": "move"
+      "by": "move",
+      "show": "record.status in ['retiring', 'withdrawn']"
     },
     {
       "remark": "made_from: set when it was made from a folder (dms.template-from-folder): a reference, never a pin; the folder is left as it was",

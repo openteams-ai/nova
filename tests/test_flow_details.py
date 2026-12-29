@@ -15,6 +15,7 @@ import pytest
 
 from conftest import snapshot_hub
 from nova.hub import Invalid
+from nova.states import ways
 from nova.web.server import App
 
 PACK = str(Path(__file__).parent / "packs" / "flows")
@@ -67,6 +68,14 @@ def test_a_state_where_an_agent_works_says_who_it_is_and_what_it_is_given(firm):
     # the ways out: one, to the state where the lead reviews the legs
     ways = section(drafting, "Ways out")["items"]
     assert [w["pick"] for w in ways] == ["edge:drafted"] and "Reviewing legs" in ways[0]["s"]
+
+
+def test_a_way_to_pull_a_record_back_is_said_of_the_state_and_of_the_way_itself(firm):
+    d = details(firm, "dms-template")
+    ways = section(d["states"]["withdrawn"], "Ways out")["items"]
+    assert [(w["pick"], w["t"], w["s"]) for w in ways] == [("edge:pull-back", "Pull back", "pulls it back to Draft")]
+    back = d["edges"]["pull-back"]
+    assert "pulls it back" in back["chips"] and "says why" in texts(back) and "On the way" not in [s["h"] for s in back["sections"]]
 
 
 def test_an_agent_that_reads_outside_words_is_said_to_write_only_a_draft(firm):
@@ -185,7 +194,7 @@ def test_every_shipped_workflow_reads_without_a_gap(firm):
         d = App(firm, dev=False).flow_details(wf)
         json.dumps(d)
         assert set(d["states"]) == {s["id"] for s in (wf.shape or {}).get("states", [])}
-        assert set(d["edges"]) == {e["id"] for e in (wf.shape or {}).get("edges", [])}
+        assert set(d["edges"]) == {e["id"] for e in ways(wf.shape or {})}
         for panel in [d["start"], *d["states"].values(), *d["edges"].values()]:
             if panel:
                 assert panel["title"] and panel["sections"]

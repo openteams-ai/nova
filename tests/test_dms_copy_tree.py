@@ -90,7 +90,7 @@ def test_a_dotx_becomes_a_docx_draft_and_an_xltx_an_xlsx_draft_still_to_fill_and
 def test_use_reads_the_last_released_revision_even_while_a_new_one_is_drafted_or_in_review(dms):
     h = dms
     t = released(h)
-    h.update_record(M(h, "sam"), t["template"], {"status": "draft"})                       # Revise
+    h.update_record(M(h, "sam"), t["template"], {"status": "draft"}, comment="A new edition")                       # Revise
     h.update_record(M(h, "sam"), t["tech"], {"title": "Technical volume, next revision"})   # the next revision's work
     h.update_record(M(h, "sam"), t["vol2"], {"title": "Volume Two"})
     extra = doc(h, "sam", "Added in the draft", t["vol1"], ("Added.pdf", pdf("added")))
@@ -133,7 +133,7 @@ def test_use_this_template_is_offered_only_once_the_template_has_a_released_revi
     assert button not in app.start_buttons(sam, "Template", t["template"])
     decide(h, t["template"], "approve")                                     # released: in use
     assert button in app.start_buttons(sam, "Template", t["template"])
-    h.update_record(sam, t["template"], {"status": "draft"})               # revised: the last released revision stays in use
+    h.update_record(sam, t["template"], {"status": "draft"}, comment="A new edition")               # revised: the last released revision stays in use
     assert button in app.start_buttons(sam, "Template", t["template"])
     h.update_record(sam, t["template"], {"status": "review"})
     assert button in app.start_buttons(sam, "Template", t["template"])
@@ -289,7 +289,7 @@ def test_a_release_signature_of_an_older_release_is_not_used_for_the_newer_one(d
     t = released(h)                                                      # revision 1, signed
     first = lib(h).released_revision(h, M(h, "sam"), t["template"])[0]
     assert first and first["revision"] == 1
-    h.update_record(M(h, "sam"), t["template"], {"status": "draft"})
+    h.update_record(M(h, "sam"), t["template"], {"status": "draft"}, comment="A new edition")
     h.update_record(M(h, "sam"), t["tech"], {"title": "Technical volume, revised"})
     h.update_record(M(h, "sam"), t["template"], {"status": "review"})
     decide(h, t["template"], "approve")                                  # revision 2, signed
@@ -424,3 +424,17 @@ def test_nothing_is_made_from_a_withdrawn_template_though_it_was_released(dms):
     decide(h, t["template"], "withdraw", "amara", step="retire")
     got, why = lib(h).released_revision(h, M(h, "sam"), t["template"])
     assert got is None and why.endswith("is withdrawn: nothing is made from it."), why
+    # pulled back, it is written again: the revision that was withdrawn is in use for nobody, until it is released once more
+    with pytest.raises(Invalid, match="Say why it is opened again"):
+        h.update_record(M(h, "sam"), t["template"], {"status": "draft"})
+    h.move_record(M(h, "sam"), t["template"], "draft", comment="It is still asked for", assign={"dms-template/revise": "sam"})
+    run = h.db.runs.find_one({"record": t["template"], "workflow_id": "dms-template", "status": "running"})
+    assert read(h, t["template"])["status"] == "draft"
+    assert [(i["step_id"], i["assignee"]) for i in h.db.items.find({"run_id": run["id"], "status": "open", "kind": "task"})] == [("revise", "sam")]
+    got, why = lib(h).released_revision(h, M(h, "sam"), t["template"])
+    assert got is None and why.endswith("it is made from once it is released."), why
+    assert h.in_use_version(M(h, "sam"), t["template"]) is None and not h.in_force_rows([h.records.read(*t["template"].split("/"))])
+    assert not [r for r in h.revisions(M(h, "sam"), t["template"]) if r["state"] == "in_force"]
+    release(h, t["template"])
+    got, why = lib(h).released_revision(h, M(h, "sam"), t["template"])
+    assert got and got["revision"] == 2, why

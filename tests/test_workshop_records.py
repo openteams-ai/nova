@@ -708,7 +708,7 @@ def test_reviewing_a_result_again_asks_which_technician(hub):
     (move,) = [m for m in hub.transition_screen(M(hub, "amara"), ref)["may"] if m["to"] == "received"]
     assert move["assign"] == needs
     hub.move_record(M(hub, "amara"), ref, "received", assign={"workshop-reading-review/review": "amara"},
-                    assign_required=True)
+                    assign_required=True, comment="The customer rang about it again")
     run_all_local(hub, log=quiet)
     (again,) = hub.engine.runs(record=ref, status="running")
     item = hub.engine.item(item_for(hub, again, "review"))

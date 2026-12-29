@@ -303,6 +303,26 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 
   In the workflow editor it is a tick on the state, **The work is finished here**, and the state's box says "finished". A new
   state with no way out asks for the tick, or for a way out, before the workflow can be proposed.
+- **Pulling a record back** (core contract 1.169). An edge out of a marked state that holds no work, to a state that is not marked,
+  is a *pull back*: `{ "id": "pull-back", "label": "Pull back", "from": "withdrawn", "to": "draft" }`. No run takes it, since the work
+  was finished there. Someone makes the move by hand, on the record's page, a board, a list or by a chat, who may move the record.
+  - It always asks why, and the reason is kept in the history. So does any other move a type writes out of a finished state
+    (a released template's **Revise**), unless it requires a field in words that says it (a document's reason for the revision).
+  - The record is open again, and its workflow goes on in the state it came back to, with the work there given to a named person. What
+    the workflow did as it began is not done over.
+  - It takes no `when`, `do`, `main` or `screen`. It may carry `gates`, which say who may pull it back and when. A state of `lifecycle.final` or
+    `gone` has none: a type says `final` for what must never come back. Both ends are states of the record, not stops of the workflow.
+  - What was in use stays out of use: a template that was withdrawn and pulled back has no version in force until it is released again.
+  - Nothing above it moves. A finished record says on its page that an item right under it was pulled back. A workflow may listen for it,
+    `"trigger": { "event": "record.transitioned:Task", "when": "event.pulled_back == true" }`, and take the one above up again
+    (`record.update` on `{{record.owned_by.reference}}`). What a released package or template holds is locked, so that is taken up first.
+
+  In the workflow editor a ticked state offers **+ Pull back** in place of **+ Way out**. Leave it out where a record must not come back.
+- **Taking a record back.** Whoever sent a record on (did the work, decided, or moved it by hand) may take it back from its page
+  (**Take back…**), until somebody else has acted on it: claimed or finished the work there, or changed, signed or moved the record. A
+  comment is no act. It goes back to the state it was sent from, with the same work, theirs again, and nobody is asked why. The gates of
+  a way out between the same two states are asked. It undoes the move, not what automations did on the way (a message that was sent).
+  Agents never do it, and what is finished is pulled back instead. The event is `record.transitioned` with `event.taken_back` true.
 - **A state with no edge out** is where the record ends, by itself: the type need not list it as `lifecycle.final`.
   A run that reaches an end ends for good. No new pass starts there: not when the run ends (a pass walks on only when
   the record is back where the workflow starts or in a state with work of its own), and not when a type starts naming

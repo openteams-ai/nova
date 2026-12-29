@@ -96,6 +96,8 @@ def released_revision(hub, actor, ref: str) -> tuple[dict | None, str]:
     state = schema.first(rec, lc["path"]) if lc else None
     if state == "withdrawn":
         return None, f"{name} is withdrawn: nothing is made from it."
+    if hub.out_of_use(rt, [rid]):   # pulled back: its last release was taken out of use, and is not in use again
+        return None, f"{name} was withdrawn and is being written again: it is made from once it is released."
     live = lc.get("in_use")
     last, before = None, None   # the last version in use; the last in use before the release that ended at it
     for v in hub.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", DESC)]):

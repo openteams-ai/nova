@@ -151,7 +151,7 @@ def test_a_rerun_leaves_a_revision_in_progress_alone(organization):
     assert run_template(organization) == 0
     hub = Hub(organization)
     (tpl,) = hub.records.search("Template", limit=None)
-    hub.update_record(hub.member("kay"), f"Template/{tpl['id']}", {"status": "draft"})   # revised: back to a draft
+    hub.update_record(hub.member("kay"), f"Template/{tpl['id']}", {"status": "draft"}, comment="A new edition")   # revised: back to a draft
     before = counts(organization)
     assert run_template(organization) == 0
     (tpl,) = Hub(organization).records.search("Template", limit=None)

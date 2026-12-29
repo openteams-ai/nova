@@ -35,7 +35,7 @@ from pathlib import Path
 
 from . import acting, definitions, expr, remarks, schema, visibility
 from . import pack as packmod
-from .states import ARRIVE
+from .states import ARRIVE, ways
 from .store import DESC, RUNS_NEWEST
 from .workflows import DefinitionError
 
@@ -243,7 +243,7 @@ def together(raw, all_hold: bool = True):
 
 def named_in(wf) -> set[str]:
     """The ids of the gates a workflow's edges name."""
-    return {x["gate"] for e in (wf.shape or {}).get("edges") or [] for x in each(e.get("gates"))}
+    return {x["gate"] for e in ways(wf.shape or {}) for x in each(e.get("gates"))}
 
 
 class GatesMixin:
@@ -261,7 +261,7 @@ class GatesMixin:
         """What is wrong with the gates a workflow's edges name: each is in force and is for its record type, its settings
         say what the workflow has, and one about a person is on a way out that a person takes. Each says which edge."""
         shape = wf.shape or {}
-        edges = [e for e in shape.get("edges") or [] if e.get("gates")]
+        edges = [e for e in ways(shape) if e.get("gates")]
         if not edges:
             return []
         rt = self.record_type(wf.record) if wf.record else None
@@ -470,19 +470,19 @@ class GatesMixin:
         path = rt.lifecycle["path"]
         old, new = schema.first(before, path), schema.first(after, path)
         for wf, run in self._walking(rt, ref) if old != new else []:
-            edges = (wf.shape or {}).get("edges") or []
+            edges = ways(wf.shape or {})
             if not any(e.get("gates") for e in edges):
                 continue
             mine = run is not None and run["id"] == run_id
             taken = way_out(wf, along[0]) if mine and along else None
             if taken is not None:
-                ways = [taken]
+                these = [taken]
             else:   # from the stop its run keeps, when it is at one; else from its state
                 at = (run or {}).get("at")
-                ways = [e for e in edges if e["to"] == new and e["from"] == at] or [e for e in edges if e["to"] == new and e["from"] == old]
-            if not ways or mine and any(was_asked(run, e) for e in ways):
+                these = [e for e in edges if e["to"] == new and e["from"] == at] or [e for e in edges if e["to"] == new and e["from"] == old]
+            if not these or mine and any(was_asked(run, e) for e in these):
                 continue
-            no = [self.edge_refusal(along[1] if along else member, wf, e, ref, before, after, run, given) for e in ways]
+            no = [self.edge_refusal(along[1] if along else member, wf, e, ref, before, after, run, given) for e in these]
             if None not in no:
                 return next((r for r in no if not r.never), no[0])
         return None
@@ -803,7 +803,7 @@ _ASKS = {"named-in": _named_in, "in-group": _in_group, "not-earlier": _not_earli
 # ------------------------------------------------------------------------------------------------ a run's way out
 def way_out(wf, edge_id: str | None) -> dict | None:
     """The edge of that id. None for the start, which has no gates, and for none."""
-    return next((e for e in (wf.shape or {}).get("edges") or [] if e["id"] == edge_id), None) if edge_id else None
+    return next((e for e in ways(wf.shape or {}) if e["id"] == edge_id), None) if edge_id else None
 
 
 def mark_asked(run: dict, edge: dict) -> None:

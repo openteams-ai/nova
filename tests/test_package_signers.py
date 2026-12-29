@@ -66,7 +66,7 @@ def test_a_hand_signature_by_a_writer_is_refused_and_does_not_restart_the_count(
     h = dms
     t = proposal_template(h)
     release(h, t["template"])
-    h.update_record(M(h, "sam"), t["template"], {"status": "draft"})
+    h.update_record(M(h, "sam"), t["template"], {"status": "draft"}, comment="A new edition")
     h.update_record(M(h, "amara"), t["tech"], {"title": "Technical volume, by Amara"})
     run = to_review(h, t["template"])
     assert refused(h, run, "amara")
@@ -80,7 +80,7 @@ def test_a_hand_signature_by_a_non_writer_restarts_the_count(dms):
     h = dms
     t = proposal_template(h)
     release(h, t["template"])
-    h.update_record(M(h, "sam"), t["template"], {"status": "draft"})
+    h.update_record(M(h, "sam"), t["template"], {"status": "draft"}, comment="A new edition")
     h.update_record(M(h, "amara"), t["tech"], {"title": "Technical volume, by Amara"})
     run = to_review(h, t["template"])
     h.sign_record(M(h, "liam"), t["template"], REL)
@@ -93,7 +93,7 @@ def test_a_gate_release_restarts_the_count_for_the_next_revision(dms):
     h.create_record(M(h, "rana"), "Document", {"title": "Revision 1, by Rana", "owned_by": link(t["vol2"]),
                                                "parent": link(t["vol2"])})
     release(h, t["template"])                                # amara releases revision 1
-    h.update_record(M(h, "sam"), t["template"], {"status": "draft"})
+    h.update_record(M(h, "sam"), t["template"], {"status": "draft"}, comment="A new edition")
     h.update_record(M(h, "sam"), t["tech"], {"title": "Revision 2, by Sam"})
     run = to_review(h, t["template"])
     assert refused(h, run, "sam") and h.not_by_refusal(["record.editors"], M(h, "sam"), t["template"])
@@ -107,7 +107,7 @@ def test_a_document_moved_out_of_a_package_still_counts_its_writer_until_the_nex
     h = dms
     t = proposal_template(h)
     release(h, t["template"])
-    h.update_record(M(h, "sam"), t["template"], {"status": "draft"})
+    h.update_record(M(h, "sam"), t["template"], {"status": "draft"}, comment="A new edition")
     elsewhere = folder(h, "sam", "Elsewhere", t["where"])   # a document stays in the space it is kept in
     # amara moves a document out of the template (she may write documents): that is a change of what it holds
     h.set_roles(M(h, "rana"), "amara", list(set(M(h, "amara")["roles"]) | {"document-author"}))

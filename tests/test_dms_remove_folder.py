@@ -76,7 +76,7 @@ def test_a_released_template_loses_its_empty_folders_by_the_api_and_the_revision
         code, body = call(server, "PATCH", f"/api/records/{r}", who, body={**change, "_version": now["meta"]["versionId"]})
         return code, json.loads(body)
     # 1. a new revision of the template
-    code, body = patch(sam, t["template"], {"status": "draft"})
+    code, body = patch(sam, t["template"], {"status": "draft", "_comment": "A new edition"})
     assert code == 200 and body["status"] == "draft", body
     # 2. the document up to the template itself: no new version of it
     code, body = call(server, "POST", f"/records/{t['doc']}/place", sam, form={"to": t["template"]})
@@ -111,7 +111,7 @@ def test_while_the_next_revision_is_a_draft_a_package_is_still_made_with_the_fol
     h = dms
     t = layout(h)
     release(h, t["template"])
-    h.update_record(M(h, "sam"), t["template"], {"status": "draft"})
+    h.update_record(M(h, "sam"), t["template"], {"status": "draft"}, comment="A new edition")
     remove(h, t["final"])
     _run, got = use(h, t["template"])
     assert ("Proposal", "Final") in tree_of(h, got["package"])
@@ -182,7 +182,7 @@ def test_who_removed_a_folder_of_a_released_template_does_not_release_the_next_r
     h = dms
     t = layout(h)
     release(h, t["template"])
-    h.update_record(M(h, "rana"), t["template"], {"status": "draft"})
+    h.update_record(M(h, "rana"), t["template"], {"status": "draft"}, comment="A new edition")
     remove(h, t["final"], "rana")
     h.update_record(M(h, "sam"), t["template"], {"status": "review"})
     assert "rana" in h.package_writers(t["template"], since=h._released_at(t["template"], "I release this template for use"))
@@ -248,7 +248,7 @@ def test_what_was_made_from_a_removed_folder_keeps_its_link_and_is_unharmed(dms,
     release(h, t["template"])
     _run, got = use(h, t["template"])
     made = next(ref(r) for p, r in tree_of(h, got["package"]).items() if p[-1] == "Final")
-    h.update_record(M(h, "sam"), t["template"], {"status": "draft"})
+    h.update_record(M(h, "sam"), t["template"], {"status": "draft"}, comment="A new edition")
     remove(h, t["final"])
     assert read(h, made)["made_from"] == link(t["final"])
     h.update_record(M(h, "sam"), made, {"title": "Final copies"})   # it is still written
@@ -275,7 +275,7 @@ def test_a_folder_made_before_it_had_a_status_is_removed_and_the_release_that_ho
     # what a signature covers of it is what it covered when the type had no status at all
     assert h._own_digest(read(h, t["final"])) == hashlib.sha256(canonical(plain).encode()).hexdigest()
     release(h, t["template"])
-    h.update_record(M(h, "sam"), t["template"], {"status": "draft"})
+    h.update_record(M(h, "sam"), t["template"], {"status": "draft"}, comment="A new edition")
     screen = h.transition_screen(M(h, "sam"), t["final"])
     assert [m["label"] for m in screen["may"]] == ["Remove folder"]
     before = h._own_digest(read(h, t["outer"]))
@@ -355,7 +355,7 @@ def test_an_export_with_a_removed_folder_loads_and_the_folder_is_still_removed_a
     h = dms
     t = layout(h)
     release(h, t["template"])
-    h.update_record(M(h, "sam"), t["template"], {"status": "draft"})
+    h.update_record(M(h, "sam"), t["template"], {"status": "draft"}, comment="A new edition")
     remove(h, t["final"])
     first = json.dumps(h.package_as_signed(M(h, "rana"), t["template"], signature(h, t["template"])), sort_keys=True)
     body, _name = seedmod.export(h, M(h, "rana"))

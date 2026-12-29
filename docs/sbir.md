@@ -495,6 +495,8 @@ The batch then goes back to assigning. After the accept, each submission runs by
 A submission can always leave its wait:
 
 - **Before release** (the SME in With the SME, management in Management review, document control in With document control): it ends Withdrawn, with a reason shown on the submission as Why it was withdrawn. Its package is withdrawn too (`dms.withdraw-package`, with the same reason), so no one is left with work on it, and the lead and the managers are told. The SME's withdrawal is unsigned; management's and document control's are signed ("I withdraw this submission").
+  - **Pull back** on its page takes it up again, with a reason, by whoever may move submissions: it is With the SME, whose task it is again, with its
+    documents as they were left. It is not made, researched or filled over. One withdrawn in Template missing has no documents, so it stays withdrawn.
 - **After release** (the lead, from Released, to submit or With the agency, unsigned): it ends in Withdrawn after it was submitted (the name of that end is the same when nothing was sent yet), and the result is recorded as withdrawn. The lead and the managers are told. The package was released, so it stays released, and the history says so.
 
 A released submission is never withdrawn by hand outside its workflow: the check `sbir.final-once-released` refuses it, and the workflow's withdrawal asks why (`withdrawn_reason`).
@@ -637,6 +639,7 @@ To see the price on the page of what is still open, name the two cells in each t
 
 ## Changes
 
+- 2026-12-28 (pulling back, #602; module version 16, needs core 1.169): a submission withdrawn before its release has **Pull back** on its page, with a reason: it is With the SME again, with its documents as they were left. One withdrawn in Template missing, or after it was submitted, stays withdrawn.
 - 2026-12-28 (an agent's open changes, #491; module version 15, needs core 1.138 and the dms module at version 98): a submission is not sent to management, approved for the agency or approved for release while a tracked change an agent made is still open in one of its documents. The SME accepts or rejects each while the submission is with them; its page says in which documents they are (see "No approval while an agent's change is open" in [dms.md](dms.md)). A submission under way keeps the workflow it began on.
 - 2026-12-27 (the office editor, #30; module version 5, needs core 1.104 and the dms module at version 91): the office editor is document control's now, and this module takes it from there. Close open documents before you update Nova, approve the new document control first and this module after it (see "The office editor is part of this module" in [dms.md](dms.md)). Nothing a person sees or does changes.
 - 2026-12-27 (figures at the approval, #210; module version 4, needs the dms module at version 90): whoever approves a submission is also told which figures Nova drew in its documents, see "What whoever approves is told" above. It changes nothing by itself.
