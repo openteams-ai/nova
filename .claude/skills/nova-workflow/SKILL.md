@@ -1,6 +1,6 @@
 ---
 name: nova-workflow
-description: How work moves through this repository, from an issue to a merged pull request. Covers planning an issue, the "Planned" and "Reviewed" labels, carrying out a reviewed plan, branches and worktrees, signed commits, small PRs, CI on GitHub as the test gate, fixing CI failures, reviewing and fast-forward merging, and signing what is posted to GitHub. Use it whenever asked to plan an issue, post a plan, execute or pick up an issue, fix a batch of issues, open or merge a PR, get CI green, or ship a change to openteams-ai/nova, even when the request doesn't say "workflow". Not for what the code itself must do (AGENTS.md), a new module (add-module) or a new overlay (add-overlay).
+description: How work moves through this repository, from an issue to a merged pull request. Covers planning an issue, the "Planned" and "Reviewed" labels, carrying out a reviewed plan, branches and worktrees, signed commits, small PRs, unit tests on the PR and every test on main, fixing CI failures, reviewing and fast-forward merging, and signing what is posted to GitHub. Use it whenever asked to plan an issue, post a plan, execute or pick up an issue, fix a batch of issues, open or merge a PR, get CI green, or ship a change to openteams-ai/nova, even when the request doesn't say "workflow". Not for what the code itself must do (AGENTS.md), a new module (add-module) or a new overlay (add-overlay).
 ---
 
 # How work moves through Nova
@@ -72,18 +72,24 @@ something else. Refer to the issue in each PR (`Part of #N`, or `Closes #N` on t
 - A change that needs an unmerged PR goes on a branch stacked on it, as its own PR. Base it on the earlier branch,
   then retarget it to `main` once the earlier one merges.
 
-## 4. Tests: CI is the gate
+## 4. Tests: unit tests on the PR, every test on main
 
-- The whole suite runs on GitHub Actions (`.github/workflows/tests.yml`) for every PR. A green PR run is what lets a
-  change merge.
-- **Targeted tests while building, a full run last.** While building or fixing, run targeted tests: the files or `-k`
-  the change touches, plus the tests that list the overlay's or a module's parts exactly (expected actions and skills,
-  sidebar views, the access table, the definitions layout). Targeted runs stop at the first failure (pytest `-x`).
-  A full run (the local suite with no files named, or CI) is the final cycle: it runs to the end and lists every
-  failure, so all of them get fixed in one pass. `NOVA_TEST_ALL=1` makes a targeted run go to the end;
+- **Two kinds.** Plain `pytest` runs the unit tests, which need no server. `pytest --integration` runs the integration tests
+  too (marked `@pytest.mark.integration`), on a real MongoDB, with a browser, Collabora, docker and helm. Which kind a new test
+  is, and what to do when the stand-in database refuses something: `AGENTS.md`, "Checks before you finish".
+- **What lets a change merge:** the unit tests, green on GitHub Actions (`.github/workflows/tests.yml`) for the PR, and the
+  integration tests that the change touches, run by whoever made it and named in the PR body. The PR's run doesn't have them.
+- **Every push to main runs every test.** Read that run, and mend on main at once what fails there.
+- For every test before the merge (a change to the store, to the browser code, to how tests run):
+  `gh workflow run tests.yml --repo openteams-ai/nova --ref <branch>`.
+- **Targeted tests while building.** While building or fixing, run targeted tests: the files or `-k` the change touches, plus
+  the tests that list the overlay's or a module's parts exactly (expected actions and skills, sidebar views, the access table,
+  the definitions layout). Targeted runs stop at the first failure (pytest `-x`). A full run (`scripts/test-parallel.sh` with no
+  files named, or CI) runs to the end and lists every failure, so all of them get fixed in one pass.
+  `NOVA_TEST_ALL=1` makes a targeted run go to the end;
   `NOVA_TEST_FAST=1` locally, or `gh workflow run tests.yml --ref <branch> -f fast=true` on CI, makes a full run stop
   at the first failure (`-f coverage=true` always runs everything).
-- Locally, run against `scripts/test-mongo.sh`; leave other sessions' containers alone.
+- Locally, integration tests run against `scripts/test-mongo.sh`; leave other sessions' containers alone.
 - **Wait for CI without polling.** Get the run id with `gh run list --repo openteams-ai/nova --branch <branch> -L 1`.
   Then run `gh run watch <id> --repo openteams-ai/nova --interval 120 --exit-status` as a background command and wait to
   be told it ended.
@@ -135,7 +141,7 @@ For a multi-phase plan or a batch of issues:
 
 - **Review:** read the whole diff and the CI result. `spectre-ns` can't approve its own PR, so post the review as a
   signed PR comment: `gh pr comment N --repo openteams-ai/nova --body-file <file>`.
-- **Merge by fast-forward**, once CI is green. First stop any agent still working on the branch, and check that the
+- **Merge by fast-forward**, once the PR's run is green and its integration tests have passed (§4). First stop any agent still working on the branch, and check that the
   branch head is the commit you reviewed. Then run:
   `git fetch . <branch>:main && git -c credential.helper= -c credential.helper='!gh auth git-credential' push github main`.
   GitHub then marks the PR merged.

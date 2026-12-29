@@ -271,10 +271,11 @@ Use a branch of its own, in a worktree under `.claude/worktrees/<id>-module` wit
 checkout's. Never bind ports 8080, 9980 or 11434; Nova serves on 8200.
 
 ```sh
-scripts/test-mongo.sh                                          # the test replica set on 127.0.0.1:27118
-.venv/bin/python -m pytest -q tests/test_<id>.py               # while working
+.venv/bin/python -m pytest -q tests/test_<id>.py               # while working: the unit tests, no server
 NOVA_TEST_SLOTS=2 scripts/test-parallel.sh auto tests/test_<id>.py -k <words>   # a few tests in shards, sharing the machine
-NOVA_TEST_MONGO_TMPFS=1 NOVA_TEST_SLOTS=1 scripts/test-parallel.sh   # the full suite, every core
+NOVA_TEST_SLOTS=1 scripts/test-parallel.sh                     # every unit test, every core
+scripts/test-mongo.sh                                          # the test replica set on 127.0.0.1:27118, for what follows
+.venv/bin/python -m pytest -q --integration tests/test_<id>.py # its integration tests too, if it has any
 ```
 
 Then install it for real, with two policy owners, on a scratch database: `init --force` drops whatever

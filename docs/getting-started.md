@@ -172,13 +172,17 @@ restore.
 
 ```sh
 pip install -e '.[dev]'
-scripts/test-mongo.sh        # a one-node replica set in Docker on 127.0.0.1:27118; every test gets its own database
-python -m pytest -q tests/test_web.py   # the tests your change touches
+python -m pytest -q tests/test_web.py   # the unit tests of a file your change touches: they need no server
+scripts/test-parallel.sh                # every unit test, on all cores
+
+scripts/test-mongo.sh        # for the integration tests: a one-node replica set in Docker on 127.0.0.1:27118
+python -m pytest -q --integration tests/test_web.py   # the file's integration tests too, on that MongoDB
 ```
 
-The whole suite runs on GitHub Actions on every pull request and every push to main (`.github/workflows/tests.yml`), so
-locally you run only the tests a change touches.
-`scripts/test-parallel.sh` runs them in shards and keeps the hubs it builds in `~/.cache/nova/test-hubs`, so the next run
+The unit tests run on a stand-in for MongoDB in memory. The integration tests need more: a real MongoDB, a browser, Collabora,
+docker or helm. GitHub Actions (`.github/workflows/tests.yml`) runs the unit tests on every pull request and every test on
+every push to main, so locally you run only the tests a change touches, its integration tests among them.
+`scripts/test-parallel.sh` runs the tests in shards and keeps the hubs it builds in `~/.cache/nova/test-hubs`, so the next run
 starts from them; a change to the code, a pack or the test that builds a hub (or a new day) builds that hub again, and
 `NOVA_SNAPSHOTS_FRESH=1` builds every hub anew.
 
