@@ -241,6 +241,12 @@
                 "fields_from": {},
                 "for": {},
                 "for_each": {},
+                "gates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
                 "id": {},
                 "in_parts": {},
                 "instructions": {

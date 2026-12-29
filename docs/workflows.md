@@ -455,7 +455,7 @@ Nova brings twelve. Five are about the **person** who makes the move:
 |---|---|---|
 | `named-in` | they are named in one of the fields | `fields`: member fields of the record |
 | `in-group` | they are in one of the groups, or in the group a field of the record names | `groups`, `fields` (a text or a choice that holds a group's id or its name), or both |
-| `not-earlier` | they did none of the work named | `work`: ids of earlier work of this workflow |
+| `not-earlier` | they did none of what is named | `work`: ids of earlier work of this workflow; `wrote`: writing or changing the record, since it was last in use; `started`: starting the workflow; `fields`: being the one a member field names; `wrote_in`: writing or changing a record that a reference field names |
 | `may` | they may edit the record, or take a decision of its workflow | `may`: `edit` or `approve` |
 | `a-person` | they are a person: not an agent, and not a model in a chat that acts for someone | none |
 
@@ -494,6 +494,30 @@ one. Work that only waits for one decision needs no gate: that is work of the ki
 **`under-finished`** counts what sits under the record in its tree, what it owns, and what is under those. A record is finished in a state
 marked `terminal`. One that is deleted or put aside is not counted, nor one there is no work in, such as a folder; what is under a folder is.
 Whoever is refused is told how many are still open, unless some of them are not theirs to read.
+
+**Work lists gates too**, those that say who may take it: `a-person` and `not-earlier`. Whoever they keep back is not given the work
+nor offered it, so nobody holds what they could not finish. Any other gate goes on the ways out.
+
+```json
+{
+  "id": "approve",
+  "title": "Approve it",
+  "kind": "gate",
+  "gates": [
+    {"gate": "a-person"},
+    {"gate": "not-earlier", "wrote": true, "fields": ["prepared_by"], "work": ["draft"]}
+  ]
+}
+```
+
+**Older words for the same** are read as these gates, and a workflow or a record type that has them goes on as it did:
+
+| Older | As gates |
+|---|---|
+| `"persons_only": true` on a piece of work | `a-person` on it |
+| `not_by` on a piece of work: earlier work, `run`, `record.editors`, `record.<field>`, `record.<field>.editors` | `not-earlier` on it: `work`, `started`, `wrote`, `fields`, `wrote_in` |
+| `only_by` on a move a record type lists: `fields`, `roles` | `named-in` or `in-group` (an `any`), of that move made by hand |
+| `check` on such a move | a condition with a message, as your own gate is, of that move alone |
 
 **Your own gate** is a condition with a message, proposed under Settings, Gates, and approved by a second policy owner like any
 definition (`/define/gates`; an overlay or a module ships its own as `gates/<id>.json`):
@@ -917,7 +941,7 @@ hold), a task done once per person (`"for_each": "{{input.reviewers}}"`), and ea
 key, is listed on the run's item, and closes back into it (its work joins the history). The run's item says
 "waiting on 1 of 2" until they are done. Notices are separate items, as before.
 
-Separation of duties (`not_by`) and `meanings_if_did` read the item's history: who did a piece of work stays who did
+Separation of duties (the gate `not-earlier`) and `meanings_if_did` read the item's history: who did a piece of work stays who did
 it after a reassignment or a take-over. A person who approved an agent's answer held for them (its sponsor, for
 high-risk work) did that step too: they answer for it, and a step kept from whoever did it is kept from them.
 
@@ -1254,10 +1278,10 @@ agent answers with JSON. Both answers are validated the same way. With several e
 with a button per edge (unsigned).
 
 - `fields`: the output, as a list of field objects. A task needs fields, or a skill that defines
-  them. One that only people do (`"persons_only": true`) and that is its state's only work, with one way on, may have none:
+  them. One that only people do (the gate `a-person` on it) and that is its state's only work, with one way on, may have none:
   ending it is the move, made on the press.
 - `"review_of": "draft"`: the person sees earlier work's output as a draft, prefilled into the form.
-- `"persons_only": true`: agents may not take it.
+- `"gates": [{"gate": "a-person"}]`: agents may not take it (`"persons_only": true` in older workflows).
 - `"internet": ["search", "fetch", "mcp:<server id>"]`: what an agent that reads the web may read for this step, and only a
   plain skill task for a group a web agent is in may say it. It is read in a first stage of at most 100 calls and 24000 characters
   (`web_chars` for each element of a list worked in parts),
@@ -1480,7 +1504,7 @@ Someone decides by choosing an edge out of the state. **The decision is an elect
           "say_why": ["decline"],
           "signer": "person",
           "agent_criteria": "code.amount <= 80",
-          "not_by": ["code"],
+          "gates": [{"gate": "not-earlier", "work": ["code"]}],
           "meanings_if_did": {
             "edit": "I am the author of this note and it is accurate"
           }

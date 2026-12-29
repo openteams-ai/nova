@@ -88,7 +88,7 @@ def _workflow() -> dict:
     k = states.KEYS
     save = _table(k["save"], {"params": {"type": "object"}}, closed=True)
     asked = {"anyOf": [{"type": "string"}, _list(_table({"when", "screen"}, {"when": {"type": "string"}, "screen": {"type": "string"}}, closed=True))]}
-    work = _table(k["work"], {"instructions": TEXT, "screen": asked, "fields": {"type": "array"}, "subtasks": {"type": "string"}, "save": save}, closed=True)
+    work = _table(k["work"], {"instructions": TEXT, "screen": asked, "fields": {"type": "array"}, "subtasks": {"type": "string"}, "save": save, "gates": _list({"type": "object"})}, closed=True)
     auto = _table(k["automation"], {"params": {"type": "object"}}, closed=True)
     state = _table({"id", "label", "tone", "help", "work", "in_order", "terminal", "remark"}, {"work": _list(work), "id": {"type": "string"}, "in_order": {"type": "boolean"}, "terminal": {"type": "boolean"}},
                    closed=False)

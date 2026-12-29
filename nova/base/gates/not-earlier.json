@@ -1,16 +1,39 @@
 {
   "id": "not-earlier",
-  "title": "The person did not do an earlier step",
-  "summary": "Whoever makes the move did none of the work named: who checks it is not who made it.",
+  "title": "The person did not do earlier work on it",
+  "summary": "Whoever makes the move did none of what is named: earlier work, starting it, or writing the record. Who checks it is not who made it.",
   "about": "person",
   "types": ["Record"],
   "settings": [
     {
       "name": "work",
-      "label": "Earlier work",
+      "label": "Did not do",
       "type": "work",
-      "many": true,
-      "required": true
+      "many": true
+    },
+    {
+      "name": "wrote",
+      "label": "Did not write or change the record",
+      "type": "yes"
+    },
+    {
+      "name": "started",
+      "label": "Did not start this work",
+      "type": "yes"
+    },
+    {
+      "name": "fields",
+      "label": "Is not named in",
+      "type": "field",
+      "of": ["member"],
+      "many": true
+    },
+    {
+      "name": "wrote_in",
+      "label": "Did not write or change what is named in",
+      "type": "field",
+      "of": ["reference"],
+      "many": true
     }
   ],
   "code": "not-earlier",

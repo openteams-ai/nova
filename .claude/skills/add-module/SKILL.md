@@ -189,8 +189,10 @@ The old `steps` form is abandoned. Write every workflow as the record's states a
 - Follow-up work becomes its own record and the source closes; do not keep a record open waiting on it.
 - A state that holds a gate needs at least two edges out. Every state of a type's own workflow is a value of the
   type's state field.
-- The levers on work: `skill`, `risk`, `"signer": "person"` (agents never sign), `persons_only`, `review_of`,
-  `not_by` (separation of duties, e.g. `["record.editors"]`), `context` (all an agent reads), `due`.
+- The levers on work: `skill`, `risk`, `"signer": "person"` (agents never sign), `review_of`, `context` (all an agent reads), `due`, and
+  `gates`: `{"gate": "a-person"}` (never an agent), `{"gate": "not-earlier", "wrote": true}` (separation of duties). Every other gate
+  (named in a field, in a group, a field filled, everything under it finished) goes on the edge. `persons_only` and `not_by` are older words
+  for the first two: don't write them.
 - `trigger` says what event starts it and `one_open_per`; who may start it by hand (Start) and take each exit are lists in the overlay's `access`.
 - Work an agent does that reads the web or text a stranger wrote is outside work (docs/customizing.md, "Internet access"):
   a step names what it may read with `"internet": ["search", "fetch", "mcp:<id>"]` (the overlay must also name the agent in

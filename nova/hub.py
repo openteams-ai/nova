@@ -62,6 +62,7 @@ from .credentials import CredentialsMixin
 from .outbox import OutboxMixin
 from .moves import MovesMixin
 from .activity import ActivityMixin
+from . import gates
 from .gates import GatesMixin
 from .history import HistoryMixin
 from .journey import JourneyMixin
@@ -9114,11 +9115,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         Document controllers group"), when ``member`` is none of them; None when they are, or it says nothing."""
         if not by:
             return None
-        named = {str(x).removeprefix("member:") for n in by["fields"] if rt.field(n)
-                 for v in schema.get(before, rt.field(n)["path"]) for x in (v if isinstance(v, list) else [v]) if x}
         esc = self.organization.get("escalation_role") if by.get("escalation") else None
         roles = list(by["roles"]) + ([esc] if esc and esc not in by["roles"] else [])
-        if member.get("id") in named or set(roles) & set(self.roles_of(member["id"])):
+        if self.gate_holds(member, rt, gates.of_only_by(by, *([esc] if esc else [])), before):
             return None
         who = [rt.field(n)["label"].lower() for n in by["fields"] if rt.field(n)] + [
             self.group_words(r) + " group" for r in roles]

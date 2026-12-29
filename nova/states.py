@@ -221,7 +221,7 @@ KEYS = {
              "own_record_only",
              "fields", "review_of",
              "not_by", "signer", "meaning", "meanings", "meanings_if_did", "say_why", "why_words", "unsigned", "checked", "agent_criteria", "action", "params",
-             "persons_only", "block", "due", "escalate_to", "reassign_by", "priority", "assign_to", "default_to", "people_role", "for_each",
+             "persons_only", "gates", "block", "due", "escalate_to", "reassign_by", "priority", "assign_to", "default_to", "people_role", "for_each",
              "where", "until", "for", "at", "timeout", "moves", "requires_links", "internet", "internet_optional", "sources", "sources_for", "scratch", "in_parts",
              "fields_from", "warn", "subtasks", "save", "screen"},
     "automation": {"id", "title", "kind", "when", "action", "block", "params", "for_each", "where", "context",
@@ -748,7 +748,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     """The steps a states-and-edges workflow runs as, and its shape for its page:
     ``{"start": edge, "states": [state], "edges": [edge]}``, each edge with ``steps`` (its automations' ids) and
     ``lands`` (the states it can end in)."""
-    from .gates import shape_problems as gate_shape   # (gates.py reads workflows.py, which reads this)
+    from .gates import of_work, who_takes, work_problems as work_gates, shape_problems as gate_shape   # (gates.py reads workflows.py, which reads this)
     raw_states = doc.get("state") or []
     raw_edges = doc.get("edge") or []
     start = doc.get("start") or {}
@@ -914,6 +914,10 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                                 f"automation or a wait (\"kind\": \"task\", \"gate\", \"automation\" or \"wait\")")
             _plain_id(where, w.get("id"), problems)
             problems += unknown(where, w, "work", ("outcomes", "after", *WORKED_OUT))
+            wrong = work_gates(w, where) if w.get("gates") not in (None, []) else []
+            problems += wrong
+            asks = [] if wrong else w.get("gates") or []
+            w.update(gates=of_work({**w, "gates": asks}), own_gates=asks, **who_takes({**w, "gates": asks}))
             for k in ("outcomes", "after", *WORKED_OUT):
                 if k in w:
                     problems.append(f"{where}: {k} is the workflow's to work out from its states and edges")

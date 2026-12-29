@@ -88,7 +88,12 @@
           "kind": "gate",
           "assign_to": "{{record.approver}}",
           "signer": "person",
-          "not_by": ["record.editors"],
+          "gates": [
+            {
+              "gate": "not-earlier",
+              "wrote": true
+            }
+          ],
           "moves": ["withdrawn"],
           "meaning": "I approve these documents for release",
           "say_why": ["return"],

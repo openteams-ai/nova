@@ -165,7 +165,11 @@
           "id": "look",
           "title": "Read the review, then keep it, ask for another draft, or drop it",
           "kind": "task",
-          "persons_only": true,
+          "gates": [
+            {
+              "gate": "a-person"
+            }
+          ],
           "assign_to": "{{record.keeper}}",
           "skill": "sbir-review",
           "context": ["review"],
@@ -288,7 +292,11 @@
           "id": "look-again",
           "title": "Read the second review, then keep it or drop it",
           "kind": "task",
-          "persons_only": true,
+          "gates": [
+            {
+              "gate": "a-person"
+            }
+          ],
           "assign_to": "{{record.keeper}}",
           "skill": "sbir-review",
           "context": ["redo"],

@@ -1414,8 +1414,8 @@ def test_a_workflow_that_lets_the_agent_s_draft_write_before_a_person_decides_is
         return refused(lambda: firm.check_workflow(remarks.dumps(changed)), workflows.DefinitionError)
 
     def agent_decides(d):    # the person's decision is no longer a person's alone
-        look = next(w for st in d["state"] for w in st.get("work", []) if w.get("persons_only") and w.get("skill") == "sbir-review")
-        look.pop("persons_only"), look.pop("assign_to")
+        look = next(w for st in d["state"] for w in st.get("work", []) if w.get("gates") == [{"gate": "a-person"}] and w.get("skill") == "sbir-review")
+        look.pop("gates"), look.pop("assign_to")
         # who takes its work is who may take the exits out of its state: the analyst agent is given those three
         firm.authz.write([(f"exit:sbir-batch/{e}", "taker", "group:sbir-analyst#member") for e in ("keep", "redraft", "drop")])
         firm._defs.pop(("exit takers",), None)

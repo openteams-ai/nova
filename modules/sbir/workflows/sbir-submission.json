@@ -69,7 +69,11 @@
           "id": "pick",
           "title": "Release a template for this agency and phase, or choose one to use",
           "kind": "task",
-          "persons_only": true,
+          "gates": [
+            {
+              "gate": "a-person"
+            }
+          ],
           "assign_to": "{{record.lead}}",
           "skill": "sbir-template",
           "due": "3d",
@@ -119,7 +123,11 @@
           "id": "await-template",
           "title": "Have the new template released, then go on",
           "kind": "task",
-          "persons_only": true,
+          "gates": [
+            {
+              "gate": "a-person"
+            }
+          ],
           "assign_to": "{{record.lead}}",
           "skill": "sbir-template",
           "due": "7d",
@@ -229,7 +237,11 @@
           "id": "unsaved",
           "title": "Have the research saved again, or go on without it",
           "kind": "task",
-          "persons_only": true,
+          "gates": [
+            {
+              "gate": "a-person"
+            }
+          ],
           "assign_to": "{{record.sme}}",
           "context": ["dossier"],
           "fields": [
@@ -636,7 +648,11 @@
           "id": "finish",
           "title": "Finish the submission's documents, then send them to management",
           "kind": "task",
-          "persons_only": true,
+          "gates": [
+            {
+              "gate": "a-person"
+            }
+          ],
           "assign_to": "{{record.sme}}",
           "context": ["fill", "score", "verify", "improve", "rescore"],
           "context_note": "The analyst agent's answers are in the package's documents, marked as filled by it; a field it could not answer is marked {REQUIRES INPUT} in red, and a comment in the document says why. The deep research they were filled with is on the submission's page, under About the deep research: no person has checked it, so check what the documents took from it. The reviewer agent's score, by the agency's criteria, and what would raise it are on the submission's page too, and each open suggestion is a comment at its place: they are an agent's estimate, for you to use or not.",
@@ -717,7 +733,14 @@
           "title": "Approve the submission's documents for release",
           "kind": "gate",
           "signer": "person",
-          "not_by": ["record.editors", "record.sme", "manage"],
+          "gates": [
+            {
+              "gate": "not-earlier",
+              "wrote": true,
+              "fields": ["sme"],
+              "work": ["manage"]
+            }
+          ],
           "meaning": "I approve these documents for release",
           "unsigned": ["return"],
           "meanings": {
@@ -764,7 +787,11 @@
           "title": "Submit it to the agency and write down the confirmation",
           "kind": "task",
           "assign_to": "{{record.lead}}",
-          "persons_only": true,
+          "gates": [
+            {
+              "gate": "a-person"
+            }
+          ],
           "instructions": [
             "The submission's documents are released; the ones that are intentionally left blank are not part of what is sent. Submit them to the agency on its portal, then say the confirmation the portal gave. Or withdraw the",
             "submission, with a reason."
@@ -802,7 +829,11 @@
           "title": "Record the result when the agency tells you",
           "kind": "task",
           "assign_to": "{{record.lead}}",
-          "persons_only": true,
+          "gates": [
+            {
+              "gate": "a-person"
+            }
+          ],
           "instructions": [
             "The submission is with the agency. When they answer, record it: selected for award or not selected, the day you heard, and what they said.",
             "Or withdraw the submission, with a reason."

@@ -107,6 +107,8 @@ A task or gate may have a deadline (``due = "2d"``, ``"4h"``, ``"30m"``), or be 
 holds, as a wait's ``at`` is written: ``due = "{{record.due}}"`` or ``"{{record.due}} - 2d"`` (a date is due at the
 end of that day, in the organization's time zone; worked out as the work is opened, and with no such date the work has no
 due time); when it passes, the item is flagged overdue
+``gates`` say who may take a task or a decision (``nova/gates.py``): ``a-person`` and ``not-earlier``. The older ``persons_only``
+and ``not_by`` say the same, and are read as those gates.
 ``not_by`` lists earlier steps whose doer may not also do this one, and may name ``run`` (whoever started the run)
 and ``record.editors`` (whoever wrote the record as it stands: created it or changed its fields since it was last in
 its lifecycle's ``in_use`` state; an author never approves their own revision, and an earlier one does not count).
@@ -426,6 +428,10 @@ class Step:
     action: str | None = None
     params: dict = field(default_factory=dict)
     persons_only: bool = False
+    # a person's step: who may take it, as gates (``nova/gates.py``), whichever words its workflow says it in; the two facts
+    # above, ``persons_only`` and ``not_by``, are what they come to. ``own_gates``: those it is written with
+    gates: list[dict] = field(default_factory=list)
+    own_gates: list[dict] = field(default_factory=list)
     block: str | None = None
     due: str | None = None
     escalate_to: str | None = None
@@ -746,7 +752,7 @@ def parse(source: str, catalog=None) -> Workflow:
             why_words={str(k): str(v).strip() for k, v in raw["why_words"].items()} if isinstance(raw.get("why_words"), dict) else {},
             unsigned=[str(o) for o in raw["unsigned"]] if isinstance(raw.get("unsigned"), list) else [],
             agent_criteria=raw.get("agent_criteria"), action=raw.get("action"), params=dict(raw.get("params", {}) or {}),
-            persons_only=bool(raw.get("persons_only", False)), block=raw.get("block") or None,
+            persons_only=bool(raw.get("persons_only", False)), gates=raw.get("gates") or [], own_gates=raw.get("own_gates") or [], block=raw.get("block") or None,
             due=raw.get("due"), escalate_to=raw.get("escalate_to"), priority=raw.get("priority", "normal"), assign_to=raw.get("assign_to"),
             default_to=([raw["default_to"]] if isinstance(raw.get("default_to"), str) else [str(x) for x in raw["default_to"]]
                         if isinstance(raw.get("default_to"), list) else []),
@@ -995,7 +1001,7 @@ def parse(source: str, catalog=None) -> Workflow:
                 and not any(e.get("screen") for e in (shape or {}).get("edges") or [] if e["from"] == step.at_state):
             # (a person's move of the record asks for nothing; a screen of the record, on the work or on its one way out, is what it asks)
             problems.append(f"{where}: a task needs fields (what it produces), outcomes, a skill, or a prompt block (a state's only "
-                            f"work with one way on may do without, when only people do it: \"persons_only\": true)")
+                            f"work with one way on may do without, when only people do it: \"gates\": [{{\"gate\": \"a-person\"}}])")
         if kind == "task" and step.outcomes:
             if len(step.outcomes) < 2 or len(set(step.outcomes)) != len(step.outcomes):
                 problems.append(f"{where}: a task's outcomes are at least two different ways it can end")

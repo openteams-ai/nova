@@ -921,8 +921,8 @@ and the **edges** between them (the ways on, and the automations that run on the
 In this workflow the work is for an agent or a person in the groups the overlay lists on the exits out of the state (`access.workflows`, [Writing workflows](workflows.md)), `context` is what the work reads (nothing else reaches the
 agent), and `signer` `"person"` means never an agent. A decision chooses between edges, so a gate's state has at least two.
 
-The levers that decide how much an agent does are on the work itself: `skill`, `risk`, `signer`,
-`persons_only`, `review_of` (a second pair of eyes on earlier work) and `not_by` (separation of duties).
+The levers that decide how much an agent does are on the work itself: `skill`, `risk`, `signer`, `review_of` (a second pair of
+eyes on earlier work), and `gates`: `a-person` (never an agent) and `not-earlier` (separation of duties).
 [Writing workflows](workflows.md) covers these, plus waits, schedules, deadlines, conditions and blocks.
 
 ### A view

@@ -89,7 +89,12 @@
           "title": "Release the template for use",
           "kind": "gate",
           "signer": "person",
-          "not_by": ["record.editors"],
+          "gates": [
+            {
+              "gate": "not-earlier",
+              "wrote": true
+            }
+          ],
           "meaning": "I release this template for use",
           "unsigned": ["return"],
           "context": ["record:documents"],

@@ -100,7 +100,14 @@
           "title": "Approve the document for use",
           "kind": "gate",
           "signer": "person",
-          "not_by": ["record.editors", "record.revised_by", "revise"],
+          "gates": [
+            {
+              "gate": "not-earlier",
+              "wrote": true,
+              "fields": ["revised_by"],
+              "work": ["revise"]
+            }
+          ],
           "reassign_by": ["document-controller"],
           "meaning": "I approve this document for use",
           "say_why": ["return"],
@@ -148,7 +155,12 @@
           "title": "Decide whether to supersede the document",
           "kind": "gate",
           "signer": "person",
-          "not_by": ["record.proposed_by"],
+          "gates": [
+            {
+              "gate": "not-earlier",
+              "fields": ["proposed_by"]
+            }
+          ],
           "meaning": "I supersede this document",
           "unsigned": ["keep"],
           "context": ["record:documents"],

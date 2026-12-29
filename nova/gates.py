@@ -10,6 +10,13 @@ lists the ones it asks, each with its settings:
 Every one of the list has to hold. ``any`` holds when one of its own does, ``all`` when each does, and they nest. (A
 decision a person signs is work of the kind ``gate``: that is another thing.)
 
+Work lists gates too: those of ``ON_WORK``, which say who may take it at all, so that nobody is given what they could not finish.
+
+    "gates": [{"gate": "a-person"}, {"gate": "not-earlier", "work": ["write"], "wrote": true}]
+
+Older definitions say the same in other words, and are read as gates (``of_work``, ``of_only_by``): a work's ``persons_only`` and
+``not_by``, a move's ``only_by``. Its ``check`` is a condition with a message, as an organization's own gate is, and only there.
+
 A gate is about the ``person`` who makes the move or about the ``record``, and names the record types it is for. What it
 asks is a condition (``must``; one about a person says ``me``) or code (``code``: a function of a module's ``GATES``, or
 the core's own). Nova brings a few (``stock``: ``nova/base/gates/``), a module or an overlay brings its own
@@ -37,7 +44,7 @@ from . import acting, definitions, expr, remarks, schema, visibility
 from . import pack as packmod
 from .states import ARRIVE
 from .store import DESC, RUNS_NEWEST
-from .workflows import DefinitionError
+from .workflows import NAMED_EDITORS, NAMED_MEMBERS, DefinitionError
 
 ID = re.compile(r"[a-z][a-z0-9-]{0,47}")
 NAME = re.compile(r"[a-z][a-z0-9_]{0,40}")
@@ -48,6 +55,7 @@ SETTING_KEYS = {"name", "label", "help", "type", "of", "many", "required", "choi
 # under, a plain value, a whole number, one of a list, or a yes or no
 SETTING_TYPES = ("field", "group", "work", "state", "state_above", "value", "number", "choice", "yes")
 GROUPS = ("any", "all")
+ON_WORK = ("a-person", "not-earlier")   # the gates a piece of work lists: who may take it
 MAX_DEPTH = 5   # how deep any and all may nest: more than anyone reads
 STOCK_DIR = Path(__file__).with_name("base") / "gates"
 
@@ -242,8 +250,60 @@ def together(raw, all_hold: bool = True):
 
 
 def named_in(wf) -> set[str]:
-    """The ids of the gates a workflow's edges name."""
-    return {x["gate"] for e in (wf.shape or {}).get("edges") or [] for x in each(e.get("gates"))}
+    """The ids of the gates a workflow names, on its ways out and on its work."""
+    return {x["gate"] for e in (wf.shape or {}).get("edges") or [] for x in each(e.get("gates"))} | {x["gate"] for s in wf.steps for x in s.gates}
+
+
+# ------------------------------------------------------------------------------ work's gates, and what says the same in older words
+def work_problems(w: dict, where: str) -> list[str]:
+    """What is wrong with how a piece of work lists its ``gates``."""
+    if w.get("kind", "task") not in ("task", "gate"):
+        return [f"{where}: gates say who may take a piece of work, and nobody takes this one: Nova does it"]
+    wrong = shape_problems(w["gates"], f"{where}: gates")
+    return wrong or [f"{where}: gates: work lists {' and '.join(ON_WORK)}, which say who may take it; put "
+                     f"{'any and all' if 'gate' not in x else x['gate']} on its ways out" for x in w["gates"] if x.get("gate") not in ON_WORK]
+
+
+def of_work(w: dict) -> list[dict]:
+    """The gates of a piece of work as written, its older keys read as gates: ``persons_only`` is a-person, ``not_by`` not-earlier."""
+    out = [x for x in w.get("gates") or [] if isinstance(x, dict)]
+    did: dict = {}
+    for n in w.get("not_by") or []:
+        n = str(n)
+        if n == "run":
+            did["started"] = True
+        elif n == "record.editors":
+            did["wrote"] = True
+        elif m := NAMED_EDITORS.fullmatch(n):
+            did.setdefault("wrote_in", []).append(m.group(1))
+        elif m := NAMED_MEMBERS.fullmatch(n):
+            did.setdefault("fields", []).append(m.group(1))
+        else:
+            did.setdefault("work", []).append(n)
+    return ([{"gate": "a-person"}] if w.get("persons_only") else []) + out + ([{"gate": "not-earlier", **did}] if did else [])
+
+
+def kept_off(x: dict) -> list[str]:
+    """Who a not-earlier gate keeps back, by the names ``Hub.not_by_refusal`` and ``Engine.not_by_bar`` judge."""
+    many = lambda k: [str(n) for n in x.get(k) or []] if isinstance(x.get(k), list) else []  # noqa: E731
+    return [*(["run"] if x.get("started") is True else []), *(["record.editors"] if x.get("wrote") is True else []),
+            *(f"record.{f}" for f in many("fields")), *(f"record.{f}.editors" for f in many("wrote_in")), *many("work")]
+
+
+def who_takes(w: dict) -> dict:
+    """What a work's gates say of its step, for the engine: whether only a person takes it, and who is kept off it."""
+    listed = [x for x in w.get("gates") or [] if isinstance(x, dict)]
+    off = [n for x in listed if x.get("gate") == "not-earlier" for n in kept_off(x)]
+    return {**({"persons_only": True} if any(x.get("gate") == "a-person" for x in listed) else {}),
+            **({"not_by": list(dict.fromkeys([*(w.get("not_by") or []), *off]))} if off else {})}
+
+
+def of_only_by(by: dict, *late: str) -> dict:
+    """A move's ``only_by`` as gates: named in one of its fields, or in one of its groups. ``late``: the escalation group, where it
+    names that."""
+    groups = list(dict.fromkeys([*by["roles"], *late]))
+    return {"any": [*([{"gate": "named-in", "fields": list(by["fields"])}] if by["fields"] else []),
+                    *([{"gate": "in-group", "groups": groups}] if groups else [])]}
 
 
 class GatesMixin:
@@ -262,7 +322,8 @@ class GatesMixin:
         say what the workflow has, and one about a person is on a way out that a person takes. Each says which edge."""
         shape = wf.shape or {}
         edges = [e for e in shape.get("edges") or [] if e.get("gates")]
-        if not edges:
+        works = [s for s in wf.steps if s.own_gates]
+        if not edges and not works:
             return []
         rt = self.record_type(wf.record) if wf.record else None
         if rt is None:
@@ -271,6 +332,9 @@ class GatesMixin:
         automated = {s["id"] for s in shape.get("states") or [] if s.get("automated") or
                      s.get("in_order") and s["work"] and getattr(wf.step(s["work"][-1]), "kind", "") in ("automation", "wait")}
         out = []
+        for s in works:   # which gates they may be is checked as the workflow is read (``work_problems``)
+            out += [f"step {s.id}: gate {x['gate']}: {p}" for x in s.own_gates
+                    for p in self._setting_problems(self.gate(x["gate"]), x, wf, rt, {"from": None, "work": s.id})]
         for e in edges:
             for listed in together(e["gates"]):   # what keeps everybody's hands off never holds beside what asks who makes the move
                 about = {x["gate"]: self.gate(x["gate"]) for x in listed if "gate" in x}
@@ -348,6 +412,8 @@ class GatesMixin:
             known = self.states_above(rt)
             return None if v in known else f"there is no state {v!r} (states: {', '.join(known)})" if known else \
                 f"{schema.a_an(rt.label)} is never under another record that goes through states"
+        if v == edge.get("work"):
+            return f"{v} is this work itself; name earlier work"
         step = next((y for y in wf.steps if y.id == v), None)   # work
         if step is None or not step.at_state or step.kind not in ("task", "gate"):
             people = [y.id for y in wf.steps if y.at_state and y.at_state != edge["from"] and y.kind in ("task", "gate")]
@@ -387,6 +453,10 @@ class GatesMixin:
         q = _Asked(self, None if (who or {}).get("kind") in (None, "automation") else who, wf, ref, rt, before, after, run,
                    frozenset(given))
         return self._all_hold(q, edge["gates"])
+
+    def gate_holds(self, member: dict, rt, x: dict, rec: dict) -> bool:
+        """Whether a gate about a person, in no workflow (a move's ``only_by``), holds for ``member`` and the record as it stands."""
+        return self._holds(_Asked(self, member, None, f"{rt.id}/{rec.get('id')}", rt, rec, rec, None, frozenset()), x) is None
 
     def _all_hold(self, q: _Asked, listed: list) -> Refusal | None:
         no = [r for x in listed if (r := self._holds(q, x)) is not None]
@@ -552,6 +622,10 @@ def _which_groups(x: dict, rt, edge: dict, wf) -> list[str]:
     return [] if x.get("groups") or x.get("fields") else ["groups: say a group, or in fields a field that names one"]
 
 
+def _did_what(x: dict, rt, edge: dict, wf) -> list[str]:
+    return [] if kept_off(x) else ["work: say what they may not have done: earlier work, or started, wrote, fields or wrote_in"]
+
+
 def _may_what(x: dict, rt, edge: dict, wf) -> list[str]:
     if x["may"] == "approve" and not any(s.kind == "gate" for s in wf.steps):
         return ["may: nobody approves a record in this workflow: none of its work is a decision"]
@@ -575,7 +649,7 @@ def _signed_how(x: dict, rt, edge: dict, wf) -> list[str]:
     return []
 
 
-_CROSS = {"field-value": _field_value, "been-in": _been_in, "in-group": _which_groups, "may": _may_what, "date-compared": _two_dates,
+_CROSS = {"field-value": _field_value, "been-in": _been_in, "in-group": _which_groups, "not-earlier": _did_what, "may": _may_what, "date-compared": _two_dates,
           "signed": _signed_how}
 
 
@@ -665,11 +739,13 @@ def _only_nova(q: _Asked, x: dict):
 def _not_earlier(q: _Asked, x: dict):
     engine = q.hub.engine
     run = q.run or next(iter(q.hub.db.runs.find({"workflow_id": q.wf.id, "record": q.ref}, sort=RUNS_NEWEST, limit=1)), None)
-    did = [w for w in x["work"] if run is not None and engine._did(run, w, q.who["id"])]
-    if not did:
-        return True
-    title = {s.id: s.title for s in q.wf.steps}
-    return f"whoever did {' or '.join(repr(title.get(w, w)) for w in did)} does not also make this move"
+    did = [w for w in x.get("work") or [] if run is not None and engine._did(run, w, q.who["id"])]
+    if did:
+        title = {s.id: s.title for s in q.wf.steps}
+        return f"whoever did {' or '.join(repr(title.get(w, w)) for w in did)} does not also make this move"
+    if x.get("started") and run is not None and run["started_by"] == q.who["id"]:
+        return "whoever started this does not also make this move"
+    return q.hub.not_by_refusal([n for n in kept_off({**x, "work": []}) if n != "run"], q.who, q.ref, q.before) or True
 
 
 def fits(pattern: str, text: str) -> bool:
