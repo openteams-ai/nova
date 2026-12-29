@@ -65,9 +65,18 @@ the signer's passphrase, as it does in use: someone who has set none (under Your
 someone who has set one gives it (then it is required, starred). `--agents` runs the
 agents in the same process, so they take new work as it appears.
 
-Sign in as the owner you named. There is nobody else yet: add people and put them into groups on **Team**. (Behind Tapas, or
-a cluster's gateway, people are not added: they are members from their first visit, with the groups their sign-in gives.)
-Load the documents and templates the work needs into the spaces (**Documents**), then start work from a workflow's
+Sign in as the owner you named. An organization started from nothing shows Setup alone, and Setup's page says what to do next:
+
+1. **Add a module** (`tasks`, then `dms`, then `sbir`, say). Its page says what it brings. Say that you have reviewed it, then install it: while nobody else
+   is there, you do that alone, as the organization's owner, with a reason. The module makes its groups and puts you in those for people.
+2. **Add people** and put them into groups, on **Team**. (Behind Tapas, or a cluster's gateway, people are not added: they are members from their
+   first visit, with the groups their sign-in gives.)
+3. **Make a first space**, once a module has brought one.
+
+Agents are added on **Team** as well, and each gets its group and its skills on its own page. Somebody other than whoever adds an agent answers for it. What
+an agent may read outside is approved under **Settings > Where data goes**. What the SBIR module's agents need is in [SBIR topics](sbir.md).
+
+Load the documents and templates the work needs into the spaces (**Documents**), then start work with **Start work** or from a workflow's
 page.
 
 Things to try:
