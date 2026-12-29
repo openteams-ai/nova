@@ -133,6 +133,56 @@ def test_one_refused_says_why_and_its_title_is_back_in_the_box(shelf):
         assert d.run(f"document.querySelector({json.dumps(box('Errands'))}).value") == "Buy rope" and names(hub, "Errand") == []
 
 
+def of_any_kind(hub):
+    hub.save_view(hub.member("una"), json.dumps({"id": "shelf", "title": "On the shelf", "of": "Locker", "widget": [
+        {"kind": "table", "type": "Record", "title": "Here", "where": "record.place under of", "add": "Record"}]}), "of any kind")
+
+
+def test_the_box_stays_under_the_finger_and_names_what_was_added_out_of_sight(shelf):
+    """A list of the latest first, on a phone: each new record is at its top, and the box at its end."""
+    hub, ref = shelf
+    of_any_kind(hub)
+    una = hub.member("una")
+    for i in range(12):
+        hub.create_record(una, "Errand", {"name": f"Errand {i}", "owned_by": ref})
+    with opened(hub, ref, window=(390, 844)) as d:
+        line = f"document.querySelector({json.dumps(box('Here'))})"
+        top = f"Math.round({line}.getBoundingClientRect().top)"
+        assert d.run(f"{line}.getBoundingClientRect().top - {line}.form.elements._kind.getBoundingClientRect().bottom") >= 0   # the words have a line of their own
+        d.run(f"{line}.form.elements._kind.value = 'Errand'; {line}.scrollIntoView({{ block: 'center' }})")
+        was = d.run(top)
+        typed(d, "Here", "Buy rope")
+        d.until("document.querySelector('.aip-said')")
+        assert d.run("document.querySelector('.aip-said').textContent") == "Added: Buy rope"
+        assert abs(d.run(top) - was) <= 1 and sideways(d) <= 0
+
+
+def test_two_titles_entered_while_the_page_was_busy_are_both_added(shelf):
+    """The keys of a fast typist come at once when the page was held up: no Enter is taken for a second press on the same button."""
+    hub, ref = shelf
+    of_any_kind(hub)
+    with opened(hub, ref) as d:
+        d.run(f"""(() => {{ const i = document.querySelector({json.dumps(box('Here'))}); i.form.elements._kind.value = 'Errand';
+          for (const t of ['Buy rope', 'Sort nails']) {{ i.value = t; i.form.requestSubmit(); }} return true; }})()""")
+        d.until(f"['Buy rope', 'Sort nails'].every((t) => {rows('Here')}.split('|').includes(t))")
+        assert names(hub, "Errand") == ["Buy rope", "Sort nails"]
+
+
+def test_the_kind_picked_once_stays_picked_for_the_next_titles(shelf):
+    hub, ref = shelf
+    of_any_kind(hub)
+    with opened(hub, ref) as d:
+        pick = f"document.querySelector({json.dumps(box('Here'))}).form.elements._kind"
+        assert d.run(f"{pick}.options.length") > 1
+        d.run(f"{pick}.value = 'Errand'")
+        typed(d, "Here", "Buy rope", "Sort nails")
+        d.until(f"['Buy rope', 'Sort nails'].every((t) => {rows('Here')}.split('|').includes(t))")
+        d.until("!document.querySelector('.aip-wait')")
+        assert d.run(f"{pick}.value") == "Errand" and names(hub, "Errand") == ["Buy rope", "Sort nails"]
+        assert d.run(f"document.activeElement === document.querySelector({json.dumps(box('Here'))})")
+        assert d.run("[...document.querySelectorAll('[role=status]')].some((p) => /^Added /.test(p.textContent))")
+
+
 def test_one_is_added_with_a_finger_at_a_phone_s_width(shelf):
     hub, ref = shelf
     with opened(hub, ref, window=(390, 844)) as d:

@@ -5622,7 +5622,7 @@ class RecordPages:
         """A widget's ``add`` of a type whose records are not made by their title alone (``AddHere``: the box at the end of the list
         is theirs): a link to its create screen, filled in with the record the view is of, by the ``via`` field or as the place it is
         kept in; only for a member who may create one."""
-        at = self.hub.record_type(w["add"]) if w.get("add") else None
+        at = self.hub.record_type(w["add"]) if w.get("add") and w["add"] != schema.ROOT else None
         if at is None or schema.typed_title(at) is not None or not self._may_create(me, at.id) or (w.get("via") and not w.get("add_of")):
             return ""
         of = w.get("add_of")

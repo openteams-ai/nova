@@ -601,8 +601,8 @@ their history and signatures, and cannot be changed. **People keep their groups:
 list nothing, and installing the module again shows them again (customizing.md, "Change what is already installed").
 
 A module may add to a type another module it requires brings: fields in `extends/types/<Type>.json`, and what a type
-says about itself as a whole when the type leaves it unset: under `also` a module may add `active`, `date`, `workflow`, `lifecycle`, `flag`, `flag_tones`, `number`, `unique` or
-`abstract` (never one the type already has; two modules never open the same table: the hub files each module's
+says about itself as a whole when the type leaves it unset: under `also` a module may add `active`, `date`, `workflow`, `lifecycle`, `flag`, `flag_tones`, `number`, `unique`,
+`abstract` or `adds` (never one the type already has; two modules never open the same table, but for `adds`, a list of kinds that each module puts its own in: the hub files each module's
 `also` as `also.<module id>`). So one module may give another's type a status, a handling lifecycle and a workflow of its own,
 and nothing replaces the module's type (it keeps its shared shape and fields).
 
@@ -2776,7 +2776,7 @@ every kind of widget says the same of it, so a list, its number and its chart ag
 | `column` | a board's own columns, a `column` list of objects with `label`, `states` (a list) and `wip` (see below); on a stacked bar chart, its parts (`label` and `states`, no `wip`) |
 | `quick` | `quick`, a list of objects, each a `label` and a `where`: a board's quick filters (see below) |
 | `stack` | on a `chart`: `"stack": true` draws one bar split into its groups, each as wide as its share, with each group's words and number under it (see below) |
-| `add` | a record type: a table, list, board or tree of records ends in a box that takes a title and Enter, for whoever may create one (see Add in place, below) |
+| `add` | a record type: a table, list, board or tree of records ends in a box that takes a title and Enter, for whoever may create one; `"Record"`, in a view of one record: any kind that record keeps (see Add in place, below) |
 | `empty` | what the widget says when it has nothing to show (left out: "Nothing yet.") |
 | `progress` | on a timeline: `{"type": ..., "via": ..., "done": ..., "where": ...}`, how much of what is under each bar is done (see below) |
 
@@ -2901,6 +2901,11 @@ section it offers and of each board column a new record can be in, and what it i
 | in a section | the record the section is of |
 | in a column or a lane of a `choice`, a `member` or a `reference` | that value; "none" gives nothing |
 | in a column of states | nothing: a record starts in its first state, so only that column has a box |
+
+With `"add": "Record"`, for a list or a board in a view of one record, the box adds any kind that record keeps, picked beside the title:
+those its space offers and this person may make there, in the order of the space's record specification, then of the type's `adds`, then by
+label. On a board of records of any type a kind is offered in the column its new record would be in. Core contract 1.235. Every space's own
+List and Board have it.
 
 Everything else starts as the type's create form would start it, and it is the same create: the same checks, one version,
 one event on the track. When the type needs more than a title, a small form asks for the title and what is still missing,

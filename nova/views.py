@@ -569,6 +569,10 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
              "every_kind": every, "edit": edit, "query": asked}, problems)
 
 
+# what is wrong with ``"add": "Record"`` where no record keeps what is added
+ANY_KEPT = f"add: {schema.ROOT} is any kind of record that the record of the view keeps, so it is for a view of one, with no via: name the type"
+
+
 def _add_empty_progress(w: dict, kind: str, src, via, where: str, problems: list[str]):
     """A widget's ``add`` (the type of record it offers to add: the viewed record is named by its ``via`` field, else is where
     it is kept), its

@@ -2430,7 +2430,7 @@ class CatalogMixin:
             worked = views_query.computed(self, w)  # its numbers worked out in the database: every path resolved
             hist = w["kind"] == "history"           # its own: every path resolved by views_history
             if any_record.is_any(w):
-                problems += any_record.problems(self, w, where, v.of)
+                problems += any_record.problems(self, w, where, v.of) + self._add_problems(w, v.of, types, where)
             elif w["source"] in ("records", "signatures") and w["type"] and w["type"] not in types:
                 problems.append(f"{where}: there is no record type {w['type']!r}")
             elif w["source"] == "records" and w["type"]:
@@ -2544,19 +2544,7 @@ class CatalogMixin:
                                             f"{', '.join(dates) or 'none'})")
                 if rt and w.get("progress"):
                     problems += self._progress_problems(w["progress"], rt, types, where)
-                if w.get("add"):
-                    at = self.record_type(w["add"]) if w["add"] in types else None
-                    if at is None:
-                        problems.append(f"{where}: add: there is no record type {w['add']!r}")
-                    elif at.abstract:
-                        problems.append(f"{where}: add: {at.label} is a family of types, and a record is one of them")
-                    elif w.get("via") and v.of in types:
-                        why = views_query.via_problem(self.record_type, at, w["via"], v.of)
-                        if why:
-                            problems.append(f"{where}: add: {why}")
-                    elif v.of in types and not places.home_field(at, self.record_type(v.of)):
-                        problems.append(f"{where}: add: {schema.a_an(schema.mid_sentence(at.label))} is not kept in "
-                                        f"{schema.a_an(schema.mid_sentence(self.record_type(v.of).label))}: say with via which of its fields names it")
+                problems += self._add_problems(w, v.of, types, where)
                 if rt and w["kind"] == "board" and w["group_by"] in {f["name"] for f in person_paths.every(rt)}:
                     problems.append(f"{where}: a board's columns are the values of a field of {rt.label}: for a row for each "
                                     f"{w['group_by']}, say lanes = \"{w['group_by']}\"")
@@ -2595,6 +2583,25 @@ class CatalogMixin:
             if w["role"] and w["role"] not in roles:
                 problems.append(f"{where}: there is no group {w['role']!r}")
         return list(dict.fromkeys(problems))
+
+    def _add_problems(self, w, of: str | None, types, where: str) -> list[str]:
+        """What is wrong with the type a widget adds by its title (``add``), in a view of an ``of``, or of nothing."""
+        if not w.get("add"):
+            return []
+        if w["add"] == schema.ROOT:   # whatever kinds the record of the view keeps
+            return [f"{where}: {viewmod.ANY_KEPT}"] if w.get("via") else []   # (that the view is of one: ``view_problems``, which knows its space)
+        at = self.record_type(w["add"]) if w["add"] in types else None
+        if at is None:
+            return [f"{where}: add: there is no record type {w['add']!r}"]
+        if at.abstract:
+            return [f"{where}: add: {at.label} is a family of types, and a record is one of them"]
+        if w.get("via") and of in types:
+            why = views_query.via_problem(self.record_type, at, w["via"], of)
+            return [f"{where}: add: {why}"] if why else []
+        if of in types and not places.home_field(at, self.record_type(of)):
+            return [f"{where}: add: {schema.a_an(schema.mid_sentence(at.label))} is not kept in "
+                    f"{schema.a_an(schema.mid_sentence(self.record_type(of).label))}: say with via which of its fields names it"]
+        return []
 
     def _progress_problems(self, p: dict, rt, types, where: str) -> list[str]:
         """What is wrong with a timeline's ``progress``: a type there is none of, a ``via`` that does not point at the

@@ -8,6 +8,7 @@ import urllib.parse
 import pytest
 
 from nova import places, schema
+from nova.hub import Invalid
 from nova.web.server import App, Redirect, Rendered
 from yardspace import BASIN, CHORE, CLAIM, LOCKER, NOTE, basins, html, shown, view_of
 
@@ -113,6 +114,47 @@ def test_a_section_a_column_and_a_lane_give_the_new_record_what_they_say(yard):
     by_state = _boxes(html(hub, "una", shown(hub, "una", kind="board", type="Errand", group_by="status", add="Errand")))
     of_any = _boxes(html(hub, "una", shown(hub, "una", kind="board", add="Errand")))
     assert [b["where"] for b in by_state + of_any] == ["Add an errand to To do", "Add an errand to To do"]
+
+
+def _kinds(page: str) -> list[tuple[str, list[str]]]:
+    """Each box a page draws: where it is, and the kinds it lets a person pick from (the one it adds, where there is one)."""
+    return [(b["where"], re.findall(r'<option value="(\w+)"', box) or re.findall(r'action="/records/(\w+)/add"', box))
+            for b, box in zip(_boxes(page), re.findall(r'<form method="post" action="/records/\w+/add" class="aip".*?</form>', page, re.S))]
+
+
+def test_a_list_of_any_type_adds_whatever_its_record_keeps_for_whoever_may_make_it(yard):
+    hub, ids = yard
+    any_kind = {"of": ids["Harbour"], "where": "record.place under of", "kind": "list", "title": "Here", "add": "Record"}
+    page = html(hub, "una", shown(hub, "una", **any_kind))
+    ((where, kinds),) = _kinds(page)
+    assert where == "Add a record to Here" and {"Errand", "Locker"} <= set(kinds) and "Basin" not in kinds and "Claim" not in kinds   # a claim is a locker's
+    assert kinds == sorted(kinds, key=lambda t: hub.record_type(t).label)
+    on_shelf = [_kinds(html(hub, who, shown(hub, who, **{**any_kind, "of": ids["Shelf"]})))[0][1] for who in ("una", "bo")]
+    assert "Claim" in on_shelf[0] and on_shelf[1] == [k for k in on_shelf[0] if k != "Claim"]   # Bo reads claims and makes none
+    got = _sent(hub, "una", "Errand", _kind="Locker", _title="By the gate", _in=ids["Harbour"])
+    assert got["ref"].startswith("Locker/") and schema.ref_of(_read(hub, got["ref"])["owned_by"]) == ids["Harbour"]
+    # a type may say which come first; what isn't kept there is passed over
+    hub.approve(hub.member("finn"), "type", "Basin", hub.propose("type", hub.member("una"), json.dumps({**BASIN, "adds": ["Claim", "Locker"]}), "first")["version"])
+    assert _kinds(html(hub, "una", shown(hub, "una", **any_kind)))[0][1] == ["Locker", *(k for k in kinds if k != "Locker")]
+
+
+def test_a_board_of_any_type_adds_a_kind_only_where_a_new_one_of_it_would_be(yard):
+    hub, ids = yard
+    boxes = _kinds(html(hub, "una", shown(hub, "una", of=ids["Harbour"], kind="board", where="record.place under of", title="Here", add="Record")))
+    ((where, kinds),) = boxes
+    assert where.endswith(" to To do") and "Errand" in kinds and "Locker" not in kinds   # no work is done on a locker, so no card is one
+
+
+def test_any_kind_is_added_to_a_record_and_never_to_nothing(yard):
+    hub, _ = yard
+    said = "any kind of record that the record of the view keeps"
+    for more in ({}, {"type": "Chore"}):   # one of the whole organization: nothing keeps what is added
+        with pytest.raises(Invalid) as no:
+            hub.save_view(hub.member("una"), json.dumps({"id": "all", "title": "All", "widget": [{"kind": "table", "type": "Record", "title": "All of it", "add": "Record", **more}]}))
+        assert any(said in x for x in no.value.problems), more
+    assert any(said in x for x in view_of(hub, {"kind": "list", "add": "Record", "type": "Chore", "via": "owned_by"}, of="Basin")[1])
+    for add, why in (("Bason", "there is no record type 'Bason'"), ("Claim", "a scrape claim is not kept in a basin")):   # nor one there is none of, in a list of any type
+        assert any(why in x for x in view_of(hub, {"where": "record.place under of", "add": add}, of="Basin")[1]), add
 
 
 # ------------------------------------------------------------------------------------------ made

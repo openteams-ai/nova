@@ -17,19 +17,30 @@ ADD_HERE_JS = r"""
   window.PH.keepTyped = () => {
     const held = [...document.querySelectorAll("form.aip")].map((box) => {
       const i = line(box), kind = box.elements._kind;
-      return { at: place(box), text: i.value, kind: kind && kind.value, on: document.activeElement === i, from: i.selectionStart, to: i.selectionEnd };
+      return { at: place(box), text: i.value, kind: kind && kind.value, on: document.activeElement === i, from: i.selectionStart, to: i.selectionEnd,
+        y: box.getBoundingClientRect().top };
     });
-    return () => held.forEach((h) => {
-      const box = find(h.at), i = box && line(box);
-      if (!i || (!h.text && !h.on && !h.kind)) return;
-      i.value = h.text;
-      if (h.kind) box.elements._kind.value = h.kind;
-      if (h.on) { i.focus({ preventScroll: true }); i.setSelectionRange(h.from, h.to); }
-    });
+    return () => {
+      held.forEach((h) => {
+        const box = find(h.at), i = box && line(box);
+        if (!i || (!h.text && !h.on && !h.kind)) return;
+        i.value = h.text;
+        if (h.kind) box.elements._kind.value = h.kind;
+        if (h.on) {   // the box stays where it is in the window, whatever the lists above it have now
+          i.focus({ preventScroll: true }); i.setSelectionRange(h.from, h.to);
+          window.scrollBy({ top: box.getBoundingClientRect().top - h.y, behavior: "instant" });
+        }
+      });
+    };
   };
   const waiting = [];   // titles typed and not answered yet: { at, body, action, typed }
   let going = false;
-  function note(box) {   // the titles of this box on their way, over it
+  function note(box) {   // the titles of this box on their way, over it: the box itself stays where it is, while it is typed in
+    const y = document.activeElement === line(box) && box.getBoundingClientRect().top;
+    noted(box);
+    if (y !== false) window.scrollBy({ top: box.getBoundingClientRect().top - y, behavior: "instant" });
+  }
+  function noted(box) {
     const mine = waiting.filter((w) => find(w.at) === box);
     let list = box.previousElementSibling;
     if (!list || !list.matches("ul.aip-wait")) {
@@ -52,6 +63,10 @@ ADD_HERE_JS = r"""
     let last = box;
     while (last.nextElementSibling && last.nextElementSibling.matches(".aip-said")) last = last.nextElementSibling;
     last.after(p);
+  }
+  function seen(row) {   // in the window now, and not under the bar at its top
+    const r = row.getBoundingClientRect(), top = document.elementFromPoint(r.left + 2, r.top + r.height / 2);
+    return !!top && (row.contains(top) || top.contains(row));
   }
   async function ask(action, body) {
     try {
@@ -79,7 +94,7 @@ ADD_HERE_JS = r"""
     });
     if (waiting.length) run();   // typed while the lists were drawn
   }
-  async function shown(made) {   // the lists as they are now; a record its own list does not hold (a filter, a limit) is named under the box
+  async function shown(made) {   // the lists as they are now; a record its own list does not hold (a filter, a limit), or has out of sight, is named under the box
     if (made.length && window.PH.lists.open()) {   // a value is open in a list: its save draws them, so nothing typed there is lost
       made.forEach((m) => told(m.at, "Added:", "added", [[m.href, m.title]]));
     } else if (made.length) {
@@ -87,7 +102,9 @@ ADD_HERE_JS = r"""
       made.forEach((m) => {
         const box = find(m.at), list = box && box.closest(".col, .section");
         const href = new URL(NovaPfx.url(m.href), location.href).pathname;
-        if (list && ![...list.querySelectorAll("a[href]")].some((a) => a.pathname === href)) told(m.at, "Added. This list does not show it.", "added", [[m.href, "Open " + m.title]]);
+        const row = list && [...list.querySelectorAll("a[href]")].find((a) => a.pathname === href);
+        if (list && !row) told(m.at, "Added. This list does not show it.", "added", [[m.href, "Open " + m.title]]);
+        else if (row && !seen(row)) told(m.at, "Added:", "added", [[m.href, m.title]]);
       });
     }
     document.querySelectorAll("form.aip").forEach(note);
@@ -111,7 +128,7 @@ ADD_HERE_JS = r"""
   document.addEventListener("submit", (ev) => {
     const box = ev.target;
     if (!(box instanceof HTMLFormElement) || !box.matches("form.aip")) return;
-    ev.preventDefault();
+    ev.preventDefault(); window.PH.freeForm(box);   // it is sent from here: the next Enter counts at once, also while the page is busy
     const i = line(box), typed = i.value.trim();
     if (!typed) return;
     box.parentNode.querySelectorAll(":scope > .aip-said").forEach((p) => p.remove());
@@ -134,5 +151,5 @@ ADD_HERE_CSS = """
 .aip-wait li{padding:6px 8px;color:var(--subtle)}
 .aip-said{margin:4px 8px 0;font-size:14px;overflow-wrap:anywhere}
 .aip-said.error{color:var(--danger-fg)}
-@media (max-width:640px){.aip input[type=text]{font-size:16px;min-height:44px}}
+@media (max-width:640px){.aip{flex-wrap:wrap}.aip select{flex:0 0 100%}.aip input[type=text]{font-size:16px;min-height:44px}}
 """

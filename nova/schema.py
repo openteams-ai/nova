@@ -1520,23 +1520,26 @@ def revising_states(states: list, trans: list, in_use, final=(), finished=()) ->
 
 # The type-level keys a module's ``extends/types/<Type>.json`` may give a type that leaves them unset (``[also]``): what
 # a type says about itself as a whole, which a list of tables cannot carry. Never a key the type already has.
-ALSO_KEYS = ("active", "date", "workflow", "lifecycle", "flag", "flag_tones", "number", "unique", "abstract")
+ALSO_KEYS = ("active", "date", "workflow", "lifecycle", "flag", "flag_tones", "number", "unique", "abstract", "adds")
 
 
 def _with_also(doc: dict, problems: list) -> dict:
     """``[also.<module>]``: what modules add to the type's own keys (``hub._extended_source`` files each module's
     ``[also]`` under its id). A key is added only where the type leaves it unset: one the type already says, or two
-    modules both add, is a problem, and the type's own is kept."""
+    modules both add, is a problem, and the type's own is kept. Not ``adds``, a list of what a record is offered first: each module
+    puts its own kinds in it, one after another."""
     also = doc.pop("also", None)
     if also is None:
         return doc
     if not (isinstance(also, dict) and all(isinstance(v, dict) for v in also.values())):
         problems.append("also: a module's additions to the type's own keys: [also] active = ..., [also.lifecycle] ...")
         return doc
-    doc = dict(doc)
+    own, doc = set(doc), dict(doc)
     for mid, keys in also.items():
         for k, v in keys.items():
-            if k not in ALSO_KEYS:
+            if k == "adds" and k not in own and isinstance(v, list) and isinstance(doc.get(k, []), list):
+                doc[k] = [*doc.get(k, []), *(x for x in v if x not in doc.get(k, []))]
+            elif k not in ALSO_KEYS:
                 problems.append(f"also.{k}: a module may add {', '.join(ALSO_KEYS)} to a type, not {k}")
             elif k in doc:
                 problems.append(f"also.{k}: {k} is the type's own (or another module's already); a module only adds "

@@ -19,6 +19,8 @@ tasks of a space are numbered together, whatever they are under: `WEB-1`, `WEB-2
 - The letters are the space's **Code**, a field this module adds to a space. Left empty it is made from the name: Website is `WEB`,
   Customer portal is `CP`. It can be changed until a task has it. A space from before the module has its code with its first task.
 - A task moved to another place in its space keeps its number, its version and its history, and so does what is under it.
+- **A task is added by its title.** A space's *List*, the first column of its *Board* and the list under a task end in a box: type a
+  title, press Enter, type the next. What else a task says is on its page, or in the form behind **Add**.
 - A task moved to another space gets that space's next number and works as that space says, with everything under it, once you agreed to
   [what that changes](spaces.md#moving-a-record-to-another-space). Its old number still finds it.
 - A **section** (`Section`) is a heading in a space's list, made and named by its people. It says where a task is listed, and nothing of

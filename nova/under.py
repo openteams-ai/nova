@@ -40,7 +40,7 @@ class Under:
 class UnderMixin:
     """``Hub`` is built on it."""
 
-    def _kept_types(self) -> dict[str, dict]:
+    def kept_types(self) -> dict[str, dict]:
         """The types whose records are kept in others, each with the links and the fields that say where, and the types that hold them."""
         def work() -> dict[str, dict]:
             out = {}
@@ -55,13 +55,13 @@ class UnderMixin:
 
     def may_hold_records(self, rtype: str) -> bool:
         """Whether records may be under one of this type."""
-        return any(rtype in k["in"] for k in self._kept_types().values())
+        return any(rtype in k["in"] for k in self.kept_types().values())
 
     def under(self, member: dict, ref: str) -> Under:
         """What is under the record ``ref`` for ``member``, to the bottom. It reads the links and a few fields of each record, a query or
         two for each level."""
         from . import views_access
-        out, kept = Under(ref), self._kept_types()
+        out, kept = Under(ref), self.kept_types()
         rels = sorted({r for k in kept.values() for r in k["rels"]})
         layer, seen, kinds, patterns = [ref], {ref}, {}, set()
         rt = self.record_type(ref.partition("/")[0])   # (none: a record whose type was taken out, whose page still opens)

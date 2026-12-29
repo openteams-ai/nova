@@ -14,7 +14,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import places, schema, visibility
+from .. import places, schema, specifications, visibility
 from ..hub import Conflict, Denied, Invalid, NotFound
 
 e = html.escape
@@ -79,14 +79,35 @@ class AddHere:
         return rec
 
     # ------------------------------------------------------------------------------------------ the box of a view's widget
-    def _widget_box(self, req, me, w, live: bool, more: dict | None = None, where: str = "") -> str:
+    def _kinds_kept(self, me, place: str | None) -> list[str]:
+        """The kinds of record that the record ``place`` keeps, for a box that adds any of them (``"add": "Record"``): those its space's
+        record specification lists, in its order, then those its type puts first (``adds``), then the rest by label."""
+        hub, held = self.hub, self._place_open(me, place) if place else None
+        if held is None:
+            return []
+        rt, at = hub.record_type(held["resourceType"]), hub.places(me)
+        first = list(rt.doc.get("adds") or [])
+        kinds = sorted((t for t, kept in hub.kept_types().items() if rt.id in kept["in"]),
+                       key=lambda t: (first.index(t) if t in first else len(first), hub.record_type(t).label))
+        return specifications.in_order(hub, at.get(at.space(place)), kinds)
+
+    def _widget_box(self, req, me, w, live: bool, more: dict | None = None, where: str = "", starts=None) -> str:
         """The box at the end of a widget, of one of its sections or of a column (``more``: what that says of its records), by its
-        ``add``. The view's own record is the new one's by the widget's ``via`` field, else the place it is kept in."""
+        ``add``. The view's own record is the new one's by the widget's ``via`` field, else the place it is kept in. ``starts``: only the
+        kinds whose new record is that far (a column of a board of records of any type)."""
+        if live and w.get("add") == schema.ROOT:
+            kinds = [t for t in self._kinds_kept(me, w.get("add_of")) if starts is None or self._begins(t) in starts]
+            return self.add_here(req, me, kinds, more, place=w.get("add_of"), where=where or w["title"]) if kinds else ""
         rt = self.hub.record_type(w["add"]) if live and w.get("add") else None
         if rt is None or (w.get("via") and not w.get("add_of")):
             return ""
         given = {**({w["via"]: w["add_of"]} if w.get("via") else {}), **(more or {})}
         return self.add_here(req, me, [w["add"]], given, place=w.get("add_of") if not w.get("via") else None, where=where or w["title"])
+
+    def _begins(self, rtype: str) -> str | None:
+        """How far a new record of the type is, as a board of records of any type has it; None: it is on none, as no work is done on it."""
+        rt = self.hub.record_type(rtype)
+        return rt.progress(rt.lifecycle.get("initial")) if rt.stages else None
 
     def _column_says(self, w, key: str, value) -> dict | None:
         """What a column or a lane of a board says of a new record in it (``key``: ``group_by`` or ``lanes``): a value for its field,
@@ -106,6 +127,8 @@ class AddHere:
     def _column_box(self, req, me, w, live: bool, c: dict, label: str) -> str:
         """The box at the end of a board's column (``c``, of ``views.board_columns``), and of the lane it is in; "" where a new record
         would not be in it."""
+        if live and w.get("add") == schema.ROOT and not c["other"]:
+            return self._widget_box(req, me, w, live, None, label, starts=c["states"])
         if not (live and w.get("add")) or c["other"] or self.hub.record_type(w["add"]) is None:
             return ""
         lane = self._column_says(w, "lanes", w["lane"]) if w.get("lane") is not None else {}

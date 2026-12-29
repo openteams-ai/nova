@@ -45,13 +45,16 @@ class UnderPages:
         query = req["query"]
         kids, open_ = under.kids.get(ref, []), {r for r in str(query.get("open") or "").split(",") if r in under.kids}
         kinds = {} if contents and drawn else self._add_kinds(me, rt, rec, kids, drawn)
-        box, typed = self._add_by_title(req, me, kinds, rec, ref) if kids and not contents else ("", [])   # (in a place it is the tree that adds)
+        # what is typed is typed here though the side tree has a "+" for it too, which opens its form (in a place its own views have the box)
+        by_title = self._add_kinds(me, rt, rec, kids, ()) if drawn else kinds
+        box, typed = self._add_by_title(req, me, by_title, rec, ref) if kids and not contents else ("", [])
         adds = [to_add(self._lower(self.hub.record_type(t).label), f"/records/{t}/new?{f}={urllib.parse.quote(ref)}", "under this one")
                 for t, f in kinds.items() if t not in typed]
         if not kids:
             gone = contents and self.hub.is_gone(self.hub.records.read(*ref.split("/", 1)))   # put aside itself: nothing is added to it
             said = "Nothing in it that you can open." if under.hidden else f"Nothing in it{'' if gone else ' yet'}."
-            return Beneath(f"<p class='muted contents'>{said}</p>" if contents else "", set(), set(), adds, set(kinds), typed)
+            # in the area that is drawn again, so that the first one added on this page is drawn where the words were, and the page stays
+            return Beneath(f"<div data-ip-area><p class='muted contents'>{said}</p></div>" if contents else "", set(), set(), adds, set(kinds), typed)
         lists, todo = {}, [ref]   # what is drawn: the rows under it, and under each that is open, in their order
         while todo:
             at = todo.pop()

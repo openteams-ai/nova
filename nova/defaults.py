@@ -198,8 +198,8 @@ def view(catalog, vid: str) -> viewmod.View | None:
 
 # ---------------------------------------------------------------------------------------------------- the tabs every space has
 LAYOUTS = {
-    "list": ("List", {"kind": "table", "columns": ["title", "type", "state", "assignee", "due", "updated"], "limit": 50}),
-    "board": ("Board", {"kind": "board", "columns": ["title", "assignee", "due"]}),
+    "list": ("List", {"kind": "table", "columns": ["title", "type", "state", "assignee", "due", "updated"], "limit": 50, "add": schema.ROOT}),
+    "board": ("Board", {"kind": "board", "columns": ["title", "assignee", "due"], "add": schema.ROOT}),
     "calendar": ("Calendar", {"kind": "calendar", "date": "due", "empty": "Nothing is due then."})}
 SPACE = PREFIX + "space-"
 

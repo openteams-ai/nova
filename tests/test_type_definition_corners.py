@@ -62,6 +62,13 @@ def test_the_kinds_a_page_offers_to_add_are_a_list_of_types_under_a_condition_ov
     schema.parse(HEAD + 'adds_when = "record.status != \'done\' and record.name != today"\n' + fields_)  # today too
 
 
+def test_two_modules_each_put_kinds_of_their_own_first_unless_the_type_says_which_come_first():
+    also, said = {"shop": {"adds": ["Job", "Quote"]}, "yard": {"adds": ["Quote", "Fault"]}}, []
+    assert schema._with_also({"id": "Berth", "also": also}, said) == {"id": "Berth", "adds": ["Job", "Quote", "Fault"]} and said == []
+    assert schema._with_also({"id": "Berth", "adds": ["Note"], "also": also}, said)["adds"] == ["Note"]
+    assert len(said) == 2 and all("adds is the type's own" in x for x in said), said
+
+
 # ------------------------------------------------------------------------------------------------ how it reads
 def test_a_condition_that_cannot_be_read_says_where_it_stopped():
     with pytest.raises(expr.ExprError, match=r"cannot read the condition near '@ 3 and more'"):

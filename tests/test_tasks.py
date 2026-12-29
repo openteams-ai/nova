@@ -233,6 +233,25 @@ def test_its_pages_are_there(hub):
     assert "Told it is overdue" not in page
 
 
+def test_ten_tasks_are_typed_into_a_space_without_leaving_its_list(hub):
+    """On its List, on its board's first column and under a task: a title and Enter. A task is what is offered first."""
+    web = space(hub)
+    rid = web.partition("/")[2]
+    of_box = lambda page: re.findall(r'<form method="post" action="/records/(\w+)/add" class="aip".*?aria-label="(Add [^"]*)"[^>]*enterkeyhint', page, re.S)
+    empty = {}
+    for tab, where in (("list", "Add a record to List"), ("board", "Add a task to To do")):   # an empty one too; no work is done on what else a space keeps here
+        empty[tab] = _get(hub, "mel", f"/records/{web}?tab=view-base-space-{tab}-{rid}")
+        assert of_box(empty[tab]) == [("Task", where)], tab
+    ref = task(hub, web, "Survey the keel")
+    for tab, before in empty.items():   # as many areas to draw again with the first one as with none: the page need not be loaded anew
+        now = _get(hub, "mel", f"/records/{web}?tab=view-base-space-{tab}-{rid}")
+        assert before.count("data-ip-area") == now.count("data-ip-area") == 2, tab
+    assert of_box(_get(hub, "mel", f"/records/{ref}")) == []   # nothing under it yet: its button opens the form
+    task(hub, ref, "Haul her out")
+    page = _get(hub, "mel", f"/records/{ref}")
+    assert of_box(page) == [("Task", "Add a task to Survey the keel")] and 'class="subnav"' in page   # though the side tree has tasks too
+
+
 def test_the_module_stands_on_spaces_alone_and_names_no_group():
     said = json.loads((packmod.MODULES_DIR / "tasks" / "module.json").read_text())
     assert said["module"]["requires"] == ["spaces>=2"] and not said.get("needs_groups")

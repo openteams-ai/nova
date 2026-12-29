@@ -441,6 +441,8 @@ class ViewRecordsMixin:
             out += [f"widget {w.get('title') or i}: say which version of the picture it shows: on a view of the whole organization a later one is not shown by itself"
                     for i, w in enumerate(rec["widgets"] if isinstance(rec.get("widgets"), list) else [], 1)
                     if isinstance(w, dict) and w.get("kind") == "picture" and w.get("version") is None and not w.get("closed")]
+            out += [f"widget {w.get('title') or i}: {viewmod.ANY_KEPT}" for i, w in enumerate(rec["widgets"] if isinstance(rec.get("widgets"), list) else [], 1)
+                    if isinstance(w, dict) and w.get("add") == schema.ROOT and not rec.get("of")]
         if isinstance(rec.get("widgets"), list) and any(isinstance(w, dict) and w.get("closed") for w in rec["widgets"]):
             now = self.records.read(self.view_type(), str(rec.get("id"))) or {}
             out += [f"widget {i}: {pictures.NOT_OPEN} stays on its view as it is: put it elsewhere on the page or take it off, and change nothing else of it"

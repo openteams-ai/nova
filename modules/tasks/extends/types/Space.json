@@ -1,5 +1,9 @@
 {
   "remark": "What this module adds to a space: the code its tasks are numbered by. Nobody has to think of one, and a space from before this module has its code with its first task.",
+  "also": {
+    "remark": "a task is what a space's list is mostly added to",
+    "adds": ["Task"]
+  },
   "field": [
     {
       "name": "code",
