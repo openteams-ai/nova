@@ -7237,6 +7237,8 @@ function dashEditor(root) {
     } else {
       panel.append(field("Workflow", select_(cat.workflows.map((x) => [x.id, x.title]), w.workflow,
         (v) => set(w, "workflow", v), "Any workflow")));
+      panel.append(field("Of records", select_(cat.types.filter((t) => !t.kinds).map((t) => [t.id, t.label]), w.type,
+        (v) => set(w, "type", v), "Any record"), "The work of the workflow each record follows, whichever its space gave it"));
       const sts = s === "items" ? spec.item_status : spec.run_status;
       panel.append(chips(s === "items" ? "Status (none chosen: open and claimed)" : "Status (none chosen: any)",
         sts.map((x) => [x, x]), w.status, (v) => set(w, "status", v)));

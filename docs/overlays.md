@@ -2666,7 +2666,7 @@ every kind of widget says the same of it, so a list, its number and its chart ag
 | `rows` | a table of the type (`"lines"`): a number, a chart or a line of records counts each of its rows once |
 | `x`, `series` | a line's date and what it draws a line for |
 | `days`, `window`, `kept`, `stack`, `guide` | a history chart's days: the last `days` (up to 366), or `"window": {"from": ..., "to": ...}` (each end a day, `today`, or `of.<field>`, or a list of them: the first set); `kept` with `via` keeps counting what left the viewed record; `group_by` with `"stack": true` piles its values up; `"guide": true` draws a line from the total as the window opened to zero |
-| `workflow`, `role`, `status` | for work items and runs (work items are work: a notice, such as the one telling someone their work was moved, is listed only when `where` names `row.kind`) |
+| `workflow`, `role`, `status` | for work items and runs (work items are work: a notice, such as the one telling someone their work was moved, is listed only when `where` names `row.kind`). `type` with them: only the work of the workflow that each record of the type follows, whichever its space gives it |
 | `links` | `[{"label": ..., "href": ...}]` for `links` |
 | `grid` | `{"x": ..., "y": ..., "w": ..., "h": ...}`; no two widgets overlap. It places the widget among the others: its card is as tall as what it shows, never taller for a larger `h`, and not stretched to the card beside it |
 | `column` | a board's own columns, a `column` list of objects with `label`, `states` (a list) and `wip` (see below); on a stacked bar chart, its parts (`label` and `states`, no `wip`) |

@@ -8,7 +8,7 @@ import pytest
 
 import specs
 from conftest import M
-from nova import importer, schema, specifications
+from nova import importer, schema, specifications, views
 from nova.hub import HubError, Invalid
 from nova.web.server import App
 from specs import RECORDS, WORKFLOWS, approve, change, draft, follows, offers, space
@@ -236,6 +236,14 @@ def test_a_new_record_starts_on_the_workflow_its_space_gives_and_keeps_it(two):
     assert carried(hub, usual) == HAND and runs(hub, usual) == [(HAND, "running")]
     approve(hub, change(hub, named(hub, shed, WORKFLOWS), workflows=[]))   # the space gives none now: its usual one, for new records
     assert carried(hub, lend(hub, shed)) == HAND and carried(hub, posted) == POST
+
+
+def test_a_view_s_list_of_workflows_may_name_the_type_and_has_those_of_every_space(two):
+    hub, open_, shed = two
+    lent = {lend(hub, open_), lend(hub, shed)}
+    for tid, want in (("EquipmentLoan", lent), ("Sketch", set())):
+        w, wrong = views.widget({"kind": "table", "title": "Under way", "source": "runs", "status": ["running"], "type": tid}, 0)
+        assert not wrong and {r["record"] for r in views.rows_for(hub, M(hub, "amara"), w)[0]} == want
 
 
 def test_a_workflow_a_specification_gives_stays_in_force_and_fits_the_type(two):

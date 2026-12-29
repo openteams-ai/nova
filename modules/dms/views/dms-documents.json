@@ -11,10 +11,11 @@
       "columns": ["title", "number", "revision"]
     },
     {
+      "remark": "type: the reviews of the workflow each document follows, for a space may give its documents another than dms-document",
       "kind": "table",
       "source": "items",
       "title": "Reviews waiting",
-      "workflow": "dms-document",
+      "type": "Document",
       "status": ["open", "claimed"]
     }
   ]

@@ -1623,6 +1623,15 @@ def kinds_base(hub, rtype: str) -> str:
     return base.id if base is not None else rtype
 
 
+def walks(hub, ref: str | None, wid: str, tid: str) -> bool:
+    """Whether the workflow ``wid`` is the one that the record ``ref``, of the type ``tid`` or one under it, follows: the work on where the
+    record stands, whichever workflow its space gave it, and not other work about it."""
+    kind, _, rid = (ref or "").partition("/")
+    rt = hub.record_type(kind)
+    rec = hub.records.read(kind, rid) if rt is not None and hub.is_a(kind, tid) else None
+    return rec is not None and (hub.type_for(rt, rec).workflow or {}).get("id") == wid
+
+
 def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None) -> tuple[list[dict], str | None]:
     """The widget's rows for this member, and a note when some were not shown (``views_query.NoPlace``: it asks what is under a
     place they don't have). In a view of one record (``ctx``,
@@ -1688,7 +1697,7 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None) -> 
             run = hub.engine.run(it["run_id"])
             if kept_by_reach(hub, member, run.get("record")):
                 continue  # out of reach: not listed, not counted, whoever it is addressed to
-            if w["workflow"] and run["workflow_id"] != w["workflow"]:
+            if w["workflow"] and run["workflow_id"] != w["workflow"] or w["type"] and not walks(hub, run["record"], run["workflow_id"], w["type"]):
                 continue
             if w["role"] and it["role"] != w["role"]:
                 continue
@@ -1723,6 +1732,7 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None) -> 
     statuses = w["status"] or list(RUN_STATUS)
     runs = [r for r in hub.engine.runs(limit=1000, member=member) if r["status"] in statuses
             and (not w["workflow"] or r["workflow_id"] == w["workflow"])
+            and (not w["type"] or walks(hub, r["record"], r["workflow_id"], w["type"]))
             and not (acting.is_model(member) and acting.hides_run(hub, member, r))]
     rows = [{**{k: r[k] for k in ("id", "workflow_id", "version", "record", "status", "started_by", "created_at")},
              "title": hub.run_title(member, r)} for r in runs]
