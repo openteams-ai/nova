@@ -405,6 +405,23 @@ def test_a_field_that_names_it_reads_as_an_empty_one_and_a_save_keeps_it(yard):
     assert held()["about"] == other and [x["said"] for x in held()["lines"]] == [f"The {WORD} first", "The plan alone", "And last"]
 
 
+def test_a_list_asks_the_database_once_about_all_that_its_records_refer_to(yard):
+    limited(yard)
+    hub, jo = yard.hub, M(yard.hub, "jo")
+    for n in range(8):
+        yard.by("sam", "create_record", "Slip", {"name": f"Slip {n}", "about": link(ref(doc(hub, "sam", f"Plan {n}", yard.at["folder"])))})
+
+    def reads(limit: int) -> int:
+        n, coll = [0], type(hub.db.records)
+        with pytest.MonkeyPatch.context() as mp:
+            for name in ("find", "get", "get_many"):
+                was = getattr(coll, name)
+                mp.setattr(coll, name, lambda self, *a, _was=was, **k: (n.__setitem__(0, n[0] + (self.name == "records")), _was(self, *a, **k))[1])
+            assert len(hub.search_records(jo, "Slip", limit=limit)) == limit
+        return n[0]
+    assert reads(2) == reads(8)
+
+
 def test_no_search_finds_a_record_by_what_it_says_of_it(yard):
     """By the words of a row about it, those that a workflow wrote of it, its id or its key."""
     limited(yard)
