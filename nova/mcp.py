@@ -40,7 +40,7 @@ import threading
 from collections import OrderedDict
 
 from . import fields as fieldmod
-from . import acting, export, keep, mcp_comments, mcp_moves, mcp_names, mcp_pictures, mcp_several, prompts, query, schema, sources, views_access, visibility, web_access
+from . import acting, export, keep, mcp_assign, mcp_comments, mcp_moves, mcp_names, mcp_pictures, mcp_several, prompts, query, schema, sources, views_access, visibility, web_access
 from . import views as viewmod
 from . import specifications
 from .db import utcnow
@@ -810,7 +810,8 @@ def _core_tools(member: dict) -> list[dict]:
                "annotations": {**READ, "title": t["name"].replace("_", " ").capitalize()}, "_call": (t["name"], None)}
               for t in sources.MENTION_TOOLS)]
     if member.get("kind") == "person":
-        out += mcp_comments.tools(_obj, READ, WRITE, {**mcp_names.RECORD, "description": "a record: its key, its name or Type/id"})
+        record = {**mcp_names.RECORD, "description": "a record: its key, its name or Type/id"}
+        out += [mcp_assign.tool(_obj, WRITE, record, mcp_names.PERSON), *mcp_comments.tools(_obj, READ, WRITE, record)]
     if not acts_as_agent(member):  # a person sends work an agent passed up back to the agents (decisions are theirs, on the item's page)
         out.insert(5, {
             "name": "ask_agent_again", "title": "Ask the agent again",
@@ -1115,6 +1116,10 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         return {**found, **_summary(hub, rt, rec), "_text": f"{found['key']}: {hub.title(rec)}"}
     if what == "query":
         return _query(hub, member, a)
+    if what == "assign":
+        out = mcp_assign.give(hub, member, a, seq, batch)
+        rec = hub.redact(member, hub.records.read(*a["record"].split("/", 1)))
+        return {**_summary(hub, hub.record_type(rec["resourceType"]), rec), **out}
     if what == "comment":
         return mcp_comments.add(hub, member, a, seq)
     if what == "comments":

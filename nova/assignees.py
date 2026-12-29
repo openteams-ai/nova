@@ -154,12 +154,12 @@ class AssigneesMixin:
             return None
         return f"{member['name']} may not write {self.records_words(rt.id)}"
 
-    def assign(self, member: dict, ref: str, to: str) -> dict:
+    def assign(self, member: dict, ref: str, to: str, *, cause: int | None = None) -> dict:
         """Give the record to the person ``to``. No version is written and nothing it says changes: its signatures and approvals
         stand. Work of its own workflow that is in another person's hands goes with it (``Engine.take_over``, by its own
         rules), so the record and the work are never with two people; work that waits for a group goes with it too where they
         may do it and ``member`` may give it. Where a field of its type is its assignee, that field is edited. Refused in
-        words, and nothing is written. Returns the record as the member may read it."""
+        words, and nothing is written. Returns the record as the member may read it. ``cause``: the event that asked for it."""
         from .hub import Denied, Invalid, NotFound
         ref = self.resolve_ref(ref) or ref
         rtype, _, rid = ref.partition("/")
@@ -177,12 +177,12 @@ class AssigneesMixin:
             if why:
                 raise Invalid(f"{NOT_THEM}{why}.")
             if rt.assignee and self.named_assignee(before, rt) != to:
-                return self.update_record(member, ref, schema.put(before, rt.assignee, to))
+                return self.update_record(member, ref, schema.put(before, rt.assignee, to), cause=cause)
             if not rt.assignee:   # (there, who has the record and who does a step of it are not the same question)
                 self._work_goes_too(member, rt, ref, to)
             now = self.records.read(rtype, rid)
             if self.assignee_of(now) != to:
-                self._give(member, ref, now, to)
+                self._give(member, ref, now, to, cause=cause)
         return self.face_of(member, self.records.read(rtype, rid))
 
     def assign_by_workflow(self, actor: dict, ref: str, to: str, *, run_id: str | None = None, cause: int | None = None) -> bool:

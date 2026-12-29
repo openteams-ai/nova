@@ -105,6 +105,9 @@ class Names:
                 a["input"] = self.answers(wf.inputs, a["input"])
         elif what == "complete" and isinstance(a.get("output"), dict):
             a["output"] = self.answers(self.asked(str(a["item"])), a["output"])
+        elif what == "assign":
+            from . import mcp_assign
+            a = mcp_assign.settled(self, a)
         elif what in ("comment", "comments"):
             a["record"] = self.record("record", a["record"], ["*"])
             if not self.problems and self.before(a["record"]) is None:

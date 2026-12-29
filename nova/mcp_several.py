@@ -1,5 +1,5 @@
 """Several changes in one MCP call (#510): a plan a person agreed to once is saved whole, or not at all. Each change is one of
-the tools the caller is shown (make, change, move, comment), run as it would be by itself: the same checks, the same access, a line of
+the tools the caller is shown (make, change, move, give to someone, comment), run as it would be by itself: the same checks, the same access, a line of
 its own on the track. All of them are one transaction, so one refused undoes the rest, and the answer says what was wrong
 with every change that was refused, not only the first.
 
@@ -13,7 +13,7 @@ from . import naming
 from .hub import HubError, Invalid
 
 NAME = "change_several"
-ONE_OF = ("create", "update", "move", "move_to_place", "comment")  # what a change may be (``_call``)
+ONE_OF = ("create", "update", "move", "move_to_place", "assign", "comment")  # what a change may be (``_call``)
 MOST = 25  # they hold one transaction, and every other write waits for it
 
 
@@ -40,12 +40,13 @@ class NoneSaved(Invalid):
 def tool(ts: list[dict], obj) -> dict | None:
     """The tool, for a caller shown ``ts``; None where none of them makes a change it could be one of several of."""
     each = [t for t in ts if t["_call"][0] in ONE_OF]
-    if all(t["_call"][0] == "comment" for t in each):  # (none, or a server of comments alone: they go with a change)
+    if all(t["_call"][0] in ("assign", "comment") for t in each):  # (none, or the core's server alone: they go with a change of another)
         return None
+    named = {t["_call"][0]: t.get("_tool", t["name"]) for t in each}
     return {"name": NAME, "title": "Make several changes at once",
             "description": f"Make up to {MOST} changes as one: all of them are saved, or none. Use it whenever a person asked for "
                            f"more than one, so they confirm once. Each change is a tool of this list that makes, changes or moves "
-                           f"a record (create_*, update_*, move_*{', add_comment' if any(t['_call'][0] == 'comment' for t in each) else ''}), "
+                           f"a record (create_*, update_*, move_*{''.join(f', {named[w]}' for w in ('assign', 'comment') if w in named)}), "
                            f"with its arguments. They are made in order. Where a "
                            f"record is asked for, $1 is the record change 1 made or changed, $2 that of change 2; a record "
                            f"made or changed before it in the same call needs no version. A deletion is asked for by itself.",
@@ -104,6 +105,7 @@ class Batch:
         self.refs: dict[int, str] = {}
         self.read: dict[str, set[str]] = {}  # each record changed here: the versions its caller had read of it
         self.refused: set[int] = set()
+        self.on_from: dict[str, tuple] = {}  # a record given to someone here, by an edit of its own field: the version before, and after
 
     def named(self, n: int) -> str:
         """The record of change ``n``, or Invalid, in words."""
@@ -118,12 +120,19 @@ class Batch:
         if made:  # nobody else has it yet: whatever version it is at is this call's
             self.read[ref] = set()
 
+    def moved_on(self, ref: str, before, now) -> None:
+        """A change that takes no version wrote one (``assign_record``, on a type that says who has a record in a field): what its caller had
+        read of the record is what it was before."""
+        if before != now and ref not in self.read:
+            self.on_from[ref] = (self.on_from.get(ref, (str(before),))[0], str(now))
+
     def version(self, ref: str, given: str | None) -> str | None:
         """The version a change to ``ref`` is made to: the one given or, for a record made or changed earlier in this call from
         that same version (or given none), the one it is at now."""
         if ref not in self.read:
             self.read[ref] = {given}
-            return given
+            before, now = self.on_from.get(ref, (None, None))
+            return now if given is not None and given == before else given
         if given is None or given in self.read[ref] or not self.read[ref]:
             rec = naming.told(self.hub, self.member, ref)  # none for one they may not be told of, as for one there is not
             return str(((rec or {}).get("meta") or {}).get("versionId", ""))
