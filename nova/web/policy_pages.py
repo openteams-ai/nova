@@ -536,7 +536,7 @@ class PolicyPages:
             said = [f'the registry {"no longer lists " + n["name"] if n.get("gone") else "has " + n["name"] + " at version " + n["version"]}'
                     for n in hub.frames_news(m["profile"]["frames"])]
             return f'<div class="muted small">{e("; ".join(said))}: see its page</div>' if said else ""
-        rows = "".join(f'<tr><th scope="row"><a href="/team/{e(m["id"])}">{e(m["name"])}</a></th>'
+        rows = "".join(f'<tr><th scope="row"><a href="{e(self.member_href(m["id"]))}">{e(m["name"])}</a></th>'
                        f'<td>{e(self.frames_words(m["profile"]["frames"]))}{behind(m)}</td></tr>' for m in own)
         form = (f'<form method="post" action="/settings/frames/propose" class="card settings stack" style="max-width:760px">'
                 f'<h3>Change what every agent is given</h3>{self._frame_picks(now, kept)}{NOTE}'

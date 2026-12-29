@@ -38,7 +38,7 @@ def test_a_page_read_shows_the_name_and_the_stored_text_keeps_the_id(notes):
     assert code == 303
     note = next(p for p in hub.records.search("Note", limit=None) if p["title"] == "Topics")
     page = call(server, "GET", f"/records/Note/{note['id']}", sam)[1]
-    assert f'<a href="/team/sam">{name}</a>' in page and 'data-member="sam"' in page
+    assert f'<a href="/records/Member/sam">{name}</a>' in page and 'data-member="sam"' in page
     assert "<td>@nobody-here</td>" in page and "a@sam.example" in page  # nobody, and an address, stay as typed
     stored = hub.records.read("Note", note["id"])
     assert "| Alpha | @sam |" in stored["body"] and mentioned_ids(stored["body"]) == ["sam", "nobody-here"]

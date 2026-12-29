@@ -27,6 +27,7 @@ from .. import schema
 from .. import visibility
 from ..following import FOLLOW_WORKFLOW
 from ..mentions import MENTION_WORKFLOW
+from ..people import is_member_type
 from ..visibility import Viewer
 from .holder import SPIN
 from .records_pages import REQ, keep_dates
@@ -459,7 +460,7 @@ class RecordWork:
             if seen:
                 meta.append(f'<span class="rs-item rs-back"><span class="muted">{e(f["label"])}</span> '
                             f'{self._family_link(to, seen)}</span>')
-        key = hub.key_of(ref)  # its key first, as an issue's (ENG-12): what people quote for it
+        key = None if is_member_type(rt) else hub.key_of(ref)  # its key first, as an issue's (ENG-12): what people quote for it; a person's is their name
         keyed = ([f'<a class="rs-item key" href="/{e(key)}" title="Its key: this address opens it">{e(key)}</a>']
                  if key else [])
         # the status is the strip's alone (the stage it rings, a sentence under it); a record with no strip keeps it here

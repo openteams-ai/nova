@@ -4567,7 +4567,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def members(self, kind: str | None = None) -> list[dict]:
         rows = self.db.members.find({"kind": kind} if kind else {}, sort=[("kind", ASC), ("name", ASC)], fields=["id"])
-        return [self.member(r["id"]) for r in rows]
+        return [m for m in self.members_by_id(r["id"] for r in rows) if m is not None]
 
     def undefined_role_ids(self) -> set[str]:
         """Roles the database still has a row for that no definition in force offers: the core, the modules running

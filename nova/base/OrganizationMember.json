@@ -78,7 +78,7 @@
     },
     {
       "name": "sponsor",
-      "label": "Sponsor",
+      "label": "Owner",
       "type": "member",
       "by": "account",
       "help": "the person accountable for an agent or a service"

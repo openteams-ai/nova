@@ -24,6 +24,7 @@ from .. import naming
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, NotFound
 from .. import clock, decimals
+from ..people import is_member_type
 from ..records import fold
 from .empty_tree import empty_tree
 from .outline import CONTROLS, Tree, adder, counted, nodes_of_rows, outline_html
@@ -431,7 +432,7 @@ class RecordPages:
     def record_href(self, ref: str) -> str:
         t, _, rid = ref.partition("/")
         if t in self.hub.member_types():  # a member of the organization: their page on the team
-            return f"/team/{rid}"
+            return self.member_href(rid)
         sc = self.subject_cfg(t)
         if sc:
             return f'/{sc["path"]}/{rid}'
@@ -3393,7 +3394,7 @@ class RecordPages:
         the revision, among its values, for a type that numbers by one). No cards: the header says the rest, and the Signatures tab its signatures."""
         m = rec.get("meta") or {}
         folk = self.hub.following.followers(ref, rec)
-        names = ", ".join(f'<a href="/team/{e(x["id"])}">{e(x["name"])}</a>' for x in folk)
+        names = ", ".join(f'<a href="{e(self.member_href(x["id"]))}">{e(x["name"])}</a>' for x in folk)
         return ("<tr><th colspan=2 scope=colgroup class='group'>About the record</th></tr>"
                 f"<tr><th>Followers</th><td>{names or '<span class=muted>No one follows it yet.</span>'}</td></tr>"
                 f"<tr><th>Type</th><td>{e(rt.label)}</td></tr>"
@@ -3703,11 +3704,15 @@ class RecordPages:
                         out.append(f"{head}</figure>")
         return f'<section class="rec-files" aria-label="Its file">{"".join(out)}</section>' if out else ""
 
-    def page_record(self, req, rtype, rid, kept: dict | None = None, error: Exception | None = None):
+    def page_record(self, req, rtype, rid, kept: dict | None = None, error: Exception | None = None, member: dict | None = None):
+        """``member``: of a person's page (``people_pages.py``), what it has of their account."""
         me, hub = req["me"], self.hub
-        if rtype in hub.member_types():
+        someone = rtype in hub.member_types()
+        if someone and is_member_type(hub.record_type(rtype)):
+            who = hub.member(rid)
+        elif someone:   # named by another of the organization's types of member, or no records of them are kept
             from .server import Redirect
-            raise Redirect(f"/team/{urllib.parse.quote(rid)}")
+            raise Redirect(self.member_href(rid))
         ref = f"{rtype}/{rid}"
         rt = hub.record_type(rtype)
         retired = rt is None and hub.record_type_for_reading(rtype) is not None  # its module was removed: read, never written
@@ -3803,6 +3808,9 @@ class RecordPages:
         gone = visibility.withheld(rec)
         if gone and gone.get("whole"):
             fields, prose, adv_rows = "", [], ""
+        if someone:   # a person: their card is the first thing on the page, not a tab at its end
+            member = member or self.member_parts(req, who)
+            card, fields = self.member_card(fields, member["info"]), ""
         details = (f"<table class='kv'>{fields}{self.facts_rows(me, rt, rec, ref)}</table>"
                    + (f"<details class='advanced'><summary>All values</summary><table class='kv'>{adv_rows}</table>"
                       f"</details>" if adv_rows else ""))
@@ -3864,7 +3872,7 @@ class RecordPages:
                         if out_of_use.get("by") else "")
             notes.append(f'<div class="flash warning obsolete-note"><p><b>{e(out_of_use["label"])}{e(out_of_use["on"])}</b>{replaced}.'
                          f' Do not follow it. Its files are marked OBSOLETE when they are downloaded or printed.</p></div><div class="obsolete-mark" aria-hidden="true">OBSOLETE</div>')
-        read_only = "" if may_write or locked or editing or deleted else (
+        read_only = "" if may_write or locked or editing or deleted or someone else (
             f"<p class='muted'>{e(barred)}.</p>" if barred else "<p class='muted'>You may read this record but not change it.</p>")
         attach = ""
         files = [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"])
@@ -3908,6 +3916,9 @@ class RecordPages:
             belongs.insert(0, self.hand_links_html(me, rt, ref, url, may_write and not locked and held is None))
             if rt.is_a("Group"):   # a group's page says who is in it
                 belongs.insert(1, self.group_section(me, rec))
+            if someone:
+                notes.insert(0, member["told"])
+                belongs.insert(0, card + self.member_section(member, me, who))
             if container:   # a space, a folder, a template or a package: what it holds is its content
                 belongs.insert(1, self.contents_html(me, ref, read=read))
             sections, rail, hidden = self.owner_sections(me, ref, drawn, container=container, listed=listed_here) if not is_page else ("", [], 0)
@@ -3938,7 +3949,7 @@ class RecordPages:
             nav = self.part_rail(me, owner, rtype, rail, rt.label)
         if not nav and not editing and len(rail) >= 3:  # a few sections need no column
             nav = self.owner_rail(title, rail, label=rt.label)
-        crumbs = part_crumbs or [*self.location_crumbs(me, rt, ref), (None, title)]
+        crumbs = part_crumbs or [*([("/team", "Team")] if someone else self.location_crumbs(me, rt, ref)), (None, title)]
 
         if editing and not is_page:  # the form, where the page stood
             inputs = self._mark_refused(rt, self._inputs(rt, shown, me, "edit", skip=(rt.part_of["field"],) if rt.part_of else ()),
@@ -3968,6 +3979,8 @@ class RecordPages:
         edit_btn = self.header_actions(me, rt, ref, rec, url, editable=editable, change_kind=change_kind,
                                        primary=not re.search(r'class="(?:btn )?primary"', strip),
                                        edit_live=lp.get("edit"))
+        if someone:
+            edit_btn = member["settings"] + edit_btn
         reasons = "" if strip else self.reasons_html(parts)  # in the strip, where there is one
         loose = ""  # work they may start and cancel, where no strip carries it
         if not rt.stages and parts["starts"]:
