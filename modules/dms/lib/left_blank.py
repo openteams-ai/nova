@@ -194,15 +194,19 @@ def in_package(hub, pkg: str) -> list[tuple[str, dict]]:
 
 def lines(hub, pkg: str, member: dict) -> list[str]:
     """What whoever sends or approves a package is told of its documents left blank: how many, then each with its reason and who
-    marked it, as the member may read them. [] when none is."""
-    blank = in_package(hub, pkg)
+    marked it, as the member may read them; that there are others, when one may not be named to them (``package_fields.told_to``).
+    [] when none is."""
+    pf = lib.package_fields   # noqa: F821
+    told, every = pf.told_to(hub, member), in_package(hub, pkg)
+    blank = [(r, d) for r, d in every if told(r)]
+    others = [f"Some are {WORDS} and not part of what is sent among {pf.UNNAMED}."] if len(blank) < len(every) else []
     if not blank:
-        return []
+        return others
     n, shown = len(blank), hub.redact_all(member, [d for _, d in blank])
-    return [f"{n} document{'' if n == 1 else 's'} of {hub.key_of(pkg) or pkg} {'is' if n == 1 else 'are'} {WORDS} and "
+    return [f"{n} document{'' if n == 1 else 's'} of {pf.package_called(hub, pkg, told)} {'is' if n == 1 else 'are'} {WORDS} and "
             f"{'is' if n == 1 else 'are'} not part of what is sent:",
             *[f"{hub.key_of(ref) or ''} {d.get('title') or ''}".strip() + f": {_one(d.get('blank_because'))} ({_who(hub, d)})"
-              for (ref, _), d in zip(blank, shown)]]
+              for (ref, _), d in zip(blank, shown)], *others]
 
 
 def panel_document(hub, member, ref: str, rec: dict) -> dict | None:
@@ -216,8 +220,10 @@ def panel_document(hub, member, ref: str, rec: dict) -> dict | None:
 
 
 def panel_package(hub, member, ref: str, rec: dict) -> dict | None:
-    """The card of a package's page that lists its documents left blank, each with its reason. None when none is."""
-    blank = in_package(hub, ref)
+    """The card of a package's page that lists its documents left blank, each with its reason, of those the reader may be told of.
+    None when none is."""
+    told = lib.package_fields.told_to(hub, member)   # noqa: F821
+    blank = [(r, d) for r, d in in_package(hub, ref) if told(r)]
     if not blank:
         return None
     shown = hub.redact_all(member, [d for _, d in blank])

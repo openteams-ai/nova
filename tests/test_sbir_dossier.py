@@ -204,7 +204,7 @@ def test_the_research_is_no_document_of_the_package_and_nothing_of_it_is_checked
     assert read(team, ref)["dossier"]["blob"] not in [((d.get("file") or {}).get("blob")) for _, d in fields.package_documents(team, ref)]
     assert not [r for r in team.package_contents(ref) if "deep research" in team.short_title(team.records.read(*r.split("/", 1))).lower()]
     assert fields.still_to_fill(team, ref) == []                                              # the check that every field is filled
-    assert not any("research" in p.lower() for p in fields.limit_problems(team, {**read(team, ref), "resourceType": "SbirPackage", "limits": {"pages": {"Nothing": 1}}})[0] if "Nothing" not in p)
+    assert not any("research" in p.lower() for p in fields.limit_problems(team, {**read(team, ref), "resourceType": "SbirPackage", "limits": {"pages": {"Nothing": 1}}}, team.member("priya"))[0] if "Nothing" not in p)
     to_review(team, ref)
     approve(team, ref)
     release(team, ref)

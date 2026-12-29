@@ -78,6 +78,9 @@ def _ext(name: str) -> str:
 
 
 # ------------------------------------------------------------------------------------------------ a template's release
+NOT_READ = "The template cannot be read by the one using it, so nothing is made from it."   # neither its key nor its title: they may not open it
+
+
 def released_revision(hub, actor, ref: str) -> tuple[dict | None, str]:
     """What the template ``ref`` was when it was last released: ``({"revision", "version", "signature", "key"}, "")``, or
     ``(None, why)`` in words. Its last released version is the last of its versions that was in its ``in_use`` state; the
@@ -91,7 +94,7 @@ def released_revision(hub, actor, ref: str) -> tuple[dict | None, str]:
     if rt is None or not rt.package or rec is None:
         return None, f"{ref} is not a template."
     if actor is not None and not may_read_record(hub, actor, ref, rec):
-        return None, f"{name} cannot be read by the one using it, so nothing is made from it."
+        return None, NOT_READ
     lc = rt.lifecycle or {}
     state = schema.first(rec, lc["path"]) if lc else None
     if state == "withdrawn":
@@ -138,10 +141,8 @@ def _read_use(hub, actor, tpl: str, gaps: list[str], released: dict | None = Non
     sig = info["signature"]
     nodes = hub.package_as_signed(actor, tpl, sig)
     versions = {c: m["version"] for c, m in sig["manifest"].items()}
-    unread = [c for c in sig["manifest"] if c not in nodes]
-    if unread:
-        gaps.append(f"{len(unread)} of the {len(sig['manifest'])} things {info['key']} held when it was released could not be "
-                    f"read by the one using it, so they were left out.")
+    if any(c not in nodes for c in sig["manifest"]):   # not how many: the one using it may not be told what they may not read
+        gaps.append(f"Some of what {info['key']} held when it was released could not be read by the one using it, so it was left out.")
     return nodes, versions, info
 
 
@@ -150,21 +151,20 @@ def _read_folder(hub, actor, folder: str, gaps: list[str]):
     nodes, versions = {}, {}
     below = hub.owned_below(folder)
     got = hub.records.read_many(below) if below else {}
-    unread = 0
+    unread = False
     for ref in below:
         rec = got.get(ref)
         if rec is None or not hub.may_read(actor, ref.split("/", 1)[0]):
-            unread += 1
+            unread = True
             continue
         seen = hub.redact(actor, rec)
         if hub.reachable([seen]) == []:
-            unread += 1
+            unread = True
             continue
         nodes[ref] = seen
         versions[ref] = hub.record_version(ref)
     if unread:
-        gaps.append(f"{unread} thing{'s' if unread != 1 else ''} in {_name(hub, folder)} could not be read by the one making "
-                    f"the template, so {'they were' if unread != 1 else 'it was'} left out.")
+        gaps.append(f"Some of what is in {_name(hub, folder)} could not be read by the one making the template, so it was left out.")
     return nodes, versions
 
 
@@ -503,7 +503,7 @@ def act_use_template(engine, run, step, params, actor, released: dict | None = N
         raise ValueError(why)
     reader = _starter(hub, run, actor)
     if not may_read_record(hub, reader, tpl, hub.records.read(*tpl.split("/", 1)) or {}):
-        raise ValueError(f"{_name(hub, tpl)} cannot be read by the one using it, so nothing is made from it.")
+        raise ValueError(NOT_READ)
     info = released or released_revision(hub, reader, tpl)[0]
     package, made_now = _make_or_find(hub, actor, kind, where, title, tpl, {
         "keeper": keeper, **({"made_from_revision": info["revision"]} if info and info["revision"] is not None else {}),

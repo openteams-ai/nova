@@ -240,7 +240,7 @@ def test_a_wrong_claim_a_mismatch_and_a_broken_limit_are_each_in_front_of_the_ch
     sees them is not a test's to say: this one's answers are written here.)"""
     h = filled
     docs, company = package_docs(h, h.ref), engine_project(h)
-    monkeypatch.setattr(dms(h).package_fields, "limit_problems", lambda hub, rec: (["Cover sheet: 3 pages, and the limit is 2"], []))
+    monkeypatch.setattr(dms(h).package_fields, "limit_problems", lambda hub, rec, member=None: (["Cover sheet: 3 pages, and the limit is 2"], []))
     k, w = cover(h), h.key_of(docs["Cost workbook"])
 
     def find(ctx, a):

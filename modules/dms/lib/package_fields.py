@@ -234,6 +234,28 @@ def _named(hub, ref: str, doc: dict) -> str:
     return f"{key} {title}" if key and key not in title else (title or key or ref)
 
 
+def told_to(hub, member: dict | None):
+    """Which records the words made for ``member`` may name, as a function of a reference: those they may be told of
+    (``Hub.may_know_of``), as ``Hub.package_told`` asks of the package a record is in. No member, or automation, is none:
+    whoever reads those words later is not known. What a package is refused or warned for is said through it: a document it
+    does not answer yes for is not named, nor counted, nor is a field of it; :data:`UNNAMED` says that there is one."""
+    if not (member and member.get("id")):
+        return lambda ref: False
+    reach = hub.reach(member)
+    return lambda ref: hub.may_know_of(member, ref, reach)
+
+
+UNNAMED = "documents it holds that are not named here, as they may not be open to you"
+
+
+def package_called(hub, pkg: str, told) -> str:
+    """What a package is called in the words that say what holds it back: its key, else its title, or "this package" to one
+    who may not be told of it (``told``: :func:`told_to`)."""
+    if not told(pkg):
+        return "this package"
+    return hub.key_of(pkg) or hub.short_title(hub.records.read(*pkg.split("/", 1)) or {}) or pkg
+
+
 LISTED = 12   # unfilled fields a refusal names, one by one: past this it says how many more there are
 
 
@@ -241,11 +263,17 @@ def _joined(items: list[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def refusal(hub, pkg: str, left: list, listed: int = LISTED) -> str:
+def refusal(hub, pkg: str, left: list, listed: int = LISTED, member: dict | None = None) -> str:
     """Why a package whose every field is required does not go on, as one sentence and a list: how many fields in how many
     documents are not filled in, then each document by its key and title with its unfilled fields by title (and how each is
-    unfilled), one document after another. A list past ``listed`` fields ends "and N more", never cut mid-word."""
-    name = hub.key_of(pkg) or hub.short_title(hub.records.read(*pkg.split("/", 1)) or {}) or pkg
+    unfilled), one document after another. A list past ``listed`` fields ends "and N more", never cut mid-word. In words for
+    ``member``: a document they may not be told of is not named or counted (:func:`told_to`)."""
+    told = told_to(hub, member)
+    must = f"Every field of every document in {package_called(hub, pkg, told)} must be filled before it goes on, and "
+    then = "Write them in the office editor (Edit), or with Fill in its fields on each document's page, then try again."
+    left, every = [row for row in left if told(row[0])], left
+    if not left:
+        return f"{must}some are not, in {UNNAMED}. {then}"
     n = sum(len(fields) for _, _, fields in left)
     room, parts = listed, []
     for ref, doc, fields in left:
@@ -255,26 +283,25 @@ def refusal(hub, pkg: str, left: list, listed: int = LISTED) -> str:
             parts.append(_joined([f"{f['title']} ({HOW[f['state']]})" for f in shown]) + f" in {_named(hub, ref, doc)}")
     more = n - (listed - max(room, 0))
     docs = "; ".join(parts) + (f"; and {more} more field{'' if more == 1 else 's'}" if more > 0 else "")
-    return (f"Every field of every document in {name} must be filled before it goes on, and {n} field"
-            f"{'' if n == 1 else 's'} in {len(left)} document{'' if len(left) == 1 else 's'} {'is' if n == 1 else 'are'} "
-            f"not filled in: {docs}. Write them in the office editor (Edit), or with Fill in its fields on each document's "
-            f"page, then try again.")
+    others = f"Others are not either, in {UNNAMED}. " if len(left) < len(every) else ""
+    return (f"{must}{n} field{'' if n == 1 else 's'} in {len(left)} document{'' if len(left) == 1 else 's'} "
+            f"{'is' if n == 1 else 'are'} not filled in: {docs}. {others}{then}")
 
 
-def check_package_filled(record: dict, hub, record_type=None) -> list[str]:
+def check_package_filled(record: dict, hub, record_type=None, member=None) -> list[str]:
     """dms.package-filled, on the moves that send a package for review, approve it and release it: a package that says every
     field is required (``every_field_required``) goes on only once no document in it has a field that is empty, still
     shows the template's guidance, or holds :data:`MARK`; a field its template defines as not required is not asked (dms 66). One
-    that does not say so is not asked (dms-still-to-fill warns)."""
+    that does not say so is not asked (dms-still-to-fill warns). ``member``: whom its words are for (:func:`told_to`)."""
     if not record.get("id"):
         return []
     rtype = getattr(record_type, "id", None) or record.get("resourceType") or "DocumentPackage"
     pkg = f"{rtype}/{record['id']}"
     out = []
     if record.get("every_field_required") and (left := still_to_fill(hub, pkg, required_only=True)):
-        out.append(schema.Sentence(refusal(hub, pkg, left)))
-    if record.get("limits") and (problems := limit_problems(hub, {**record, "resourceType": rtype})[0]):
-        out.append(schema.Sentence(limits_refusal(hub, pkg, problems)))   # dms 58: a package over its limits
+        out.append(schema.Sentence(refusal(hub, pkg, left, member=member)))
+    if record.get("limits") and (problems := limit_problems(hub, {**record, "resourceType": rtype}, member)[0]):
+        out.append(schema.Sentence(limits_refusal(hub, pkg, problems, member)))   # dms 58: a package over its limits
     return out
 
 
@@ -553,17 +580,26 @@ def _format_problems(hub, pkg_docs: list, fmt: dict) -> list[str]:
     return out
 
 
-def limit_problems(hub, record: dict) -> tuple[list[str], list[str]]:
+def limit_problems(hub, record: dict, member: dict | None = None) -> tuple[list[str], list[str]]:
     """``(problems, notes)`` of a package against its ``limits``: ``problems`` are what is over a limit, each in words naming
     the document by its key and title and a field by its title (a field or a section with more words than its most, a
     document with more pages than its most, a Word document whose font, size or margins are not the ones asked for);
     ``notes`` are what could not be checked (the pages, when the office editor cannot make the PDF). Both are empty for a
-    package with no limits."""
+    package with no limits. In words for ``member``: what is wrong in the documents they may not be told of is one line that names
+    none of them (:func:`told_to`)."""
     limits = record.get("limits") if isinstance(record.get("limits"), dict) else None
     if not limits or not record.get("id"):
         return [], []
     rtype = record.get("resourceType") or "DocumentPackage"
-    docs = counted_documents(hub, f"{rtype}/{record['id']}")
+    docs, told = counted_documents(hub, f"{rtype}/{record['id']}"), told_to(hub, member)
+    problems, notes = _limits_of(hub, [d for d in docs if told(d[0])], limits)
+    more, unchecked = _limits_of(hub, [d for d in docs if not told(d[0])], limits)
+    return (problems + ([f"Something is over a limit in {UNNAMED}"] if more else []),
+            notes + ([f"pages not checked in {UNNAMED}"] if unchecked else []))
+
+
+def _limits_of(hub, docs: list, limits: dict) -> tuple[list[str], list[str]]:
+    """:func:`limit_problems` of these documents, each named."""
     problems, notes = [], []
     if limits.get("fields"):
         problems += _word_problems(hub, docs, limits["fields"])
@@ -578,8 +614,9 @@ def limit_problems(hub, record: dict) -> tuple[list[str], list[str]]:
     return problems, notes
 
 
-def limits_refusal(hub, pkg: str, problems: list[str]) -> str:
-    name = hub.key_of(pkg) or hub.short_title(hub.records.read(*pkg.split("/", 1)) or {}) or pkg
+def limits_refusal(hub, pkg: str, problems: list[str], member: dict | None = None) -> str:
+    """Why a package over its limits does not go on, in words for ``member`` (``problems``: :func:`limit_problems` for them)."""
+    name = schema.sentence(package_called(hub, pkg, told_to(hub, member)))
     n = len(problems)
     return (f"{name} is over its limits and does not go on: {n} thing{'' if n == 1 else 's'} to put right. "
             + "; ".join(problems) + ". Change the documents in the office editor (Edit), then try again.")

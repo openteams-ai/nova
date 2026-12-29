@@ -465,10 +465,10 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
     pkg = {} if one else (hub.records.read(*ref.split("/", 1)) or {})
     if not one and (pkg.get("limits") or pkg.get("every_field_required")):
         pf = lib.package_fields   # noqa: F821
-        problems, notes = pf.limit_problems(hub, pkg) if pkg.get("limits") else ([], [])
+        problems, notes = pf.limit_problems(hub, pkg, member) if pkg.get("limits") else ([], [])
         left = pf.still_to_fill(hub, ref, required_only=True) if pkg.get("every_field_required") else []
-        return ([f"Approving it is refused. {pf.limits_refusal(hub, ref, problems)}"] if problems else []) + notes \
-            + ([f"Approving it is refused. {pf.refusal(hub, ref, left)}"] if left else []) + more
+        return ([f"Approving it is refused. {pf.limits_refusal(hub, ref, problems, member)}"] if problems else []) + notes \
+            + ([f"Approving it is refused. {pf.refusal(hub, ref, left, member=member)}"] if left else []) + more
     if one and (doc := hub.records.read(*ref.split("/", 1))) and unread(hub, doc):
         return more   # a template's fields are there to be filled in what is made from it
     refs = [ref] if one else [r for r in hub.package_contents(ref) if hub.is_a(r.split("/", 1)[0], "Document")]
@@ -477,20 +477,25 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
             and lib.package_fields.has_unfilled(hub, d)]   # noqa: F821
     if not left:
         return more
+    told = lib.package_fields.told_to(hub, member)   # noqa: F821
     shown = dict(zip(left, hub.redact_all(member, [docs[r] for r in left])))
 
     def name(r: str) -> str:
         key, title = hub.key_of(r), hub.short_title(shown[r])
         return f"{key} {title}" if key and key not in title else title
     if one:
-        return [f"{name(ref)} still has fields to fill: approving it releases it with the template's guidance still in "
+        return [f"{name(ref) if told(ref) else 'This document'} still has fields to fill: approving it releases it with the template's guidance still in "
                 f"those fields. Fill them in first (Fill in its fields, on its page), or approve it as it is.", *more]
-    pkg = hub.key_of(ref) or hub.short_title(hub.records.read(*ref.split("/", 1)))
+    every, left, docs = left, [r for r in left if told(r)], {r: d for r, d in docs.items() if told(r)}
+    others = [f"Some still have fields to fill among {lib.package_fields.UNNAMED}."] if len(left) < len(every) else []   # noqa: F821
+    if not left:
+        return [*others, *more]
+    pkg = lib.package_fields.package_called(hub, ref, told)   # noqa: F821
     it, has = ("them", "have") if len(left) > 1 else ("it", "has")
     return [f"{len(left)} of the {len(docs)} documents in {pkg} still {has} fields to fill: approving releases {it} with "
             f"the template's guidance still in those fields. Fill {it} in first (Fill in its fields, on each document's "
             f"page), or approve {it} as {'they are' if len(left) > 1 else 'it is'}.",
-            *sorted(name(r) for r in left), *more]
+            *sorted(name(r) for r in left), *others, *more]
 
 
 FIGURE_KINDS = {"dot": "a diagram", "chart": "a chart", "svg": "a drawing"}
@@ -555,18 +560,26 @@ def provide_package_left(engine, run, step, member) -> list[str]:
         rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
     if rec is None:
         return []
+    pf = lib.package_fields   # noqa: F821
+    told = pf.told_to(hub, member)
+    called = f"The package {hub.key_of(ref) or ref}" if told(ref) else "This package"
     over = []
     if rec.get("limits"):
-        problems, notes = lib.package_fields.limit_problems(hub, rec)   # noqa: F821
-        over = ([f"The package {hub.key_of(ref) or ref} is over its limits and is not sent on while it is:", *problems] if problems else []) + notes
+        problems, notes = pf.limit_problems(hub, rec, member)
+        over = ([f"{called} is over its limits and is not sent on while it is:", *problems] if problems else []) + notes
     blank = lib.left_blank.lines(hub, ref, member)   # noqa: F821
-    docs = lib.package_fields.unfilled_fields(hub, ref, required_only=True) if rec.get("every_field_required") else []   # noqa: F821
-    if not docs:
+    every = [row for row in pf.still_to_fill(hub, ref, required_only=True) if row[1].get("status") == "draft"] if rec.get("every_field_required") else []
+    if not every:
         return over + blank
-    n = sum(len(d["fields"]) for d in docs)
-    return over + [f"The package {hub.key_of(ref) or ref} has {n} field{'' if n == 1 else 's'} left to fill in {len(docs)} "
+    docs = [row for row in every if told(row[0])]
+    others = [f"Some are left to fill in {pf.UNNAMED}."] if len(docs) < len(every) else []
+    if not docs:
+        return over + [f"{called} has fields left to fill: it is not sent on while any is.", *others, *blank]
+    n = sum(len(fields) for _, _, fields in docs)
+    return over + [f"{called} has {n} field{'' if n == 1 else 's'} left to fill in {len(docs)} "
             f"document{'' if len(docs) == 1 else 's'}: it is not sent on while any is. Each document's page has Fill in its fields.",
-            *[f"{d['document']} {d['title']}".strip() + ": " + ", ".join(f["title"] for f in d["fields"]) for d in docs], *blank]
+            *[f"{hub.key_of(r) or r} {hub.short_title(d)}".strip() + ": " + ", ".join(f["title"] for f in fields) for r, d, fields in docs],
+            *others, *blank]
 
 
 def provide_left_blank(engine, run, step, member) -> list[str]:

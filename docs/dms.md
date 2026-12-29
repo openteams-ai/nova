@@ -53,7 +53,8 @@ still being drafted is not offered for a new template or package either ("a pack
 The server keeps a record in its space: a person, an agent or a tool that changes where a folder tree's record is kept to a place of
 another space is refused ("... is kept in <space>: it moves only within it"); a workflow's step may move one across. The places are
 read once for a form (not once for each place), a list of more than 300 is a search box that finds any place by its path, and a path
-leaves out the name of a place the person may not read. The start inputs of Use this template and Make a template from this folder
+leaves out the name of a place the person may not read. What the one who makes it may not read is left out, and the note about it
+(`gaps`) says that some was, not how much. The start inputs of Use this template and Make a template from this folder
 say what they make (`makes`), which is how the picker knows the type that is to be kept there.
 
 Both also copy a kind of document or folder that only its own workflow makes (`made_by`) as a plain document or
@@ -442,7 +443,9 @@ released while any document in it has a field that is empty, still shows the tem
 (the check `dms.package-filled`, on the moves **Send for review**, **Approve** and **Release**). A field is a Word content control
 with a tag (of a kind whose words are written), a workbook's `fill_` name or a presentation's `fill_` shape. The refusal is one sentence naming each document
 by its key and title and each field by its title and how it is unfilled ("DOC-12 Cover sheet: Principal investigator (marked
-{REQUIRES INPUT})"), and says to write them in the office editor (**Edit**) or with **Fill in its fields**. The approval is
+{REQUIRES INPUT})"), and says to write them in the office editor (**Edit**) or with **Fill in its fields**. A document the reader may
+not open is not named or counted, there or in the warnings of who sends or approves the package, in what is over a limit and in what is
+left blank: the words say only that the package holds such documents (`package_fields.told_to`). The approval is
 checked as sending it is, before anyone signs: its dialog says first that approving it is refused, with the same words (in place
 of the warning of version 22), and deciding **Approve** is refused at the call, so no signature is recorded, no step fails and
 the approval stays open; **Return to the owner** still goes. (A package reaches review unfilled only if the option was set

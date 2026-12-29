@@ -130,7 +130,7 @@ def test_an_open_cap_lets_the_accept_pass_and_the_limits_checklist_and_headings_
     assert NO_PROFILE not in notes(h, ref_of(pkg)) and "does not match" not in notes(h, ref_of(pkg))   # the template has every section, in order
     # a package over a limit is refused at send for review: five words under a heading that may hold three
     pf = h.pack.modules[[m.id for m in h.pack.modules].index("dms")].module.lib.package_fields
-    said = " ".join(str(x) for x in pf.check_package_filled({**pkg, "resourceType": "SbirPackage"}, h))
+    said = " ".join(str(x) for x in pf.check_package_filled({**pkg, "resourceType": "SbirPackage"}, h, member=h.member("priya")))
     assert "over its limits" in said and "Technical Objectives" in said and "5 words, 2 more than the 3" in said
 
 

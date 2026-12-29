@@ -371,7 +371,7 @@ def test_the_pages_are_counted_by_the_page_alone_and_as_the_check_that_stops_it_
     assert tags(row) == ["1 document over"] and row["tags"][0]["tone"] == "attention" and row["detail"] == f"{budget}: 6 of 5 and {cover}: 2 of 2."
     assert tags(rows(page(h, **one))[budget]) == ["1 open", "6 pages, limit 5"] and len(asked) == 2                    # counted once, however often it is shown
     assert card(h)[PAGES] == ("1 document over", "attention", f"{budget}: 6 of 5.")                               # and the card knows it from then on: it names what is over
-    problems, _ = pf(h).limit_problems(h, read(h, h.ref))
+    problems, _ = pf(h).limit_problems(h, read(h, h.ref), h.member("priya"))
     assert problems == [f"{budget} is 6 pages, 1 more than the 5 it may have"]                                     # what stops it says the same
     patch(h, limits={"pages": {"Budget note": 6}})
     assert PAGES not in card(h) and said(h, PAGES) == ("Within it", "done", f"{budget}: 6 of 6.")

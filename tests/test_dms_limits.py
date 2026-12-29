@@ -98,7 +98,7 @@ def test_pages_over_are_refused_and_collabora_absent_is_a_note_only(dms, monkeyp
     pkg = pkg_with(h, {"pages": {"plan": 3}}, ("Plan", docx(para("Words"))))
     for var in ("NOVA_COLLABORA_URL", "NOVA_COLLABORA_CONVERT_URL", "NOVA_COLLABORA_DISCOVERY_URL"):
         monkeypatch.delenv(var, raising=False)
-    problems, notes = dlib(h).package_fields.limit_problems(h, read(h, pkg))
+    problems, notes = dlib(h).package_fields.limit_problems(h, read(h, pkg), M(h, "sam"))
     assert problems == [] and len(notes) == 1 and notes[0].startswith("pages not checked: ")
     send(h, pkg)                                                       # nothing refused for pages that could not be counted
     assert status(h, pkg) == "review"

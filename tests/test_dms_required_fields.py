@@ -264,9 +264,9 @@ def test_a_long_list_of_fields_still_to_fill_ends_with_how_many_more_and_is_neve
     left = dlib(h).package_fields.still_to_fill(h, pkg)
     n = sum(len(f) for _, _, f in left)
     assert n >= 4
-    words = dlib(h).package_fields.refusal(h, pkg, left, listed=2)
+    words = dlib(h).package_fields.refusal(h, pkg, left, listed=2, member=M(h, "sam"))
     assert f"and {n - 2} more fields" in words and f"{n} fields in" in words and "…" not in words and words.count(":") == 1
-    assert dlib(h).package_fields.refusal(h, pkg, left, listed=n - 1).count(" and 1 more field. ") == 1
+    assert dlib(h).package_fields.refusal(h, pkg, left, listed=n - 1, member=M(h, "sam")).count(" and 1 more field. ") == 1
 
 
 def test_the_warning_for_sending_a_package_lists_what_is_left_and_says_nothing_when_nothing_is(dms):
@@ -279,6 +279,103 @@ def test_the_warning_for_sending_a_package_lists_what_is_left_and_says_nothing_w
     assert h.pack.providers["dms-package-left"](h.engine, {"record": pkg}, None, M(h, "sam")) == []
     plain = made(h, required=False)
     assert h.pack.providers["dms-package-left"](h.engine, {"record": plain}, None, M(h, "sam")) == []
+
+
+# ======================================================================================== whom the words are for
+def closed_to_sam(h, monkeypatch, *refs: str) -> None:
+    """From now on Sam may not open these records; Sam reads and writes all others of their types as before."""
+    kept = type(h).kept_from
+    monkeypatch.setattr(type(h), "kept_from", lambda self, member, r, *a, **k:
+                        (r in refs and (member or {}).get("id") == "sam") or kept(self, member, r, *a, **k))
+
+
+def words_about(h, pkg: str, who: str = "sam") -> dict[str, str]:
+    """All that the member is told of what holds the package back: the refusal, the warning of who sends it on, and the
+    warning of who approves it."""
+    m = M(h, who)
+    return {"refused": " ".join(str(x) for x in dlib(h).package_fields.check_package_filled({**read(h, pkg), "resourceType": "DocumentPackage"}, h, member=m)),
+            **{p: "\n".join(h.pack.providers[p](h.engine, {"record": pkg}, None, m)) for p in ("dms-package-left", "dms-still-to-fill")}}
+
+
+def a_held_package(h, monkeypatch, required: bool) -> tuple[str, str, str, str]:
+    """A package with fields to fill in its Cover letter and its Costs, and a Safety form left blank: ``(package, cover letter, costs,
+    form)``. One that requires every field has a limit too, that every Word document is over."""
+    pkg = made(h, required=required)
+    got = docs_of(h, pkg)
+    form = ref(doc(h, "sam", "Safety form", pkg, ("Safety.docx", docx(para("Theme: ", sdt(1, "theme", "Theme"))))))
+    h.records.update("Document", form.split("/")[1], {**read(h, form), "left_blank": "(intentionally left blank)", "blank_because": "No lab work",
+                                                      "blank_by": "member:sam"})
+    if required:
+        h.records.update("DocumentPackage", pkg.split("/")[1], {**read(h, pkg), "limits": {"format": {"font": "Garamond"}}})
+        monkeypatch.setattr(dlib(h).package_fields, "_format_of", lambda data, fmt, name: [f"{name} is set in the wrong font"])
+    return pkg, got["Cover letter"][0], got["Costs"][0], form
+
+
+NOT_HERE = "documents it holds that are not named here, as they may not be open to you"
+
+
+def test_what_holds_a_package_back_names_no_document_the_reader_may_not_open_and_says_there_is_one(dms, monkeypatch):
+    """What is unfilled, over a limit or left blank in a document kept from them is said without its key, its title, its fields or its
+    reason; whoever may open it reads all of it, in the same place."""
+    h = dms
+    pkg, cover, costs, form = a_held_package(h, monkeypatch, required=True)
+    of_cover = (h.key_of(cover), "Cover letter", "Client", "wrong font")
+    of_costs, of_form = (h.key_of(costs), "Costs", "Rate", "Start"), (h.key_of(form), "Safety form", "No lab work")
+    now = words_about(h, pkg)
+    said = " ".join(now.values())
+    assert not [w for w in (*of_cover, *of_costs, *of_form) if w not in said] and NOT_HERE not in said
+    assert "in 2 documents are not filled in" in now["refused"] and "in 2 documents: " in now["dms-package-left"]
+
+    closed_to_sam(h, monkeypatch, costs, form)
+    now = words_about(h, pkg)
+    said = " ".join(now.values())
+    assert not [w for w in (*of_costs, *of_form) if w in said] and not [w for w in (*of_cover, h.key_of(pkg)) if w not in said], said
+    assert "in 1 document are not filled in" in now["refused"] and f"Others are not either, in {NOT_HERE}." in now["refused"]
+    assert f"Some are left to fill in {NOT_HERE}." in now["dms-package-left"] and "in 1 document: " in now["dms-package-left"]
+    for provider in ("dms-package-left", "dms-still-to-fill"):
+        assert f"Some are intentionally left blank and not part of what is sent among {NOT_HERE}." in now[provider]
+    theirs = " ".join(words_about(h, pkg, "amara").values())           # who may open them all is told as before
+    assert not [w for w in (*of_cover, *of_costs, *of_form) if w not in theirs] and NOT_HERE not in theirs
+
+    closed_to_sam(h, monkeypatch, costs, form, cover, pkg)             # nothing it may name, the package included
+    now = words_about(h, pkg)
+    said = " ".join(now.values())
+    assert not [w for w in (*of_cover, *of_costs, *of_form, h.key_of(pkg), "Acme bid") if w in said], said
+    assert now["refused"].startswith(f"Every field of every document in this package must be filled before it goes on, and some are not, in {NOT_HERE}.")
+    assert f"This package is over its limits and does not go on: 1 thing to put right. Something is over a limit in {NOT_HERE}." in now["refused"]
+    assert "This package has fields left to fill: it is not sent on while any is." in now["dms-package-left"]
+
+
+def test_the_warning_of_who_approves_a_package_names_only_the_documents_they_may_open(dms, monkeypatch):
+    h = dms
+    pkg, cover, costs, form = a_held_package(h, monkeypatch, required=False)
+    said = words_about(h, pkg)["dms-still-to-fill"]
+    assert said.startswith(f"2 of the 3 documents in {h.key_of(pkg)} still have fields to fill") and f"{h.key_of(costs)} Costs" in said
+    closed_to_sam(h, monkeypatch, costs, form)
+    said = words_about(h, pkg)["dms-still-to-fill"]
+    assert said.startswith(f"1 of the 2 documents in {h.key_of(pkg)} still has fields to fill") and f"{h.key_of(cover)} Cover letter" in said
+    assert f"Some still have fields to fill among {NOT_HERE}." in said
+    assert not [w for w in (h.key_of(costs), "Costs", h.key_of(form), "Safety form", "No lab work") if w in said]
+    panel = next(m for m in h.pack.modules if m.id == "dms").module.lib.left_blank.panel_package
+    assert panel(h, M(h, "sam"), pkg, read(h, pkg)) is None and panel(h, M(h, "amara"), pkg, read(h, pkg))["rows"][0]["ref"] == form
+    closed_to_sam(h, monkeypatch, costs, form, cover)
+    said = words_about(h, pkg)["dms-still-to-fill"]
+    assert said.startswith(f"Some still have fields to fill among {NOT_HERE}.") and h.key_of(cover) not in said
+    alone = h.pack.providers["dms-still-to-fill"](h.engine, {"record": cover}, None, M(h, "sam"))[0]
+    assert alone.startswith("This document still has fields to fill")
+
+
+def test_a_move_that_is_refused_says_it_to_who_makes_it_and_names_nothing_to_nobody_in_particular(dms, monkeypatch):
+    h = dms
+    pkg = made(h)
+    got = docs_of(h, pkg)
+    costs, cover = (h.key_of(got[t][0]) for t in ("Costs", "Cover letter"))
+    assert costs in refusal(h, pkg) and cover in refusal(h, pkg)
+    closed_to_sam(h, monkeypatch, got["Costs"][0])
+    said = refusal(h, pkg)
+    assert cover in said and costs not in said and "Rate" not in said and "Others are not either" in said
+    nobody = " ".join(str(x) for x in dlib(h).package_fields.check_package_filled({**read(h, pkg), "resourceType": "DocumentPackage"}, h))
+    assert "this package must be filled" in nobody and not [w for w in (costs, cover, h.key_of(pkg)) if w in nobody]
 
 
 # ======================================================================================== the documents each field came from

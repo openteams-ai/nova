@@ -322,10 +322,19 @@ def test_what_the_one_using_it_may_not_reach_is_left_out_and_an_unreadable_templ
     assert t["notes"] not in h.package_as_signed(M(h, "sam"), t["template"], info["signature"])
     assert t["cost"] in h.package_as_signed(M(h, "sam"), t["template"], info["signature"])
     _, got = use(h, t["template"], "Without the withheld one")
-    assert ("Volume 2", "Notes") not in tree_of(h, got["package"]) and any("could not be read" in g for g in got["gaps"])
+    assert ("Volume 2", "Notes") not in tree_of(h, got["package"])
+    key = h.key_of(t["template"])                                         # that something is left out, not how much
+    assert f"Some of what {key} held when it was released could not be read by the one using it, so it was left out." in got["gaps"]
+    source = folder(h, "rana", "Past proposal", space(h, "Past proposals"))
+    for title in ("Kept", "Notes"):
+        doc(h, "rana", title, source, (f"{title}.docx", office("docx", title.lower())))
+    _, own = from_folder(h, ref(source), "From the past proposal", who="rana")
+    assert ("Kept",) in tree_of(h, own["template"]) and ("Notes",) not in tree_of(h, own["template"])
+    assert [g for g in own["gaps"] if "could not be read" in g] == [
+        f"Some of what is in {h.key_of(ref(source)) or 'Past proposal'} could not be read by the one making the template, so it was left out."]
     monkeypatch.setattr(h, "redact", stub("Proposal pack"))               # the template itself
     none, why = lib(h).released_revision(h, M(h, "sam"), t["template"])
-    assert none is None and "cannot be read" in why
+    assert none is None and why == "The template cannot be read by the one using it, so nothing is made from it."
 
 
 def test_a_missing_file_an_unreadable_file_and_the_limits_are_gaps_in_words_never_errors(dms, monkeypatch):

@@ -204,7 +204,7 @@ def provide_next(engine, run, step, member) -> dict:
     if kind in (RULES, BLANKS):
         out["solicitation"] = web_access.framed("what the solicitation asks for, from its profile", rules_of(hub, pkg)[0])
     if kind == RULES:
-        out["counted"] = [w for rows in _dms(hub).package_fields.limit_problems(hub, pkg) for w in rows] or ["Nova measured nothing over a limit."]
+        out["counted"] = [w for rows in _dms(hub).package_fields.limit_problems(hub, pkg, member) for w in rows] or ["Nova measured nothing over a limit."]
     documents, cut = shown(engine, run, step, member, _wide(out) + _dossier_wide(engine, run, step, member))
     return {**out, "documents": documents, "not_shown": cut}
 
