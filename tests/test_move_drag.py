@@ -106,10 +106,11 @@ const say = () => { out.posted = posted; out.note = (document.querySelector(".ot
 const row = (r) => document.querySelector('[data-place="' + r + '"]') || document.querySelector('a.ot-name[href$="/records/' + r + '"]');
 const link = (r) => document.querySelector('a.ot-name[href$="/records/' + r + '"]');
 const start = (src, dt) => src.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
-const over = (t, dt) => t.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
-const drop = (t, dt) => t.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+const point = (t, part) => { const b = t.getBoundingClientRect(); return { clientX: b.left + b.width / 2, clientY: b.top + b.height * (part === undefined ? 0.5 : part) }; };
+const over = (t, dt, part) => t.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt, ...point(t, part) }));   // the middle of the row, unless said
+const drop = (t, dt, part) => t.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt, ...point(t, part) }));
 const end = (src, dt) => src.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
-const drag = (src, target) => { const dt = new DataTransfer(); start(src, dt); over(target, dt); drop(target, dt); end(src, dt); };
+const drag = (src, target, part) => { const dt = new DataTransfer(); start(src, dt); over(target, dt, part); drop(target, dt, part); end(src, dt); };
 """
 
 
