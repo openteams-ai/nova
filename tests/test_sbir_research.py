@@ -7,6 +7,7 @@ it has of reading Nova. Marked words are planted in the company's documents, the
 and everything the researcher is given is searched for them. The firm, the people and the stand-in models are those of
 ``test_sbir``; the web is a table of invented pages, and nothing leaves this machine."""
 
+import itertools
 import json
 import re
 from datetime import timedelta
@@ -246,8 +247,11 @@ def test_no_way_of_reading_nova_gives_the_researcher_the_company_s_or_the_analys
                 values = {"rtype": rtype, "iid": iid, "wid": BATCH, "ver": "1", "mid": AGENT, "oid": "1", "pid": rid, "bid": "x", "sid": "organization",
                           "key": team.key_of(r) or rid, "seq": seqs[-1], "name": "file", "field": "file", "version": "1", "vid": "sbir-batches",
                           "aid": "x", "tid": "x", "kinds": "types", "did": rtype, "mod": "dms", "rid": run["id"] if "/runs/" in text else rid}
-                for blob in blobs if "blob" in text else blobs[:1]:
-                    path = fill_route(route[1], {**values, "blob": blob, "sha": blob})   # sha: a Frame by its digest, asked for with a file's
+                # each file, and each dialog that hands a piece of work on (its ways are read from the route: a new one is tried too)
+                said_verbs = re.search(r"\(\?P<verb>([\w|-]+)\)", text)
+                verbs = [{"verb": v} for v in said_verbs[1].split("|")] if said_verbs else [{}]
+                for blob, verb in itertools.product(blobs if "blob" in text else blobs[:1], verbs):
+                    path = fill_route(route[1], {**values, "blob": blob, "sha": blob, **verb})   # sha: a Frame by its digest, asked for with a file's
                     if path is None:
                         unknown.add(text)
                         continue
