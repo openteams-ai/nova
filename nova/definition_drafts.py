@@ -15,12 +15,15 @@ a proposal built on another does, so whoever wrote either text is no second pers
 
 from __future__ import annotations
 
-from . import remarks, schema, web_access
+from . import gates, remarks, schema, web_access
+from .catalog import DEFINITIONS
 from .db import utcnow
+from .definition_records import type_of
 from .store import DESC
 from .workflows import ID, DefinitionError, no_comments
 
-DRAFTED = ("workflow",)   # the kinds drafts are kept of so far
+DRAFTED = ("workflow", "type", "screen", "skill", "gate")   # the kinds drafts are kept of so far
+IDS = {"type": schema.TYPE_ID, "screen": schema.SCREEN_ID}   # what an id looks like, where it isn't a workflow's
 
 
 class DefinitionDraftsMixin:
@@ -35,10 +38,28 @@ class DefinitionDraftsMixin:
         from .hub import Denied, Invalid
         row = self.db[self.KINDS[kind][0]].get(f"{did}@{version}")
         if row is None or row["status"] != "draft":
-            raise Invalid(f"version {version} of the {kind} {did} is no draft any more")
+            raise Invalid(f"version {version} of the {self._called_kind(kind)} {did} is no draft any more")
         if row["author"] != actor["id"]:
             raise Denied("a draft is changed and sent by who began it: begin one of your own from it")
         return row
+
+    def _kept_by_nova(self, kind: str, did: str) -> bool:
+        """Whether Nova keeps the id for a definition of its own: nobody writes one of these."""
+        return bool(self._own_id_problems(did) if kind == "workflow" else did in gates.stock() if kind == "gate" else
+                    did in map(type_of, self._kinds_kept()) if kind == "type" else False)
+
+    def _check_to_send(self, kind: str, actor: dict, source: str):
+        """The draft's text, read and checked as a proposal of its kind is (``propose_workflow``, ``propose``)."""
+        if kind == "workflow":
+            return self.check_workflow(source, member=actor)
+        d = self.check_definition(kind, source)
+        if kind == "type":
+            self._not_renamed_away([d.id])
+        return d
+
+    @staticmethod
+    def _called_kind(kind: str) -> str:
+        return DEFINITIONS[kind][2] if kind in DEFINITIONS else kind
 
     def draft_behind(self, kind: str, row: dict) -> int | None:
         """The version that came into force since the draft was last kept, when there is one."""
@@ -53,16 +74,17 @@ class DefinitionDraftsMixin:
         a version came into force in between: it is numbered after that one)."""
         from .hub import Denied, Invalid
         if kind not in DRAFTED:
-            raise Invalid(f"no drafts are kept of {schema.a_an(kind)}: propose the change")
+            raise Invalid(f"no drafts are kept of {schema.a_an(self._called_kind(kind))}: propose the change")
         if actor.get("status") != "active":
             raise Denied("an inactive member cannot propose changes")
         try:
             no_comments(source)
-            did = remarks.raw(source).get("id")
+            did = remarks.raw(schema.own_text(source) if kind in DEFINITIONS else source).get("id")
         except (remarks.TextError, DefinitionError, AttributeError) as exc:
             raise Invalid("a draft is kept once its text reads as a definition", list(getattr(exc, "problems", [str(exc)]))) from None
-        if not isinstance(did, str) or not ID.fullmatch(did) or did == "new" or self._own_id_problems(did):
-            raise Invalid("a draft is kept once it has an id", ["id: give the workflow an id of its own, of lower-case letters, digits and dashes"])
+        if not isinstance(did, str) or not IDS.get(kind, ID).fullmatch(did) or did.lower() == "new" or self._kept_by_nova(kind, did):
+            raise Invalid("a draft is kept once it has an id", [f"id: give the {self._called_kind(kind)} an id of its own, of "
+                                                                f"{'' if kind == 'type' else 'lower-case '}letters, digits and dashes"])
         self._check_writer(kind, actor, did, source)
         table, col = self.KINDS[kind]
         with self.db:
@@ -73,12 +95,12 @@ class DefinitionDraftsMixin:
             if begun_from not in (None, carries):
                 raise Invalid("a draft carries on the text of one other: drop yours first, then begin from that one")
             if row is None and carries is not None and self.db[table].get(f"{did}@{carries}") is None:
-                raise Invalid(f"the {kind} {did} has no version {carries} to begin from")
+                raise Invalid(f"the {self._called_kind(kind)} {did} has no version {carries} to begin from")
             force, now = self._active_row(kind, did), utcnow()
             says = {"source": self._written(source), "note": note[:500], "kept_at": now, "begun_on": force["version"] if force else None}
             if row is not None and not (force and force["version"] > version):
                 if not self.db[table].update({"_id": row["_id"], "status": "draft"}, {"$set": says}):
-                    raise Invalid(f"version {version} of the {kind} {did} is no draft any more")
+                    raise Invalid(f"version {version} of the {self._called_kind(kind)} {did} is no draft any more")
                 return {f"{kind}_id": did, "version": version}
             if row is not None:   # numbered before what is in force now: it goes on after it
                 self.db[table].update({"_id": row["_id"], "status": "draft"}, {"$set": {"status": "withdrawn"}})
@@ -99,14 +121,18 @@ class DefinitionDraftsMixin:
             self._check_writer(kind, actor, did, row["source"])
             if newer := self.draft_behind(kind, row):
                 raise Invalid(f"version {newer} came into force since you last kept this draft: open it, see what changed, and keep it again")
+            source = self.with_module_additions(kind, row["source"]) if kind in DEFINITIONS else row["source"]
             try:
-                d = self.check_workflow(row["source"], member=actor)
+                d = self._check_to_send(kind, actor, source)
             except DefinitionError as exc:
-                raise Invalid(f"the {kind} has problems", exc.problems) from None
+                raise Invalid(f"the {self._called_kind(kind)} has problems", exc.problems) from None
+            except (TypeError, ValueError, AttributeError, KeyError, IndexError) as exc:   # a shape the parser missed
+                raise Invalid(f"the {self._called_kind(kind)} has problems",
+                              [f"it is not shaped as expected ({type(exc).__name__}: {exc})"]) from None
             note = (note or row["note"])[:500]
             if not self.db[self.KINDS[kind][0]].update(
                     {"_id": row["_id"], "status": "draft", "source": row["source"]},
-                    {"$set": {"status": "proposed", "note": note, "created_at": utcnow(), "drafted_at": row["created_at"]}}):
+                    {"$set": {"status": "proposed", "source": self._written(source), "note": note, "created_at": utcnow(), "drafted_at": row["created_at"]}}):
                 raise Invalid("it was changed a moment ago: look at it again, then send it")
             unread = web_access.unread_in(d, self.pack) if kind == "workflow" else []   # told to those who approve it
             seq = self.track.append(actor, f"{kind}.proposed", f"{kind}:{did}",
@@ -121,7 +147,7 @@ class DefinitionDraftsMixin:
         with self.db:
             row = self.db[table].get(f"{did}@{version}")
             if row is None or row["status"] != "draft":
-                raise Invalid(f"version {version} of the {kind} {did} is no draft any more")
+                raise Invalid(f"version {version} of the {self._called_kind(kind)} {did} is no draft any more")
             if row["author"] != actor["id"] and not (actor.get("kind") == "person" and self.is_policy_owner(actor)):
                 raise Denied("a draft is dropped by who began it, or by a policy owner")
             self.db[table].update({"_id": row["_id"], "status": "draft"}, {"$set": {"status": "withdrawn"}})

@@ -19,7 +19,7 @@ class Desk(DefinitionPages):
         self.hub = SimpleNamespace(
             record_types=lambda: self.types, definition_versions=lambda kind, did: [], space_types=lambda: list(spaces),
             data_classes=lambda: [{"id": "plain", "name": "Plain"}], with_module_additions=lambda kind, source: source,
-            check_definition=lambda kind, source: self.read(source))
+            check_definition=lambda kind, source: self.read(source), drafts=lambda kind, did=None, author=None: [])
         for t in types:
             self.types[t["id"]] = self.read(remarks.dumps(t))
 
@@ -57,7 +57,7 @@ class Desk(DefinitionPages):
         sent: dict = {}
         for k, v in [*form, ("op", op)]:
             sent.setdefault(k, []).append(v)
-        return self.post_type_build({"form": sent, "me": {"id": "rana"}}, "types")
+        return self.post_type_build({"method": "POST", "form": sent, "me": {"id": "rana"}}, "types")
 
     def show(self, doc: dict) -> str:
         """The form of a type written as text."""

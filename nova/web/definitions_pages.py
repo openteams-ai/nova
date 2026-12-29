@@ -21,7 +21,9 @@ from .. import decimals
 from .. import gates
 from .. import specifications
 from .. import type_changes
+from ..definition_drafts import DRAFTED
 from ..workflows import DefinitionError
+from .draft_pages import DraftPages
 
 KINDS = {"types": ("type", "Record types", "record type"), "screens": ("screen", "Screens", "screen"),
          "views": ("view", "Views", "view"), "skills": ("skill", "Skills", "skill"), "workflows": ("workflow", "Workflows", "workflow"),
@@ -79,7 +81,7 @@ HELP_REMARK = ('<li>The text is JSON, written in one layout whatever you type. I
                'of remarks or layout alone needs no approval.</li>')
 
 
-class DefinitionPages:
+class DefinitionPages(DraftPages):
     """Mixed into the web App."""
 
     def definition_routes(self, R):
@@ -91,7 +93,7 @@ class DefinitionPages:
         R("POST", rf"/api/define/{k}/check", self.api_definition_check)
         R("GET", rf"/define/{k}/(?P<did>[\w-]+)", self.page_definition)
         R("GET", rf"/define/{k}/(?P<did>[\w-]+)/edit", self.page_definition_edit)
-        R("POST", rf"/define/{k}/(?P<did>[\w-]+)/(?P<ver>\d{{1,9}})/(?P<verb>approve|withdraw|rollback)",
+        R("POST", rf"/define/{k}/(?P<did>[\w-]+)/(?P<ver>\d{{1,9}})/(?P<verb>approve|withdraw|rollback|send|drop)",
           self.post_definition_verb)
         R("POST", r"/define/together", self.post_join)
         R("GET", r"/define/together/(?P<tid>[\w-]+)", self.page_together)
@@ -155,7 +157,7 @@ class DefinitionPages:
                 f'<th scope="col">{"What it asks" if kind == "gate" else "What it has"}</th>'
                 f'{'<th scope="col">Used on</th>' if kind == "gate" else ""}<th scope="col">Active</th><th scope="col">From</th></tr></thead>'
                 f'<tbody>{"".join(rows)}</tbody></table></div>')
-        body += self.not_used_list(req, kind) if kind in ("type", "view") else ""
+        body += self._drafts_list(me, kind) + (self.not_used_list(req, kind) if kind in ("type", "view") else "")
         structure = '<a class="btn secondary" href="/define/structure">Structure</a>' if kind == "type" else ""
         return self.layout(req, title, body, actions=structure + f'<a class="btn primary" href="/define/{kinds}/new">'
                                                                  f'New {e(noun)}</a>')
@@ -186,7 +188,7 @@ class DefinitionPages:
         kind, did = self.hub.definition_of(ref) or (None, None)
         if kind is None:
             return ""
-        page = f"/define/{self.hub.PAGES[kind][0]}/{did}" if kind in self.hub.PAGES else f"/{kind}s/{did}"
+        page = self._page_of(kind, did)
         noun = schema.mid_sentence(self.hub.record_type(ref.partition("/")[0]).label)
         writes = "".join(f'<p>{self.who(v["author"])} is writing a draft of a change, <a href="{e(page)}#v{v["version"]}">version {v["version"]}</a>.</p>'
                          for v in self.hub.drafts(kind, did))
@@ -219,7 +221,9 @@ class DefinitionPages:
         rows, proposals = [], []
         alone = hub.versions_approved_alone(f"{kind}.approved", f"{kind}:{did}")
         for v in versions:
-            if v["status"] == "proposed" and v.get("together"):   # decided on the page of all of them, not here
+            if v["status"] == "draft":
+                proposals.append(self._draft_card(me, kind, v, versions))
+            elif v["status"] == "proposed" and v.get("together"):   # decided on the page of all of them, not here
                 proposals.append(self._part_of_set(kind, v))
             elif v["status"] == "proposed":
                 try:
@@ -763,7 +767,7 @@ class DefinitionPages:
         rt = self.hub.record_types().get(did)
         if rt is not None and rt.label:
             return str(rt.label)
-        for v in versions:
+        for v in sorted(versions, key=lambda v: v["status"] == "draft"):   # one still being written names it only when nothing else does
             label = _doc(v["source"]).get("label")
             if isinstance(label, str) and label.strip():
                 return label
@@ -771,14 +775,14 @@ class DefinitionPages:
 
     # ------------------------------------------------------------------------------------------ change one
     def _in_force(self, kind: str, did: str | None) -> str | None:
-        """The text of the version in force (or the newest one), None for a new definition."""
+        """The text of the version in force (or the newest one, a draft last of all), None for a new definition."""
         from ..hub import NotFound
         if not did:
             return None
         versions = self.hub.definition_versions(kind, did)
         if not versions:
             raise NotFound(f"there is no {KINDS[kind + 's'][2]} {did!r}")
-        return next((v for v in versions if v["status"] == "active"), versions[0])["source"]
+        return min(versions, key=lambda v: {"active": 0, "draft": 2}.get(v["status"], 1))["source"]
 
     @staticmethod
     def _module_aside(additions: list[tuple[str, str]]) -> str:
@@ -809,29 +813,35 @@ class DefinitionPages:
         kind, title, noun = KINDS[kinds]
         in_force = self._in_force(kind, did)
         additions = schema.module_additions(in_force or "")
+        begun = self._begun(req, kind, did)
+        written, said = self._draft_opened(req, kind, did) if source is None else (None, "")
+        if written is not None:
+            note = said
         if kind == "type" and source is None and req["query"].get("as") not in ("json", "toml"):
-            own = schema.own_text(in_force) if in_force else ""
+            own = written if written is not None else schema.own_text(in_force) if in_force else ""
             doc = remarks.raw(own) if own.strip() else {}   # remarks and all: the form carries them as the keys it has no control for
             return self._builder(req, did, doc, note=note)
-        if kind == "gate" and source is None and req["query"].get("as") != "json" and self._as_condition(in_force):
-            return self.gate_form(req, did, remarks.raw(in_force) if in_force else {}, note=note)
+        opens = written if written is not None else in_force
+        if kind == "gate" and source is None and req["query"].get("as") != "json" and self._as_condition(opens):
+            return self.gate_form(req, did, remarks.raw(opens) if opens else {}, note=note)
         if source is None:
-            source = schema.own_text(in_force) if in_force else ""
+            source = written if written is not None else schema.own_text(in_force) if in_force else ""
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
                  + "".join(f"<li>{e(p)}</li>" for p in self.told(problems)) + "</ul></div>") if problems else ""
         to_form = ('<button class="secondary" formaction="/define/views/design-from-text" formnovalidate>'
                    'Edit on the canvas</button>') if kind == "view" else ""
         views = self._type_views("json") if kind == "type" else ""
-        editor = (f'<form method="post" action="/define/{kinds}/propose" class="card">{views}<label>{e(noun.capitalize())} '
+        keep = '<button class="secondary" name="keep" value="1" formnovalidate>Keep as a draft</button>' if kind in DRAFTED else ""
+        editor = (f'<form method="post" action="/define/{kinds}/propose" class="card">{self._begun_field(begun)}{views}<label>{e(noun.capitalize())} '
                   f'(JSON) *<textarea name="source" rows="28" class="code" spellcheck="false" required '
                   f'data-check="/api/define/{kinds}/check" data-status="def-status" aria-describedby="def-status">'
                   f'{e(source)}</textarea></label><div class="status" id="def-status" aria-live="polite" '
                   f'data-checked="1">{self._check_status(kind, source)}</div>'
                   + (f'<input type="hidden" name="did" value="{e(did)}">' if did else "") +
                   f'<label>What changes and why *<input name="note" value="{e(note)}" required></label>'
-                  f'<div class="actions"><button class="primary">Propose</button>{to_form}</div></form>')
+                  f'<div class="actions"><button class="primary">Propose</button>{keep}{to_form}</div></form>')
         body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
-                f'before the organization uses it.</p>{probs}'
+                f'before the organization uses it.</p>{self._draft_said(req["me"], kind, did, begun)}{probs}'
                 f'<details class="card"><summary>How to write {schema.a_an(e(noun))}</summary><ul>{HELP[kind]}{HELP_REMARK}</ul></details>'
                 + (f'<div class="fb-layout">{editor}{self._module_aside(additions)}</div>' if additions else editor))
         name = self._name_of(kind, did, self.hub.definition_versions(kind, did)) if did else ""
@@ -866,7 +876,8 @@ class DefinitionPages:
         f = self.form(req)
         doc = self.gate_from_form(f) if kind == "gate" and "source" not in f else None   # the form's controls, not the text
         try:
-            out = self.hub.propose(kind, req["me"], f.get("source", "") if doc is None else json_dumps(doc), f.get("note", ""))
+            out = self._kept_or_proposed(req["me"], kind, f.get("source", "") if doc is None else json_dumps(doc), f.get("note", ""),
+                                         self._begun(req, kind, None), bool(f.get("keep")))
         except Invalid as exc:
             if doc is not None:
                 return self.gate_form(req, f.get("did") or None, doc, note=f.get("note", ""), problems=exc.problems or [str(exc)])
@@ -910,11 +921,12 @@ class DefinitionPages:
                 f'{"" if drawn else ": it cannot be shown until then"}.</p><ul>'
                 + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         body = (f'<p class="muted">Nothing is saved yet: this is the change as you have it now.</p>'
-                f'<form method="post" action="/define/types/propose" id="type-draft">{self._type_views("preview")}'
+                f'<form method="post" action="/define/types/propose" id="type-draft">{self._begun_field(self._begun(req, "type", did))}{self._type_views("preview")}'
                 f'<input type="hidden" name="source" value="{e(source)}">'
                 + (f'<input type="hidden" name="did" value="{e(did)}">' if did else "") + f'</form>{said}{drawn}'
                 f'<div class="card"><label>What changes and why *<input form="type-draft" name="note" value="{e(note)}" required>'
-                f'</label><div class="actions"><button form="type-draft" class="primary">Propose</button></div></div>')
+                f'</label><div class="actions"><button form="type-draft" class="primary">Propose</button>'
+                f'<button form="type-draft" class="secondary" name="keep" value="1" formnovalidate>Keep as a draft</button></div></div>')
         return self._type_page(req, did, body)
 
     def _type_page(self, req, did, body: str):
@@ -954,7 +966,7 @@ class DefinitionPages:
             parent = self._parent_of(doc)
             if apply_op(doc, verb, arg, parent):
                 return self._builder(req, did, doc, note=note, focus=focus_after(doc, verb, arg, parent))
-            if verb in ("check", "propose") and (why := _no_first_one(doc)):
+            if verb in ("check", "propose", "keep") and (why := _no_first_one(doc)):
                 return self._builder(req, did, doc, note=note, problems=[why])
             source = json_dumps(doc)
         if verb == "preview":
@@ -962,15 +974,15 @@ class DefinitionPages:
         if "source" in f or verb in ("json", "toml"):  # "toml": the older name of the button
             return self.page_definition_edit(req, "types", did, source=source, note=note)
         try:
-            if verb == "propose":
-                out = self.hub.propose("type", req["me"], source, note)
+            if verb in ("propose", "keep"):
+                out = self._kept_or_proposed(req["me"], "type", source, note, self._begun(req, "type", did), verb == "keep")
             else:
                 self.hub.check_definition("type", self.hub.with_module_additions("type", source))
         except Invalid as exc:
             return self._builder(req, did, doc, note=note, problems=exc.problems or [str(exc)])
         except Exception as exc:  # noqa: BLE001 - a DefinitionError: every problem, in plain words
             return self._builder(req, did, doc, note=note, problems=list(getattr(exc, "problems", [str(exc)])))
-        if verb == "propose":
+        if verb in ("propose", "keep"):
             raise self._redirect(f"/define/types/{out['type_id']}#v{out['version']}")
         return self._builder(req, did, doc, note=note, notice="Nova accepts this. Propose it when it is ready.",
                              ok=True)
@@ -983,8 +995,9 @@ class DefinitionPages:
 
     def _builder(self, req, did, doc, *, note="", problems=None, notice="", ok=False, focus=""):
         body, additions, _ = self._builder_form(did, doc, note=note, problems=problems, notice=notice, ok=ok, focus=focus)
+        begun = self._begun(req, "type", did)
         body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
-                f'before the organization uses it.</p>'
+                f'before the organization uses it.</p>{self._draft_said(req["me"], "type", did, begun)}{self._begun_field(begun, "type-builder")}'
                 + (f'<div class="fb-layout"><div class="fb-main">{body}</div>{self._module_aside(additions)}</div>' if additions else body))
         return self._type_page(req, did, body)
 
@@ -1031,6 +1044,10 @@ class DefinitionPages:
             self.hub.approve(me, kind, did, int(ver), alone=self._alone_reason(req, self.form(req)))
         elif verb == "withdraw":
             self.hub.withdraw(me, kind, did, int(ver), self.form(req).get("reason", ""))
+        elif verb == "send":
+            self.hub.send_draft(me, kind, did, int(ver), self.form(req).get("note", ""))
+        elif verb == "drop":
+            self.hub.drop_draft(me, kind, did, int(ver))
         else:
             out = self.hub.roll_back(me, kind, did, int(ver))
             raise self._redirect(f"/define/{kinds}/{did}#v{out['version']}")
@@ -2367,6 +2384,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                 f'required></label><div class="actions">'
                 '<button type="submit" class="primary" name="op" value="propose">Propose</button>'
                 + btn("check", "Check", cls="secondary") + btn("preview", "Preview", cls="secondary")
+                + btn("keep", "Keep as a draft", cls="secondary")
                 + '</div></form>')
     out.append("".join(form))
     return "".join(out)

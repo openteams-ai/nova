@@ -3772,7 +3772,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         retired (nothing but remarks differs), so the module has not changed it. One a module upgrade retired, or removing
         the module did, is a different matter: if the module ships it again, it comes back with it."""
         table, col = self.KINDS[kind]
-        last = self.db[table].find_one({col: did}, sort=[("version", DESC)])
+        last = self.db[table].find_one({col: did, "status": {"$ne": "draft"}}, sort=[("version", DESC)])
         return bool(self._retired_by_people(kind, did) and last
                     and remarks.same_meaning(self._own_text(last["source"], mid), self._own_text(src, mid)))
 

@@ -167,8 +167,10 @@ class GatePages:
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
                  + "".join(f"<li>{e(p)}</li>" for p in self.told(problems)) + "</ul></div>") if problems else ""
         kept = {k: v for k, v in doc.items() if k not in self.OWN}
+        begun = self._begun(req, "gate", did)
         body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it before the organization '
-                f'uses it.</p>{probs}<form method="post" action="/define/gates/propose" class="card">'
+                f'uses it.</p>{self._draft_said(req["me"], "gate", did, begun)}{probs}'
+                f'<form method="post" action="/define/gates/propose" class="card">{self._begun_field(begun)}'
                 f'<label>What has to hold, in a few words *<input name="title" value="{e(val("title"))}" required placeholder="The keeper agrees"></label>'
                 + (f'<input type="hidden" name="did" value="{e(did)}">' if did else
                    f'<label>Id<input name="id" value="{e(val("id"))}" pattern="[a-z0-9\\-]+"><small>lower-case letters, digits and dashes; '
@@ -186,7 +188,8 @@ class GatePages:
                 f'<input type="hidden" name="kept" value="{e(json.dumps(kept))}">'
                 f'<label>What changes and why *<input name="note" value="{e(note)}" required></label>'
                 f'<div class="actions"><button class="primary">Propose</button>'
-                f'<a class="btn secondary" href="?as=json">Edit as text</a></div></form>')
+                f'<button class="secondary" name="keep" value="1" formnovalidate>Keep as a draft</button>'
+                f'<a class="btn secondary" href="?as=json{f"&amp;draft={begun}" if begun else ""}">Edit as text</a></div></form>')
         crumbs = [("/define/gates", "Gates")] + ([(f"/define/gates/{did}", val("title") or did)] if did else [])
         return self.layout(req, f"Propose a change: {val('title') or did}" if did else "New gate", body, crumbs=crumbs)
 

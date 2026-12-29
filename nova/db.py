@@ -133,17 +133,21 @@ SHAPES = {
     "block_versions": ('"block_id@version"', "block_id version status source author note created_at approved_by "
                                              "approved_at module based_on replaced_by together was"),
     "type_versions": ('"type_id@version"', "type_id version status source author note created_at approved_by "
-                                           "approved_at module based_on replaced_by together was"),
+                                           "approved_at module based_on replaced_by together was "
+                                           "kept_at begun_on drafted_at"),
     "view_versions": ('"view_id@version"', "view_id version status source author note created_at approved_by "
                                            "approved_at module based_on replaced_by together was"),
     "screen_versions": ('"screen_id@version"', "screen_id version status source author note created_at approved_by "
-                                               "approved_at module based_on replaced_by together was"),
+                                               "approved_at module based_on replaced_by together was "
+                                               "kept_at begun_on drafted_at"),
     "action_versions": ('"action_id@version"', "action_id version status source author note created_at approved_by "
                                                "approved_at module based_on replaced_by together was"),
     "skill_versions": ('"skill_id@version"', "skill_id version status source author note created_at approved_by "
-                                             "approved_at module based_on replaced_by together was"),
+                                             "approved_at module based_on replaced_by together was "
+                                             "kept_at begun_on drafted_at"),
     "gate_versions": ('"gate_id@version"', "gate_id version status source author note created_at approved_by "
-                                           "approved_at module based_on replaced_by together was"),
+                                           "approved_at module based_on replaced_by together was "
+                                           "kept_at begun_on drafted_at"),
     "agent_profile_versions": ('"agent_id@version"', "agent_id version status profile source author note created_at "
                                                      "approved_by approved_at based_on reduction"),
     # the models off the premises the organization listed for an agent itself: one policy owner's proposal of the agent's
