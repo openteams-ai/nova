@@ -400,6 +400,20 @@
       "on": "superseded_on",
       "by": "replaced_by"
     },
+    "drop_revision": {
+      "remark": [
+        "a revision opened by mistake: the owner or a document controller drops the draft, with a reason, and the released revision is the",
+        "document again, approval and all; the next one opened takes the number this one had. (A document's first draft is discarded.)",
+        "clear: what had asked for the revision, or for the review that did: a review still due asks again"
+      ],
+      "from": ["draft"],
+      "label": "Drop this revision",
+      "only_by": {
+        "fields": ["keeper"],
+        "roles": ["document-controller"]
+      },
+      "clear": ["revise_asked", "review_asked"]
+    },
     "abandoned": {
       "review": "draft",
       "retiring": "draft"
@@ -447,7 +461,8 @@
       {
         "remark": [
           "Discarding a draft puts it aside: only its keeper, a document controller or the organization's escalation group (escalation) does it, and only a document that was never",
-          "released (code dms.never-released); one that was is superseded. It asks why, and the reason stays with the document.",
+          "released (the check, and code dms.never-released whichever way it is written); a revision of one that was is dropped (drop_revision), or",
+          "the document superseded. It asks why, and the reason stays with the document.",
           "A package that holds it ignores it; while the package is locked, only the package's own workflow moves what is in it."
         ],
         "from": ["draft"],
@@ -459,7 +474,13 @@
           "fields": ["keeper"],
           "roles": ["document-controller"],
           "escalation": true
-        }
+        },
+        "check": [
+          {
+            "must": "record.revision == null",
+            "message": "it was released once, so it is not discarded: drop this revision, or propose superseding the document"
+          }
+        ]
       },
       {
         "remark": [

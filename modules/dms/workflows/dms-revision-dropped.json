@@ -1,0 +1,28 @@
+{
+  "remark": [
+    "Started when a document's revision is dropped (Drop this revision, lifecycle.drop_revision on Document): the change that puts the",
+    "revision in force back says event.dropped. The core ends the draft's own work and its links; this ends what document control had",
+    "started for it. Its start has automations and no state to enter, so the run ends once they have run."
+  ],
+  "id": "dms-revision-dropped",
+  "title": "Close what a dropped revision had started",
+  "summary": [
+    "A revision of a document was dropped and the released one is in force again: reading asked for the draft is withdrawn,",
+    "and page watches made for it are paused."
+  ],
+  "record": "Document",
+  "trigger": {
+    "event": "record.updated:Document",
+    "when": "event.dropped == true"
+  },
+  "start": {
+    "label": "Revision dropped",
+    "do": [
+      {
+        "id": "close",
+        "title": "Withdraw its training and pause its page watches",
+        "action": "dms.close-dropped"
+      }
+    ]
+  }
+}

@@ -674,7 +674,7 @@ class MovesMixin:
         """Each write of the record, oldest first, as the viewer may know it: ``{"seq", "at", "actor", "kind"}`` and,
         by kind: ``filed`` (a version seeded with no event; ``seq`` -1), ``created`` (``state``; ``run``: the run
         whose step made it, None when no run did), ``move`` (``from``,
-        ``to``, ``run``: the run that made it, None by hand; ``moved``: the transition's seq; ``cause``: what caused
+        ``to``, ``run``: the run that made it, None by hand; ``moved``: the transition's seq; ``dropped``: the revision was dropped by it (``Hub.drop_revision``); ``cause``: what caused
         the write; ``said``: the values it wrote, ``[label, words]``; ``signed``: ``{"meaning", "actor"}`` of the
         signature that made the move, never one given over the version it wrote afterwards), ``edit``
         (``changed``: the labels of the fields changed), ``same`` (saved with no change) and ``signature`` (one that
@@ -761,7 +761,7 @@ class MovesMixin:
                 if sg is not None:
                     signed.remove(sg)
                 row.update(kind="move", **{"from": mv["data"].get("from")}, to=mv["data"].get("to"),
-                           run=mv.get("run_id"), moved=mv["seq"], by_kind=mv.get("actor_kind"),
+                           run=mv.get("run_id"), moved=mv["seq"], by_kind=mv.get("actor_kind"), dropped=bool(mv["data"].get("dropped")),
                            said=[[f["label"], words(f, schema.first(data, f["path"]))] for f in seen_
                                  if schema.first(data, f["path"]) not in (None, "", [], {})],
                            signed={"meaning": sg["data"]["signed"].get("meaning"), "actor": sg["actor"], "seq": sg["seq"]} if sg

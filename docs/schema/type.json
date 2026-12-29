@@ -180,6 +180,9 @@
         "comment_by": {
           "type": "object"
         },
+        "drop_revision": {
+          "type": "object"
+        },
         "edit_by": {
           "type": "object"
         },

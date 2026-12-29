@@ -540,7 +540,8 @@ class _Journey:
             if inst:
                 m = inst
             else:
-                t = self.rt.transition(b["from"], b["to"]) or {}
+                t = self.lc["drop_revision"] if (c or {}).get("dropped") and self.lc.get("drop_revision") else \
+                    self.rt.transition(b["from"], b["to"]) or {}
                 m = {"how": b["how"], "label": t.get("label") if b["how"] == "hand" else None, "edge": None,
                      "status": "done",
                      "by": self.who(c["actor"], c.get("by_kind")) if b["how"] == "hand" else None,

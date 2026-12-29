@@ -75,9 +75,8 @@ def test_a_document_released_once_is_never_discarded_and_only_its_keeper_or_a_co
         h.move_record(sam, d, "discarded", {"discarded_because": "Oops"})
     h.update_record(sam, d, {"status": "draft", "revision_reason": "Revised"})   # revised: a draft again, but it was released once
     assert status(h, d) == "draft"
-    with pytest.raises(Invalid) as no:
+    with pytest.raises(Denied, match="released once"):   # its revision is dropped instead (tests/test_dms_drop_revision.py)
         h.move_record(sam, d, "discarded", {"discarded_because": "Oops"})
-    assert "released once" in str(no.value) or "released once" in " ".join(getattr(no.value, "problems", []) or [])
     assert status(h, d) == "draft"
 
 

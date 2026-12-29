@@ -109,6 +109,7 @@ from .search_pages import SearchPages
 from .policy_pages import PolicyPages
 from .access_pages import AccessPages
 from .deletion_pages import DeletionPages
+from .revision_pages import RevisionPages
 from . import flow_changes, source_words
 from ..groups import GROUP_TYPE
 from .gateway_pages import GatewayPages
@@ -169,7 +170,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -323,6 +324,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         self.in_place_routes(R)
         self.record_routes(R)
         self.deletion_routes(R)
+        self.revision_routes(R)
         self.dashboard_routes(R)
         self.structure_routes(R)  # before /define/<kinds>/...
         self.policy_routes(R)

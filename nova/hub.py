@@ -66,6 +66,7 @@ from .agent_frames import NEVER_FROM_AN_OVERLAY, FramesMixin
 from .policy import PolicyMixin
 from .groups import GROUPS_SEEN, GroupsMixin
 from .deletion import DeletionMixin
+from .revisions import DropRevisionMixin
 from .access_edit import AccessEditMixin
 from .leaveout import LeaveOutMixin
 from .models import default_model
@@ -337,7 +338,8 @@ class _OutsideCalls:
 
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin,
-          RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin, DeletionMixin):
+          RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin, DeletionMixin,
+          DropRevisionMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None):
@@ -8168,12 +8170,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if not there or not there.get("hand"):
                     raise NotFound(f"{ref} is not linked to {to} as {x['label'].lower()}")
                 self.db.links.delete({"_id": key})
-            action = "record.linked" if make else "record.unlinked"
-            first = self.track.append(member, action, ref, cause=cause, run_id=run_id, data={"rel": rel, "to": to})
-            # and on the record it points at, which shows the link too (its backlink): the same change, its other end
-            self.track.append(member, action, to, cause=first, run_id=run_id,
-                              data={"rel": rel, "from": ref, "back": x.get("back") or x["label"]})
+            self._note_link(member, rt, "record.linked" if make else "record.unlinked", ref, rel, to, cause, run_id)
         return {"ref": ref, "rel": rel, "to": to, "changed": True}
+
+    def _note_link(self, member: dict, rt, action: str, ref: str, rel: str, to: str, cause: int | None, run_id: str | None = None) -> None:
+        first = self.track.append(member, action, ref, cause=cause, run_id=run_id, data={"rel": rel, "to": to})
+        # and on the record it points at, which shows the link too (its backlink): the same change, its other end
+        x = rt.link(rel) or {}
+        self.track.append(member, action, to, cause=first, run_id=run_id,
+                          data={"rel": rel, "from": ref, "back": x.get("back") or x.get("label") or rel})
 
     def _link_frozen(self, rt, rec: dict, member: dict, run_id: str | None) -> None:
         """A record that is sealed (final) or locked is not linked or unlinked (a workflow's own run may, while locked).
@@ -8924,7 +8929,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Why ``member`` may not make the move ``t`` of a record as it stands (``before``), when the move says
         ``only_by``: only a member named in one of its fields, or one holding one of its roles, makes it. The words name
         who may. None when the move says nothing, or ``member`` is one of them."""
-        by = t.get("only_by")
+        who = self.who_only(member, rt, t.get("only_by"), before)
+        return who and f"only the {who} may move it to {schema.mid_sentence(rt.state_label(t['to']))} ({t['label']})"
+
+    def who_only(self, member: dict, rt: schema.RecordType, by: dict | None, before: dict) -> str | None:
+        """Whom ``by`` (an ``only_by``: member fields of the record as it stands, groups) leaves an act to, in words ("owner or the
+        Document controllers group"), when ``member`` is none of them; None when they are, or it says nothing."""
         if not by:
             return None
         named = {str(x).removeprefix("member:") for n in by["fields"] if rt.field(n)
@@ -8935,7 +8945,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         who = [rt.field(n)["label"].lower() for n in by["fields"] if rt.field(n)] + [
             self.group_words(r) + " group" for r in roles]
-        return f"only the {' or the '.join(who)} may move it to {schema.mid_sentence(rt.state_label(t['to']))} ({t['label']})"
+        return " or the ".join(who)
 
     def _check_record(self, rt: schema.RecordType, rec: dict, before: dict | None = None,
                       member: dict | None = None) -> None:
@@ -11724,7 +11734,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Whether a decision signed on ``version`` in ``run`` (hashed ``signed``) still covers the record ``rec``
         now. Its own run carries it out (numbers, publishes, dates it): the versions that run wrote one after another
         right after the signature are the decision's. Once anything else wrote, the decision covers the record while
-        what a signature covers (``_own_digest``: not where it is in its lifecycle, not a workflow's notes on it, as
+        what a signature covers (``_own_digest``: not where it is in its lifecycle nor where it is kept, not a workflow's notes on it, as
         another record's work traces itself on an approved one) is as that run left it, and what it pins and the
         parts it covers are as they were signed. It compares content, as a plain signature does: a change later
         changed back reads as covered. Two versions are read whole at most (the run's last and, for a type that
@@ -11752,11 +11762,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             row = self.db.record_versions.find_one({"type": rtype, "id": rid, "version": n}, fields=["data"])
             return row["data"] if row else None
         carried = whole(last)
-        if not carried or self._own_digest(carried) != self._own_digest(rec):
+        if not carried:
+            return False
+        from .places import kept_where, moves_by_place
+        rt = self.record_type_for_reading(rtype)
+        if moves_by_place(self, rt):   # moved since, which makes no version (``place``): where it is kept is no part of what was signed
+            rec = kept_where(rt, rec, carried)
+        if self._own_digest(carried) != self._own_digest(rec):
             return False
         if pkg is not None:
             return self._manifest_diff(f"{rtype}/{rid}", manifest, run) == ([], [], [])
-        rt = self.record_type_for_reading(rtype)
         if not rt or not (schema.pins(rt) or rt.covers):
             return True
         at = carried if last == version else whole(version)

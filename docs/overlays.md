@@ -2160,6 +2160,18 @@ record in one of those states is out of use: its page says so ("Superseded on <t
 download of its file is marked OBSOLETE (a PDF of up to 2000 pages is stamped on every page; any other download, a longer PDF
 included, has OBSOLETE in its name; the Collabora view, print and export carry an OBSOLETE watermark).
 
+`drop_revision = {from, only_by, clear, label}` (core 1.116) lets people drop a revision opened by mistake. It is for a type with an `in_use`
+state: while a record is in one of the states `from` (states a revision is written in) and was in use before, its page has *Drop this
+revision…* (`label`), which asks why. The last version in use is then the record again, exactly (without what a workflow that opened the
+revision wrote before it moved the record), so a signature given over it covers it and a
+revision number goes back too; the record stays where it is kept, and the draft stays in the history. Whoever `only_by` names may do it (as for a
+move), if they are on the scheme's Move list, and only a person: never an agent, a tool or a workflow. `clear` names notes (`"note": true`)
+that are emptied as it comes back, such as the mark that asked for the revision. The record's own work ends and starts again where it is, work of
+a workflow that is only for a record as the draft was (`trigger.where`) stops, and links made by hand since are as they were. It is no move into
+use for a workflow that listens for one (`record.transitioned`); one that must close something of its own listens to `record.updated:<Type>`
+with `"when": "event.dropped == true"` (document control's `dms-revision-dropped`). dms Document says
+`{"from": ["draft"], "only_by": {"fields": ["keeper"], "roles": ["document-controller"]}, "clear": ["revise_asked", "review_asked"]}`.
+
 `comment_by = {states, work}` (core 1.43) is the other half of a locked state: in those `states` (locked ones, where nobody edits
 the words), a member who holds open work of one of the `work` step ids on the record (given to them or taken by them, as for
 `edit_by.work`) opens the record's office file (a field with `"office": true`) with editing, so that they can comment in it:

@@ -256,6 +256,14 @@ def kept_at(rt, rec: dict) -> str | None:
     return up or (schema.ref_of(schema.first(rec, rt.owner["path"])) if rt.owner else None)
 
 
+def kept_where(rt, rec: dict, there: dict) -> dict:
+    """``rec`` as if it were kept where ``there`` (another version of it) is: its owner and its parent are that one's, the rest its own."""
+    paths = {p for p in ((rt.owner or {}).get("path"), rt.parent and rt.field(rt.parent)["path"]) if p}
+    for path in paths:
+        rec = schema.put(rec, path, schema.first(there, path))
+    return {k: v for k, v in rec.items() if v is not None or k not in paths}
+
+
 def is_folder_tree(hub, rt) -> bool:
     """Whether ``rt`` sits in a tree of folders (the core ``Folder`` base) that is one with its owners: owned, its parent
     field naming only kinds of folder, and the owner following the parent (``Hub.owner_follows_parent``)."""

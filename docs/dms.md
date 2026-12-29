@@ -218,10 +218,20 @@ keeping it, a decline of the proposal, is not signed).
   put aside by its owner or a document controller, who says why (*Why discard it*). It is locked and nothing moves it again but restoring it (an administrator, from Settings, Deleted); it
   leaves the document tree, the navigator, the "Holds N documents" counts and a package's or template's contents (so it never
   blocks a release), and Use this template and Make a template from this folder do not make it again. It stays on record: its
-  link opens it and its history shows. A document that was released once, even one revised back to a draft, is never discarded
-  (`dms.never-released` refuses it): propose superseding it instead. In a document package or template that is editable
+  link opens it and its history shows. A document that was released once, even one revised back to a draft, is never discarded:
+  the move is not offered, and `dms.never-released` refuses it however it is written. Drop the revision (next), or propose superseding
+  the document. In a document package or template that is editable
   (drafting, draft) a person may discard what is in it; once it is locked, only its own workflow moves what it holds. This is the
   core's lifecycle key `gone` (contract 1.22).
+
+**Drop this revision** (version 93) undoes a Revise made by mistake. It is on the page of a draft of a document that was released, for its
+owner and document controllers, and it asks why. The released revision is the document again: its text, its file and its dates as they were,
+with the approval that was given over it, and where the document is kept now. Nothing is deleted: the draft's versions and comments stay in the
+history, with who dropped it and why. The next revision opened takes the number this one had. What the draft had started ends with it: its
+writing task and any work that is only for a draft (Fill in a document), training still waiting to be read at another revision (withdrawn) and
+page watches made since it was opened (paused) by `dms-revision-dropped`, and links people made from the document by hand since are as they were
+before. A review that had asked for the revision, and is still due, asks again the next morning. In review, a document is returned
+first. This is the core's lifecycle key `drop_revision` (contract 1.116, [overlays.md](overlays.md)).
 
 `dms-periodic-review` is a separate workflow started by the clock: a released document past its *Review by* date goes to
 its owner to confirm it is still right, or to ask for a revision, which `dms-document` opens.

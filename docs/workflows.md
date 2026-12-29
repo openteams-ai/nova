@@ -1859,7 +1859,8 @@ page offers it only where the condition holds now, and a start by hand on any ot
 A record's own events start a workflow too: `"trigger": { "event": "record.created:<Type>" }`, `record.updated:<Type>`,
 `record.transitioned:<Type>` (moved through its lifecycle), and `record.signed:<Type>` (a person signed it on its
 page, with `event.meaning`, `event.by`, `event.seq` and `event.version` for `trigger.when`). A signed move is heard as
-the move it makes. Every record event carries `event.by` (who made the change: a member's id), `event.by_kind` (`person`,
+the move it makes. A revision that was dropped (`drop_revision`, [overlays.md](overlays.md)) is heard as `record.updated:<Type>` with `event.dropped` true,
+not as a move into use. Every record event carries `event.by` (who made the change: a member's id), `event.by_kind` (`person`,
 `agent`, `service` or `automation`) and `event.by_workflow` (the workflow whose run made it, else empty: a person's move by
 the work they did is made by the workflow, and still says `event.by` and `event.by_kind` of the person, so a trigger that must not hear another workflow's own moves names it, as a
 module's recheck of a record's own moves would leave out the moves a closing workflow makes). A workflow's `record.advance` is credited with the
