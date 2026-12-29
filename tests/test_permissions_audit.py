@@ -57,6 +57,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/web/records_pages.py", "may_import"), ("nova/web/server.py", "_register_form"), ("nova/web/server.py", "page_subjects"),
         ("nova/web/empty_tree.py", "_one"), ("nova/web/empty_tree.py", "_who_may"), ("nova/mcp.py", "_tools"),
         ("nova/portal.py", "asks"), ("nova/web/add_here.py", "post_add_here"), ("nova/hub.py", "kinds_for_change")],
+    "which lessons are listed first: those about what someone may make somewhere, and nothing in a lesson is real": [("nova/learn.py", "may")],
     "whether there is any space whose views someone may see, or make: each space is asked about itself (``_may_open_space``)": [
         ("nova/view_records.py", "_spaces_unread"), ("nova/view_records.py", "_may_edit_spaces")],
     "whether a specification may be written at all, for what its page offers: the change that is proposed asks about it": [
