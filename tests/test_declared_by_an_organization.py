@@ -491,7 +491,7 @@ def test_a_record_s_journey_says_what_work_it_came_from_and_what_was_said_of_a_c
     hub.update_record(amara, ref, {"serial": "HX-3"}, comment="read off the plate")
     page = server_of(hub, amara, f"/records/{ref}/journey")
     said = re.sub(r"<[^>]+>", "", page)
-    assert re.search(r"started from \S+ ?Spring lineup \(“Add the rig”\)", said), said
+    assert re.search(r"started by Amara \w+ from \S+ ?Spring lineup \(“Add the rig”\)", said), said
     assert "Changed Serial: read off the plate" in said
 
 
