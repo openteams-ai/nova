@@ -3778,9 +3778,9 @@ class RecordPages:
             return self._kv_row(f, face)
         view = hub.screen_for(rt, "view", rec)
         if view is not None:  # the record's view screen: its tabs as headed groups, its fields in its order
-            fields = "".join((f"<tr><th colspan=2 scope=colgroup class='group'>{e(t['label'])}</th></tr>"
-                              if t["label"] and len(view.tabs) > 1 else "") + "".join(row(rt.field(n)) for n in t["fields"])
-                             for t in view.tabs)
+            under = [(t["label"], "".join(row(rt.field(n)) for n in t["fields"])) for t in view.tabs]
+            fields = "".join((f"<tr><th colspan=2 scope=colgroup class='group'>{e(label)}</th></tr>" if label and len(view.tabs) > 1 else "") + held
+                             for label, held in under if held)   # a heading with nothing under it says nothing
             placed = {n for t in view.tabs for n in t["fields"]}   # a file the page links and its screen has no place for is not lost
             fields += "".join(row(f) for f in rt.fields if self._linked_file(rt, f) and f["name"] not in placed)
         else:

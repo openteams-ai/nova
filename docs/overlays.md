@@ -1113,6 +1113,7 @@ It names no record type. Each type that uses it says which of its names mean it,
 - **A name has one screen.** Naming one in `screens` that the type also draws itself is refused.
 - **A type under another** takes its parent's screens, and shows the fields it adds in a last tab. A screen it names itself for the
   same name is used instead, as it is.
+- **A `view` screen's tabs are headings** in the record's Details, in its order. One with nothing under it on a record is not drawn (core 1.150).
 - **A screen holds no data and gives no access.** A field the reader may not read is not on it, and how a field is asked
   (`required`, `help`, its choices) stays with the field. A base field (a booking's `reason`) is shown as the field of the type
   that holds it.

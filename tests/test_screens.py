@@ -332,6 +332,9 @@ def test_a_shared_view_screen_is_the_records_page_and_its_export(hub):
     kv = re.search(r"<table class='kv'>.*?</table>", page, re.S)[0]
     assert re.findall(r"class='group'>(.*?)</th>", kv)[:2] == ["Lent", "Money"] and "kept" not in kv
     assert kv.index("Sam Lee") < kv.index("Torque wrench")
+    bare = hub.create_record(amara, "ToolLoan", {"item": "Torque wrench"})
+    page = str(App(hub, dev=True).page_record({"me": amara, "query": {}, "path": "/", "headers": {}}, "ToolLoan", bare["id"]))
+    assert "class='group'>Lent</th>" in page and "class='group'>Money</th>" not in page      # a heading with nothing under it says nothing
 
 
 def test_what_a_form_did_not_show_is_neither_taken_nor_offered_in_a_list(hub, server):  # noqa: F811

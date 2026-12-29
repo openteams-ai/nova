@@ -79,6 +79,12 @@ def card(h, who="ethan", ref=None):
     return got and {r["text"]: (r["tags"][0]["text"], r["tags"][0]["tone"], r["detail"]) for r in got["rows"]}
 
 
+def said(h, fact, who="ethan", ref=None):
+    """One of the six facts, as the page of the one submission says it to ``who``: ``(tag, tone, detail)``."""
+    r = rows(page(h, who, of=h.key_of(ref or h.ref)))[fact]
+    return r["tags"][0]["text"], r["tags"][0]["tone"], r["detail"]
+
+
 def page(h, who="ethan", **query):
     return h.pack.pages[PAGE]["show"](h, h.member(who), query)
 
@@ -108,6 +114,66 @@ def named(h, title):
     return f"{h.key_of(h.docs[title])} {title}"
 
 
+# ===================================================================================================================== the card
+def test_the_card_names_only_what_is_open_or_over_at_each_stage_and_is_gone_when_nothing_is(drafting):
+    """The price stays on it, whatever it is, while a workbook has one: where else it is said waits for the owner (#600)."""
+    h = drafting
+    at = lambda: (stage(h, h.ref), card(h) and sorted(card(h)))   # noqa: E731 - None: no card at all, not one with nothing on it
+    assert at() == ("drafting", [OPEN, PRICE])
+    fill_by_hand(h, h.ref, PERSONS)
+    assert at() == ("drafting", [PRICE])
+    put(h, "Cost workbook", h.db.get_file(read(h, h.docs["Budget note"])["file"]["blob"])[0], "Cost.docx")      # none of its files gives a price now
+    assert at() == ("drafting", None)
+    to_review(h, h.ref)
+    assert at() == ("review", None)
+    approve(h, h.ref)
+    assert at() == ("controller", None)
+    release(h, h.ref)
+    assert at() == ("released", None)
+    submitted(h, h.ref)
+    assert at() == ("with-agency", None)
+
+
+def test_the_card_says_what_waits_for_the_agent_while_it_fills_the_documents(filling):
+    h = filling
+    assert stage(h, h.ref) == "filling" and sorted(card(h)) == [OPEN, PRICE] and "the SBIR analyst agent (3)" in card(h)[OPEN][2]
+
+
+# ======================================================================================================================= its details
+FULL = {"approver": "daniel", "returned_because": "The budget is thin.", "gaps": "No letter of support.", "branch": "Harbour office", "fit": "strong", "reason": "It is what the firm makes.",
+        "manager": "daniel", "submitted_on": "2027-01-20", "confirmation": "DEMO-9", "result": "selected", "result_on": "2027-03-01", "result_note": "Well argued.",
+        "dossier_note": "Read before the fill.", "withdrawn_reason": "No longer asked for.", "limits": {"pages": {"Cover sheet": 2}}}
+
+
+def details(h, web, who="ethan"):
+    """``[(heading, [label])]`` of the submission's Details, as its page draws them."""
+    status, html = call(web, "GET", f"/records/{h.ref}", token(h, who))
+    assert status == 200
+    kv = html.split("<table class='kv'>", 1)[1].split("class='group'>About the record", 1)[0]
+    out = [("", [])]
+    for heading, label in re.findall(r"<th colspan=2 scope=colgroup class='group'>(.*?)</th></tr>|<th(?: colspan=2 scope=colgroup)?>(.*?)</th>", kv):
+        out.append((heading, [])) if heading else out[-1][1].append(re.sub("<[^>]+>", "", label))
+    return [(heading, labels) for heading, labels in out if heading or labels]
+
+
+def test_the_details_are_in_groups_and_every_field_shown_before_is_still_shown(drafting, web, monkeypatch):  # noqa: F811
+    h = drafting
+    assert [heading for heading, _ in details(h, web)] == ["Submission", "Topic", "Agent review", "More"]       # nothing is with the agency yet: that group is not named
+    dossier = h.add_file(h.member("priya"), "SbirPackage", b"%PDF-1.4 study", "Study.pdf", "application/pdf")
+    patch(h, **FULL, dossier=dossier, portal_checklist=[{"name": "Cover page"}])
+    got = details(h, web)
+    assert [heading for heading, _ in got] == ["Submission", "Topic", "Agent review", "Agency", "More"]
+    assert got[0][1][:2] == ["Closes", "SME"] or got[0][1][:3] == ["Name", "Closes", "SME"]
+    assert "Typed into the portal" in got[3][1] and "Deep research (internal, not checked by a person)" in got[2][1]
+    rt, view = h.record_type("SbirPackage"), h.screen_for(h.record_type("SbirPackage"), "view")
+    assert {f["name"] for f in rt.fields if f.get("show", True) is not False and f["name"] != "status"} <= set(view.fields)   # with no value on it too
+    real = h.screen_for
+    monkeypatch.setattr(h, "screen_for", lambda rt, name, rec=None: None if name == "view" else real(rt, name, rec))
+    ((_, before),) = details(h, web)                                                                              # as the type drew them with no screen
+    assert len(before) >= 25 and set(before) <= {x for _, labels in got for x in labels}
+    assert sorted(x for _, labels in got for x in labels) == sorted({x for _, labels in got for x in labels})      # each once
+
+
 # ================================================================================================================ the closing date
 def test_the_days_left_are_counted_in_the_organizations_own_day_and_said_in_words(filling):
     h = filling
@@ -118,9 +184,9 @@ def test_the_days_left_are_counted_in_the_organizations_own_day_and_said_in_word
                       # three in the morning of the 21st in Greenwich is still the evening of the 20th in Toronto
                       (datetime(2027, 1, 21, 3, 0, tzinfo=timezone.utc), ("In 2 days", "attention"))):
         h.engine._now = now
-        assert card(h)[CLOSING] == (*want, "2027-01-22"), now
+        assert said(h, CLOSING) == (*want, "2027-01-22"), now
     patch(h, close_date=None)
-    assert card(h)[CLOSING] == ("Not known", "attention", "No closing date is written on this submission.")
+    assert said(h, CLOSING) == ("Not known", "attention", "No closing date is written on this submission.")
 
 
 # =========================================================================================================== what is still to fill
@@ -145,7 +211,7 @@ def test_once_the_agent_has_filled_what_it_can_the_rest_is_its_smes_and_nothing_
     shown = page(h, of=h.key_of(h.ref))
     assert named(h, "Cost workbook") not in rows(shown) and shown["sections"][1]["lines"] == ["1 document has nothing open and is not listed."]
     fill_by_hand(h, h.ref, PERSONS)
-    assert card(h)[OPEN] == ("None", "done", "")
+    assert OPEN not in card(h) and said(h, OPEN) == ("None", "done", "")
     assert page(h, of=h.key_of(h.ref))["sections"][1] == {"title": f"{h.key_of(h.ref)} documents, and who must answer", "lines": ["No document has anything open."], "rows": []}
     put(h, "Cost workbook", workbook())                                                             # a field emptied now is the SME's: the agent is done with this submission
     assert card(h)[OPEN] == ("3 open", "attention", "In 1 document, for Ethan Bouchard (3).")
@@ -248,7 +314,7 @@ def test_a_workbook_that_names_no_price_or_no_cap_is_said_in_words_and_no_figure
     put(h, "Cost workbook", workbook(names=(("total_price", "Inputs!$B$12"),)))
     assert card(h)[PRICE] == ("98,000, cap not known", "waiting", f"From {named(h, 'Cost workbook')}. No workbook here has a cell named price_cap.")
     put(h, "Cost workbook", workbook(names=()))
-    assert card(h)[PRICE] == ("Not known", "", "No workbook here has a cell named total_price.")
+    assert PRICE not in card(h) and said(h, PRICE) == ("Not known", "", "No workbook here has a cell named total_price.")
     for place, why in (("Nowhere!$B$12", "names no cell of the workbook"), ("#REF!", "names no cell of the workbook"), ("Inputs!$B$12:$B$13", "names more than one cell")):
         put(h, "Cost workbook", workbook(names=(("total_price", place),)))
         assert card(h)[PRICE] == ("Not known", "attention", f"The cell total_price of {named(h, 'Cost workbook')} {why}."), place
@@ -281,7 +347,7 @@ def test_the_pages_are_counted_by_the_page_alone_and_as_the_check_that_stops_it_
     cover, budget = named(h, "Cover sheet"), named(h, "Budget note")
     patch(h, limits={"pages": {"Cover Sheet": 2, "Budget note": 5}})
     asked = counts(h, monkeypatch, Cover_sheet=2, Budget_note=6)
-    assert card(h)[PAGES] == ("Not counted", "waiting", "2 documents with a limit are not counted yet: the page linked above counts them.") and not asked
+    assert PAGES not in card(h) and not asked                                                          # the card counts none, and names only what is over
     row = rows(page(h, **one))[PAGES]
     assert tags(row) == ["1 document over"] and row["tags"][0]["tone"] == "attention" and row["detail"] == f"{budget}: 6 of 5 and {cover}: 2 of 2."
     assert tags(rows(page(h, **one))[budget]) == ["1 open", "6 pages, limit 5"] and len(asked) == 2                    # counted once, however often it is shown
@@ -289,7 +355,7 @@ def test_the_pages_are_counted_by_the_page_alone_and_as_the_check_that_stops_it_
     problems, _ = pf(h).limit_problems(h, read(h, h.ref))
     assert problems == [f"{budget} is 6 pages, 1 more than the 5 it may have"]                                     # what stops it says the same
     patch(h, limits={"pages": {"Budget note": 6}})
-    assert card(h)[PAGES] == ("Within it", "done", "1 document has a limit.") and rows(page(h, **one))[PAGES]["detail"] == f"{budget}: 6 of 6."
+    assert PAGES not in card(h) and said(h, PAGES) == ("Within it", "done", f"{budget}: 6 of 6.")
 
 
 def test_pages_that_cannot_be_counted_are_said_never_shown_as_none(drafting, monkeypatch):
@@ -303,57 +369,55 @@ def test_pages_that_cannot_be_counted_are_said_never_shown_as_none(drafting, mon
         f"The office editor could not count the pages (it may not be set up): {cover} (at most 2).")
     h.screen._PAGES.clear()
     monkeypatch.setattr(h.screen, "COUNTED", 1)                                                  # a view lays out only so many files: the next one goes on
-    asked = counts(h, monkeypatch, Budget_note=1, Cover_sheet=1)
+    asked = counts(h, monkeypatch, Budget_note=6, Cover_sheet=1)
     assert f"Not counted yet: {cover} (at most 2)." in rows(page(h, **one))[PAGES]["detail"] and len(asked) == 1
-    assert "1 document with a limit is not counted yet: the page linked above counts it." in card(h)[PAGES][2]
+    assert card(h)[PAGES][2] == (f"{budget}: 6 of 5. Not a Word document, so not counted: {cost} (at most 3). "
+                                 "1 document with a limit is not counted yet: the page linked above counts it.")
     assert "Not counted yet" not in rows(page(h, **one))[PAGES]["detail"] and len(asked) == 2
 
 
 def test_with_no_page_limit_the_reason_is_said(drafting):
     h = drafting
-    assert card(h)[PAGES] == ("No limit known", "", "Its solicitation has no approved profile, so no page limit is known.")
+    assert said(h, PAGES) == ("No limit known", "", "Its solicitation has no approved profile, so no page limit is known.")
     profile(h, h.ref, CRITERIA)
-    assert card(h)[PAGES] == ("No limit known", "", "No page limit is named in the solicitation.")
+    assert said(h, PAGES) == ("No limit known", "", "No page limit is named in the solicitation.")
     profile(h, h.ref, CRITERIA, page_limits=[{"phase": "II", "document": "Cover sheet", "max_pages": 2}])        # the other phase's
-    assert card(h)[PAGES][2] == "No page limit is named in the solicitation."
+    assert said(h, PAGES)[2] == "No page limit is named in the solicitation."
     profile(h, h.ref, CRITERIA, page_limits=[{"phase": "I", "document": "Cover sheet", "max_pages": 2}])
-    assert card(h)[PAGES][2] == "The solicitation names page limits, but its profile was approved after this submission was made: nothing checks them here."
+    assert said(h, PAGES)[2] == "The solicitation names page limits, but its profile was approved after this submission was made: nothing checks them here."
     patch(h, limits={"pages": {"Letters of support": 2}})
-    assert card(h)[PAGES] == ("Not known", "", "The solicitation's page limits name none of the documents you may open here.")
+    assert said(h, PAGES) == ("Not known", "", "The solicitation's page limits name none of the documents you may open here.")
+    assert PAGES not in card(h)
 
 
 # =============================================================================================================== the signatures
 def test_the_signatures_still_missing_are_named_with_who_gives_them_and_one_from_before_a_return_does_not_count(drafting):
     h = drafting
     fill_by_hand(h, h.ref, PERSONS)
-    signs = lambda: rows(page(h, of=h.key_of(h.ref)))[SIGNED]["detail"]   # noqa: E731
     both = f"Anyone in SBIR manager has to sign {APPROVES}. Anyone in Document controller has to sign {RELEASES}."
-    assert card(h)[SIGNED] == ("2 missing", "waiting", "From anyone in SBIR manager, then anyone in Document controller.") and signs() == both
+    assert said(h, SIGNED) == ("2 missing", "waiting", both)
     to_review(h, h.ref)
-    assert card(h)[SIGNED] == ("2 missing", "waiting", "From Daniel MacDonald, then anyone in Document controller.")
-    assert signs() == both.replace("Anyone in SBIR manager", "Daniel MacDonald")
+    assert said(h, SIGNED) == ("2 missing", "waiting", both.replace("Anyone in SBIR manager", "Daniel MacDonald"))
     approve(h, h.ref)
-    assert card(h)[SIGNED] == ("1 missing", "waiting", "From Priya Singh.")
-    assert signs() == f"Daniel MacDonald signed {APPROVES} on {CLOCK_AT.date()}. Priya Singh has to sign {RELEASES}."
+    assert said(h, SIGNED) == ("1 missing", "waiting", f"Daniel MacDonald signed {APPROVES} on {CLOCK_AT.date()}. Priya Singh has to sign {RELEASES}.")
     decide(h, "priya", h.ref, WF, "control", "return", comment="The budget note is thin.")
     settle(h, h.ref)
-    assert card(h)[SIGNED] == ("2 missing", "waiting", "From anyone in SBIR manager, then anyone in Document controller.")   # the SME picks the manager again
+    assert said(h, SIGNED) == ("2 missing", "waiting", both)                                     # the SME picks the manager again
     to_review(h, h.ref)
     approve(h, h.ref)
     release(h, h.ref)
     assert stage(h, h.ref) == "released"                                                          # signed for good, and still to submit: the days still count
-    assert card(h)[SIGNED][:2] == ("All given", "done") and card(h)[CLOSING][0] == "In 52 days"
+    assert said(h, SIGNED)[:2] == ("All given", "done") and said(h, CLOSING)[0] == "In 52 days"
 
 
 def test_a_signature_whose_submission_changed_since_is_missing_again(drafting):
     h = drafting
     fill_by_hand(h, h.ref, PERSONS)
     approve(h, to_review(h, h.ref))
-    assert card(h)[SIGNED][0] == "1 missing"
+    assert said(h, SIGNED)[0] == "1 missing"
     patch(h, h.docs["Budget note"], title="Another budget note")                                   # one of the documents the manager signed for
-    tag, _, detail = card(h)[SIGNED]
-    assert tag == "2 missing" and detail == "From Daniel MacDonald (what was signed has changed since), then Priya Singh."
-    assert f"has to sign {APPROVES}: what was signed has changed since." in rows(page(h, of=h.key_of(h.ref)))[SIGNED]["detail"]
+    tag, _, detail = said(h, SIGNED)
+    assert tag == "2 missing" and f"Daniel MacDonald has to sign {APPROVES}: what was signed has changed since." in detail
 
 
 # ==================================================================================================================== the score
@@ -366,25 +430,20 @@ def scored(h, *suggestions, rounds=({"n": 1, "closed": True, "criteria": [{"name
 def test_the_score_is_document_controls_total_with_how_many_suggestions_are_open(drafting):
     h = drafting
 
-    def said():
-        """The score's line on the card and, with its reasons, on the page."""
-        line = rows(page(h, of=h.key_of(h.ref)))[SCORE]
-        short = card(h)[SCORE]
-        assert tags(line) == [short[0]]
-        return short[0], short[2], line["detail"]
-    assert said() == ("Not scored", "", "No score was made: no agent here can do it (it needs an active agent in the SBIR reviewer group, with the reviewer's skill).")
+    score = lambda: [said(h, SCORE)[n] for n in (0, 2)]   # noqa: E731
+    assert score() == ["Not scored", "No score was made: no agent here can do it (it needs an active agent in the SBIR reviewer group, with the reviewer's skill)."]
     scored(h)
-    assert said() == ("3.3 of 5", "No suggestion is open.", "An agent's estimate. No suggestion is open.")
+    assert score() == ["3.3 of 5", "An agent's estimate. No suggestion is open."]
     scored(h, ("Cover sheet", True, "open"), ("Cover sheet", False, "open"), ("Budget note", False, "done"))
-    assert said()[1:] == ("2 suggestions open, 1 about a statement that may be wrong.", "An agent's estimate. 2 suggestions open, 1 about a statement that may be wrong.")
+    assert score()[1] == "An agent's estimate. 2 suggestions open, 1 about a statement that may be wrong."
     shown = rows(page(h, of=h.key_of(h.ref)))
     assert tags(shown[named(h, "Cover sheet")]) == ["1 open", "2 suggestions"] and tags(shown[named(h, "Budget note")]) == ["1 open"]
     scored(h, rounds=({"n": 1, "closed": True, "criteria": [{"name": "Technical merit", "weight": 2, "score": 4}, {"name": "The team", "weight": 1, "score": None}]},))
-    assert said() == ("4.0 of 5", "1 of 2 criteria scored. No suggestion is open.", "An agent's estimate. 1 of 2 criteria scored. No suggestion is open.")
+    assert score() == ["4.0 of 5", "An agent's estimate. 1 of 2 criteria scored. No suggestion is open."]
     scored(h, rounds=({"n": 1, "closed": False, "criteria": [{"name": "Technical merit", "weight": 2, "score": None}]},))
-    assert said() == ("Not scored", "It is being scored.", "It is being scored.")
+    assert score() == ["Not scored", "It is being scored."]
     patch(h, assessment=None)
-    assert said() == ("Not scored", "No agent has scored it.", "No agent has scored it.")
+    assert score() == ["Not scored", "No agent has scored it."]
 
 
 # ================================================================================================== who sees what, and what never happens
@@ -406,18 +465,19 @@ def test_a_document_the_reader_may_not_open_leaves_no_trace_neither_its_title_no
     seen = rows(page(h, "chloe", of=h.key_of(h.ref)))
     assert "9 of 2" in seen[PAGES]["detail"] and tags(seen[named(h, "Certifications")]) == ["2 open", "9 pages, limit 2", "1 suggestion"]
     assert card(h, "chloe")[OPEN][0] == "4 open" and card(h, "chloe")[PRICE][0] == "98,000 of 150,000"
+    assert card(h, "chloe")[PAGES][2].startswith(f"{named(h, 'Certifications')}: 9 of 2.")
     kept_from(monkeypatch, "chloe", h.docs["Certifications"], h.docs["Cost workbook"])
     shown, facts = page(h, "chloe", of=h.key_of(h.ref)), card(h, "chloe")
     for text in (str(shown), str(facts)):
         assert "Certifications" not in text and "Cost workbook" not in text and h.key_of(h.docs["Certifications"]) not in text and "98,000" not in text
-    assert facts[OPEN] == ("2 open", "attention", "In 2 documents, for Ethan Bouchard (2).")
-    assert facts[PRICE] == ("Not known", "", "No workbook here has a cell named total_price.")
-    assert facts[PAGES] == ("Not known", "", "The solicitation's page limits name none of the documents you may open here.")
-    assert facts[SCORE][2] == "1 suggestion open." and "may be wrong" in card(h, "ethan")[SCORE][2]
+    assert facts == {OPEN: ("2 open", "attention", "In 2 documents, for Ethan Bouchard (2).")}
+    assert said(h, PRICE, "chloe") == ("Not known", "", "No workbook here has a cell named total_price.")
+    assert said(h, PAGES, "chloe") == ("Not known", "", "The solicitation's page limits name none of the documents you may open here.")
+    assert said(h, SCORE, "chloe")[2] == "An agent's estimate. 1 suggestion open." and "may be wrong" in said(h, SCORE)[2]
     assert shown["sections"][1]["lines"] == [""]                                                    # nor how many have nothing open
     assert card(h, "ethan")[OPEN][0] == "4 open"                                                    # whoever may open them sees them
     kept_from(monkeypatch, "chloe", *h.docs.values())
-    assert card(h, "chloe")[OPEN] == ("Not known", "", "There is no document here that you may open.")
+    assert card(h, "chloe") is None and said(h, OPEN, "chloe") == ("Not known", "", "There is no document here that you may open.")
 
 
 def test_a_document_being_revised_is_read_as_its_reader_is_shown_it(drafting, monkeypatch):
@@ -494,9 +554,9 @@ def test_a_submission_with_no_documents_yet_says_why_and_who_has_to_act(firm):
     (sub,) = h.records.search("SbirPackage", limit=None)
     _ready(h, f"SbirPackage/{sub['id']}")
     assert stage(h, h.ref) == "template-missing" and not h.docs
-    got = card(h)
-    assert got[OPEN] == ("No documents yet", "attention", "No released template is for its agency and phase: Priya Singh has to choose one.")
-    assert got[PRICE][0] == "Not known" and got[SIGNED][0] == "2 missing" and got[CLOSING][0] == "In 52 days"
+    assert card(h) is None                                                                          # the strip says what it waits for
+    assert said(h, OPEN) == ("No documents yet", "attention", "No released template is for its agency and phase: Priya Singh has to choose one.")
+    assert said(h, PRICE)[0] == "Not known" and said(h, SIGNED)[0] == "2 missing" and said(h, CLOSING)[0] == "In 52 days"
     looking = h.screen._open(h, read(h, h.ref), {"documents": [], "at": {"state": "finding"}})        # the moment before, while Nova looks
     assert tags(looking) == ["No documents yet"] and looking["detail"] == "Nova is looking for the template of its agency and phase."
     shown = page(h, of=h.key_of(h.ref))
@@ -504,7 +564,7 @@ def test_a_submission_with_no_documents_yet_says_why_and_who_has_to_act(firm):
     h.create_record(h.member("sophie"), "Agency", {"identifier": "DOE", "name": "Department of Energy"})
     decide(h, "priya", h.ref, WF, "pick", "new-template")
     assert stage(h, h.ref) == "template-coming" and not h.docs
-    assert card(h)[OPEN] == ("No documents yet", "waiting", "A new template for its agency and phase is being made: Priya Singh has it released.")
+    assert card(h) is None and said(h, OPEN) == ("No documents yet", "waiting", "A new template for its agency and phase is being made: Priya Singh has it released.")
 
 
 # ==================================================================================================================== the page

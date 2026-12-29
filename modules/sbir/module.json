@@ -11,12 +11,13 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.138",
+    "requires_core": "1.150",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "15",
+    "version": "16",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "changes": [
+      "16: a submission's page says less (#600). The card Ready in time? names only the fields still to fill, a document over its page limit, and the price where a workbook has one; it isn't there when it has nothing to say, or before there are documents. The closing date, the signatures and the score are on the page beside it, and all six stay on What is still open in each submission. Its details are in groups: Submission, Topic, Agent review, Agency and More, each shown once there is something in it. An organization that added a field of its own to a submission gives it a place on the type's view screen as it approves the change. No work, move, right or stored data changes. Needs core 1.150.",
       "15: a submission is not sent to management, approved for the agency or approved for release while a tracked change an agent made is still open in one of its documents (#491): the document control module's gate on those three ways out. Work under way keeps the workflow it began on. No stored data changes. Needs core 1.138 and the dms module at version 98.",
       "14: who has a record (#553). Every record has an assignee now, and an agency and a solicitation profile name theirs by the field they had for it: Owner. No stored data changes. Needs core 1.136.",
       "13: the month's page asks Nova which batches and submissions are finished (#602), as their workflows mark it, and reads no field for it.",

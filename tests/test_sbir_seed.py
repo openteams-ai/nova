@@ -9,7 +9,7 @@ from nova import cli
 from nova.hub import Hub
 from nova.store import client_for
 from oldhub import pinned
-from test_sbir import firm, read  # noqa: F401  (firm is a fixture)
+from test_sbir import firm, package_docs, read  # noqa: F401  (firm is a fixture)
 from test_sbir_submission import accepted_defined, approve, documents_of, fill_by_hand, fill_loop, release, stage, submitted, to_review
 
 SAME = ("records", "record_versions", "runs", "items", "live_comments", "members", "tuples", "type_versions", "workflow_versions",
@@ -69,5 +69,10 @@ def test_its_two_pages_and_its_card_say_the_same_there(loaded):
         for page in ("sbir.month", "sbir.still-open"):
             here = h.pack.pages[page]["show"](h, h.member(who), {})
             assert h.key_of(ref) in str(here) and two.pack.pages[page]["show"](two, two.member(who), {}) == here, (who, page)
+    for x in (h, two):   # two fields open again, so that the card has something to say: a file as its template gave it
+        cert = package_docs(x, ref)["Certifications"].split("/", 1)
+        was = x.db.record_versions.find({"type": cert[0], "id": cert[1]}, sort=[("version", 1)])[0]["data"]["file"]
+        x.records.update(*cert, {**x.records.read(*cert), "file": was})
+    for who in ("priya", "ethan", "daniel"):
         shown = [x.pack.panels["sbir.still-open"]["show"](x, x.member(who), ref, x.redact(x.member(who), read(x, ref))) for x in (h, two)]
         assert shown[0] and shown[0] == shown[1], who
