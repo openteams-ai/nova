@@ -913,7 +913,7 @@ def test_the_privacy_officer_finds_a_file_by_name_and_reads_how_it_was_reached(h
     hub.engine.context(M(hub, "noor"), iid)
     page = app.page_access({"me": M(hub, "rana"), "query": {"subject": name}, "path": "/access"})
     assert "Download CSV" in page and f'value="{e_(name)}"' in page and f'value="{ref}"' not in page
-    assert f'href="/items/{iid}"' in page and f"work item {iid}" not in page
+    assert "In a piece of work you may not see" in page and iid not in page   # hers to audit, not to open
     miss = app.page_access({"me": M(hub, "rana"), "query": {"subject": "nobody-by-this-name"}, "path": "/access"})
     assert "No record is called" in miss and "Download CSV" not in miss
     chart = app.page_subject({"me": M(hub, "rana"), "query": {}, "path": f"/customers/{pat['id']}"}, "customers", pat["id"])
