@@ -96,6 +96,10 @@ FUNCTIONS = {
                                               "one comes back",
     ("nova/assignees.py", "_give_first"): "the core's own, for one of those: puts it with its field's person, its maker or whoever has the one above; "
                                           "nothing of it is returned",
+    ("nova/reporters.py", "_reporters_ready"): "the core's own, when the hub opens: says who asked for each older record that says nobody; only "
+                                               "how many were given one comes back",
+    ("nova/reporters.py", "_reporter_before"): "the core's own, for one of those that no person made: the id of whoever set it going or has the one "
+                                               "above; nothing of the record is returned",
     ("nova/keep.py", "framed_history"): "reads only the record's own kept mark (meta.kept) to frame the versions "
                                         "Hub.record_history already gave the member, after its reach and redact",
     ("nova/views_history.py", "_reached"): "the query carries the member's own reach condition (Hub.reach_filter); "
