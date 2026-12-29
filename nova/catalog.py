@@ -1888,10 +1888,10 @@ class CatalogMixin:
                     ot = self.record_type(v.of) if v.of else None
                     if ot is not None:
                         problems += views_history.of_problems(self.record_type, ot, w, where)
-                if rt and w["kind"] == "timeline":
+                if rt and w["kind"] in ("timeline", "calendar"):
                     dates = [f["name"] for f in rt.fields if f["type"] in ("date", "datetime") and not f.get("list")
                              and "*" not in f["path"]]
-                    for k in ("start", "end"):
+                    for k in ("start", "end") if w["kind"] == "timeline" else ("date",):
                         f = rt.field(w[k]) if w.get(k) else None
                         if not w.get(k) or w[k] == views_query.CHANGED:
                             continue  # none: said by the widget; when it last changed: every record has it
@@ -1899,8 +1899,9 @@ class CatalogMixin:
                             problems.append(f"{where}: {k}: {rt.label} has no field {w[k]!r} (its date fields: "
                                             f"{', '.join(dates) or 'none'})")
                         elif f["name"] not in dates:
-                            problems.append(f"{where}: {k}: {f['label']} is not a date or a time ({f['type']}): a "
-                                            f"timeline's start and end are date fields (its date fields: "
+                            problems.append(f"{where}: {k}: {f['label']} is not a date or a time ({f['type']}): "
+                                            + ("a timeline's start and end are date fields" if k != "date" else "a calendar's date is a date field")
+                                            + f" (its date fields: "
                                             f"{', '.join(dates) or 'none'})")
                 if rt and w.get("progress"):
                     problems += self._progress_problems(w["progress"], rt, types, where)

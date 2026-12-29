@@ -129,7 +129,7 @@ def _stopped(asks: _Asks, kinds, rt, w: dict, ctx: dict | None) -> str | None:
     except ValueError:
         pass  # said by whoever works it out
     needed += [w.get(k) for k in ("x", "series", *(("group_by",) if kind in ("board", "chart", "history") else ()),
-                                  *(("start", "end") if kind == "timeline" else ()))]
+                                  *(("start", "end") if kind == "timeline" else ("date",) if kind == "calendar" else ()))]
     of = ((ctx or {}).get("of") or {}).get("resourceType")
     days = [*views_history.reads_of(w), w.get("kept")] if kind == "history" and of else []
     return next((x for x in (

@@ -42,12 +42,13 @@ JSON has no comments, so the keys of a widget are listed here (a definition may 
 own notes):
 
 - ``kind``: ``count``, ``table``, ``list``, ``board``, ``chart``, ``line``, ``history``, ``tree`` (records of a type with
-  a parent), ``timeline`` (records as bars over time) or ``links``.
+  a parent), ``timeline`` (records as bars over time), ``calendar`` (records on the day of their ``date``, a month at a time:
+  ``nova/views_calendar.py``) or ``links``.
 - ``source``: ``items``, ``runs`` or ``records`` (``signatures``: sign-offs, below). Items and runs are of a ``workflow``;
   ``status`` is, for items, open claimed waiting held done cancelled, and for runs running completed cancelled; ``role``
   (items) limits them to work for that role.
-- ``type`` (records): the record type, with those under it; ``Record`` is records of any type (a number, a table, a list or a
-  board: ``nova/any_record.py``), whose columns and condition read what every record has.
+- ``type`` (records): the record type, with those under it; ``Record`` is records of any type (a number, a table, a list, a
+  board or a calendar: ``nova/any_record.py``), whose columns and condition read what every record has.
 - ``columns`` (a table): for items, ``record`` (the record the work walks, by its key and title), ``held_by`` (by name,
   else "anyone in" its role) and ``due_at`` (in the organization's zone); ``work`` is the step it is at. None given:
   work, record, held_by. For records, field paths or ``{"label", "path"}`` objects.
@@ -257,13 +258,14 @@ from . import remarks
 from . import expr
 from . import schema
 from . import views_access
+from . import views_calendar
 from . import views_query
 from .natural import natural_key
 from .workflows import DefinitionError
 from . import decimals
 
 ID = re.compile(r"[a-z][a-z0-9\-]*")
-WIDGETS = ("count", "table", "list", "board", "chart", "line", "history", "tree", "timeline", "links")
+WIDGETS = ("count", "table", "list", "board", "chart", "line", "history", "tree", "timeline", "calendar", "links")
 SOURCES = ("items", "runs", "records", "signatures")
 ITEM_STATUS = ("open", "claimed", "waiting", "held", "done", "cancelled")
 RUN_STATUS = ("running", "completed", "cancelled")
@@ -296,6 +298,8 @@ KINDS = {
              "options": ["filter", "columns", "limit"], "size": [6, 5]},
     "timeline": {"label": "Timeline", "about": "Records as bars from one date to another, in bands, with a line for today",
                  "sources": ("records",), "options": ["filter", "group_by", "start", "end", "limit"], "size": [12, 5]},
+    "calendar": {"label": "Calendar", "about": "Records on the day a date of theirs falls on, a month at a time",
+                 "sources": ("records",), "options": ["filter", "date", "columns", "limit"], "size": [12, 8]},
     "links": {"label": "Links", "about": "Places to go: other views, lists, pages", "sources": (),
               "options": ["links"], "size": [4, 3]},
 }
@@ -456,6 +460,10 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
     if kind in ("board", "chart") and not w.get("group_by") and not (src == "records" and w.get("type") == schema.ROOT):
         problems.append(f"{where}: {schema.a_an(kind)} needs group_by: the path whose values make its columns")
     problems += _timeline_problems(w, kind, where)
+    if kind == "calendar" and (not isinstance(w.get("date"), str) or not w["date"]):
+        problems.append(f"{where}: a calendar needs date: the date field whose day each record is on")
+    elif kind != "calendar" and w.get("date") is not None:
+        problems.append(f"{where}: date is for a calendar")
     problems += _numbers_problems(w, kind, src, where)
     problems += _lanes_problems(w, kind, where)
     order, sections, sections_where, unsectioned = _order_problems(w, kind, src, where, problems)
@@ -493,7 +501,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
         problems.append(f"{where}: sort is the path of the field the rows are ordered by")
         sort = None
     try:
-        limit = int(w.get("limit", 500 if kind in ("tree", "timeline") else 25))
+        limit = int(w.get("limit", 500 if kind in ("tree", "timeline", "calendar") else 25))
     except (TypeError, ValueError):
         problems.append(f"{where}: limit is a whole number")
         limit = 25
@@ -526,7 +534,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
              "board_columns": own_columns, "order": order, "sections": sections,
              "sections_where": sections_where, "unsectioned": unsectioned, "quick": quick, "days": w.get("days"), "window": w.get("window"),
              "stack": bool(w.get("stack")), "guide": bool(w.get("guide")), "kept": w.get("kept"),
-             "start": w.get("start"), "end": w.get("end"), "add": add, "empty": empty, "progress": progress,
+             "start": w.get("start"), "end": w.get("end"), "date": w.get("date"), "add": add, "empty": empty, "progress": progress,
              "every_kind": every, "edit": edit}, problems)
 
 
@@ -1061,7 +1069,7 @@ def placed(widgets: list[dict]) -> list[dict]:
 TOP = ("id", "title", "summary", "of", "period", "lead", "nav", "roles", "default_for")
 WIDGET_KEYS = ("kind", "title", "source", "type", "via", "workflow", "role", "status", "where", "rows", "measure", "x",
                "series", "columns", "group_by", "lanes", "stack", "days", "window", "kept", "guide", "sort", "descending", "limit",
-               "links", "grid", "column", "order", "sections", "unsectioned", "quick", "start", "end", "add", "empty",
+               "links", "grid", "column", "order", "sections", "unsectioned", "quick", "start", "end", "date", "add", "empty",
                "progress", "every_kind", "edit")
 def _prefix(source: str | None) -> str:
     return "row." if source in ("items", "runs", "signatures") else "record."
@@ -1137,7 +1145,7 @@ def to_text(doc: dict) -> str:
             if k == "source" and (v == "records" or kind == "links"):
                 continue
             if kind == "links" and k in ("type", "workflow", "role", "status", "where", "rows", "measure", "x",
-                                         "series", "columns", "group_by", "lanes", "sort", "descending", "limit", "quick", "start", "end",
+                                         "series", "columns", "group_by", "lanes", "sort", "descending", "limit", "quick", "start", "end", "date",
                                          "edit"):
                 continue
             if k == "columns":  # a column with no label of its own is just its path
@@ -2070,14 +2078,16 @@ def _with_quick(w: dict, n: int, chosen: dict[int, list[int]] | None) -> dict:
 
 def _nothing_of(w: dict, why: str) -> dict:
     """A widget that isn't worked out for its viewer: no rows, no number, and the line that says why."""
-    nothing = views_query.empty(why) if w["kind"] not in ("table", "list", "tree", "timeline") else {"note": why, "total": 0, "rows": []}
+    nothing = views_query.empty(why) if w["kind"] not in ("table", "list", "tree", "timeline", "calendar") else {"note": why, "total": 0, "rows": []}
     return {**w, **nothing, "groups": {}, "value": _value, "refused": True}
 
 
-def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[int, list[int]] | None = None) -> list[dict]:
+def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[int, list[int]] | None = None,
+            months: dict[int, date] | None = None) -> list[dict]:
     """Each widget computed for the member. A view of one record over a period is computed for ``ctx``
     (``context``); without one, for no record (each widget says to choose one) and the year so far. ``quick``: the
-    quick filters switched on (``quick_chosen``)."""
+    quick filters switched on (``quick_chosen``); ``months``: the month each calendar shows (``views_calendar.chosen``), else
+    this one."""
     ctx = context(hub, member, view) if ctx is None else ctx
     if view.of and not ctx.get("of"):
         vt = hub.record_type(view.of)
@@ -2088,6 +2098,8 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
     out = []
     for n, w in enumerate(view.widgets, 1):
         w = _labelled(hub, _with_quick(w, n, quick))
+        if w["kind"] == "calendar":
+            w = {**w, "place": n, "first": (months or {}).get(n) or hub.engine.now().date().replace(day=1)}
         if w["kind"] == "links":
             out.append({**w, "note": None, "total": len(w["links"]), "rows": [], "value": _value})
             continue
@@ -2172,6 +2184,8 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             d["rows"] = [r for _, r in d["tree"]]
         elif w["kind"] == "timeline":
             d.update(timeline_of(hub, member, w, rows, value, ctx))
+        elif w["kind"] == "calendar":
+            d.update(views_calendar.month(hub, w, rows))
         elif w["kind"] in ("board", "chart"):
             groups: dict = {}
             key = board_key(hub, member, w, rows, stops) if w["kind"] == "board" else \

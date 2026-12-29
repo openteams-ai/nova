@@ -48,7 +48,7 @@ FIELDS = (
      "column": True},
 )
 BY_NAME = {f["name"]: f for f in FIELDS}
-KINDS = ("count", "table", "list", "board")
+KINDS = ("count", "table", "list", "board", "calendar")
 COLUMNS = [{"label": f["label"], "path": f["name"]} for f in FIELDS if f["name"] in ("title", "type", "state")]  # with none named
 # what reads a type's own fields, and so asks for a type
 OWN = {"via": "via", "rows_of": "rows", "measure": "measure", "order": "order", "sections": "sections", "edit": "edit",
@@ -69,7 +69,8 @@ def problems(hub, w: dict, where: str, of: str | None = None) -> list[str]:
     """What is wrong with a widget of records of any type, in words (``catalog.check_view``). ``of``: the type its view is of."""
     out = []
     if w["kind"] not in KINDS:
-        out.append(f"{where}: a widget of records of any type ({schema.ROOT}) is a number, a table, a list or a board: name one type for "
+        out.append(f"{where}: a widget of records of any type ({schema.ROOT}) is a number, a table, a list, a board or a calendar: "
+                   f"name one type for "
                    f"{schema.a_an(w['kind'])}")
         return out
     out += [f"{where}: {k} reads the fields of one type, and this widget is of records of any type: name the type, or leave {k} out"
@@ -81,6 +82,9 @@ def problems(hub, w: dict, where: str, of: str | None = None) -> list[str]:
             out.append(f"{where}: a record of any type has no column {c['path']!r} (its columns: {_names('column')})")
     if w.get("sort") and not (BY_NAME.get(w["sort"]) or {}).get("sort"):
         out.append(f"{where}: records of any type are not ordered by {w['sort']!r} (by: {_names('sort')})")
+    if w["kind"] == "calendar" and w.get("date") and (BY_NAME.get(w["date"]) or {}).get("type") not in ("date", "datetime"):
+        dates = ", ".join(f["name"] for f in FIELDS if f["type"] in ("date", "datetime"))
+        out.append(f"{where}: a record of any type has no date {w['date']!r} (its dates: {dates})")
     for name, cond in [("where", w.get("where")), *((f"quick filter {i}: where", q["where"]) for i, q in enumerate(w.get("quick") or [], 1))]:
         out += [f"{where}: {name}: {x}" for x in _asks(hub, cond, of)]
     return out
@@ -385,6 +389,8 @@ def compute(hub, member: dict, w: dict, ctx: dict | None, seen) -> dict:
     from . import keep
     if w["kind"] == "board":
         return _board(hub, member, w, ctx, seen)
+    if w["kind"] == "calendar":
+        return _calendar(hub, member, w, ctx, seen)
     w = {**w, "columns": _headed(w["columns"])}
     rows, total, note = found(hub, member, w, ctx, seen, limit=0 if w["kind"] == "count" else w["limit"])
     said = value(hub, member, rows)
@@ -397,13 +403,18 @@ def _headed(columns: list[dict]) -> list[dict]:
     return [{**c, "label": BY_NAME[c["path"]]["label"] if c["path"] in BY_NAME and _unnamed(c) else c["label"]} for c in columns]
 
 
+def _with_kind(w: dict) -> list[dict]:
+    """The widget's columns, with the type and the status whatever it names: records of several types are drawn together."""
+    said = _headed(w["columns"]) or COLUMNS
+    return said + [c for c in COLUMNS if c["path"] in ("type", "state") and c["path"] not in {x["path"] for x in said}]
+
+
 def _board(hub, member: dict, w: dict, ctx: dict | None, seen) -> dict:
     """The widget as a board: a column for what is to do, in progress and done (``schema.PROGRESS``), each with the first ``limit`` of
     the records whose own type puts their state there, and how many there are. A record of a type with no states is on none.
     Each card says its type and its status, whatever other columns the widget names."""
     from . import keep
-    said = _headed(w["columns"]) or COLUMNS
-    w = {**w, "columns": said + [c for c in COLUMNS if c["path"] in ("type", "state") and c["path"] not in {x["path"] for x in said}]}
+    w = {**w, "columns": _with_kind(w)}
     places = _finder(hub, member, ctx)
     got = {c: found(hub, member, w, ctx, seen, limit=w["limit"], column=c, places=places) for c in schema.PROGRESS}
     note = next((n for _, _, n in got.values() if n), None)
@@ -412,6 +423,18 @@ def _board(hub, member: dict, w: dict, ctx: dict | None, seen) -> dict:
     return {**w, "note": note, "total": sum(counts.values()), "value": value(hub, member, rows), "mixed": True, "every_kind": True,
             "groups": {c: keep.framed_all(hub, member, some) for c, (some, _, _) in got.items()}, "counts": counts,
             **({"refused": True} if note else {})}
+
+
+def _calendar(hub, member: dict, w: dict, ctx: dict | None, seen) -> dict:
+    """The widget as a month of days: the first ``limit`` records whose date is in the weeks drawn, by it, and how many there are.
+    Each says its type and its status, whatever other columns the widget names."""
+    from . import keep, views_calendar
+    lo, hi = views_calendar.span(w["first"])
+    dated = " and ".join([*([f"({w['where']})"] if w.get("where") else []), f"record.{w['date']} >= '{lo}'", f"record.{w['date']} <= '{hi}'"])
+    rows, total, note = found(hub, member, {**w, "where": dated, "sort": w["date"], "descending": False}, ctx, seen, limit=w["limit"])
+    said = value(hub, member, rows)
+    return {**w, "columns": _with_kind(w), "note": note, "value": said, "every_kind": True,
+            **views_calendar.month(hub, w, keep.framed_all(hub, member, rows)), "total": total, **({"refused": True} if note else {})}
 
 
 def _unnamed(c: dict) -> bool:

@@ -5061,7 +5061,9 @@ class RecordPages:
         below, in order), else one after another. ``live=False`` (the editor's preview): nothing in it moves records.
         ``ctx``: a view of one record over a period (``views.context``)."""
         from .. import views as viewmod
-        computed = viewmod.compute(self.hub, me, v, ctx, viewmod.quick_chosen(req["query"], v) if live else None)
+        from .. import views_calendar
+        computed = viewmod.compute(self.hub, me, v, ctx, viewmod.quick_chosen(req["query"], v) if live else None,
+                                   views_calendar.chosen(req["query"], v) if live else None)
         # with values changed in place, all of it is drawn again after a save: its counts, order and sums follow the value
         area = '<div data-ip-area>{}</div>' if live and any(w.get("edit") for w in computed) else "{}"
         if not any(w.get("grid") for w in computed):
@@ -5115,6 +5117,8 @@ class RecordPages:
             return (f"<div class='section'>{head}" + draw(
                 w["bars"], hub.engine.now().date(), title=w["title"] or fallback, href=self.record_href,
                 grouped=bool(w.get("group_by")), undated=w["undated"], cut=w["cut"], limit=w["limit"]) + "</div>")
+        if w["kind"] == "calendar":
+            return f"<div class='section'>{head}{self._view_add(me, w)}{self._view_month(req, w, w['title'] or fallback, live)}</div>"
         aside = f"<p class='muted dash-aside'>{e(w['aside'][0].upper() + w['aside'][1:])}.</p>" if w.get("aside") else ""
         if w["kind"] == "count":
             stat = w["stat"] if w.get("computed") else w["total"]
@@ -5387,6 +5391,36 @@ class RecordPages:
                 "</p>") if may else ""
         return (f"<div class='section'>{head}{hint}<div class='ranked' data-ranked='{e(json.dumps(cfg))}'>{body}"
                 f"</div></div>")
+
+    def _view_month(self, req, w, title: str, live: bool) -> str:
+        """A calendar widget's month (``views_calendar.month``), with links to the months beside it: the month is in the address
+        (``month<n>=2026-12``), so it is shared and kept as the page's address is."""
+        from .. import views_calendar
+        from .month import draw, name_of
+        first, today, zone = w["first"], self.hub.engine.now().date(), self.hub.engine.zone()
+        path, cols = views_calendar.date_path(self.hub, w), [c for c in w["columns"] if c["path"] not in ("title", w["date"])]
+
+        def entry(r) -> str:
+            at = clock.shown(schema.first(r, path), zone)[11:16]
+            title = self.hub.title(r)
+            rest = " · ".join(x for c in cols if (x := str(self._cell_words(w["value"](r, c["path"])))) not in ("", title))
+            return (f'<a href="{e(self._view_href(w, r))}">' + (f'<span class="month-at">{e(at)}</span> ' if at else "")
+                    + f'{self._key_tag(w, r)}{keep_dates(title)}</a>' + (f'<span class="about">{keep_dates(rest)}</span>' if rest else ""))
+
+        def link(to, words: str, label: str) -> str:
+            q = {k: v for k, v in req["query"].items() if k != f"month{w['place']}"}
+            if to != today.replace(day=1):
+                q[f"month{w['place']}"] = f"{to:%Y-%m}"
+            href = req.get("shown", req["path"]) + (f"?{urllib.parse.urlencode(q, doseq=True)}" if q else "")
+            return f'<a class="btn secondary" href="{e(href)}" aria-label="{e(label)}">{words}</a>'
+        nav = ""
+        if live:
+            before, after = views_calendar.beside(first, -1), views_calendar.beside(first, 1)
+            nav = (f'<nav aria-label="{e(title)}: month">' + link(before, "‹", name_of(before))
+                   + link(today.replace(day=1), "This month", f"This month, {name_of(today)}") + link(after, "›", name_of(after)) + "</nav>")
+        cut = (f'<p class="muted dash-aside">Only the first {len(w["rows"])} of {w["total"]} are drawn.</p>' if w["total"] > len(w["rows"]) else "")
+        none = f"<p class='muted dash-empty'>{e(w.get('empty') or 'Nothing in ' + name_of(first) + '.')}</p>"
+        return draw(first, {d: [entry(r) for r in rs] for d, rs in w["days"].items()}, today, title=title, nav=nav, empty=none, cut=cut)
 
     def _quick_chips(self, req, w) -> str:
         """A board's quick filters: a toggle chip each, the ones on kept in the address (``quick<n>=0,2``), so a

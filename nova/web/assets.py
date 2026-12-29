@@ -855,6 +855,19 @@ table.chart{margin:0}table.chart th{width:30%;font-weight:400;border-bottom:0}ta
 .tl-bar:hover .tl-mark,.tl-bar:focus .tl-mark{stroke:var(--fg);stroke-width:2}.tl-bar:focus{outline:none}
 .tl-bar:hover .tl-name{text-decoration:underline}
 .tl-undated{font-size:12px;margin:8px 0 0}
+.month{container-type:inline-size;min-width:0}.month-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 8px}
+.month-head h3{margin:0;font-size:16px;line-height:24px}.month-head nav{display:flex;gap:4px;margin-left:auto}
+table.month-grid{width:100%;table-layout:fixed;border-collapse:collapse;margin:0}
+.month-grid th{padding:4px 6px;font-size:12px;line-height:16px;font-weight:600;color:var(--subtle);text-align:left;border:0}.month-grid abbr{text-decoration:none}
+.month-grid td{height:88px;padding:4px 6px;vertical-align:top;border:1px solid var(--border);background:transparent}
+.month-grid time{font-size:12px;line-height:20px;font-weight:600;color:var(--fg)}.month-wd{display:none}
+.month-grid .out{background:var(--sunken)}.month-grid .out time{font-weight:400;color:var(--subtle)}
+.month-grid .today{outline:2px solid var(--brand);outline-offset:-2px}.month-now{float:right;font-size:11px;line-height:20px;font-weight:600;color:var(--link)}
+.month-grid ul{list-style:none;margin:0;padding:0}.month-grid li{margin:0 0 4px;font-size:12px;line-height:16px;overflow-wrap:anywhere}
+.month-grid .about{display:block;color:var(--subtle)}.month-at{font-variant-numeric:tabular-nums;color:var(--subtle)}
+.month-more summary{cursor:pointer;font-size:12px;line-height:20px;color:var(--subtle)}
+@container (max-width:560px){.month-grid,.month-grid tbody,.month-grid tr,.month-grid td{display:block}.month-grid thead,.month-grid td.none:not(.today){display:none}
+.month-grid{overflow:visible;white-space:normal}.month-grid td{height:auto;border-width:0 0 1px;padding:8px;white-space:normal}.month-wd{display:inline}.month-grid li{font-size:14px;line-height:20px}}
 .vl-legend{display:flex;flex-wrap:wrap;gap:4px 16px;list-style:none;margin:0 0 8px;padding:0;font-size:12px;color:var(--subtle)}
 .vl-key{display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle;border-radius:2px;background:currentColor}
 .vl-area{fill:currentColor;fill-opacity:.88;stroke:var(--surface);stroke-width:1}
@@ -6691,6 +6704,10 @@ function dashEditor(root) {
       const ds = fieldsOf(w).filter((x) => isDate(x) && x.filter !== false);
       if (ds[0]) { w.start = w.start || colKey(w, ds[0]); w.end = w.end || colKey(w, ds[1] || ds[0]); }
     }
+    if (w.kind === "calendar" && !fieldsOf(w).some((f) => isDate(f) && colKey(w, f) === w.date)) {  // each record on the day of the type's first date
+      const f = fieldsOf(w).find((x) => isDate(x) && x.filter !== false);
+      if (f) w.date = colKey(w, f); else delete w.date;
+    }
     if (w.kind === "links" && !(w.links || []).length) w.links = cat.pages.length ? [{ ...cat.pages[0] }] : [{ label: "Inbox", href: "/" }];
   }
   function add(kind, at) {
@@ -6909,8 +6926,8 @@ function dashEditor(root) {
       w.kind = v;
       const allowed = spec.kinds[v].sources;
       if (allowed.length && !allowed.includes(src(w) || "records")) w.source = allowed[0];
-      if (v === "links") for (const k of ["source", "type", "workflow", "role", "status", "where", "filter", "columns", "group_by", "lanes", "sort", "descending", "limit", "rows", "measure", "x", "series", "start", "end"]) delete w[k];
-      for (const k of ["group_by", "lanes", "columns", "edit", "sort", "limit", "rows", "measure", "x", "series", "start", "end"]) if (!has(w, k)) delete w[k];
+      if (v === "links") for (const k of ["source", "type", "workflow", "role", "status", "where", "filter", "columns", "group_by", "lanes", "sort", "descending", "limit", "rows", "measure", "x", "series", "start", "end", "date"]) delete w[k];
+      for (const k of ["group_by", "lanes", "columns", "edit", "sort", "limit", "rows", "measure", "x", "series", "start", "end", "date"]) if (!has(w, k)) delete w[k];
       if (!has(w, "sort")) delete w.descending;
       if (w.kind !== "board") delete w.column;  // a board's own columns (written in the text) go with it
       if (w.kind === "board" && w.group_by && (bucketOf(w.group_by) || !fieldBy(w, w.group_by))) delete w.group_by;
@@ -6920,7 +6937,7 @@ function dashEditor(root) {
     if (w.kind === "links") return linksPanel(w);
     if (ks.sources.length > 1) {
       panel.append(field("Shows", select_(ks.sources.map((k) => [k, spec.sources[k]]), s, (v) => {
-        for (const k of ["type", "workflow", "role", "status", "where", "filter", "columns", "edit", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end"]) delete w[k];
+        for (const k of ["type", "workflow", "role", "status", "where", "filter", "columns", "edit", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end", "date"]) delete w[k];
         w.source = v === "records" ? undefined : v;
         if (v === "records") delete w.source;
         defaults(w); changed(); drawCanvas(); drawPanel();
@@ -6928,7 +6945,7 @@ function dashEditor(root) {
     }
     if (s === "records") {
       panel.append(field("Record type", select_(typesFor(w).map((t) => [t.id, t.label]), w.type, (v) => {
-        for (const k of ["where", "filter", "columns", "edit", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end"]) delete w[k];
+        for (const k of ["where", "filter", "columns", "edit", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end", "date"]) delete w[k];
         w.type = v; defaults(w); changed(); drawCanvas(); drawPanel();
       }, w.type ? undefined : "Choose a type")));
       const tables = (typeOf(w) || {}).tables || [];
@@ -6978,6 +6995,13 @@ function dashEditor(root) {
         panel.append(el("div", { class: "dz-field" }, el("label", { for: id }, label), box));
       }
       if (!dates.length) panel.append(el("small", { class: "help muted" }, "This type has no date for a timeline."));
+    }
+    if (has(w, "date")) {
+      const dates = fieldsOf(w).filter((f) => isDate(f) && f.filter !== false).map((f) => [colKey(w, f), f.label]);
+      const box = el("div", { class: "dz-row" }, select_(dates, w.date, (v) => set(w, "date", v, true), "Choose a date"));
+      box.firstChild.id = "dz-date";
+      panel.append(el("div", { class: "dz-field" }, el("label", { for: "dz-date" }, "On the day of"), box));
+      if (!dates.length) panel.append(el("small", { class: "help muted" }, "This type has no date for a calendar."));
     }
     if (has(w, "lanes") && !(typeOf(w) || {}).kinds) {  // a board's rows: a field as it is, other than the one that makes its columns
       const lf = fieldsOf(w).filter((f) => f.filter !== false && !isDate(f) && colKey(w, f) !== w.group_by)
