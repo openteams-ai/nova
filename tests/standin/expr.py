@@ -421,6 +421,34 @@ def _map(x):
     return make
 
 
+def _has_all(x, what: str, codes: dict, no_object: int, unknown: int) -> None:
+    """``x`` says each of ``codes`` (what it needs -> the number of the refusal without it) and nothing else, asked in the server's order."""
+    if type(x) is not dict:
+        raise bad(f"{what} only supports an object as its argument", no_object)
+    for k in x:
+        if k not in codes:
+            raise bad(f"{what} found an unknown argument: {k}", unknown)
+    for k, code in codes.items():
+        if k not in x:
+            raise bad(f"{what} requires '{k}' to be specified", code)
+
+
+@op("$reduce")
+def _reduce(x):
+    _has_all(x, "$reduce", {"input": 40077, "initialValue": 40078, "in": 40079}, 40075, 40076)
+    xs, first, each = expression(x["input"]), expression(x["initialValue"]), expression(x["in"])
+
+    def put(env):
+        v = xs(env)
+        if none(v):
+            return None
+        got = first(env)
+        for e in _array(v, "$reduce requires that 'input' be an array", 40080):
+            got = each({**env, "this": e, "value": got})
+        return got
+    return put
+
+
 @op("$anyElementTrue")
 @one(1)
 def _any_true(xs):
@@ -429,7 +457,7 @@ def _any_true(xs):
 
 @op("$setIntersection")
 def _intersection(x):
-    parts = _all_args(x)
+    parts, words = _all_args(x), collating()
 
     def common(env):
         got, held = None, []
@@ -438,11 +466,45 @@ def _intersection(x):
             if none(v):
                 return None
             held.append(v)
-            have = {key(e): e for e in reversed(_array(v, "All operands of $setIntersection must be arrays", 17047))}
+            have = {key(e, words): e for e in reversed(_array(v, "All operands of $setIntersection must be arrays", 17047))}
             got = have if got is None else {k: e for k, e in got.items() if k in have}
-        one_kind([e for v in held for e in v if key(e) in got])
+        one_kind([e for v in held for e in v if key(e, words) in got], words)
         return [got[k] for k in sorted(got or ())]
     return common
+
+
+@op("$setUnion")
+def _union(x):
+    parts, words = _all_args(x), collating()
+
+    def all_of(env):
+        held: list = []
+        for p in parts:
+            v = p(env)
+            if none(v):
+                return None
+            held += _array(v, "All operands of $setUnion must be arrays", 17043)
+        got = {key(e, words): e for e in one_kind(held, words)}
+        return [got[k] for k in sorted(got)]
+    return all_of
+
+
+@op("$unsetField")
+def _unset_field(x):
+    _has_all(x, "$unsetField", {"field": 4161102, "input": 4161109}, 4161100, 4161101)
+    f = x["field"]["$literal"] if type(x["field"]) is dict and set(x["field"]) == {"$literal"} else x["field"]
+    if type(f) is not str or f is x["field"] and f.startswith("$"):
+        raise NotInStandin("$unsetField of a field that is not a constant text")
+    of = expression(x["input"])
+
+    def without(env):
+        v = of(env)
+        if none(v):
+            return None
+        if type(v) is not dict:
+            raise bad(f"$unsetField requires 'input' to evaluate to type Object, but got {name(v)}", 4161105)
+        return {k: e for k, e in v.items() if k != f}
+    return without
 
 
 @op("$objectToArray")
@@ -708,13 +770,13 @@ def total(vs):
     return whole(sum(int(n) for n in ns), Int64 in kinds)
 
 
-def one_kind(vs: list) -> list:
-    """``vs``, of which only one of those that are equal is kept: refused where equal ones differ (1 and 1.0), as which of them
-    the server keeps goes by the order it works in."""
+def one_kind(vs: list, words=None) -> list:
+    """``vs``, of which only one of those that are equal is kept: refused where equal ones differ (1 and 1.0, or two words that
+    ``words`` makes one), as which of them the server keeps goes by the order it works in."""
     seen: dict = {}
     for v in vs:
-        was = seen.setdefault(key(v), v)
-        if was is not v and (type(was) is not type(v) or type(v) in (dict, list, float, Decimal128)) and encode({"v": was}) != encode({"v": v}):
+        was = seen.setdefault(key(v, words), v)
+        if was is not v and (words or type(was) is not type(v) or type(v) in (dict, list, float, Decimal128)) and encode({"v": was}) != encode({"v": v}):
             raise NotInStandin("which one of two equal values of different types is kept")
     return vs
 
@@ -740,16 +802,22 @@ def average(vs):
 
 def _over(fn):
     def make(x):
+        words = collating()
+        if fn not in (least, greatest):
+            pick = fn
+        else:
+            def pick(vs):
+                return fn(vs, words)
         if type(x) is list and len(x) != 1:
             parts = _all_args(x)
             if fn in (least, greatest):
-                return lambda env: fn(one_kind([p(env) for p in parts]))
-            return lambda env: fn([p(env) for p in parts])
+                return lambda env: pick(one_kind([p(env) for p in parts], words))
+            return lambda env: pick([p(env) for p in parts])
         part = expression(x[0] if type(x) is list else x)
 
         def of(env):
             v = part(env)
-            return fn(v if type(v) is list else [v])
+            return pick(v if type(v) is list else [v])
         return of
     return make
 

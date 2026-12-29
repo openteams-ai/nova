@@ -130,7 +130,10 @@ def expression(r, deep=2):
         lambda: {"$dateToString": {"date": {"$cond": [{"$eq": [{"$type": "$d"}, "date"]}, "$d", None]}, "format": "%Y-%m-%dT%H:%M", "timezone": "America/Halifax"}},
         lambda: {"$dateTrunc": {"date": {"$cond": [{"$eq": [{"$type": "$d"}, "date"]}, "$d", None]}, "unit": r.choice(["day", "week", "month", "year", "hour"]), "timezone": "America/Halifax"}},
         lambda: {"$dateFromString": {"dateString": r.choice(["2026-12-08", "2026-12-08T14:00:00Z", "$s", None, "2026-02-30"]), "onError": None, "onNull": 0}},
-        lambda: {"$anyElementTrue": [items()]}, lambda: {"$setIntersection": [items(), [1, "a", None, 3]]}, lambda: {"$slice": [items(), r.choice([1, 2, -1])]},
+        lambda: {"$anyElementTrue": [items()]}, lambda: {"$setIntersection": [items(), [1, "a", None, 3]]}, lambda: {"$setUnion": [items(), r.choice([items(), [3, "a", None], path(r)])]},
+        lambda: {"$reduce": {"input": r.choice([items(), path(r)]), "initialValue": sub(), "in": r.choice([{"$cond": [{"$gt": ["$$this", "$$value"]}, "$$this", "$$value"]}, "$$this.a",
+                             {"$setUnion": [{"$cond": [{"$isArray": "$$value"}, "$$value", []]}, ["$$this"]]}, {"$ifNull": ["$$value", sub()]}])}},
+        lambda: {"$unsetField": {"field": r.choice(["a", {"$literal": "b"}, "o.a", "zz"]), "input": r.choice(["$o", "$$ROOT", {"a": sub(), "b": 1}, path(r)])}}, lambda: {"$slice": [items(), r.choice([1, 2, -1])]},
         lambda: {"$split": [text(r, 1), r.choice([" ", ".", "a"])]}, lambda: {"$mergeObjects": [{"$cond": [{"$eq": [{"$type": "$o"}, "object"]}, "$o", None]}, {"a": sub()}]},
         lambda: {"$getField": {"field": r.choice(["a", "o.a", "zz"]), "input": "$o"}}, lambda: {"$getField": "a"},
         lambda: {"$toString": sub()}, lambda: {"$objectToArray": {"$cond": [{"$eq": [{"$type": "$o"}, "object"]}, "$o", {}]}}])()
@@ -403,6 +406,28 @@ def test_a_filter_with_the_start_of_a_word_beside_an_expression(empty):
         [["older", "x"], ["new"], ["bold"], ["old"], "older", None])]).inserted_ids),
         asked(old), asked(old, {"w": {"$regex": "^x"}}), asked({"$or": [old, {"_id": {"$in": [1]}}]}, by="$o.a"),
         asked({"$or": [{"_id": {"$in": [2]}}, {"$and": [old, {"_id": {"$nin": [0]}}]}]}), asked({"$expr": {"$lt": ["$n", 5]}}, old))
+
+
+def test_the_rows_of_a_table_without_what_a_reader_may_not_open(empty):
+    """As a view leaves rows out: what they name put together from all of them, and one place of a row emptied."""
+    rows = [{"about": "Job/a", "see": "Job/x"}, {"about": ["Job/b", "Job/a"], "see": "Job/y", "n": 2}, {"n": 3}, 7]
+    named = {"$let": {"vars": {"v": "$$this.about"}, "in": {"$cond": [{"$isArray": "$$v"}, "$$v", ["$$v"]]}}}
+    all_named = {"$reduce": {"input": "$rows", "initialValue": {"$literal": []}, "in": {"$setUnion": ["$$value", named]}}}
+    less = {"$cond": [{"$in": ["$$r.see", {"$literal": ["Job/x"]}]}, {"$unsetField": {"field": {"$literal": "see"}, "input": "$$r"}}, "$$r"]}
+    ask = lambda x, **k: lambda db: list(db.t.aggregate([{"$sort": {"_id": 1}}, {"$project": {"k": x}}], **k))   # noqa: E731
+    one = lambda x: lambda db: list(db.t.aggregate([{"$match": {"_id": 1}}, {"$project": {"k": x}}]))   # noqa: E731
+    words = {"locale": "en", "numericOrdering": True}
+    tell(empty, lambda db: len(db.t.insert_many([{"_id": 1, "rows": rows, "w": ["b", "B", "a"], "m": "a10", "two": ["a10", "a9"], "o": {"a": 1, "b": 2}}, {"_id": 2, "rows": []}, {"_id": 3, "rows": None}, {"_id": 4}]).inserted_ids),
+         ask(all_named), ask({"$map": {"input": "$rows", "as": "r", "in": less}}),
+         ask({"$filter": {"input": "$rows", "as": "r", "cond": {"$eq": [{"$setIntersection": [[{"$ifNull": ["$$r.n", 0]}], {"$literal": [3]}]}, {"$literal": []}]}}}),
+         ask({"$setUnion": ["$rows.n", "$w"]}), ask({"$setUnion": []}), ask({"$setUnion": [["b", "a", "b"]]}), ask({"$setUnion": [["a10", "a9"], ["B", "a9"]]}, collation=words),
+         ask({"$setIntersection": [["a10", "a9", "B"], ["a9", "a10"]]}, collation=words),
+         ask({"$max": ["$m", "a9"]}, collation=words), ask({"$min": "$two"}, collation=words),
+         one({"$reduce": {"input": "$rows", "initialValue": "$zz", "in": "$$value"}}), one({"$reduce": {"input": "$rows", "initialValue": 0, "in": "$$this.zz"}}),
+         one({"$unsetField": {"field": "a", "input": "$o"}}), one({"$unsetField": {"field": "a.b", "input": "$o"}}), one({"$unsetField": {"field": "a", "input": "$zz"}}),
+         one({"$unsetField": {"field": "rows", "input": "$$ROOT"}}), one({"$unsetField": {"field": "a"}}), one({"$unsetField": {}}), one({"$unsetField": "a"}),
+         one({"$unsetField": {"field": "a", "input": "$o", "x": 1}}), one({"$reduce": {"input": "$rows", "initialValue": 0}}), one({"$reduce": {"input": "$rows", "in": 0}}),
+         one({"$reduce": {}}), one({"$reduce": "a"}), one({"$reduce": {"input": "$rows", "as": "x"}}))
 
 
 def test_a_part_of_a_text_put_in_place_of_another(empty):
