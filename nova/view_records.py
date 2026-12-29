@@ -123,7 +123,7 @@ class ViewRecordsMixin:
         table, col = self.KINDS["type"]
         shipped = {t for p in self.pack.all_parts() for t in p.type_sources}
         tid = next((t for t in TYPES if t not in shipped and not self.db[table].exists({col: t})), TYPES[-1])
-        scheme = next((s for s in SCHEMES if self.db.data_classes.get(s) is None), SCHEMES[-1])
+        scheme = self._views_scheme()
         key = next((k for k in KEYS if not self._key_problems(schema.parse(type_source(tid, scheme, k)))), KEYS[-1])
         with self._definitions_change():
             self.db.data_classes.insert({"_id": scheme, "id": scheme, "name": "Views", "module": "", "made_by": None,
@@ -132,6 +132,10 @@ class ViewRecordsMixin:
             self._install_put(actor, "", None, "type", tid, type_source(tid, scheme, key), tid)
             self._defs_reset()
         return True
+
+    def _views_scheme(self) -> str:
+        """The access scheme the type gets when it is made: the first of its names that is free here."""
+        return next((s for s in SCHEMES if self.db.data_classes.get(s) is None), SCHEMES[-1])
 
     @staticmethod
     def _views_open(scheme: str, owners: list[str]) -> set[tuple]:

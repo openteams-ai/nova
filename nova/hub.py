@@ -3102,7 +3102,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                                            "digest": c.digest,
                                                                            "unread": web_access.unread_list(c)})
                 self._install_part(installer, c, c.id, croot)
-            self._install_part(installer, p, "", root)
+            self._install_part(installer, p, "", root, views=True)
             for m in sorted(p.members, key=lambda m: m.get("kind", "person") != "person"):
                 if m.get("sponsor") == self.FIRST_OWNER:   # made with the first owner (``make_first_owner``)
                     continue
@@ -4265,8 +4265,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             except (Invalid, Denied):
                 continue  # one this member may not hold now is left for a person to give
 
-    def _install_part(self, installer: dict, p: packmod.Pack, module: str, root: int) -> None:
-        """Groups, schemes and access lists of an organization (a module brings schemes, and no lists)."""
+    def _install_part(self, installer: dict, p: packmod.Pack, module: str, root: int, *, views: bool = False) -> None:
+        """Groups, schemes and access lists of an organization (a module brings schemes, and no lists). ``views``: with them, in one
+        write, who may read and write the views, whose type Nova makes at the end of the install (``_view_type_ready``)."""
         for r in p.roles:
             had = self.db.roles.get(r["id"])
             if had and module and had["module"] == module:
@@ -4287,7 +4288,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                          "description": dc.get("description", ""), "module": module, "made_by": None})
         self._sync_people_only(installer, p.roles)
         tuples = self._grant_tuples(p)
-        self.authz.write(tuples)
+        owners = [g for obj, rel, who in tuples if (obj, rel) == ("organization:main", "policy_owner") and (g := _group_of(who))]
+        self.authz.write([*tuples, *(sorted(self._views_open(self._views_scheme(), owners)) if views else ())])
         self._defs.pop(("exit takers",), None)
         if tuples:
             self.track.append(installer, "grants.installed", f"module:{module}" if module else "organization:main",
