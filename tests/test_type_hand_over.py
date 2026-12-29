@@ -23,6 +23,7 @@ from oldhub import pinned
 from test_module_added_pages import _get, _post
 from test_restriction_masks import _lockbox, _no_directive_in_force
 from test_rules import _file_of_ellen
+from test_upgrade_whole import whole_or_not_at_all
 
 ACTIONS = ("view", "create", "edit", "delete", "move")
 
@@ -355,6 +356,19 @@ def test_a_failure_part_way_changes_nothing(tmp_path, mods, monkeypatch):
     assert any("Mia Clark: Room: ['view'], and it would be ['edit', 'view']" in p for p in err.value.problems)
     assert h.upgrade_module(lee, "files")["retyped"] == {"Room": 3}
     assert may(h, [now(r) for r in refs.values()]) == {(who, now(ref)): x for (who, ref), x in was.items()}
+
+
+def test_it_is_whole_whichever_of_its_transactions_is_lost(tmp_path, mods, monkeypatch):
+    h = organization(tmp_path)
+    fill(h)
+    to_two(mods)
+    lee, kai = M(h, "lee"), M(h, "kai")
+    h.approve_module_code(kai, "rooms")
+    h.install_module(lee, "rooms")
+    for mid in ("files", "tags"):
+        h.approve_module_code(kai, mid)
+    h = whole_or_not_at_all(tmp_path / "state", monkeypatch, lambda h: h.upgrade_module(M(h, "lee"), "files"))
+    assert h.module_version("tags") == "2" and h.db.records.count({"type": "Room"}) == 3 and not h.db.records.exists({"type": "Den"})
 
 
 def test_refused_in_words_with_nothing_written(tmp_path, mods):
