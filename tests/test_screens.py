@@ -330,10 +330,13 @@ def test_a_shared_view_screen_is_the_records_page_and_its_export(hub):
     rec = hub.create_record(amara, "ToolLoan", {"item": "Torque wrench", "borrower": "Sam Lee", "deposit": "20", "note": "kept"})
     rt = hub.record_type("ToolLoan")
     assert [label for label, _ in export.record_rows(hub, amara, rt, rec)[:3]] == ["Borrower", "Item", "Deposit"]
-    page = str(App(hub, dev=True).page_record({"me": amara, "query": {}, "path": "/", "headers": {}}, "ToolLoan", rec["id"]))
-    kv = re.search(r"<table class='kv'>.*?</table>", page, re.S)[0]
-    assert re.findall(r"class='group'>(.*?)</th>", kv)[:2] == ["Lent", "Money"] and "kept" not in kv
-    assert kv.index("Sam Lee") < kv.index("Torque wrench")
+    page = lambda **q: str(App(hub, dev=True).page_record({"me": amara, "query": q, "path": "/", "headers": {}}, "ToolLoan", rec["id"]))  # noqa: E731
+    first, money = page(), page(tab="screen-money")
+    nav = first[first.index('<nav class="tabs" id="tabs"'):]
+    assert re.findall(r'#tabs"[^>]*>(.*?)</a>', nav)[:2] == ["Lent", "Money"]
+    kv, its = (re.search(r"<table class='kv'>.*?</table>", p, re.S)[0] for p in (first, money))
+    assert kv.index("Sam Lee") < kv.index("Torque wrench") and "Deposit" not in kv
+    assert "Deposit" in its and "Torque wrench" not in its and "kept" not in kv + its
 
 
 def test_what_a_form_did_not_show_is_neither_taken_nor_offered_in_a_list(hub, server):  # noqa: F811

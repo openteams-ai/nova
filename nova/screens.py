@@ -23,6 +23,7 @@ whatever reads a move's ``asks`` (its dialog, the API, a tool, the checks) needs
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 
 from . import remarks, schema
@@ -82,6 +83,27 @@ def as_shown(rt, name: str, sc: Screen) -> Screen:
                 names.append(own)
         tabs.append({"label": t["label"], "fields": names})
     return replace(sc, tabs=tabs)
+
+
+def page_tabs(sc: Screen | None, hidden=()) -> list[dict]:
+    """The tabs a record's page has from its view screen, beside its own (History, Work): ``{"id", "label", "fields"}`` each, with the
+    fields its reader may read (``hidden``: the names of those they may not); one with none of them is not there. The ``id`` is what
+    the address calls it (``?tab=screen-dates``): from its label, so it stays when the tabs are put in another order. The first of
+    them is the page's Details. [] for a screen of one tab, whose fields are Details."""
+    if sc is None or len(sc.tabs) < 2:
+        return []
+    out, taken = [], set()
+    for t in sc.tabs:
+        label = t["label"] or "Details"
+        tid = base = "screen-" + (re.sub(r"[^a-z0-9]+", "-", label.casefold()).strip("-") or "tab")
+        n = 1
+        while tid in taken:
+            n += 1
+            tid = f"{base}-{n}"
+        taken.add(tid)
+        if names := [n for n in t["fields"] if n not in hidden]:
+            out.append({"id": tid, "label": label, "fields": names})
+    return out
 
 
 def misfits(rt, name: str, sc: Screen) -> list[str]:
