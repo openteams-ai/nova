@@ -80,6 +80,9 @@ def test_code_is_a_draft_a_model_wrote_and_no_chat_can_approve_it(plans):
     ok(call(hub, "amara", "move_drawing", {"id": ref, "to": "review", "version": now(hub, ref)}, sid="organization", model=True))
     no = call(hub, "amara", "move_drawing", {"id": ref, "to": "in-force", "version": now(hub, ref)}, sid="organization", model=True)
     assert "a person's to decide" in refused(no, "denied") and no["structuredContent"]["link"] == f"/records/{ref}"
+    assert f"/records/{ref}" in mcp._with_data(no)["content"][-1]["text"]   # a chat that gives its model the words alone has the way there too
+    late = chat(plans, "amara", "change_picture", picture=got["ref"], version="0", about="Again", title="Late")
+    assert mcp._with_data(late) == late   # (one that says it all is not said twice)
     assert drawings.in_force(hub, M(hub, "amara"), ref) is None
 
 

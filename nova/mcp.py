@@ -1605,9 +1605,11 @@ def handle(hub, sid: str, member: dict, msg, *, session: str | None = None, sess
 
 def _with_data(result: dict) -> dict:
     """A tool's result with its data as text too, after the one line that sums it up: a chat client may give its model
-    the text alone. A refusal's text says it all already."""
+    the text alone. A refusal says itself all but what it carries besides: a link, what is missing, which may be meant."""
     data = result.get("structuredContent")
-    if result.get("isError") or data is None:
+    if data is not None and result.get("isError"):
+        data = {k: v for k, v in data.items() if k not in ("error", "reason", "problems")} or None
+    if data is None:
         return result
     text = json.dumps(data, default=str, ensure_ascii=False)
     if len(text) > CONTENT_MAX:
