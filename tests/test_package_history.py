@@ -16,7 +16,7 @@ from conftest import M, item_for, off_the_list, tree_org
 from dmstree import (decide, doc, folder, link, open_run, package, pdf, proposal_template, read, ref, release, release_document, space, status,
                      take_off_gate, target, use)
 from nova import export, mcp
-from nova.hub import Invalid
+from nova.hub import Invalid, MoveAsks
 from nova.store import RUNS_OLDEST
 from nova.visibility import Viewer
 from nova.web.server import App
@@ -38,6 +38,13 @@ def seqs(h, *refs, action: str = "record.moved") -> list[int]:
 def spans(h, r: str) -> list[tuple]:
     """Each span as ``(package, the first event of it, the first event after it)``."""
     return [(s["package"], s["since"]["seq"], (s["until"] or {}).get("seq")) for s in h.package_spans(r)]
+
+
+def to_another_space(h, who: str, r: str, to: str) -> None:
+    """``who`` moves it there, and says yes to what they are asked first."""
+    with pytest.raises(MoveAsks) as asks:
+        h.place(M(h, who), r, to)
+    h.place(M(h, who), r, to, agreed=asks.value.ask["mark"])
 
 
 # ------------------------------------------------------------------ which packages, from when to when
@@ -74,7 +81,7 @@ def test_a_document_taken_out_of_a_package_was_below_it_until_then(dms):
     h = dms
     p, where = a_package(h), ref(space(h, "Plain"))
     made, = seqs(h, p["one"], action="record.created")
-    h.place(M(h, "sam"), p["one"], where)
+    to_another_space(h, "sam", p["one"], where)
     out, = seqs(h, p["one"])
     assert spans(h, p["one"]) == [(p["package"], made, out)]
     assert h.package_spans(ref(doc(h, "sam", "Loose", where))) == []   # one that never was in any
@@ -95,7 +102,7 @@ def test_a_folder_taken_out_of_a_package_takes_its_document_with_it(dms):
     h = dms
     p, where = a_package(h), ref(space(h, "Plain"))
     made, = seqs(h, p["two"], action="record.created")
-    h.place(M(h, "sam"), p["folder"], where)
+    to_another_space(h, "sam", p["folder"], where)
     out, = seqs(h, p["folder"])
     assert not seqs(h, p["two"])                                       # the document itself was never moved
     assert spans(h, p["two"]) == [(p["package"], made, out)]
@@ -107,7 +114,7 @@ def test_a_folder_that_joined_a_package_counts_from_then_and_what_is_made_in_it_
     h = dms
     p, where = a_package(h), ref(space(h, "Plain"))
     f = ref(folder(h, "sam", "Section B", where))
-    h.place(M(h, "sam"), f, p["package"])
+    to_another_space(h, "sam", f, p["package"])
     joined, = seqs(h, f)
     late = ref(doc(h, "sam", "Late", f))
     made, = seqs(h, late, action="record.created")
@@ -263,7 +270,7 @@ def taken_out(h) -> tuple[dict, list[str]]:
     back(h, p, "The price is wrong")
     sends_as_it_is(h, p, "rana")
     approve(h, p)
-    h.place(M(h, "rana"), d, ref(space(h, "Open plans")))
+    to_another_space(h, "rana", d, ref(space(h, "Open plans")))
     assert h.read_record(M(h, "noor"), d)["title"] == "Site plan" and h.kept_from(M(h, "noor"), pkg)
     return p, ["Merger", h.key_of(pkg), pkg, "package", "The price is wrong", "Return", SIGNED, "Amara", "amara", "Board papers"]
 
@@ -326,7 +333,7 @@ def test_a_version_written_in_a_private_place_tells_a_reader_outside_only_that_t
     h.update_record(rana, d, {"title": "Site plan"}, comment="Renamed before anyone else reads it")
     h.update_record(rana, d, {"status": "review", "change_summary": "The price is out"})
     decide(h, d, "approve", workflow="dms-document")
-    h.place(rana, d, ref(space(h, "Open plans")))
+    to_another_space(h, "rana", d, ref(space(h, "Open plans")))
     inside = ("Merger", "Renamed before", "The price is out")
 
     def seen(who: str) -> list[str]:
@@ -500,7 +507,7 @@ def test_who_may_not_open_the_package_is_not_told_what_made_the_document_with_it
     d = next(r for r, x in h.records.read_many(h.owned_below(made["package"])).items() if x["title"] == "Annex A")
     sends_as_it_is(h, made, "rana")
     approve(h, made)
-    h.place(M(h, "rana"), d, ref(space(h, "Open plans")))
+    to_another_space(h, "rana", d, ref(space(h, "Open plans")))
     own = h.db.runs.find({"record": d}, sort=RUNS_OLDEST)[0]
     h.db.runs.set(own["id"], {"started_by": "rana"})                   # as when its own work was begun by whoever made the package
     assert start_of(h, "rana", d)[0]["said"] == made["summary"]
