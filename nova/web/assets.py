@@ -156,10 +156,8 @@ code{font:12px/16px var(--font-mono);background:var(--neutral);padding:0 4px;
 border-radius:var(--radius-sm);overflow-wrap:anywhere}
 [hidden]{display:none!important}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-/* a focused thing is never under the sticky top bar (WCAG 2.4.11): the page scrolls it clear of the bar and a little more; the
-   settings' ribbon, a bar of its own under the top bar on a narrow screen, adds its height */
+/* a focused thing is never under the sticky top bar (WCAG 2.4.11): the page scrolls it clear of the bar and a little more */
 html{scroll-padding-top:72px}
-@media (max-width:767px){html:has(.ribbon){scroll-padding-top:128px}}
 /* a placeholder is as legible as the secondary text, in both themes (the browser's own is lighter than 4.5:1 on a dark input) */
 ::placeholder{color:var(--subtlest);opacity:1}
 .visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
@@ -264,51 +262,22 @@ padding:0 8px;min-width:24px;text-align:center}
 /* the Urgent band: first on Your work and on a chart, at every width */
 .urgent-band{border:1px solid var(--danger);border-left-width:4px;border-radius:var(--radius);background:var(--danger-bg);padding:8px 16px;margin:0 0 16px}
 .urgent-band h2{margin:4px 0 8px;color:var(--danger-fg);display:flex;align-items:center;gap:8px}
-.urgent-band .u-row{padding:8px 0;border-top:1px solid var(--border)}
-.urgent-band .u-row:first-child{border-top:0}
-.urgent-band .u-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
-.urgent-band .u-head form{margin-left:auto}
-.urgent-band .u-value{color:var(--fg)}
-.urgent-band .u-work{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:4px}
-.urgent-band .u-go{margin-left:auto}
+:is(.urgent-band,.late-line) .u-row{padding:8px 0;border-top:1px solid var(--border)}
+:is(.urgent-band,.late-line) .u-row:first-child{border-top:0}
+:is(.urgent-band,.late-line) .u-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+:is(.urgent-band,.late-line) .u-head form{margin-left:auto}
+:is(.urgent-band,.late-line) .u-value{color:var(--fg)}
+:is(.urgent-band,.late-line) .u-work{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:4px}
+:is(.urgent-band,.late-line) .u-go{margin-left:auto}
+.late-line{margin:0 0 16px}
 .lane.urgent{color:var(--danger-fg)}
 .run-now{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0}.run-now dt{font-weight:600;color:var(--subtle)}.run-now dd{margin:0}
 details.cancel-work>summary{list-style:none;cursor:pointer}details.cancel-work>summary::-webkit-details-marker{display:none}details.cancel-work[open]>summary{margin-bottom:8px}
 .side .legal{margin:24px 12px 0;font-size:12px;line-height:16px;color:var(--subtlest)}
 main{padding:24px 32px 32px;min-width:0}main:focus{outline:none}
-/* ---- the admin shell: the settings, a screen of their own, with a ribbon of every setup item */
-.admin-top .logo{padding:4px 8px}
-.admin-top .back-to-work{margin-right:4px;white-space:nowrap}
-.admin-shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:calc(100vh - 56px)}
-.ribbon{background:var(--sunken);border-right:1px solid var(--border);padding:16px 8px;position:sticky;top:56px;
-height:calc(100vh - 56px);overflow-y:auto}
-.ribbon .rib-sec{font-size:11px;line-height:16px;font-weight:700;font-variant:small-caps;text-transform:lowercase;
-letter-spacing:.06em;color:var(--subtlest);margin:16px 12px 4px}
-.ribbon a.rib{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:var(--radius-md);color:var(--subtle);font-weight:500;
-box-shadow:inset 3px 0 0 transparent}
-.ribbon a.rib:hover{background:var(--neutral);color:var(--fg);text-decoration:none}
-.ribbon a.rib.on{background:var(--selected-bg);color:var(--selected-fg);box-shadow:inset 3px 0 0 var(--brand)}
-.ribbon a svg,.admin-cards svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;
-stroke-linecap:round;stroke-linejoin:round}
+/* ---- the settings pages: a page in groups */
 .admin-group{margin:0 0 24px}.admin-group h2{font-size:16px;line-height:20px;margin:0 0 2px}
 .admin-group>p{margin:0 0 8px}
-ul.admin-cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:8px}
-ul.admin-cards a{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:8px;row-gap:2px;align-items:center;align-content:start;
-padding:12px;border-radius:var(--radius-md);border:1px solid var(--border);background:var(--surface);color:var(--fg);text-decoration:none;
-box-shadow:var(--shadow-raised);height:100%}
-ul.admin-cards a svg{color:var(--brand)}ul.admin-cards a .muted{grid-column:2;font-size:12px;line-height:16px}
-ul.admin-cards a:hover,ul.admin-cards a:focus-visible{background:var(--raised-hover);border-color:var(--brand)}
-@media (max-width:767px){
-  .admin-shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
-  .ribbon{position:sticky;top:56px;z-index:10;height:auto;display:flex;align-items:center;gap:4px;padding:8px 16px;
-  overflow-x:auto;overflow-y:hidden;border-right:0;border-bottom:1px solid var(--border);scrollbar-width:thin}
-  .ribbon .rib-group{display:flex;gap:4px;padding-left:4px;margin-left:4px;border-left:1px solid var(--border)}
-  .ribbon .rib-sec{display:none}
-  .ribbon a.rib{white-space:nowrap;padding:6px 10px;box-shadow:inset 0 -3px 0 transparent}
-  .ribbon a.rib.on{box-shadow:inset 0 -3px 0 var(--brand)}
-  .admin-top .logo span:not(.mark){max-width:40vw;overflow:hidden;text-overflow:ellipsis}
-}
-@media (max-width:480px){.admin-top .logo span:not(.mark){display:none}.admin-top .me .name{display:none}}
 .skip{position:absolute;left:8px;top:-48px;z-index:50;background:var(--surface);padding:8px 12px;border-radius:var(--radius-md)}
 .skip:focus{top:8px}
 
@@ -1299,6 +1268,7 @@ ICONS = {
     "track": '<path d="M4 6h10M4 12h16M4 18h12"/><path d="M18 3l3 3-3 3"/>',
     "outbox": '<path d="M4 4h16v12H4z"/><path d="M4 4l8 7 8-7"/><path d="M8 20h8"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
+    "back": '<path d="M20 12H5M11 6l-6 6 6 6"/>',
     "records": '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>',
     "module": '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/>'
               '<rect x="3" y="13" width="8" height="8" rx="1"/><path d="M17 13v8M13 17h8"/>',
@@ -1494,12 +1464,14 @@ function filterFields(root) {
   sync();
   });
 }
-// The settings ribbon, a strip on a narrow screen: the lit item scrolled into view (the page itself stays put).
-(function () {
-  const r = document.querySelector(".ribbon"), on = r && r.querySelector("a.on");
-  if (!r || !on || r.scrollWidth <= r.clientWidth) return;
-  r.scrollLeft = on.offsetLeft - (r.clientWidth - on.offsetWidth) / 2;
-})();
+// The sidebar, when it is longer than the window: its lit link is in sight (the page itself stays put).
+function litInSight() {
+  const side = document.getElementById("side"), on = side && side.querySelector("a.nav.on");
+  if (!on || side.scrollHeight <= side.clientHeight) return;
+  const s = side.getBoundingClientRect(), a = on.getBoundingClientRect();
+  if (a.top < s.top || a.bottom > s.bottom) side.scrollTop += a.top - s.top - (s.height - a.height) / 2;
+}
+litInSight();
 // The narrow-screen menu: a real button, so it is reachable and announced.
 document.addEventListener("click", (ev) => {
   const b = ev.target.closest(".menu-toggle");
@@ -1508,6 +1480,7 @@ document.addEventListener("click", (ev) => {
   const open = b.getAttribute("aria-expanded") !== "true";
   b.setAttribute("aria-expanded", String(open));
   if (side) side.classList.toggle("open", open);
+  if (open) litInSight();
 });
 // A button with data-confirm, inside a form or not.
 document.addEventListener("click", (ev) => {
@@ -3612,6 +3585,38 @@ function editor(root, boot) {
   } else check();
 }
 
+// Where the page goes once something posted from it was done (``go``: the server's X-Redirect). The page the person is
+// on already is drawn again as they left it, how far down it they are included; after a move, on the tab they had open too.
+const MOVES = /[/](?:move|complete|decide)$/;
+function onward(go, moved) {
+  const to = new URL(NovaPfx.url(go), location.href);
+  if (to.pathname === location.pathname && (to.search === location.search || (moved && !to.search))) { location.reload(); return; }
+  to.hash = "";
+  NovaPfx.go(to.href);
+}
+// A move that asks for nothing (a form marked data-quick, a button of a record's workflow strip) is made on the press, from
+// where the person is. Why the server refused it comes in the dialog over the page, with what it asks for when it asks for
+// something after all. Without the script the form posts as any other.
+function quickMoves(modal) {
+  document.addEventListener("submit", async (ev) => {
+    const f = ev.target;
+    if (!(f instanceof HTMLFormElement) || !f.hasAttribute("data-quick") || ev.defaultPrevented) return;
+    ev.preventDefault();
+    f.dataset.posted = "1";  // busy until the answer is here
+    let res, text;
+    try {
+      res = await fetch(f.action, { method: "POST", body: new URLSearchParams(new FormData(f)), credentials: "same-origin",
+        headers: { "X-Modal": "1" } });
+      text = await res.text();
+    } catch (e) { f.submit(); return; }  // no answer from here: the plain form says what happened
+    const go = res.headers.get("X-Redirect");
+    if (go) { onward(go, true); return; }
+    freeForm(f);
+    const got = modal.extract(text);
+    modal.show(got.html || "<p>That did not work.</p>", got.title, true, true);
+  });
+}
+
 // A form in a dialog over the page, like Create in an issue tracker: a link marked data-modal loads its page and
 // shows that page's [data-modal-body] (or its main form) in a <dialog>. Sending stays in the dialog: a refusal is
 // shown there with what was typed kept; success goes where the server sends it. Without the script, links are pages.
@@ -3907,7 +3912,7 @@ function formModal() {
       const data = new URLSearchParams(new FormData(f, ev.submitter || undefined));
       const res = await fetch(f.action, { method: "POST", body: data, credentials: "same-origin", headers: { "X-Modal": "1" } });
       const go = res.headers && res.headers.get("X-Redirect");  // done: where to go next, not sent there (the page is drawn once, by the browser)
-      if (res.ok && go) { dirty = false; const u = new URL(NovaPfx.url(go), location.href); u.hash = ""; NovaPfx.go(u.href); return; }
+      if (res.ok && go) { dirty = false; onward(go, MOVES.test(new URL(f.action, location.href).pathname)); return; }
       if (res.ok && res.redirected) { dirty = false; NovaPfx.go(res.url); return; }
       const text = await res.text();
       if (res.ok && text.indexOf("data-modal-stay") >= 0) {  // what to tell the caller now: shown, not reloaded away
@@ -3945,6 +3950,7 @@ function formModal() {
 // move, and the board is then redrawn from the server. A refusal puts the card back and says why in the dialog. A
 // move that asks for fields or a comment opens its screen in the dialog instead. Mouse: native drag and drop; touch
 // and pen: press and hold, then drag.
+const ASKS = /[/](?:move|answer|decide|delete)$/;  // the dialogs a move opens when it asks for something
 function boards(modal) {
   const live = el("div", { class: "visually-hidden", role: "status", "aria-live": "polite" });
   document.body.appendChild(live);
@@ -3969,7 +3975,11 @@ function boards(modal) {
     const doc = new DOMParser().parseFromString(text, "text/html");
     const fresh = doc.querySelectorAll("main .board"), mine = document.querySelectorAll("main .board");
     if (fresh.length !== mine.length) return false;
-    mine.forEach((b, i) => b.replaceWith(document.adoptNode(fresh[i])));
+    mine.forEach((b, i) => {
+      const at = b.scrollLeft, now = document.adoptNode(fresh[i]);
+      b.replaceWith(now);
+      now.scrollLeft = at;  // a wide board stays where it was scrolled to
+    });
     return true;
   }
   function count(col, by, inHead) {  // a column with a limit says "4 of 3" and that it is over, as the server does; a card still goes in
@@ -3999,6 +4009,12 @@ function boards(modal) {
     if (target) { target.appendChild(card); count(target, 1); count(home, -1); }
     card.classList.add("pending"); card.setAttribute("aria-busy", "true");
     live.textContent = "Moving…";
+    const stay = () => {
+      if (target) { count(target, -1); count(home, 1); }
+      from.insertBefore(card, next);
+      card.classList.remove("pending"); card.removeAttribute("aria-busy");
+      live.textContent = "Not moved.";
+    };
     const data = new URLSearchParams(new FormData(form));
     data.set("to", to);
     let res = null, text = "";
@@ -4008,6 +4024,11 @@ function boards(modal) {
     } catch (e) { res = null; }
     if (res && res.ok) {
       const at = new URL(res.url, location.href);
+      if (ASKS.test(at.pathname)) {  // it asks for something since the board was drawn: its dialog, the card where it was
+        stay();
+        modal.open(at.pathname + at.search, m.label, here);
+        return;
+      }
       if (at.pathname !== location.pathname) { NovaPfx.go(res.url); return; }
       if (!redraw(text)) { location.reload(); return; }
       live.textContent = "Moved to " + (m.label || to).replace(/…$/, "") + ".";
@@ -4015,11 +4036,7 @@ function boards(modal) {
       if (again && viaKeys) (again.querySelector("select") || again.querySelector("a") || again).focus();
       return;
     }
-    // refused, or no answer: back where it was, and why
-    if (target) { count(target, -1); count(home, 1); }
-    from.insertBefore(card, next);
-    card.classList.remove("pending"); card.removeAttribute("aria-busy");
-    live.textContent = "Not moved.";
+    stay();  // refused, or no answer: back where it was, and why
     if (!res) { form.submit(); return; }  // no answer from here: the plain form says what happened
     const got = modal.extract(text);
     modal.show(got.html || "<p>That did not work.</p>", "Not moved", true, true);
@@ -4253,7 +4270,7 @@ function ranked(modal) {
   document.addEventListener("pointerdown", (ev) => {
     if (ev.pointerType === "mouse" || press) return;
     const card = ev.target.closest && ev.target.closest("[data-ranked] [data-place]");
-    if (!card || card.dataset.moves || ev.target.closest("a,button,select,input")) return;
+    if (!card || card.dataset.moves || ev.target.closest("a,button,select,input,textarea,.ip-open")) return;
     press = { card, x: ev.clientX, y: ev.clientY, on: false, ghost: null, id: ev.pointerId };
     press.timer = setTimeout(() => {
       if (!press) return;
@@ -4313,8 +4330,8 @@ function ranked(modal) {
 }
 
 // The parts of a record's page that keep themselves current while something is going on that no one here is doing:
-// what its latest move set going (#activity, RecordWork._activity_html) and its History (#journey,
-// JourneyPages._journey_html). Each says where it alone is fetched from (data-live). It is fetched again every 4 s
+// what its latest move set going (#activity, RecordWork._activity_html) and its History (#journey, by stage,
+// JourneyPages._journey_html; #changes, the list, HistoryPages._history_changes). Each says where it alone is fetched from (data-live). It is fetched again every 4 s
 // (every 1.5 s while a job is in the queue or under way: data-busy; every 15 s after two minutes; only while the tab
 // is shown) and swapped when its ETag changes, saying what changed in a polite live region; what the reader opened or
 // closed stays so. It stops when the section comes back without data-live, or after ten minutes with nothing new.
@@ -4327,11 +4344,12 @@ function liveSections(root) {
   const say = el("div", { class: "visually-hidden", role: "status", "aria-live": "polite" });
   document.body.appendChild(say);
   const words = (n) => (n.textContent || "").replace(/\s+/g, " ").trim();
-  // a line's words, without an agent's thinking under it: that is followed, not read out
-  const lines = (n) => [...n.querySelectorAll("li")].map((li) => {
-    if (!li.querySelector(".jr-think")) return words(li);
+  // a line's words (a row of the list of changes is one), without an agent's thinking or a long difference under it: that is
+  // followed or opened, not read out
+  const lines = (n) => [...n.querySelectorAll("li, .history-table tbody tr")].filter((x) => !x.closest(".hist-ran")).map((li) => {
+    if (!li.querySelector(".jr-think, .hist-diff")) return words(li);
     const c = li.cloneNode(true);
-    c.querySelectorAll(".jr-think").forEach((x) => x.remove());
+    c.querySelectorAll(".jr-think, .hist-diff").forEach((x) => x.remove());
     return words(c);
   });
   const thought = (n) => [...n.querySelectorAll(".jr-think-text")].map((x) => x.textContent.length).join(",");
@@ -4845,12 +4863,13 @@ function wire(root) {
   });
 }
 
-window.PH = { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick, wire };  // for the live editor's script, which follows
+window.PH = { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick, wire, freeForm, dialog: () => modal };  // for the scripts that follow
 document.addEventListener("DOMContentLoaded", () => {
   wideTables();
   document.querySelectorAll(".avatar-menu").forEach(avatarMenu);
   document.querySelectorAll(".top form.search").forEach(searchSuggest);
   modal = formModal();
+  quickMoves(modal);
   wire(document);
   redrawOnSave();
   docFocus();
@@ -6854,7 +6873,7 @@ function dashEditor(root) {
       const allowed = spec.kinds[v].sources;
       if (allowed.length && !allowed.includes(src(w) || "records")) w.source = allowed[0];
       if (v === "links") for (const k of ["source", "type", "workflow", "role", "status", "where", "filter", "columns", "group_by", "lanes", "sort", "descending", "limit", "rows", "measure", "x", "series", "start", "end"]) delete w[k];
-      for (const k of ["group_by", "lanes", "columns", "sort", "limit", "rows", "measure", "x", "series", "start", "end"]) if (!has(w, k)) delete w[k];
+      for (const k of ["group_by", "lanes", "columns", "edit", "sort", "limit", "rows", "measure", "x", "series", "start", "end"]) if (!has(w, k)) delete w[k];
       if (!has(w, "sort")) delete w.descending;
       if (w.kind !== "board") delete w.column;  // a board's own columns (written in the text) go with it
       if (w.kind === "board" && w.group_by && (bucketOf(w.group_by) || !fieldBy(w, w.group_by))) delete w.group_by;
@@ -6864,7 +6883,7 @@ function dashEditor(root) {
     if (w.kind === "links") return linksPanel(w);
     if (ks.sources.length > 1) {
       panel.append(field("Shows", select_(ks.sources.map((k) => [k, spec.sources[k]]), s, (v) => {
-        for (const k of ["type", "workflow", "role", "status", "where", "filter", "columns", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end"]) delete w[k];
+        for (const k of ["type", "workflow", "role", "status", "where", "filter", "columns", "edit", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end"]) delete w[k];
         w.source = v === "records" ? undefined : v;
         if (v === "records") delete w.source;
         defaults(w); changed(); drawCanvas(); drawPanel();
@@ -6872,7 +6891,7 @@ function dashEditor(root) {
     }
     if (s === "records") {
       panel.append(field("Record type", select_(cat.types.map((t) => [t.id, t.label]), w.type, (v) => {
-        for (const k of ["where", "filter", "columns", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end"]) delete w[k];
+        for (const k of ["where", "filter", "columns", "edit", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end"]) delete w[k];
         w.type = v; defaults(w); changed(); drawCanvas(); drawPanel();
       }, w.type ? undefined : "Choose a type")));
       const tables = (typeOf(w) || {}).tables || [];
@@ -6947,6 +6966,10 @@ function dashEditor(root) {
         "At most eight lines; the rest are added up as Other."));
     }
     if (has(w, "columns")) columnsPanel(w);
+    if (has(w, "edit") && s === "records") panel.append(
+      el("label", { class: "radio dz-check" }, el("input", { type: "checkbox", id: "dz-edit", checked: !!w.edit,
+        onchange: (ev) => set(w, "edit", ev.target.checked || undefined) }), "Change values in the list"),
+      el("p", { class: "muted small" }, "By whoever may change them on the record's page. A status is changed by a move."));
     if (has(w, "sort")) {
       const fs = fieldsOf(w).filter((f) => f.filter !== false);
       const box = el("div", { class: "dz-row" },
@@ -7431,6 +7454,7 @@ table.history-table .hist-diff .diff-text{padding:6px 8px;font-size:13px;line-he
 .hist-stages{margin:4px 0 0}.hist-stages summary{cursor:pointer}
 @media (max-width:640px){.hist-band .hist-svg{display:none}.hist-band .hist-strip{display:flex}}
 @media (max-width:640px){main table.history-table.stacked:not(.kv) td:empty{display:none}}
+table.history-table tbody.hist-now td{background:var(--sunken)}.hist-now .aw-mark{color:var(--brand);font-weight:600}
 table.history-table .hist-note{margin:2px 0 0}table.history-table .hist-ran{margin:2px 0 0;font-size:.9em}
 .filters.when{display:inline-flex;gap:4px;margin-left:8px}.filters.when .btn.selected{background:var(--selected-bg);color:var(--selected-fg)}
 .rw-activity{border-top:1px solid var(--line);padding-top:12px}
@@ -7798,8 +7822,8 @@ COLS_CSS = r"""
   .shell.has-subnav::after{left:var(--side-w,240px);width:var(--nav-w,340px)}
   /* the sidebar (sticky, so a stacking context of its own) is stacked above the navigator and the page's content, which come after
      it: a flyout from a rail link (z-index 30 inside the sidebar) is then not painted over by a board's columns. The resizers
-     (6, after it in the markup) and the pane buttons (7) still paint over its edge; the top bar (20), its menus, the ribbon (10) and
-     dialogs stay above. */
+     (6, after it in the markup) and the pane buttons (7) still paint over its edge; the top bar (20), its menus and dialogs
+     stay above. */
   .side{z-index:6}
   .col-resizer{display:block;position:absolute;top:0;bottom:0;width:9px;z-index:6;cursor:col-resize;touch-action:none;
     outline:0;left:calc(var(--side-w,240px) - 5px)}
@@ -7919,7 +7943,8 @@ CSS = CSS + NARROW_CSS
 COLS_BOOT = r"""(function(){
 var P=(window.NovaPrefix&&window.NovaPrefix.prefix)||"",root=document.documentElement,HAS_NAV=@HASNAV@;
 var D={side:{def:240,min:180,max:480,v:"--side-w"},nav:{def:340,min:160,max:640,v:"--nav-w"}},CONTENT=360,S=28;
-function key(c){return"nova.cols."+(P||"/")+"."+c}
+/* the settings' columns are kept apart from the work's (``data-cols`` on the page's root names whose they are) */
+function key(c){var w=root.dataset.cols;return"nova.cols."+(P||"/")+(w?"."+w:"")+"."+c}
 function get(c){try{var n=parseInt(localStorage.getItem(key(c)),10);return n>0?n:D[c].def}catch(e){return D[c].def}}
 function put(c,n){try{if(n===D[c].def)localStorage.removeItem(key(c));else localStorage.setItem(key(c),String(n))}catch(e){}}
 function wide(){return root.clientWidth||innerWidth}
@@ -8225,6 +8250,11 @@ JS = JS_SHIM + JS
 from .outline_assets import OUTLINE_CSS, OUTLINE_JS  # noqa: E402
 CSS = CSS + OUTLINE_CSS
 JS = JS + OUTLINE_JS
+
+# a value changed where a list shows it (``in_place.py``)
+from .in_place_assets import IN_PLACE_CSS, IN_PLACE_JS  # noqa: E402
+CSS = CSS + IN_PLACE_CSS
+JS = JS + IN_PLACE_JS
 
 # ---- the tokens, once: type scale, radii and breakpoints
 # The style sheet is written in pieces, by many hands; this is the one place that holds it to the tokens (the type scale

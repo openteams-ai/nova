@@ -28,7 +28,7 @@ given to the app by name; Nova never prints one, and the self-check says only th
 | `NOVA_SEED_NEW_OWNER` | `1`, with `NOVA_SEED` and `NOVA_TAPAS_OWNER`, and in the place of `NOVA_SEED_OWNER`: the owner is a new member under their own name, and the seed's people are switched off (below, "An owner of their own"). It may stay set | |
 | `NOVA_OVERLAY` | the overlay `nova init --if-new` sets up at the first start (a name under `overlays/`, or a path). The overlay decides which modules are installed. Nova keeps its files in the database from then on; a seed's own overlay wins over this setting | |
 | `NOVA_SHARED_ORIGIN_OK` | `1`: accept serving an organization while `NOVA_PUBLIC_URL` has a path. In path mode every app on the host shares one origin, so another app's page can act in Nova as whoever opens it; `nova serve` refuses that for every hub unless this is set. For test apps with no real data only (the twin's apps and staging). Never set in production | |
-| `NOVA_TAPAS_OWNER` | the Tapas name of the first owner (`<owner>`, as it shows in the app's addresses): an empty organization has no people, and their first visit makes them its owner (a policy owner and member admin, holding the organization's owner relation) and sponsor of the overlay's agents; everyone else signs in and leaves a request that a member admin admits into groups. With `NOVA_SEED_OWNER`, the name linked to that member of a seed; with `NOVA_SEED_NEW_OWNER`, the name of the new member who owns it | |
+| `NOVA_TAPAS_OWNER` | the Tapas name of the first owner (`<owner>`, as it shows in the app's addresses): an empty organization has no people, and their first visit makes them its owner (a policy owner and member admin, holding the organization's owner relation, in every group a person may be in) and sponsor of the overlay's agents; everyone else signs in and leaves a request that a member admin admits into groups. With `NOVA_SEED_OWNER`, the name linked to that member of a seed; with `NOVA_SEED_NEW_OWNER`, the name of the new member who owns it | |
 | `NOVA_SEARCH_URL` | the web search agents use (SearXNG: the image runs one on `127.0.0.1:8888` and sets this), for an organization whose `internet.search` names no `url` | |
 | `NOVA_FRAMES_URL` | the MCP address of the organization's Frames registry (`https://<registry>/mcp`), whose Frames agents can be given (`docs/customizing.md`). It may be a private address. Unset, nothing is offered | |
 | `NOVA_FRAMES_TOKEN`, or `NOVA_FRAMES_TOKEN_FILE` | the credential Nova shows that registry and nobody else: an account there that may only read. `_FILE` names a file read at each call, for a credential something else renews; set one of the two | **secret** |
@@ -82,8 +82,10 @@ The others are for display. A request without it is a 401, and so is a name that
   person asking is told nothing of it. It is never admitted by itself, because Tapas says an email may be unverified and
   someone may put another's on their own account. The card warns when another open request or a member has the same
   email. Admitting leaves the invite in place until it is withdrawn, or the admin ticks "use this invite".
-- **The first owner** is the name in `NOVA_TAPAS_OWNER`: on a fresh install, their first visit makes them the owner. Later
-  owners join like anyone and are in the groups their sign-in gives, or are given them.
+- **The first owner** is the name in `NOVA_TAPAS_OWNER`: on a fresh install, their first visit makes them the owner, in
+  every group a person may be in: nobody changes their own groups, and nobody else is there yet to put them in one. (So they can
+  make the first space.) Take them out of what isn't theirs to do once someone else manages members. Later owners join like
+  anyone and are in the groups their sign-in gives, or are given them.
 - **Signing** asks for no passphrase. The signature event itself records the person's Tapas name and that they signed in
   through Tapas (`through`), and the signature covers it. Nova holds no token of theirs to check, so this is what it can
   say.
@@ -119,7 +121,8 @@ Nova serves `/.well-known/oauth-protected-resource` (RFC 9728) naming `NOVA_MCP_
   relation gives it nothing. In openteams the SBIR batches and submissions (the private SBIR document space, reached only
   through the three people-only SBIR groups) are never read from the chat, because their text comes from strangers.
 - What it writes is marked as an agent's words, so a later reader gets it framed as content.
-- A move that puts a record into force is not offered, and is refused, as for agents. It is also refused where a call
+- A move that puts a record into force, a signed one and a decision are not offered, and are refused with the link to the
+  record's page, where the person makes them: a chat sends for review and gives the link. It is also refused where a call
   would set it going (a task whose finishing moves the record on, a workflow that does so at once): the whole call is
   undone. Where it would follow later, from a queued job or a wait the clock ends, the step stops there for a person to
   try again.
@@ -129,6 +132,14 @@ Nova serves `/.well-known/oauth-protected-resource` (RFC 9728) naming `NOVA_MCP_
   later write starts or walks on (a trigger, the record's own workflow) do not put that record into force: the step
   stops, as above, and a policy owner tries it again. It is remembered for the record itself only: a model's change to
   another record that a wait or a sweep's condition reads is not.
+- People and records go by name ("give ENG-12 to Sarah"). When two fit, nothing is written and both are given back for the
+  chat to ask which; a person or a record the model may not see is never named (README, "MCP").
+- A plan of several changes is one call (`change_several`), so the person confirms once: all of them are saved, or none.
+- A move that needs something first (who does the next work, a field) changes nothing and says exactly what is missing, so
+  the chat asks once.
+- A chat comments on a record for the person (`add_comment`) and tells people by name. The page says a chat wrote it, and
+  an agent named in it, or already in the thread, is not set to work: a person asks one, on the page.
+- A module's ready-made prompts are offered by a client that shows MCP prompts. Plain sentences work without them.
 - A server admits a model on the groups it holds: one turned on only for a `people_only` group does not let it in.
 - Each call and each change it causes is on the track with `via: "model"` and the client.
 
@@ -532,4 +543,4 @@ is run from a developer's computer, against a scratch database first.
 - `docs/tapas-laptop.md`: the local Tapas twin, the laptop's Mongo and S3, and `scripts/tapas-local.sh`.
 - `docs/plans/nova-in-tapas.md`: the plan, its phases and its checks.
 
-**Approving alone.** The first owner is a policy owner and member admin; the groups beyond their reach (such as the SBIR ones) wait for a second policy owner, and the owner may approve them alone: on the request, "Approve alone, as the organization's owner", with a reason that is signed and marked on the track. That is how a second director is made. Whoever holds the server and the track's secret can still give a person a policy owner's role with `nova owners recover --grant <member>` (`NOVA_SECRET` set) when the owner is gone.
+**Approving alone.** The first owner is a policy owner and member admin, in every group a person may be in, so they give those groups as any member admin does. A group that approves changes or manages members, and any that reaches further than whoever gives it (for an owner who has left some groups, or came later), waits for a second policy owner, and the owner may approve it alone: on the request, "Approve alone, as the organization's owner", with a reason that is signed and marked on the track. That is how a second director is made. Whoever holds the server and the track's secret can still give a person a policy owner's role with `nova owners recover --grant <member>` (`NOVA_SECRET` set) when the owner is gone.

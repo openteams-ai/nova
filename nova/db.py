@@ -177,7 +177,7 @@ SHAPES = {
     "live_ops": ('"session@seq"', "session seq cid op by at outside"),
     "live_ended": ("the session's", "reason at text seq"),
     "live_comments": ("id", "id ref field file quote before after body by agent at mentions replies resolved "
-                                "resolved_at resolved_by kept outside seq run deleted deleted_by deleted_at upgrade"),
+                                "resolved_at resolved_by moves kept outside model seq run deleted deleted_by deleted_at upgrade"),
     # Nova's own chat with an agent was removed (Tapas is the chat); what it kept stays here untouched, shown by nothing,
     # and copied by ``nova backup``: a conversation was its person's
     "chats": ("id", "id person agent title at updated_at busy n resources thinking thinking_level archived context"),
@@ -203,6 +203,9 @@ SHAPES = {
     "scratch": ("the item's id", "item run_id sections count size writes rev"),
     # what an agent's model thought before it answered a step, one attempt each (Engine.think): beside the track
     "thoughts": ('"item:attempt"', "item run_id step_id member attempt claim model text cut started_at at end tick"),
+    # when what works an agent's inbox was last seen, where it runs and how often it looks (nova/agent_workers.py): this server's,
+    # not the organization's, so no seed carries it
+    "agent_workers": ("agent", "agent seen_at where interval"),
     "outbox": ("id", "id at channel recipient subject body run_id sent_by status classes purpose claimed_by "
                      "claimed_at done_at done_by note escalated address files"),
     # the portal

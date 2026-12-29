@@ -1,6 +1,6 @@
 """JSON Schemas of the definitions, for an editor to complete and check them as they are written.
 
-``nova schema export`` writes one schema for each kind of definition (a record type, a workflow, a view, a skill, a block,
+``nova schema export`` writes one schema for each kind of definition (a record type, a workflow, a view, a skill, a block, a prompt,
 an own action, an overlay's ``pack.json``, a module's ``module.json``, a connector's ``connector.json``, the base organization's
 ``base.json``, and what a module adds to another's definition) into ``docs/schema/``. A file points at one with
 ``"$schema": "<relative path>"``; that key is dropped where a definition is read, as ``remark`` is.
@@ -18,7 +18,7 @@ import re
 from pathlib import Path
 
 from . import pack as packmod
-from . import actions, blocks, fields, gates, schema, states, views
+from . import actions, blocks, fields, gates, prompts, schema, states, views
 
 DRAFT = "https://json-schema.org/draft/2020-12/schema"
 TEXT = {"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}   # text, or its lines
@@ -112,6 +112,15 @@ def _skill() -> dict:
                  {**_prose("instructions"), "output": {"type": "array"}, "id": {"type": "string"}}, closed=False, top=True,
                  title="A Nova skill")
     out["required"] = ["id", "instructions"]
+    return out
+
+
+def _prompt() -> dict:
+    argument = _table(prompts.ARGUMENT_KEYS, {**_prose("summary"), "name": {"type": "string"}, "required": {"type": "boolean"}}, closed=True)
+    argument["required"] = ["name"]
+    out = _table(prompts.KEYS, {**_prose("summary", "prompt"), "id": {"type": "string"}, "title": {"type": "string"},
+                                "argument": _list(argument)}, closed=True, top=True, title="A Nova prompt (prompts/<id>.json)")
+    out["required"] = ["id", "title", "prompt"]
     return out
 
 
@@ -223,7 +232,7 @@ def _extension() -> dict:
 
 def schemas() -> dict[str, dict]:
     """``{file name: schema}`` for every kind of definition."""
-    out = {"type": _type(), "workflow": _workflow(), "view": _view(), "skill": _skill(), "block": _block(),
+    out = {"type": _type(), "workflow": _workflow(), "view": _view(), "skill": _skill(), "block": _block(), "prompt": _prompt(),
            "action": _action(), "gate": _gate(), "pack": _pack(), "module": _module(), "connector": _connector(), "base": _base(), "extension": _extension()}
     return {f"{name}.json": {"$schema": DRAFT, "$id": f"{name}.json", **body} for name, body in out.items()}
 
@@ -247,12 +256,12 @@ def schema_for(path: Path) -> str | None:
     if path.suffix != ".json":
         return None
     if path.stem in ("pack", "module", "connector", "base") and "extends" not in parts \
-            and path.parent.name not in ("types", "workflows", "skills", "blocks", "views", "gates"):
+            and path.parent.name not in ("types", "workflows", "skills", "blocks", "views", "prompts", "gates"):
         return f"{path.stem}.json"
     if path.parent.parent.name == "extends" or (len(parts) > 2 and parts[-3] == "extends"):
         return "extension.json"
     return {"types": "type.json", "workflows": "workflow.json", "skills": "skill.json", "blocks": "block.json",
-            "views": "view.json", "gates": "gate.json", "base": "type.json"}.get(path.parent.name)
+            "views": "view.json", "prompts": "prompt.json", "gates": "gate.json", "base": "type.json"}.get(path.parent.name)
 
 
 def validate(sch: dict, data, where: str = "") -> list[str]:

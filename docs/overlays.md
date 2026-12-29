@@ -29,6 +29,7 @@ workflows/*.json   its own workflows, or a module's replaced by id (the organiza
 skills/*.json      what its agents know how to do, or a module's skill replaced by id
 blocks/*.json      its own blocks, or a module's replaced by id
 views/*.json       its own screens and dashboards, or a module's or the base's replaced by id
+prompts/*.json     its own ready-made prompts, or a module's replaced by id (docs/customizing.md, section 5)
 gates/*.json       its own gates: what has to hold before a record takes a way out of a state (workflows.md)
 scripts/*.py       its own code: actions, guards and checks, stored-data upgrades (below)
 ```
@@ -108,7 +109,7 @@ approve; an agent read the text and was steered by it). To explain a definition,
 ```
 
 File names are the id and `.json`: `pack.json` (an overlay), `module.json`, `connector.json`, `base/base.json`,
-`types/<Id>.json`, `workflows/<id>.json`, `skills/<id>.json`, `blocks/<id>.json`, `views/<id>.json`, `gates/<id>.json` and
+`types/<Id>.json`, `workflows/<id>.json`, `skills/<id>.json`, `blocks/<id>.json`, `views/<id>.json`, `prompts/<id>.json`, `gates/<id>.json` and
 `extends/{types,views,workflows}/<id>.json`. The core's base types are `nova/base/*.json`, its own gates `nova/base/gates/*.json`.
 
 **What TOML's tables become.** The data is exactly what the TOML said; only the notation changes.
@@ -183,7 +184,7 @@ and `x.toml`, the load is refused with a message. `[practice]` written in an old
 both formats.
 
 **The JSON Schemas.** `nova schema export [--out docs/schema]` writes a JSON Schema of each kind of definition (type,
-workflow, view, skill, block, gate, action (one written in Nova), pack for an overlay, module, connector, base) into `docs/schema/*.json`, with `remark`
+workflow, view, skill, block, prompt, gate, action (one written in Nova), pack for an overlay, module, connector, base) into `docs/schema/*.json`, with `remark`
 allowed everywhere. Point an editor at one from the top of a definition: `"$schema": "../../docs/schema/type.json"`, with the
 path relative to the file.
 
@@ -350,7 +351,7 @@ What the lines say:
   with stays.
 - A scheme's `"restricted": false` is only for data anyone may see (opening hours). Putting an agent or a service in a
   group that may view a restricted scheme waits for a second policy owner.
-- A member that is an agent needs a `sponsor`: an active person. An overlay that names no people says `"sponsor": "first-owner"`: the agent is made when the organization's first owner is (the first visit by `NOVA_TAPAS_OWNER` under Tapas, or `nova init --owner "Name"` without it), with that person as its sponsor. The first owner also holds the organization's `owner` relation. An overlay names no people of its own: they come from Tapas, each admitted into groups by a member admin.
+- A member that is an agent needs a `sponsor`: an active person. An overlay that names no people says `"sponsor": "first-owner"`: the agent is made when the organization's first owner is (the first visit by `NOVA_TAPAS_OWNER` under Tapas, or `nova init --owner "Name"` without it), with that person as its sponsor. The first owner also holds the organization's `owner` relation, and is in every group a person may be in: nobody changes their own groups, and nobody else is there yet to put them in one. An overlay names no people of its own: they come from Tapas, each admitted into groups by a member admin.
 - Who may do what is in `groups`, `schemes`, `members[].groups` and `access`, and nowhere else. The next section says how.
 
 A key the overlay says replaces the base's whole (`groups`, `members`...), except `organization`, which is said a key at a
@@ -839,7 +840,8 @@ same model listed twice for one agent is a problem in the pack.
 Or, for Claude only, a second policy owner approves the agent's profile with that model (see
 [customizing.md](customizing.md)), or a listing proposed under **Settings → Where data goes**: the approval is the
 organization's decision, and it lists the model for that agent beside the overlay's, as Anthropic in region `us` (the
-API does not say where it runs). The track records it
+API does not say where it runs). Under Settings the model is chosen from those the server's keys reach now, never typed; with
+none to choose the form says why (hosted models are off, there is no key, the provider did not answer). The track records it
 (`agent.hosted_listed`: the agent, the model, who asked and who approved; never a key). An overlay's own listing needs no
 such approval and is never lost.
 
@@ -2311,6 +2313,7 @@ A view (`views/<id>.json`) is a page of widgets on a 12-column grid. Whoever ope
 | `type` | the record type (for records: required; for sign-offs: those on that type, else on every type the reader may read) |
 | `where` | a condition over `record` (records) or `row` (the rest) |
 | `columns`, `sort`, `descending`, `limit` | a table's or list's columns (a column's heading is its `label`, else the field's own label, else its path in words), its order, and at most how many rows (25, up to 1000). A choice sorts in the order its field lists its values (a lifecycle's in the lifecycle's), never alphabetically; the rows with no value come last |
+| `edit` | `true`, for a table or list of records: a value is changed where it is read, by whoever may change it (see Change in place, below). Left out, the list only shows |
 | `group_by` | a board's columns, a chart's bars, a timeline's bands. A choice's columns and bars follow its own order too, the group with no value last (a board names it "Not set") |
 | `lanes` | a board only: a row of columns for each value of this field (as it is, not a date by month), the ones with no value last as "Not set" ("Unassigned" for a person field). A row is titled as a card shows the field: a person by name, a reference by its record's key and title, a choice by its label; the rows are in the order of those titles. A card is dragged to the columns of its own row; the field is not the one that makes the columns |
 | `order` | `"rank"`, for a list or board of records: the order people gave them by dragging (see Manual order, below) |
@@ -2407,6 +2410,23 @@ view from 1, `of`) with a drop into another section, and the place is refused in
 list offers: "<title> is not one of the sections this list offers, so a row is not dropped into it". A request that does
 not say which list is checked by the field's own rules alone (`same`, below), which are the lasting ones. A view whose `order` names a type with no rank field, or whose
 `sections` field is not a reference to one record, is refused when it is saved, naming the type and the field.
+
+**Change in place.** A table or list of records with `"edit": true` lets a person change a value where they read it: each
+value they may change is a link that opens a form of that one field in its cell. Enter or Save saves it, Escape or Cancel
+leaves it, and opening another value saves the one that was changed. It works with the keyboard and on a phone; without
+the page's script the form is a page of its own.
+
+It is the same edit as on the record's page: the same checks, one version, one `record.updated` on the track. So the switch
+gives nobody a right they do not have. A value has no editor, and the server refuses it, when the person may not edit the
+type, when the field is in a scheme they may not edit or its `change_by` leaves them out, and when the record's state locks
+it or its period is closed. A form is of the version it was opened from: when someone else changed the record first,
+nothing is saved, and the form says who it was and what the value is now.
+
+The fields are those that hold one plain value: `string`, `text`, `number`, `decimal`, `boolean`, `date`, `datetime`,
+`choice`, `member` and a `reference` to one record. Never the state (a move changes it), never what says where the record is
+kept (its owner, its parent, what it is part of), and only the fields on the type's own edit screen where it has one. The
+others are changed on the record's page. A view that says `edit` with no such column is refused, naming the fields it could
+show.
 
 A path is a field's name or path. A computed widget may follow one reference to a field of the record it names
 (`customer.owner`, when `customer` is one reference to one type), and may group a date by `:day`, `:week` (from its

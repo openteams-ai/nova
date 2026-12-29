@@ -25,7 +25,10 @@ import urllib.parse
 from .. import clock
 from .. import schema
 from .. import visibility
+from ..following import FOLLOW_WORKFLOW
+from ..mentions import MENTION_WORKFLOW
 from ..visibility import Viewer
+from .holder import SPIN
 from .records_pages import REQ, keep_dates
 
 e = html.escape
@@ -38,10 +41,15 @@ def names_an_agent(name: str) -> bool:
 
 
 class RecordWork:
+    # the notices that are one person's own, in their Your work: no work about the record they hang on, so not on its Work tab
+    NOTICES = (FOLLOW_WORKFLOW, MENTION_WORKFLOW)
+
     # ------------------------------------------------------------------------------------------ where work lives
     def run_href(self, run) -> str:
         """Where a piece of work is worked on: its record's page, on its Work tab, at that work expanded
-        (``#work-<the work's item>``), else, for work about no record, the run's own page. ``run``: a run, or its id."""
+        (``#work-<the work's item>``), else, for work about no record, the run's own page. A notice of a mention or of a
+        change to a record someone follows is no work about the record, so that tab does not list it (``NOTICES``): it leads
+        to the comment it was made in, else to the record. ``run``: a run, or its id."""
         if isinstance(run, str):
             row = self.hub.db.runs.get(run) if run else None
             if not row:
@@ -49,6 +57,10 @@ class RecordWork:
             run = {**row, "id": row.get("id") or row.get("_id") or run}
         ref = run.get("record")
         if ref and "/" in str(ref):
+            if run.get("version") == 0 and run.get("workflow_id") in self.NOTICES:
+                row = self.hub.db.mentions.get((run.get("ctx") or {}).get("mention") or "") or {}
+                at = str(row.get("anchor") or "")
+                return self.record_href(ref) + (f"#{at}" if at.startswith("c-") else "")
             return f"{self.record_href(ref)}?tab=work#work-{run.get('item') or run['id']}"
         return f"/runs/{run['id']}"
 
@@ -784,11 +796,9 @@ class RecordWork:
                 said = (f'<span class="ra-mark" aria-hidden="true">…</span> '
                         f'<span class="ra-word">waiting on {e(blocker)}</span>')
             elif state == "queued":
-                said = ('<span class="ra-mark" aria-hidden="true">…</span> '
-                        '<span class="ra-word going">in the queue</span>')
+                said = f'<span class="ra-mark">{SPIN.strip()}</span> <span class="ra-word going">in the queue</span>'
             elif state == "running":
-                said = ('<span class="ra-mark"><span class="jr-spin" aria-hidden="true"></span></span> '
-                        '<span class="ra-word going">under way</span>'
+                said = (f'<span class="ra-mark">{SPIN.strip()}</span> <span class="ra-word going">under way</span>'
                         + (f' <span class="muted small">since {self._at(r["since"])}</span>' if r.get("since") else ""))
             elif r.get("message"):
                 word = e(self.MESSAGE_WORDS.get(r["message"], r["message"]))
@@ -860,8 +870,8 @@ class RecordWork:
 
     def _move_buttons(self, rt, rec, st, url: str, may: list[dict]) -> str:
         """The moves a member may make now, as buttons: the forward one loud, a correction or an ending in red, the
-        rest quiet. One that asks for something (fields, a filled-in field, a comment, a signature) opens its screen;
-        one that asks nothing is made at once, after a confirmation that says what follows."""
+        rest quiet. One that asks for something (``Hub.move_asks``) opens its screen, in a dialog; one that asks nothing
+        is made on the press, with no "Are you sure?", but for one whose type says something first (``confirm``)."""
         by_state, later = self.move_buttons_by_state(rt, rec, st, url, may)
         return "".join("".join(v) for v in by_state.values()) + later
 
@@ -884,17 +894,15 @@ class RecordWork:
             if t is None or m["to"] not in ok:
                 continue
             kind = "danger-subtle" if self._undoing(t) else "primary" if m["to"] == ahead else "secondary"
-            asks = m["asks"] or m["requires"] or m["sign"] or m["comment"] or m.get("assign") or m.get("answers")
-            if asks:
+            if m["asks_first"]:
                 out.setdefault(m["to"], []).append(
                     f'<a class="btn {kind}" href="{url}/move?to={e(urllib.parse.quote(m["to"]))}" '
                     f'data-modal>{e(m["label"])}…</a>')
                 continue
             said = self.move_confirm(rt, t, rec or {})
-            confirm = (f' data-confirm="{e(said)}"' if said else
-                       f' data-confirm="Move it to {e(schema.mid_sentence(m["state_label"]))}?"' if kind != "primary" else "")
+            confirm = f' data-confirm="{e(said)}"' if said else ""
             out.setdefault(m["to"], []).append(
-                f'<form method="post" action="{url}/move" class="inline">'
+                f'<form method="post" action="{url}/move" class="inline" data-quick>'
                 f'<input type="hidden" name="to" value="{e(m["to"])}">'
                 f'<input type="hidden" name="_version" value="{e(str(((rec or {}).get("meta") or {}).get("versionId", "")))}">'
                 f'<button class="{kind}"{confirm}>{e(m["label"])}{"…" if said else ""}</button></form>')

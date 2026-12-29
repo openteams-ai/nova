@@ -64,6 +64,7 @@ from .tapas_people import TapasMixin
 from .handover import HandOverMixin
 from .retype import RetypeMixin
 from .agent_frames import NEVER_FROM_AN_OVERLAY, FramesMixin
+from .agent_workers import WorkersMixin
 from .policy import PolicyMixin
 from .groups import GROUPS_SEEN, GroupsMixin
 from .deletion import DeletionMixin
@@ -143,8 +144,12 @@ class ProviderMissing(Invalid):
 
 
 class Conflict(Invalid):
-    """The thing changed since the caller read it."""
+    """The thing changed since the caller read it. ``who``: the name of whoever changed it, where it is known."""
     status = 409
+
+    def __init__(self, message: str, problems: list[str] | None = None, *, who: str = ""):
+        super().__init__(message, problems)
+        self.who = who
 
 
 def _unique_value(v, f: dict):
@@ -334,7 +339,8 @@ class _OutsideCalls:
 
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin,
-          RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin, DeletionMixin, GatesMixin):
+          RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin, DeletionMixin,
+          WorkersMixin, GatesMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None):
@@ -1558,7 +1564,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _upgrade_pack_in(self, actor, target: OverlayTarget, cfg, before, new_grants, old_grants, new_roles, new_classes,
                          held, alone: dict | None = None, handed: handover.HandOver | None = None) -> dict:
         p = target.pack
-        with self.db:
+        with self._definitions_change():
             previous = self.db.get_setting(overlay_store.IN_FORCE)
             files = overlay_store.keep(self.db, target.folder, target.files, p.version, actor["id"])
             self.db.set_setting(overlay_store.IN_FORCE, files)
@@ -1776,9 +1782,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                             "batches": n, **so_far})
                     out.append({"upgrade": uid, **so_far})
                     return "done"
+
+                def apart():  # its transaction may be run again: each try has its own, and the reset below comes after the commit
+                    with self._definitions_apart():
+                        return batch()
                 self._upgrading = True
                 try:
-                    step = self.db.atomic(batch)
+                    step = self.db.atomic(apart)
                 finally:
                     self._upgrading = False
                     self.upgrade_state = {}
@@ -2875,7 +2885,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._subjects()
         p = self.pack
         installer = {"id": f"pack:{p.id}", "kind": "installer"}
-        with self.db:
+        with self._definitions_change():
             self.db.set_setting("pack", str(source))  # where the overlay came from
             kept = overlay_store.keep(self.db, folder, files, p.version, installer["id"])
             self.db.set_setting(overlay_store.IN_FORCE, kept)
@@ -3106,7 +3116,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except (FileNotFoundError, ValueError) as exc:
             raise Invalid(str(exc)) from None
         try:
-            with self.db:
+            with self._definitions_change():
                 self.db.set_setting("connectors", [*(self.db.get_setting("connectors", []) or []), cid])
                 root = self.track.append(actor, "connector.installed", f"connector:{cid}",
                                          data={"connector": cid, "version": new.version,
@@ -3172,7 +3182,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(str(exc)) from None
         proposed, added, remarked = [], [], []
         try:
-            with self.db:
+            with self._definitions_change():
                 root = self.track.append(actor, "connector.upgraded", f"connector:{cid}",
                                          data={"connector": cid, "version": new.version,
                                                "pack_py_sha256": new.module_sha256, "digest": new.digest,
@@ -3306,7 +3316,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         extra = self._require_code_review(actor, m, None, alone)
         m = self._load_reviewed(m, self.pack.left_out)
         try:
-            with self.db:
+            with self._definitions_change():
                 reach = self._put_module_in(actor, m, offered, extra)
         except Exception:
             packmod.remove_module(self.pack, m)
@@ -3791,7 +3801,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(str(exc)) from None
         proposed = []
         try:
-            with self.db:
+            with self._definitions_change():
                 self._settle_approval(f"module:{new.id}")
                 root = self.track.append(actor, "module.upgraded", f"module:{new.id}",
                                          data={"module": new.id, "version": new.version,
@@ -4034,7 +4044,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.sync_modules()
         m, owned, resting = self._check_removable(name)
         reason = req.get("reason", "")
-        with self.db:
+        with self._definitions_change():
             self.db.del_setting(f"module_removal:{name}")
             self._settle_approval(f"module-removal:{name}")
             root = self.track.append(actor, "module.removed", f"module:{name}",
@@ -4779,6 +4789,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return [self.role(r["id"]) for r in self.db.roles.find({}, sort=[("name", ASC)], fields=["id"])
                 if r["id"] not in gone]
 
+    def groups_for_a_person(self) -> list[str]:
+        """Every group a person may be in, by id: those some definition offers (``roles``), but not one for agents only. Whoever
+        starts an organization is put in all of them as they are made (its first owner, ``make_first_owner``; the new owner
+        of one loaded from a seed, ``nova/seed_owner.py``): nobody changes their own groups, and there is nobody else there
+        yet to do it for them."""
+        return [r["id"] for r in self.roles() if not self.role_agents_only(r["id"])]
+
     def can(self, member: dict, relation: str, obj: str) -> bool:
         if member.get("status") != "active":
             return False
@@ -5076,9 +5093,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         take-over or an acknowledgement. An agent the pack lets comment (``web_comments``) may also answer a mention
         (``/api/mentions/<id>/reply``; the hub checks it is its own, and open) or read the record the mention is on
         (``/api/mentions/<id>/sources``; ``Mentions.read_tool`` makes the same web checks itself) and acknowledge its own open mention
-        notice (``/api/items/<id>/ack``; checked here, and again by the bottom guard)."""
+        notice (``/api/items/<id>/ack``; checked here, and again by the bottom guard). Any of them says that its own worker is
+        running (``/api/me/alive``), which writes nothing of the organization's."""
         if not (self.is_web_agent(member) and method == "POST"):
             return False
+        if path == "/api/me/alive":
+            return True
         if self.WEB_ROUTES.fullmatch(path) is not None:
             return True
         if not self.web_comments(member):
@@ -8825,16 +8845,23 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if member.get("kind") == "automation" or getattr(self, "_upgrading", False) or run_id is not None:
             return
         for f in rt.fields:
-            by = f.get("change_by")
-            if not by or schema.get(before, f["path"]) == schema.get(rec, f["path"]):
-                continue
-            named = {str(x).removeprefix("member:") for n in by["fields"] for v in schema.get(before, rt.field(n)["path"])
-                     for x in (v if isinstance(v, list) else [v]) if x}
-            if member["id"] in named or set(by["roles"]) & set(self.roles_of(member["id"])):
-                continue
-            who = [rt.field(n)["label"].lower() for n in by["fields"]] + [
-                (self.role(r)["name"] if self._role_known(r) else r).lower() for r in by["roles"]]
-            raise Denied(f"{f['label']}: only the {' or a '.join(who)} may change it")
+            if f.get("change_by") and schema.get(before, f["path"]) != schema.get(rec, f["path"]) \
+                    and (why := self.change_by_refusal(member, rt, f, before)):
+                raise Denied(why)
+
+    def change_by_refusal(self, member: dict, rt: schema.RecordType, f: dict, rec: dict) -> str | None:
+        """Why ``member`` may not change the field ``f`` of the record as it stands (``rec``) by its ``change_by``, or None:
+        the one question a save and a list that offers the field to be changed both ask."""
+        by = f.get("change_by")
+        if not by:
+            return None
+        named = {str(x).removeprefix("member:") for n in by["fields"] for v in schema.get(rec, rt.field(n)["path"])
+                 for x in (v if isinstance(v, list) else [v]) if x}
+        if member["id"] in named or set(by["roles"]) & set(self.roles_of(member["id"])):
+            return None
+        who = [rt.field(n)["label"].lower() for n in by["fields"]] + [
+            (self.role(r)["name"] if self._role_known(r) else r).lower() for r in by["roles"]]
+        return f"{f['label']}: only the {' or a '.join(who)} may change it"
 
     def _check_edit_by(self, member: dict, rt: schema.RecordType, ref: str, before: dict, after: dict,
                        run_id: str | None) -> None:
@@ -10307,7 +10334,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     {"_id": last["actor"]}) else "someone"
                 raise Conflict(f"{who} changed this record while you were editing it (it is now version {now}; you "
                                f"started from version {expected_version}). Nothing was saved: open it again, then make "
-                               f"your change.")
+                               f"your change.", who=who)
             after = {**before, **{k: v for k, v in data.items() if k not in ("resourceType", "id", "meta")}}
             after = {k: v for k, v in after.items() if v is not None}  # None clears a field
             after = schema.exact(rt, after)
@@ -11251,6 +11278,34 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return str(ex)
         return None
 
+    def edit_refusal(self, member: dict, rt, ref: str, rec: dict) -> str | None:
+        """Why ``member`` may not edit the record ``rec`` by hand as it stands, in words, or None: the questions a save asks of
+        the record as a whole (``update_record``), asked before anyone types. The type's Edit list, a record deleted, locked
+        or held by its package, a draft that is only some people's (``edit_by``) and a closed period. ``field_refusal`` asks
+        about one of its fields. A save still asks all of them itself."""
+        if rt.abstract or not self.may_write(member, rt.id):
+            return f"{member['name']} may not write {self.records_words(rt.id)}"
+        why = self.edit_lock_refusal(member, rt, rec) or self.edit_by_refusal(member, self.type_for(rt, rec), ref, rec)
+        if why:
+            return why
+        try:
+            self._check_period(rt, rec, {**rec, "\x00edit": True})  # any change at all
+        except Invalid as ex:
+            return str(ex)
+        return None
+
+    def field_refusal(self, member: dict, rt, f: dict, rec: dict) -> str | None:
+        """Why ``member`` may not change the field ``f`` of a record they may edit (``edit_refusal``), in words, or None: a
+        field kept in a scheme of its own, withheld from them at its subject's request, one the record does not show as it
+        stands, or one only some people change (``change_by``)."""
+        masked = self.restrictions.mask(member, rec)
+        if not (visibility.may_field(self, member, f) and visibility.may_field(self, member, f, write=True)) \
+                or masked and (masked["whole"] or any(g["name"] == f["name"] for g in masked["fields"])):
+            return f"{member['name']} may not change {f['label']}"
+        if not schema.shows(rt, f, rec):
+            return f"{f['label']} does not apply to this {schema.mid_sentence(rt.label)} as it stands"
+        return self.change_by_refusal(member, rt, f, rec)
+
     def _check_package_lock(self, rt, before: dict | None, after: dict, member: dict, run_id: str | None) -> None:
         """A record the package it is below governs (``[package]``) is not added, changed, moved in or moved out while the
         package holds it: ``locked``, unless by a run about the package itself (its own workflow: a release step), and
@@ -11831,19 +11886,29 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 **({"withheld_note": rest["note"]} if rest and not rest["allowed"] and not rest["override"] else {})}
 
     # ------------------------------------------------------------------ workflows and change control
+    @staticmethod
+    def home_workflows() -> dict[str, str]:
+        """The hub's own workflows, id to source: the homes of its notices (an event no workflow took, an emergency access,
+        a member's account, a change waiting for approval, a mention, a record someone follows). Written by the hub
+        (``workflows.acts_only_source``) and read at version 0: never stored among the versions, proposed or edited."""
+        from .credentials import ACCOUNT_SOURCE, ACCOUNT_WORKFLOW
+        from .engine import UNHANDLED_SOURCE, UNHANDLED_WORKFLOW
+        from .following import FOLLOW_SOURCE, FOLLOW_WORKFLOW
+        from .mentions import MENTION_SOURCE, MENTION_WORKFLOW
+        from .restrictions import OVERRIDE_SOURCE, OVERRIDE_WORKFLOW
+        return {UNHANDLED_WORKFLOW: UNHANDLED_SOURCE, OVERRIDE_WORKFLOW: OVERRIDE_SOURCE, ACCOUNT_WORKFLOW: ACCOUNT_SOURCE,
+                APPROVAL_WORKFLOW: APPROVAL_SOURCE, MENTION_WORKFLOW: MENTION_SOURCE, FOLLOW_WORKFLOW: FOLLOW_SOURCE}
+
+    def _own_id_problems(self, wid: str) -> list[str]:
+        """Why a workflow may not be proposed under ``wid``: Nova's own workflow of that id has a page, and it would become
+        this one's. An organization that has one of the id already goes on changing it."""
+        if wid not in self.home_workflows() or self.versions(wid):
+            return []
+        return [f"id: {wid!r} is the id of one of Nova's own workflows: give this one another id"]
+
     def workflow(self, wid: str, version: int | None = None) -> tuple[wfmod.Workflow, dict]:
         if version == 0:
-            # the homes of the hub's own notices (an event no workflow took, an emergency access, a member's account,
-            # a change waiting for approval, a mention): written by the hub (``workflows.acts_only_source``), never
-            # proposed
-            from .credentials import ACCOUNT_SOURCE, ACCOUNT_WORKFLOW
-            from .engine import UNHANDLED_SOURCE, UNHANDLED_WORKFLOW
-            from .following import FOLLOW_SOURCE, FOLLOW_WORKFLOW
-            from .mentions import MENTION_SOURCE, MENTION_WORKFLOW
-            from .restrictions import OVERRIDE_SOURCE, OVERRIDE_WORKFLOW
-            homes = {UNHANDLED_WORKFLOW: UNHANDLED_SOURCE, OVERRIDE_WORKFLOW: OVERRIDE_SOURCE,
-                     ACCOUNT_WORKFLOW: ACCOUNT_SOURCE, APPROVAL_WORKFLOW: APPROVAL_SOURCE, MENTION_WORKFLOW: MENTION_SOURCE,
-                     FOLLOW_WORKFLOW: FOLLOW_SOURCE}
+            homes = self.home_workflows()
             if wid in homes:
                 return wfmod.parse(homes[wid]), {
                     "workflow_id": wid, "version": 0, "status": "active", "source": homes[wid], "author": "hub",
@@ -12177,7 +12242,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 and actor.get("status") == "active" and self.is_policy_owner(actor)
                 and remarks.same_meaning(row["source"], written)
                 and not self.db[table].exists({col: did, "status": "proposed"})):
-            with self.db:
+            with self._definitions_change():
                 version = self._remarked(actor, kind, did, written, (note or "Remarks and layout only")[:200], row, None)
             return {f"{kind}_id": did, "version": version, "remarked": True}
         return self._propose(kind, actor, did, source, note, module, extra, tell=True, based_on=based_on)
@@ -12343,6 +12408,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for p in self._own_action_problems(wf) if p not in problems]
         if not legacy:
             problems += [p for p in leads_back(wf.shape or {}) if p not in problems]
+            problems += self._own_id_problems(wf.id)
         problems += [p for p in self._state_problems(wf) if p not in problems]
         problems += [p for p in self._field_problems(wf) if p not in problems]
         problems += [p for p in self.gate_problems(wf) if p not in problems]
@@ -12758,7 +12824,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("the workflow no longer validates", exc.problems) from None
         meaning = meaning or f"I approve version {version} of the {wf.title} workflow"
         self._check_hand_over(wf, self._workflow_in_force(wid))
-        with self.db:
+        with self._definitions_change():
             unread = web_access.unread_in(wf, self.pack)
             self._activate("workflow", actor, wid, version, row, meaning,
                            extra={"unread": unread} if unread else None)
@@ -12842,7 +12908,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("the block no longer validates", exc.problems) from None
         what = {"python": "its Python code", "prompt": "its prompt", "external": f"its call to {b.engine}"}[b.runtime]
         meaning = meaning or f"I approve version {version} of the {b.title} block, including {what}"
-        with self.db:
+        with self._definitions_change():
             self._activate("block", actor, bid, version, row, meaning,
                            extra={"runtime": b.runtime, "code_sha256": b.code_sha256} if b.code else {"runtime": b.runtime})
         return {"block_id": bid, "version": version}
@@ -12927,7 +12993,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if meaning.strip():
             said += f". My note: {meaning.strip()}"
         held = self._workflows_broken_by("action", aid)  # what is already wrong with them: not this change's to answer for
-        with self.db:
+        with self._definitions_change():
             self._activate("action", actor, aid, version, row, said,
                            extra={"code_sha256": a.code_sha256, "writes": a.declared_writes(), "flows": flows})
             if broken := [p for p in self._workflows_broken_by("action", aid) if p not in held]:

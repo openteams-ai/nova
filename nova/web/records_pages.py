@@ -20,10 +20,12 @@ from .. import export as exportmod
 from .. import defaults, keep, keylinks, listing, schema, visibility
 from .. import query as querymod, query_help
 from ..natural import natural_key
+from .. import naming
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, NotFound
 from .. import clock, decimals
 from ..records import fold
+from .empty_tree import empty_tree
 from .outline import CONTROLS, Tree, adder, counted, nodes_of_rows, outline_html
 
 e = html.escape
@@ -139,40 +141,9 @@ class RecordPages:
                 + (f'<ul class="problems">{"".join(f"<li>{e(schema.sentence(p))}</li>" for p in probs)}</ul>' if probs else ""))
 
     def member_choices(self, f: dict, current=None) -> list[dict]:
-        """Whom a member field, or a table's member column, offers: the active people, and the active agents too
-        when the field says an agent may be chosen (``agents = true``); of those, only who holds one of its ``roles``
-        when it has them; with whoever it names now kept, so a form saved again keeps them. A save that adds anyone
-        else is refused (``Hub._check_people_named``, ``Hub._role_problems``; a step's, ``Engine._pick_problems``).
-        A step's answer field may carry ``_agents``, the ids of the agents that could take the work it names
-        (``Engine.answer_agents``): no other agent is offered. ``_about``: the record the step's work is about, from
-        ``Engine.fields_for``: only those who may be given work about it (``Engine.may_be_given``) are offered.
-        ``_team_of``: the scope record a record's own field falls under, when it lists its members or is limited
-        (``Hub.scope_to_name_in``): only those it may name are offered, whoever is named now kept and shown;
-        ``_reach_of``: the same for a field that stamps who raised the record, bound by who reaches the scope alone.
-        ``_preview``: a type's preview (``type_preview.py``) offers nobody."""
-        if f.get("_preview"):
-            return []
-        kinds = ("person", "agent") if f.get("agents") else ("person",)
-        out = [m for k in kinds for m in self.hub.members(k) if m["status"] == "active"]
-        if "_agents" in f:
-            out = [m for m in out if m["kind"] != "agent" or m["id"] in f["_agents"]]
-        if f.get("roles"):
-            held = {m["id"] for r in f["roles"] for m in self.hub.active_holders(r)}
-            out = [m for m in out if m["id"] in held]
-        if f.get("_about"):  # a step's answer about a record: only those it may be given to (its scope's members)
-            out = [m for m in out if self.hub.engine.may_be_given(m, f["_about"])]
-        if f.get("_team_of"):  # a record's own field, its scope listing members: only those (``Hub.may_be_named_in``)
-            out = [m for m in out if self.hub.may_be_named_in(m, f["_team_of"])]
-        if f.get("_reach_of"):  # a stamp field (who raised it): not the team, but those who reach the scope
-            out = [m for m in out if self.hub.reach(m).reaches(f["_reach_of"])]
-        have = {m["id"] for m in out}
-        for v in current if isinstance(current, list) else [current]:
-            mid = v.removeprefix("member:") if isinstance(v, str) and v else None
-            if mid and mid not in have and self.hub.db.members.exists({"_id": mid}) and (
-                    not f.get("_about") or self.hub.engine.may_be_given(self.hub.member(mid), f["_about"])):
-                out.append(self.hub.member(mid))
-                have.add(mid)
-        return sorted(out, key=lambda m: m["name"].lower())
+        """Whom a member field, or a table's member column, offers (``naming.people_offered``, which a chat's plain names are read
+        among too)."""
+        return naming.people_offered(self.hub, f, current)
 
     def record_routes(self, R):
         R("GET", r"/records", self.page_record_types)
@@ -195,6 +166,7 @@ class RecordPages:
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/activity", self.page_record_activity)
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/files-stamp", self.page_record_files_stamp)
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/journey", self.page_record_journey)
+        R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/changes", self.page_record_changes)
         R("POST", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/(?P<verb>edit|move|sign)", self.post_record)
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/move", self.page_move)
         R("POST", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/place", self.post_place)
@@ -2086,7 +2058,7 @@ class RecordPages:
         """A tree type's page (``/records/<Type>``): the layout of a record of the tree, so opening one only fills the content
         pane. The navigator is the record page's (``navigator``, the tree of every top, folded), the content pane holds a
         quiet line, the way to the table (``?as=list``) and, for whoever may make one, "New <type>": unless the navigator's
-        own "+ New" makes it (a new space)."""
+        own "+ New" makes it (a new space). With nothing in the tree the pane says so, and how the first comes (``empty_tree``)."""
         me, hub = req["me"], self.hub
         rtype = rt.id
         nrt = hub.record_type(navdata["type"])
@@ -2094,20 +2066,23 @@ class RecordPages:
         make = (f'<a class="btn primary" href="/records/{e(rtype)}/new" data-modal>New {e(self._lower(rt.label))}</a>'
                 if rtype not in covered and self._may_create(me, rtype) and not self.is_subject_type(rtype) and not rt.part_of
                 else "")
-        body = (f'<div class="tree-empty"><p class="muted tree-pick">Pick something in the tree.</p>'
-                f'<p class="muted tree-pick-folded">Open Navigator to pick a space or folder.</p>'
+        said = (f'<p class="muted tree-pick">Pick something in the tree.</p>'
+                f'<p class="muted tree-pick-folded">Open Navigator to pick a space or folder.</p>')
+        if not navdata["tops"]:   # nothing in it for this reader: what goes in first is a space, where the tree has spaces
+            make, said = "", empty_tree(self, me, [t for t in hub._navigator_spaces(nrt, nrt.id) if self._may_read(me, t)] or [rtype])
+        body = (f'<div class="tree-empty">{said}'
                 f'<p class="filters"><a class="muted" href="/records/{e(rtype)}?as=list">As a list</a>{make}</p></div>')
         return self.layout(req, rt.plural, body,   # the landing is titled (a record's page carries its own title instead)
                            crumbs=[("/records", "Records"), (None, rt.plural)], subnav=self.navigator(me, rtype, req["query"].get("at") or None, data=navdata))
 
     def _outline_page(self, req, rt, nodes: list[dict]) -> str:
         """A space type's page: its spaces as a folded tree (``outline.py``), each opening to what it holds. The button
-        at the top makes a space, in the type's own words (New document space), for whoever may. ``?at=Type/id`` opens
-        the tree to a record and marks it."""
+        at the top makes a space, in the type's own words (New document space), for whoever may (with no space yet it is
+        in the page, under what one is for: ``empty_tree``). ``?at=Type/id`` opens the tree to a record and marks it."""
         me = req["me"]
         at = req["query"].get("at") or None
         make = (f'<a class="btn primary" href="/records/{e(rt.id)}/new" data-modal>New {e(self._lower(rt.label))}</a>'
-                if self._may_create(me, rt.id) else "")
+                if nodes and self._may_create(me, rt.id) else "")
         as_list = (f'<a class="btn secondary" href="/records/{e(rt.id)}?as=list">As a list</a>')
         return self.layout(req, rt.plural, outline_html(self, me, nodes, rt.id, current=at),
                            crumbs=[("/records", "Records"), (None, rt.plural)], actions=as_list + make)
@@ -4049,13 +4024,10 @@ class RecordPages:
         # the tabs, at the bottom: Details, Revisions (of a record that has released one), Signatures, Linked, History,
         # Work and the module's other views
         views_tabs = [(t, v.title) for t, v in of_views.items() if t != lead]
-        from ..following import FOLLOW_WORKFLOW
-        from ..mentions import MENTION_WORKFLOW
         # a follower's notice of a change, or a person's notice that they were mentioned (its run hangs on the
         # record), is that person's own, in their Your work: not work about the record, so not listed among its
         # work, whoever reads the tab
-        notices = (FOLLOW_WORKFLOW, MENTION_WORKFLOW)
-        runs = [r for r in hub.engine.runs(mentions=ref, member=me) if r.get("workflow_id") not in notices]
+        runs = [r for r in hub.engine.runs(mentions=ref, member=me) if r.get("workflow_id") not in self.NOTICES]
         if tab == "links":   # the panel (rows, states, unlink forms) is built only when it is open; a closed tab has its count
             links_html, n_links = self._links(me, rt, rec, ref, read)
         else:
@@ -4868,18 +4840,17 @@ class RecordPages:
         st, to = rt.state_of(rec), f.get("to", "")
         t = rt.transition(st, to)
         asked = t["asks"] if t else []
-        needed = hub.move_assignments(ref, to, me) if t else []  # who does the work it sets going: chosen on its screen
         answers = hub.move_answers(me, ref, to) if t else []  # a step the move does: its own fields, on the screen too
-        screened = bool(t and (asked or t["comment"] or t.get("sign") or t["requires"] or needed or answers))
+        screened = bool(t and hub.move_asks(me, rt, ref, hub.records.read(rtype, rid) or rec, t))
         back = self.safe_back(f.get("_back"))  # from a board: back to it
-        if f.get("_ask") and t and t["by"] == "workflow":  # a board's Move to… for an edge: the dialog of its step
-            edge = self._edge_moves(rt, hub.records.read(rtype, rid) or rec, me, back).get(to)
-            if edge:
-                raise self._redirect(edge["href"])
-        if f.get("_ask") and screened and t["by"] != "workflow":
-            # a board's Move to…: a move that asks for something shows its screen first
-            q = urllib.parse.urlencode({"to": to, **({"_back": back} if back else {})})
-            raise self._redirect(f"/records/{rtype}/{rid}/move?{q}")
+        if f.get("_ask"):  # a card's move, as it is offered now (whatever the board that sent it was drawn with)
+            offer = self._record_moves(rt, rec, me, back).get(to) or {}
+            if offer.get("how") == "screen":  # it asks for something: the dialog that asks for it, first
+                raise self._redirect(offer["href"])
+            if offer.get("item"):  # an edge of its workflow that asks for nothing: the step is done, as its dialog would send it
+                sent = {"_dialog": "1", "_back": back or self.record_href(ref), "outcome": offer["outcome"]}
+                return self.post_item({**req, "body": urllib.parse.urlencode({k: v for k, v in sent.items() if v}).encode()},
+                                      offer["item"], "complete")
         try:
             if t:  # a move this member may not make is refused for that, before anything asked of them
                 no = next((x for x in hub.transition_screen(me, ref)["may_not"] if x["to"] == to), None)
@@ -4914,8 +4885,9 @@ class RecordPages:
             code = 409 if isinstance(exc, Conflict) else 403 if isinstance(exc, Denied) else 422
             if f.get("_screen") or screened:  # the move's screen again, saying why, typed kept
                 raise Rendered(code, self._move_page(req, rt, rec, to, form=f, problem=exc, back=back)) from None
-            if back:  # from a board: why, in the dialog, the card back where it was
-                raise self.refused_move(req, hub.title(rec), exc, back) from None
+            if back or req.get("headers", {}).get("x-modal"):  # from a board, or a button the page's script
+                # sends: why, in the dialog over the page, the card back where it was
+                raise self.refused_move(req, hub.title(rec), exc, back or self.record_href(ref)) from None
             page = self.page_record({**req, "query": {}, "_work": {"error": exc}}, rtype, rid)
             raise Rendered(code, page) from None
         if rt.only_aside and to in rt.lifecycle["gone"]:   # it is not where it was any more: on to what held it
@@ -5088,8 +5060,10 @@ class RecordPages:
         ``ctx``: a view of one record over a period (``views.context``)."""
         from .. import views as viewmod
         computed = viewmod.compute(self.hub, me, v, ctx, viewmod.quick_chosen(req["query"], v) if live else None)
+        # with values changed in place, all of it is drawn again after a save: its counts, order and sums follow the value
+        area = '<div data-ip-area>{}</div>' if live and any(w.get("edit") for w in computed) else "{}"
         if not any(w.get("grid") for w in computed):
-            return "".join(self.view_widget(req, me, w, v.title, live=live) for w in computed)
+            return area.format("".join(self.view_widget(req, me, w, v.title, live=live) for w in computed))
         cells, spots = [], viewmod.placed(computed)
         # a widget's rows only place it: the grid has a row between each two edges (a widget's top or bottom), none
         # that nothing starts or ends at, so a view that asks for more rows than its widgets fill leaves no gap
@@ -5098,7 +5072,7 @@ class RecordPages:
             top, bottom = edges[g["y"]], edges[g["y"] + g["h"]]
             cells.append(f'<div class="dash-cell k-{e(w["kind"])}" style="grid-column:{g["x"] + 1}/span {g["w"]};'
                          f'grid-row:{top + 1}/span {bottom - top}">{self.view_widget(req, me, w, v.title, live=live)}</div>')
-        return f'<div class="dash-grid">{"".join(cells)}</div>'
+        return area.format(f'<div class="dash-grid">{"".join(cells)}</div>')
 
     def view_widget(self, req, me, w, fallback: str = "", *, live: bool = True) -> str:
         """One computed widget (``views.compute``) as HTML."""
@@ -5195,21 +5169,18 @@ class RecordPages:
                     f"<div class='board'{ranked}>{cols or self._view_empty(w)}</div></div>")
         from ..views import shown_columns
         cols = shown_columns(w)  # its own, else what names each row (work: the step, its record, who holds it)
+        change = self.cell_changer(req, me, w) if live and w.get("edit") else None  # what may be changed where it is read
         if w["kind"] == "list" and w.get("rank"):
-            return self._ranked_list(me, w, head, cols, live)
+            return self._ranked_list(me, w, head, cols, live, change)
         if w["kind"] == "list":
-            items = "".join(
-                f'<li>{self._view_cell(w, r, cols[0], True, tag=True)}'
-                + "".join(f' <span class="muted">{keep_dates(self._cell_words(x))}</span>' for x in
-                          (w["value"](r, c["path"]) for c in cols[1:]) if x not in (None, ""))
-                + "</li>" for r in w["rows"])
+            items = "".join(f"<li>{self._list_row(w, r, cols, change)}</li>" for r in w["rows"])
             return f"<div class='section'>{head}{self._view_add(me, w)}" + (
                 f"<ul class='dash-list'>{items}</ul>" if items else self._view_empty(w)) + "</div>"
         keyed = w["source"] == "records" and any(hub.key_shown(r) for r in w["rows"])  # a Key column, as a list has
         heads = ("<th scope='col'>Key</th>" if keyed else "") + "".join(
             f"<th scope='col'>{e(c['label'])}</th>" for c in cols)
         body = "".join("<tr>" + (f'<td class="key">{e(hub.key_shown(r))}</td>' if keyed else "") + "".join(
-            f"<td>{self._view_cell(w, r, c, i == 0)}</td>" for i, c in enumerate(cols)) + "</tr>"
+            f"<td>{self._view_cell(w, r, c, i == 0, change=change)}</td>" for i, c in enumerate(cols)) + "</tr>"
             for r in w["rows"])
         return f"<div class='section'>{head}{self._view_add(me, w)}" + (
             f"<div class='tablewrap'><table><thead><tr>{heads}</tr></thead><tbody>{body}</tbody></table></div>"
@@ -5365,7 +5336,7 @@ class RecordPages:
         return re.sub(r"^<(a|div|li) ", lambda m: f'<{m.group(1)} data-place="{e(ref)}" data-version="{e(ver)}" '
                                                   f'draggable="true" ', html_, count=1)
 
-    def _ranked_list(self, me, w, head: str, cols: list, live: bool) -> str:
+    def _ranked_list(self, me, w, head: str, cols: list, live: bool, change=None) -> str:
         """A list in manual order (``order = "rank"``), as it is split into sections when it says (``sections``): a
         section for each record the field may point at, then one for the rows that point at none. Whoever may edit
         the type drags a row to a place, and to another section, which sets the field with its place."""
@@ -5373,10 +5344,7 @@ class RecordPages:
         may = bool(live and rt and self._may_write(me, rt.id))
 
         def row(r) -> str:
-            li = (f'<li class="rank-row">{self._view_cell(w, r, cols[0], True, tag=True)}'
-                  + "".join(f' <span class="muted">{keep_dates(self._cell_words(x))}</span>' for x in
-                            (w["value"](r, c["path"]) for c in cols[1:]) if x not in (None, ""))
-                  + "</li>")
+            li = f'<li class="rank-row">{self._list_row(w, r, cols, change)}</li>'
             return self._placeable(li, w, r) if may else li
         split = w.get("split")
         if split is None:
@@ -5455,15 +5423,24 @@ class RecordPages:
         from .. import markup
         return markup.inline(val)
 
-    def _view_cell(self, w, r, c, first, tag: bool = False) -> str:
+    def _list_row(self, w, r, cols: list, change=None) -> str:
+        """A list's row: its first column opens the record, the others that have a value beside it, and with ``change``
+        (``InPlace.cell_changer``) those with none that may be given one."""
+        beside = ((c, keep_dates(self._cell_words(w["value"](r, c["path"])))) for c in cols[1:])
+        return self._view_cell(w, r, cols[0], True, tag=True, change=change) + "".join(
+            f' <span class="muted">{x}</span>' for x in (
+                change(r, c, words, False, False) if change else words for c, words in beside) if x)
+
+    def _view_cell(self, w, r, c, first, tag: bool = False, change=None) -> str:
         """A row's value in a view's table or list, as HTML: a date in it is kept whole ("2026-11-" / "30" never).
-        ``tag``: the first cell of a list row, which is led by its record's key (a table has a Key column)."""
+        ``tag``: the first cell of a list row, which is led by its record's key (a table has a Key column). ``change``: what
+        makes it the link that changes the value, where the member may (``InPlace.cell_changer``)."""
         val = w["value"](r, c["path"])
         text = self._markdown_cell(w, c["path"], val) if not first else None
         text = keep_dates(self._cell_words(val)) if text is None else text
-        return (self._key_tag(w, r) if tag and first else "") + (
-            f'<a href="{e(self._view_href(w, r))}">{text or e(r.get("id", ""))}</a>'
-            + (self._kind_badge(w["type"], r) if w.get("every_kind") else "") if first else text)
+        shown = (f'<a href="{e(self._view_href(w, r))}">{text or e(r.get("id", ""))}</a>'
+                 + (self._kind_badge(w["type"], r) if w.get("every_kind") else "") if first else text)
+        return (self._key_tag(w, r) if tag and first else "") + (change(r, c, shown, first, True) if change else shown)
 
     def _board_moves(self, me, w):
         """The record type whose lifecycle a board widget shows (grouped by its state), when the member may move
@@ -5478,32 +5455,35 @@ class RecordPages:
 
     def _record_moves(self, rt, rec, me, back: str = "") -> dict:
         """Where a record's card may go: the moves its page offers this member now (``Hub.move_options``: the
-        record page's reasons; not those only a workflow makes, which its step's form makes); one that asks for
-        fields or a comment opens its transition screen. The record's own type moves it (a board of an abstract
-        type holds records of the types under it). The edges its workflow's open step may take come after
-        (``_edge_moves``)."""
-        rt = self.hub.record_type(rec.get("resourceType") or "") or rt
-        raw = self.hub.records.read(rt.id, rec["id"]) or rec
-        out = {}
-        for o in self.hub.move_options(me, self.hub.type_for(rt, raw), f"{rt.id}/{rec['id']}", raw):
+        record page's reasons; not those only a workflow makes, which its step's form makes). One that asks for
+        nothing is made at once (``how`` "post"); one that asks for something, or says something first
+        (``Hub.move_asks``, ``confirm``), opens its transition screen in a dialog ("screen", at ``href``). The record's
+        own type moves it (a board of an abstract type holds records of the types under it). The edges its workflow's
+        open step may take come after (``_edge_moves``)."""
+        hub = self.hub
+        rt = hub.record_type(rec.get("resourceType") or "") or rt
+        ref, raw = f"{rt.id}/{rec['id']}", hub.records.read(rt.id, rec["id"]) or rec
+        now, out = hub.type_for(rt, raw), {}
+        for o in hub.move_options(me, now, ref, raw):
             t = o["t"]
             if o["why"] or t["by"] == "workflow" or t["to"] in out:
                 continue
-            asks = bool(t["asks"] or t["comment"])
+            asks = bool(t.get("confirm")) or hub.move_asks(me, now, ref, raw, t)
+            q = urllib.parse.urlencode({"to": t["to"], **({"_back": back} if back else {})})
             out[t["to"]] = {"how": "screen" if asks else "post",
                             "label": (t["label"] if t.get("label") and not t["label"].startswith("Move to ")
                                       else self._state_words(rt, t["to"])) + ("…" if asks else ""),
-                            **({"href": f"/records/{rt.id}/{rec['id']}/move?"
-                                        + urllib.parse.urlencode({"to": t["to"]})} if asks else {})}
+                            **({"href": f"/records/{ref}/move?{q}"} if asks else {})}
         for to, m in self._edge_moves(rt, raw, me, back).items():
             out.setdefault(to, m)
         return out
 
     def _edge_moves(self, rt, raw: dict, me, back: str = "") -> dict:
-        """Where a record moved by its workflow's edges may go from here, by the dialog its record page opens for each:
-        the open step's outcome the member may give, one per state it leads to (``to``: ``{"how": "screen", "label",
-        "href"}``). A board's drag to such a column opens that dialog (its required person picker among them); the
-        step is done, and the record moves, when it is submitted."""
+        """Where a record moved by its workflow's edges may go from here: the open step's outcome the member may give, one
+        per state it leads to. One that asks for nothing (``Engine.asks_first``) is ``{"how": "post", "label", "item",
+        "outcome"}``: a drop on its column does the step, and so makes the move (``_post_move``). Any other opens the
+        dialog its record page opens for it, its required person picker among them (``{"how": "screen", "label",
+        "href"}``); the step is done, and the record moves, when that is submitted."""
         hub, ref = self.hub, f"{rt.id}/{raw['id']}"
         rt = hub.type_for(rt, raw)
         lc = rt.lifecycle
@@ -5521,13 +5501,17 @@ class RecordPages:
         verb = "decide" if step.kind == "gate" else "answer"
         iid = item.get("id") or item.get("_id")
         out = {}
+
+        def way(label: str, outcome: str) -> dict:
+            if not hub.engine.asks_first(me, run, step, outcome):
+                return {"how": "post", "label": label, "item": iid, "outcome": outcome}
+            q = urllib.parse.urlencode({**({"outcome": outcome} if outcome else {}), **({"_back": back} if back else {})})
+            return {"how": "screen", "label": f"{label}…", "href": f"/items/{iid}/{verb}" + (f"?{q}" if q else "")}
         for t in lc["transition"]:
             if (t["by"] != "workflow" or t.get("edge") not in edges or t["to"] == cur or t["to"] in out
                     or t.get("abandon") or t.get("entry") or not schema.leaves(lc, t, cur)):
                 continue
-            q = urllib.parse.urlencode({**({"outcome": t["edge"]} if step.outcomes else {}),
-                                        **({"_back": back} if back else {})})
-            out[t["to"]] = {"how": "screen", "label": f"{t['label']}…", "href": f"/items/{iid}/{verb}" + (f"?{q}" if q else "")}
+            out[t["to"]] = way(t["label"], t["edge"] if step.outcomes else "")
         from ..states import resting_stops
         rests = resting_stops(wf.shape or {}, rt.states())  # an outcome's column: the record stays, the work ends there
         for x in (wf.shape or {}).get("edges") or []:
@@ -5535,9 +5519,7 @@ class RecordPages:
                 continue
             for to in x.get("lands") or ():
                 if rests.get(to) == cur and to not in out:
-                    q = urllib.parse.urlencode({"outcome": x["id"], **({"_back": back} if back else {})})
-                    out[to] = {"how": "screen", "label": f"{x.get('label') or self._state_words(rt, to)}…",
-                               "href": f"/items/{iid}/{verb}?{q}"}
+                    out[to] = way(x.get("label") or self._state_words(rt, to), x["id"])
         return out
 
     def _view_tile(self, w, r, moving=None, back: str = "", me=None) -> str:

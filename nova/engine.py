@@ -54,6 +54,7 @@ from .db import utcnow
 from .store import DuplicateKey, RUNS_NEWEST, RUNS_OLDEST
 from .backends import backend_for, _timeout as engine_timeout
 from .fields import ONCE, FieldError, coerce, from_run, json_schema
+from .fields import asked as field_asked
 from .pack import taken
 from . import decimals
 
@@ -5057,6 +5058,13 @@ class Engine:
         return bool(sponsor and sponsor.get("status") == "active" and capability in m["profile"].get("skills", [])
                     and all(self.hub.allowed(m, "view", ("scheme", c)) for c in needs))  # it may read what the work reads
 
+    def agents_due(self, item: dict) -> list[dict]:
+        """The agents whose queue this open item is in: each may take it as it stands (``eligibility``, which is what an agent's
+        inbox, and so its runner, goes by). None for work already taken, and none for work only people may do."""
+        if item["status"] != "open" or item["kind"] != "task" or item.get("persons_only"):
+            return []
+        return [m for m in self._item_holders(item) if m["kind"] == "agent" and self.eligibility(m, item)[0]]
+
     def _item_holders(self, item: dict, *, persons_only: bool = False) -> list[dict]:
         """The active members who take an item's work: the groups that take the exits out of its state, or the group that
         took it over."""
@@ -6061,6 +6069,36 @@ class Engine:
         """An outcome as people see it: its edge's label (Send back to review), or its code in words where it has
         none (send-back -> Send back). A refusal names the move by this, never by its edge's id."""
         return (step.outcome_labels or {}).get(outcome) or schema.state_words(outcome)
+
+    def way_move(self, run: dict, step, outcome: str = "") -> tuple | None:
+        """The move of the run's record that ending ``step`` by ``outcome`` (else along its one way on) makes, as its
+        type has it (the first of its moves to the state the edge leads to, the one ``_move_record`` makes): (the type
+        as the record follows it, the record, the move). None when that way makes no move of the record's own (other
+        work about it, a stop only the run keeps)."""
+        ref = str(run.get("record") or "")
+        rt = self.hub.record_type(ref.split("/", 1)[0]) if "/" in ref else None
+        rec = self.hub.records.read(*ref.split("/", 1)) if rt is not None and rt.lifecycle else None
+        if rec is None or run["workflow_id"] not in self.hub.own_workflows(rt):
+            return None
+        rt = self.hub.type_for(rt, rec)
+        wf, cur = self.hub.workflow(run["workflow_id"], run["version"])[0], rt.state_of(rec)
+        lands = next((x.get("lands") for x in (wf.shape or {}).get("edges") or [] if x["id"] == (outcome or step.on_edge)), None)
+        return next(((rt, rec, t) for to in lands or [] if to != cur and (t := rt.transition(cur, to))), None)
+
+    def asks_first(self, member: dict, run: dict, step, outcome: str = "") -> bool:
+        """Whether whoever ends ``step`` by ``outcome`` (else along its one way on) is asked for anything first: a
+        decision always is (its comment, its signature); a task when that way of ending it asks a field, required or
+        not, when who does the work it sets going is to be picked, when it warns of something now (``warn``), and when
+        the move it makes is signed, says something before it is made (``confirm``) or puts the record aside. When not, a
+        page ends the step on the press or the drop, with no dialog. What the answer needs is checked as it is given
+        (``complete``), whatever a page showed. ``Hub.move_asks`` says the same of a move by hand."""
+        if step.kind != "task" or any(f["name"] != "outcome" and field_asked(f, outcome)
+                                      for f in self.fields_for(step, run)):
+            return True
+        made = self.way_move(run, step, outcome)
+        if made and (made[2].get("sign") or made[2].get("confirm") or made[2]["to"] in made[0].lifecycle["gone"]):
+            return True
+        return bool(self.warnings(member, run, step) or self.assignments_needed(run, step, outcome, member))
 
     MAX_WARNINGS = 50  # the lines a step's warning says at most
 

@@ -15,7 +15,7 @@ from frames_registry import TOKEN, Registry
 from nova import acting, catalog, frames, mcp, policy
 from nova.hub import Denied, Hub, Invalid, member_ref
 from test_core_is_neutral import yard  # noqa: F401 - the boatyard, built once
-from test_data_location_edits import OPUS, org  # noqa: F401 - the boatyard with hosted models and internet
+from test_data_location_edits import OPUS, api, org  # noqa: F401 - the boatyard with hosted models and internet
 from test_leave_out import modules  # noqa: F401 - the invented yard module
 from test_load_order import modules_dir  # noqa: F401 - fixture
 from test_module_controls import firm  # noqa: F401 - fixture
