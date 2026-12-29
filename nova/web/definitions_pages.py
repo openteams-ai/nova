@@ -238,10 +238,11 @@ class DefinitionPages(DraftPages, SetupFlowPages):
             of = lambda s: (f'<a href="/records/{e(rt.id)}?f.{e(rt.lifecycle["field"])}={e(s)}" aria-label="{n[s]} {e(rt.plural.lower())}: {e(words[s])}">'  # noqa: E731,B023
                             f'{n[s]}</a>' if n.get(s) else '<span class="muted">0</span>')   # noqa: B023
             rows += (f'<tr><th scope="row"><a href="/records/{e(rt.id)}">{e(rt.plural)}</a></th>'
-                     + "".join(f'<td class="num">{of(s)}</td>' for s in states) + "</tr>")
+                     + "".join(f'<td class="num">{of(s)}</td>' for s in states) + f"<td>{self.setup_new(me, rt.id)}</td></tr>")
         return (self.next_steps(me) + f'<section class="children contents setup-holds" aria-labelledby="contents-h"><h2 id="contents-h">Definitions '
                 f'<span class="count">{sum(sum(n.values()) for _, n in kinds)}</span></h2><div class="tablewrap"><table><thead><tr><th scope="col">Kind</th>'
-                + "".join(f'<th scope="col" class="num">{e(words[s])}</th>' for s in states) + f"</tr></thead><tbody>{rows}</tbody></table></div>"
+                + "".join(f'<th scope="col" class="num">{e(words[s])}</th>' for s in states)
+                + f'<th scope="col"><span class="visually-hidden">Make one</span></th></tr></thead><tbody>{rows}</tbody></table></div>'
                 '<p class="muted">A definition changes by a version that somebody proposes and a second policy owner approves. '
                 'Nothing the organization automates runs on one or changes one.</p></section>' + self.spaces_overview(me))
 

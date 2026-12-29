@@ -92,9 +92,9 @@ class RecordHeld:
         said = [(x, x["name"] + (f' ({x["how"]})' if many[x["name"]] > 1 and x["how"] else "")) for x in adds]
         if len(said) == 1:
             x, name = said[0]
-            return f'<a class="btn subtle rec-add" href="{e(x["href"])}" data-modal>{e(x["verb"])} {e(name)}</a>'
+            return f'<a class="btn subtle rec-add" href="{e(x["href"])}"{"" if x.get("page") else " data-modal"}>{e(x["verb"])} {e(name)}</a>'
         items = "".join(
-            f'<li><a href="{e(x["href"])}" data-modal' + (f' aria-label="Add {e(name)}">{e(name[:1].upper() + name[1:])}' if x["verb"] == "Add"
+            f'<li><a href="{e(x["href"])}"' + ("" if x.get("page") else " data-modal") + (f' aria-label="Add {e(name)}">{e(name[:1].upper() + name[1:])}' if x["verb"] == "Add"
                                                          else f'>{e(x["verb"])} {e(name)}') + "</a></li>" for x, name in said)
         return ('<details class="menu-pop rec-menu rec-add"><summary class="btn secondary">Add</summary>'
                 f'<ul class="plain toc">{items}</ul></details>')

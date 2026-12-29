@@ -165,6 +165,7 @@ from .module_pages import ModulePages
 from .record_head import RecordHead
 from .record_details import RecordDetails
 from .record_held import RecordHeld
+from .setup_make import SetupMake
 from .sidebar_types import SidebarTypes
 from .state_menu import StateMenu
 from .record_work import RecordWork
@@ -214,7 +215,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationPages, PermissionPages, UsedPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages, LimitPages, WhyPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -1263,6 +1264,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                 f'<link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script>'
                 + "".join(f'<script src="{e(vendor_url(s))}" defer></script>' for s in scripts) + '</head><body>')
         crumb = ""
+        if crumbs and self.of_setup(me, req.get("path") or "/"):
+            crumbs = self.setup_crumbs(crumbs)
         if crumbs:
             crumb = ('<div class="crumbs">' + '<span class="sep">/</span>'.join(
                 f'<a href="{e(h)}">{e(t)}</a>' if h else e(t) for h, t in crumbs) + "</div>")
@@ -1380,7 +1383,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         own = f"/team/{me['id']}"
         if path == own or path.startswith(own + "/"):  # a member's own profile is theirs, under the profile menu
             return False
-        if path == f"/records/{SETUP_REF}":   # a space among the others: the work's sidebar has it
+        if self.of_setup(me, path):   # a space among the others: the work's sidebar has it, and what is kept in it is there too
             return False
         if self._in_setup(path):
             return True
@@ -1803,7 +1806,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
     def _sidebar(self, req, me) -> str:
         if me and self._is_admin(req, me):
             return self._settings_sidebar(req, me)
-        path = self._nav_path(req, me)
+        path = f"/records/{SETUP_REF}" if self.of_setup(me, req["path"]) else self._nav_path(req, me)
         inbox = self.hub.engine.inbox(me, titles=False) if me else []   # counted and weighed here, never named
         mine = [i for i in inbox if i["kind"] != "notice"]
         given = self.given_work(me, inbox) if me else []
@@ -1837,7 +1840,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         rows = [(t, nav(f"/records/{t}", self.hub.record_type(t).plural, "records")) for t in shorts]
         if me and self.hub.setup_type() is not None and self._may_read(me, SETUP_TYPE):   # beside the list of the other spaces
             at = next((n for n, (t, _) in enumerate(rows, 1) if t in self.hub.space_types()), None)
-            rows.insert(at or 0, (SETUP_TYPE, ("" if at else '<div class="sec">Spaces</div>' if not rows else "") + nav(setup, "Setup", "setup")))
+            rows.insert(at or 0, (SETUP_TYPE, ("" if at else '<div class="sec">Spaces</div>' if not rows else "") + f'<div class="nav-row">{nav(setup, "Setup", "setup")}{self.setup_plus(me)}</div>'))
         parts += [link for _, link in rows]
         if begun:
             parts.append(nav("/records", "All records", "records"))
@@ -3275,7 +3278,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         if me is None:
             return False
         if "_has_start" not in req:
-            req["_has_start"] = self._can_create_any(me) or bool(self._start_workflows(me, first=True))
+            req["_has_start"] = self._can_create_any(me) or bool(self._start_workflows(me, first=True)) or self._sets_up(me) and bool(self.setup_makes(me))
         return req["_has_start"]
 
     def page_start(self, req):
@@ -3283,16 +3286,20 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         q = req["query"]
         if q.get("workflow"):  # one workflow's start form (the dialog loads it; without the script it is a page)
             return self.page_start_one(req, q["workflow"])
+        if q.get("in") == "setup" and (pick := self.setup_pick(me, spaces=True)):   # the "+" beside Setup
+            return self.layout(req, "New in Setup", f"<div data-modal-body>{pick}</div>", crumbs=[(f"/records/{SETUP_REF}", "Setup"), ("", "New")])
         cards = [f'<li><a href="/start/{e(wf.id)}" data-modal><b>{e(wf.title)}</b>'
                  f'<span class="muted">{e(" ".join(str(wf.summary).split()))}</span></a></li>'
                  for wf in self._start_workflows(me)]
         create = self._create_pick(me)
+        works = self.setup_pick(me, spaces=False) if self._sets_up(me) else ""
         body = ("<div data-modal-body>"
                 + (f'<h2 class="pick-head">Create a record</h2><p class="muted">Choose what you are adding; its form '
                    f'opens here.</p>{create}' if create else "")
                 + (f'<h2 class="pick-head">Or start a workflow</h2><p class="muted">Each one runs the organization\'s '
                    f'approved workflow.</p><ul class="pick">{"".join(cards)}</ul>' if cards else "")
-                + ("" if create or cards else '<div class="empty-state">There is nothing you may create or start.</div>')
+                + (f'<details{"" if self._has_own() else " open"}><summary>In Setup: how the organization works</summary>{works}</details>' if works else "")
+                + ("" if create or cards or works else '<div class="empty-state">There is nothing you may create or start.</div>')
                 + "</div>")
         return self.layout(req, "Start work", body, crumbs=[("/", "Organization"), ("", "Start work")])
 

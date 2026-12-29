@@ -1648,9 +1648,8 @@ def test_settings_pages_have_the_work_pages_shell_and_list_the_settings_in_its_s
              'href="/start" data-modal accesskey="c"', '<div class="shell', '<div class="col-resizer" data-col="side"',
              '<button type="button" class="pane-toggle" data-col="side"', '<main id="main"')
     for path, lit in [("/settings", "/settings"), ("/settings/organization", "/settings"), ("/team", "/team"), ("/team/new", "/team"), ("/team/jo", "/team"),
-                      ("/modules", "/modules"), ("/workflows", "/workflows"), ("/workflows/workshop-customer-question", "/workflows"),
-                      ("/define/types", "/define/types"), ("/define/types/Customer", "/define/types"),
-                      ("/define/views", "/define/views"), ("/blocks", "/blocks"), ("/actions", "/actions"), ("/actions/new", "/actions"),
+                      ("/modules", "/modules"), ("/workflows", "/workflows"), ("/define/types", "/define/types"),
+                      ("/define/views", "/define/views"), ("/blocks", "/blocks"), ("/actions", "/actions"),
                       ("/define/skills", "/define/skills"),
                       ("/track", "/track"), ("/access", "/access"), ("/outbox", "/outbox")]:
         code, page = call(server, "GET", path, rana)
@@ -1662,7 +1661,9 @@ def test_settings_pages_have_the_work_pages_shell_and_list_the_settings_in_its_s
         assert all(part in page for part in shell), (path, [part for part in shell if part not in page])
         assert "data-modal" not in side and "\x00" not in side
     pat = hub.records.search("Customer")[0]
-    for path in ("/", "/records", f"/records/Customer/{pat['id']}", "/team/rana", "/me/settings"):
+    # (one definition is in Setup, a space: its page and its editor are beside the work)
+    for path in ("/", "/records", f"/records/Customer/{pat['id']}", "/team/rana", "/me/settings", "/workflows/workshop-customer-question", "/define/types/Customer",
+                 "/actions/new"):
         code, page = call(server, "GET", path, rana)
         assert code == 200 and all(part in page for part in shell), path
         assert '<aside class="side" id="side"><nav aria-label="Main">' in page and _settings_column(page) is None, path

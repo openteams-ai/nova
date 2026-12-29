@@ -89,3 +89,53 @@ def test_an_organization_from_an_overlay_keeps_its_sidebar_with_setup_added(star
     assert code == 200 and side[:4] == ["Work", "Your work", "Board", "All work"] and "All records" in side
     assert side.count("Setup") == 1 and side[side.index("Setup") - 2] == "Spaces"   # beside the list of the other spaces ("S" between is its mark)
     assert 'class="card get-set-up"' not in _open(app, f"/records/{SETUP_REF}", "olivia-owner")[2]
+
+
+def _makes(markup: str) -> list[tuple[str, bool]]:
+    """What a menu or a list offers to make: each address, and whether it opens in a dialog."""
+    return [(h, bool(m)) for h, m in re.findall(r'<li><a href="([^"]+)"( data-modal)?', markup)]
+
+
+OFFERED = [("/records/Space/new", True), ("/records/RecordSpecification/new", True), ("/records/WorkflowSpecification/new", True),
+           ("/records/ScreenSpecification/new", True), ("/records/PermissionSpecification/new", True), ("/define/types/new", False),
+           ("/define/screens/new", False), ("/define/skills/new", False), ("/workflows/new", False), ("/define/gates/new", False),
+           ("/blocks/new", False), ("/actions/new", False), ("/settings/groups/new", True), ("/define/views/new", False)]
+
+
+def test_setup_makes_what_it_holds_as_any_space_does(start):
+    _hub, app = start(*NAMED)
+    page = _open(app, f"/records/{SETUP_REF}", "olivia-owner")[2]
+    assert _makes(re.search(r'<details class="menu-pop rec-menu rec-add">.*?</details>', page, re.S)[0]) == OFFERED
+    rows = dict(m.groups() for tr in page.split("<tr>") if (m := re.match(r'<th scope="row"><a href="/records/(\w+)">.*?<td><a href="([^"]+)"', tr)))
+    assert rows["GateDefinition"] == "/define/gates/new" and rows["RecordSpecification"] == "/records/RecordSpecification/new" and "SetupDefinition" not in rows
+    assert '<a class="nav-plus" href="/start?in=setup" data-modal' in page and 'href="/start" data-modal accesskey="c"' in page
+    assert _makes(_open(app, "/start?in=setup", "olivia-owner")[2]) == OFFERED
+    start_work = _open(app, "/start", "olivia-owner")[2]
+    assert [x for x in _makes(start_work) if x in OFFERED[1:]] == OFFERED[1:] and "<details open><summary>In Setup" in start_work
+
+
+def test_who_owns_no_policy_is_offered_no_group_and_nothing_of_setup_at_start_work(start):
+    hub, app = start(*NAMED)
+    with hub.db:
+        hub._create_member({"id": "installer", "kind": "installer"}, {"id": "sam", "kind": "person", "name": "Sam Second", "roles": []})
+    offered = [h for h, _ in _makes(_open(app, "/start?in=setup", "sam")[2])]
+    assert "/define/gates/new" in offered and "/settings/groups/new" not in offered
+    assert "In Setup" not in _open(app, "/start", "sam")[2]
+
+
+@pytest.mark.parametrize("path, crumbs", [
+    ("/define/types/new", ["Setup", "Record types"]), ("/workflows/new", ["Setup", "Workflows"]), ("/blocks/new", ["Setup", "Blocks"]),
+    ("/records/GateDefinition", ["Setup", "Gates"]), ("/records/RecordSpecification/new", ["Setup", "Record specifications", "Create"])])
+def test_what_is_made_there_is_made_in_setup_s_frame(start, path, crumbs):
+    _hub, app = start(*NAMED)
+    code, _h, page = _open(app, path, "olivia-owner")
+    assert code == 200 and _part(page, "aside")[:4] == ["Work", "Your work", "Spaces", "Setup"]
+    said = re.search(r'<div class="crumbs">(.*?)</div>', page, re.S)[1]
+    assert [x for x in re.sub(r"<[^>]+>", "\n", said).split("\n") if x.strip(" /")] == crumbs
+    assert '<a class="nav on" href="/records/Setup/setup"' in page
+
+
+def test_the_lists_of_settings_stay_among_the_settings(start):
+    _hub, app = start(*NAMED)
+    for path in ("/workflows", "/define/types", "/define/structure", "/blocks"):
+        assert "Back to work" in _open(app, path, "olivia-owner")[2], path

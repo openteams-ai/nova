@@ -74,7 +74,7 @@ class RecordHead:
         if (of := hub.definition_of(ref)) or hub.in_setup(ref):
             home = [(f"/records/{SETUP_REF}", "Setup", "", False)] if hub.setup_type() is not None else []
             key = None if of else hub.key_of(ref)
-            return [*home, (self._page_of(of[0], "").rstrip("/") if of else f"/records/{rt.id}", rt.plural, "", False),
+            return [*home, (f"/records/{rt.id}" if home or not of else self._page_of(of[0], "").rstrip("/"), rt.plural, "", False),
                     *([(f"/{key}", key, "Its key: this address opens it", True)] if key else [])]
         owner = hub.owner_of(rec)
         o = self._seen(me, owner) if owner and self._may_read(me, owner.split("/", 1)[0]) else None

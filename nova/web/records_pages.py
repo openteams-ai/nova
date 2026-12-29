@@ -2239,10 +2239,11 @@ class RecordPages:
                "match. Clear a filter to see more." if lst.chips else
                "yet. Use Create to add the first." if self._may_create(me, rtype) and not self.is_subject_type(rtype)
                and not rt.part_of else "yet.") + "</p>")
+        made_here = self.setup_new(me, rtype, "btn primary") if rtype in hub.definition_types() else ""   # its editor makes one
         if req["query"].get("parent"):  # the old way to add under a record: its create form now has its own page
             raise self._redirect(f"/records/{rtype}/new?parent={urllib.parse.quote(req['query']['parent'])}")
         create = (f'<a class="btn primary" href="/records/{e(rtype)}/new" data-modal>Create</a>'
-                  if self._may_create(me, rtype) and not self.is_subject_type(rtype) and not rt.part_of else "")
+                  if self._may_create(me, rtype) and not self.is_subject_type(rtype) and not rt.part_of else made_here)
         if rt.part_of:
             ol = self._owner_label(rt)
             table = (f'<div class="flash info"><p>Each {e(self._lower(rt.label))} is part of {e(a_an(ol))}: open one '
@@ -4287,7 +4288,7 @@ class RecordPages:
             if says:   # a definition's record: what it says is its content
                 belongs.insert(0, f'<section class="definition-says" id="definition" aria-label="What it says">{says.body}</section>')
             walk = hub.under(me, ref)
-            under = Beneath(self.setup_contents(me), set(walk.refs), set(), [], set(), []) if ref == SETUP_REF else self.under_section(
+            under = Beneath(self.setup_contents(me), set(walk.refs), set(), self.setup_adds(me), set(), []) if ref == SETUP_REF else self.under_section(
                 req, me, rt, rec, ref, walk, contents=container, drawn=drawn, read=read)
             belongs.append(under.html)   # what is under it: for a space, a folder, a template or a package, its content
             belongs.append(self.listed_section(req, me, ref))   # and what a space lists beside that
@@ -6480,7 +6481,7 @@ class RecordPages:
     def post_module_verb(self, req, mid, verb):
         if verb == "review-code":
             self.hub.approve_module_code(req["me"], mid, str(self.form(req).get("digest", "")))
-            raise self._redirect(f"/modules/{mid}" if mid in self.hub.installed_modules() else "/modules")
+            raise self._redirect(f"/modules/{mid}")   # who reviewed it reads there what is next: another installs it, or they alone
         if verb == "upgrade":
             f = self.form(req)
             self._change_installed(req, f, "upgrade_module", mid, self._alone_reason(req, f), str(f.get("digest", "")))

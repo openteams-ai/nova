@@ -258,6 +258,8 @@ padding:0 8px;min-width:24px;text-align:center}
 .side a[aria-current=page] .count,.side a.nav.on .count{background:var(--brand);color:var(--brand-fg)}
 .side .count.urgent,.side a.nav.on .count.urgent,.side a[aria-current=page] .count.urgent{background:var(--danger);color:var(--danger-on);font-weight:700}
 .side .count.also{margin-left:4px}
+.side .nav-row{position:relative}.side a.nav-plus{position:absolute;right:4px;top:6px;display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:var(--radius-md);color:var(--subtle)}
+.side a.nav-plus:hover{background:var(--neutral);color:var(--fg)}html.side-icons .side a.nav-plus{display:none}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 /* the Urgent band: first on Your work and on a chart, at every width */
 .urgent-band{border:1px solid var(--danger);border-left-width:4px;border-radius:var(--radius);background:var(--danger-bg);padding:8px 16px;margin:0 0 16px}

@@ -51,7 +51,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/web/records_pages.py", "_outline_page"), ("nova/web/records_pages.py", "_tree_page"),
         ("nova/web/records_pages.py", "_view_add"), ("nova/web/records_pages.py", "navigator"),
         ("nova/web/records_pages.py", "page_records"), ("nova/web/records_pages.py", "page_record_new"),
-        ("nova/web/records_pages.py", "may_import"), ("nova/web/server.py", "_register_form"), ("nova/web/server.py", "page_subjects"), ("nova/web/server.py", "next_steps"),
+        ("nova/web/records_pages.py", "may_import"), ("nova/web/server.py", "_register_form"), ("nova/web/server.py", "page_subjects"), ("nova/web/server.py", "next_steps"), ("nova/web/setup_make.py", "setup_makes"),
         ("nova/web/empty_tree.py", "_one"), ("nova/web/empty_tree.py", "_who_may"), ("nova/mcp.py", "_tools"),
         ("nova/portal.py", "asks"), ("nova/web/add_here.py", "post_add_here")],
     "whether someone makes records of a type anywhere, before what is given says where this one is kept: the same write asks about the place next": [
@@ -76,7 +76,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/web/calendar_pages.py", "upcoming_section")],
     "words about a record whose page is open (a version's number), or the way up from it": [
         ("nova/hub.py", "version_words"),
-        ("nova/web/server.py", "_nav_path")],
+        ("nova/web/server.py", "_nav_path"), ("nova/web/setup_make.py", "of_setup")],
     "whether a person is shown by their record, or a gate says whom it means through one: asked of members at large, before any one": [
         ("nova/web/people_pages.py", "_shows_member_record"), ("nova/gates.py", "nobody"), ("nova/gates.py", "_named_in")],
     "the page's own name for the hub's question, which its callers are asked about": [
