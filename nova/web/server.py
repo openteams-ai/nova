@@ -1259,7 +1259,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
                  ("/define/types", "Record types", "what the organization keeps records of", "type"),
                  ("/define/structure", "Record structure", "what is part of what, and the links between records",
                   "structure"),
-                 *[(f"/records/{k.type}", self.hub.record_type(k.type).plural, schema.mid_sentence(k.summary).rstrip("."), "sliders")
+                 *[(f"/records/{k.type}", self.hub.record_type(k.type).plural, schema.mid_sentence(k.summary).rstrip("."), k.icon)
                    for k in specifications.used(self.hub) if self.hub.record_type(k.type) and self._may_read(me, k.type)],
                  ("/define/screens", "Screens", "what the forms and pages of several record types show", "screen"),
                  ("/define/views", "Views", "boards and tables of records", "view"),

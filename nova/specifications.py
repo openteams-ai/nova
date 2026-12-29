@@ -52,6 +52,7 @@ class Kind:
     standard: Callable
     order: int
     usual: str = ""   # what one says that lists nothing, in words
+    icon: str = "sliders"   # its entry in Settings (``ICONS`` in nova/web/assets.py), no other entry's
 
     def source(self, key: str | None = None) -> str:
         """The text of the type, in the one layout every definition is written in."""
@@ -153,20 +154,22 @@ KINDS: dict[str, Kind] = {k.type: k for k in (
         {"name": "types", "type": "table", "label": "Types", "max_rows": MAX_ROWS,
          "help": "in the order they are offered; where it offers every type, those listed come first",
          "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True}]},
-    ), _records_problems, lambda hub: {"about": "Every type of record a space may hold.", "offers": EVERY}, 920),
+    ), _records_problems, lambda hub: {"about": "Every type of record a space may hold.", "offers": EVERY}, 920, icon="offered"),
     Kind(WORKFLOWS, ("WSPEC", "WSPC", "WSPX"), "Workflow specification", "Which workflow each type of record follows in a space.", (
         {"name": "workflows", "type": "table", "label": "Workflows", "max_rows": MAX_ROWS,
          "help": "a type that is not listed follows its usual workflow",
          "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True},
                     {"name": "workflow", "type": "choice", "label": "Workflow", "choices_from": "kept-workflows", "required": True}]},
-    ), _workflows_problems, lambda hub: {"about": "Every type of record on its usual workflow."}, 921, "Every type on its usual workflow"),
+    ), _workflows_problems, lambda hub: {"about": "Every type of record on its usual workflow."}, 921, "Every type on its usual workflow",
+         "followed"),
     Kind(SCREENS, ("SSPEC", "SSPC", "SSPX"), "Screen specification", "Which screens each type of record is shown on in a space.", (
         {"name": "screens", "type": "table", "label": "Screens", "max_rows": MAX_ROWS,
          "help": "what is not listed is shown on the type's usual screen",
          "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True},
                     {"name": "action", "type": "choice", "label": "For", "required": True, "choices_from": "kept-screen-names"},
                     {"name": "screen", "type": "choice", "label": "Screen", "choices_from": "kept-screens", "required": True}]},
-    ), _screens_problems, lambda hub: {"about": "Every type of record on its usual screens."}, 922, "Every type on its usual screens"),
+    ), _screens_problems, lambda hub: {"about": "Every type of record on its usual screens."}, 922, "Every type on its usual screens",
+         "shown"),
 )}
 
 

@@ -1318,6 +1318,11 @@ ICONS = {
     "rights": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/><path d="M12 15l1.6 1.6L17 13"/>',
     "key": '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/>',
     "globe": '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>',
+    # what a space is set up by: the records it offers, the workflows and the screens they have there
+    "offered": '<path d="M4 3h10l5 5v13H4z"/><path d="M14 3v5h5M8 14.5l2.5 2.5 4.5-5"/>',
+    "followed": '<rect x="3" y="3" width="7" height="6" rx="1"/><rect x="14" y="15" width="7" height="6" rx="1"/>'
+                '<path d="M10 6h5.5a2 2 0 0 1 2 2v4M15 9.5l2.5 2.5L20 9.5"/>',
+    "shown": '<rect x="3" y="4" width="18" height="13" rx="1.5"/><path d="M12 17v4M8 21h8M8.5 10.5l2.5 2.5 4.5-5"/>',
     "sliders": '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
 }
 
