@@ -220,7 +220,7 @@ class CalendarPages:
         if not cols:
             body = bar + ('<p class="muted">Nobody is booked on this calendar: the organization names no one whose time '
                           'it books.</p>')
-            return self.layout(req, "Schedule", body, crumbs=[(None, "Schedule")])
+            return self.layout(req, "Schedule", body, above=self.work_row(me, "/schedule"))
 
         # the grid: a time column, then for each day each member's column
         windows = [self._hours(d) for d in open_days]
@@ -246,7 +246,7 @@ class CalendarPages:
             legend += ('<p class="muted cal-legend"><span class="cal-key over" aria-hidden="true"></span> Booked over '
                        'another booking: both are kept, side by side.</p>')
         body = (bar + f'<div class="cal-wrap">{grid}</div><div class="cal-list">{listing}</div>{legend}')
-        return self.layout(req, "Schedule", body, crumbs=[(None, "Schedule")])
+        return self.layout(req, "Schedule", body, above=self.work_row(me, "/schedule"))
 
     def _free(self, member: str, start: datetime, end: datetime, shown: list[dict]) -> bool:
         return not any(member in x["with"] and not x["cancelled"] and x["start"] < end and start < x["end"]

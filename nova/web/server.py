@@ -143,6 +143,7 @@ from .calendar_pages import CalendarPages
 from .part_pages import PartPages
 from .queue_pages import QueuePages
 from .work_panel import WorkPanel
+from .work_tabs import ACROSS, WorkTabs
 from .workflow_editor import condition_words, editor_text, from_lifecycle, is_old_form, places, source_of
 from .mcp_pages import McpPages
 from .passes import PassPages
@@ -222,7 +223,7 @@ SIDE_TOP = ('<script>(function(){try{var t=+sessionStorage.getItem("nova.panel.t
             'document.getElementById("side").scrollTop=t}catch(e){}})()</script>')
 
 
-class App(SetupMake, PanelPages, PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationPages, PermissionPages, UsedPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages, LimitPages, WhyPages, OrgKeyPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -1832,7 +1833,10 @@ class App(SetupMake, PanelPages, PolicyPages, AccessPages, PeoplePages, Assignee
         urgent = len(self._urgent(me, inbox, named=False, whose="mine")) + sum(g["late"] for g in given) if me else 0
         sps = [f'/{sd["path"]}' for sd in self.subjects]
         begun, setup = self._has_own(), f"/records/{SETUP_REF}"
-        home = "/" if begun or not self._sets_up(me) else "/your-work"   # (there the first page is Setup)
+        across = self.work_tabs(me)
+        home = next(iter(across))
+        if any(path == h or path.startswith(h + "/") for h in ACROSS):
+            path = home   # a tab of Your work
         hrefs = [home, setup, "/board", "/runs", *sps, "/schedule", "/records"] + [f"/records/{t}" for t in self.shortcuts(me)] \
             + [f"/views/{v.id}" for v in self._sidebar_views(me)]
         hits = [h for h in hrefs if path == h or (h != "/" and path.startswith(h + "/"))]
@@ -1846,11 +1850,10 @@ class App(SetupMake, PanelPages, PolicyPages, AccessPages, PeoplePages, Assignee
             return self._side_link(h, label, icon, h == best, n)
 
         parts = ['<div class="sec">Work</div>', nav(home, "Your work", "inbox", len(mine) + len(given), urgent)]
-        if begun:
-            parts += [nav("/board", "Board", "board"), nav("/runs", "All work", "list")]
+        parts += [nav(h, across[h], icon) for h, icon in (("/board", "board"), ("/runs", "list")) if h in across]
         org = [nav(f'/{sd["path"]}', sd["plural"], sd["icon"]) for sd in self.subjects]
-        if me and self.hub.of_base("Booking"):  # everyone opens the calendar; what they may not read shows as Busy
-            org.append(nav("/schedule", "Schedule", "calendar"))
+        if "/schedule" in across:
+            org.append(nav("/schedule", across["/schedule"], "calendar"))
         if org:  # a heading only when it has links under it
             parts += ['<div class="sec">Organization</div>', *org]
         shorts = [t for t in self.shortcuts(me) if t not in self.hub.space_types()] if begun or self._modules_added() else []
@@ -2728,7 +2731,7 @@ class App(SetupMake, PanelPages, PolicyPages, AccessPages, PeoplePages, Assignee
                            f'</tr>' for m in sponsored)
             parts.append(f'<h2>Agents you own</h2><p class="muted">You answer for what they do, and you can switch '
                          f'them off from their page.</p><table class="list">{rows}</table>')
-        return self.layout(req, "Your work", "".join(parts),
+        return self.layout(req, "Your work", "".join(parts), above=self.work_row(me),
                            actions='<a class="btn secondary" href="/board?who=mine">Your board</a>' if self._has_own() else "")
 
     HOME_RECORDS = 12  # the records Home lists as the member's own, and 8 more it lists as recent
@@ -3088,8 +3091,9 @@ class App(SetupMake, PanelPages, PolicyPages, AccessPages, PeoplePages, Assignee
             filters += (f'<form method="get" action="/board" class="filters"><input type="hidden" name="group" '
                         f'value="step"><label>One workflow, by stage <select name="workflow">{opts}</select></label>'
                         f'<button class="secondary">Show</button></form>')
-        return self.layout(req, "Board", filters + self._board_legend() + self.board_html(req),
-                           crumbs=[("/", "Organization"), ("", "Board")],
+        row = self.work_row(req["me"], "/board")
+        return self.layout(req, "Board", filters + self._board_legend() + self.board_html(req), above=row,
+                           crumbs=[] if row else [("/", "Organization"), ("", "Board")],
                            actions='<a class="btn secondary" href="/runs">All work</a>')
 
     BOARD_COLS = [("todo", "To do", ""), ("prog", "In progress", "prog"), ("wait", "Waiting", "wait"),
@@ -3259,7 +3263,8 @@ class App(SetupMake, PanelPages, PolicyPages, AccessPages, PeoplePages, Assignee
                 f'<label class="visually-hidden" for="runs-status">Status</label>'
                 f'<select id="runs-status" name="status" style="width:auto;margin:0">'
                 f'{sopts}</select><button class="secondary" style="margin:0">Filter</button></form>')
-        return self.layout(req, "All work", filt + self.runs_html(req), crumbs=[("/", "Organization"), ("", "All work")],
+        row = self.work_row(req["me"], "/runs")
+        return self.layout(req, "All work", filt + self.runs_html(req), above=row, crumbs=[] if row else [("/", "Organization"), ("", "All work")],
                            actions='<a class="btn" href="/start">Start work</a>' if self.has_start(req) else "")
 
     def _start_workflows(self, me, *, first: bool = False) -> list:

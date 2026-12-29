@@ -8049,8 +8049,13 @@ background:none;box-shadow:none;color:var(--fg);font-size:14px;line-height:20px;
 details.rec-menu ul li.menu-end{margin-top:4px;padding-top:4px;border-top:1px solid var(--border)}
 .rec-menu .menu-end :is(a,.btn,button),.rec-menu .menu-end :is(a,.btn,button):is(:hover,:focus-visible){color:var(--danger-fg)}
 /* its tabs: words 24 px apart over one thin line, the open one in the text's own colour over the brand's */
-.record nav.tabs{gap:0 24px;border-bottom-width:1px}.record nav.tabs a{padding:6px 0;margin-bottom:-1px}
-.record nav.tabs a[aria-current]{color:var(--fg);border-bottom-color:var(--brand)}
+nav.tabs:is(.record *,.work-tabs){gap:0 24px;border-bottom-width:1px}nav.tabs:is(.record *,.work-tabs) a{padding:6px 0;margin-bottom:-1px}
+nav.tabs:is(.record *,.work-tabs) a[aria-current]{color:var(--fg);border-bottom-color:var(--brand)}
+/* those of Your work are the same row on four pages. It scrolls within itself where the page is narrower (its line is drawn inside it, or it would scroll up and
+   down too), and each tab is as wide as its name in bold, so that none moves when another is the open one */
+nav.tabs.work-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;border-bottom:0;box-shadow:inset 0 -1px var(--border)}
+nav.tabs.work-tabs>a[href]{flex:none;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;margin-bottom:0;outline-offset:-2px}
+nav.tabs.work-tabs>a::after{content:attr(data-name);height:0;overflow:hidden;visibility:hidden;font-weight:600}
 .why-not li{padding:8px 0}.why-not li+li{border-top:1px solid var(--border)}
 /* why can't someone open this (``why_pages.py``): each of the seven things with its mark, and the words that say it */
 .why-said>:first-child{margin-top:0}.why-said .why-head{margin:0 0 8px;font-size:16px;line-height:24px;font-weight:600;overflow-wrap:anywhere}
@@ -8119,7 +8124,7 @@ RECPHONE_CSS = r"""
 @media (max-width:640px){
 .record :is(.btn,button,select,input:not([type=checkbox],[type=radio],[type=hidden])),.record details.menu-pop>ul :is(a,button){min-height:44px}
 .record details.menu-pop>ul a{display:flex;align-items:center}
-.record nav.tabs a{display:inline-flex;align-items:center;min-height:44px;box-sizing:border-box;padding:0}
+nav.tabs:is(.record *,.work-tabs) a{display:inline-flex;align-items:center;min-height:44px;box-sizing:border-box;padding:0}
 /* a link among words is pressed above and below them too, over what is only read there */
 .record :is(.crumbs,.rec-line,.rec-alert,.rec-file-ways,.rec-tab) a:not(.btn,.tile,.tile-link),.record table.rec-details td>.btn.small,
 .record :is(.rl-more,.wfs-how,.kv-foot details,.hist-stages,.in-force-file)>summary{position:relative;z-index:1;padding-block:14px;margin-block:-14px}
