@@ -161,7 +161,7 @@ for i in $(seq 0 $((N - 1))); do
   # a finished shard at once (a pid that has ended but is not yet waited for still answers kill -0)
   (
     NOVA_SHARD=$i/$N NOVA_SNAPSHOTS="$snaps" NOVA_TEST_DATABASE="$uri" \
-      .venv/bin/python -m pytest -q -p no:cacheprovider $xflag "$@" >"$out/$i.log" 2>&1
+      .venv/bin/python -m pytest --integration -q -p no:cacheprovider $xflag "$@" >"$out/$i.log" 2>&1
     echo $? >"$out/$i.rc.tmp"; mv "$out/$i.rc.tmp" "$out/$i.rc"
   ) &
   echo $! >"$out/$i.pid"

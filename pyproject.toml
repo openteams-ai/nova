@@ -32,4 +32,7 @@ nova = ["legacy_digests.json", "publishers.json"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 filterwarnings = ["ignore:.* is TOML. definitions are JSON now:FutureWarning"]   # the tests that write TOML say so themselves
-markers = ["own_shapes: the test stores documents of its own making, which nova/db.py does not name"]
+markers = [
+  "own_shapes: the test stores documents of its own making, which nova/db.py does not name",
+  "integration: the test needs what a unit test does without (two processes, a browser, Collabora, helm, MongoDB's own locks and indexes); run by `pytest --integration`, never by `pytest` alone",
+]

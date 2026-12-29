@@ -67,7 +67,7 @@ for k in $(seq 0 $((per - 1))); do
   # a subshell per shard, which records the shard's exit code in a file (see scripts/test-parallel.sh)
   (
     NOVA_SHARD=$i/$total NOVA_SNAPSHOTS=$snaps \
-      $pytest -q -rfE -p no:cacheprovider $xflag tests >"$logs/shard-$i.log" 2>&1
+      $pytest --integration -q -rfE -p no:cacheprovider $xflag tests >"$logs/shard-$i.log" 2>&1
     echo $? >"$logs/shard-$i.rc.tmp"; mv "$logs/shard-$i.rc.tmp" "$logs/shard-$i.rc"
   ) &
   echo $! >"$logs/shard-$i.pid"
