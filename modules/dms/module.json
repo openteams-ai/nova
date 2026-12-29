@@ -133,7 +133,17 @@
     "name": "Document control",
     "version": "100",
     "requires": ["spaces"],
-    "hand_over": [{"to": "spaces", "types": {"DocumentSpace": "Space"}, "schemes": {"document-spaces": "spaces"}}],
+    "hand_over": [
+      {
+        "to": "spaces",
+        "types": {
+          "DocumentSpace": "Space"
+        },
+        "schemes": {
+          "document-spaces": "spaces"
+        }
+      }
+    ],
     "replaces": ["dms-review"],
     "changes": [
       "100: a space is a plain space, not a document space (#555). The type is the module spaces' now, which every organization has: install it first. The spaces become its records in place, with their numbers, links, versions, signatures and history, and a new one is numbered SPACE-1 and on. Who may see, make, change, delete and move a space is who could before. Old links and saved filters still work. Needs core 1.146.",
