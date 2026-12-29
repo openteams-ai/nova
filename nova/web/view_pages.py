@@ -8,7 +8,7 @@ import difflib
 import html
 import urllib.parse
 
-from .. import definitions, query, remarks, schema
+from .. import any_record, definitions, query, remarks, schema, visibility
 from ..hub import Conflict, Denied, Invalid, NotFound
 from ..view_records import is_view_type
 from .records_pages import REQ, Download, multipart
@@ -179,6 +179,8 @@ class ViewPages:
         return (f'<details class="q-save"><summary>Save as a view</summary><form method="post" action="/views/from-search" class="stack">'
                 f'<input type="hidden" name="q" value="{e(src)}"><input type="hidden" name="cols" value="{e(",".join(cols))}">'
                 f'<label>Name{REQ}<input name="name" required maxlength="200"></label><label>For {pick}</label>'
+                '<label>Shown as <select name="as"><option value="table">List</option><option value="board">Board</option>'
+                '<option value="calendar">Calendar</option></select></label>'
                 f'<p class="muted small">In a space it lists what is kept there, and is a tab of the space\'s page.</p>'
                 f'<button class="primary">Save</button></form></details>')
 
@@ -188,11 +190,26 @@ class ViewPages:
         if not name:
             raise Invalid("Give the view a name.")
         src, one = self._types_by_id(req["me"], str(f.get("q") or "").strip())
-        table = {"kind": "table", "title": name, "type": schema.ROOT, "query": src}
+        kind = f.get("as") if f.get("as") in ("board", "calendar") else "table"
+        shown = {"kind": kind, "title": name, "type": schema.ROOT, "query": src, **({"date": self._day_of_search(req["me"], src)} if kind == "calendar" else {})}
         columns = ["title", *([] if one else ["type"]), "state", *(c for c in cols if c not in ("title", "type", "state", "key"))]
-        out = hub.save_view(req["me"], remarks.dumps({"id": hub.free_view_id(name), "title": name, "widget": [{**table, "columns": columns}]}),
+        out = hub.save_view(req["me"], remarks.dumps({"id": hub.free_view_id(name), "title": name, "widget": [{**shown, "columns": columns}]}),
                             "Saved from a search", space=str(f.get("space") or "") or None)
         raise self._redirect(self.view_href(out["view_id"], out["ref"]))
+
+    def _day_of_search(self, me, src: str) -> str:
+        """The date a calendar of a search is by: the day each is due by, when each type it names says one the person may read, else the
+        first date each has that they may, else when each record last changed."""
+        try:
+            types = [self.hub.record_type(t) for t, _ in query.parse(src).types]
+        except query.QueryError:
+            return "updated"   # (saving says what is wrong with it)
+
+        def read(path: str, rt) -> bool:
+            return path.split(".")[0] not in visibility.hidden_keys(self.hub, me, rt.id)
+        if types and all(rt is not None and rt.due and read(rt.due, rt) for rt in types):
+            return "due"
+        return next((d for d in any_record.own_days(types) if all(read(rt.field(d)["path"], rt) for rt in types)), "updated")
 
     def _types_by_id(self, me, src: str) -> tuple[str, bool]:
         """A search with the types it names said by their ids, which a type keeps when its label changes; and whether it names one alone."""

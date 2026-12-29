@@ -7236,6 +7236,7 @@ function dashEditor(root) {
     }
     if (has(w, "date")) {
       const dates = fieldsOf(w).filter((f) => isDate(f) && f.filter !== false).map((f) => [colKey(w, f), f.label]);
+      if (w.query && w.date && !fieldBy(w, w.date)) dates.push([w.date, w.date]);  // a date of the types its search names
       const box = el("div", { class: "dz-row" }, select_(dates, w.date, (v) => set(w, "date", v, true), "Choose a date"));
       box.firstChild.id = "dz-date";
       panel.append(el("div", { class: "dz-field" }, el("label", { for: "dz-date" }, "On the day of"), box));

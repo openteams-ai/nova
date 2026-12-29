@@ -2738,7 +2738,7 @@ every kind of widget says the same of it, so a list, its number and its chart ag
 
 | Key | Means |
 |---|---|
-| `kind` | `count` a number; `table`, `list`; `board` a column per value (three for records of any type); `chart` a bar per value; `line` a number over time; `history` a count or total on each day of a window; `tree` an outline of a type with a parent; `timeline` records as bars over time; `calendar` records on the days of a month; `links` places to go |
+| `kind` | `count` a number; `table`, `list`; `board` a column per value (three for records of any type); `chart` a bar per value; `line` a number over time; `history` a count or total on each day of a window; `tree` an outline of a type with a parent; `timeline` records as bars over time; `calendar` records on the days of a month or a week; `links` places to go |
 | `source` | `records` (the default), `items`, `runs` or `signatures` |
 | `type` | the record type (for records: required, and `"Record"` is records of any type, below; for sign-offs: those on that type, else on every type the reader may read) |
 | `where` | a condition over `record` (records) or `row` (the rest) |
@@ -2965,11 +2965,13 @@ A calendar (`"kind": "calendar"`, `type`, `date`, optionally `where`, `columns`,
 ```
 
 - `date` is a date or time field of the type, or `meta.lastUpdated`. Over records of any type it is
-  `due`, the date each one's own type says it is due by, or `updated`.
+  `due`, the date each one's own type says it is due by, or `updated`, or, beside a `query` that names types, a date field each of
+  them has.
 - A day is the organization's, in its time zone: a time kept in another zone is on the day it is there. A time is said before the
   name.
 - The month is this one, and links go to the months beside it. The month is in the page's address
-  (`?month1=2026-12`, for the view's first widget), so it can be shared.
+  (`?month1=2026-12`, for the view's first widget), so it can be shared. *Week* shows one week (`?week1=2026-12-07`, any day of it).
+- What has no date is on no day: how many there are is said below.
 - Weeks run from Monday to Sunday. The first and the last hold a few days of the months beside this one, with their records,
   and the widget's number counts all the days it draws.
 - Under a record's name are its `columns`. Over records of any type it always says the type and the status. A day with many

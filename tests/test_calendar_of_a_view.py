@@ -114,8 +114,37 @@ def test_a_month_is_a_link_and_the_months_beside_it_too(yard):
     assert _days(now) == {"12-10": ["Sweep the slip"], "12-11": ["Paint the bollards"]} and later["days"] == {}
     page = html(hub, "una", now)
     assert re.findall(r'href="(/views/t[^"]*)" aria-label="([^"]+)"', page) == [
-        ("/views/t?month1=2026-11", "November 2026"), ("/views/t", "This month, December 2026"), ("/views/t?month1=2027-01", "January 2027")]
+        ("/views/t?month1=2026-11", "November 2026"), ("/views/t", "This month, December 2026"), ("/views/t?month1=2027-01", "January 2027"),
+        ("/views/t?week1=2026-12-07", "As a week, Week of December 7, 2026")]
     assert "Nothing in January 2027." in html(hub, "una", later) and "month1" not in html(hub, "una", now, live=False)
+
+
+def test_a_week_is_a_link_of_its_own(yard):
+    hub, _ = yard
+    v, _ = view_of(hub, {"kind": "calendar", "type": "Chore", "date": "due", "title": "Due"})
+    months = views_calendar.chosen({"week1": "2026-12-10", "month1": "2027-02", "week2": "2026-12-10"}, v)
+    assert months == {1: date(2026, 12, 7)} and views_calendar.span(months[1]) == (date(2026, 12, 7), date(2026, 12, 13))
+    d = viewmod.compute(hub, hub.member("una"), v, None, None, months)[0]
+    page = html(hub, "una", d)
+    assert _days(d) == {"12-10": ["Sweep the slip"], "12-11": ["Paint the bollards"]} and len(_cells(page)) == 7
+    assert re.findall(r'href="(/views/t[^"]*)" aria-label="([^"]+)"', page) == [
+        ("/views/t?week1=2026-11-30", "Week of November 30, 2026"), ("/views/t?week1=2026-12-07", "This week, Week of December 7, 2026"),
+        ("/views/t?week1=2026-12-14", "Week of December 14, 2026"), ("/views/t", "As a month, December 2026")]
+    for first in (DECEMBER, date(2026, 11, 1), date(2027, 2, 1), date(2025, 6, 1)):   # there and back is the same month
+        week = views_calendar.other(first, date(2026, 12, 1))
+        assert views_calendar.other(week, date(2026, 12, 1)) == first
+    assert views_calendar.chosen({"week1": "2026-02-30"}, v) == views_calendar.chosen({"week1": "0001-01-01"}, v) == {}
+
+
+def test_what_has_no_date_is_counted_below(yard):
+    hub, ids = yard
+    before = shown(hub, "una", kind="calendar", type="Chore", date="due")["undated"]
+    make(hub, "Chore", "Some day", ids["Harbour"])
+    d = shown(hub, "una", kind="calendar", type="Chore", date="due")
+    search = shown(hub, "una", kind="calendar", date="due", query="type = Chore")
+    assert d["undated"] == search["undated"] == before + 1 and _days(search) == _days(d)
+    assert f"{before + 1} with no date." in html(hub, "una", d) and "Some day" not in html(hub, "una", d)
+    assert "with no date" not in html(hub, "una", shown(hub, "una", kind="calendar", date="updated"))
 
 
 def test_a_month_of_more_than_it_draws_says_how_many(yard):

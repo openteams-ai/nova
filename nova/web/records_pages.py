@@ -5721,8 +5721,8 @@ class RecordPages:
                 f"</div></div>")
 
     def _view_month(self, req, w, title: str, live: bool) -> str:
-        """A calendar widget's month (``views_calendar.month``), with links to the months beside it: the month is in the address
-        (``month<n>=2026-12``), so it is shared and kept as the page's address is."""
+        """A calendar widget's month or week (``views_calendar.month``), with links to those beside it and to the other of the two: which
+        one is in the address (``month<n>=2026-12``, ``week<n>=2026-12-07``), so it is shared and kept as the page's address is."""
         from .. import views_calendar
         from .month import draw, name_of
         first, today, zone = w["first"], self.hub.engine.now().date(), self.hub.engine.zone()
@@ -5735,19 +5735,28 @@ class RecordPages:
             return (f'<a href="{e(self._view_href(w, r))}">' + (f'<span class="month-at">{e(at)}</span> ' if at else "")
                     + f'{self._key_tag(w, r)}{keep_dates(title)}</a>' + (f'<span class="about">{keep_dates(rest)}</span>' if rest else ""))
 
+        weekly = isinstance(first, views_calendar.Week)
+
         def link(to, words: str, label: str) -> str:
-            q = {k: v for k, v in req["query"].items() if k != f"month{w['place']}"}
-            if to != today.replace(day=1):
+            q = {k: v for k, v in req["query"].items() if k not in (f"month{w['place']}", f"week{w['place']}")}
+            if isinstance(to, views_calendar.Week):
+                q[f"week{w['place']}"] = to.isoformat()
+            elif to != today.replace(day=1):
                 q[f"month{w['place']}"] = f"{to:%Y-%m}"
             href = req.get("shown", req["path"]) + (f"?{urllib.parse.urlencode(q, doseq=True)}" if q else "")
             return f'<a class="btn secondary" href="{e(href)}" aria-label="{e(label)}">{words}</a>'
         nav = ""
         if live:
             before, after = views_calendar.beside(first, -1), views_calendar.beside(first, 1)
-            nav = (f'<nav aria-label="{e(title)}: month">' + link(before, "‹", name_of(before))
-                   + link(today.replace(day=1), "This month", f"This month, {name_of(today)}") + link(after, "›", name_of(after)) + "</nav>")
+            now = views_calendar.week_of(today) if weekly else today.replace(day=1)
+            this, other = "This week" if weekly else "This month", views_calendar.other(first, today)
+            nav = (f'<nav aria-label="{e(title)}: {"week" if weekly else "month"}">' + link(before, "‹", name_of(before))
+                   + link(now, this, f"{this}, {name_of(now)}") + link(after, "›", name_of(after))
+                   + link(other, "Month" if weekly else "Week", f"As a {'month' if weekly else 'week'}, {name_of(other)}") + "</nav>")
         cut = (f'<p class="muted dash-aside">Only the first {len(w["rows"])} of {w["total"]} are drawn.</p>' if w["total"] > len(w["rows"]) else "")
-        none = f"<p class='muted dash-empty'>{e(w.get('empty') or 'Nothing in ' + name_of(first) + '.')}</p>"
+        if n := w.get("undated"):
+            cut += f'<p class="muted dash-aside">{n} with no date.</p>'
+        none = f"<p class='muted dash-empty'>{e(w.get('empty') or 'Nothing in ' + (name_of(first).replace('Week', 'the week') if weekly else name_of(first)) + '.')}</p>"
         return draw(first, {d: [entry(r) for r in rs] for d, rs in w["days"].items()}, today, title=title, nav=nav, empty=none, cut=cut)
 
     def _quick_chips(self, req, w) -> str:
