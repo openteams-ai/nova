@@ -3569,8 +3569,22 @@ class RecordPages:
         return ("<tr><th colspan=2 scope=colgroup class='group'>About the record</th></tr>"
                 f"{self.assignee_row(me, rt, rec, ref)}{self.reporter_row(me, rec, ref)}"
                 f"<tr><th>Followers</th><td>{names or '<span class=muted>No one follows it yet.</span>'}</td></tr>"
-                f"<tr><th>Type</th><td>{e(rt.label)}</td></tr>"
+                f"<tr><th>Type</th><td>{e(rt.label)}</td></tr>{self._screens_row(me, rt, rec)}"
                 f"<tr><th>Last changed</th><td>{self._at(m.get('lastUpdated', ''))}</td></tr>")
+
+    def _screens_row(self, me, rt, rec: dict) -> str:
+        """The record's screens by name, for whoever may change them, and which of them its space chose; nothing for a record that has none
+        but those built from its fields."""
+        hub = self.hub
+        got = hub.screens_of(rt, stored := hub.records.read(rt.id, rec["id"]) or rec) if hub.is_policy_owner(me) else {}
+        if not got:
+            return ""
+        def said(name, sc):
+            by_space = specifications.screen_of(hub, rt, name, stored)
+            sid, title = by_space or rt.shared_screens.get(name), e(sc.title or name)
+            named = f'<a href="/define/screens/{e(sid)}">{title}</a>' if sid else title
+            return f"<li>{e(name)}: {named}{' <span class=muted>(chosen by its space)</span>' if by_space else ''}</li>"
+        return f"<tr><th>Screens</th><td><ul class='plain'>{''.join(said(n, sc) for n, sc in got.items())}</ul></td></tr>"
 
     def _signs_in_words(self, rt, g: dict) -> str:
         """Who signs one signature of a type, and when, as a person reads it: "A document controller signs “I approve

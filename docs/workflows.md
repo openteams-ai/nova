@@ -2573,7 +2573,7 @@ in, in the same dialog, and what they type goes into the record itself:
   shows their tabs, then what the work itself asks. A required field on a later tab stops the move and opens that tab. A way out whose
   screen has nothing for this person still opens no dialog.
 - **By name.** Each record type the workflow can be on opens its own screen of that name, so one workflow asks a tool loan and a tool
-  repair different things. A type that has no screen of that name is refused when the workflow is approved, with the type said, and
+  repair different things, and a tool loan in one space something else than in another ([spaces.md](spaces.md)). A type that has no screen of that name is refused when the workflow is approved, with the type said, and
   so is a later change of a type or a screen that would leave one out.
 - **Chosen by a condition.** In place of one name, `screen` may be a list, of which the first whose `when` holds is asked; the last may
   go without a `when`, as the otherwise. Over 10,000 this way out asks more:

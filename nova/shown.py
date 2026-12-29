@@ -90,9 +90,10 @@ def run_refusal(hub, member: dict, run: dict) -> str | None:
     return why_not(hub, member, str(run.get("record") or ""), str(said(run).get("screen") or ""))
 
 
-def step_problems(hub, wf) -> list[str]:
+def step_problems(hub, wf, look) -> list[str]:
     """Why the screens a workflow's automations show cannot be: each type it can be on has a screen of the name, with something on it
-    a person changes by an edit; the record is open to editing where the way out leads; and whoever it names is a person here."""
+    a person changes by an edit; the record is open to editing where the way out leads; and whoever it names is a person here. ``look``:
+    the screen a type has under a name (``CatalogMixin.screen_for``, or as a space gives it)."""
     out: list[str] = []
     for s in [*wf.steps, *wf.on_cancel]:
         if s.action != "screen.show":
@@ -119,7 +120,7 @@ def step_problems(hub, wf) -> list[str]:
             continue   # (read when it runs: which record it is, or which screen, isn't known before)
         lands = next((e["to"] for e in (wf.shape or {}).get("edges") or [] if e["id"] == s.on_edge), None)
         for rt in hub.types_walked(wf):
-            sc, label = hub.screen_for(rt, name), schema.mid_sentence(rt.label)
+            sc, label = look(rt, name), schema.mid_sentence(rt.label)
             if sc is None:
                 out.append(f"{where}: screen: {rt.label} has no screen {name!r}" + (f" (it has {', '.join(rt.screen_names)})" if rt.screen_names else ""))
             elif not {f["name"] for f in schema.form_fields(rt)} & set(sc.fields):

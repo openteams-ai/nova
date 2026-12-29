@@ -679,7 +679,7 @@ class CatalogMixin:
         started on, not the one in force now (``_on_run_version``): it finishes as it began. A record that follows the
         workflow its type names, or no record, gives ``rt`` itself."""
         rt = self._on_run_version(self._as_followed(rt, rec), rec)
-        return self._asking(rt, rec) if rec and self._asks_by_condition(rt) else rt
+        return self._asking(rt, rec) if rec and (self._asks_by_condition(rt) or self._asks_by_space(rt)) else rt
 
     def _as_followed(self, rt, rec: dict | None):
         """``rt`` with the workflow ``rec`` follows in place of the one it names; ``rt`` where that is the same."""
@@ -848,6 +848,8 @@ class CatalogMixin:
         if not names:
             return rt
         holds = self.screen_conditions(rt.id, rec) if rec and self._asks_by_condition(rt) else None
+        if rec and rec.get("id") and self._asks_by_space(rt):   # (as it is kept: its reader may not be told what it is kept in)
+            rec = self.records.read(rt.id, str(rec["id"])) or rec
         got = {n: self.screen_for(rt, n, rec) for n in names}
         key = ("type asking", id(rt), tuple((n, sc.id, self._sha(sc.source)) if (sc := got[n]) else (n,) for n in names),
                tuple(tuple(screensmod.named_by(t, holds)) for t in rows) if holds else None)
@@ -862,6 +864,10 @@ class CatalogMixin:
     @staticmethod
     def _asks_by_condition(rt) -> bool:
         return any(isinstance(said, list) for t in (rt.lifecycle or {}).get("transition") or () for said in t.get("screens") or ())
+
+    def _asks_by_space(self, rt) -> bool:
+        """Whether some space gives the type another screen under a name a move may ask it by."""
+        return bool(rt.owner and specifications.names_given(self, rt.id))
 
     def screen_conditions(self, rtype: str, rec: dict):
         """Whether a condition a screen is chosen by holds, as a function of it: asked of the record as it is kept, whatever its reader
@@ -2131,6 +2137,13 @@ class CatalogMixin:
             return [{"value": sc.id, "label": sc.title} for sc in sorted(got, key=lambda sc: (sc.title.casefold(), sc.id))]
         return self._worked_out(("kept screens",), work)
 
+    def kept_screen_names(self) -> list[dict]:
+        """What a space may give a screen for, as choices (``{value, label}``): the actions, then each other name that a type it may hold
+        has a screen under."""
+        said = specifications.ACTIONS
+        more = {n for t in self.kept_in_spaces() for n in self.record_type(t).screen_names if n not in said}
+        return [{"value": n, "label": f"{w[:1].upper()}{w[1:]}"} for n, w in said.items()] + [{"value": n, "label": n} for n in sorted(more)]
+
     def given_as(self, sid: str) -> list[str]:
         """The screen specifications in force that give some type the shared screen ``sid``, by reference."""
         return list(dict.fromkeys(g["by"] for g in specifications.screens_given(self) if g["screen"] == sid))
@@ -2152,7 +2165,9 @@ class CatalogMixin:
             decided = schema.decided_by_move(self._asking(rt)) if rt.lifecycle else {}
             out += [schema.UNASKED.format(n) for n, moves in decided.items() if not moves]
         for g in specifications.screens_given(self):   # and those a screen specification gives it
-            if g["type"] == rt.id and (sc := self.screen(g["screen"])) is not None:
+            if g["type"] == rt.id and g["action"] not in (*schema.OPS, *rt.screen_names):
+                out.append(specifications.reason(f"screens: {g['action']}: ", specifications.Of(g["by"]), " gives it a screen under this name, so it keeps one"))
+            elif g["type"] == rt.id and (sc := self.screen(g["screen"])) is not None:
                 out += [specifications.reason(f"the screen {sc.title}, which ", specifications.Of(g["by"]), f" gives it: {p}")
                         for p in screensmod.misfits(rt, g["action"], sc)]
         return out
@@ -2164,12 +2179,33 @@ class CatalogMixin:
         kin = [rt for t in (self.family(wf.record) if wf.record else []) if (rt := self.record_type(t)) is not None and not rt.abstract]
         return [rt for rt in kin if wf.id in self.own_workflows(rt)] or kin
 
+    def given_screen_problems(self, rows: list[dict]) -> list[str]:
+        """What would be wrong with the workflows in force on records that are given these screens (``rows`` of a screen specification that is
+        not in force yet), beside what is wrong with them anyway."""
+        given = {(r["type"], r["action"]): r["screen"] for r in rows if r.get("action") not in schema.OPS}
+        return [f"{wf.title}: {p}" for w in (self.workflows() if given else ()) for wf in [w["workflow"]]
+                if any((rt.id, n) in given for rt in self.types_walked(wf) for n in rt.screen_names)
+                for held in [self._flow_screen_problems(wf)] for p in self._flow_screen_problems(wf, given) if p not in held]
+
     def flow_screen_problems(self, wf) -> list[str]:
+        """``_flow_screen_problems`` on the types' usual screens, then on those each space gives them, said with whose they are."""
+        out = self._flow_screen_problems(wf)
+        by: dict[str, dict] = {}
+        for rt in self.types_walked(wf):
+            for ref, names in specifications.names_given(self, rt.id).items():
+                by.setdefault(ref, {}).update({(rt.id, n): sid for n, sid in names.items()})
+        return out + [specifications.reason(specifications.Of(ref), f": {p}") for ref, given in by.items()
+                      for p in self._flow_screen_problems(wf, given) if p not in out]
+
+    def _flow_screen_problems(self, wf, given: dict | None = None) -> list[str]:
         """Why the screens a workflow asks on its ways out and of its work (``screen``) cannot be: for every type it can be on, the
         record has a screen of that name, which shows something a person gives and whatever the type says the move needs; a field is
         asked once, on the screen or by the work itself; and no move from any state goes round it. Nor may those its automations
-        show (``shown.step_problems``)."""
-        out = shownmod.step_problems(self, wf)
+        show (``shown.step_problems``). ``given``: the shared screens a space gives instead, by (type, name)."""
+        def look(rt, name):
+            sc = self.screen(sid) if (sid := (given or {}).get((rt.id, name))) else None
+            return screensmod.as_shown(rt, name, sc) if sc is not None else self.screen_for(rt, name)
+        out = shownmod.step_problems(self, wf, look)
         asked = screensmod.flow_names(wf)
         if not asked:
             return out
@@ -2182,7 +2218,7 @@ class CatalogMixin:
             on = self._with_workflow_moves(base, None, wf) if base.lifecycle else base
             for where, e, asks in asked:
                 names = list(dict.fromkeys(n for said in asks for n in screensmod.chosen(said)))
-                got = {n: self.screen_for(rt, n) for n in names}
+                got = {n: look(rt, n) for n in names}
                 out += [f"{where}: screen: when reads {p}, and {rt.label} has no such field" for said in asks if isinstance(said, list)
                         for c in said if c.get("when") for p in expr.paths(c["when"])
                         if p.startswith("record.") and p.split(".")[1] not in {"id", "meta", *(f["path"].split(".")[0] for f in rt.fields)}]

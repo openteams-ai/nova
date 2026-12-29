@@ -38,7 +38,7 @@ share one, and two spaces can share one and differ in another:
 |---|---|
 | **Record specification** (`RecordSpecification`) | which types of record the space offers, and in which order: every type a space may hold, or only those listed |
 | **Workflow specification** (`WorkflowSpecification`) | which workflow each type of record follows in the space; a type it does not list follows its usual workflow |
-| **Screen specification** (`ScreenSpecification`) | which screen each type of record is shown on in the space, for a new one, a change and its page; what it does not list is shown on the type's usual screen |
+| **Screen specification** (`ScreenSpecification`) | which screen each type of record is shown on in the space, for a new one, a change and its page, and under any other name the type has a screen by (a `sign-off` that a move asks); what it does not list is shown on the type's usual screen |
 
 Every space has one of each: the form asks for them, and a space is not saved without them.
 
@@ -55,6 +55,11 @@ What follows from them:
 - **A record is shown on the screens its space gives its type**: its page, its forms, a change in a list and its export. Moved to another
   space, it is shown on that one's; what it holds stays, whether a screen shows it or not. A new record's form is the one of the place it was
   opened for: another place chosen on the form does not change what it asks.
+- **A move, a piece of work or an automation that asks a screen by its name** gets the one the record's space gives (core contract 1.168), so
+  one workflow asks a short sign-off in one space and a long one in another, and a record moved between them is asked the other's from then
+  on. A specification is refused when a screen it gives leaves out what a move needs, or gives a name the type has no screen by, and so is
+  a change of the screen, the type or the workflow that would make it so. The record's Details list its screens, and which of them its
+  space chose, for whoever may change them.
 - **A workflow or a screen that a specification gives is not retired**, and neither it nor the type is changed so that the two no longer fit.
 
 - **Standard** is the specification of each kind that Nova brings: every type a space may hold, each on its usual workflow and screens. It names no

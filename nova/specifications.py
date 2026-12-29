@@ -126,7 +126,8 @@ def _workflows_problems(hub, rec: dict) -> list[str]:
 
 
 def _screens_problems(hub, rec: dict) -> list[str]:
-    """Each row gives a type a space may hold a shared screen in force that the type can show for that action."""
+    """Each row gives a type a space may hold a shared screen in force that the type can show for that action, or under a name the type
+    has one by, and then whatever asks for that name there gets what it needs (``CatalogMixin.given_screen_problems``)."""
     rows = _rows(rec, "screens")
     pairs, kept = [(r["type"], r.get("action")) for r in rows], set(hub.kept_in_spaces())
     out = [f"{label(hub, t)} is listed twice for {ACTIONS.get(op, op)}" for t, op in dict.fromkeys(pairs) if pairs.count((t, op)) > 1]
@@ -136,9 +137,12 @@ def _screens_problems(hub, rec: dict) -> list[str]:
             out.append(f"{label(hub, t)} is not a type of record a space may hold")
         elif sc is None:
             out.append(f"{label(hub, t)}: there is no screen {r.get('screen')!r} in force")
+        elif (name := r.get("action")) not in schema.OPS and name not in (names := hub.record_type(t).screen_names):
+            named = [n for n in names if n not in schema.OPS]
+            out.append(f"{label(hub, t)} has no screen named {name!r}" + (f", only {_and(named)}" if named else ""))
         else:
-            out += screensmod.misfits(hub.record_type(t), r.get("action"), sc)
-    return out
+            out += screensmod.misfits(hub.record_type(t), name, sc)
+    return out or hub.given_screen_problems(rows)
 
 
 ACTIONS = {"create": "a new one", "edit": "a change", "view": "its page"}   # what a screen is shown for (``schema.OPS``)
@@ -160,8 +164,7 @@ KINDS: dict[str, Kind] = {k.type: k for k in (
         {"name": "screens", "type": "table", "label": "Screens", "max_rows": MAX_ROWS,
          "help": "what is not listed is shown on the type's usual screen",
          "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True},
-                    {"name": "action", "type": "choice", "label": "For", "required": True, "choices": list(ACTIONS),
-                     "labels": {op: said[:1].upper() + said[1:] for op, said in ACTIONS.items()}},
+                    {"name": "action", "type": "choice", "label": "For", "required": True, "choices_from": "kept-screen-names"},
                     {"name": "screen", "type": "choice", "label": "Screen", "choices_from": "kept-screens", "required": True}]},
     ), _screens_problems, lambda hub: {"about": "Every type of record on its usual screens."}, 922, "Every type on its usual screens"),
 )}
@@ -381,12 +384,23 @@ def workflow_of(hub, rt, rec: dict) -> str | None:
 
 
 def screen_of(hub, rt, name: str, rec: dict) -> str | None:
-    """The shared screen that the specification that holds for ``rec`` gives its type ``rt`` for the action ``name``, or None: its usual one."""
+    """The shared screen that the specification that holds for ``rec`` gives its type ``rt`` for the action ``name``, or under any other
+    name the type has one by (a move's, a piece of work's), or None: its usual one."""
     if not rt.owner or not any(g["type"] == rt.id and g["action"] == name for g in screens_given(hub)):   # (asked for every row of a list)
         return None
     said = says(hub, followed(hub, SCREENS, rec)) or {}
     given = next((r.get("screen") for r in _rows(said, "screens") if r["type"] == rt.id and r.get("action") == name), None)
     return given if given and hub.screen(given) is not None else None
+
+
+def names_given(hub, tid: str) -> dict[str, dict[str, str]]:
+    """What the screen specifications in force give a type under a name other than an action's: ``{by: {name: screen}}``. A move, a piece
+    of work and an automation ask for those (``CatalogMixin.flow_screen_problems``)."""
+    out: dict[str, dict[str, str]] = {}
+    for g in screens_given(hub):
+        if g["type"] == tid and g["action"] not in schema.OPS:
+            out.setdefault(g["by"], {})[g["action"]] = g["screen"]
+    return out
 
 
 def called(hub, ref: str, member: dict | None = None) -> str:
