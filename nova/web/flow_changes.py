@@ -28,6 +28,7 @@ WORDS = {
     **dict.fromkeys(("after", "run_anyway"), "what it waits for"),
     **dict.fromkeys(("internet", "internet_optional", "sources", "sources_for"), "what an agent may search"),
     "when": "only when", "gates": "the gates on it", "reassign_by": "who may reassign it", "scratch": "the scratchpad", "warn": "the warning",
+    "screen": "the screen it asks",
     "moves": "moves by hand", "requires_links": "the links it needs", "label": "name", "open": "the record it opens", "makes": "the record it makes",
 }
 SETTINGS = {"summary": "the summary", "record": "what it is about", "trigger": "how it starts",

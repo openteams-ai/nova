@@ -9579,10 +9579,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Denied(f"{t['label']}: {' and '.join(c['label'] for c in hubs)} change{'s' if one else ''} only "
                              f"through a workflow ({'it is' if one else 'they are'} not edited by hand)")
 
-    def _moved_fields(self, rt, member: dict, run_id: str | None, before: dict, after: dict) -> None:
+    def _moved_fields(self, rt, member: dict, run_id: str | None, before: dict, after: dict, screen=()) -> None:
         """A field marked ``by = "move"`` (a decision a later step makes, and signs) is given by the lifecycle move
         that asks for it, in that move's own write; a workflow step or an import may write it too. A new record or a
-        plain edit that changes it is refused, so what a signed move decided stays as it was signed."""
+        plain edit that changes it is refused, so what a signed move decided stays as it was signed. ``screen``: the fields a way
+        out of its workflow asked of whoever takes it."""
         decided = schema.decided_by_move(rt)
         if not decided or self._by_workflow(member, run_id) or getattr(self, "_upgrading", False):
             return
@@ -9592,7 +9593,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         said = lambda rec, path: [v for v in schema.get(rec, path) if v not in (None, "", [], {})]
         for n, moves in decided.items():
             f = rt.field(n)
-            if said(before, f["path"]) != said(after, f["path"]) and not (t and n in t["asks"]):
+            if said(before, f["path"]) != said(after, f["path"]) and not (t and n in t["asks"]) and n not in screen:
                 raise Invalid(f"{f['label']} is given by the move that asks for it ({' or '.join(moves)}), not "
                               f"written by hand")
 
@@ -10456,9 +10457,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                       _stamp_at: datetime | None = None, imported: dict | None = None,
                       placed: bool = False, _moved: bool = False, _commented: str | None = None,
                       _reply: bool = False, comment_links: list[dict] | None = None,
-                      wrote: dict | None = None, tell: bool = True, _along: tuple | None = None) -> dict:
+                      wrote: dict | None = None, tell: bool = True, _along: tuple | None = None,
+                      _screen: tuple | None = None) -> dict:
         """``_along``: ``(edge, who)``, the way out a run takes its record along with this write (None: a move that is no
         edge's, as where cancelled work goes) and whose act set it going, for the gates (``move_gates``).
+
+        ``_screen``: ``(names, run)``: the change is what ``member`` filled in on a screen of the record as they ended their work in
+        that run (``Engine._write_typed``: they may take that way out, and the screen names those fields). As what a move by hand
+        asks is, it is written by whoever makes the move: in a locked state too, and a field only a move gives. Every other check of
+        a person's change is asked.
 
         ``tell``: False for a write that gives whoever follows the record nothing to look at (the clock's note that it
         looked and found nothing new): they are not told of it, and it is on the track as any other.
@@ -10505,7 +10512,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Denied(web_access.barred_words(member, "change a file", self.answer_only_why(member)))
         elif _reply:  # an agent is let change what its grant says; it writes no record directly, and this is a comment
             self.require_allowed(member, "edit", ("type", rtype), f"reply in a comment of {self.records_words(rtype)}")
-        if member.get("kind") != "automation" and _signature is None and _commented is None and not is_member_type(rt):
+        if member.get("kind") != "automation" and _signature is None and _commented is None and not is_member_type(rt) and not _screen:
             self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id,
                                 action=self._move_list(rt, data) if _moved else "edit")   # a move of the record is the Move list's
         words = self._file_words(rt, data)  # a file's words, read before the transaction
@@ -10553,7 +10560,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._check_number_kept(rt, before, after)
             self._check_stamps_kept(rt, before, after)
             self._workflow_fields(rt, member, run_id, before, after)
-            self._moved_fields(rt, member, run_id, before, after)
+            self._moved_fields(rt, member, run_id, before, after, _screen[0] if _screen else ())
             after = visibility.guard_write(self, member, rt, before, after)  # untouched: kept; changed: refused
             if rt.part_of and schema.first(before, rt.part_of["path"]) != schema.first(after, rt.part_of["path"]):
                 raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} stays part of the record it was made in: "
@@ -10574,6 +10581,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     out = rt.transition(old, new) if old != new else None
                     asked = ([rt.field(n)["path"] for n in out.get("asks", []) if rt.field(n)]
                              if out and out["by"] != "workflow" and not out.get("entry") else [])
+                    if _screen:
+                        asked = [rt.field(n)["path"] for n in _screen[0]]
                     if asked is not None and out and out.get("writes") and out["by"] != "workflow":
                         # and what its code writes: never what the person sent for those fields, but what the code says
                         # (as the move's own write does), so a plain write making the move cannot set them to anything
@@ -10655,7 +10664,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if is_member_type(rt):   # who may, field by field (nova/people.py), in place of the Edit list
                 self._check_member_write(member, rt, ref, before, after, run_id)
             if not _reply:  # a reply in a comment is a comment, which the draft's keepers need not be asked for
-                self._check_edit_by(member, rt, ref, before, after, run_id)
+                self._check_edit_by(member, rt, ref, before, after, run_id if not _screen else _screen[1])
             self._check_record(rt, after, before, member)
             named = self._check_files_named(member, after, before, _files)
             self._check_reversal(rt, before, after)
@@ -10701,6 +10710,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             note = comment.strip()[:500] if comment and comment.strip() else None
             if is_member_type(rt):
                 self._account_follows(ref, before, rec)
+            run_id = run_id or (_screen[1] if _screen else None)
             self._write_version(rt, rec, member, run_id, comment=comment, authors=authors, commented=_commented is not None,
                                 comment_links=comment_links)
             changed = sorted(k for k in set(before) | set(rec) if k != "meta" and before.get(k) != rec.get(k))
@@ -12656,6 +12666,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for p in self._state_problems(wf) if p not in problems]
         problems += [p for p in self._field_problems(wf) if p not in problems]
         problems += [p for p in self.gate_problems(wf) if p not in problems]
+        problems += [p for p in self.flow_screen_problems(wf) if p not in problems]
         problems += [p for p in self._link_problems(wf) if p not in problems]
         problems += [p for p in self._start_field_problems(wf) if p not in problems]
         problems += [p for p in self._same_input_problems(wf) if p not in problems]

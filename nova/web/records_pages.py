@@ -1656,6 +1656,55 @@ class RecordPages:
             return None
         return [{"label": t["label"], "fields": [editable[n] for n in t["fields"] if n in editable]} for t in tabs]
 
+    def _asked_inputs(self, asked: dict[str, dict], tabs: list[dict], rec: dict, me: dict, key: str) -> str:
+        """The controls of what a move, or work as it ends, asks of the record itself: its screens' ``tabs`` (labels and field names),
+        then, under them, whatever else of ``asked`` (name to field) no screen shows."""
+        draw = lambda f: self._input(f, rec, me)  # noqa: E731
+        on = {n for t in tabs for n in t["fields"]}
+        shown = [{"label": t["label"], "fields": [asked[n] for n in t["fields"] if n in asked]} for t in tabs]
+        return self._tabbed(shown, draw, key) + "".join(draw(f) for n, f in asked.items() if n not in on)
+
+    ON_SCREEN = "record:"   # what a dialog for work that asks a screen of the record names its controls with: the work has fields of its own
+
+    def _work_screen(self, me: dict, run: dict, step, outcome: str, kept: dict, error=None) -> str:
+        """The record's screens as whoever ends the work this way fills them in (``Engine.screen_view``), in their tabs, with what the
+        record holds or what was ``kept`` from a form refused; "" when nothing is asked."""
+        view = self.hub.engine.screen_view(me, run, step, outcome)
+        if view is None:
+            return ""
+        rec = self.hub.read_record(me, run["record"], stored=True)
+        rt = self.hub.type_for(self.hub.record_type(run["record"].split("/", 1)[0]), rec)
+        asked = {f["name"]: {k: v for k, v in f.items() if k != "value"} for t in view["tabs"] for f in t["fields"]}
+        typed, sent = rec, self._sent_on_screen(kept)
+        if sent:
+            typed = self._typed(rt, sent, before=rec, only=list(asked))
+        inputs = self._mark_refused(rt, self._asked_inputs(
+            asked, [{"label": t["label"], "fields": [f["name"] for f in t["fields"]]} for t in view["tabs"]], typed, me, f"ask-{step.id}"), error)
+        inputs = re.sub(r'(?<=\s)(name|data-grid)="', rf'\1="{self.ON_SCREEN}', inputs)
+        version = str((rec.get("meta") or {}).get("versionId", ""))
+        return self._req_note(inputs) + inputs + f'<input type="hidden" name="_record_version" value="{e(version)}">'
+
+    def _sent_on_screen(self, form: dict) -> dict:
+        return {k[len(self.ON_SCREEN):]: v for k, v in form.items() if k.startswith(self.ON_SCREEN)}
+
+    def _screen_values(self, me: dict, item: dict, outcome: str, form: dict) -> dict | None:
+        """What a dialog sent for the record's screens (``_work_screen``), by the names of its fields: those changed. None when the
+        work ended this way asks none."""
+        eng = self.hub.engine
+        run, _, step = eng.step_of(item)
+        view = eng.screen_view(me, run, step, outcome)
+        if view is None:
+            return None
+        rec = self.hub.read_record(me, run["record"], stored=True)
+        rt = self.hub.type_for(self.hub.record_type(run["record"].split("/", 1)[0]), rec)
+        return self._changed_values(rt, self._sent_on_screen(form), rec, [f["name"] for t in view["tabs"] for f in t["fields"]])
+
+    def _changed_values(self, rt, form: dict, rec: dict, asked: list[str]) -> dict:
+        """The fields of ``asked`` a form changed, by name."""
+        changes = self._from_form(rt, form, partial=True, before=rec, only=asked)
+        merged = {**rec, **changes}
+        return {n: schema.first(merged, f["path"]) for n in asked if (f := rt.field(n)) and f["path"].split(".")[0] in changes}
+
     def _advanced_off_screen(self, rt, op: str, rec: dict | None = None) -> list[dict]:
         screen = self.hub.screen_for(rt, op, rec)
         shown = set(screen.fields) if screen is not None else set()
@@ -4709,8 +4758,9 @@ class RecordPages:
                 if schema.first(rec, rt.field(n)["path"]) in (None, ""):
                     shown = schema.place(shown, rt.field(n), hub.engine.now().date().isoformat())
         editable = {f["name"] for f in self._editable(rt, moves=True)}
-        inputs = "".join(self._input({**rt.field(a["name"]), "required": a["required"]}, shown, me)
-                         for a in m["asks"] if a["name"] in editable)  # in the transition's order
+        inputs = self._mark_refused(rt, self._asked_inputs(  # in the transition's order, in its screens' tabs
+            {a["name"]: {**rt.field(a["name"]), "required": a["required"]} for a in m["asks"] if a["name"] in editable}, m["tabs"], shown, me,
+            f"move-{rt.id.lower()}"), problem or None)
         inputs += self._move_answer_fields(me, ref, rt, m, form)  # the step the move does: its own fields, one submit
         asked = {a["label"] for a in m["asks"]}
         unasked = [lbl for lbl in m["requires"] if lbl not in asked]
@@ -4858,14 +4908,7 @@ class RecordPages:
                 no = next((x for x in hub.transition_screen(me, ref)["may_not"] if x["to"] == to), None)
                 if no and not (no.get("alone") and f.get("alone")):
                     raise Denied(no["why"])
-            values = {}
-            if asked:
-                changes = self._from_form(rt, f, partial=True, before=rec, only=asked)
-                merged = {**rec, **changes}
-                for n in asked:
-                    fd = rt.field(n)
-                    if fd and fd["path"].split(".")[0] in changes:
-                        values[n] = schema.first(merged, fd["path"])
+            values = self._changed_values(rt, f, rec, asked) if asked else {}
             signature = None
             if t and t.get("sign"):
                 if not f.get("_sign_ok"):

@@ -147,6 +147,8 @@ class FlowDetails:
         if w.fields:
             items.append({"k": "Asks for", "t": _list([f"{f.get('label') or self.human(f['name'])}"
                                                          + (" (required)" if f.get("required") else "") for f in w.fields])})
+        if w.screen:
+            items.append({"k": "Fills in", "t": self._screen_said(ctx, w.screen)})
         for r in w.requires_links:
             items.append({"k": "Needs", "t": f"At least {r['min']} {r['rel']} link" + ("" if r["min"] == 1 else "s")
                                               + (f" from {r['from']}" if r.get("from") else "") + " before it is done"})
@@ -308,11 +310,22 @@ class FlowDetails:
         elif auto and frm and frm["out"] and frm["out"][-1] == e["id"] and len(frm["out"]) > 1:
             cond.append({"k": "Otherwise", "t": "No other way out held, so the record leaves by this one"})
         cond += self._check_items(ctx, e)
+        if e.get("screen"):
+            sections.append({"h": "What it asks", "items": [{"k": "Screen", "t": self._screen_said(ctx, e["screen"])}]})
         if cond:
             sections.append({"h": "Conditions and checks", "items": cond})
         sections.append(self._automations_section(ctx, e, "On the way"))
         return {"kind": "edge", "title": e["label"], "sub": e["id"], "chips": chips, "sections": sections,
                 "auto": auto, "n": len(e.get("do") or [])}
+
+    def _screen_said(self, ctx, name: str) -> str:
+        """A screen of the record, by its name there: its title and the fields it shows, as the workflow's own type has it."""
+        rt = self.hub.record_type(ctx.wf.record) if ctx.wf.record else None
+        sc = self.hub.screen_for(rt, name) if rt is not None else None
+        if sc is None:
+            return f"The record's {name} screen"
+        labels = [rt.field(n)["label"] for n in sc.fields]
+        return f"The record's {name} screen" + (f", {sc.title}" if sc.title else "") + (f": {_list(labels)}" if labels else "")
 
     def _taken_items(self, ctx, e: dict, frm: dict | None, auto: bool) -> list:
         if auto:

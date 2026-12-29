@@ -3362,6 +3362,8 @@ function editor(root, boot) {
         help: auto ? "the record leaves this way when it holds; the last way out may go without, as the otherwise"
           : "a condition on earlier work; without one it is always offered" }),
       text("Help", e, "help", { area: true, rows: 2, help: "shown beside the button" }),
+      auto ? null : text("Screen of the record", e, "screen", { placeholder: "e.g. sign-off",
+        help: "the name of a screen its record has: whoever takes this way fills it in" }),
       el("p", {}, el("button", { type: "button", class: "secondary", onclick: () => addDo(e) }, "+ Automation on the way")),
       removeButton("Remove way out"));
   }
@@ -3421,6 +3423,8 @@ function editor(root, boot) {
       text("Only when", s, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
         help: type === "do" ? "it runs on this way only when this holds" : "a condition on earlier work or what the starter gave; otherwise this work is skipped" }));
     if (kind === "task" || kind === "gate") put(assigneeFields(s, kind, roles), dueFields(s, roles));
+    if (kind === "task" && type === "work") put(text("Screen of the record", s, "screen", { placeholder: "e.g. sign-off",
+      help: "the name of a screen its record has: whoever ends the work fills it in, whichever way it ends" }));
     const blk = s.block && (cat.blocks || {})[s.block];
     if (kind !== "gate" && kind !== "wait" && blocksFor(kind).length) {
       put(el("label", {}, "Use a block",

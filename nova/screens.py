@@ -14,6 +14,11 @@ choices) stays with the field, and who may read or change it with its access sch
 
 Which screen has a name on a record is one question, asked of the hub: ``CatalogMixin.screen_for``. Its answer is a
 ``schema.Screen``, whichever way the type said it, as plain data: tabs, and the names of the type's own fields on each.
+
+Who asks for one by its name: a move of the type (``screen`` on a ``lifecycle.transition``), a way out of its workflow and a piece
+of work (``screen`` on an edge, or on a task: asked whichever way it ends, before the way out's own). A move made by hand along a
+way out asks what that way asks. ``row_asked`` makes a move that names screens one that asks their fields, in their tabs, so
+whatever reads a move's ``asks`` (its dialog, the API, a tool, the checks) needs to know nothing of screens.
 """
 
 from __future__ import annotations
@@ -25,6 +30,7 @@ from .schema import Screen
 from .workflows import DefinitionError
 
 KEYS = {"id", "title", "summary", "tab"}
+ANSWER = "record"   # the key an answer to a piece of work gives the values of the record's screens under (``Engine.complete``)
 RESERVED = ("new", "together")   # words of the addresses its page is under (/define/screens/<id>)
 
 
@@ -65,7 +71,7 @@ def as_shown(rt, name: str, sc: Screen) -> Screen:
     type has no more is left out: approving either says so (``misfits``), and a page never fails for it."""
     seen, tabs = set(), []
     adds = rt.screen_adds.get(name, [])
-    if name != "view":   # one that only a move gives is on that move's form
+    if name in ("create", "edit"):   # one that only a move gives is on that move's form
         adds = [{**t, "fields": [n for n in t["fields"] if (rt.field(n) or {}).get("by") != "move"]} for t in adds]
     for t in [*sc.tabs, *adds]:
         names = []
@@ -86,7 +92,87 @@ def misfits(rt, name: str, sc: Screen) -> list[str]:
     if name == "create":
         out += [f"{n} is required on {rt.label}, so its create screen, {sc.title}, shows it"
                 for n in schema.left_off_create(rt.fields, rt.lifecycle, set(shown))]
+    for t in (rt.lifecycle or {}).get("transition", []):
+        if t.get("screen") == name and (gone := left_out(rt, t, shown)):
+            out.append(f"{', '.join(gone)}: {rt.label} needs {'it' if len(gone) == 1 else 'them'} to move to {t['to']!r}, so its {name} "
+                       f"screen, {sc.title}, shows {'it' if len(gone) == 1 else 'them'}, or the move's own asks do")
     if name in ("create", "edit"):
         out += [f"{n} of {rt.label} is \"by\": \"move\", given only by the move that asks for it, not on its {name} screen, {sc.title}"
                 for n in shown if rt.field(n).get("by") == "move"]
     return out
+
+
+# ------------------------------------------------------------------------------------------------ on a move and on work
+def left_out(rt, t: dict, shown) -> list[str]:
+    """The fields the move ``t`` needs and nothing of it asks: neither ``shown`` (its screens' fields) nor its own ``asks``. Not one
+    every record holds anyway, nor one no person gives."""
+    fill = t["said"]["fill"] if t.get("said") else t.get("fill") or ()
+    return [n for n in fill if n not in shown and not rt.field(n)["required"] and schema.written_by(rt, rt.field(n)) != "workflow"]
+
+
+def named_by(t: dict) -> list[str]:
+    """The names of the screens a move asks: its way out's (``on_ways``: the work's, then the way's), then its own."""
+    return list(dict.fromkeys([*(t.get("screens") or ()), *([t["screen"]] if t.get("screen") else [])]))
+
+
+def asked_by(wf, step, outcome: str = "") -> list[str]:
+    """The names of the record's screens that whoever ends ``step`` this way fills in: the work's own, then the way out's (the edge
+    ``outcome`` names, or the one way out of its state)."""
+    outs = [e for e in (wf.shape or {}).get("edges") or [] if step.at_state and e["from"] == step.at_state]
+    way = next((e for e in outs if e["id"] == outcome), None) if step.outcomes else outs[0] if len(outs) == 1 else None
+    return list(dict.fromkeys(n for n in (step.screen, (way or {}).get("screen")) if n))
+
+
+def flow_names(wf) -> list[tuple[str, dict, list[str]]]:
+    """Where a workflow asks for screens: ``(where, in words, the way out, the names asked on it)``, for each way out that asks any."""
+    works: dict[str, list] = {}
+    for s in wf.steps:
+        if s.at_state and s.screen:
+            works.setdefault(s.at_state, []).append(s)
+    out = []
+    for e in (wf.shape or {}).get("edges") or []:
+        here = works.get(e["from"], [])
+        names = [s.screen for s in here] + ([e["screen"]] if e.get("screen") else [])
+        if names:
+            out.append((" and ".join([f"step {s.id}" for s in here] + ([f"edge {e['id']}"] if e.get("screen") else [])), e, list(dict.fromkeys(names))))
+    return out
+
+
+def on_ways(moves: list[dict], wf) -> list[dict]:
+    """A type's moves (``schema.move_row``), those along a way out of its workflow that asks for screens saying which (``screens``): the
+    move the workflow makes of it, and the one a person makes by hand from the same state to where it leads, which is taken out of a
+    row that leaves other states too. A move from any state (``*``) is no way out of one."""
+    for _, e, names in flow_names(wf):
+        out = []
+        for t in moves:
+            its = t.get("edge") == e["id"] if t["by"] == "workflow" else t["to"] == e["to"] and not t.get("abandon")
+            if e["from"] not in t["from"] or not its or t.get("screens"):
+                out.append(t)
+                continue
+            out.append({**t, "from": [e["from"]], "screens": names})
+            if rest := [f for f in t["from"] if f != e["from"]]:
+                out.append({**t, "from": rest})
+        moves = out
+    return moves
+
+
+def row_asked(rt, t: dict, screens: dict) -> dict:
+    """The move ``t`` of the type ``rt`` asking what its screens show: ``asks`` begins with their fields, those a person gives on a
+    form, ``tabs`` says where each is, and ``fill`` keeps only what no screen asks. ``screens``: name to screen (or None, when the
+    record has none of that name: then it asks nothing). ``said`` is the row as it was, so one made before for another record's screens
+    is made anew."""
+    t = {**t, **t["said"]} if t.get("said") else t
+    found = [sc for n in named_by(t) if (sc := screens.get(n)) is not None]
+    if not found:
+        return t
+    may = {f["name"] for f in schema.form_fields(rt, moves=True)} | set(t["asks"])
+    tabs, seen = [], []
+    for sc in found:
+        for tab in sc.tabs:
+            on = [n for n in tab["fields"] if n in may and n not in seen and n != (rt.lifecycle or {}).get("field")]
+            seen += on
+            if on:
+                tabs.append({"label": tab["label"] or (sc.title if len(found) > 1 else ""), "fields": on})
+    fill = [n for n in t.get("fill") or () if n not in seen]
+    return {**t, "asks": [*seen, *(n for n in t["asks"] if n not in seen)], "tabs": tabs, "fill": fill,
+            "said": {"asks": t["asks"], "tabs": [], "fill": list(t.get("fill") or ())}}

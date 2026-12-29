@@ -1416,7 +1416,7 @@ def move_row(frm, to, *, by, label, asks=(), requires=(), **more) -> dict:
     as parsed, and a move the type's workflow makes (``catalog._with_workflow_moves``). ``asks``: the fields its
     screen asks for; ``requires``: those that must be set once it has moved. ``more``: its ``screen``, ``comment``,
     ``sign``, ``opens`` and ``confirm``, ``main`` (the one drawn as the main button), ``fill`` (of ``asks``, those it only requires: its screen asks for each only
-    while the record holds nothing there), and what marks a move no transition was written for: a workflow's
+    while the record holds nothing there), ``screens`` and ``tabs`` (what its way out asks, and where: ``nova/screens.py``), and what marks a move no transition was written for: a workflow's
     (``edge``, ``entry``), or where ``abandoned`` sends a record whose work is cancelled (``abandon``)."""
     return {"from": list(frm), "to": to, "by": by, "label": label, "screen": None, "asks": list(asks),
             "requires": list(requires), "comment": False, "sign": None, **more}
@@ -1919,9 +1919,9 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
     asked = {n for t in (lc or {}).get("transition", []) for n in t["asks"]}
     if parent is not None:  # its parent's, which a move it drops asked for (``_lifecycle_narrowed``): a field stays
         asked |= {n for t in (parent.lifecycle or {}).get("transition", []) for n in t.get("asks") or []}
-    for n in sorted(moved - asked):
-        problems.append(f"field {n}: \"by\": \"move\" is for a field a lifecycle move asks for (its asks, requires or "
-                        f"screen); no move of the type does")
+    # a screen it shares, or one its workflow asks, may show it: which fields those show is not known here (``CatalogMixin._screen_problems``)
+    elsewhere = bool(doc.get("workflow")) or any(t["screen"] in shared for t in (lc or {}).get("transition", []))
+    problems += [UNASKED.format(n) for n in sorted(moved - asked) if not elsewhere]
     for sc in screens.values():
         forms = [o for o in sc["on"] if o in ("create", "edit")]
         for n in [n for tab in sc["tabs"] for n in tab["fields"] if n in moved] if forms else []:
@@ -3383,6 +3383,9 @@ def screen_tabs(said: list[dict], where: str, problems: list, resolve, into: lis
     return tabs
 
 
+UNASKED = "field {}: \"by\": \"move\" is for a field a lifecycle move asks for (its asks, requires or screen); no move of the type does"
+
+
 def left_off_create(fields: list[dict], lc: dict | None, shown: set) -> list[str]:
     """The required fields a create screen that shows ``shown`` leaves out, which would make every new record fail: not the
     state, which its lifecycle gives, nor a field given by the ones inside it (given and family fill the name)."""
@@ -3461,12 +3464,10 @@ def _screens(doc: dict, fields: list[dict], base_map: dict, lc: dict | None, pro
     for t in (lc or {}).get("transition", []):
         if t["screen"] is not None:
             sc = out.get(str(t["screen"]))
-            if sc is None:
-                shared = isinstance(doc.get("screens"), dict) and t["screen"] in doc["screens"]
-                problems.append(f"lifecycle.transition to {t['to']!r}: there is no screen {t['screen']!r}"
-                                + (" of its own (screen): a move does not open one it shares (screens)" if shared else ""))
-            else:
+            if sc is not None:
                 t["asks"] = [n for tab in sc["tabs"] for n in tab["fields"]] + t["asks"]
+            elif not (isinstance(doc.get("screens"), dict) and t["screen"] in doc["screens"]):   # (one it shares: ``CatalogMixin._asking``)
+                problems.append(f"lifecycle.transition to {t['to']!r}: there is no screen {t['screen']!r}")
         def ok(names):
             out = []
             for n in names:
