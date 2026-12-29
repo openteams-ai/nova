@@ -1746,6 +1746,11 @@ def test_accepting_with_no_released_template_is_not_refused_and_each_submission_
         assert stage(firm, ref_of("SbirPackage", p)) == "template-missing" and not package_docs(firm, ref_of("SbirPackage", p))
     released_submission_template(firm)                                                                   # the general template is not used by itself
     assert all(not p.get("made_from") for p in submissions(firm))
+    # withdrawn there, it has no documents for its SME to go on with: it is not pulled back
+    one = ref_of("SbirPackage", submissions(firm)[0])
+    decide(firm, "priya", one, "sbir-submission", "pick", "withdraw-missing", reason="Not for us")
+    with pytest.raises(Denied, match="Made from has to be filled in"):
+        firm.move_record(firm.member("priya"), one, "drafting", comment="After all")
 
 
 def test_each_submission_s_lead_is_the_person_who_accepted_and_its_sme_the_one_assigned_in_the_table(firm):

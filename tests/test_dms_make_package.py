@@ -105,7 +105,7 @@ def test_a_missing_or_unreleased_template_gives_the_note_and_makes_nothing_not_e
 
 def test_a_package_is_made_from_the_revision_in_force_while_a_newer_one_is_a_draft_and_from_the_newer_once_released(work):
     h, t, folders, rec = work
-    h.update_record(M(h, "sam"), t["template"], {"status": "draft"})                        # Revise: revision 2 begins
+    h.update_record(M(h, "sam"), t["template"], {"status": "draft"}, comment="A new edition")                        # Revise: revision 2 begins
     h.update_record(M(h, "sam"), t["tech"], {"title": "Technical volume, next revision"})   # a changed word in the draft
     first = make(h, rec, {**PARAMS, "title": "While revision 2 is a draft"})
     titles_of = lambda out: {r["title"] for r in map(lambda x: read(h, x), h.owned_below(out["package"]))}

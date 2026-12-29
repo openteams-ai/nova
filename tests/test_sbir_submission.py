@@ -1020,6 +1020,26 @@ def test_it_may_be_withdrawn_with_a_reason_at_every_stage(fielded, firm, where):
     assert read(firm, other)["status"] == "drafting" and running(firm, other)["status"] == "running"      # the other submission goes on
 
 
+def test_a_withdrawn_submission_is_pulled_back_to_its_sme_with_its_documents_and_one_the_agency_had_is_not(fielded, firm):
+    ref = to_stage(firm, fielded["DEMO-C01-01"], "review")
+    docs = documents_of(firm, ref)
+    files = {d: read(firm, d)["file"] for d in docs if read(firm, d).get("file")}
+    withdraw(firm, ref, WHY)
+    ethan = firm.member("ethan")
+    assert refused(lambda: firm.move_record(ethan, ref, "drafting", assign={f"{WF}/finish": "ethan"}))     # it says why
+    firm.move_record(ethan, ref, "drafting", comment="The topic was opened again", assign={f"{WF}/finish": "ethan"}, assign_required=True)
+    assert read(firm, ref)["status"] == "drafting" and stage(firm, ref) == "drafting"
+    steps = running(firm, ref)["steps"]
+    assert steps["find"]["state"] == steps["fill"]["state"] == "skipped"                                   # not made, researched and filled over
+    assert firm.engine.item(item_for(firm, running(firm, ref), "finish"))["assignee"] == "ethan"
+    assert {d: read(firm, d)["file"] for d in files} == files
+    to_review(firm, ref)
+    assert stage(firm, ref) == "review"                                                                    # and it goes on as any other
+    other = to_stage(firm, fielded["DEMO-N02-01"], "with-agency")
+    withdraw(firm, other, WHY)
+    assert not [m for m in firm.transition_screen(firm.member("chloe"), other)["may"]] and read(firm, other)["status"] == "released"
+
+
 @pytest.mark.parametrize("where", ["drafting", "review", "controller"])
 def test_withdrawing_it_withdraws_its_package_and_closes_the_sme_s_task(fielded, firm, where):
     """In drafting, in management's review and with document control: the package is withdrawn with the reason, and nobody is left with a

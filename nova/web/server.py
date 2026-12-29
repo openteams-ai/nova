@@ -124,6 +124,7 @@ from .assignee_pages import AssigneePages
 from .people_pages import PeoplePages
 from .reporter_pages import ReporterPages
 from .deletion_pages import DeletionPages
+from .pull_back_pages import PullBackPages
 from .revision_pages import RevisionPages
 from . import flow_changes, settings_fields, source_words
 from ..groups import GROUP_TYPE
@@ -196,7 +197,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, DeletionPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -361,6 +362,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         self.reporter_routes(R)
         self.deletion_routes(R)
         self.revision_routes(R)
+        self.pull_back_routes(R)
         self.dashboard_routes(R)
         self.structure_routes(R)  # before /define/<kinds>/...
         self.policy_routes(R)
@@ -4447,7 +4449,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                 how = "Once the work is done it moves on" if st["work"] else ""
             else:
                 how = "Nothing leads out of it"
-            ways = "".join(edge_block(edges[x], st.get("automated")) for x in st["out"])
+            ways = "".join([*(edge_block(edges[x], st.get("automated")) for x in st["out"]),
+                            *(edge_block(x) for x in shape.get("pull_backs") or [] if x["from"] == st["id"])])
             mark = ('<span class="wf-mark now">it is here</span>' if st["id"] == marks.get("current") else
                     '<span class="wf-mark">been here</span>' if st["id"] in (marks.get("visited") or ()) else "")
             out.append(f'<div class="wf-state{" visited" if mark else ""}" id="state-{e(st["id"])}">'

@@ -244,6 +244,13 @@
       "to": "withdrawn"
     },
     {
+      "remark": "to: withdrawn by mistake, or wanted again: it is written and released again, and nothing is made from it until then",
+      "id": "pull-back",
+      "label": "Pull back",
+      "from": "withdrawn",
+      "to": "draft"
+    },
+    {
       "remark": "to: proposed while in force: back in force, and the next run walks it",
       "id": "keep",
       "label": "Keep it",

@@ -522,7 +522,8 @@ class RecordWork:
             quiet.append(f"<li>{e(m['why'])}</li>" if m["why"].startswith("Can't ")
                          else f"<li><b>{e(m['label'])}</b>: {e(m['why'])}</li>")
         drop, no_drop = self.drop_offer(me, rt, ref) if rt is not None and rec and not editing else ("", "")
-        quiet += [no_drop] if no_drop else []
+        back, no_back = self.take_back_offer(me, ref) if rt is not None and rec and not editing else ("", "")
+        quiet += [x for x in (no_drop, no_back) if x]
         moved_err = again.get("error") if not again.get("iid") else None
         for f in (rt.references if rt is not None and rec else []):  # a link that reads back (``back``): where it
             to = schema.ref_of(schema.first(rec, f["path"])) if f.get("back") else None  # came from, by its title
@@ -551,6 +552,7 @@ class RecordWork:
             if also:  # beside the stage: the revision in force, the draft beside it, a pass, other work about the record
                 sep = '<span class="wfs-sep muted" aria-hidden="true"> · </span>'  # text readers and copy-paste read two things
                 now += f'<p class="wfs-also small">{sep.join(also)}</p>'
+            now += self.under_note(me, rt, rec) if rec and not editing else ""
         # what is wrong or was refused (the page shows it above the content) and the step of the member's own with what
         # it is read with (under the content); a pass strip or a note alone asks nothing of them
         alerts = [p for p in stuck if p]
@@ -579,7 +581,7 @@ class RecordWork:
         # the words the page says its state in, so that its title does not (``unsaid``)
         states = [html.unescape(x) for h in [*status[:1], *([stopped] if stopped else [])] for x in re.findall(r">([^<>]+)<", h)]
         return {"head": head, "states": states, "now": now, "alerts": "".join(alerts), "open": body, "been": been, "stages": stages, "here": here,
-                "moves": moves, "later": later, "set_aside": "".join(dict.fromkeys([*set_aside, *put_aside, drop])), "act": act, "acts": acts, "screen": screen,
+                "moves": moves, "later": later, "set_aside": "".join(dict.fromkeys([back, *set_aside, *put_aside, drop])), "act": act, "acts": acts, "screen": screen,
                 "quiet": quiet, "at": at, "pieces": steps[-1] if pieces else "", "starts": starts, "ends": "".join(ends), "recap": recap, "stop": stopped,
                 "asks": theirs or any("<button" in x or 'class="btn' in x for x in steps),  # something here is theirs to do
                 "stop_at": stopped_at, "waits": waits, "aside": aside, "hand": hand, "scratch": "".join(scratch)}

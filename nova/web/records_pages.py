@@ -4894,9 +4894,9 @@ class RecordPages:
         typed = (form or {}).get("_comment", "")
         typed = typed if isinstance(typed, str) else ""
         comment = ""
-        if m["comment"] or m["sign"]:
-            comment = (f'<label>Comment<textarea name="_comment" rows="3">{e(typed)}</textarea>'
-                       f'<small>Kept with the move in the record\'s history.</small></label>')
+        if m["comment"] or m["sign"] or m["why"]:   # one that opens a finished record again says why
+            comment = (f'<label>{"Why it is opened again" + REQ if m["why"] else "Comment"}<textarea name="_comment" rows="3"{" required" * m["why"]}>'
+                       f'{e(typed)}</textarea><small>Kept with the move in the record\'s history.</small></label>')
         sign = ""
         if m["sign"]:
             raw = hub.records.read(rt.id, rec["id"]) or rec
@@ -5052,7 +5052,7 @@ class RecordPages:
                 lists = {a["name"] for a in answers if a["type"] == "list"}
                 task = self._form_output({k[len("task:"):]: v for k, v in f.items() if k.startswith("task:")}, lists)
             hub.move_record(me, ref, to, values, signature,
-                            comment=(f.get("_comment") or None) if t and t["comment"] else None,
+                            comment=(f.get("_comment") or None) if t and (t["comment"] or hub.asks_why(rt, t, st)) else None,
                             expected_version=f.get("_version") or None, assign=assign, assign_required=True,
                             answer=task)
         except (Denied, Invalid) as exc:

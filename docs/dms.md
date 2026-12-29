@@ -67,6 +67,10 @@ What a released or reviewed template holds is **locked**, and its page offers no
 kind, New document or add-under (the tree's "+" too). One banner says it: *Locked: part of the template TPL-1, which is released. Revise
 TPL-1 to change it.* (`Hub.package_lock`, `package_lock_words`).
 
+**A withdrawn template comes back** (version 102) by **Pull back** on its page, with a reason: it is a draft again, given to somebody, and
+its number stays. Nothing is made from it until it is released again, as its next revision: the one that was withdrawn is in use for nobody.
+**Revise** on a released template asks why too. A superseded document never comes back, and a discarded draft is restored by its owner.
+
 **Remove folder** (version 83) takes away an empty folder: one in a space, or one in a template or a document package that is a draft. It
 is a button on the folder's page and on its row in the tree, and it is what **Delete…** in the folder's menu does. It is for the Delete
 list of the `documents` scheme, and it asks why. By the API it is `DELETE /api/records/DocumentFolder/<id>` with a `reason` (or the

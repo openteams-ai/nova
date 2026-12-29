@@ -49,7 +49,7 @@ def test_records_of_types_with_other_states_are_open_and_finished_alike(yard):
             assert set(names(shown(hub, "una", columns=["name"], **where))) == want
             assert shown(hub, "una", kind="chart", group_by="owned_by", **where)["total"] == len(want)
     # opened again, it is open again
-    hub.move_record(hub.member("una"), _["Paint the bollards"], "doing")
+    hub.move_record(hub.member("una"), _["Paint the bollards"], "doing", comment="The paint ran")
     assert "Paint the bollards" in names(shown(hub, "una", where="record is open"))
 
 

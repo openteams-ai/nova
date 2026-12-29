@@ -83,6 +83,7 @@ from . import specifications
 from .groups import GROUPS_SEEN, GroupsMixin
 from .people import MEMBER_TYPE, MEMBERS_SEEN, PeopleMixin, is_member_type
 from .deletion import DeletionMixin
+from .pull_back import PullBackMixin
 from .revisions import DropRevisionMixin
 from .assignees import AssigneesMixin
 from .reporters import ReportersMixin
@@ -358,7 +359,7 @@ class _OutsideCalls:
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin, OrderMixin,
           RetypeMixin, HandOverMixin, TypeHandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, AccessEditMixin,
-          DeletionMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, AssigneesMixin, ReportersMixin):
+          DeletionMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, PullBackMixin, AssigneesMixin, ReportersMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None):
@@ -8148,7 +8149,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not released:
             return []
         state = schema.first(raw, path)
-        current = state == live or state in lc.get("revising", [])  # else it has left use: nothing is in force
+        # else it has left use, or was taken out of it and is being written again: nothing is in force
+        current = state == live or state in lc.get("revising", []) and not self.out_of_use(rt, [rid])
         out = []
         for i, span in enumerate(reversed(released)):
             data = self.redact(member, span["last"]["data"])
@@ -8157,7 +8159,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out.append({"number": schema.first(data, rt.version), "version": span["first"], "at": span["at"],
                         "state": "in_force" if current and i == 0 else "superseded", "data": data})
         under_review = state in ((lc.get("comment_by") or {}).get("states") or [])  # sent back, no draft written since
-        if (drafted or under_review) and state != live and current and self.sees_draft(member, ref):
+        if (drafted or under_review) and state != live and (current or state in lc.get("revising", [])) and self.sees_draft(member, ref):
             data = self.redact(member, raw)
             n = schema.first(data, rt.version)
             if drafted and out and n == out[0]["number"]:
@@ -8176,7 +8178,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not lc or not lc.get("in_use"):
             return None
         rec = self.read_record(member, ref, stored=True)
-        if schema.first(rec, lc["path"]) not in lc.get("revising", []):
+        if schema.first(rec, lc["path"]) not in lc.get("revising", []) or self.out_of_use(rt, [rec["id"]]):
             return None  # in use now, or withdrawn (obsolete): nothing older is to be followed
         said = self._said_fn(rt)
         for v in self.record_history(member, ref):
@@ -8221,6 +8223,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         out: dict[str, dict] = {}
         for tid, recs in by_type.items():
             rt, lc = types[tid], types[tid].lifecycle
+            withdrawn = self.out_of_use(rt, [r["id"] for r in recs])
+            recs = [r for r in recs if r["id"] not in withdrawn]
             latest: dict[str, dict] = {}
             for i in range(0, len(recs), 500):
                 for v in self.db.record_versions.find(
@@ -8233,6 +8237,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if row and said(row["data"]) != said(rec):
                     out[f"{tid}/{rec['id']}"] = row
         return out
+
+    def out_of_use(self, rt, rids: list[str]) -> set[str]:
+        """Which of these records of the type, being written again, were taken out of use and have not been in use since (a template that
+        was withdrawn, then pulled back), by id: none of their versions is in force, so nobody works from the one they had."""
+        left = rt.left_use()
+        if not left:
+            return set()
+        path, out = f"data.{rt.lifecycle['path']}", {}
+        for i in range(0, len(rids), 500):
+            for v in self.db.record_versions.find({"type": rt.id, "id": {"$in": rids[i:i + 500]}, path: {"$in": [rt.lifecycle["in_use"], *left]}},
+                                                  sort=[("version", DESC)]):
+                out.setdefault(v["id"], schema.first(v["data"], rt.lifecycle["path"]) in left)   # the newest first
+        return {rid for rid, gone in out.items() if gone}
 
     def in_force_states(self, rows: list[dict]) -> dict[str, str]:
         """``{Type/id: the in_use state}`` for each of these records that is being revised while a version of it is in
@@ -9772,8 +9789,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
           left to do (a run that waits for it, a visit's no-show, goes on to its own ending);
         - else the run takes the step the move finished (a wait's ``until``);
         - and when no run of its workflow is walking it now but the type's ``when`` holds of where it is (a record
-          sent back and revised, or one filed before its type named a workflow), its workflow starts about it again:
-          every pass of a lifecycle that loops is walked."""
+          sent back and revised, or one filed before its type named a workflow), or it was pulled back, its workflow
+          starts about it again: every pass of a lifecycle that loops is walked."""
         owner = rt.workflow["id"]
         if run_id:
             run = self.db.runs.get(run_id)
@@ -9781,7 +9798,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 return  # its own run moved it; a run cancelled part way (its abandoned move) is walked on below
         how = self.state_move_waited_on(rt, ref, rec, t["to"])
         closing = not any(t["to"] in x["from"] for x in rt.lifecycle["transition"]
-                          if "*" not in x["from"] and not x.get("entry"))  # a workflow starting again is no way on
+                          if "*" not in x["from"] and not x.get("entry") and not x.get("pull_back"))  # a workflow starting again is no way on
         runs = [r["id"] for r in self.db.runs.find({"workflow_id": owner, "record": ref, "status": "running"},
                                                    fields=["id"])]
         walked = bool(runs)
@@ -9799,8 +9816,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if walked:
             return  # a run walked it when it moved: that run's own end walks the next pass, if any (``_re_enter``)
         rec = self.records.read(*ref.split("/", 1)) or rec  # as it is now, not as the move wrote it
+        back = self._back_at(rt, owner, t, rec)   # (pulled back by a way of the workflow's own, it goes on there whatever ``when`` says of a new one)
         if getattr(self, "_upgrading", False) or self.record_workflow(rt) != owner \
-                or schema.starts_workflow(rt, rec) != owner \
+                or not (back and t.get("pull_back")) and schema.starts_workflow(rt, rec) != owner \
                 or self.db.runs.find_one({"workflow_id": owner, "record": ref, "status": "running"}, fields=["id"]):
             return
         starter = member if member.get("kind") in ("person", "agent", "service") else \
@@ -9808,7 +9826,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         last = self.db.runs.find_one({"workflow_id": owner, "record": ref}, sort=RUNS_NEWEST,
                                      fields=["id"])
         self.engine.start(starter, owner, record=ref, cause=cause, via_automation=True, on_create=True,
-                          previous=last["id"] if last else None)
+                          previous=last["id"] if last else None, at_state=back)
 
     def _others_follow_move(self, rt, ref: str, member: dict, run_id: str | None, to: str, cause: int) -> None:
         """The record moved: every other run about it (not its own workflow's, not the run that moved it, such as a
@@ -10728,7 +10746,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                          **({"wrote": wrote} if wrote else {})})
             if moved:
                 ev = self.track.append(member, "record.transitioned", ref, cause=ev, run_id=run_id,
-                                       data={"from": moved[0], "to": moved[1],
+                                       data={"from": moved[0], "to": moved[1], **({"pulled_back": True} if rt.pulls_back(*moved) else {}),
                                              **({"comment": comment.strip()} if comment and comment.strip() else {})})
             if clashes:
                 ev = self._note_overbook(member, rt, ref, clashes, over, cause=ev, run_id=run_id)
@@ -10755,7 +10773,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if self.package_types() and (rt.package and moved or governed_by is not None):
                 self._package_follows(member, rt, ref, before, rec, governed_by,
                                       self.package_of(rec, rt) if governed_by is not None else None, ev)
-            self.engine.on_record("transitioned" if moved else "updated", rt, rec, before, member, ev)
+            self.engine.on_record("transitioned" if moved else "updated", rt, rec, before, member, ev,
+                                  event={"pulled_back": True} if moved and rt.pulls_back(*moved) else None)
             self._scope_followed(member, rt, ref, before, rec, ev)
             given = self.given.changed(member, ref, self.assignee_of(before), ev, tell=not imported) \
                 if self.assignee_of(before) != self.assignee_of(rec) and not getattr(self, "_upgrading", False) else ()

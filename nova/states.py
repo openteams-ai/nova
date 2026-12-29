@@ -43,7 +43,10 @@ edges' steps read it, never the conditions, so an edge that changes what they re
 routes the record; on a person's state it says whether the edge is offered. A record type with no state field of its
 own may still be walked: the run keeps where it is (``run["at"]``). A state with no work and no edge out is where the record ends.
 ``terminal = true`` says that the work on the record is finished in the state (``terminal_states``), whatever its tone and whether or
-not an edge leaves it; it holds no work for anyone, though a wait may stand in it. A state may name
+not an edge leaves it; it holds no work for anyone, though a wait may stand in it. An edge out of one with no wait, to a state that is not
+terminal, **pulls the record back** (``shape["pull_backs"]``): no work takes it and no run makes it. Whoever may move the record does, by
+hand, says why and whom its work goes to, and the workflow takes the record up again in the state the edge leads to
+(``nova/pull_back.py``). It may have ``gates``, and has no ``when`` and no automations. A state may name
 several pieces of work, each with its own ``when`` (a critical result's review is urgent): the one that holds is
 done. With ``in_order`` they are done one after the other, people's work and scripts mixed; a task's ``save`` is the script that keeps its
 answer in the state, and with ``subtasks`` the task is done piece by piece there. So a state says where the record is, and never stands for
@@ -179,6 +182,12 @@ def no_edge_leaves(shape: dict) -> list[str]:
     return [st["id"] for st in shape.get("states") or [] if st.get("id") and st["id"] not in out_of]
 
 
+def ways(shape: dict) -> list[dict]:
+    """Every way out a workflow has: its edges, which the work on a state takes, and those by which someone pulls a finished record
+    back (``pull_backs``)."""
+    return [*(shape.get("edges") or []), *(shape.get("pull_backs") or [])]
+
+
 def terminal_states(shape: dict) -> list[str]:
     """The states of a workflow in which the work on its record is finished, in the order it lists them: the ones it marks
     (``"terminal": true``). A state no edge leaves that is not marked counts too: a version from before the mark
@@ -199,6 +208,11 @@ def state_of(wf, step) -> str | None:
     if step.id.endswith(route):
         return step.id[:-len(route)]
     return next((e.get("from") for e in (wf.shape or {}).get("edges") or [] if step.on_edge and e.get("id") == step.on_edge), None)
+
+
+def status_at(shape: dict, state: str, statuses, initial: str | None) -> str | None:
+    """The status of a record at ``state`` of its workflow: that state, or the status it is inside (``status_inside``)."""
+    return state if state in statuses else status_inside(shape, state, statuses, initial)
 
 
 def came_along(shape: dict, stop: str) -> str | None:
@@ -833,6 +847,24 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             problems.append("start: makes is for a workflow about a record (\"record\"), in place of new_record")
         else:
             entry["makes"] = start["makes"]
+    # a way out of a state where the work is finished, which nobody's work takes, pulls the record back: a person's move by hand
+    # (``shape["pull_backs"]``), so it is no step of a run and no part of the way through
+    over = {str(s.get("id", "")): not s.get("work") for s in raw_states if s.get("terminal") is True}
+    pulls = [bool(over.get(e["from"])) and e["to"] in known and e["to"] not in over for e in edges]
+    for i, e in enumerate(edges):
+        if not pulls[i]:
+            continue
+        since = len(problems)
+        for k, says in (("when", "say who may in its gates"), ("do", "put them on the ways out of the state it goes to"),
+                        ("main", "it is never the way on"),
+                        ("screen", "write the move in the type's own lifecycle to have it ask a screen")):
+            if e.pop(k, None):
+                problems.append(f"edge {e['id']}: it pulls a finished record back, which someone does by hand and says why, so it takes "
+                                f"no {k}: {says}")
+        placed(problems, since, "edge", edge_at[i])
+        e.update(when=None, do=[], steps=[], lands=[e["to"]], ends_pass=[])
+    pull_backs = [(e, n) for e, n, back in zip(edges, edge_at, pulls) if back]
+    edges, edge_at = [e for e, back in zip(edges, pulls) if not back], [n for n, back in zip(edge_at, pulls) if not back]
     out_of: dict = {sid: [e for e in edges if e["from"] == sid] for sid in state_ids}
     names = {str(s.get("id", "")): str(s.get("label") or s.get("id", "")) for s in raw_states}
 
@@ -880,7 +912,9 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             problems.append(f"{state_said(sid)}: work is done here, but no edge leads out of it")
         if outs and not ws:
             problems.append(f"{state_said(sid)}: edges lead out of it, but no one works it: give it work, or move the "
-                            f"record on with an automation's diversion instead")
+                            f"record on with an automation's diversion instead" if sid not in over else
+                            f"{state_said(sid)}: the work is finished there (terminal), so a way out of it pulls the record back, to a state "
+                            f"where it is not: {', '.join(e['id'] for e in outs)} leads to one where it is")
         compiled = []
         kinds = {w.get("kind", "task") for w in ws}
         if s.get("terminal") is True and kinds - {"wait"}:
@@ -1087,6 +1121,12 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             if (e["id"], e["to"]) not in loops:
                 lands.setdefault(e["to"], []).append(arrive)
         e["ends_pass"] = sorted({t for (eid, t) in loops if eid == e["id"]})
+    for e, n in pull_backs:   # a state only a pull back leads to: no pass comes to it, but one that takes the record up there (``Engine._take_up_at``)
+        if not lands[e["to"]]:
+            arrive = ARRIVE.format(edge=e["id"])
+            steps.append({"id": arrive, "title": f"Move to {names[e['to']]}", "kind": "automation", "state": e["to"], "after": [], "needs": [],
+                          "on_edge": e["id"], "when": "false", "place": ("edge", n)})
+            lands[e["to"]].append(arrive)
     # the work on each state follows every step that may move the record there
     work_steps = []
     for si, sid in enumerate(state_ids):
@@ -1101,5 +1141,6 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             work_steps.append(w)
     if raw_states and not unmarked and not any(s.get("terminal") for s in shape_states):
         unmarked.append(Problem("state: say of at least one state that the work on the record is finished there (\"terminal\": true)"))
-    shape = {"start": entry, "states": shape_states, "edges": edges, **({"unmarked": unmarked} if unmarked else {})}
+    shape = {"start": entry, "states": shape_states, "edges": edges, **({"pull_backs": [e for e, _ in pull_backs]} if pull_backs else {}),
+             **({"unmarked": unmarked} if unmarked else {})}
     return work_steps + list(routes.values()) + steps, shape

@@ -82,7 +82,7 @@ class MovesMixin:
             raise Invalid(f"{schema.with_article(schema.mid_sentence(rt.label))} is not approved to {schema.mid_sentence(rt.state_label(to))} from where it is")
         why = self.power_refusal(actor, rt.signature(t["sign"]), ref)
         sole = self._alone_data(actor, alone, bool(why)) if self.is_policy_owner(actor) else {}
-        return self._move_record(actor, ref, to, None, {"meaning": t["sign"], "comment": comment, "seen": seen}, comment=comment if t["comment"] else None, _sole=sole)
+        return self._move_record(actor, ref, to, None, {"meaning": t["sign"], "comment": comment, "seen": seen}, comment=comment if t["comment"] or self.asks_why(rt, t, rt.state_of(rec)) else None, _sole=sole)
 
     def power_moves(self, rt, state: str | None) -> list[dict]:
         """The moves out of ``state`` that a power signs: a record there waits for that approval."""
@@ -384,7 +384,8 @@ class MovesMixin:
         on the press or the drop, with no dialog: the record's page, a board and a list all ask this. What a move says
         before it is made (``confirm``) is no part of it: a page puts that as a question. What the move needs is checked
         as it is made, whatever a page showed. ``Engine.asks_first`` says the same of a workflow's edge."""
-        if any(visibility.may_field(self, actor, rt.field(n), write=True) for n in self.move_fields(rt, t, rec)) or t["comment"] or t.get("sign") or t["to"] in rt.lifecycle["gone"]:
+        if any(visibility.may_field(self, actor, rt.field(n), write=True) for n in self.move_fields(rt, t, rec)) \
+                or t["comment"] or t.get("sign") or t["to"] in rt.lifecycle["gone"] or self.asks_why(rt, t, rt.state_of(rec)):
             return True
         opened = self.open_step(rt, ref) if opened is None else opened
         if opened and self.step_makes_move(opened[2], t["to"]) and (
@@ -543,7 +544,7 @@ class MovesMixin:
                         "assign": self.move_assignments(ref, t["to"], actor),
                         "answers": (self.move_answers(actor, ref, t["to"], opened)
                                     if opened and self.step_makes_move(opened[2], t["to"]) else []),
-                        "sign": t.get("sign"), "comment": t.get("comment", False), "forward": t["to"] == forward,
+                        "sign": t.get("sign"), "comment": t.get("comment", False), "why": self.asks_why(rt, t, cur), "forward": t["to"] == forward,
                         **({"does": opened[2].title} if opened and self.step_makes_move(opened[2], t["to"]) else {})})
         return {"state": cur, "state_label": rt.state_label(cur), "may": may, "may_not": may_not}
 

@@ -6332,7 +6332,7 @@ def test_a_role_can_be_allowed_and_withdrawing_the_directive_lifts_it(hub):
     c = _lockbox(hub, ref, withhold_classes=["workshop-service"], allow_roles=["workshop-technician"])
     assert "valueQuantity" in hub.read_record(M(hub, "liam"), obs)
     assert "valueQuantity" not in hub.read_record(M(hub, "noor"), obs)
-    hub.update_record(M(hub, "rana"), f"Consent/{c['id']}", {"status": "withdrawn"})
+    hub.update_record(M(hub, "rana"), f"Consent/{c['id']}", {"status": "withdrawn"}, comment="Ellen lifted it")
     assert "valueQuantity" in hub.read_record(M(hub, "noor"), obs)
 
 

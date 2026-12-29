@@ -892,13 +892,25 @@ class RecordType:
         workflow has (``Hub.stops_of``)."""
         return st is not None and st in ((self.lifecycle or {}).get("terminal") or [])
 
+    def pulls_back(self, old, new) -> bool:
+        """Whether a move from ``old`` to ``new`` pulls the record back: out of a state in which the work on it is finished, to one in
+        which it is not. It always says why (``Hub.asks_why``)."""
+        return self.is_terminal(old) and new is not None and not self.is_terminal(new)
+
+    def left_use(self) -> list[str]:
+        """The states in which a record is out of use, and which a move brings it back from: one that was withdrawn and is pulled back to be
+        written again has no version in force until it is in use again (``Hub.out_of_use``)."""
+        lc = self.lifecycle or {}
+        out = [s for s in lc.get("terminal") or [] if s != lc.get("in_use")] if lc.get("in_use") else []
+        return [s for s in out if any(leaves(lc, t, s) and self.pulls_back(s, t["to"]) and not t.get("entry") for t in lc["transition"])]
+
 
 # A part's address is its owner's, then its slug and its id, to any depth (/clients/7f3a/visits/91c2/notes/44de).
 # A slug is never one of the words that follow a record's address for its own pages and actions, nor one a module's pages follow
 # it with (``hooks.segments``).
 SLUG = re.compile(r"[a-z][a-z0-9-]*")
 RESERVED_SEGMENTS = frozenset({"new", "export", "edit", "move", "sign", "attach", "override", "files", "workflow",
-                               "reschedule", "everything", "link", "unlink", "links", "drop-revision"})
+                               "reschedule", "everything", "link", "unlink", "links", "drop-revision", "take-back"})
 
 
 LANGUAGES = ("javascript",)   # what a text field may say it is written in (``language``): code, shown and edited as code
@@ -1439,10 +1451,13 @@ def leaves(lc: dict | None, t: dict, st) -> bool:
     return st in t["from"] or ("*" in t["from"] and st not in ((lc or {}).get("final") or []))
 
 
-def revising_states(states: list, trans: list, in_use, final=()) -> list:
-    """The states a revision passes through: those with a way back to ``in_use`` (not 'obsolete')."""
+def revising_states(states: list, trans: list, in_use, final=(), finished=()) -> list:
+    """The states a revision passes through: those with a way back to ``in_use`` (not 'obsolete'). One in which the work is
+    ``finished`` is none, though a record may be pulled back from it."""
     if in_use not in states:
         return []
+    final = {*final, *finished} - {in_use}
+    trans = [{**t, "from": [f for f in t["from"] if f == "*" or f not in final]} for t in trans]
     reach, grew = {in_use}, True
     while grew:
         grew = False
@@ -1855,7 +1870,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         in_use = lc.get("in_use")  # the state people work from; while revised, the last such version stays shown
         if in_use is not None and in_use not in states:
             problems.append(f"lifecycle.in_use: {in_use!r} is not one of its states")
-        revising = revising_states(states, trans, in_use, final)
+        finished = lc.get("terminal") or []
+        revising = revising_states(states, trans, in_use, final, finished if _strings(finished) else ())
         drop_revision = _drop_revision(lc.get("drop_revision"), revising, problems)
         tones = _lifecycle_tones(lc.get("tones"), states, problems)
         terminal = lc.get("terminal") or []  # the states in which the work on a record is finished

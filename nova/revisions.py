@@ -29,7 +29,7 @@ class DropRevisionMixin:
         the record (``_opening``) is no part of what was in use."""
         lc = (rt.lifecycle if rt is not None else None) or {}
         says = lc.get("drop_revision")
-        if not says or not rec or rt.state_of(rec) not in says["from"]:
+        if not says or not rec or rt.state_of(rec) not in says["from"] or self.out_of_use(rt, [rec["id"]]):
             return None
         ref = f"{rt.id}/{rec['id']}"
         run, began = self._opening(ref, self._left_use(rt, ref))

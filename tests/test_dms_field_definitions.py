@@ -149,7 +149,7 @@ def file_defs(h, lib, rows, tref, who="sam"):
 
 
 def revise(h, tref, who="sam"):
-    h.update_record(M(h, who), tref, {"status": "draft"})
+    h.update_record(M(h, who), tref, {"status": "draft"}, comment="A new edition")
 
 
 def test_a_package_reads_the_definitions_of_the_revision_it_was_made_from_not_a_later_one(dms, lib):

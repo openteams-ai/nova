@@ -495,6 +495,8 @@ The batch then goes back to assigning. After the accept, each submission runs by
 A submission can always leave its wait:
 
 - **Before release** (the SME in With the SME, management in Management review, document control in With document control): it ends Withdrawn, with a reason shown on the submission as Why it was withdrawn. Its package is withdrawn too (`dms.withdraw-package`, with the same reason), so no one is left with work on it, and the lead and the managers are told. The SME's withdrawal is unsigned; management's and document control's are signed ("I withdraw this submission").
+  - **Pull back** on its page takes it up again, with a reason, by whoever may move submissions: it is With the SME, whose task it is again, with its
+    documents as they were left. It is not made, researched or filled over. One withdrawn in Template missing has no documents, so it stays withdrawn.
 - **After release** (the lead, from Released, to submit or With the agency, unsigned): it ends in Withdrawn after it was submitted (the name of that end is the same when nothing was sent yet), and the result is recorded as withdrawn. The lead and the managers are told. The package was released, so it stays released, and the history says so.
 
 A released submission is never withdrawn by hand outside its workflow: the check `sbir.final-once-released` refuses it, and the workflow's withdrawal asks why (`withdrawn_reason`).
@@ -637,6 +639,7 @@ To see the price on the page of what is still open, name the two cells in each t
 
 ## Changes
 
+- 2026-12-28 (pulling back, #602; module version 19, needs core 1.183): a submission withdrawn before its release has **Pull back** on its page, with a reason: it is With the SME again, with its documents as they were left. One withdrawn in Template missing, or after it was submitted, stays withdrawn.
 - 2026-12-28 (a month's second batch is "-2", #125; module version 17): it is titled "December 2026-2" and the third "December 2026-3", where the second was "December 2026-1" before. The first keeps the plain month. A batch that is there already keeps its title, and a month that has a "-1" goes on with "-3".
 - 2026-12-28 (spaces, #555; module version 16, needs core 1.146 and the dms module at version 100): the spaces the batches, the submissions and the templates are kept in are plain spaces of the module spaces, no longer document spaces. Review this module and dms 100 together: they are upgraded in one go, after spaces is installed ([spaces.md](spaces.md#an-organization-that-had-document-spaces)). Nothing a person may see or do changes.
 - 2026-12-28 (an agent's open changes, #491; module version 15, needs core 1.138 and the dms module at version 98): a submission is not sent to management, approved for the agency or approved for release while a tracked change an agent made is still open in one of its documents. The SME accepts or rejects each while the submission is with them; its page says in which documents they are (see "No approval while an agent's change is open" in [dms.md](dms.md)). A submission under way keeps the workflow it began on.

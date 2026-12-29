@@ -393,6 +393,25 @@ def test_a_stage_says_that_the_work_is_finished_there_by_a_tick_and_a_new_one_wi
         page.until(f"!!{problem}")
 
 
+def test_a_way_to_pull_a_record_back_is_offered_on_a_stage_the_work_is_finished_in(hub):
+    button = "[...document.querySelectorAll('#wf-panel button')].find((b) => b.textContent === {})"
+    with editing(hub) as page:
+        page.until(READY)
+        before = ways(page)
+        page.click(card("s:closed"))
+        assert not page.run(f"!!{button.format(json.dumps('+ Way out'))}")                  # a way out of it is a pull back
+        page.run(button.format(json.dumps("+ Pull back")) + ".click()")
+        page.until("document.querySelector('#wf-panel h2').textContent.startsWith('Pull back')")
+        new = [w for w in ways(page) if w not in before]
+        assert len(new) == 1 and new[0][1:3] == ("Pull back", "closed")
+        to = new[0][3]
+        assert not next(s for s in model(page)["state"] if s["id"] == to).get("terminal")
+        assert "They say why" in page.run("document.querySelector('#wf-panel').textContent")
+        assert not page.run("!!document.querySelector('#wf-panel [data-k=when]')") and not page.run(f"!!{button.format(json.dumps('+ Automation on the way'))}")
+        page.until("document.querySelector('#wf-status .loz')")
+        page.until(READY)                                                                  # and the server takes it as it is
+
+
 def test_delete_removes_the_card_the_focus_is_on_after_asking_and_never_while_typing(hub):
     with editing(hub) as page:
         start = model(page)

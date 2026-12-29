@@ -78,7 +78,7 @@ def test_revise_takes_it_back_to_draft_on_the_same_record_and_the_next_revision_
     release(h, t["template"])
     first = h.record_version(t["template"])
     first_run = open_run(h, "dms-template", t["template"])
-    h.update_record(M(h, "sam"), t["template"], {"status": "draft"})   # Revise
+    h.update_record(M(h, "sam"), t["template"], {"status": "draft"}, comment="A new edition")   # Revise
     rec = read(h, t["template"])
     assert rec["status"] == "draft" and rec["revision"] == 1           # the record is the same; 1 is still the one in use
     assert h.engine.run(first_run["id"])["status"] == "completed"      # a revision is a run
@@ -95,7 +95,7 @@ def test_a_released_template_is_not_changed_by_a_controller_who_wrote_the_revisi
     h = dms
     t = proposal_template(h)
     release(h, t["template"])
-    h.update_record(M(h, "sam"), t["template"], {"status": "draft"})
+    h.update_record(M(h, "sam"), t["template"], {"status": "draft"}, comment="A new edition")
     h.update_record(M(h, "amara"), t["tech"], {"title": "Technical volume, by Amara"})   # the controller writes the revision
     h.update_record(M(h, "sam"), t["template"], {"status": "review"})
     run = open_run(h, "dms-template", t["template"])

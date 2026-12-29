@@ -264,7 +264,7 @@
       "label": "Why it was withdrawn",
       "type": "text",
       "by": "workflow",
-      "show": true,
+      "show": "record.status == 'withdrawn' or record.result == 'withdrawn'",
       "help": "why the submission was withdrawn, before it was submitted or after"
     }
   ]

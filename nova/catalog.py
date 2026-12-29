@@ -35,7 +35,7 @@ from .drawings import DRAWING_TYPE
 from .pack import Pack, forked, parse_skill
 from .people import MEMBER_TYPE
 from .restrictions import Restrictions
-from .states import no_edge_leaves, terminal_states
+from .states import no_edge_leaves, terminal_states, ways
 from .store import ASC, DESC
 from .workflows import DefinitionError, no_comments
 
@@ -91,10 +91,15 @@ def lifecycle_fit(rt: schema.RecordType, wf) -> list[str]:
                  for st in lc["terminal"] if finished and st in has - finished and st not in lc["unmarked"]]
     final = lc.get("final") or []
     closing = (rt.closing or {}).get("states") or []
-    for e in shape.get("edges") or []:  # nothing moves a record out of a final state, its own workflow included
+    problems += [f"edge {e['id']} of the {wf.id} workflow pulls the record back, from one of its states to another: {st!r} is none of them, "
+                 f"only a stop of the workflow" for e in shape.get("pull_backs") or [] for st in (e["from"], e["to"]) if st not in lc["states"]]
+    for e in ways(shape):  # nothing moves a record out of a final state, its own workflow included, and nobody pulls one back
         if e["from"] in final and any(to != e["from"] for to in e.get("lands") or []):
             problems.append(f"lifecycle.final: the {wf.id} workflow's edge {e['id']} moves a record out of "
                             f"{e['from']!r}, which is final")
+        elif e["from"] in lc["gone"]:
+            problems.append(f"lifecycle.gone: the {wf.id} workflow's edge {e['id']} moves a record out of {e['from']!r}, where it is "
+                            f"put aside: it is restored, not moved")
         elif e["from"] in closing and any(to not in closing for to in e.get("lands") or []):
             problems.append(f"closing.states: the {wf.id} workflow's edge {e['id']} moves a record out of "
                             f"{e['from']!r}, where it closes a period: only a signed move reopens it")
@@ -942,6 +947,9 @@ class CatalogMixin:
                                                  **({"entry": True} if not e["from"] else {})))
         for e in wf.shape["edges"]:
             edge_moves(e)
+        for e in wf.shape.get("pull_backs") or []:   # by hand, saying why: unless the type writes the move itself, with what it asks
+            if e["from"] in states and e["to"] in states and uncovered([e["from"]], e["to"]):
+                moves.append(schema.move_row([e["from"]], e["to"], by="anyone", label=e["label"], edge=e["id"], pull_back=True))
         for t in written:
             frm = uncovered(t["from"], t["to"]) if t.get("abandon") else []
             if frm:  # named by its target's words, as its workflow has them
@@ -966,7 +974,7 @@ class CatalogMixin:
         lc.update(transition=moves, labels=labels, tones=tones,
                   # a workflow starting on the record again (its entry) is no way back into use
                   revising=schema.revising_states(states, [t for t in moves if not t.get("entry")], lc.get("in_use"),
-                                                  lc.get("final") or []))
+                                                  lc.get("final") or [], lc["terminal"]))
         merged.lifecycle = lc
         merged.bare_lifecycle = rt.lifecycle  # as the type wrote it: a record that follows another workflow starts here
         defs[key] = merged

@@ -25,7 +25,7 @@ import re
 
 from .. import workflows as wfmod
 from ..schema import a_an
-from ..states import terminal_states
+from ..states import terminal_states, ways
 
 PLACEHOLDER = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
 EMPTY = ([], {}, "", None)
@@ -59,13 +59,13 @@ class FlowDetails:
             return {"start": None, "states": {}, "edges": {}}
         ctx = _Ctx(self, wf)
         into: dict = {}
-        for e in [shape["start"], *shape["edges"]]:
+        for e in [shape["start"], *ways(shape)]:
             for to in e.get("lands") or ([e["to"]] if e.get("to") else []):
                 into.setdefault(to, []).append(e)
         out = {"start": self._start_panel(ctx, shape["start"]), "states": {}, "edges": {}}
         for st in shape["states"]:
             out["states"][st["id"]] = self._state_panel(ctx, st, into.get(st["id"], []))
-        for e in shape["edges"]:
+        for e in ways(shape):
             out["edges"][e["id"]] = self._edge_panel(ctx, e)
         return out
 
@@ -87,13 +87,14 @@ class FlowDetails:
                                                                    else "No one: the record waits here."}]})
         for w in works:
             sections.append(self._work_section(ctx, st, w))
-        ways = []
+        leads = [{"t": e["label"], "s": f"pulls it back to {ctx.state_name(e['to'])}", "pick": f"edge:{e['id']}", "tag": ""}
+                 for e in wf.shape.get("pull_backs") or [] if e["from"] == st["id"]]
         for eid in st["out"]:
             e = ctx.edge(eid)
-            ways.append({"t": e["label"], "s": f"to {ctx.state_name(e['to'])}" + self._edge_how(ctx, st, e),
+            leads.append({"t": e["label"], "s": f"to {ctx.state_name(e['to'])}" + self._edge_how(ctx, st, e),
                          "pick": f"edge:{eid}", "tag": "auto" if st.get("automated") else ""})
-        if ways:
-            sections.append({"h": "Ways out", "items": ways})
+        if leads:
+            sections.append({"h": "Ways out", "items": leads})
         else:
             sections.append({"h": "Ways out", "items": [{"t": "None."}]})
         sections.append({"h": "How it is reached", "items": [
@@ -292,8 +293,9 @@ class FlowDetails:
     def _edge_panel(self, ctx, e: dict) -> dict:
         wf = ctx.wf
         frm = next((s for s in wf.shape["states"] if s["id"] == e["from"]), None)
-        auto = bool(frm and frm.get("automated"))
-        chips = ["automatic" if auto else "a person's move"]
+        back = e in (wf.shape.get("pull_backs") or [])
+        auto = bool(frm and frm.get("automated")) and not back
+        chips = ["pulls it back" if back else "automatic" if auto else "a person's move"]
         if e.get("do"):
             n = len(e["do"])
             chips.append(f"{n} automation{'' if n == 1 else 's'}")
@@ -305,7 +307,9 @@ class FlowDetails:
               if [x for x in e.get("lands") or [] if x != e["to"]] else [])]}]
         if e.get("help"):
             sections.insert(0, {"h": "What it is for", "items": [{"t": e["help"]}]})
-        sections.append({"h": "Who takes it", "items": self._taken_items(ctx, e, frm, auto)})
+        sections.append({"h": "Who takes it", "items": [{"k": "By hand", "t": "Whoever may move the record takes it up again, says why, and picks who "
+                                                                              "has the work it goes back to"}] if back else
+                         self._taken_items(ctx, e, frm, auto)})
         cond = []
         if e.get("when"):
             cond.append({"k": "Automatic only when" if auto else "Offered only when", "t": self._cond(ctx, e["when"], None)[5:]})
@@ -317,7 +321,8 @@ class FlowDetails:
             sections.append({"h": "What it asks", "items": [{"k": "Screen", "t": self._screen_said(ctx, e["screen"])}]})
         if cond:
             sections.append({"h": "Gates, conditions and checks" if e.get("gates") else "Conditions and checks", "items": cond})
-        sections.append(self._automations_section(ctx, e, "On the way"))
+        if not back:
+            sections.append(self._automations_section(ctx, e, "On the way"))
         return {"kind": "edge", "title": e["label"], "sub": e["id"], "chips": chips, "sections": sections,
                 "auto": auto, "n": len(e.get("do") or [])}
 
@@ -581,7 +586,7 @@ class _Ctx:
         self._blocks = self._workflows = self._skills = None
         shape = wf.shape
         self._states = {s["id"]: s for s in shape["states"]}
-        self._edges = {e["id"]: e for e in shape["edges"]}
+        self._edges = {e["id"]: e for e in ways(shape)}
 
     def edge(self, eid):
         return self._edges[eid]

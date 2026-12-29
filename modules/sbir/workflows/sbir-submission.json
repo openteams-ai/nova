@@ -1498,6 +1498,23 @@
           }
         }
       ]
+    },
+    {
+      "remark": [
+        "to: withdrawn before it went to the agency, and wanted again: the SME goes on with the documents as they are. One withdrawn after it was submitted stays so.",
+        "gates: one that was withdrawn while it waited for a template has no documents to go on with"
+      ],
+      "id": "pull-back",
+      "label": "Pull back",
+      "from": "withdrawn",
+      "to": "drafting",
+      "gates": [
+        {
+          "gate": "field-value",
+          "field": "made_from",
+          "is": "filled"
+        }
+      ]
     }
   ]
 }

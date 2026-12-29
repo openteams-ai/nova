@@ -11,12 +11,13 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.151",
+    "requires_core": "1.183",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "18",
+    "version": "19",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "changes": [
+      "19: a submission that was withdrawn before it went to the agency can be pulled back (#602). On its page, Pull back asks why and hands it to the SME again, with its documents as they were; it is not researched or filled over. One withdrawn while it waited for a template has no documents, and one withdrawn after it was submitted stays withdrawn. No stored data changes. Needs core 1.183.",
       "18: the workflows of a month's batch and a submission say who may take each piece of work with gates (#603), in place of not_by and persons_only. Nobody gains or loses a move, and no stored data changes. Needs core 1.151.",
       "17: a month's second batch is titled December 2026-2 and its third December 2026-3 (#125); the second was December 2026-1 before. The first keeps the plain month. A batch that is there already keeps its title, and a month that has a -1 goes on with -3. No stored data changes.",
       "16: its batches and submissions are kept in a space, which is a plain space now and no longer a document space (#555). Review it with dms 100: the two are upgraded in one go. Whether a space holds the SBIR templates is still said on it. Nothing else changes. Needs core 1.146.",

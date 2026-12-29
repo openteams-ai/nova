@@ -2408,6 +2408,8 @@ function editor(root, boot) {
   // whether the work on a record is finished in a state: its author says so (``terminal``). In a version read as it is in force, one
   // from before the mark, a state with no way out counts too (``states.terminal_states``)
   const finishedIn = (s) => s.terminal ?? (ro && !outOf(s.id).length);
+  const rests = (s) => !!s && s.terminal === true && !s.work.length;   // finished, with nothing waiting: a way out of it pulls the record back
+  const pullsBack = (e) => rests(stateById(e.from)) && !!stateById(e.to) && !stateById(e.to).terminal;
   const automated = (s) => s.work.length > 0 && s.work.every((w) => w.kind === "automation" || w.kind === "wait");
   const kindOf = (type, o) => (type === "do" ? "automation" : o.kind || "task");
   // work an agent of this hub could take, as the hub says (Engine.agents_could: an agent holds the role, and may take
@@ -3248,6 +3250,15 @@ function editor(root, boot) {
     place(e);
     sel = { type: "edge", obj: e }; added(`Added a way out from "${stateName(s.id)}" to "${stateName(other.id)}".`);
   }
+  function addPullBack(s) {  // to where the work on it was: the state it came from, else where a record enters
+    const open = (id) => { const x = stateById(id); return x && x !== s && !x.terminal ? x : null; };
+    const other = wf.edge.filter((x) => x.to === s.id).map((x) => open(x.from)).find(Boolean) || open(wf.start.to) || wf.state.find((x) => open(x.id));
+    if (!other) return say("There is no state to pull it back to: add one where the work goes on.");
+    const e = { id: fresh("pull-back", new Set(wf.edge.map((x) => x.id))), label: "Pull back", from: s.id, to: other.id, do: [] };
+    wf.edge.push(e);
+    place(e);
+    sel = { type: "edge", obj: e }; added(`Added a pull back from "${stateName(s.id)}" to "${stateName(other.id)}".`);
+  }
   function addDo(e) {
     const a = { id: fresh("auto", stepIds()), title: "Do it automatically", action: "message.send", params: {} };
     e.do.push(a);
@@ -3384,28 +3395,31 @@ function editor(root, boot) {
       text("Phase", s, "phase", { help: "the stage the record page shows it in, the same words on each state of it; empty: the state is a stage by itself" }),
       text("Help", s, "help", { area: true, rows: 2, help: "shown on the record page" }),
       bool("The work is finished here", s, "terminal", { help: "what waits for the record goes on, and lists count it as done. The state holds no "
-        + "work for anyone. A way out of it takes the record up again" }),
+        + "work for anyone. Someone may pull a record back from it, if you add a way" }),
       el("p", { class: "muted" }, automated(s) ? "Its work is automated, so the record leaves by the first way out whose condition holds."
         : "Its work is a person's (an agent may do a task). A state is worked by people or automated, never both."),
       el("p", {}, el("button", { type: "button", class: "secondary", onclick: () => addWork(s) }, "+ Work"), " ",
-        el("button", { type: "button", class: "secondary", onclick: () => addEdge(s) }, "+ Way out")),
+        rests(s) ? el("button", { type: "button", class: "secondary", onclick: () => addPullBack(s) }, "+ Pull back")
+          : el("button", { type: "button", class: "secondary", onclick: () => addEdge(s) }, "+ Way out")),
       removeButton("Remove state"));
   }
   function edgePanel(e) {
-    const from = stateById(e.from), auto = !!from && automated(from);
-    put(heading(null, "Way out"),
+    const from = stateById(e.from), auto = !!from && automated(from), back = pullsBack(e);
+    put(heading(null, back ? "Pull back" : "Way out"),
+      back ? el("p", { class: "muted" }, "Someone takes up a finished record again by hand. They say why, and pick who has the work it goes back to. "
+        + "Leave this out where a record must never come back.") : null,
       text("Label", e, "label", { help: "the button the person presses, and the history's word for the move" }),
       text("Id", e, "id", { onchange: (v) => renameEdge(e, v), help: "lower-case letters, digits and single dashes" }),
       select("From", e, "from", stateOptions(), { blank: "choose a state", rebuild: true }),
       select("To", e, "to", stateOptions(), { blank: "choose a state", rebuild: true, after: () => place(e) }),
-      text(auto ? "When" : "Offered only when", e, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
+      back && !e.when ? null : text(auto ? "When" : "Offered only when", e, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
         help: auto ? "the record leaves this way when it holds; the last way out may go without, as the otherwise"
           : "a condition on earlier work; without one it is always offered" }),
       text("Help", e, "help", { area: true, rows: 2, help: "shown beside the button" }),
-      auto ? null : screenAsked(e, "the name of a screen its record has: whoever takes this way fills it in"),
+      auto || back ? null : screenAsked(e, "the name of a screen its record has: whoever takes this way fills it in"),
       edgeGates(e, auto),
-      el("p", {}, el("button", { type: "button", class: "secondary", onclick: () => addDo(e) }, "+ Automation on the way")),
-      removeButton("Remove way out"));
+      back ? null : el("p", {}, el("button", { type: "button", class: "secondary", onclick: () => addDo(e) }, "+ Automation on the way")),
+      removeButton(back ? "Remove pull back" : "Remove way out"));
   }
   // ---- gates: what has to hold before a way out is taken, and who may take a piece of work. Each is picked from the library
   // (cat.gates, nova/web/gate_pages.py), set with controls, and said in words; nothing has to be typed that can be picked.
@@ -3688,8 +3702,9 @@ function editor(root, boot) {
     const stage = sel && (sel.type === "state" ? sel.obj : sel.type === "work" ? sel.owner : null);
     const way = sel && (sel.type === "edge" ? sel.obj : sel.type === "start" ? wf.start : sel.type === "do" ? sel.owner : null);
     const items = !wf ? [] : [["A stage", addState],
-      ...(stage ? [[`Work in "${stateName(stage.id)}"`, () => addWork(stage)], [`A way out of "${stateName(stage.id)}"`, () => addEdge(stage)]] : []),
-      ...(way ? [[way === wf.start ? "An automation on the way in" : `An automation on "${edgeName(way)}"`, () => addDo(way)]] : [])];
+      ...(stage ? [[`Work in "${stateName(stage.id)}"`, () => addWork(stage)], rests(stage) ? [`A way to pull it back from "${stateName(stage.id)}"`, () => addPullBack(stage)]
+        : [`A way out of "${stateName(stage.id)}"`, () => addEdge(stage)]] : []),
+      ...(way && !(way.from && pullsBack(way)) ? [[way === wf.start ? "An automation on the way in" : `An automation on "${edgeName(way)}"`, () => addDo(way)]] : [])];
     adder.querySelector("ul").replaceChildren(...items.map(([words, add]) => el("li", {},
       el("button", { type: "button", class: "subtle", onclick: () => { adder.open = false; add(); } }, words))));
   }

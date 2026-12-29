@@ -20,7 +20,7 @@ def _lockbox(hub, ref, **data):
 def _no_directive_in_force(hub):
     for c in hub.records.search("Consent", limit=None):
         if c.get("status") == "active":
-            hub.update_record(M(hub, "rana"), f"Consent/{c['id']}", {"status": "withdrawn"})
+            hub.update_record(M(hub, "rana"), f"Consent/{c['id']}", {"status": "withdrawn"}, comment="Lifted for the test")
     hub.restrictions.reset()
     assert not hub.restrictions.any()
 

@@ -169,15 +169,19 @@ class DeletionMixin:
         return next((n for n in words if n in t["requires"]), words[0] if words else None)
 
     def _check_said_why(self, rt, moved, after: dict, comment: str | None, member: dict, run_id: str | None) -> None:
-        """A move (``(from, to)``, or None) that puts a record aside says why, in its comment or in the field its dialog asks it in.
-        Asked last, of what would be written otherwise; a workflow, an automation and an upgrade are not asked."""
-        if not moved or moved[1] not in (rt.lifecycle.get("gone") or []) or run_id is not None \
+        """A move (``(from, to)``, or None) that puts a record aside, or pulls a finished one back, says why, in its comment or in the
+        field its dialog asks it in. Asked last, of what would be written otherwise; a workflow, an automation and an upgrade are not asked."""
+        aside = bool(moved) and moved[1] in (rt.lifecycle.get("gone") or [])
+        if not moved or not (aside or rt.pulls_back(*moved)) or run_id is not None \
                 or member.get("kind") == "automation" or getattr(self, "_upgrading", False):
             return
-        n = self.why_field(rt, rt.transition(*moved) or {"asks": [], "requires": []})
+        t = rt.transition(*moved) or {"asks": [], "requires": []}
+        n = self.why_field(rt, t)
+        if not aside and n not in t["requires"]:   # words it only offers to ask need not say why
+            n = None
         if not ((comment or "").strip() or n and str(schema.first(after, rt.field(n)["path"]) or "").strip()):
             from .hub import Invalid
-            raise Invalid("Say why it is deleted: the reason is kept with the record.")
+            raise Invalid(f"Say why it is {'deleted' if aside else 'opened again'}: the reason is kept with the record.")
 
     def delete_refusal(self, member: dict, ref: str) -> str | None:
         """Why ``member`` may not delete the record ``ref`` as it is now, as a sentence, or None. The page's dialog asks it
