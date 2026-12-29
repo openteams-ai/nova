@@ -484,6 +484,7 @@ WRITES = {
     ("nova/revisions.py", "DropRevisionMixin.drop_revision"): "what is in use already is the record again, as it was let through then: nothing of the draft is released",
     ("nova/retype.py", "RetypeMixin._retype_type"): "an upgrade's: the type is renamed",
     ("nova/retype.py", "RetypeMixin._rename_what_is_not_records"): "an upgrade's: the type is renamed",
+    ("nova/view_records.py", "ViewRecordsMixin._views_say_types"): "an upgrade's: the views name the type by its new name; a view has no states",
     ("nova/seed_owner.py", "_hand_records"): "an imported organization's records are given their owner",
     ("nova/seed_owner.py", "_hand_assigned"): "who has them, not their state",
     ("modules/dms/pack.py", "upgrade_documents_to_pages"): "an upgrade's",

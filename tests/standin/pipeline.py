@@ -217,6 +217,12 @@ def _settled(x) -> bool:
     return type(x) is list and any(map(_settled, x))
 
 
+def _settled_filter(x) -> bool:
+    """The same of a filter, whose conditions are no expressions but for what an ``$expr`` holds."""
+    return any(_settled(v) if k == "$expr" else any(not _fields(p) or _settled_filter(p) for p in v) if k in ("$and", "$or", "$nor") else
+               type(v) is dict and any(o.startswith("$") for o in v) for k, v in x.items())
+
+
 def _reading(stages: list) -> tuple[set, set]:
     """The fields the server leaves out when it reads the documents for these stages, since they write them before they look at
     them (one that is written then comes last, not where it was); and those of which that isn't sure. Only stages that end in
@@ -250,7 +256,7 @@ def _reading(stages: list) -> tuple[set, set]:
             unsure |= {x.get("localField", "_id").split(".")[0]} - written   # (one whose finds nobody asks for may be left out)
         elif what == "$count":
             ends = True
-        if _settled(x):
+        if _settled_filter(x) if what == "$match" else _settled(x):
             unsure |= now - written
         else:
             read |= now - written

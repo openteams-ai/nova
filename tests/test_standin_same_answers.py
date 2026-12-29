@@ -393,6 +393,18 @@ def test_the_words_a_sort_goes_by_when_asked(empty):
          lambda db: list(db.w.aggregate([{"$match": {"s": {"$gte": "b"}}}, {"$sort": {"s": 1, "_id": 1}}, {"$limit": 9}], collation=by)))
 
 
+def test_a_filter_with_the_start_of_a_word_beside_an_expression(empty):
+    """As a search for words asks, in an order: the conditions beside the ``$expr`` are not read as expressions."""
+    def asked(*conditions, by="$n"):
+        return lambda db: list(db.t.aggregate([{"$match": {"t": "D", "$and": [*conditions], "$expr": {"$gt": ["$n", 1]}}}, {"$set": {"k": by}},
+                                               {"$sort": {"k": 1, "_id": 1}}, {"$limit": 5}, {"$project": {"n": 1, "k": 1}}]))
+    old = {"w": {"$regex": "^old"}}
+    tell(empty, lambda db: len(db.t.insert_many([{"_id": i, "t": "D", "n": 7 - i, "w": w, "o": {"a": i}} for i, w in enumerate(
+        [["older", "x"], ["new"], ["bold"], ["old"], "older", None])]).inserted_ids),
+        asked(old), asked(old, {"w": {"$regex": "^x"}}), asked({"$or": [old, {"_id": {"$in": [1]}}]}, by="$o.a"),
+        asked({"$or": [{"_id": {"$in": [2]}}, {"$and": [old, {"_id": {"$nin": [0]}}]}]}), asked({"$expr": {"$lt": ["$n", 5]}}, old))
+
+
 def test_a_part_of_a_text_put_in_place_of_another(empty):
     """The first place it is found, or none, and nothing where any of the three is missing. (One that is no text fails: the stand-in refuses that.)"""
     def put(input="$s", find="b", replacement="X"):   # noqa: A002
