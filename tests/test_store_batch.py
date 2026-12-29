@@ -261,9 +261,11 @@ def test_a_fixed_action_stays_within_its_round_trips(chores, monkeypatch):
     """Upper bounds, so the gain cannot slip back: a record made under a workflow, then its first step claimed and done. Counted at
     MongoDB (not at the store): each bound is the number measured, with a little room."""
     hub = chores
+    M(hub, "amara")   # which groups are offered is read once after a definition changed, as one just did, and kept: no action's own
     trips = Trips(monkeypatch)
     ref = _chore(hub)
     made, done = _walked(hub, ref, trips)
+    assert trips.reads("roles") == trips.reads("data_classes") == 0
     assert made[0] <= MADE["reads"] and made[1] <= MADE["writes"]
     assert done[0] <= DONE["reads"] and done[1] <= DONE["writes"]
     # the events of an action are sent together, not one trip each (13 trips for 13 events before; the bound is 5)
