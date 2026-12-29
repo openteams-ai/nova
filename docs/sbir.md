@@ -136,10 +136,13 @@ controller who holds no SBIR role cannot release the space's packages. The analy
 - `research_areas` is what each submission is researched in before it is filled, at most 12, in order: an `id` of its own, a `name`, the `questions` to start from, and `words` that help Nova match the area to the solicitation's sections and the template's fields. The openteams overlay has eight. An area taken out is not researched; with none, no submission is. It is set in the overlay's `pack.json`, not in the browser.
 - `criteria_weights` (optional) is what each place in the order of importance weighs when a solicitation names its evaluation criteria without a weight for each: the first number is for the most important, the last also for every place after it. Left out, it is `[3, 2, 1]`. Wherever a score made with these weights is shown, Nova says that they are the organization's own and not the agency's. The criteria are part of the solicitation's profile (its table What the agency scores by): the analyst agent drafts them, and the SBIR lead checks them with the rest. A profile approved before there were criteria has none until a newer one is made.
 - **In the browser.** The module declares these keys' schema (`settings` in its `module.json`): under Settings, **SBIR work** shows
-  `name`, `lead`, `space`, `templates_space` (Template space), the names of a month's two folders (`topics_folder`, `submissions_folder`; Topics
+  `name`, `lead`, `keywords` (Words a topic must name), `programs`, `max_topics` (The most topics a batch holds), `space`, `templates_space` (Template space), the names of a month's two folders (`topics_folder`, `submissions_folder`; Topics
   and Submissions when left empty) and the title of the monthly Word template (`summary_template`; the default
-  above when left empty), and a policy owner proposes a change that another approves. The rest of the table (the API,
-  keywords, programs, the number of topics) stays as the overlay writes it. A folder already made keeps its name: the new name is
+  above when left empty), and a policy owner proposes a change that another approves. What the overlay
+  writes is what holds until then; what is approved on the page stands over it from then on, and the page says of each which of the two holds.
+  The rest of the table (the API, the research areas, the weights of the criteria) stays as the overlay writes it. The agencies are the Agency records
+  as soon as there is one. While none is chosen at all, the form that starts a batch says that it takes the topics of every agency, with links to
+  add one and to this page. A folder already made keeps its name: the new name is
   used for the folders of the months that follow. Nothing of these is fixed in the module's code: it reads the settings, and
   the words above are only what is used when a setting is left empty (the lead is then the one person in the lead group; with
   several, the month is not opened, and the notice says to name one). The spaces the settings name are made when the lead opens the first month (when they are not there), never a second one.

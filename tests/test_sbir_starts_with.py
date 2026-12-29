@@ -10,6 +10,7 @@ from builders.sbir import sbir_code
 from conftest import M, private_to
 from nova import web_access
 from nova.hub import Invalid
+from nova.web.server import App
 from test_module_starts_with import INSTALLER, _install, _lists, hub  # noqa: F401 - hub is the fixture
 
 
@@ -61,3 +62,24 @@ def test_the_agents_are_put_in_their_groups_one_at_a_time(hub):  # noqa: F811
         assert web_access.checked(hub, batch, {group}) == []
     bare = SimpleNamespace(**{**vars(hub.pack), "modules": []})   # a group no module names for agents, with nobody in it, is still said
     assert any("no agent with internet access is in a group" in p for p in web_access.work_problems(batch, {"sbir-analyst"}, bare))
+
+
+def test_which_topics_a_batch_takes_is_said_in_the_browser_and_the_start_says_when_nobody_has(hub):  # noqa: F811
+    owner = _install(hub, "dms", "sbir")
+    app, at, config = App(hub, dev=True), {"cookie": "nova_as=olivia-owner"}, sbir_code(hub).config
+    form = lambda: app.handle("GET", "/start/sbir-batch", at, b"")[2].decode()   # noqa: E731
+    said = form()
+    assert "takes the new topics of every agency, up to 30." in said
+    assert 'href="/records/Agency/new"' in said and 'href="/settings/declared/sbir"' in said
+    row = hub.propose_setting(owner, "sbir", {"keywords": "river gauge\nflood", "programs": ["STTR"], "max_topics": "5"})
+    hub.approve_policy(owner, "setting", "sbir", row["version"], alone="nobody else is here yet")
+    now = config.settings(hub)
+    assert (now["keywords"], now["programs"], now["max_topics"]) == (["river gauge", "flood"], ["STTR"], 5)
+    assert "of every agency that name one of the words it asks for, up to 5." in form()
+    page = app.handle("GET", "/settings/declared/sbir", at, b"")[2].decode()
+    assert page.count("said here") == 3 and "overlay" not in page[page.index('<table class="kv">'):page.index("</table>")]
+    for bad in ("0", "201"):
+        with pytest.raises(Invalid, match="from 1 to 200"):
+            hub.propose_setting(owner, "sbir", {"max_topics": bad})
+    hub.create_record(owner, "Agency", {"name": "River Survey", "identifier": "RS"})
+    assert "every agency" not in form()

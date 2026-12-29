@@ -233,6 +233,22 @@ def guard_review(values, ctx, hub=None):
 
 
 # --------------------------------------------------------------------------------------------------------- the start
+def start_note(values, ctx, hub=None) -> list[dict]:
+    """What the start's form says while the organization has chosen no agency: the batch would hold whatever is open anywhere."""
+    if hub is None:
+        return []
+    try:
+        cfg = _lb().config.settings(hub)
+    except ValueError:   # ``start_allowed`` says that
+        return []
+    if cfg["agencies"]:
+        return []
+    named = " that name one of the words it asks for" if cfg["keywords"] else ""
+    return [{"words": f"No agency is chosen yet, so this batch takes the new topics of every agency{named}, up to {cfg['max_topics']}. Add the "
+                      "agencies your organization looks at first. The words a topic must name, the programs and the most topics are under Settings.",
+             "links": [["/records/Agency/new", "Add an agency"], ["/settings/declared/sbir", "SBIR work, under Settings"]]}]
+
+
 def start_allowed(values, ctx, hub=None) -> list[str]:
     """The start guard of the batch's workflow: only a settings problem is refused, in words, to everyone. There is no limit of one batch a month: a person's start
     opens the month's next run (the clock's own start does nothing when the month has a batch)."""

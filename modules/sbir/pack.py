@@ -336,6 +336,10 @@ def _start_guard(values, ctx, hub=None):
     return lib.guards.start_allowed(values, ctx, hub=hub)   # noqa: F821
 
 
+def _start_note(values, ctx, hub=None):
+    return lib.guards.start_note(values, ctx, hub=hub)   # noqa: F821
+
+
 def _fill_guard(values, ctx, hub=None):
     return lib.fill.guard_fill(values, ctx, hub=hub)   # noqa: F821
 
@@ -349,7 +353,7 @@ def _research_guard(values, ctx, hub=None):
 
 
 GUARDS = {"sbir-review": _review_guard, "sbir-research": _research_guard, "sbir-fill": _fill_guard, "sbir-template": _template_guard,
-          "sbir.start": _start_guard,
+          "sbir.start": _start_guard, "sbir.start-note": _start_note,
           "sbir-improve": lib.changes.guard_changes,
           "sbir-dossier": lib.dossier.guard_dossier,
           "sbir-reviewer": lib.scores.guard_scores,

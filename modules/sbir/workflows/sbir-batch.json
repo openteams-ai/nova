@@ -5,7 +5,8 @@
   "record": "SbirBatch",
   "trigger": {
     "schedule": "monthly 1 09:00",
-    "start_guard": "sbir.start"
+    "start_guard": "sbir.start",
+    "start_note": "sbir.start-note"
   },
   "start": {
     "to": "pending",

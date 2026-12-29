@@ -11,10 +11,10 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.252",
+    "requires_core": "1.254",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "32",
+    "version": "33",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",
@@ -123,6 +123,7 @@
       }
     },
     "changes": [
+      "33: the words a topic must name, the programs and the most topics a batch holds are set on SBIR work, under Settings, as the lead and the space are (#753). What an overlay's file says of them is what holds until the organization approves another value there, and the page says which of the two it is. While no agency is chosen, the form that starts a batch says that it takes topics of every agency. No stored data changes. Needs core 1.254.",
       "32: the module says what its agents' steps read outside: a web search, and Nova's own server of public awards and papers (#753). Installing or upgrading it approves neither: both stand on Settings, Where data goes, until the organization approves them. An organization whose overlay names them keeps what it has, and nothing it stored changes. Needs core 1.252.",
       "31: a space it makes, for the month's work and for the templates, is limited to the SBIR groups on its page, as any record may be (#682), in place of the fields that said so. Where Settings names a space that is there and is open to everyone who may see spaces, the month's work stops and says so, until somebody limits that space; before, the module made it private by itself. A space that is limited already stays as it is. No stored data changes. Review it with spaces 9: the two are upgraded in one go. Needs core 1.238.",
       "30: an organization that installs this module without the groups it needs gets them with it, and who may do what (#753), shown before the install. One that has its own keeps them. No stored data changes. Needs core 1.243.",
@@ -206,8 +207,8 @@
     {
       "key": "sbir",
       "label": "SBIR work",
-      "description": "How the monthly SBIR review is run: who leads it, where its documents are kept, and what each month's folders are called. A change is proposed by one policy owner and approved by another.",
-      "remark": "Only the keys named here are changed in the browser; the rest of organization.sbir (the API address, the keywords, the number of topics, the research areas) stays as the overlay writes it.",
+      "description": "How the monthly SBIR review is run: who leads it, which topics it takes, where its documents are kept, and what each month's folders are called. The agencies it asks are records of their own (Agencies). A change is proposed by one policy owner and approved by another.",
+      "remark": "Only the keys named here are changed in the browser; the rest of organization.sbir (the API address, the research areas, the weights of the criteria) stays as the overlay writes it.",
       "fields": [
         {
           "name": "name",
@@ -220,6 +221,27 @@
           "label": "Default owner",
           "kind": "person",
           "help": "Owns each month's batch and leads its review. They are in the SBIR lead group."
+        },
+        {
+          "name": "keywords",
+          "label": "Words a topic must name",
+          "kind": "words",
+          "help": "A topic is taken when its title or description names one of them. Every topic when left empty."
+        },
+        {
+          "name": "programs",
+          "label": "Programs",
+          "kind": "words",
+          "choices": ["SBIR", "STTR"],
+          "help": "Both when none is ticked."
+        },
+        {
+          "name": "max_topics",
+          "label": "The most topics a batch holds",
+          "kind": "number",
+          "min": 1,
+          "max": 200,
+          "help": "What does not fit is counted on the batch and taken by a later one. 30 when left empty."
         },
         {
           "name": "space",
