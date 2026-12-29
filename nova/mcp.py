@@ -757,8 +757,12 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
     return out
 
 
+# An item's id as an argument: every tool that takes one says so with this, and is asked who it is for (``_answer``)
+ITEM_ID = {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "description": "the item's id"}
+
+
 def _core_tools(member: dict) -> list[dict]:
-    item = {"item": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "description": "the item's id"}}
+    item = {"item": ITEM_ID}
     out = [
         {"name": "list_inbox", "title": "My inbox",
          "description": "The open items you may take, or are working on, and the open records you have that no item is about.",
@@ -1038,6 +1042,8 @@ def _answer(hub, sid: str, member: dict, tool: dict, args: dict, seq: int, how: 
     problems = check_args(asked, {**args, "version": given or "-"} if versioned and isinstance(args, dict) else args)
     if problems:
         raise Invalid("the arguments have problems", problems)
+    if asked["properties"].get("item") == ITEM_ID:   # work that is not theirs to open is as an id that never was
+        hub.engine.item_for(member, args["item"])
     if sid != SETUP:
         args = mcp_names.settled(hub, member, what, target, args, batch)
     if versioned:

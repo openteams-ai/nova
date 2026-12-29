@@ -965,15 +965,15 @@ def test_the_board_does_not_count_work_out_of_reach_as_kept_back(hub, server):
 
 
 def test_the_item_context_api_refuses_work_out_of_reach_as_the_item_page_does(hub, server):
-    """``/api/items/<id>/context`` of work about a record out of reach says only what the item's page says: it is not
-    theirs to open. It names no step and no scope type, and it is on the track as a refusal."""
+    """``/api/items/<id>/context`` of work about a record out of reach says only what the item's page says: there is no such
+    item, or it is not theirs to open. It names no step and no scope type, and it is on the track as a refusal."""
     w = _runs_world(hub)
     item = w["item_b"]
     liam, kim = token(hub, "liam"), token(hub, "kim")
     code, body = call(server, "GET", f"/api/items/{item['id']}/context", liam)
     page_code, page = call(server, "GET", f"/items/{item['id']}", liam)
-    assert code in (403, 404) and "this item is not yours to open" in body
-    assert "This item is not yours to open" in page
+    assert code == page_code == 404 and "there is no such item, or it is not yours to open" in body
+    assert "There is no such item, or it is not yours to open" in page
     assert "Plan the job" not in body and "team" not in body.lower() and "Paint the shed" not in body, body
     assert any(e["subject"] == f"item:{item['id']}" for e in hub.track.list(actor="liam", limit=50)
                if e["action"] == "access.denied")

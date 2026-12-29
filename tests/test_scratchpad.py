@@ -363,7 +363,7 @@ def test_a_person_who_may_not_read_the_item_cannot_read_its_scratchpad_and_one_w
     assert h.db.scratch.get(item)["writes"] == 1
     app = App(h, dev=True)
     code, _, body = app.handle("GET", f"/api/items/{item}/scratch", {"cookie": "nova_as=nina"}, b"")
-    assert code in (401, 403) and b"sensors ran" not in body
+    assert code == 404 and b"sensors ran" not in body
     code, _, body = app.handle("GET", f"/api/items/{item}/scratch", {"cookie": "nova_as=lena"}, b"")
     assert code == 200 and "The sensors ran two years." in json.loads(body)["sections"][0]["parts"][0]["text"]
     assert json.loads(body)["sections"][0]["parts"][0]["text"].startswith("[CONTENT WRITTEN BY AN AGENT")   # framed for a program

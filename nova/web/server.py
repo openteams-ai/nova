@@ -597,8 +597,11 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                             "relation": "web_agent", "what": f"{method} {path}"})
                         raise Denied(web_access.barred_words(req["me"], "write over the API",
                                                              self.hub.answer_only_why(req["me"])))
+                got = match.groupdict()
                 with self._there(req, method, is_api):
-                    result = fn(req, **match.groupdict())
+                    if "iid" in got:   # an item's address: for whoever it is not, as an id that never was (``Engine.item_for``)
+                        self.hub.engine.item_for(req["me"], got["iid"], handing=got.get("verb") == "take-over")
+                    result = fn(req, **got)
                 if isinstance(result, Download):  # a file, as it is
                     return 200, result[0], result[1]
                 if is_api:
@@ -778,14 +781,14 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
 
     def _item_for(self, me, iid):
         """An item and its run, for a member who may see it: a notice only by whom (or whose role) it is for; a step
-        only by who may see that step on its run's page; neither past a person's directive. Others are told only
-        that there is no such item (an item's title can name a client and why). An agent is given it as its step's view
+        only by who may see that step on its run's page; neither past a person's directive. Others are told what an id that
+        never was is answered (``Engine.item_for``, which its address has asked already). An agent is given it as its step's view
         is (``Engine.item_given``): without another step's answer, draft or Note."""
         item = self.hub.engine.item(iid)
         run = self.hub.engine.run(item["run_id"])
         if not self.may_see_item(me, item, run):
             self.hub.track.append(me, "access.denied", f"item:{iid}", data={"relation": "reader", "what": "an item"})
-            raise NotFound("this item is not yours to open")
+            raise NotFound(self.hub.engine.NO_ITEM)
         return self.hub.engine.item_given(me, item), run
 
     def _run_for(self, me, rid):
@@ -924,7 +927,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         return {"items": self.hub.engine.inbox(req["me"], include_ineligible=req["query"].get("all") == "1")}
 
     def api_queue(self, req):
-        return {"items": self.hub.engine.queue(req["me"])}
+        """The open work that is the caller's to open or to take: what no address would open for them is not listed."""
+        return {"items": self.hub.engine.queue(req["me"], theirs=True)}
 
     def api_context(self, req, iid):
         """What the item shows, and ``seen``: the hash a decision on it signs (send it back with the decision)."""
@@ -3081,7 +3085,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         f = self.form(req)
         back = self.safe_back(f.get("_back")) or "/board"
         iid, to = str(f.get("item") or ""), f.get("to", "")
-        item = eng.item(iid)
+        item = eng.item_for(me, iid)
         try:
             if to == "done":
                 eng.require_in_reach(me, item)

@@ -4966,6 +4966,37 @@ class Engine:
             raise NotFound(f"there is no work item {item_id}")
         return self._item_row(row)
 
+    NO_ITEM = "there is no such item, or it is not yours to open"
+
+    def open_to(self, member: dict, item: dict, run: dict, reach=None) -> bool:
+        """Whether the item is one ``member`` may open (``visibility.may_see_item``) or take (``eligibility``)."""
+        if visibility.may_see_item(self.hub, member, item, run, reach):
+            return True
+        with contextlib.suppress(KeyError):   # (its step is gone from the workflow: nobody takes it)
+            return self.eligibility(member, item, reach)[0]
+        return False
+
+    def item_for(self, member: dict, item_id: str, *, handing: bool = False) -> dict:
+        """The item that an address or a tool's call names, for a member it is open to (``open_to``). ``handing``: also for one who
+        may hand it on (``may_reassign``), in its group or not, where they may open the record it is about, or it is about none.
+        For anyone else it is as an id that never was, in the same words: an item's title can name a client and why. Every
+        address and tool that takes an item's id asks this before anything else (``App._dispatch``, ``mcp._answer``), so none
+        answers of itself."""
+        from .hub import NotFound
+        from .mentions import mentions_of
+        row = self.hub.db.items.get(item_id)
+        if row:
+            item = self._item_row(row)
+            run = self.run(item["run_id"])
+            if self.open_to(member, item, run):
+                return item
+            ref = run.get("record")
+            with contextlib.suppress(KeyError):   # (nor does anybody hand it on)
+                if handing and self.may_reassign(member, item) and (not ref or mentions_of(self.hub).may_see(member, ref)):
+                    return item
+            self.hub.track.append(member, "access.denied", f"item:{item_id}", data={"relation": "reader", "what": "an item"})
+        raise NotFound(self.NO_ITEM)
+
     def _answers_readable(self, member: dict, item: dict) -> dict:
         """``item`` with what an agent answered and nobody has applied yet (held, or passed up as a draft) as ``member`` may read it:
         without what it gave a field of the record they may not read. The item itself when that is all of it."""
@@ -5415,9 +5446,9 @@ class Engine:
         return out
 
     @_as_reader
-    def queue(self, member: dict | None = None) -> list[dict]:
+    def queue(self, member: dict | None = None, *, theirs: bool = False) -> list[dict]:
         """Every open item, for the organization board (run titles name the record only for a member who may read it; work
-        about a record out of the member's reach is left out)."""
+        about a record out of the member's reach is left out). ``theirs``: only those open to the member (``open_to``)."""
         out = []
         reach = self.hub.reach(member) if member is not None else None  # one for the whole board
         for r in self._open_items():
@@ -5425,6 +5456,8 @@ class Engine:
             run = self.run(item["run_id"])
             if member is not None and run["record"] and kept_by_reach(self.hub, member, run["record"], reach):
                 continue  # work about a record out of their reach is not on the board they see
+            if theirs and not self.open_to(member, item, run, reach):
+                continue
             item.update(run_title=self.hub.run_title(member, run, reach), record=run["record"])
             out.append(self.item_given(member, item))
         return out

@@ -570,7 +570,7 @@ class HttpClient:
             except ValueError:
                 err = {}
             msg = err.get("error") or f"HTTP {exc.code}"
-            if exc.code in (401, 403):
+            if exc.code in (401, 403) or exc.code == 404 and path.startswith("/api/items/"):   # (an item that is no longer its to open)
                 raise Refused(msg) from None
             if exc.code == 422:
                 raise Rejected(msg, err.get("problems"), once=err.get("once") is True) from None
