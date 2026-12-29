@@ -364,7 +364,7 @@ def test_a_policy_owner_installs_modules_from_the_modules_page(hub, server):
     assert call(server, "GET", "/modules/no-such-module", token(hub, "rana"))[0] == 404
     _modules(hub, server)
     page = call(server, "GET", "/modules", token(hub, "rana"))[1]
-    assert page.count("installed, running</span>") == 1  # dms: the workshop is the organization, not a module
+    assert page.count("installed, running</span>") == 2  # dms, and spaces, which every organization has: the workshop is the organization, not a module
     code, page = call(server, "GET", "/modules/dms", token(hub, "rana"))
     assert code == 200 and "nothing to upgrade" in page
     code, _ = call(server, "POST", "/modules/dms/remove", token(hub, "rana"), form={"reason": "trial over"})
