@@ -888,26 +888,29 @@ def _notes_part(zf, sheet: str) -> str | None:
     return next((path for t, path in filetext._rels(zf, sheet).values() if t.endswith("/comments")), None)
 
 
-def _refs_noted(zf, part: str | None) -> set[str]:
+def notes_on(zf, sheet: str) -> dict[str, str]:
+    """The words of the notes of one sheet part, by cell (``"B7"``). ``ValueError`` for notes that cannot be read, which cannot be added to."""
+    part = _notes_part(zf, sheet)
     if part is None or part not in zf.namelist():
-        return set()
+        return {}
     root = filetext._xml(zf, part)
-    if root is None:  # notes that cannot be read cannot be added to
+    if root is None:
         raise ValueError(f"{part} could not be read")
-    return {(c.get("ref") or "").upper() for c in root.iter("{%s}comment" % _SS)}
+    return {(c.get("ref") or "").upper(): "".join(t.text or "" for t in c.iter("{%s}t" % _SS)) for c in root.iter("{%s}comment" % _SS)}
 
 
-def noted_cells(data: bytes, sheets) -> set[tuple[str, str]]:
-    """The cells of the sheet parts ``sheets`` that have a note already: ``{(sheet part, "B7")}``."""
+def cell_notes(data: bytes, sheets) -> dict[tuple[str, str], str]:
+    """The words of the notes the cells of the sheet parts ``sheets`` have: ``{(sheet part, "B7"): words}``."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
-            return {(s, ref) for s in set(sheets) for ref in _refs_noted(zf, _notes_part(zf, s))}
+            return {(s, ref): words for s in set(sheets) for ref, words in notes_on(zf, s).items()}
     except zipfile.BadZipFile:
         raise ValueError("the file could not be read") from None
 
 
-def _with_legacy_drawing(xml: str, rid: str) -> str:
-    """The sheet's XML with its ``legacyDrawing`` in the place the schema gives it among the worksheet's children."""
+def place_in_sheet(xml: str, after: set[str]) -> tuple[int, str, re.Match]:
+    """``(where, prefix, the worksheet's own tag)``: where a new child of the worksheet goes in the sheet's XML so that it stands before
+    the first of those the schema puts after it (``after``), and the prefix of the worksheet's tags."""
     depth, at, prefix, root, held = 0, None, "", None, None
     for m in _XML_TAGS.finditer(xml):
         if m.group(2) is None:
@@ -922,12 +925,12 @@ def _with_legacy_drawing(xml: str, rid: str) -> str:
         if depth == 0:
             root, prefix = m, m.group(2)[:-len(name)]
         elif depth == 1:
-            if name in _AFTER_LEGACY:
+            if name in after:
                 at = m.start()
                 break
             held = m.start() if name == "AlternateContent" else None
         elif held is not None and name not in ("Choice", "Fallback"):
-            if name in _AFTER_LEGACY:
+            if name in after:
                 at = held
                 break
             held = None
@@ -935,6 +938,12 @@ def _with_legacy_drawing(xml: str, rid: str) -> str:
             depth += 1
     if root is None or at is None:
         raise ValueError("a sheet is not well-formed")
+    return at, prefix, root
+
+
+def _with_legacy_drawing(xml: str, rid: str) -> str:
+    """The sheet's XML with its ``legacyDrawing`` in the place the schema gives it among the worksheet's children."""
+    at, prefix, root = place_in_sheet(xml, _AFTER_LEGACY)
     xml = xml[:at] + f'<{prefix}legacyDrawing r:id="{rid}"/>' + xml[at:]
     if "xmlns:r=" not in root.group(0):
         end = root.end() - 1
@@ -1060,7 +1069,7 @@ def add_cell_notes(data: bytes, notes: list[tuple[str, str, str]], author: str) 
                 skipped += [(sheet, ref) for ref, _ in wanted]
                 continue
             part = _notes_part(zf, sheet)
-            taken = _refs_noted(zf, part)
+            taken = set(notes_on(zf, sheet))
             fresh: list[tuple[str, str]] = []
             for ref, words in wanted:
                 if not words or not _CELL.fullmatch(ref) or ref in taken:
@@ -1125,3 +1134,54 @@ def add_cell_notes(data: bytes, notes: list[tuple[str, str, str]], author: str) 
             types = _into(types, "Types", lambda p: f'<{p}Default Extension="vml" ContentType="{_VML_TYPE}"/>')
         changed["[Content_Types].xml"] = types.encode()
     return rewrite(data, changed), skipped
+
+
+def reword_notes(data: bytes, words: dict[tuple[str, str], str]) -> bytes:
+    """The workbook with the note on each cell of ``words`` (``{(sheet part, "B7"): words}``, a cell that has one) saying those words, by the
+    author it had and as plain text; one given no words is gone, with the shape Excel shows it in."""
+    changed: dict[str, bytes] = {}
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        for sheet in dict.fromkeys(s for s, _ in words):
+            mine = {ref: clean(w) for (s, ref), w in words.items() if s == sheet}
+            part = _notes_part(zf, sheet)
+            xml = _part(zf, part) if part else None
+            if xml is None:
+                raise ValueError("the workbook's notes could not be read")
+
+            def one(m):
+                ref = re.search(r"""\sref=["']([^"']*)["']""", m.group(3))
+                said = mine.get(ref.group(1).upper()) if ref else None
+                if said is None:
+                    return m.group(0)
+                p = m.group(2)
+                text = f'<{p}text><{p}t xml:space="preserve">{xml_escape(said)}</{p}t></{p}text>'
+                return m.group(1) + re.sub(rf"<{p}text(?=[\s/>])[^<>]*?(?:/>|>.*?</{p}text>)", lambda _: text, m.group(4), count=1, flags=re.S) \
+                    + f"</{p}comment>" if said else ""
+            changed[part] = re.sub(r"(<((?:[A-Za-z_][\w.-]*:)?)comment(\s[^<>]*)>)(.*?)</\2comment>", one, xml, flags=re.S).encode()
+            gone = {_cell_of(ref) for ref, said in mine.items() if not said}
+            drawing = next((path for t, path in filetext._rels(zf, sheet).values() if t.endswith("/vmlDrawing")), None)
+            vml = _part(zf, drawing) if gone and drawing else None
+            if vml is None:
+                continue
+
+            def shape(m):
+                row, col = (re.search(rf"<x:{n}>\s*(\d+)\s*</x:{n}>", m.group(0)) for n in ("Row", "Column"))
+                is_note = 'ObjectType="Note"' in m.group(0) and row and col
+                return "" if is_note and (int(col.group(1)) + 1, int(row.group(1)) + 1) in gone else m.group(0)
+            changed[drawing] = re.sub(r"<v:shape\b.*?</v:shape>", shape, vml, flags=re.S).encode()
+    return rewrite(data, changed) if changed else data
+
+
+def mark_notes(data: bytes, lines: dict[tuple[str, str], str], done, mark: str) -> tuple[bytes, set[tuple[str, str]]]:
+    """The workbook with a line that starts with ``mark`` in the note on each cell of ``lines`` (``{(sheet part, "B7"): line}``): a new note by
+    Nova, or the first line of the note the cell has. The cells ``done`` lose such a line from theirs; a note with nothing else in it is gone.
+    Returns ``(file, the cells whose note holds the mark)``; a workbook whose notes cannot be read or written comes back as it was, with none."""
+    try:
+        held = cell_notes(data, {s for s, _ in [*lines, *done]})
+        words = {c: "\n".join(t for t in held[c].split("\n") if not t.startswith(mark)) for c in done if mark in held.get(c, "")}
+        words |= {c: f"{line}\n{held[c]}" for c, line in lines.items() if c in held and mark not in held[c]}
+        made = reword_notes(data, words) if words else data
+        made, skipped = add_cell_notes(made, [(*c, line) for c, line in lines.items() if c not in held], "Nova")
+    except ValueError:
+        return data, set()
+    return made, set(lines) - set(skipped)
