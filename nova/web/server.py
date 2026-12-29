@@ -7513,6 +7513,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
             w.writerow(["when", "who", "name", "kind", "action", "record", "how", "event"])
             from ..export import csv_cell as cell  # a spreadsheet must not read a name as a formula
             for r in rows:
+                if re.match(r"(work item item|run run)-", str(r["how"])) and "<a " not in (said := self._how(r["how"], me, report=True)):
+                    r = {**r, "how": html.unescape(said)}   # work they may not open: in the page's words, with no id of it
                 w.writerow([cell(r[k]) for k in ("at", "who", "name", "kind", "action", "record", "how", "seq")])
             name = re.sub(r"[^\w.-]", "_", subject)
             return ({"Content-Type": "text/csv; charset=utf-8",
@@ -7521,7 +7523,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                 "signed": "Signed"}
         trs = "".join(f'<tr><td class="muted">{self._at(r["at"])}</td><td>{self.who(r["who"])}</td>'
                       f'<td>{e(what.get(r["action"].split(".")[-1], what.get(r["action"], self.human(r["action"]))))}'
-                      f'</td><td>{self.record_link(r["record"]) if r["record"] else ""}</td><td>{self._how(r["how"], me)}</td>'
+                      f'</td><td>{self.record_link(r["record"]) if r["record"] else ""}</td><td>{self._how(r["how"], me, report=True)}</td>'
                       f'<td><a href="/track/{r["seq"]}">#{r["seq"]}</a></td></tr>' for r in rows)
         table = ("<div class='tablewrap'><table><thead><tr><th scope='col'>When</th><th scope='col'>Who</th>"
                  "<th scope='col'>What</th><th scope='col'>Record</th><th scope='col'>How</th>"
@@ -7569,21 +7571,22 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                  "withheld": "Opened it (withheld)", "chat": "In a chat", "mcp": "Through a connection (MCP)",
                  "key": "Found it by its key"}
 
-    def _how(self, how, me: dict | None = None) -> str:
+    def _how(self, how, me: dict | None = None, *, report: bool = False) -> str:
         """How a record was reached, in words: a work item, a piece of work or a record it was reached from by its
-        title and a link, never its id (``Hub.note_view``'s ``how``); one that is not theirs to open by no more than that."""
+        title and a link, never its id (``Hub.note_view``'s ``how``); one that is not theirs to open by no more than that. ``report``: for
+        whoever audits who saw a record (the access report, Who viewed it), told what kind of work that was, by its workflow's name."""
         how = str(how or "")
         m = re.fullmatch(r"work item (item-[\w-]+)", how)
         if m:
             if me is None or not Viewer(self.hub, me).item_open(m.group(1)):
-                return f"In {self.NOT_THEIRS}"
+                return self._in_work_not_theirs((self.hub.db.items.get(m.group(1)) or {}).get("run_id") if report else None)
             row = self.hub.engine.item_told(me, self.hub.engine.item(m.group(1)))
             return f'In the work item <a href="/items/{e(m.group(1))}">{e(row["title"])}</a>'
         m = re.fullmatch(r"run (run-[\w-]+)", how)
         if m:
             run = self.hub.db.runs.get(m.group(1))
             if me is None or not run or not may_see_run(self.hub, me, run):
-                return f"In {self.NOT_THEIRS}"
+                return self._in_work_not_theirs(run and run["id"] if report else None)
             return f'In the work <a href="{e(self.run_href(m.group(1)))}">{e(self.hub.run_title(me, run))}</a>'
         m = re.fullmatch(r"(linked to|part of|whole file of|chart of) (\S+/\S+)", how)
         if m:
@@ -7598,6 +7601,15 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         if m:
             return f"Through the connection {e(m.group(1))} (MCP)"
         return e(self.HOW_WORDS.get(how) or self.human(how)) if how else ""
+
+    def _in_work_not_theirs(self, run_id: str | None) -> str:
+        """Work they may not open: by its workflow's name where a run is given, and never by its own title, its record or an id."""
+        run = self.hub.db.runs.get(run_id) if run_id else None
+        try:
+            return f"In the work “{e(self.hub.workflow(run['workflow_id'], run['version'])[0].title)}”, which you may not open" if run \
+                else f"In {self.NOT_THEIRS}"
+        except NotFound:   # the workflow is no longer known here
+            return f"In {self.NOT_THEIRS}"
 
     def page_chain(self, req, seq):
         chain = self._chain_of(req["me"], seq)

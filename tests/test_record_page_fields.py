@@ -707,13 +707,15 @@ def test_who_viewed_a_record_says_how_in_words_never_an_id(hub, server):
     open it: ``tests/test_track_subjects.py``), from a record by its title, never the item's, run's or record's id."""
     _jobs(hub)
     ref, run = _job(hub)
-    iid = item_for(hub, run, "work")
+    iid, title = item_for(hub, run, "work"), "Fit the new hinge"
+    hub.db.items.set(iid, {"title": title})
     other = _customer(hub)[0]
     hub.note_view(M(hub, "liam"), ref, how=f"work item {iid}")
     hub.note_view(M(hub, "noor"), ref, how=f"linked to {other}")
     page = call(server, "GET", f"/records/{ref}?tab=history", token(hub, "rana"))[1]
     viewed = page.split("<h3>Who viewed it</h3>", 1)[1].split("</table>", 1)[0]
-    title = hub.engine.item(iid)["title"]
-    assert "<td>In a piece of work you may not see</td>" in viewed and title not in viewed and iid not in viewed   # hers to audit, not to open
+    name = hub.workflow(run["workflow_id"], run["version"])[0].title
+    assert f"<td>In the work “{name}”, which you may not open</td>" in viewed   # hers to audit, not to open: what kind of work it was
+    assert title not in viewed and iid not in viewed and run["id"] not in viewed
     assert "Linked from <a href=" in viewed and f"linked to {other}" not in viewed
     assert "work item item-" not in viewed

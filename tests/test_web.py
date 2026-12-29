@@ -911,9 +911,17 @@ def test_the_privacy_officer_finds_a_file_by_name_and_reads_how_it_was_reached(h
     run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=ref, inputs={"question": "a rash"})
     iid = next(r["id"] for r in hub.db.items.find({"run_id": run["id"]}, sort="n"))
     hub.engine.context(M(hub, "noor"), iid)
+    title = "Answer about the rash"
+    hub.db.items.set(iid, {"title": title})
     page = app.page_access({"me": M(hub, "rana"), "query": {"subject": name}, "path": "/access"})
     assert "Download CSV" in page and f'value="{e_(name)}"' in page and f'value="{ref}"' not in page
-    assert "In a piece of work you may not see" in page and iid not in page   # hers to audit, not to open
+    # hers to audit, not to open: what kind of work it was, on the page and in the file, and no more of it
+    work = hub.workflow(run["workflow_id"], run["version"])[0].title
+    assert f"In the work “{e_(work)}”, which you may not open" in page and not any(x in page for x in (iid, run["id"], title))
+    rows = app.page_access({"me": M(hub, "rana"), "query": {"subject": ref, "format": "csv"}, "path": "/access"})[1].decode()
+    assert f"In the work “{work}”, which you may not open" in rows and iid not in rows and title not in rows
+    theirs = app.page_access({"me": M(hub, "amara"), "query": {"subject": name}, "path": "/access"})
+    assert f'<a href="/items/{iid}">{title}</a>' in theirs and f"work item {iid}" not in theirs and "which you may not open" not in theirs
     miss = app.page_access({"me": M(hub, "rana"), "query": {"subject": "nobody-by-this-name"}, "path": "/access"})
     assert "No record is called" in miss and "Download CSV" not in miss
     chart = app.page_subject({"me": M(hub, "rana"), "query": {}, "path": f"/customers/{pat['id']}"}, "customers", pat["id"])
