@@ -2,12 +2,15 @@
 anything. In the boatyard with the module ``tasks`` (``tests/tasks_yard.py``)."""
 import json
 import re
+from datetime import date
 
 import pytest
 
 from conftest import M
 from nova import approved, mcp, specifications
+from nova import views as viewmod
 from nova.hub import Denied, Invalid, NotFound
+from nova.workflows import DefinitionError
 from tasks_yard import a_yard, go, space, stored, task
 from test_module_added_pages import _get, _post
 
@@ -199,6 +202,61 @@ def test_the_page_says_of_one_that_is_shut_only_that_there_is_one(yard):
     hub.add_to_space(M(hub, "bo"), sign, other)
     not_seen = part(_get(hub, "finn", f"/records/{other}"))
     assert "Paint the sign" in not_seen and "It lists others that you may not open." in not_seen and "Survey" not in not_seen
+
+
+def tab(hub, who, at, layout) -> dict:
+    """One of the tabs every space has, as it is worked out for a reader (a calendar in March 2027)."""
+    return viewmod.compute(hub, M(hub, who), hub.view(f"base-space-{layout}-{at.partition('/')[2]}"), months={1: date(2027, 3, 1)})[0]
+
+
+def in_list(hub, who, at) -> tuple[list[str], int]:
+    got = tab(hub, who, at, "list")
+    return sorted(hub.title(r) for r in got["rows"]), got["total"]
+
+
+def test_its_list_its_board_and_its_calendar_have_what_it_lists_too(yard):
+    hub, home, other, sign = yard
+    task(hub, other, "Haul her out")
+    assert in_list(hub, "bo", other) == (["Haul her out"], 1)
+    hub.add_to_space(M(hub, "mel"), sign, other)
+    assert in_list(hub, "bo", other) == (["Haul her out", "Paint the sign"], 2)
+    board = tab(hub, "bo", other, "board")
+    assert sorted(hub.title(r) for r in board["groups"]["todo"]) == ["Haul her out", "Paint the sign"] and board["counts"]["todo"] == 2
+    days = lambda at: {d: [hub.title(r) for r in rs] for d, rs in tab(hub, "bo", at, "calendar")["days"].items()}   # noqa: E731
+    assert days(other) == {"2027-03-04": ["Paint the sign"]}
+    assert in_list(hub, "bo", home) == (["Paint the sign"], 1)                                # where it is kept, it is there once
+    assert in_list(hub, "bo", space(hub, "Sail loft")) == ([], 0)                             # and what one space lists is in no other's
+    hub.take_out_of_space(M(hub, "mel"), sign, other)
+    assert in_list(hub, "bo", other) == (["Haul her out"], 1) and days(other) == {}
+
+
+def test_a_tab_neither_shows_nor_counts_one_that_is_shut(yard):
+    hub, _, other, sign = yard
+    keel = task(hub, space(hub, "Refit", private=True, people=["mel", "bo"]), "Survey the keel")
+    for ref in (keel, sign):
+        hub.add_to_space(M(hub, "bo"), ref, other)
+    assert in_list(hub, "mel", other) == (["Paint the sign", "Survey the keel"], 2)
+    assert in_list(hub, "finn", other) == (["Paint the sign"], 1) and tab(hub, "finn", other, "board")["counts"]["todo"] == 1
+
+
+def test_a_view_of_its_own_narrows_that_and_one_of_a_type_is_of_what_is_kept_there(yard):
+    hub, _, other, sign = yard
+    task(hub, other, "Haul her out", due="2026-12-01")
+    hub.add_to_space(M(hub, "mel"), sign, other)
+    own = {"id": "ours", "title": "Ours", "widget": [
+        {"kind": "table", "type": "Record", "columns": ["title"], "where": "record.due >= '2027-01-01'"}, {"kind": "table", "type": "Task", "columns": ["title"]}]}
+    hub.save_view(M(hub, "mel"), json.dumps(own), "", space=other)
+    late, tasks = viewmod.compute(hub, M(hub, "bo"), hub.view("ours"))
+    assert [hub.title(r) for r in late["rows"]] == ["Paint the sign"] and [hub.title(r) for r in tasks["rows"]] == ["Haul her out"]
+    assert "listed" not in hub.view("ours").source                                            # the view doesn't say so: it is copied as it is
+
+
+@pytest.mark.parametrize("where", ["record.listed == 'WEB-1'", "record.listed != of", "record.listed in ['WEB-1']"])
+def test_listed_is_asked_only_of_the_space_a_view_is_of(yard, where):
+    hub = yard[0]
+    v = {"id": "odd", "title": "Odd", "of": "Space", "widget": [{"kind": "table", "type": "Record", "columns": ["title"], "where": f"record.place under of and {where}"}]}
+    with pytest.raises(DefinitionError, match="say record.listed == of"):
+        viewmod.parse(json.dumps(v), hub)
 
 
 def test_from_the_page_of_the_space_it_is_changed_and_taken_out_and_comes_back_there(yard):

@@ -32,6 +32,8 @@ the records, so a long list costs what one page of it does. Each is found and sh
 and read by its own type. The types are the ones the viewer may read (``views_access.seen_by``): a record of any other is
 in no row and no number, and nothing says that it was left out. In a view of one subject (a client) it holds the records about
 it; in a view of any other record, those its condition ties to it (``record.place under of``).
+
+In a space's view it holds what the space only lists too (``record.listed == of``, #510), which is kept in another space.
 """
 
 from __future__ import annotations
@@ -66,6 +68,9 @@ COLUMNS = [{"label": f["label"], "path": f["name"]} for f in FIELDS if f["name"]
 # what reads a type's own fields, and so asks for a type
 OWN = {"via": "via", "rows_of": "rows", "measure": "measure", "order": "order", "sections": "sections", "edit": "edit",
        "group_by": "group_by", "lanes": "lanes", "board_columns": "column"}
+
+
+LISTED = ("path", "record.listed")   # what a space only lists (``nova/space_lists.py``), asked of the record a view is of and of nothing else
 
 
 def is_any(w: dict) -> bool:
@@ -187,6 +192,10 @@ def asked(n, fixed: dict, places):
     if expr.of_work(n):
         return ("work", n[3][1])
     sym, a, b = n[1:]
+    if a == LISTED:
+        if (sym, b) != ("==", ("path", "of")):
+            raise ValueError("listed asks what the space a view is of lists: say record.listed == of")
+        return ("listed", places("listed", b))
     f = _field(a)
     if any(p.partition(".")[0] in ("record", "row") for p in _paths(b)):
         raise ValueError(f"{f['name']} is compared with a value, not with another field")
@@ -229,6 +238,9 @@ def _at_time(sym: str, left, v: str, tz):
 def _places(hub, member: dict, fixed: dict, sym: str, right) -> frozenset[str]:
     """The names of the places ``record.place`` is compared with: those at and below them (``under``), or those very ones, as far as
     the member may open them."""
+    if sym == "listed":
+        of = fixed.get("of")
+        return hub.listed_refs(f"{of['resourceType']}/{of['id']}") if of else frozenset()
     kinds = hub.place_types()
     if sym == "under":
         return places_of(hub, member, right, kinds, fixed)
@@ -290,7 +302,7 @@ class _Condition(query._Compiler):
     """A widget's condition for one viewer. A view is written once for everyone, so a type or a state the viewer doesn't read is
     no mistake of theirs, as it is in a search they typed: it finds nothing, and isn't said. ``("work", "open")``: the work on it
     isn't finished; ``("kept", names)``: the record names one
-    of them as the place it is kept in (None: it names none); ``("column", "done")``: it is in that column of a board."""
+    of them as the place it is kept in (None: it names none); ``("listed", refs)``: it is one of them; ``("column", "done")``: it is in that column of a board."""
 
     def __init__(self, hub, member, q, kinds=()):
         super().__init__(hub, member, q)
@@ -327,6 +339,9 @@ class _Condition(query._Compiler):
         if n[0] == "work":
             self.exprs[expr.WORK] = self.work(self.kinds)
             return ("cmp", "==", ("path", f"record.{expr.WORK}"), ("lit", n[1]))
+        if n[0] == "listed":
+            self.exprs["$ref"] = "$_id"
+            return ("cmp", "in", ("path", "record.$ref"), ("lit", n[1]))
         if n[0] == "column":
             self.exprs["$column"] = self._column()
             return ("cmp", "==", ("path", "record.$column"), ("lit", n[1]))

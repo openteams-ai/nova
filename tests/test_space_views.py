@@ -44,7 +44,7 @@ def space_page(app, space, who, tab="") -> str:
 @pytest.mark.parametrize("widget, where", [
     ({"kind": "table", "type": "Memo"}, "record.kept_in under of"),
     ({"kind": "table", "type": "Memo", "where": "record.a == 1 or record.b == 2"}, "record.kept_in under of and (record.a == 1 or record.b == 2)"),
-    ({"kind": "count", "type": "Record"}, "record.place under of")])
+    ({"kind": "count", "type": "Record"}, "(record.place under of or record.listed == of)")])
 def test_each_widget_is_of_what_is_kept_there(widget, where):
     memo = SimpleNamespace(owner={"field": "kept_in", "path": "kept_in"})
     said = ViewRecordsMixin.widget_here(SimpleNamespace(record_type=lambda t: memo), widget)

@@ -2007,20 +2007,17 @@ def section_refusal(hub, member: dict, view_id: str, widget: int, of: str | None
 
 def _under_of(where) -> bool:
     """Whether a widget's own condition ties its records to the one the view is of by where they are kept (a part of it that must
-    hold says ``under of``): they are then those, not the ones about it."""
+    hold says ``under of``, or that the space lists them): they are then those, not the ones about it."""
+    def ties(n) -> bool:
+        if n[0] in ("and", "or"):
+            return (any if n[0] == "and" else all)(ties(x) for x in n[1:3])
+        if n[0] == "truthy" and n[1][0] in ("and", "or", "cmp"):
+            return ties(n[1])
+        return n[:2] == ("cmp", "under") and n[3] == ("path", "of") or n == ("cmp", "==", ("path", "record.listed"), ("path", "of"))
     try:
-        todo = [expr.Parser(where).parse()] if isinstance(where, str) and where else []
+        return isinstance(where, str) and bool(where) and ties(expr.Parser(where).parse())
     except expr.ExprError:
         return False
-    while todo:
-        n = todo.pop()
-        if n[0] == "and":
-            todo += [n[1], n[2]]
-        elif n[0] == "truthy" and n[1][0] in ("and", "cmp"):
-            todo.append(n[1])
-        elif n[:2] == ("cmp", "under") and n[3] == ("path", "of"):
-            return True
-    return False
 
 
 def scope(ctx: dict | None) -> dict:

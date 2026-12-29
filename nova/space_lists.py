@@ -169,6 +169,11 @@ class SpaceListsMixin:
             out.append({"record": self.face_of(member, rec), "section": row["section"], "needed_by": row.get("needed_by")})
         return out, hidden
 
+    def listed_refs(self, space: str) -> frozenset[str]:
+        """The addresses of what the space lists beside what it holds, for the condition of a widget (``nova/any_record.py``): which of them
+        a reader may open is asked of each, as of any record it finds."""
+        return frozenset(r["ref"] for r in self.db.space_lists.find({"space": space}, fields=["ref"]))
+
     def _listings(self, viewer: dict, ref: str, cut) -> list[dict]:
         """Each time a space listed the record, listed it otherwise or no longer did, for its History: ``{"kind": "listed", "how": "added",
         "changed" or "out", "from_label", "to_label", "needed_by"}``, the space by name to whoever may open it. None is a version."""

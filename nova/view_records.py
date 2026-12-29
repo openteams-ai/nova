@@ -214,7 +214,8 @@ class ViewRecordsMixin:
 
     def as_in_space(self, source: str, space: str | None) -> str:
         """The text of a space's view as it is worked out: a view of that one record, each of whose widgets lists only what is kept anywhere
-        under it. The view itself names no space, so that it says "here" of whichever it is in, and is copied to another as it is."""
+        under it, and one of records of any type what the space lists of others too (``Hub.listed_refs``). The view itself names no space,
+        so that it says "here" of whichever it is in, and is copied to another as it is."""
         if not space:
             return source
         doc = definitions.with_marked(source)
@@ -226,6 +227,8 @@ class ViewRecordsMixin:
             return w
         rt = self.record_type(w["type"]) if isinstance(w.get("type"), str) and w["type"] != schema.ROOT else None
         kept = f"record.{rt.owner['field'] if rt is not None and rt.owner else 'place'} under of"
+        if w.get("type") == schema.ROOT:
+            kept = f"({kept} or record.listed == of)"
         return {**w, "where": f"{kept} and ({w['where']})" if w.get("where") else kept}
 
     def spaces_to_edit(self, member: dict, limit: int = 200) -> list[dict]:

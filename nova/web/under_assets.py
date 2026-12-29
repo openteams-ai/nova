@@ -61,6 +61,6 @@ table.under tr.place-before>td{box-shadow:inset 0 2px 0 0 var(--brand)}table.und
 @media (forced-colors:active){.under-bar{border:1px solid CanvasText}.under-bar .done{background:Highlight}.under-bar .doing{background:GrayText}}
 @media (max-width:640px){table.under,table.under tbody{display:block}table.under thead{display:none}
 table.under tr{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 0 8px calc(var(--lvl,0)*16px);border-top:1px solid var(--border)}
-table.under tbody tr>td{display:block;border:0;padding:0}table.under td.t{flex:1 1 100%}table.under.folds tr{padding-left:calc(24px + var(--lvl,0)*16px)}table.under.folds td.t{padding-left:0}
+table.under tbody tr>td{display:block;border:0;padding:0}table.under td.t{flex:1 1 100%;white-space:normal}table.under.folds tr{padding-left:calc(24px + var(--lvl,0)*16px)}table.under.folds td.t{padding-left:0}
 table.under td:empty{display:none}}
 """

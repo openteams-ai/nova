@@ -1016,10 +1016,12 @@ without an id, by a tool or the API, has one of its title.
 - **A view of a space** is a tab of the space's page, and lists what is kept in the space at any depth, without saying so: a condition
   narrows that, it can't widen it. So a view says nothing of which space it is in, and *Copy* puts the same view in another space,
   where it lists what is there. It holds widgets of records only (not work, runs or sign-offs), and a type that is kept in no space is
-  refused. Whoever may edit the space has *New view* beside the tabs, and *Change*, *Move left*, *Move right*, *Copy* and *Delete* under
+  refused. A widget of records of any type has what the space only [lists of others](spaces.md#in-the-list-of-another-space-too) too, as
+  far as its viewer may open them; a widget of one type has what is kept there. Whoever may edit the space has *New view* beside the tabs, and *Change*, *Move left*, *Move right*, *Copy* and *Delete* under
   each. A deleted space takes its views out of sight, and they are back when it is.
-- **The three every space has.** *List*, *Board* and *Calendar* are the first tabs of every space's page: everything kept in the space, of
-  any type, with who has each and when it is due, the calendar by the day each is due, with how many have none below it. Nobody wrote them and nothing is stored. *Change this view* makes one the
+- **The three every space has.** *List*, *Board* and *Calendar* are the first tabs of every space's page: everything kept in the space
+  or listed by it, of any type, with who has each and when it is due, the calendar by the day each is due, with how many have none below it.
+  Nobody wrote them and nothing is stored. *Change this view* makes one the
   space's own, in place of its own only; its first version is Nova's, so History puts that back. They keep their places and aren't
   deleted from there.
 - **From a search.** *Save as a view* under the results of an advanced search makes a list, a board or a calendar of it, for a space

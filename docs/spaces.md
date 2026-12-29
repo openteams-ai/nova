@@ -123,8 +123,9 @@ space and the day that space needs it by.
 
 - **It is a line in the space's list and nothing else.** The record is not copied. It has no new version, its signatures stand, and its
   key and its own dates stay as they are. *Also in*, on its Details, says which spaces list it, and History when each began to.
-- **The space's page has it under *Also listed here***, below its contents, with the space it is kept in, its status and who has it. How far
-  the space's own work is doesn't count it.
+- **The space's page has it under *Also listed here***, below its contents, with the space it is kept in, its status and who has it, and
+  it is in the space's *List*, *Board* and *Calendar*, there on the day it is due by its own date. How far the space's own work is doesn't
+  count it.
 - **It opens the record to nobody.** Who may not open it does not see it in the list; the space says that it lists something they may not
   open, and no more. In the same way a private space is not named on the record's page to whoever is not in it.
 - **Whoever may edit the space says what it lists**, of the records they may open themselves. A space lists only types that its record
