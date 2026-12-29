@@ -1,12 +1,19 @@
-// The action editor's code editor: CodeMirror 6 with Python highlighting, ordinary editing and autocomplete.
+// The code editor of an action (Python) and of a drawing (JavaScript): CodeMirror 6 with highlighting, ordinary editing and autocomplete.
 // Built into nova/web/vendor/codemirror.js (scripts/codemirror/build.sh); the page asks for it as window.NovaCodeMirror.
 import {EditorState, StateEffect, StateField, RangeSetBuilder} from "@codemirror/state";
 import {EditorView, Decoration, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter,
         drawSelection} from "@codemirror/view";
 import {defaultKeymap, history, historyKeymap, indentWithTab} from "@codemirror/commands";
-import {syntaxHighlighting, defaultHighlightStyle, indentOnInput, bracketMatching} from "@codemirror/language";
-import {autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap} from "@codemirror/autocomplete";
+import {syntaxHighlighting, defaultHighlightStyle, indentOnInput, indentUnit, bracketMatching} from "@codemirror/language";
+import {autocompletion, completeFromList, closeBrackets, closeBracketsKeymap, completionKeymap} from "@codemirror/autocomplete";
 import {python, localCompletionSource, globalCompletion} from "@codemirror/lang-python";
+import {javascript, localCompletionSource as localNames, snippets} from "@codemirror/lang-javascript";
+
+// opts.language: what is written, and the names offered as it is
+const LANGUAGES = {
+  python: () => ({extensions: [python(), EditorState.tabSize.of(4)], names: [localCompletionSource, globalCompletion]}),
+  javascript: () => ({extensions: [javascript(), EditorState.tabSize.of(2), indentUnit.of("  ")], names: [localNames, completeFromList(snippets)]}),
+};
 
 const setMarks = StateEffect.define();
 const marksField = StateField.define({
@@ -49,7 +56,7 @@ function wordSource(words) {
 
 function create(parent, opts) {
   opts = opts || {};
-  const onChange = opts.onChange || (() => {});
+  const onChange = opts.onChange || (() => {}), language = (LANGUAGES[opts.language] || LANGUAGES.python)();
   const view = new EditorView({
     parent,
     state: EditorState.create({
@@ -57,8 +64,8 @@ function create(parent, opts) {
       extensions: [
         lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), history(),
         indentOnInput(), bracketMatching(), closeBrackets(), syntaxHighlighting(defaultHighlightStyle, {fallback: true}),
-        python(), marksField, theme, EditorState.tabSize.of(4),
-        autocompletion({override: [wordSource(opts.words), localCompletionSource, globalCompletion]}),
+        ...language.extensions, marksField, theme,
+        autocompletion({override: [wordSource(opts.words), ...language.names]}),
         keymap.of([...closeBracketsKeymap, ...completionKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
         EditorView.contentAttributes.of({"aria-label": opts.label || "Code", spellcheck: "false"}),
         EditorView.updateListener.of(u => { if (u.docChanged) onChange(u.state.doc.toString()); }),
