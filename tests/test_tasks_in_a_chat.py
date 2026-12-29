@@ -78,6 +78,11 @@ def test_give_it_to_someone_with_a_date_and_start_it(hub):
     assert "Sarah Martin" in refused(res, "which") and {m["id"] for m in res["structuredContent"]["matches"][0]["matches"]} == {"member:sarah", "member:s-chen"}
     assert (has(hub, ref), status(hub, ref), stored(hub, ref).get("due")) == ("bo", "to-do", None)
     assert "is assigned to Bo Zwicker" in refused(asked("member:sarah", "mel"), "invalid") and status(hub, ref) == "to-do"   # Bo has it: starting it is Bo's
+    given = ("core__assign_record", {"record": "WEB-1", "to": "member:sarah"})             # in the order it is said it is Sarah's to start by then
+    text = refused(several(hub, given, ("tasks__move_task", {"id": "WEB-1", "version": "1", "to": "in-progress"}), who="bo"), "invalid")
+    said = refused(chat(hub, "tasks__move_task", {"id": "WEB-1", "version": "1", "to": "nowhere"}, "bo"), "invalid")
+    assert said.count("does not move to 'nowhere'") == 1 and "“Start” (in-progress)" in said   # why, once
+    assert "is assigned to Sarah Martin (change 1 gave it to someone else: a move that is yours to make goes before that change)" in text and has(hub, ref) == "bo"
     ok(asked("member:sarah"))
     assert (has(hub, ref), status(hub, ref), stored(hub, ref)["due"], work(hub, ref)["assignee"]) == ("sarah", "in-progress", friday, "sarah")
 

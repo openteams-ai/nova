@@ -48,7 +48,8 @@ def tool(ts: list[dict], obj) -> dict | None:
             "description": f"Make up to {MOST} changes as one: all of them are saved, or none. Use it whenever a person asked for "
                            f"more than one, so they confirm once. Each change is a tool of this list that makes, changes or moves "
                            f"a record (create_*, update_*, move_*{''.join(f', {named[w]}' for w in BESIDE if w in named)}), "
-                           f"with its arguments. They are made in order. Where a "
+                           f"with its arguments. They are made in order: a move that is the caller's own to make (starting their work, finishing it) comes before the "
+                           f"change that gives the record to someone else. Where a "
                            f"record is asked for, $1 is the record change 1 made or changed, $2 that of change 2; a record "
                            f"made or changed before it in the same call needs no version. A deletion is asked for by itself.",
             "inputSchema": obj({"changes": {"type": "array", "minItems": 1, "maxItems": MOST, "description": "the changes, in order",
@@ -82,8 +83,13 @@ def run(hub, member: dict, changes: list[dict], ts: list[dict], one) -> dict:
                     out = one(t, args, batch)
                 out.pop("_text", None)
                 batch.did(n, out["ref"], made=t["_call"][0] == "create")
+                if t["_call"][0] == "assign" and (out.get("assignee") or {}).get("id") != f"member:{member['id']}":
+                    batch.given[n] = {out["ref"], out["ref"].partition("/")[2], out.get("key"), f"${n}"}
                 results.append({"change": n, "tool": name, **out})
             except HubError as exc:
+                if gave := t and t["_call"][0] == "move" and batch.gave(args):   # it is no longer the caller's: what to ask for instead
+                    exc.problems = [f"{'; '.join(getattr(exc, 'problems', None) or []) or exc} (change {gave} gave it to someone else: a move that is "
+                                    f"yours to make goes before that change)"]
                 refused.append((n, name, exc))
                 batch.refused.add(n)
         if refused:
@@ -106,6 +112,7 @@ class Batch:
         self.refs: dict[int, str] = {}
         self.read: dict[str, set[str]] = {}  # each record changed here: the versions its caller had read of it
         self.refused: set[int] = set()
+        self.given: dict[int, set] = {}      # a change that gave a record to someone else: what that record may be called
         self.on_from: dict[str, tuple] = {}  # a record given to someone here, by an edit of its own field: the version before, and after
 
     def named(self, n: int) -> str:
@@ -115,6 +122,12 @@ class Batch:
         if n in self.refused:
             raise Invalid(f"not tried: it is about the record of change {n}, which was refused")
         raise Invalid(f"${n} is the record of an earlier change of this call, and change {self.at} has no change {n} before it")
+
+    def gave(self, args: dict) -> int | None:
+        """The change of this call that gave the record ``args`` are about to someone else, if one did."""
+        about = {v for v in args.values() if isinstance(v, str)}
+        about |= {r for k, r in self.refs.items() if f"${k}" in about}
+        return next((n for n, names in self.given.items() if names & about), None)
 
     def did(self, n: int, ref: str, *, made: bool) -> None:
         self.refs[n] = ref

@@ -1007,7 +1007,8 @@ def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dic
         problems = list(getattr(exc, "problems", None) or [])
         kind = getattr(exc, "kind", None) or ("denied" if isinstance(exc, (Denied, Refused)) else
                                               "not_found" if isinstance(exc, NotFound) else "invalid")
-        text = str(exc) + (": " + "; ".join(problems) if problems else "")
+        more = [p for p in problems if p != str(exc)]   # (a refusal with one problem is that problem: said once)
+        text = str(exc) + (": " + "; ".join(more) if more else "")
         return seq, {"content": [{"type": "text", "text": text}],
                      "structuredContent": {"error": kind, "reason": str(exc), "problems": problems,
                                            **getattr(exc, "more", {})}, "isError": True}
