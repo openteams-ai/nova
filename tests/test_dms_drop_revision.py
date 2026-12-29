@@ -4,12 +4,14 @@ draft had started ends. Discard draft is offered only on a document that was nev
 import json
 import re
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
 from conftest import M, give_workflow_to, item_for, tree_org
 from dmstree import decide, doc, folder, in_force, pdf, read, ref, space, status
 from nova import acting, clock, schema
+from nova import pack as packmod
 from nova.hub import Conflict, Denied, Invalid
 from test_delete_pages import post
 from test_module_workflows import open_run
@@ -86,6 +88,19 @@ def test_discard_draft_is_not_offered_on_a_document_that_was_released_and_is_ref
     with pytest.raises(Invalid, match="released once"):
         h.update_record(M(h, "sam"), d, {"status": "discarded", "discarded_because": "Oops"})
     assert status(h, d) == "draft"
+
+
+def test_the_code_check_refuses_a_document_that_has_a_number_or_was_in_force_in_any_version():
+    """dms.never-released, which stands behind the move's own check: a document may have been in force with no number."""
+    check = packmod.load_module("dms").checks["dms.never-released"]
+    kind = SimpleNamespace(lifecycle={"in_use": "released"})
+    hub = lambda *had: SimpleNamespace(record_type_for_reading=lambda _: kind, db=SimpleNamespace(record_versions=SimpleNamespace(   # noqa: E731
+        find_one=lambda q, fields: {"version": 2} if q["id"] == "d1" and q["data.status"] in had else None)))
+    draft, gone = {"id": "d1", "status": "draft"}, {"id": "d1", "status": "discarded"}
+    assert check(gone, hub("draft"), draft) == []
+    assert "released once" in check({**gone, "revision": 1}, hub(), {**draft, "revision": 1})[0]
+    assert "released once" in check(gone, hub("draft", "released"), draft)[0]
+    assert check(gone, hub("released"), gone) == []   # a write of one that is discarded already
 
 
 # -------------------------------------------------------------------------------------------------------------- dropping
