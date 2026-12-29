@@ -97,6 +97,7 @@ def test_what_fails_in_one_leaves_all_as_they_were(waits, mods):  # noqa: F811
     assert everything(hub) == before and runs(hub) == runs(Hub(state)) == ran and notes(hub, refs) == [None] * 3
 
 
+@pytest.mark.integration   # an upgrade with everyone locked out: MongoDB's own copies of whole collections (tests/test_locked_out.py)
 def test_many_records_are_changed_with_everyone_locked_out(waits, monkeypatch):
     monkeypatch.setattr(st, "WAIT_SECONDS", 0)
     monkeypatch.setattr(Hub, "ONE_STEP", 2)

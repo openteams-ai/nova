@@ -20,6 +20,7 @@ def stand(hub) -> dict:
             for r in hub.db.records.find({"type": type_of("type")}) if r["id"] in ("Pump", "Valve")}
 
 
+@pytest.mark.integration   # an upgrade with everyone locked out: MongoDB's own copies of whole collections (tests/test_locked_out.py)
 def test_the_records_of_an_upgrades_definitions_come_with_them_when_everyone_is_locked_out(waits):  # noqa: F811
     state, hub, _ = waits
     before = everything(hub)
@@ -48,6 +49,7 @@ def test_what_is_still_being_written_is_nothing_to_an_upgrade(tmp_path, mods):  
     assert "type Pump" in hub.module_plan("pump")["stays_retired"]   # as they left it: a draft is nobody's choice yet
 
 
+@pytest.mark.integration   # an upgrade with everyone locked out: MongoDB's own copies of whole collections (tests/test_locked_out.py)
 def test_a_draft_waits_out_the_lock_out_and_nobody_keeps_one_meanwhile(waits, monkeypatch):  # noqa: F811
     state, hub, _ = waits
     lee, pump = M(hub, "lee"), json.loads(hub.db.type_versions.get("Pump@1")["source"])
