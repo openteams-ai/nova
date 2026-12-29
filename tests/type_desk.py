@@ -41,6 +41,10 @@ class Desk(DefinitionPages):
     def layout(self, req, title, body, crumbs=()):
         return body
 
+    def told(self, reasons) -> list[str]:
+        """The reasons as their texts say them: nobody is signed in to be told a specification's name."""
+        return [str(r) for r in reasons]
+
     def _in_force(self, kind, did):
         return None
 
