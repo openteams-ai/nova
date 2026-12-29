@@ -6,6 +6,7 @@ the acting member passed in. There is no back door for agents: they call the sam
 
 from __future__ import annotations
 
+import dataclasses
 import difflib
 import hashlib
 import json
@@ -3185,7 +3186,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                  f"I install the {new.organization.get('name', cid)} connector"),
                                              "pack_py_sha256": new.module_sha256})
             self._install_part(actor, new, cid, root)
-            self._install_types(actor, [(new, cid)], root)
+            self._install_types(actor, [(new, cid)], root, joins=True)
             self._install_definitions(actor, new, cid, root, types=False)
             self._defs_reset()
             self._install_extensions(actor, new, root)
@@ -3780,7 +3781,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for sid, src in m.screen_sources.items():
             yield "screen", sid, src
         for tid, src in m.type_sources.items():
-            yield "type", tid, self._with_others_additions("type", tid, src, m.id)
+            yield "type", tid, self._with_key_here(m.id, tid, self._with_others_additions("type", tid, src, m.id))
         for sid, sk in m.skills.items():
             yield "skill", sid, sk.source
         for gid, src in m.gate_sources.items():
@@ -3795,6 +3796,27 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             row = self._active_row(kind, did)
             if row:
                 yield kind, did, self._extended_source(row["source"], m.id, fragment)
+
+    def _with_key_here(self, mid: str, tid: str, src: str) -> str:
+        """A module's text ``src`` for its type ``tid``, with the key the type has in this organization: the one it says, or where that is
+        taken (by another type, by what records were keyed, by a code), the next free one (``PIC2``). Every later text of the module for it
+        gets the same, for a type keeps its key. A key nothing can be done about here is left to be refused in words
+        (``Catalog._key_problems``)."""
+        said, have = remarks.loads(src).get("key"), self.record_type(tid) if self._active_row("type", tid) else None
+        if not isinstance(said, str) or have is not None and have.key == said:
+            return src
+        others = [f"{said[:7]}{n}" for n in range(2, 10)]
+        if have is not None:
+            key = have.key if have.key in others and self._owner_of("type", tid) else said
+        elif self.pack is not None and mid == self.pack.id:   # the organization's own new type: its text is its own to change
+            return src
+        else:
+            try:
+                rt = schema.parse(src)
+            except wfmod.DefinitionError:   # it needs more than itself to be read
+                return src
+            key = next((k for k in (said, *others) if not self._key_problems(dataclasses.replace(rt, key=k))), said)
+        return src if key == said else packmod.type_with_words(src, {"key": key}, f"the type {tid} of {mid}")
 
     def _types_new_ones_need(self, actor: dict, new: packmod.Pack, defs: list, plan: dict, fresh: list,
                              root: int) -> set[str]:
@@ -4270,9 +4292,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           data={"version": 1, "title": title, "module": module,
                                 "source_sha256": hashlib.sha256(src.encode()).hexdigest(), **(extra or {})})
 
-    def _install_types(self, installer: dict, parts: list, root: int) -> None:
+    def _install_types(self, installer: dict, parts: list, root: int, *, joins: bool = False) -> None:
         """The shared screens and the record types of each part (``(pack, module id)``), all put in, then each checked: types
-        point at each other and name screens, and a type may extend one of another part's."""
+        point at each other and name screens, and a type may extend one of another part's. ``joins``: into an organization that has types
+        already, one of which may have the key a type of these says (``_with_key_here``)."""
         for p, module in parts:
             for sid, src in p.screen_sources.items():
                 try:
@@ -4281,7 +4304,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     raise Invalid(f"the screen {sid} in {p.id} has problems", exc.problems) from None
                 self._install_put(installer, module, root, "screen", sid, src, sc.title)
             for tid, src in p.type_sources.items():
-                self._install_put(installer, module, root, "type", tid, src, tid)
+                self._install_put(installer, module, root, "type", tid, self._with_key_here(p.id, tid, src) if joins else src, tid)
         self._defs_reset()
         self._installing = True  # a type's scope lists workflows that go in after it: checked once they are in
         try:
@@ -4305,7 +4328,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return Invalid(f"the {kind} {did} in {p.id} has problems", exc.problems)
 
         if types:
-            self._install_types(installer, [(p, module)], root)
+            self._install_types(installer, [(p, module)], root, joins=True)
         for sid, sk in p.skills.items():
             put("skill", sid, sk.source, sk.title)
         for gid, src in p.gate_sources.items():

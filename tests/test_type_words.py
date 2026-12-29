@@ -250,3 +250,37 @@ def test_a_pattern_that_names_a_date_the_type_does_not_have_is_refused_when_it_g
     with pytest.raises(Invalid) as err:
         Hub(None, pack=str(root)).install(str(root))
     assert any("date" in p for p in err.value.problems), err.value.problems
+
+
+def test_a_module_s_type_takes_the_next_free_key_where_its_own_is_taken(tmp_path, modules_dir):  # noqa: F811
+    """An organization cannot change the key its own records have, nor the module's text: the module goes in all the same, and each later
+    version of it keeps the key the type was given here."""
+    make_module(modules_dir, "alpha")
+    make_module(modules_dir, "beta")
+    root = make_root(tmp_path, ["alpha"], requires=["alpha"])
+    Hub(tmp_path / "state", pack=str(root)).install(str(root))
+    h = Hub(tmp_path / "state")
+    lee, kai = M(h, "lee"), M(h, "kai")
+    berth = {"id": "Berth", "label": "Berth", "plural": "Berths", "scheme": "alpha-data", "title": "{name}", "field": [{"name": "name", "required": True}]}
+    h.approve(kai, "type", "Berth", h.propose("type", lee, remarks.dumps(berth))["version"])
+    assert h.key_of(f"Berth/{h.create_record(lee, 'Berth', {'name': 'First'})['id']}") == "BER-1"
+
+    def beta(version, label):
+        kind, head = modules_dir / "beta" / "types" / "Beta", modules_dir / "beta" / "module"
+        defs.write(kind, {**defs.load(kind), "key": "BER", "label": label})
+        defs.write(head, {**(doc := defs.load(head)), "module": {**doc["module"], "version": version}})
+        h.approve_module_code(kai, "beta")
+    beta("1", "Beta")
+    h.install_module(lee, "beta")
+    h.authz.write([("scheme:beta-data", rel, "group:alpha-lead#member") for rel in ("viewer", "creator", "editor")])
+    made = [f"Beta/{h.create_record(lee, 'Beta', {'name': 'First'})['id']}"]
+    plan = h.module_plan("beta")
+    assert not any(plan[k] for k in ("new", "changed", "kept", "removed")), plan   # what went in is the module's text as it is here
+    beta("2", "Beta thing")
+    for p in h.upgrade_module(lee, "beta")["proposed"]:
+        h.approve(kai, p["kind"], p["id"], p["version"])
+    for hub in (h, Hub(tmp_path / "state")):
+        rt = hub.record_type("Beta")
+        assert (rt.key, rt.label, hub.module_version("beta"), hub.overlay_overrides()) == ("BER2", "Beta thing", "2", [])
+    made.append(f"Beta/{h.create_record(lee, 'Beta', {'name': 'Second'})['id']}")
+    assert [h.key_of(r) for r in made] == ["BER2-1", "BER2-2"] and h.verify()["problems"] == []

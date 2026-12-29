@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from conftest import TEST_URI, M
-from nova import cli, remarks, schema
+from nova import cli, query, remarks, schema, views
 from nova import pack as packmod
 from nova.hub import Denied, Hub, Invalid
 from nova.store import client_for
@@ -380,6 +380,32 @@ def test_a_type_somebody_could_open_already_is_not_opened_further(tmp_path, mods
             h.upgrade_module(lee, "files")
     assert "Mia Clark: Shelf: ['view'], and it would be ['edit', 'view']" in err.value.problems and everything(h) == held
     assert h.upgrade_module(lee, "files")["retyped"] == {"Room": 3}
+
+
+def test_a_query_or_a_view_somebody_kept_finds_the_type_by_what_it_was_called(tmp_path, mods):
+    """By its id and its plural of then: for whoever may read it, and only while nothing else is called that."""
+    h = organization(tmp_path)
+    fill(h)
+    names = ("Den", "dens")
+
+    v = h.propose("view", M(h, "lee"), remarks.dumps({"id": "all-dens", "title": "Dens", "widget": [
+        {"kind": "count", "title": "Dens", "type": "Record", "where": "record.type in ['Dens']"}]}))["version"]
+    h.approve(M(h, "kai"), "view", "all-dens", v)
+
+    def found():
+        [count] = views.compute(h, M(h, "lee"), h.view("all-dens"))
+        assert count["total"] == 3, count
+        return [query.run(h, M(h, "lee"), f'type = "{n}" ORDER BY name').total for n in names]
+    assert found() == [3, 3]
+    to_two(mods)
+    upgrade(h)
+    assert found() == [3, 3]
+    for hub in (h, Hub(tmp_path / "state")):
+        assert [query.find_type(hub, M(hub, "lee"), n).id for n in (*names, "Rooms")] == ["Room"] * 3
+        assert [query.find_type(hub, M(hub, who), n) for who, n in (("joe", "Den"), ("lee", "Lodge"))] == [None, None]   # (Joe may read none)
+    v = h.propose("type", M(h, "lee"), remarks.dumps({**shelf("Bunk", "BNK"), "scheme": "tags", "label": "Dens"}))["version"]
+    h.approve(M(h, "kai"), "type", "Bunk", v)
+    assert [query.find_type(h, M(h, "lee"), n).id for n in names] == ["Room", "Bunk"]
 
 
 def test_work_under_way_and_what_people_set_go_on(tmp_path, mods):

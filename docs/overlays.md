@@ -632,6 +632,9 @@ has (or ever gave its records), the organization's own code, and a **change of k
 key its records were given; it says which one to write). So an organization sets its key before its first record, and an
 existing organization that adopts a module's renamed type writes the key its records already have.
 
+A module that joins an organization later cannot ask it to change a key its records have. Where the key a type of the module says is
+taken, the type goes in with the next free one (`PIC2` for `PIC`), and every later version of the module keeps it.
+
 Document control is the usual example: a company that calls its controlled documents policies names the key it wants
 `"types": {"Document": {"key": "POL"}}`, and its policies are POL-1, POL-2 and so on where the module's own would be DOC-1, DOC-2.
 
@@ -865,6 +868,8 @@ The overlay is not changed: what it says by the old names (its access lists, its
 
 - the records become the other type's in place, exactly as with `replaces_types` above: ids, keys, versions, links, signatures and
   history stay, and an old address still opens the record;
+- a query or a view's condition that says what the type was called, by its label too, goes on finding it, unless another type is called
+  that by then;
 - the scheme's five access lists become the other scheme's, those changed under Settings too;
 - what the organization says of the type itself (its label, a field of its own) stays said, and so does what other modules add;
 - the definitions in force that name the old type or scheme name the new one, with nothing to approve: each is checked against its

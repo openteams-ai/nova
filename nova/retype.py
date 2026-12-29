@@ -81,6 +81,30 @@ class RetypeMixin:
         """The ids a record type had before it was renamed, oldest first."""
         return [o for o, n in self.type_renames().items() if n == tid]
 
+    def types_called(self, text: str) -> list:
+        """The record types ``text`` names, in any case, the best first: by its id, then by its label or its plural (the organization's own
+        before a module's), and then by what a type was called before an upgrade renamed it. So what somebody wrote in a query or a condition
+        goes on meaning the same type when an upgrade renames that, or brings another of the same name."""
+        low, types = text.strip().lower(), self.record_types()
+        words = [t for t, rt in types.items() if low in (str(rt.label).lower(), str(rt.plural).lower())]
+        if len(words) > 1:
+            words.sort(key=lambda t: bool(self._owner_of("type", t)))
+        found = [*(t for t in types if low == t.lower()), *words, self._former_words().get(low)]
+        return [types[t] for t in dict.fromkeys(found) if t in types]
+
+    def _former_words(self) -> dict[str, str]:
+        """What each renamed type was called, in small letters (its id, its label and its plural when it was renamed), with the id it has
+        now."""
+        def work():
+            out: dict[str, str] = {}
+            for old, new in self.type_renames().items():
+                row = self.db.type_versions.find_one({"type_id": old, "status": "retired"}, sort=[("version", -1)], fields=["version"])
+                rt = self._def_get("type", old, row["version"]) if row else None
+                for word in (old, *((rt.label, rt.plural) if rt else ())):
+                    out.setdefault(str(word).lower(), self.renamed_type(new))
+            return out
+        return self._worked_out(("former type words",), work)
+
     def refs_of(self, ref: str) -> list[str]:
         """The refs a record has had: itself, then the ones from before its type was renamed, then the ones it had
         before its kind was changed (``Hub.change_kind``: the same id under another type, each change on the track
@@ -170,7 +194,7 @@ class RetypeMixin:
         return walk(v)
 
     def _forget_renames(self) -> None:
-        for names in ("type renames", "scheme renames", "type renames born"):
+        for names in ("type renames", "scheme renames", "type renames born", "former type words"):
             self._defs.pop((names,), None)
 
     # ------------------------------------------------------------------ the upgrade

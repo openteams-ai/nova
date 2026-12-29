@@ -13,12 +13,13 @@ import old_spaces
 from builders import sbir as ob
 from conftest import M, workshop_overlay
 from dmstree import doc, folder, ref
+from nova import drawings, pictures, remarks
 from nova import pack as packmod
-from nova import remarks
 from nova.hub import Denied, Hub, member_ref
 from sbir_people import add_people
 from test_dms_private_spaces import fill, sees
 from test_module_added_pages import _get
+from test_pictures import CODE
 from test_sbir import batches, opened, read
 
 KINDS = ("DocumentFolder", "Document", "Template", "DocumentPackage")
@@ -102,17 +103,20 @@ def take_it(h, tmp_path, one, two):
     return out
 
 
+def two_spaces(h, private: bool = True) -> dict:
+    """An open space and a private one (as open where a space can't be ``private`` yet), each filled by Rana: the refs of each by name."""
+    h.authz.write([(f"group:{g}", "member", member_ref(who)) for who, groups in (
+        ("rana", ["document-controller", "document-author"]), ("sam", ["document-author", "workshop-billing"])) for g in groups
+        if g not in h.member(who)["roles"]])
+    return {name: fill(h, h.create_record(M(h, "rana"), "DocumentSpace", {"name": name, **(more if private else {})})) for name, more in (
+        ("Site plans", {}), ("Board papers", {"private": True, "people": ["rana", "liam"], "reach_roles": ["workshop-billing"]}))}
+
+
 @pytest.mark.parametrize("private", [True, False], ids=["dms-92", "dms-87-before-a-space-could-be-private"])
 def test_the_document_spaces_are_spaces_where_they_are_and_everyone_sees_what_they_saw(tmp_path, nova, private):
     nova.before(private=private)
     h = organization(tmp_path, old_spaces.overlay(workshop_overlay(), tmp_path / "overlays"))
-    rana = M(h, "rana")
-    h.authz.write([(f"group:{g}", "member", member_ref(who)) for who, groups in (
-        ("rana", ["document-controller", "document-author"]), ("sam", ["document-author", "workshop-billing"])) for g in groups
-        if g not in h.member(who)["roles"]])
-    refs = {}
-    for name, more in (("Site plans", {}), ("Board papers", {"private": True, "people": ["rana", "liam"], "reach_roles": ["workshop-billing"]})):
-        refs[name] = fill(h, h.create_record(rana, "DocumentSpace", {"name": name, **(more if private else {})}))
+    refs = two_spaces(h, private)
     every = [r for of in refs.values() for r in of.values()]
     keys = [h.key_of(r) for r in every]
     was, could = seen(h, "DocumentSpace"), json.dumps(might(h))
@@ -142,6 +146,64 @@ def test_the_document_spaces_are_spaces_where_they_are_and_everyone_sees_what_th
     page = _get(h, "rana", f"/records/{every[0]}")   # by its old address
     assert "Site plans" in page and 'href="/records/Space"' in page
     assert still_said(page) == still_said(_get(h, "rana", "/records/Space")) == []
+
+
+def drawn(h, kind: str) -> dict:
+    """What each member has of each picture: what it lists for them, what draws it, and why nothing does."""
+    out = {}
+    for m in h.members():
+        for r in h.db.records.find({"type": kind}):
+            try:
+                look = pictures.look(h, m, h.record_type(kind), h.read_record(m, r["_id"]))
+                got = [[a.problem, a.rows, a.refs] for a in look.answers], look.code and (look.code.version, look.code.approved), look.why
+            except Denied:
+                got = "not theirs to open"
+            out[f"{m['id']}: {r['data']['title']}"] = got
+    return json.loads(json.dumps(out, default=str))
+
+
+@pytest.mark.parametrize("kind", ["Chart", "Picture"])   # (what a space's pictures are called now is a name it may have had for its own)
+def test_pictures_of_the_organization_s_own_go_on_drawing_what_they_drew(tmp_path, nova, kind):
+    """It had a type of its own for pictures of what is kept in its document spaces, before a space had pictures: who sees which, what each
+    lists for whom, and what draws it are as they were, whatever name a picture calls the spaces by."""
+    nova.before()
+    h = organization(tmp_path, old_spaces.overlay(workshop_overlay(), tmp_path / "overlays"))
+    rana, amara = M(h, "rana"), M(h, "amara")
+    refs = two_spaces(h)
+    site, board = refs["Site plans"], refs["Board papers"]
+    h.approve(amara, "type", kind, h.propose("type", rana, json.dumps({
+        "id": kind, "label": kind, "plural": f"{kind}s", "extends": "Visualization", "owner": ["DocumentSpace", "DocumentFolder"],
+        "scheme": "documents", "title": "{title}"}))["version"])
+    boxes = ref(h.create_record(rana, "Drawing", {"name": "Boxes", "code": CODE}))
+    h.move_record(rana, boxes, "review")
+    h.move_record(amara, boxes, "in-force", signature={"meaning": drawings.APPROVED, "seen": h.record_digest(amara, boxes)})
+    papers = "type = Document ORDER BY title"
+    for title, home, place, query in (
+            ("Here", board["space"], "here", papers), ("From another space", site["space"], board["space"], papers),
+            ("From a folder", site["folder"], site["space"], papers), ("Kept inside", site["folder"], "here", papers),
+            ("By its label", site["folder"], "everywhere", 'type = "Document space" ORDER BY name'),
+            ("By its plural", site["folder"], "everywhere", 'type = "Document spaces" ORDER BY name'),
+            ("By its id", site["space"], "everywhere", "type = DocumentSpace ORDER BY name"),
+            ("Of pictures", site["space"], "everywhere", f"type = {kind}s ORDER BY title")):
+        h.create_record(rana, kind, {"title": title, "owned_by": {"reference": home}, "drawing": {"reference": boxes},
+                                     "data": [{"place": place, "query": query, "columns": "record"}]})
+    was, could = drawn(h, kind), json.dumps(might(h))
+    assert was["rana: Here"][1][1] is True and was["rana: Here"][2] == "" and was["noor: Here"] == "not theirs to open"
+    assert [len(was[f"rana: {t}"][0][0][1]) for t in ("Here", "From another space", "From a folder", "Kept inside", "By its label", "By its plural", "By its id",
+                                                      "Of pictures")] == [3, 3, 3, 2, 2, 2, 2, 8]
+
+    nova.after()
+    h = Hub(tmp_path / "state")
+    assert drawn(h, kind) == was   # the new Nova, before anybody has done anything
+    take_it(h, tmp_path, "rana", "amara")
+    new = "PIC2" if kind == "Picture" else "PIC"   # (its own have the key PIC, from their name)
+    assert Hub(tmp_path / "state").key_of(ref(h.create_record(rana, "SpacePicture", {
+        "title": "New", "owned_by": {"reference": site["space"].replace("DocumentSpace/", "Space/")}, "data": [{"query": papers, "columns": "record"}]}))) == f"{new}-1"
+    for hub in (h, Hub(tmp_path / "state")):
+        assert drawn(hub, kind) == json.loads(called_now(json.dumps(was)))
+        assert hub.verify()["problems"] == [] and hub.scope_problems() == []
+    assert hub.pack_problem is None and hub.module_problems == {}
+    assert {who: sorted(x) for who, x in json.loads(called_now(could)).items()} == might(h)
 
 
 def test_an_sbir_organization_goes_on_with_its_batch_in_its_private_space(tmp_path, nova):

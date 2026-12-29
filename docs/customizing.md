@@ -1034,7 +1034,7 @@ when each of them has the field):
 
 | Name | What it is |
 |---|---|
-| `type` | the record type, by its name, its label or its plural |
+| `type` | the record type, by its name, its label or its plural (or by what it was called before an upgrade renamed it) |
 | `key` | the record's key: `key = ENG-12` |
 | `state` | where it is in its lifecycle, by the state's name or its label: `state = "In review"` |
 | `updated` | when it last changed |

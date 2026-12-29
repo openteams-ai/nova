@@ -136,8 +136,7 @@ def _known(hub, n) -> None:
 
 
 def _type(hub, text):
-    low = str(text or "").strip().lower()
-    return next((rt for t, rt in hub.record_types().items() if low in (t.lower(), str(rt.label).lower(), str(rt.plural).lower())), None)
+    return next(iter(hub.types_called(str(text or ""))), None)
 
 
 def _states(types, text) -> list[str]:

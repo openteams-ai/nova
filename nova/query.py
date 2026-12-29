@@ -424,13 +424,9 @@ class Compiled(NamedTuple):
 
 
 def find_type(hub, member, text: str):
-    """The record type ``text`` names (its id, its label or its plural, in any case) among those ``member`` may read, or
-    None: a type they may not read is, to them, no type."""
-    low = text.strip().lower()
-    for tid, rt in hub.record_types().items():
-        if low in (tid.lower(), str(rt.label).lower(), str(rt.plural).lower()) and hub.may_read(member, tid):
-            return rt
-    return None
+    """The record type ``text`` names (its id, else its label or its plural, in any case) among those ``member`` may read, or
+    None: a type they may not read is, to them, no type (``Hub.types_called``: also by what it was called before an upgrade)."""
+    return next((rt for rt in hub.types_called(text) if hub.may_read(member, rt.id)), None)
 
 
 def place_of(hub, member, text: str, whole: bool = False) -> str:
