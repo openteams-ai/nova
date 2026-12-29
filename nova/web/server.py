@@ -220,12 +220,6 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
         self._local = threading.local()  # per request (one thread each): who is reading
         self._opens: dict[str, tuple[str, float]] = {}  # who a screen is to open for: the work it is, and when it was shown (``_opens_now``)
         self._sets, self._sets_lock = {}, threading.Lock()  # changes to several definitions, worked out (``_worked_out``)
-        # who and what the work is about, from the pack: clients and matters in a firm;
-        # customers and products in a factory. Each has its pages under its own path; the first is the main one. An
-        # organization may name none (a team that only keeps documents, say): no such pages, and ``main`` is None. A hub with no pack at all (a test of
-        # one page) has one in the core's own words.
-        self.subjects = list(hub.pack.subjects) if hub.pack else [NO_SUBJECT]
-        self.main = self.subjects[0] if self.subjects else None
         self.routes = []
         R = self.route
         # ---- API
@@ -309,12 +303,6 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
         R("GET", r"/items/(?P<iid>[\w-]+)/ask-again", self.page_ask_again)
         R("POST", r"/items/(?P<iid>[\w-]+)/(?P<verb>claim|complete|decide|release|ask-again|ack|take-over|keep)", self.post_item)
         R("POST", r"/notices/ack", self.post_notices_ack)
-        if self.subjects:  # an empty alternation would match "/": a subject's pages are routed only where there are some
-            sp = "(?P<sp>" + "|".join(re.escape(sd["path"]) for sd in self.subjects) + ")"
-            R("GET", rf"/{sp}", self.page_subjects)
-            R("POST", rf"/{sp}", self.post_subject)
-            R("GET", rf"/{sp}/(?P<pid>[\w.-]+)", self.page_subject)
-            R("GET", rf"/{sp}/(?P<pid>[\w.-]+)/export", self.page_export_subject)
         R("GET", r"/runs", self.page_runs)
         R("GET", r"/start", self.page_start)
         R("POST", r"/start", self.post_start_any)
@@ -387,6 +375,28 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
         R("GET", rf"/api/keys/(?P<key>{KEY_PATH})", self.api_key)
         R("GET", rf"/(?P<key>{KEY_PATH})", self.page_key)  # last: every page with a name of its own first
 
+    @property
+    def subjects(self) -> list[dict]:
+        """Who and what the work is about, as the organization says now: clients and matters in a firm;
+        customers and products in a factory. Each has its pages under its own path; the first is the main one. An
+        organization may name none (a team that only keeps documents, say): no such pages, and ``main`` is None. A hub with no pack at all (a test of
+        one page) has one in the core's own words."""
+        return self.hub.pack.subjects if self.hub.pack else [NO_SUBJECT]
+
+    @property
+    def main(self) -> dict | None:
+        return next(iter(self.subjects), None)
+
+    def subject_routes(self) -> list[tuple]:
+        """The routes of the subjects' pages, for this request (their paths are none of the core's: ``pack.TOP_SEGMENTS``)."""
+        if not self.subjects:  # an empty alternation would match "/": a subject's pages are routed only where there are some
+            return []
+        sp = "(?P<sp>" + "|".join(re.escape(sd["path"]) for sd in self.subjects) + ")"
+        return [(method, re.compile(pattern + r"/?$"), fn, True) for method, pattern, fn in (
+            ("GET", rf"/{sp}", self.page_subjects), ("POST", rf"/{sp}", self.post_subject),
+            ("GET", rf"/{sp}/(?P<pid>[\w.-]+)", self.page_subject),
+            ("GET", rf"/{sp}/(?P<pid>[\w.-]+)/export", self.page_export_subject))]
+
     def subject_cfg(self, type_or_ref) -> dict | None:
         """What the organization says of a subject (its words, its path): for a record type or a record's reference that
         is one of its ``[[subjects]]`` or a type under one (an individual, where the subject is a Client), else None."""
@@ -445,12 +455,14 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
             if own:
                 return own["handle"](self, method, raw_path, headers, body)
             if path.startswith("/mcp/"):  # MCP servers, with a member's token (mcp_pages, mcp.py)
-                return self.handle_mcp(method, raw_path, headers, body)
+                with self.hub.definitions_kept():
+                    return self.handle_mcp(method, raw_path, headers, body)
             if path == oidc_mcp.METADATA_PATH:  # who signs people in to them: asked before there is a token
                 return self.mcp_metadata(method)
             if path.startswith("/api/portal/"):  # the portal's own process, with its portal-scoped token
                 from . import portal_api
-                return portal_api.handle(self, method, path, headers, body)
+                with self.hub.definitions_kept():
+                    return portal_api.handle(self, method, path, headers, body)
             with self.hub.definitions_read_once(), (self.hub.db.reads_once() if method in ("GET", "HEAD")
                                                     else contextlib.nullcontext()):
                 # the same few definition rows are read once a request, not once a record; a page that only reads asks the
@@ -507,9 +519,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
                         q = urllib.parse.urlencode(query)
                         return 303, {"Location": nested + m.group(3) + (f"?{q}" if q else "")}, b""
         # the core's own routes, then a module's record routes (nova/hooks.py), each looked up for this request
-        module_routes = [(m, _Any, functools.partial(self._record_route, spec["handle"], *got), True)
-                         for m, spec, got in hooks.record_routes(self.hub.pack, path)]
-        for m, rx, fn, auth in [*self.routes, *module_routes]:
+        routes = [*self.routes, *self.subject_routes(), *((m, _Any, functools.partial(self._record_route, spec["handle"], *got), True)
+                                                          for m, spec, got in hooks.record_routes(self.hub.pack, path))]
+        for m, rx, fn, auth in routes:
             match = rx.match(path)
             if not match or m != method:
                 continue
@@ -572,7 +584,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
                     return code, {"Content-Type": "application/json"}, _json({
                         "error": str(exc), "problems": problems, **({"once": True} if getattr(exc, "once", False) else {})})
                 return code, {"Content-Type": "text/html; charset=utf-8"}, self.error_page(req, exc, problems).encode()
-        code = 404 if not any(rx.match(path) for _, rx, _, _ in [*self.routes, *module_routes]) else 405
+        code = 404 if not any(rx.match(path) for _, rx, _, _ in routes) else 405
         if is_api:
             return code, {"Content-Type": "application/json"}, _json({"error": "no such endpoint"})
         try:  # whoever is signed in sees the page inside their own layout

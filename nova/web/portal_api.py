@@ -35,11 +35,9 @@ class Unauthenticated(HubError):
 
 def _portal(app) -> Portal:
     """The hub's portal for its pack as loaded now (a pack upgraded or modules changed: made again)."""
-    key = (id(app.hub.pack), app.dev)
-    got = getattr(app, "_portal", None)
-    if got is None or got[0] != key:
-        got = (key, Portal(app.hub, dev=app.dev))
-        app._portal = got
+    pack, got = app.hub.pack, getattr(app, "_portal", None)
+    if got is None or got[0] is not pack or got[1].dev != app.dev:
+        got = app._portal = (pack, Portal(app.hub, dev=app.dev))
     return got[1]
 
 

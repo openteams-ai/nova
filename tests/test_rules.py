@@ -2593,7 +2593,7 @@ def _firm_on_disk(tmp_path, monkeypatch, *, version=1, clients=0):
 
 def _upgrade_to_version_2(state, copy) -> int:
     """Version 2 arrives; one partner reviews it and the other upgrades to it. Its changed Client type is proposed
-    (returned: the version the first partner may approve), and its pack.py runs from the next time the hub opens."""
+    (returned: the version the first partner may approve), and its scripts run from then on."""
     from nova.hub import Hub
     _version_2_arrives(copy)
     hub = Hub(state)
@@ -2624,7 +2624,7 @@ def test_a_pack_upgrade_runs_once(tmp_path, monkeypatch):
     hub = Hub(state)
     lee, pat = M(hub, "lee"), M(hub, "pat")
     hub.approve(lee, "type", "Client", version)  # the type the upgrade waited for
-    assert len(calls) == 2  # when the hub opened (too early), and at the approval
+    assert len(calls) == 3  # at the upgrade and when the hub opened (too early), and at the approval
     assert _standings(hub, refs) == ["current"] * 3 and hub.db.get_setting("pack_upgrades_done") == [STANDING]
     (ev,) = hub.db.events.find({"action": "organization.upgrade_applied"})
     assert ev["actor"] == "hub" and ev["subject"] == "organization:northwind"
@@ -2635,7 +2635,7 @@ def test_a_pack_upgrade_runs_once(tmp_path, monkeypatch):
     hub.approve_workflow(lee, "client-report", out["version"])  # another definition is approved
     assert hub.run_pack_upgrades(lee) == []                       # it is asked for
     hub = Hub(state)                                              # the hub opens again
-    assert len(calls) == 2 and len(hub.db.events.find({"action": "organization.upgrade_applied"})) == 1
+    assert len(calls) == 3 and len(hub.db.events.find({"action": "organization.upgrade_applied"})) == 1
     assert hub.db.get_setting("pack_upgrades_done") == [STANDING]
     assert _times_written(hub, refs) == [2, 2, 2]  # filed, then given a standing: once
     assert hub.track.verify()["ok"]
@@ -2649,15 +2649,15 @@ def test_a_pack_upgrade_that_cannot_run_yet_is_tried_again_until_it_can(tmp_path
     calls = _upgrade_calls(monkeypatch)
     state, copy, refs = _firm_on_disk(tmp_path, monkeypatch, clients=2)
     version = _upgrade_to_version_2(state, copy)
-    assert calls == []  # the hub that upgraded was running version 1's pack.py: version 2's runs from the next start
+    assert len(calls) == 1  # version 2's code runs from the upgrade on
     for opened in (1, 2):
         hub = Hub(state)
-        assert len(calls) == opened and _standings(hub, refs) == [None, None]
+        assert len(calls) == 1 + opened and _standings(hub, refs) == [None, None]
         assert hub.db.get_setting("pack_upgrades_done") == [] and not hub.db.get_setting("pack_upgrade_progress")
         assert not hub.db.events.exists({"action": {"$in": ["organization.upgrade_progress", "organization.upgrade_applied",
                                                              "organization.upgrade_failed"]}})
     hub.approve(M(hub, "lee"), "type", "Client", version)
-    assert len(calls) == 3 and _standings(hub, refs) == ["current", "current"]
+    assert len(calls) == 4 and _standings(hub, refs) == ["current", "current"]
     assert hub.db.get_setting("pack_upgrades_done") == [STANDING]
 
 

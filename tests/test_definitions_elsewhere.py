@@ -18,8 +18,9 @@ from nova import mcp
 from nova import connectors as conn
 from nova import pack as packmod
 from nova.agents.runner import AgentRunner, Refused
-from nova.hub import Denied, Hub
+from nova.hub import Denied, Hub, Invalid
 from nova.web.server import App
+from test_change_apart import runs
 from test_store_batch import trips  # noqa: F401 - what reaches the database
 from test_trial_apart import LONG
 
@@ -152,9 +153,14 @@ def by_an_approval(tmp_path):
 
 # ---- what a member asks of a server: whether it names the night crew
 
+def asks(app, who, path):
+    code, _, page = app.handle("GET", path, {"cookie": f"nova_as={who}", "sec-fetch-site": "same-origin"}, b"")
+    return code, page.decode()
+
+
 def get(served, who, path):
-    code, _, page = App(served, dev=True).handle("GET", path, {"cookie": f"nova_as={who}", "sec-fetch-site": "same-origin"}, b"")
-    return code == 200 and "Night crew" in page.decode()
+    code, page = asks(App(served, dev=True), who, path)
+    return code == 200 and "Night crew" in page
 
 
 def its_page(served, who, ref, tokens):
@@ -254,20 +260,79 @@ def test_a_write_goes_by_the_definitions_its_own_transaction_sees(two):
             hub.read_record(M(hub, "dale"), ref)
 
 
-def test_the_overlay_s_code_and_settings_wait_for_a_restart(tmp_path):
+HELLO = "ACTIONS = {'marina.hello': lambda *a: {'summary': 'Hello'}}\n"
+
+
+def second_overlay(line, root, scripts=HELLO, **words):
+    """The marina's overlay at version 2: a crew's type, other opening hours, a script, and a crew among what its work is about."""
+    write(root / "types" / "Crew.json", OPEN)
+    defs.edit(root / "pack", lambda d: (d["calendar"].update(slot_minutes=15), d["organization"].update(timezone="America/Toronto"),
+                                        d["subjects"].append({"type": "Crew", "label": "Crew", "path": "crews"}),
+                                        d["portal"].update(subject="Widget")) and None)
+    (root / "scripts").mkdir()
+    (root / "scripts" / "automate.py").write_text(scripts)
+    overlay_upgraded(line, root, **SCHEME, **words)
+
+
+def test_the_overlay_s_code_and_settings_and_its_connectors_run_without_a_restart(tmp_path):
+    state, root = organization(tmp_path)
+    crew_connector(tmp_path, "1", {**SHIFT, "id": "CrewShift", "scheme": "widgets"})
+    defs.edit(tmp_path / "connectors" / "crew" / "connector", lambda c: c.pop("schemes") and None)
+    (tmp_path / "connectors" / "crew" / "pack.py").write_text("ACTIONS = {'crew.call': lambda *a: {'summary': 'Called'}}\n")
+    served, line = Hub(state), Hub(state)
+    app, ran = App(served, dev=True), [m for m in served.pack.modules if m.id == "kit"]
+    assert asks(app, "lee", "/crews")[0] == 404 and served.engine.zone().key == "America/Halifax"
+    second_overlay(line, root, connectors=["crew"])
+    line.approve_connector_code(M(line, "lee"), "crew")
+    line.install_connector(M(line, "kai"), "crew")
+    assert asks(app, "lee", "/crews")[0] == 200
+    assert {"marina.hello", "crew.call"} <= set(served.pack.actions) and served.engine.zone().key == "America/Toronto"
+    assert runs(served) == runs(line) == runs(Hub(state)) and served.pack.calendar["slot_minutes"] == 15
+    assert any(m is ran[0] for m in served.pack.modules)   # what didn't change is not run a second time
+    assert not served.sync_modules()
+
+
+def test_a_request_has_one_version_to_its_end(tmp_path, other):
     state, root = organization(tmp_path)
     served, line = Hub(state), Hub(state)
-    served.scoped_types()
-    write(root / "types" / "Crew.json", MEMBERS)
-    defs.edit(root / "pack", lambda d: d["calendar"].update(slot_minutes=15))
-    (root / "scripts").mkdir()
-    (root / "scripts" / "automate.py").write_text("ACTIONS = {'marina.hello': lambda *a: {'summary': 'Hello'}}\n")
-    overlay_upgraded(line, root, **SCHEME)
-    served.sync_modules()
-    assert served.scoped_types() == {**AT_FIRST, "Crew": "people"}
-    assert served.pack.calendar["slot_minutes"] == 30 and "marina.hello" not in served.pack.actions
-    again = Hub(state)
-    assert again.pack.calendar["slot_minutes"] == 15 and "marina.hello" in again.pack.actions
+    app, told = App(served, dev=True), []
+
+    def says():
+        return served.pack.calendar["slot_minutes"], "marina.hello" in served.pack.actions, "Crew" in served.record_types()
+
+    def page(req):
+        told.append(says())
+        second_overlay(line, root)
+        assert other.submit(served.sync_modules).result(LONG)
+        told.append(other.submit(says).result(LONG))
+        told.append(says())
+        return "read"
+    app.route("GET", "/reading", page)
+    assert asks(app, "lee", "/reading") == (200, "read")
+    assert told == [(30, False, False), (15, True, True), (30, False, False)] and says() == (15, True, True)
+
+
+def test_an_overlay_whose_code_does_not_run_here_is_not_put_into_force(tmp_path):
+    state, root = organization(tmp_path)
+    line = Hub(state)
+    before = runs(line)
+    with pytest.raises(Invalid, match="nothing of it was put into force: .*no-such-library"):
+        second_overlay(line, root, scripts="raise ImportError('no-such-library')\n")
+    assert runs(line) == runs(Hub(state)) == before and not line.record_type("Crew")
+
+
+def test_what_does_not_open_here_leaves_what_ran(tmp_path, monkeypatch):
+    state, root = organization(tmp_path)
+    served, line = Hub(state), Hub(state)
+    before = runs(served)
+    second_overlay(line, root)
+    with monkeypatch.context() as at:
+        at.setattr(served, "_open_overlay", lambda *a: (_ for _ in ()).throw(OSError("the disk is full")))
+        assert not served.sync_modules()
+    assert runs(served) == before and "the disk is full" in served.pack_problem
+    assert not served.sync_modules()   # not tried at every request
+    set_access(line, "kit-inspect", exits={"inspected": ["kit-lead"]}, by="lee", approved_by="kai")
+    assert served.sync_modules() and runs(served) == runs(line) and served.pack_problem is None
 
 
 def test_nothing_changed_is_one_small_read(two, trips):  # noqa: F811

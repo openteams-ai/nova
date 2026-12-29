@@ -576,7 +576,7 @@ An organization that has the module already adds a newer file and upgrades to it
 ### An organization whose overlay had this work
 
 Before it was a module the work was the openteams overlay's own (up to its version 54). Its version 55 requires the module and hands its definitions over (`hand_over` in its
-`pack.json`; [overlays.md](overlays.md), "Handing definitions over to a module": stop Nova before that upgrade and start it again after): the types keep their ids, and the workflows, skills, views and actions called `openteams-sbir-...` and `openteams.sbir-...` are the
+`pack.json`; [overlays.md](overlays.md), "Handing definitions over to a module"): the types keep their ids, and the workflows, skills, views and actions called `openteams-sbir-...` and `openteams.sbir-...` are the
 module's `sbir-...` and `sbir....`. Records, keys, history and signatures stay as they are, and so does what each group may do. Two definitions the overlay kept in place of
 document control's own go back to document control: private spaces are its own now, and a solicitation's page that changed is asked about by the module's `sbir-page-changed`
 (`SolicitationPage` says so, `instead_of`), while a watched page of any other kind gets document control's `dms-page-changed`.
@@ -587,8 +587,8 @@ and types, but adds no agent. The versions below are the openteams overlay's.
 What versions 47 to 49 need:
 
 1. On the server, set `NOVA_SEARCH_URL` to a SearXNG address, and `NOVA_ALLOW_INTERNET` as for the analyst. Without them all else works, and each batch says that no topic was researched.
-2. `nova overlay review --as <policy owner>`, then `nova overlay upgrade --as <another policy owner>`, then restart Nova. This brings the group **SBIR researcher**, the
-   skill, the web and model settings and the code. At the restart the group is added to the SBIR Documents space (`sbir-2-researcher-reach`), unless
+2. `nova overlay review --as <policy owner>`, then `nova overlay upgrade --as <another policy owner>`. This brings the group **SBIR researcher**, the
+   skill, the web and model settings and the code. Then the group is added to the SBIR Documents space (`sbir-2-researcher-reach`), unless
    someone took the analyst's group off that space; then add it there by hand.
 3. Add the agent before its workflow: `nova member add sbir-researcher "SBIR researcher agent" --kind agent --sponsor <person> --group sbir-researcher --as <member admin>`
    (the id must be `sbir-researcher`: the web and model settings name it). When it asks for a second approval: `nova member approve-groups sbir-researcher --as <another policy owner>`.
@@ -616,8 +616,8 @@ the version of the workflow it started with.
 
 What version 52 needs (and the dms module at version 85):
 
-1. `nova overlay review --as <policy owner>`, then `nova overlay upgrade --as <another policy owner>`, then restart Nova. This brings the group **SBIR reviewer**, the skills and the code.
-   At the restart the group is added to the SBIR Documents space (`sbir-3-reviewer-reach`), unless someone took the analyst's group off that space; then add it there by hand.
+1. `nova overlay review --as <policy owner>`, then `nova overlay upgrade --as <another policy owner>`. This brings the group **SBIR reviewer**, the skills and the code.
+   Then the group is added to the SBIR Documents space (`sbir-3-reviewer-reach`), unless someone took the analyst's group off that space; then add it there by hand.
 2. Add the agent: `nova member add sbir-reviewer "SBIR reviewer agent" --kind agent --sponsor <person> --group sbir-reviewer --as <member admin>` (the id must be `sbir-reviewer`: the
    model settings name it). When it asks for a second approval: `nova member approve-groups sbir-reviewer --as <another policy owner>`.
 3. Its profile: `nova member profile sbir-reviewer --model anthropic/claude-opus-5-5 --max-risk low --skill sbir-reviewer --as <policy owner>`, approved with

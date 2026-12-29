@@ -482,14 +482,14 @@ def test_a_module_with_a_hidden_file_is_not_put_into_force(tmp_path, mods):
 def test_an_upgrade_made_while_another_hub_opens_is_taken_up_by_it(tmp_path, mods, monkeypatch):
     state, hub = _organization(tmp_path, mods)
     _pump(mods, "2")
-    real = Hub._load_installed_modules
+    real = Hub._load_installed_connectors
 
     def then_upgraded(self):
         real(self)
         if self is not hub:
             _put_in(hub, "pump")   # after this one read its modules, before it notes what it runs
     with monkeypatch.context() as m:
-        m.setattr(Hub, "_load_installed_modules", then_upgraded)
+        m.setattr(Hub, "_load_installed_connectors", then_upgraded)
         opening = Hub(state)
     assert _says(opening) == "version 1"
     assert opening.sync_modules() and _says(opening) == "version 2"

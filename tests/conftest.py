@@ -642,8 +642,7 @@ def _as_built(h, modules) -> None:
     from nova import pack as packmod
     for name in modules:  # what install_module did in memory: the module's code runs in this hub
         packmod.add_module(h.pack, packmod.load_module(name))
-    if modules:
-        h._modules_noted(*modules)  # it runs what was installed: its first request loads no second copy of a module
+    h._modules_noted()  # it runs what was installed: its first request loads no second copy of a module
     _cooled(h)
 
 

@@ -1345,11 +1345,16 @@ class Engine:
         got = self._zone
         if got and got[0] > time.monotonic():
             return got[1]
-        hub = self.hub
-        name = hub.organization.get("timezone") or ((hub.pack.organization or {}).get("timezone") if hub.pack else None)
-        tz = clock.zone(name)
+        tz = self.zone_in_force()
         self._zone = (time.monotonic() + self.ZONE_FOR, tz)  # a page shows many times: read the setting once, not per time
         return tz
+
+    def zone_in_force(self):
+        hub = self.hub
+        return clock.zone(hub.organization.get("timezone") or ((hub.pack.organization or {}).get("timezone") if hub.pack else None))
+
+    def zone_changed(self) -> None:
+        self._zone = None
 
     def now(self) -> datetime:
         """The organization's wall time now, without an offset: what its calendar shows, the date its notes carry and

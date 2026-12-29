@@ -53,7 +53,7 @@ def test_the_workflow_page_and_the_block_page_have_no_side_column_their_details_
 
 def _sidebar(hub, monkeypatch, subjects, booking):
     app = App(hub, dev=False)
-    app.subjects = subjects
+    monkeypatch.setattr(hub.pack, "subjects", subjects)
     monkeypatch.setattr(hub, "of_base", lambda base: ["Booking"] if booking else [])
     return app._sidebar({"path": "/", "query": {}}, M(hub, "rana"))
 

@@ -434,17 +434,9 @@ class HandOverMixin:
         else:
             self._put_version(actor, kind, did, src, f"Installed with the {mid} module", mid, root, f"{kind}.installed")
 
-    def _gave_away(self, h: HandOver) -> None:
-        """The overlay as this process holds it no longer ships what it gave away: the upgrade is done."""
-        olds = {(k, new): old for (k, old), new in h.renamed.items()}
-        for kind, did in [*h.given, *h.back]:
-            getattr(self.pack, packmod.HAND_OVER[KIND_KEYS[kind]][1]).pop(olds.get((kind, did), did), None)
-        self._code_handed(h)
-        self._defs_reset()
-
     def _code_handed(self, h: HandOver) -> None:
         """This process stops offering the overlay's code under the old names, and offers what the modules that are in have
-        under the new: nothing runs twice (clock work, an upgrade already done) before Nova is restarted."""
+        under the new, for the rest of the upgrade that hands it over."""
         for what in (*packmod.CODE_TABLES, *packmod.READ_TABLES):
             table = getattr(self.pack, what)
             for name in [k for k in table if isinstance(k, str) and k.rpartition(":")[2] in h.names]:

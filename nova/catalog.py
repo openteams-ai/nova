@@ -211,12 +211,18 @@ class _KeptOfDefinitions:
     def _of_request(hub) -> dict | None:
         return getattr(hub.__dict__.get("_once"), "kept", None)
 
+    @staticmethod
+    def _of_all(hub) -> dict:
+        """What every thread has. A change puts another dict in its place, whole (``CatalogMixin._takes_the_place``), so a
+        request that begins meanwhile takes the old set or the new, never some of each."""
+        return hub.__dict__.setdefault("_kept_for_all", {})
+
     def __get__(self, hub, owner=None):
         if hub is None:
             return self
         held = self._apart(hub)
         if held is None and (held := self._of_request(hub)) is None:
-            held = hub.__dict__
+            held = self._of_all(hub)
         try:
             return held[self.name]
         except KeyError:
@@ -231,7 +237,7 @@ class _KeptOfDefinitions:
             return
         if (mine := self._of_request(hub)) is not None:  # the request that makes the change goes on with what it made
             mine[self.name] = value
-        hub.__dict__[self.name] = value
+        self._of_all(hub)[self.name] = value
 
 
 class CatalogMixin:
@@ -246,6 +252,10 @@ class CatalogMixin:
     module_problems = _KeptOfDefinitions(lambda hub, v: dict(v))      # what of them does not run, and why
     connector_problems = _KeptOfDefinitions(lambda hub, v: dict(v))
     _module_seq = _KeptOfDefinitions(lambda hub, v: dict(v))          # the sealed event each module that runs came from
+    pack_problem = _KeptOfDefinitions()     # why the overlay's code does not run
+    pack_warnings = _KeptOfDefinitions()    # told to owners; never a problem: the pack is in force and runs
+    _modules_seen = _KeptOfDefinitions()    # what the database said of what runs when it was opened (``Hub._modules_mark``)
+    _places = _KeptOfDefinitions(stays=False)      # while the organization is opened: where each module in force is read from
     _upgrading = _KeptOfDefinitions(stays=False)   # an upgrade of the records is writing: the rules for people do not hold it up
     _coming = _KeptOfDefinitions(stays=False)      # the overlay being upgraded to: its types are checked before its workflows are in
     _handing = _KeptOfDefinitions(stays=False)     # the hand-over the modules being put in take definitions by
@@ -272,7 +282,7 @@ class CatalogMixin:
         """The organization as it runs with these of its tables in place of what it had, for every thread at once: a page
         under way keeps the one it began with."""
         with self.db.lock:
-            new = forked(self.__dict__["pack"])
+            new = forked(_KeptOfDefinitions._of_all(self)["pack"])
             for name, value in to.items():
                 setattr(new, name, value)
             self.pack = new
@@ -345,6 +355,20 @@ class CatalogMixin:
             once.rows = once.reach = None
 
     @contextlib.contextmanager
+    def definitions_kept(self):
+        """For the length of one request, in this thread: one set of definitions, and one organization with its modules, to its
+        end (``_KeptOfDefinitions``), whatever another thread puts in their place meanwhile. A change this request makes itself
+        is its own from there on."""
+        once = self.__dict__.setdefault("_once", threading.local())
+        around = getattr(once, "kept", None)
+        if around is None:
+            once.kept = dict(_KeptOfDefinitions._of_all(self))
+        try:
+            yield
+        finally:
+            once.kept = around
+
+    @contextlib.contextmanager
     def definitions_read_once(self):
         """For the length of one request, in this thread: a definition's row (a type's, a workflow's) is read from the
         database once and kept, not once for every record, notice and menu entry a page names. A page that names
@@ -357,13 +381,13 @@ class CatalogMixin:
         if getattr(once, "rows", None) is not None:  # already inside one
             yield
             return
-        around, once.kept = getattr(once, "kept", None), {k: self.__dict__[k] for k in self.KEPT if k in self.__dict__}
         once.rows = {}
         once.reader, once.titles, once.reach, once.running = None, {}, None, {}  # who the page is for (``read_as``), what it named, the runs it asked of
         try:
-            yield
+            with self.definitions_kept():
+                yield
         finally:
-            once.rows, once.kept = None, around
+            once.rows = None
             once.reader, once.titles, once.reach, once.running = None, None, None, None
 
     def read_as(self, member: dict | None) -> None:
@@ -2924,7 +2948,7 @@ class CatalogMixin:
         the block ends. Given to the block, for a change that is committed (``_definitions_change``)."""
         trial = self.__dict__.setdefault("_trial", threading.local())
         around = getattr(trial, "kept", None)
-        has = self.__dict__ if around is None else around  # what every thread has: this one's request may have begun before that
+        has = _KeptOfDefinitions._of_all(self) if around is None else around  # what every thread has: this one's request may have begun before that
         own = {name: attr.own(self, has[name]) for name, attr in self.KEPT.items() if name in has}
         trial.kept = own
         self._request_forgets()  # and it reads the rows as they are
@@ -2941,23 +2965,51 @@ class CatalogMixin:
         Until it is committed they are so for this thread only, and when it is undone nothing is left of
         them: what every other thread has meanwhile is not touched. Once it is committed, what this thread kept of them takes
         the place of what the others had, so nobody reads them again; another thread may be told what was in force until then
-        up to that moment. The store's lock is held until that is done: of two changes, what the later one kept stands."""
+        up to that moment. The store's lock is held until that is done: of two changes, what the later one kept stands.
+        Another process is told in the same transaction when the organization runs otherwise after it (``_told_what_runs``)."""
         with self.db.lock:
-            whole = False
+            whole, outermost = False, _KeptOfDefinitions._apart(self) is None
             try:
                 with self._definitions_apart() as own, self.db:
                     yield
+                    if outermost:
+                        self._told_what_runs()
                     whole = True
             except BaseException:
                 if whole:  # the commit failed, and the database cannot always say whether it was made: all is read anew
                     self._defs_reset()
                 raise
-            for name in own.keys() - {"_defs", "_sealed_ok", "restrictions"}:
-                if self.KEPT[name].stays:
-                    setattr(self, name, own[name])
-            self._defs_reset()
-            self._sealed_ok = self._sealed_ok | own["_sealed_ok"]
-            self._defs = own["_defs"]
+            self._takes_the_place(own)
+
+    def _told_what_runs(self) -> None:
+        """At the end of a change's transaction: when it altered the organization as it runs (its modules, its overlay's code and
+        settings, its connectors, a list of who may do what, whatever is kept on ``pack``), the mark the other processes on this
+        database look at is changed with it, and they open the organization anew (``Hub.sync_modules``). Found by comparing the
+        two, not said by whoever makes the change, so that none can be forgotten."""
+        now, before = self.pack, _KeptOfDefinitions._of_all(self).get("pack")
+        if not isinstance(now, Pack) or not isinstance(before, Pack) or now is before:
+            return
+        if {k: v for k, v in vars(now).items() if k[0] != "_"} != {k: v for k, v in vars(before).items() if k[0] != "_"}:
+            self._modules_changed()
+
+    def _takes_the_place(self, own: dict) -> None:
+        """What a change that is committed kept takes the place of what every thread had, at once. Its thread's request, if there
+        is one, goes on with it too."""
+        around = _KeptOfDefinitions._apart(self)
+        if around is None:
+            self.db.steps_read_anew()  # first: what a step under way in another thread works out next is from the rows as they are
+        has = _KeptOfDefinitions._of_all(self) if around is None else around
+        now = {**has, **{k: v for k, v in own.items() if self.KEPT[k].stays}, "restrictions": Restrictions(self),
+               "_sealed_ok": has["_sealed_ok"] | own["_sealed_ok"]}
+        if around is not None:
+            around.update(now)
+        else:
+            self.__dict__["_kept_for_all"] = now
+            if (mine := _KeptOfDefinitions._of_request(self)) is not None:
+                mine.update(now)
+        self._request_forgets()
+        if around is None:
+            hooks.editor_follows(self)
 
     @contextlib.contextmanager
     def _as_if_in_force(self, texts):

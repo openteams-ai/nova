@@ -50,11 +50,9 @@ def test_a_pack_upgrade_checks_a_new_workflow_against_the_actions_of_the_reviewe
     hub.review_pack(M(hub, owners[0]))
     out = hub.upgrade_pack(M(hub, owners[1]))
     assert "workflow hello" in out["added"]
-    # this process goes on with the code it started with; the new code runs after the restart
-    assert "office.hello" not in hub.pack.actions
-    hub = Hub(state)
-    assert hub.pack_problem is None and "office.hello" in hub.pack.actions
-    assert hub.workflow("hello")[0].steps[0].action == "office.hello"
+    for hub in (hub, Hub(state)):   # the new code runs from the upgrade on, and after a restart
+        assert hub.pack_problem is None and "office.hello" in hub.pack.actions
+        assert hub.workflow("hello")[0].steps[0].action == "office.hello"
 
 
 def test_a_table_the_pack_drops_from_its_organization_settings_is_not_in_force_after_the_upgrade(tmp_path, monkeypatch):
