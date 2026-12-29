@@ -1265,7 +1265,10 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
         prefs = self.hub.preferences(me["id"]) if me else {}
         theme = f' data-theme="{e(prefs["theme"])}"' if prefs.get("theme") in ("light", "dark") else ""
         mode = f' data-editor="{e(prefs["editor"])}"' if prefs.get("editor") else ""
-        place = ' data-cols="settings"' if me and self._is_admin(req, me) else ""   # the settings' columns keep widths of their own
+        # one definition is in Setup, beside the work, and has the list of its kind in the second column as the settings' list of them does
+        admin = bool(me) and self._is_admin(req, me)
+        listed, noun = self.settings_column(req, me) if me and not subnav and (admin or self.of_setup(me, req.get("path") or "/")) else ("", "")
+        place = ' data-cols="settings"' if admin or listed else ""   # the settings' columns keep widths of their own
         head = (f'<!doctype html><html lang="en"{theme}{mode}{place}{" data-room" if room else ""}><head><meta charset="utf-8">'
                 f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(title)} · {e(name)}</title>'
                 f'<link rel="icon" type="image/svg+xml" href="/static/nova.svg">'
@@ -1304,11 +1307,9 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
                   if self.has_start(req) else "")
                + self._me_menu(me) + '</header>')
         pane, said, own = "Navigator", "navigator", ""   # what the second column is called on its button
-        if place and not subnav:
-            subnav, noun = self.settings_column(req, me)
-            if subnav:
-                pane, said = noun[0].upper() + noun[1:], f"list of {noun}"
-                own = f' data-name="{e(said)}"'
+        if listed:
+            subnav, pane, said = listed, noun[0].upper() + noun[1:], f"list of {noun}"
+            own = f' data-name="{e(said)}"'
         shell = "shell has-subnav" if subnav else "shell"
         grips = ('<div class="col-resizer" data-col="side" role="separator" aria-orientation="vertical" '
                  'aria-label="Resize the sidebar" aria-valuenow="240" aria-valuemin="56" aria-valuemax="480" tabindex="0"></div>'
