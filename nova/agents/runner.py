@@ -718,7 +718,10 @@ class AgentRunner:
                 self.log(f"could not say that this worker is running: {exc}")
 
     def work_once(self) -> int:
-        """Do every item in the inbox once. Returns how many items were handled."""
+        """Do every item in the inbox once. Returns how many items were handled. The hub, where it is in this process, takes up
+        first what another one changed (``Hub.sync_modules``), whatever loop the round is one of."""
+        if (hub := getattr(self.client, "hub", None)) is not None:
+            hub.sync_modules()
         self.alive()
         me = self.client.me()
         if me.get("status") != "active":

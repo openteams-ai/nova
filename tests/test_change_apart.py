@@ -14,6 +14,7 @@ from nova import groups
 from test_check_together import FLOW, LOAN, in_force
 from test_data_location_edits import api, org  # noqa: F401 - the boatyard with agents that read the internet (``api``: what it stands on)
 from test_leave_out import modules, write  # noqa: F401 - the invented yard module
+from test_model_choices import api  # noqa: F401 - what the boatyard needs: the models' provider, a stand-in
 from test_not_used_here import KAI, LEE, _out, _yard
 from test_owner_alone_every_approval import block, own_action, workflow
 from test_reach_core import CLIENT, _in_force
