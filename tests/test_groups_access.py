@@ -20,7 +20,7 @@ import pytest
 from conftest import M, quiet
 from nova import authz
 from nova import pack as packmod
-from nova import schema, specifications
+from nova import schema, setup_space, specifications
 from nova.authz import AUTHZ_MODEL_DSL, IMPLIED, LocalAuthorizer, model_json, newer
 from nova.drawings import DRAWING_SCHEME
 from nova.hub import Denied, Hub, Invalid
@@ -527,8 +527,9 @@ def table(hub) -> dict:
     out = {}
     from nova.groups import GROUP_TYPE
     from nova.people import MEMBER_TYPE
-    # what there was before: not Nova's own later types, nor a space, which every organization has since #555
-    types = sorted(t for t, rt in hub.record_types().items() if t not in (GROUP_TYPE, MEMBER_TYPE) and rt.data_class not in {*LATER, "spaces"})
+    # what there was before: not Nova's own later types, nor a space, which every organization has since #555, nor Setup and what it holds
+    types = sorted(t for t, rt in hub.record_types().items() if t not in (GROUP_TYPE, MEMBER_TYPE)
+                   and rt.data_class not in {*LATER, "spaces", setup_space.SCHEME})
     flows = sorted(w["workflow"].id for w in hub.workflows())
     for m in sorted(hub.members(), key=lambda x: x["id"]):
         row = {"roles": sorted(m["roles"]), "status": m["status"], "kind": m["kind"]}
@@ -562,11 +563,13 @@ def test_every_members_access_on_the_workshop_is_what_it_was_before_groups(hub):
             if rt.data_class not in LATER:
                 assert hub.may_move(m, t) == hub.may_delete(m, t) == hub.may_write(m, t), (m["id"], t)
     assert len(want) >= 10 and any(r["org"] for r in want.values()) and any(r["hidden"] for r in want.values())
-    # the one type there was not before: the group records, which every active person may read and nobody writes by hand
+    # what there was not before, and every active person may read and nobody writes by hand: the group records, and Setup (#623) with a
+    # record of each definition
+    assert {"Setup", "TypeDefinition", "WorkflowDefinition"} <= set(hub.setup_types())
     for m in hub.members():
-        assert hub.may_read(m, "UserGroup") == (m["status"] == "active" and m["kind"] == "person"), m["id"]
-        assert not (hub.may_write(m, "UserGroup") or hub.may_create(m, "UserGroup") or hub.may_move(m, "UserGroup")
-                    or hub.may_delete(m, "UserGroup")), m["id"]
+        for t in ("UserGroup", *hub.setup_types()):
+            assert hub.may_read(m, t) == (m["status"] == "active" and m["kind"] == "person"), (m["id"], t)
+            assert not (hub.may_write(m, t) or hub.may_create(m, t) or hub.may_move(m, t) or hub.may_delete(m, t)), (m["id"], t)
 
 
 def test_everyone_may_write_a_drawing_and_a_specification_and_nobody_is_given_delete(hub):

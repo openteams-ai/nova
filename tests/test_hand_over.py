@@ -153,6 +153,9 @@ def overlay(tmp_path, version, names, requires, **words):
     return d
 
 
+OLDER_NAMES = {"WorkflowDefinition/north-desk-ticket", "SkillDefinition/north-desk-read"}   # the records of what was renamed as it was handed over
+
+
 @pytest.fixture
 def modules_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
@@ -211,12 +214,13 @@ def test_the_upgrade_moves_the_definitions_and_the_work_goes_on(tmp_path, module
     finished, run2 = start(h, "Too loud")
     do(h, run2, "answer", "lee", {"note": "Moved"})
     room = h.create_record(lee, "Room", {"name": "Blue", "quiet": True})
-    records = {r["_id"]: r for r in h.db.records.find({})}
+    ours = lambda rows: {r["_id"]: r for r in rows if r["type"] not in h.definition_types()}  # noqa: E731 - all but the definitions' own records
+    records = ours(h.db.records.find({}))
     for t in (first, finished):   # which workflow a ticket follows is all that is written of it: the same one, by the name it has now
         r = records[f"Ticket/{t['id']}"]
         assert r["workflow"] == r["data"]["meta"]["workflow"] == "north-desk-ticket"
         r["workflow"] = r["data"]["meta"]["workflow"] = "desk-ticket"
-    versions = {r["_id"]: r for r in h.db.record_versions.find({})}
+    versions = ours(h.db.record_versions.find({}))
     tickets = {"record": {"$regex": "^Ticket/"}}
     runs = h.db.runs.count(tickets)
     h, out = hand_over(tmp_path, modules_dir, state)
@@ -227,8 +231,13 @@ def test_the_upgrade_moves_the_definitions_and_the_work_goes_on(tmp_path, module
     for h in (h, Hub(state)):   # in the process that upgraded, and once Nova is started again
         assert h.pack_problem is None and h.module_problems == {} and h.names_not_given() == []
         assert h.installed_modules() == ["spaces", "rooms", "desk"]
-        assert {r["_id"]: r for r in h.db.records.find({})} == records   # nothing else, and no new version
-        assert {r["_id"]: r for r in h.db.record_versions.find({})} == versions
+        assert ours(h.db.records.find({})) == records   # nothing else, and no new version
+        assert ours(h.db.record_versions.find({})) == versions
+        # the records of the definitions say whose they are now, and those under an older name are retired (#623)
+        named = {"TypeDefinition/Ticket": ("in-force", "desk"), "WorkflowDefinition/desk-ticket": ("in-force", "desk"),
+                 "SkillDefinition/desk-read": ("in-force", "desk"), "TypeDefinition/Room": ("in-force", "rooms"),
+                 "WorkflowDefinition/north-weekly": ("in-force", None), **dict.fromkeys(OLDER_NAMES, ("retired", None))}
+        assert {r["_id"]: (r["data"]["status"], r["data"].get("module")) for r in h.db.records.find({"_id": {"$in": list(named)}})} == named
         assert h.db.runs.count(tickets) == runs == 2   # and nothing started again on a finished one
         assert h.verify()["problems"] == []
     [installed] = h.db.events.find({"action": "module.installed", "subject": "module:desk"})   # with its files kept, as any
@@ -298,10 +307,11 @@ def test_every_place_the_organization_works_with_says_the_new_names(tmp_path, mo
     weekly = h.workflow("north-weekly")
     assert weekly[0].step("look").skill == "desk-read" and weekly[1]["status"] == "active"
     assert weekly[1]["was"]["source"] != weekly[1]["source"]
-    # nothing is left but history: the track, and what each version was before
+    # nothing is left but history: the track, what each version was before, and the retired records of the older names, kept in Setup (#623)
     left = {(c, str(r["_id"])) for c in h.db.collections() for r in h.db[c].find({}) if "north-desk-" in json.dumps(
         {k: v for k, v in r.items() if k not in ("was", "prefs")}, default=str)}
-    assert {c for c, _ in left} <= {"events", "overlay_files", "agent_profile_versions", "settings", "record_versions"}
+    assert {c for c, _ in left} <= {"events", "overlay_files", "agent_profile_versions", "settings", "record_versions", "records", "links"}
+    assert {i for c, i in left if c in ("records", "links")} == OLDER_NAMES | {f"{r}|owned_by|Setup/setup" for r in OLDER_NAMES}
     assert {i for c, i in left if c in ("settings", "agent_profile_versions")} == {"definition_renames", "reader@1"}
 
 
