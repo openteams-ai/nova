@@ -1,5 +1,5 @@
 """The workflow editor's "Propose both" (issue #448, P5): when the record type a workflow is about does not name it, the editor
-says so, with what naming it would stop, and proposes the workflow and the type naming it as one change. Walked on the equipment
+says so, with what naming it changes, and proposes the workflow and the type naming it as one change. Walked on the equipment
 loan of tests/test_check_together.py."""
 import copy
 import json
@@ -57,22 +57,23 @@ def test_a_type_that_names_no_workflow_is_changed_with_it_and_approved_once(hub,
     assert run["workflow_id"] == "equipment-loan" and run["status"] == "running"
 
 
-def test_a_type_that_names_another_warns_that_its_open_work_stops_and_it_does(hub, server):  # noqa: F811
+def test_a_type_that_names_another_says_that_only_new_records_follow_this_one_and_so_it_is(hub, server):  # noqa: F811
     asked = {**LOAN, "workflow": {"id": "lend-by-post", "when": "record.status == 'asked'"}}
     in_force(hub, ("type", asked), ("workflow", OTHER))
     rec = hub.create_record(M(hub, "amara"), "EquipmentLoan", {"item": "ladder"})
     says = check(server, token(hub, "jo"), FLOW)["unnamed"]["says"]
-    assert says == ("The Equipment loan record type names another workflow, Lend by post. If you propose both, equipment loans follow "
-                    "this one instead, and any open work of Lend by post on them stops when it is approved.")
+    assert says == ("The Equipment loan record type names another workflow, Lend by post. If you propose both, new equipment loans "
+                    "follow this one instead. Those made before keep Lend by post, and its open work on them goes on.")
     tid = propose(hub, server, FLOW).removeprefix("/define/together/")
     loan = remarks.raw(hub.rows_together(tid)[0][1]["source"])
     assert loan["workflow"] == {"id": "equipment-loan", "when": "record.status == 'asked'"}   # when it starts one is as it was
     page = call(server, "GET", f"/define/together/{tid}", token(hub, "amara"))[1]   # and whoever signs reads it too
-    assert ("Its records follow the equipment-loan workflow instead of the lend-by-post workflow: any open work of lend-by-post on "
-            "them stops when this is approved.") in page
+    assert ("New equipment loans follow the equipment-loan workflow instead of the lend-by-post workflow. The one equipment loan "
+            "there is keeps lend-by-post, and any open work goes on.") in page
     hub.approve_together(M(hub, "amara"), tid)
-    runs = {r["workflow_id"]: r["status"] for r in hub.db.runs.find({"record": f"EquipmentLoan/{rec['id']}"})}
-    assert runs == {"lend-by-post": "cancelled", "equipment-loan": "running"}
+    new = hub.create_record(M(hub, "amara"), "EquipmentLoan", {"item": "drill"})
+    assert [[(r["workflow_id"], r["status"]) for r in hub.db.runs.find({"record": f"EquipmentLoan/{x['id']}"})] for x in (rec, new)] \
+        == [[("lend-by-post", "running")], [("equipment-loan", "running")]]
 
 
 def test_it_is_not_said_of_a_workflow_that_needs_no_naming(hub, server):  # noqa: F811

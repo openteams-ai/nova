@@ -558,28 +558,59 @@ class CatalogMixin:
         return self._defs[key]
 
     def type_for(self, rt, rec: dict | None):
-        """``rt`` as ``rec`` has it: a type whose workflow is chosen by a scope record (``workflow.from``) has the
-        moves of the workflow this record follows (``meta.workflow``, else the type's default), read as any type's
-        are (``_with_workflow_moves``, cached by workflow). A record that has a run of its workflow under way has the
-        moves of the version that run started on, not the one in force now (``_on_run_version``): it finishes as it
-        began. Any other type, or no record, gives ``rt`` itself."""
-        return self._on_run_version(self._type_by_scope(rt, rec), rec)
+        """``rt`` as ``rec`` has it: with the moves of the workflow this record follows (the one it carries from when it
+        was made, ``meta.workflow``; else the one its type names), read as any type's are (``_with_workflow_moves``,
+        cached by workflow). A record that has a run of its workflow under way has the moves of the version that run
+        started on, not the one in force now (``_on_run_version``): it finishes as it began. A record that follows the
+        workflow its type names, or no record, gives ``rt`` itself."""
+        return self._on_run_version(self._as_followed(rt, rec), rec)
 
-    def _type_by_scope(self, rt, rec: dict | None):
-        w = rt.workflow
-        if not w or not w.get("from") or not rec:
+    def _as_followed(self, rt, rec: dict | None):
+        """``rt`` with the workflow ``rec`` follows in place of the one it names; ``rt`` where that is the same."""
+        if not rec:
             return rt
-        wid = (rec.get("meta") or {}).get("workflow") or w.get("default") or w["id"]
-        if wid == w["id"]:
+        rt = rt.as_named or rt
+        w, wid = rt.workflow or {}, (rec.get("meta") or {}).get("workflow")
+        if not wid or wid == w.get("id"):
             return rt
-        key = ("type for", id(rt), wid)
+        now = self._active_workflow(wid)
+        if now is None and not w.get("from") and not self._walked_by(wid, rt, rec):
+            return rt  # a module or an overlay took it away, and no work of it is left: the record follows its type's
+        key = ("type for", id(rt), wid, self._sha(now.source) if now else None)  # anew for a new version of the workflow
         if key not in self._defs:  # the type it was made from is kept beside it: its id is never another's
-            import copy
             base = copy.copy(rt)
+            base.as_named, base.on_version = rt, None
             base.lifecycle = rt.bare_lifecycle or rt.lifecycle
-            base.workflow = {**w, "id": wid, "default": w.get("default") or w["id"]}
-            self._defs[key] = (rt, self._with_workflow_moves(base, None))
+            # one its scope chose starts as the type says of its default; one the type named before, as it said of it then
+            said = w if w.get("from") else self._said_of_workflow(rt, wid)
+            base.workflow = {"when": None, **said, "id": wid, "default": w.get("id")}
+            self._defs[key] = (rt, self._with_workflow_moves(base, None) if base.lifecycle else base)
         return self._defs[key][1]
+
+    def _walked_by(self, wid: str, rt, rec: dict) -> bool:
+        """Whether a run of the workflow ``wid`` is under way on the record."""
+        return bool(rec.get("id")) and self._running_version(wid, f"{rec.get('resourceType') or rt.id}/{rec['id']}") is not None
+
+    def _said_of_workflow(self, rt, wid: str) -> dict:
+        """The ``when`` and ``again`` a type (or one above it) gave the workflow ``wid`` in the newest of its approved
+        versions that named it, else in the newest that let a scope record choose: a record that goes on with it starts it
+        as it did then."""
+        scoped = None
+        for tid in (rt.id, *rt.ancestors):
+            for row in self.db.type_versions.find({"type_id": tid, "status": {"$in": ["active", "retired"]}},
+                                                  sort=[("version", DESC)]):
+                try:
+                    self._require_sealed("type", row)
+                    w = remarks.loads(row["source"]).get("workflow")
+                except (DefinitionError, remarks.TextError):
+                    continue
+                w = w if isinstance(w, dict) else {"id": w}
+                said = {k: w[k] for k in ("when", "again") if isinstance(w.get(k), str)}
+                if w.get("id") == wid:
+                    return said
+                if scoped is None and w.get("from"):
+                    scoped = said
+        return scoped or {}
 
     def _on_run_version(self, rt, rec: dict | None):
         """``rt`` with the moves of the version of its workflow that ``rec``'s run is on, when a run of it is under
@@ -648,9 +679,9 @@ class CatalogMixin:
         for r in recs:
             t = r.get("resourceType") if isinstance(r, dict) else None
             rt = self.record_type(t) if t else None
-            if rt is None or not r.get("id") or not rt.workflow or not rt.lifecycle:
+            if rt is None or not r.get("id") or not rt.lifecycle:
                 continue
-            w = self._type_by_scope(rt, r).workflow
+            w = self._as_followed(rt, r).workflow
             ref = f"{t}/{r['id']}"
             if w and (w["id"], ref) not in kept:
                 want.setdefault(w["id"], set()).add(ref)
@@ -665,17 +696,26 @@ class CatalogMixin:
                 kept[(wid, ref)] = found.get(ref)
 
     def own_workflows(self, rt) -> set[str]:
-        """The workflows that are the type's own: the one it names and, when its scope record chooses, each one that
-        scope lists. What is not one of them is work about the record, not its moves."""
+        """The workflows that are the type's own: the one it names, each one its scope record may choose, and those its
+        records carry (one it named before). What is not one of them is work about the record, not its moves."""
         w = rt.workflow or {}
-        if not w.get("id"):
-            return set()
-        return {w["id"], w.get("default") or w["id"], *(self._scope_choices(rt, {})[0] if w.get("from") else [])}
+        return {x for x in (w.get("id"), w.get("default")) if x} | set(self._scope_choices(rt, {})[0] if w.get("from") else []) \
+            | self.carried_workflows(rt)
+
+    def carried_workflows(self, rt) -> set[str]:
+        """The workflows the records of the type carry (``records.workflow``, by the ``(type, workflow)`` index)."""
+        db = getattr(self.records, "db", None)
+        return set() if db is None else {x for x in self._row_once(
+            ("carried workflows", rt.id), lambda: db.records.distinct("workflow", {"type": rt.id})) if isinstance(x, str)}
 
     def type_at(self, rt, ref: str):
-        """``type_for`` for the record at ``ref``, read only when its type's workflow is chosen by a scope record."""
-        if not (rt.workflow or {}).get("from") or "/" not in str(ref):
+        """``type_for`` for the record at ``ref``, read only where it may follow another workflow than its type names."""
+        if "/" not in str(ref):
             return rt
+        if not (rt.workflow or {}).get("from"):
+            row = getattr(self.records, "db", self.db).records.find_one({"_id": ref}, fields=["workflow"])
+            if (row or {}).get("workflow") in (None, (rt.workflow or {}).get("id")):
+                return rt
         return self.type_for(rt, self.records.read(*ref.split("/", 1)))
 
     def from_types(self) -> list:
@@ -2272,13 +2312,14 @@ class CatalogMixin:
         before = self.record_type(did) if kind == "type" else None
         held = self._workflows_broken_by(kind, did)  # what is already wrong with them: not this change's to answer for
         with self._definitions_change():
+            if kind == "type":
+                self.give_workflows(did)  # what is there keeps the workflow it follows, whatever this version names
             self._activate(kind, actor, did, version, row, meaning)
             self._defs_reset()
             broken = [p for p in self._workflows_broken_by(kind, did) if p not in held]
             if broken:
                 raise Invalid(f"approving this {noun} would break workflows the organization runs", broken)
             if kind == "type":
-                self._release_runs(actor, before, None)
                 self._scopes_given(before, did)
         if kind == "type":  # a pack upgrade that waited for this type (records of a merged type become this one)
             self._upgrades_after(actor)
@@ -2338,11 +2379,7 @@ class CatalogMixin:
                 notes += self._screens_impact(old, new)
                 if (old.lifecycle or {}) != (new.lifecycle or {}):
                     notes.append("Its lifecycle changes: check which moves only a workflow may make.")
-                was_on, now_on = ((x.workflow or {}).get("id") for x in (old, new))
-                if was_on != now_on:   # ``Hub._release_runs`` stops the open work of the one it named
-                    notes.append((f"Its records follow the {now_on} workflow" if now_on else "Its records follow no workflow")
-                                 + (f" instead of the {was_on} workflow: any open work of {was_on} on them stops when this is "
-                                    "approved." if was_on else "."))
+                notes += self._workflow_impact(old, new)
             before = old.instead_of if old is not None else {}
             notes += [f"The {wid} workflow does not start for its records: {mine} runs in its place. Work already under way goes on."
                       for wid, mine in new.instead_of.items() if before.get(wid) != mine]
@@ -2395,6 +2432,21 @@ class CatalogMixin:
                 + [f"Its {n} screen is {words(sc)}, instead of {words(was[n])}." for n, sc in now.items()
                    if n in was and (sc.id, sc.title) != (was[n].id, was[n].title)]
                 + [f"It has no {n} screen of its own any more." for n in was if n not in now])
+
+    def _workflow_impact(self, old, new) -> list[str]:
+        """What a type that names another workflow changes, for the approver: only the records made from then on, unless the
+        one it named is not in force any more (``type_for``)."""
+        was, now = ((x.workflow or {}).get("id") for x in (old, new))
+        if was == now:
+            return []
+        if not was or self._active_workflow(was) is None:
+            return [(f"Its records follow the {now} workflow" if now else "Its records follow no workflow")
+                    + (f" instead of the {was} workflow, which is not in force." if was else ".")]
+        n = self.db.records.count({"type": {"$in": self.family(new.id)}, "workflow": was})
+        one, many = schema.mid_sentence(new.label), schema.mid_sentence(new.plural)
+        return [f"New {many} follow {f'the {now} workflow' if now else 'no workflow'} instead of the {was} workflow."
+                + (f" The {f'{n} {many} there are keep' if n != 1 else f'one {one} there is keeps'} {was}, and any open work goes on."
+                   if n else "")]
 
     def _reach_impact(self, old, new) -> list[str]:
         """What a type that becomes a scope ([members]) or falls under one ([access]) changes, for the approver: who
@@ -2710,6 +2762,8 @@ class CatalogMixin:
             # what is in force until now: once these are, it can no longer be asked for
             before = {did: self.record_type(did) for did in types}
             flows = {did: self._workflow_in_force(did) for kind, did, _ in rows if kind == "workflow"}
+            for did in types:
+                self.give_workflows(did)
             for kind, did, row in rows:
                 unread = (web_access.unread_in(self._parsed_workflow(row["source"]), self.pack)
                           if kind == "workflow" else [])
@@ -2723,7 +2777,6 @@ class CatalogMixin:
                 self._check_hand_over(wf, cur)
                 self._sync_starters(wf)
             for did in types:
-                self._release_runs(actor, before[did], None)
                 self._scopes_given(before[did], did)
         self._upgrades_after(actor)  # once, for all of them
         if types:
@@ -2894,7 +2947,8 @@ class CatalogMixin:
                 where = ", ".join(sorted({self.record_type(t).label for t in self.workflow_scope_types(rt)
                                           if t != "*" and self.record_type(t)}))
                 out.append((f"the {rt.label} record type's scope ({where}) names it", f"/define/types/{rt.id}"))
-        n = self.db.records.count({"workflow": wid})
+        # a module's own change deals with its types' records, but for those of a type whose workflow a scope record chooses
+        n = self.db.records.count({"workflow": wid, **({} if own else {"type": {"$in": [rt.id for rt in self.from_types()]}})})
         if n:
             out.append((f"{n} record{'s' if n != 1 else ''} follow{'' if n != 1 else 's'} it", None))
         n = self.db.runs.count({"workflow_id": wid, "status": "running", "resting": {"$ne": True}}) if own else 0

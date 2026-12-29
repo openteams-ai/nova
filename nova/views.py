@@ -616,9 +616,8 @@ def _board_columns(raw, kind: str, where: str, problems: list[str], wip: bool = 
 
 def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = False) -> list[str]:
     """The states a board's ``cards`` (records of ``rt``) can be in or be moved to, in the lifecycle's order: those
-    of the workflow each card follows (``Hub.type_for``: a type whose workflow its scope record chooses has a card
-    on each its own, and a board shows the union), those a person moves a record to by hand, and the ones the cards
-    are in; not every value the state field takes (a value only the type lists, which nothing moves a record to). A
+    of the workflow each card follows (``Hub.type_for``: a card goes on with the one it was made with, and a board
+    shows the union), those a person moves a record to by hand, and the ones the cards are in; not every value the state field takes (a value only the type lists, which nothing moves a record to). A
     type with no workflow gives every state of its lifecycle. ``scope``: the record the cards are of, when it is the
     one whose choice names their workflow (``workflow.from``): a board of it with no card yet has the states of the
     workflow its cards will follow, not the type's default. ``outcomes``: a board's columns, where each end of those
@@ -631,10 +630,17 @@ def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = F
     lc = rt.lifecycle
     chosen = bool(rt.workflow.get("from"))
     by_flow: dict = {}  # each workflow the cards follow, with the type as its first card has it
-    hub.prefetch_run_versions(cards if chosen else ())
-    for r in cards if chosen else ():
-        trt = hub.type_for(rt, r)
-        by_flow.setdefault((trt.workflow or {}).get("id"), trt)
+    if chosen:
+        hub.prefetch_run_versions(cards)
+        for r in cards:
+            trt = hub.type_for(rt, r)
+            by_flow.setdefault((trt.workflow or {}).get("id"), trt)
+    else:  # what a new card follows, and each other one a card goes on with (its type, or its kind, named it before)
+        by_flow[rt.workflow["id"]] = rt
+        for r in cards:
+            wid, krt = (r.get("meta") or {}).get("workflow"), hub.record_type(r.get("resourceType") or rt.id) or rt
+            if wid and wid not in by_flow and wid != (krt.workflow or {}).get("id"):
+                by_flow[wid] = hub.type_for(krt, r)
     if chosen and scope is not None:  # the workflow the record they are of chooses, as a card of it would follow it
         srt = hub.record_type(scope.get("resourceType") or "")
         f = srt.field(schema.scope_of(rt)[1]) if srt else None
@@ -643,7 +649,7 @@ def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = F
             trt = hub.type_for(rt, {"meta": {"workflow": pick}})
             by_flow.setdefault((trt.workflow or {}).get("id"), trt)
     if not by_flow:
-        by_flow[(rt.workflow or {}).get("id")] = rt  # no card (or one workflow for all): the type's own
+        by_flow[(rt.workflow or {}).get("id")] = rt  # no card: the type's own
     keep = {str(v) for v in (_value(r, lc["path"]) for r in cards) if v}
     keep |= {s for s in (lc.get("initial"), *(lc.get("starts") or [])) if s}  # where a new card starts
     walked = False
@@ -692,10 +698,10 @@ def board_key(hub, member: dict, w: dict, rows: list, stops: dict | None = None)
 def list_states(hub, rt, member) -> list[str]:
     """The states a list of ``rt``'s records can show (the filter bar's status picker), in the lifecycle's order, and
     only ever states of the lifecycle: those of each workflow its records follow or will follow (``card_states``),
-    never what a record happens to hold. For a type whose workflow its scope record chooses (``workflow.from``) that
-    is each workflow a record of the type follows (``records.workflow``, found by the ``(type, workflow)`` index, not
-    by reading records) and each one a scope record names (a project on the review workflow offers In review before
-    it has an issue), the type's default for a record or scope record that names none; so an organization whose projects
+    never what a record happens to hold. That is the one its type names and each other one a record of it goes on with
+    (its type named it before: ``records.workflow``, found by the ``(type, workflow)`` index, not by reading records).
+    For a type whose workflow its scope record chooses (``workflow.from``) that is each workflow a record of the type
+    follows and each one a scope record names (a project on the review workflow offers In review before it has an issue), the type's default for a record or scope record that names none; so an organization whose projects
     all use the simple workflow is never offered a state only another workflow has. A type with no workflow gives
     every state of its lifecycle. Only the types ``member`` may read are asked about: what a reader may not read
     says nothing in their picker."""
@@ -726,6 +732,12 @@ def list_states(hub, rt, member) -> list[str]:
                     cards.append({"meta": {}})
                 elif isinstance(w, str) and w in (f.get("choices") or []):
                     cards.append({"meta": {"workflow": w}})
+    elif db is not None:
+        for t in hub.family(rt.id):  # what the reader's records go on with, where one goes on with what its type named before
+            krt = hub.record_type(t)
+            if krt is not None and hub.may_read(member, t) and hub.carried_workflows(krt) - {(krt.workflow or {}).get("id")}:
+                match = {"$and": [{"type": t}, hub.there_filter(member, [t])]}
+                cards += [{"resourceType": t, "meta": {"workflow": w}} for w in db.records.distinct("workflow", match) if w]
     reach = set(card_states(hub, rt, cards))
     for kind in hub.family(rt.id):  # a kind that walks a workflow of its own has its states too
         krt = hub.record_type(kind)

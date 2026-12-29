@@ -30,7 +30,7 @@ Two things hold at every level:
   what each of them changes as if all were in force, and are approved or declined once. The page of each links there.
   The workflow editor offers this too: when the record type does not name the workflow, so that its records would not
   follow it, the editor says so and has **Propose both**, which changes the type to name it. If the type names another
-  workflow, the editor warns that the other one's open work on those records stops.
+  workflow, the editor says that only new records follow this one: those made before keep the other, and its open work goes on.
 - **The rules are not configurable.** Every agent has an owner, agents never sign, high-risk agent work is held for
   its owner, and every event is on the signed track. A module or overlay decides *what* is high risk and *who* signs. It cannot
   switch the rule off. The README lists the rules.
@@ -970,8 +970,9 @@ have, is left out and said in words. The chip names the record (`Client: Acme (C
 (and in a saved filter) as the record's address, so renaming the record does not break it. The filter form offers a
 reference field's records, and a choice's or a state's options, to pick from; a box to type in stays for the rest. The
 state picker offers the states the list's records can reach, not every state the field takes: those of the workflows they follow
-(never a state a record merely holds that its lifecycle does not have, and only from the types the reader may read). When each record's workflow is chosen by the record it belongs to
-(`workflow.from`, the scope record's `workflow`), that is the workflow each record carries (`meta.workflow`) and each one a
+(never a state a record merely holds that its lifecycle does not have, and only from the types the reader may read). That is
+the workflow each record carries (`meta.workflow`: one its type named before too) and the one new records are given. When each
+record's workflow is chosen by the record it belongs to (`workflow.from`, the scope record's `workflow`), it is also each one a
 scope record names, the type's default for a record or scope record that names none. An organization whose scope records
 all name the simple workflow is never offered In review; one scope record on the review workflow, even with no record under
 it yet, brings it in (`views.list_states`, the same rule as a board's columns).

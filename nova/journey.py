@@ -436,7 +436,7 @@ class _Journey:
         states, any workflow that walks it). All the changes one edge made are one. Another workflow's stop is where
         its run is, not the record, which stays in the state it was in: its edge is marked ``_kept``, to be told in
         that stage."""
-        own = self.hub.own_workflows(self.rt)  # a record's history may span the workflows its scope chose
+        own = self.hub.own_workflows(self.rt)  # a record's history may span several of them
         by_edge = {(i["_run"], i["_edge"]): i for i in insts}
         bounds: list[dict] = []
         for c in self.changes:

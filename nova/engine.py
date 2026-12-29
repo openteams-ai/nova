@@ -1671,7 +1671,7 @@ class Engine:
         if not record or "/" not in record:
             return
         rt = self.hub.record_type(record.split("/", 1)[0])
-        rt = self.hub.type_at(rt, record) if rt is not None else None  # the workflow its scope chose
+        rt = self.hub.type_at(rt, record) if rt is not None else None  # with the workflow it follows
         if rt is None or (rt.workflow or {}).get("id") != wf.id:
             return
         if self.hub.db.runs.find_one({"workflow_id": wf.id, "record": record, "status": "running"}, fields=["id"]):
@@ -1685,12 +1685,18 @@ class Engine:
         would open to changes what its lock keeps as it was reviewed, by no move its lifecycle has. So it is refused
         unless the type says its workflow walks the record where it is (its ``workflow.when``: a document in force
         that is revised). What the hub starts itself (a record made, sent back, picked up) asks the type the same
-        thing before it starts, and is not asked again here."""
+        thing before it starts, and is not asked again here. Nor is the workflow the type names now started on a record
+        that goes on with the one it was made with: its state is that one's to move."""
         if not record or "/" not in record:
             return None
         rt = self.hub.record_type(record.split("/", 1)[0])
-        rt = self.hub.type_at(rt, record) if rt is not None else None  # the workflow its scope chose
-        if rt is None or (rt.workflow or {}).get("id") != wf.id or not rt.lifecycle:
+        rt = self.hub.type_at(rt, record) if rt is not None else None  # with the workflow it follows
+        follows = (rt.workflow or {}).get("id") if rt is not None else None
+        if follows and follows != wf.id and rt.workflow.get("default") == wf.id and not schema.scope_of(rt):
+            now = self.hub._active_workflow(follows)
+            return (f"this {schema.mid_sentence(rt.label)} follows {now.title if now else follows}, the workflow it was made with: "
+                    f"{wf.title} is not started on it")
+        if follows != wf.id or not rt.lifecycle:
             return None
         rec = self.hub.records.read(*record.split("/", 1))
         state = schema.first(rec, rt.lifecycle["path"]) if rec else None
@@ -2162,7 +2168,7 @@ class Engine:
                          origin: dict | None = None) -> dict | None:
         """The sub-record's own workflow (its type's), started on it as a child run of ``parent_run``."""
         rec = self.hub.records.read(*ref.split("/", 1))
-        rt = self.hub.type_for(rt, rec)  # the workflow its scope chose
+        rt = self.hub.type_for(rt, rec)  # with the workflow it follows
         wid = schema.starts_workflow(rt, rec) if rec else None
         if not wid:
             return None

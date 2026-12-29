@@ -14331,7 +14331,7 @@ def test_a_record_keeps_the_workflow_it_was_given(hub):
     """Rule: a record keeps the workflow its scope chose when it was made (``records.workflow``, in its
     ``meta.workflow`` too) through every later write: its page, its run and its moves stay that workflow's. A record
     that was given none (made before its type's workflow was chosen by a scope) follows the type's default, and a
-    type whose workflow no scope chooses is its own ``type_for``."""
+    type that names no workflow is its own ``type_for``."""
     _engagements(hub)
     amara = M(hub, "amara")
     rt = hub.record_type("Audit")
@@ -14348,7 +14348,7 @@ def test_a_record_keeps_the_workflow_it_was_given(hub):
     old = hub.records.create("Audit", {"title": "Old", "status": "todo"})  # as an older hub left it
     assert "workflow" not in hub.db.records.get(f"Audit/{old['id']}") and hub.type_for(rt, old) is rt
     client = hub.record_type("Client")
-    assert hub.type_for(client, hub.records.read(*_client(hub, "Cedar").split("/"))) is client  # no scope: itself
+    assert hub.type_for(client, hub.records.read(*_client(hub, "Cedar").split("/"))) is client  # it names none: itself
 
 
 def test_a_scope_that_chooses_another_workflow_hands_its_records_over_where_they_are(hub):
@@ -14521,9 +14521,9 @@ def test_a_type_names_a_reference_field_and_a_choice_field_its_scope_has_for_whe
 
 
 def test_a_type_whose_workflow_no_scope_chooses_is_its_own_type_for_every_record(hub):
-    """Rule: ``Hub.type_for`` returns the type itself for a type with no ``from``, so its records take exactly the
-    paths they always did (the same moves, the same checks, the same run), and ``records.workflow`` is never
-    written for them."""
+    """Rule: a record of a type with no ``from`` is given the workflow its type names, whatever its scope record says,
+    and ``Hub.type_for`` returns the type itself for one that follows that (the same moves, checks and run); a scope
+    that chooses another hands nothing over."""
     _engagements(hub)
     amara = M(hub, "amara")
     rana = M(hub, "rana")
@@ -14532,7 +14532,7 @@ def test_a_type_whose_workflow_no_scope_chooses_is_its_own_type_for_every_record
     rt = hub.record_type("Audit")
     ref = _audit(hub, "Plain", _client(hub, "Acme", "engagement-review"))  # its scope says review; the type does not ask
     row = hub.db.records.get(ref)
-    assert "workflow" not in row and "workflow" not in row["data"]["meta"]
+    assert row["workflow"] == row["data"]["meta"]["workflow"] == "engagement-simple"
     assert hub.type_for(rt, row["data"]) is rt and hub.type_at(rt, ref) is rt
     assert _running(hub, ref) == "engagement-simple"
     _do(hub, ref, "begin")

@@ -480,8 +480,9 @@ class DeletionMixin:
         ev = self.track.append(member, "record.updated", ref, cause=ev, data={"changed": changed})
         ev = self.track.append(member, "record.transitioned", ref, cause=ev, data={"from": gone, "to": to,
                                                                                    "comment": said})
+        rt = self.type_for(rt, now)
         if (rt.workflow or {}).get("id") and self.record_workflow(rt) == rt.workflow["id"]:
-            self._pick_up(self.type_for(rt, now), ref, now, member, ev, again=True)
+            self._pick_up(rt, ref, now, member, ev, again=True)
         return now, ev
 
 

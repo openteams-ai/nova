@@ -498,7 +498,7 @@ class RecordPages:
         the rest (the Work tab's, so the record's page offers each once). ``kind``: the buttons' look (``secondary``)."""
         hub = self.hub
         rt = hub.record_type(rtype)
-        own = hub.own_workflows(rt) if rt else set()  # its moves, not work about it: each one its scope may choose
+        own = hub.own_workflows(rt) if rt else set()  # its moves, not work about it: each one a record of the type may follow
         if hub.engine.held_refusal(ref):   # its package keeps it as it was (withdrawn): no work is offered on it
             return ""
 

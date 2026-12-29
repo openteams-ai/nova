@@ -240,3 +240,16 @@ def test_a_diagram_that_was_changed_is_kept_and_the_button_offers_the_types_stat
         assert "now the states of Errand" in page.run("document.querySelector('#wf-status').textContent")
         page.click("[data-undo]")
         assert model(page)["state"] == mine and page.run(f"!!{OWN}")
+
+
+def test_a_workflow_that_records_go_on_with_is_not_warned_of_once_their_type_names_none(hub, server):  # noqa: F811
+    in_force(hub, ("type", BARE), ("type", LOAN), ("workflow", FLOW))
+    ref = f"EquipmentLoan/{hub.create_record(M(hub, 'amara'), 'EquipmentLoan', {'item': 'ladder'})['id']}"
+    in_force(hub, ("type", BARE))   # those made before keep the workflow, a new one follows none
+    some = copy.deepcopy(FLOW)
+    some["state"].insert(1, {"id": "checked", "label": "Being checked", "work": [{"id": "look", "title": "Look it over", "kind": "task"}]})
+    some["edge"][0]["to"] = "checked"
+    some["edge"].append({"id": "looked", "from": "checked", "to": "lent"})
+    assert hub.records.read(*ref.split("/"))["meta"]["workflow"] == FLOW["id"]
+    assert not [w for w in check(server, token(hub, "jo"), some)["warnings"] if "two lines" in w]
+    assert [w for w in check(server, token(hub, "jo"), {**some, "id": "another-way"})["warnings"] if "two lines" in w]
