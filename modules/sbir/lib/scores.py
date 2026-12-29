@@ -96,7 +96,7 @@ def goes_on(**out):
 def rules_of(hub, pkg: dict) -> tuple[str, str]:
     """``(what the solicitation asks of this submission's phase, as text, what was cut from it, in words)``, from its approved profile."""
     lb = _lb()
-    profile, phase = lb.solicitation.profile_for(hub, pkg.get("solicitation_number")), pkg.get("phase")
+    profile, phase = lb.solicitation.profile_for(hub, pkg.get("solicitation_number"), f"{pkg['resourceType']}/{pkg['id']}"), pkg.get("phase")
     if not profile:
         return "The solicitation has no approved profile here, so what it asks for beyond the topic is not known.", ""
     same = lambda table: [{k: v for k, v in r.items() if k != "phase" and v not in (None, "")} for r in profile.get(table) or []   # noqa: E731
@@ -147,7 +147,7 @@ def statements(hub, ref: str) -> tuple[list[list[dict]], int]:
     with its words and the company documents it was written from; the ones that name a document first."""
     lb, pf = _lb(), _dms(hub).package_fields
     rows = []
-    for docref, doc in pf.package_documents(hub, ref):
+    for docref, doc in pf.shared_documents(hub, ref):   # (what is found is written on the submission: not of what fewer may see than it)
         said, words = pf.still_filled(hub, docref, doc), _dms(hub).scores.agent_fields(hub, docref, doc)
         rows += [{"document": hub.key_of(docref) or docref, "field": tag, "words": lb.config.cut_marked(w, STATEMENT), "cites": said[tag]["from"] or "no document"}
                  for tag, w in words.items()]
@@ -171,7 +171,7 @@ def _statement(r: dict) -> str:
 def _blank(hub, ref: str) -> list[dict]:
     """The documents of the submission marked as intentionally left blank, each with the reason and what its template says of when it is needed."""
     return [{"document": hub.key_of(r) or r, "title": hub.short_title(d), "because": str(d.get("blank_because") or ""), "needed_when": str(d.get("needed_when") or "")}
-            for r, d in _dms(hub).package_fields.package_documents(hub, ref) if _dms(hub).left_blank.is_blank(d)]
+            for r, d in _dms(hub).package_fields.shared_documents(hub, ref) if _dms(hub).left_blank.is_blank(d)]
 
 
 def checks_for(hub, ref: str) -> list[dict]:
@@ -204,7 +204,7 @@ def provide_next(engine, run, step, member) -> dict:
     if kind in (RULES, BLANKS):
         out["solicitation"] = web_access.framed("what the solicitation asks for, from its profile", rules_of(hub, pkg)[0])
     if kind == RULES:
-        out["counted"] = [w for rows in _dms(hub).package_fields.limit_problems(hub, pkg, member) for w in rows] or ["Nova measured nothing over a limit."]
+        out["counted"] = [w for rows in _dms(hub).package_fields.limit_problems(hub, pkg, member, shared=True) for w in rows] or ["Nova measured nothing over a limit."]
     documents, cut = shown(engine, run, step, member, _wide(out) + _dossier_wide(engine, run, step, member))
     return {**out, "documents": documents, "not_shown": cut}
 
@@ -320,7 +320,7 @@ def act_start(engine, run, step, params, actor):
     lib, sol = _dms(hub).scores, _lb().solicitation
     got, after, again = lib.assessment_of(pkg), params.get("after_changes") is True, params.get("again") in (True, ASKED)
     try:
-        criteria = sol.criteria_for(hub, sol.profile_for(hub, pkg.get("solicitation_number")), pkg.get("phase"))
+        criteria = sol.criteria_for(hub, sol.profile_for(hub, pkg.get("solicitation_number"), ref), pkg.get("phase"))
         why = ""
     except ValueError as exc:
         criteria, why = {"criteria": [], "said": ""}, f"{exc}."

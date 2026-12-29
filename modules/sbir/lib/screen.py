@@ -351,7 +351,7 @@ def _no_limit(hub, member, rec: dict) -> str:
     sol = _lb().solicitation
     if not hub.may_read(member, "SbirSolicitation"):
         return "No page limit is written on this submission."
-    profile = sol.profile_for(hub, rec.get("solicitation_number"))
+    profile = sol.profile_for(hub, rec.get("solicitation_number"), f"{TYPE}/{rec['id']}")
     if profile is None:
         return "Its solicitation has no approved profile, so no page limit is known."
     if sol.limits_for(profile, rec.get("phase"))["pages"]:

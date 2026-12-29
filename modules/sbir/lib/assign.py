@@ -10,7 +10,7 @@ submission is written into its row, and the edge's ``sbir.write-table`` then wri
 column. The submission's own workflow starts at once, at its "Finding the template" state: ``sbir.use-template`` makes its documents
 from the released template of its agency and phase, or the submission waits in "Template missing" for a person (``act_use_template``)."""
 
-from nova import schema
+from nova import schema, visibility
 
 NOT_ACCEPTED = "Not accepted, the batch is still open."
 
@@ -73,10 +73,11 @@ def _name(hub, ref) -> str:
     return _one((hub.records.read(*ref.split("/", 1)) or {}).get("name")) or ref
 
 
-def template_for(hub, row: dict) -> tuple[str | None, str]:
+def template_for(hub, row: dict, at: str = "", member: dict | None = None) -> tuple[str | None, str]:
     """``(template ref, "")`` the submission for a topic row is made from, else ``(None, why)`` in words: the released SbirTemplate for
     the topic's agency and phase, else the one of the agency it is part of (and so on up). There is no general fallback: a template
-    that names no agency and phase is never a match. Two released templates for one agency and phase are refused, naming both."""
+    that names no agency and phase is never a match. Two released templates for one agency and phase are refused, naming both. ``at``: the record its words are written on, ``member`` whom they are
+    for: one they may not be told of is not named (``visibility.unsaid``)."""
     phase = phase_of(row.get("phase"))
     agency = find_agency(hub, row.get("agency"), row.get("branch"))
     who = _name(hub, agency) if agency else (_one(row.get("agency")) or "its agency")
@@ -85,20 +86,23 @@ def template_for(hub, row: dict) -> tuple[str | None, str]:
         for up in _chain(hub, agency):
             found = [t for t in every if schema.ref_of(t.get("agency")) == up and t.get("phase") == phase and _usable(hub, f"SbirTemplate/{t['id']}")]
             if len(found) > 1:
-                names = " and ".join(f"{hub.key_of('SbirTemplate/' + str(t['id'])) or t['id']} ({_one(t.get('title'))})" for t in found)
+                refs = [f"SbirTemplate/{t['id']}" for t in found]
+                apart = visibility.unsaid(hub, member, refs, at) if at else set()
+                names = " and ".join([f"{hub.key_of(r) or t['id']} ({_one(t.get('title'))})" for r, t in zip(refs, found) if r not in apart]
+                                     + ["one that is not named here"] * bool(apart))
                 raise ValueError(f"{NOT_ACCEPTED} Two released templates are for Phase {phase} of {_name(hub, up)}: {names}. Withdraw one, then accept the batch.")
             if found:
                 return f"SbirTemplate/{found[0]['id']}", ""
     return None, f"No released Phase {phase} template for {who}."
 
 
-def conflict_problems(hub, rows: list[dict]) -> list[str]:
+def conflict_problems(hub, rows: list[dict], at: str = "", member: dict | None = None) -> list[str]:
     """In words, each topic row for which two released templates are for its agency and phase (the one answer ``template_for`` must give is
     not there): the accept is refused until one is withdrawn. A row with no template is no problem here: its submission waits in Template missing."""
     out = []
     for row in rows:
         try:
-            template_for(hub, row)
+            template_for(hub, row, at, member)
         except ValueError as exc:
             why = str(exc).removeprefix(NOT_ACCEPTED).strip()
             if why not in out:
@@ -107,17 +111,19 @@ def conflict_problems(hub, rows: list[dict]) -> list[str]:
 
 
 # ------------------------------------------------------------------------------------------ the solicitation's rules
-def _profile(hub, row: dict):
-    """The in-force SbirSolicitation of a topic row's solicitation number, or None (also when the type is not installed)."""
+def _profile(hub, row: dict, at: str = ""):
+    """The in-force SbirSolicitation of a topic row's solicitation number, or None (also when the type is not installed). ``at``: the record it is
+    read for (``solicitation.profile_for``)."""
     if hub.record_type("SbirSolicitation") is None or not _one(row.get("solicitation_number")):
         return None
-    return _lb().solicitation.profile_for(hub, row.get("solicitation_number"))
+    return _lb().solicitation.profile_for(hub, row.get("solicitation_number"), at)
 
 
-def cap_problems(hub, rows: list[dict]) -> list[str]:
+def cap_problems(hub, rows: list[dict], at: str = "", member: dict | None = None) -> list[str]:
     """In words, each solicitation whose proposal cap (``max_proposals`` of its in-force profile) the accept would pass: the
     submissions already made for it that are not withdrawn (withdrawn, or withdrawn after it was submitted), plus the topics of ``rows``
-    for it. A solicitation with no profile in force, or with no cap, is not limited. Checked before anything is made."""
+    for it. A solicitation with no profile in force, or with no cap, is not limited. Checked before anything is made. ``at``: the batch, on which
+    it is written, and ``member``, whom it is for: a submission they may not be told of counts, and the words then have no number."""
     by: dict = {}
     for row in rows:
         if (profile := _profile(hub, row)) and profile.get("max_proposals"):
@@ -127,7 +133,12 @@ def cap_problems(hub, rows: list[dict]) -> list[str]:
         kept = [p for p in hub.records.search("SbirPackage", limit=None)
                 if _one(p.get("solicitation_number")).casefold() == key and p.get("status") != "withdrawn" and p.get("result") != "withdrawn"]
         cap = int(profile["max_proposals"])
-        if len(kept) + new > cap:
+        apart = visibility.unsaid(hub, member, [f"SbirSolicitation/{profile['id']}", *(f"SbirPackage/{p['id']}" for p in kept)], at) if at else set()
+        kept, every = [p for p in kept if f"SbirPackage/{p['id']}" not in apart], len(kept)
+        if every + new > cap and (f"SbirSolicitation/{profile['id']}" in apart or len(kept) + new <= cap):
+            out.append(f"Solicitation {_one(row.get('solicitation_number'))} does not allow as many proposals of one company as there would be with the "
+                       f"topics assigned in this batch. Assign fewer of its topics.")
+        elif every + new > cap:
             out.append(f"Solicitation {_one(row.get('solicitation_number'))} allows {cap} proposal(s) per company: {len(kept)} submission(s) "
                        f"already made and not withdrawn, and {new} topic(s) assigned in this batch would make {len(kept) + new}. Assign fewer topics, or withdraw a submission.")
     return out
@@ -164,7 +175,7 @@ def template_headings(hub, pkg: str) -> list[str]:
     """The headings of the Word documents of a submission (copies of its template's), in document order."""
     pf = next(m.module for m in hub.pack.modules if m.id == "dms").lib.package_fields
     out = []
-    for _, doc in pf.package_documents(hub, pkg):
+    for _, doc in pf.shared_documents(hub, pkg):
         att = doc.get("file") if isinstance(doc.get("file"), dict) else None
         got = hub.db.get_file(att["blob"]) if att and att.get("blob") and str(att.get("name") or "").lower().endswith(".docx") else None
         out += [h for h, _ in pf.section_words(got[0]).values()] if got else []
@@ -218,9 +229,9 @@ def act_accept_batch(engine, run, step, params, actor):
         raise ValueError(f"{NOT_ACCEPTED} The batch is not kept in a space, so there is no Submissions folder to keep its submissions in.")
     rows = [dict(r) for r in batch.get("topics") or []]
     chosen = [rows[k] for k, _, _ in picks]
-    if capped := cap_problems(hub, chosen):
+    if capped := cap_problems(hub, chosen, ref):
         raise ValueError(f"{NOT_ACCEPTED} {' '.join(capped)} Nothing was made.")
-    if problems := conflict_problems(hub, chosen):
+    if problems := conflict_problems(hub, chosen, ref):
         raise ValueError(f"{NOT_ACCEPTED} {' '.join(problems)} Nothing was made.")
     period = str(batch.get("period") or "") or lb.config.month_of(hub)
     into = lb.pages.month_folders(hub, actor, space, period, run.get("id"))["submissions"]
@@ -236,7 +247,7 @@ def act_accept_batch(engine, run, step, params, actor):
         if agency:
             fields["agency_record"] = {"reference": agency}
         title = _one(f"{row.get('topic_number') or ident} {row.get('title') or ''}")[:200]
-        profile = _profile(hub, row)
+        profile = _profile(hub, row, into)   # what it asks is written on the submission, which is kept there
         phase = phase_of(row.get("phase"))
         sol = lb.solicitation
         portal = sol.portal_for(profile, phase) if profile else []
@@ -253,9 +264,11 @@ def act_accept_batch(engine, run, step, params, actor):
         made.append(pref)
         keys.append(hub.key_of(pref) or pref.split("/", 1)[1])
         row.update({"assignee": sme, "submission": {"reference": pref}})
-    shown = ", ".join(keys)
-    hub.update_record(actor, ref, {"topics": rows}, run_id=run["id"], comment=f"Submissions made for the assigned topics: {shown}")
-    return {"made": made, "summary": f"Made {len(made)} submission(s): {shown}."}
+    closer = hub.kept_closer(made, ref)   # the batch's history names none that fewer may see than it
+    told = [k for k, r in zip(keys, made) if r not in closer]
+    shown = ", ".join(told)
+    hub.update_record(actor, ref, {"topics": rows}, run_id=run["id"], comment="Submissions made for the assigned topics" + (f": {shown}" if shown else "."))
+    return {"made": made, "summary": f"Made {len(told)} submission(s): {shown}." if told else "The batch is accepted."}
 
 
 # -------------------------------------------------------------------------------------------- the submission's template
@@ -311,7 +324,7 @@ def act_use_template(engine, run, step, params, actor):
         if "/" not in tpl or hub.records.read(*tpl.split("/", 1)) is None or not hub.is_a(tpl.split("/", 1)[0], "Template"):
             raise ValueError(f"{tpl or 'That'} is not a template.")
     else:
-        tpl, why = template_for(hub, row)
+        tpl, why = template_for(hub, row, ref)
         if tpl is None:
             if params.get("strict") is True:
                 raise ValueError(f"{why} Release an SBIR template for its agency and phase, then check again, or choose a released template.")
@@ -321,7 +334,7 @@ def act_use_template(engine, run, step, params, actor):
             return {"found": False, "package": ref, "template": "", "summary": why}
     sme = str(pkg.get("sme") or pkg.get("keeper") or "")
     reader = hub.member(sme) if (hub.db.members.get(sme) or {}).get("status") == "active" else actor
-    info, why = dms.folders.released_revision(hub, reader, tpl)
+    info, why = dms.folders.released_revision(hub, reader, tpl, ref)
     if info is None:
         raise ValueError(why)
     lead = str(pkg.get("lead") or "")
@@ -331,14 +344,15 @@ def act_use_template(engine, run, step, params, actor):
                 **({"gaps": " ".join(result["gaps"])[:2000]} if result["gaps"] else {})}
         hub.update_record(actor, ref, data, run_id=run.get("id"))
         batch_ref = schema.ref_of(pkg.get("batch")) if pkg.get("batch") else ""
+        batch_key = "" if not batch_ref or hub.kept_closer([batch_ref], ref) else hub.key_of(batch_ref) or ""
         fields = dms.package_fields
         values = {k: v for k, v in known_values(hub, row, sme).items()}
         if values:
-            fields.fill_package(hub, actor, ref, values, run_id=run.get("id"), source=(hub.key_of(batch_ref) or "")[:80],
-                                said=f"Filled from {hub.key_of(batch_ref)}" if batch_ref and hub.key_of(batch_ref) else "Filled from what was known when it was made")
+            fields.fill_package(hub, actor, ref, values, run_id=run.get("id"), source=batch_key[:80],
+                                said=f"Filled from {batch_key}" if batch_key else "Filled from what was known when it was made")
         fill_own_key(hub, actor, run, ref)
         facts = dms.facts.fill_package(hub, actor, ref, reader, run.get("id"))   # last: a fact takes the place of nothing already filled
-        profile, phase = _profile(hub, row), phase_of(row.get("phase"))
+        profile, phase = _profile(hub, row, ref), phase_of(row.get("phase"))
         say_profile(hub, hub.member(lead) if lead else actor, run, ref, profile, phase)
         if facts["problem"]:
             from nova.live import live_of
@@ -373,8 +387,11 @@ def act_new_template(engine, run, step, params, actor):
         raise ValueError(f"The submission's agency ({_one(row.get('agency')) or 'none named'}) is not one the organization keeps: add it as an Agency first, so a template can be for it.")
     open_ones = [t for t in hub.records.search("SbirTemplate", limit=None)
                  if schema.ref_of(t.get("agency")) == agency and t.get("phase") == phase and t.get("status") not in ("released", "withdrawn")]
+    apart = visibility.unsaid(hub, None, [f"SbirTemplate/{t['id']}" for t in open_ones], ref)
+    if open_ones and all(f"SbirTemplate/{t['id']}" in apart for t in open_ones):
+        raise ValueError(f"A template for Phase {phase} of {_name(hub, agency)} is already being made: choose The template is released once it is.")
     if open_ones:   # any open one for this agency and phase, whoever made it and whatever this submission links
-        t = open_ones[0]
+        t = next(t for t in open_ones if f"SbirTemplate/{t['id']}" not in apart)
         tref = f"SbirTemplate/{t['id']}"
         raise ValueError(f"{hub.key_of(tref) or tref} ({_one(t.get('title'))}) is already a {t.get('status')} template for Phase {phase} of {_name(hub, agency)}: "
                          f"revise and release that one, then choose The template is released.")
@@ -403,8 +420,9 @@ def act_new_template(engine, run, step, params, actor):
         if info is not None:
             dms.folders.copy_tree(hub, actor, start, tref, keeper=lead, mode="use", run_id=run.get("id"), reader=reader, released=info)
         hub.update_record(actor, ref, {"new_template": {"reference": tref}}, run_id=run.get("id"))
-        copied = f" It starts as a copy of {_name(hub, start)}." if info is not None else " It starts empty."
-        live_of(hub).comment(engine.automation_actor(run), ref, f"Nova: A new template, {hub.key_of(tref) or tref} ({title}), was made for Phase {phase} of "
+        copied = f" It starts as a copy of {dms.folders.called(hub, start, ref, 'another template')}." if info is not None else " It starts empty."
+        new = dms.folders.called(hub, tref, ref, "")
+        live_of(hub).comment(engine.automation_actor(run), ref, f"Nova: A new template, {f'{new} ({title})' if new else 'which fewer people may open'}, was made for Phase {phase} of "
                              f"{_name(hub, agency)}, kept by its lead.{copied} It must be revised, reviewed and released (approved by a person) before it is used: "
                              f"then choose Check again.", run=str(run.get("id") or ""))
-    return {"template": tref, "summary": f"Made the draft template {hub.key_of(tref) or tref} for Phase {phase} of {_name(hub, agency)}."}
+    return {"template": tref, "summary": f"Made the draft template{f' {new}' if new else ''} for Phase {phase} of {_name(hub, agency)}."}

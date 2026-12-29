@@ -199,6 +199,8 @@ def provide_kept_review(engine, run, step, member) -> dict:
     if not ref.startswith("SbirPackage/"):
         return {"found": False}
     bref, batch = _batch_of(hub, run)
+    if hub.kept_closer([bref], ref):   # what is written from it is there for everybody who opens the submission
+        return {"found": False}
     whole = _review_text(hub, batch)
     if not whole:
         return {"found": False}

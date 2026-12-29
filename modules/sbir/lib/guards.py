@@ -217,9 +217,11 @@ def decision(values, ctx, hub) -> list[str]:
     if said:
         return [said]
     picked = [r for r in rows if r.get("assignee")]
-    if capped := _lb().assign.cap_problems(hub, picked):   # the proposal cap comes first, as the accept step checks it
+    by = str((ctx.get("by") or {}).get("id") or "")
+    asker = hub.member(by) if by and hub.db.members.get(by) else None   # whom the refusal is for
+    if capped := _lb().assign.cap_problems(hub, picked, ref, asker):   # the proposal cap comes first, as the accept step checks it
         return [f"{_lb().assign.NOT_ACCEPTED} {' '.join(capped)} Nothing was made."]
-    problems = _lb().assign.conflict_problems(hub, picked)   # two released templates for one agency and phase: the accept step refuses them too
+    problems = _lb().assign.conflict_problems(hub, picked, ref, asker)   # two released templates for one agency and phase: the accept step refuses them too
     return [f"{_lb().assign.NOT_ACCEPTED} {' '.join(problems)} Nothing was made."] if problems else []
 
 

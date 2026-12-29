@@ -144,8 +144,9 @@ def _member_name(hub, v) -> str:
         return mid
 
 
-def shown(hub, spec: dict, v) -> str:
-    """A row value as the words of a cell: yes or no, a person's name, a record's key, a choice with its first letter capital."""
+def shown(hub, spec: dict, v, at: str = "") -> str:
+    """A row value as the words of a cell: yes or no, a person's name, a record's key (none of a record that fewer may see than ``at``, whose
+    file the cell is in: ``Hub.kept_closer``), a choice with its first letter capital."""
     if v in (None, "", []):
         return ""
     kind = (spec or {}).get("type")
@@ -155,6 +156,8 @@ def shown(hub, spec: dict, v) -> str:
         return _member_name(hub, v)
     if kind == "reference":
         ref = v.get("reference") if isinstance(v, dict) else v
+        if at and isinstance(ref, str) and hub.kept_closer([ref], at):
+            return ""
         return (hub.key_of(ref) or str(ref).split("/", 1)[-1]) if isinstance(ref, str) and "/" in ref else _one(ref)
     text = _one(v)
     return text[:1].upper() + text[1:] if kind == "choice" else text
@@ -216,7 +219,7 @@ def act_write_table(engine, run, step, params, actor):
                         if _one(row.get(col["field"])):
                             pick.append((f"{col['field']}:{k}", str(row[col["field"]])))
                     elif col["field"] != key:
-                        text = shown(hub, cs, row.get(col["field"]))
+                        text = shown(hub, cs, row.get(col["field"]), ref)
                         if text:
                             words[_one(col["label"])] = text
                 if words:
@@ -241,7 +244,7 @@ def act_write_table(engine, run, step, params, actor):
                                 "value": _one(row.get(col["field"]))}
                         cells.append({"choose": pick})
                         continue
-                    cell = {"text": shown(hub, cs, row.get(col["field"]))}
+                    cell = {"text": shown(hub, cs, row.get(col["field"]), ref)}
                     if _one(col.get("link")) and _one(row.get(col["link"])):
                         cell["link"] = _one(row[col["link"]])
                     if n == 0 and key and col["field"] == key:

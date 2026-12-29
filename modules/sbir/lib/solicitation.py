@@ -266,17 +266,22 @@ def act_supersede(engine, run, step, params, actor):
         oref = f"SbirSolicitation/{old['id']}"
         if oref != ref and old.get("status") == "in-force" and str(old.get("solicitation_number") or "").strip().casefold() == number:
             hub.update_record(NOVA, oref, {**old, "status": "superseded", "superseded_by": {"reference": ref}}, run_id=run.get("id"))
-            live_of(hub).comment(hub.member(str(params.get("by") or "")) or NOVA, oref, f"Superseded by {hub.key_of(ref) or ref}.", run=str(run.get("id") or ""))
-            done.append(hub.key_of(oref) or oref)
+            new = "a newer profile" if hub.kept_closer([ref], oref) else hub.key_of(ref) or ref   # (each is told only what everybody who opens it may know)
+            live_of(hub).comment(hub.member(str(params.get("by") or "")) or NOVA, oref, f"Superseded by {new}.", run=str(run.get("id") or ""))
+            if not hub.kept_closer([oref], ref):
+                done.append(hub.key_of(oref) or oref)
     return {"superseded": done, "summary": "Superseded " + ", ".join(done) + "." if done else "No older profile was in force."}
 
 
 # -------------------------------------------------------------------------------------------------- for the rest of the module
-def profile_for(hub, solicitation_number):
-    """The profile in force for a solicitation number (the newest if somehow several), or None."""
+def profile_for(hub, solicitation_number, at: str = ""):
+    """The profile in force for a solicitation number (the newest if somehow several), or None. ``at``: the record it is read for, on whose page
+    what it asks is said: one that fewer may see than that record (``Hub.kept_closer``) is not used."""
     want = str(solicitation_number or "").strip().casefold()
     rows = [r for r in hub.records.search("SbirSolicitation", limit=None)
             if r.get("status") == "in-force" and str(r.get("solicitation_number") or "").strip().casefold() == want]
+    closer = hub.kept_closer([f"SbirSolicitation/{r['id']}" for r in rows], at) if at else set()
+    rows = [r for r in rows if f"SbirSolicitation/{r['id']}" not in closer]
     return max(rows, key=lambda r: str(r.get("id"))) if rows else None
 
 
@@ -369,7 +374,7 @@ def provide_asks(engine, run, step, member) -> dict:
     chunk = next(m.module for m in hub.pack.modules if m.id == "dms").lib.package_fields.next_to_fill(hub, ref) if pkg else None
     if not chunk or not chunk.get("needed_when"):
         return {"found": False}
-    profile, phase = profile_for(hub, pkg.get("solicitation_number")), pkg.get("phase")
+    profile, phase = profile_for(hub, pkg.get("solicitation_number"), ref), pkg.get("phase")
     if profile is None:
         return {"found": False, "about": "No profile of this solicitation is in force, so nothing here says what it asks for."}
     one = lambda *parts: " ".join(" ".join(str(p) for p in parts if p not in (None, "")).split())[:600]   # noqa: E731

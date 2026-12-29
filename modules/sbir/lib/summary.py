@@ -100,10 +100,12 @@ def _review_sentence(batch: dict, ctx: dict, count: int) -> str:
 
 
 def _assigned(hub, ref: str) -> list[str]:
-    """``KEY (topic number) to Name`` for each SBIR submission the batch made, in the order of their keys."""
-    out = []
-    for p in hub.records.search("SbirPackage", limit=None):
-        if _ref(p.get("batch")) != ref:
+    """``KEY (topic number) to Name`` for each SBIR submission the batch made, in the order of their keys, but those that fewer may see than the
+    batch (``Hub.kept_closer``): its document is there for everybody who opens it."""
+    out, mine = [], [p for p in hub.records.search("SbirPackage", limit=None) if _ref(p.get("batch")) == ref]
+    closer = hub.kept_closer([f"SbirPackage/{p['id']}" for p in mine], ref)
+    for p in mine:
+        if f"SbirPackage/{p['id']}" in closer:
             continue
         key = hub.key_of(f"SbirPackage/{p['id']}") or str(p["id"])
         number = _words(p.get("topic_number"), 60)

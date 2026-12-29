@@ -126,7 +126,8 @@ def _by_area(rows: list[str], listed: list[dict]) -> dict[str, str]:
 def _required(hub, pkg: dict) -> list[str]:
     """What the solicitation's approved profile asks of the submission's phase, one row for each section."""
     lb = _lb()
-    profile, phase = lb.solicitation.profile_for(hub, pkg.get("solicitation_number")), lb.solicitation.asked_phase(pkg.get("phase"))
+    ref = f"{pkg['resourceType']}/{pkg['id']}"
+    profile, phase = lb.solicitation.profile_for(hub, pkg.get("solicitation_number"), ref), lb.solicitation.asked_phase(pkg.get("phase"))
     rows = [r for r in (profile or {}).get("sections") or [] if lb.solicitation.phase_of(r.get("phase")) == phase]
     return [_one(f"{r.get('heading')}: {r.get('guidance') or ''}" + (f" (at most {r['max_words']} words)" if r.get("max_words") else ""))
             for r in sorted(rows, key=lambda r: r.get("order") or 0)]
@@ -136,7 +137,7 @@ def _asked(hub, ref: str) -> list[str]:
     """The fields of the submission's own documents still to fill, one row for each: its document, title and what goes in it."""
     fields = next(m.module for m in hub.pack.modules if m.id == "dms").lib.package_fields
     defs, out = fields.definitions_of(hub, ref), []
-    for _, doc in fields.counted_documents(hub, ref):
+    for _, doc in fields.shared_counted(hub, ref):
         got = fields.document_file(hub, doc)
         for f in (fields.file_fields(*got, context=True, guidance=True) if got else None) or []:
             d = fields.definition_of(defs, f["key"]) or {}

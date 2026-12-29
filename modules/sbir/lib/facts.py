@@ -183,6 +183,8 @@ def provide(engine, run, step, member) -> dict:
     reader = hub.member(str(sub["sme"]))
     if not lib.folders.may_read_record(hub, reader, found["ref"], hub.records.read(*found["ref"].split("/", 1))):
         return {"found": False}
+    if hub.kept_closer([found["ref"]], ref):   # its facts would stand in documents that more people open than it
+        return {"found": False}
     try:
         tables = lib.xlsx_write.read_tables(found["data"])
     except (ValueError, OSError, KeyError) as e:

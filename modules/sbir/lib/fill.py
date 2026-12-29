@@ -756,7 +756,7 @@ def _closing(hub, ref: str) -> str:
     Empty when the package has no field at all (there was nothing to fill)."""
     lib, comments = _lib(hub), _comments(hub)
     lines, fields_in_all = [], 0
-    for docref, doc in lib.package_documents(hub, ref):
+    for docref, doc in lib.shared_documents(hub, ref):   # (not of one that fewer may see than the submission the comment is on)
         if _blanks(hub).is_blank(doc):
             fields_in_all += 1   # its fields are there, and not asked for
             lines.append(f"{hub.key_of(docref) or docref}: intentionally left blank ({_one(doc.get('blank_because')).rstrip('.')}).")
