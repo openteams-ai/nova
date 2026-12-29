@@ -1256,6 +1256,11 @@ class Labels:
                     g["_id"] = {**g["_id"], name: self.shut_group(g["_id"][name])}
         return groups
 
+    def said(self, refs: list[str]) -> bool:
+        """Whether a widget says that it leaves out rows about records the member can't open, where these are all of them."""
+        self.reach = self.reach or self.hub.reach(self.member)
+        return bool(visibility.kept_quiet(self.reach, refs))
+
     def shut_group(self, ref: str) -> str | None:
         """The group of the rows that point at a record the member can't open: "Not shown", or, where a limit keeps it from them, that of the rows
         that point at none (``visibility.without_limited``)."""
@@ -1461,7 +1466,7 @@ def records_numbers(hub, member, w: dict, ctx: dict | None = None, seen=None) ->
         said = (f"{held} record{'' if one else 's'} withheld from you at {'its' if one else 'their'} subject's "
                 f"request {'is' if one else 'are'} not counted")
         out["aside"] = "; ".join(x for x in (out["aside"], said) if x)
-    if any(visibility.kept_quiet(hub.reach(member), about) for about, _ in p._shut.values()):
+    if any(labels.said(about) for about, _ in p._shut.values()):
         out["aside"] = "; ".join(x for x in (out["aside"], views_access.ROWS_SHUT) if x)
     out["note"] = None
     return out, labels.seen

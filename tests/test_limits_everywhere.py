@@ -31,7 +31,7 @@ WORD = "Zephyr"   # in every title, comment, file name and message under the lim
 SLIP = {"id": "Slip", "label": "Slip", "plural": "Slips", "key": "SLP", "scheme": "documents", "title": "{name}",
         "field": [{"name": "name", "required": True}, {"name": "about", "type": "reference", "target": ["Document"], "label": "About"},
                   {"name": "words", "type": "markdown"}, {"name": "also", "type": "reference", "target": ["Document"], "list": True},
-                  {"name": "lines", "type": "table", "column": [{"name": "item", "type": "reference", "target": ["Document"]}, {"name": "said"}, {"name": "pages", "type": "number"},
+                  {"name": "lines", "type": "table", "column": [{"name": "item", "type": "reference", "target": ["Document"]}, {"name": "said"},
                                                                  {"name": "see", "type": "reference", "target": ["Document"], "row_link": True}]},
                   {"name": "found", "type": "object", "by": "workflow"}],
         "link": [{"rel": "beside", "label": "Beside", "to": ["Document", "DocumentFolder"]}]}
@@ -259,7 +259,7 @@ def limited(y: Yard, *people: str) -> None:
     y.message(y.kept["draft"], f"{WORD} for the desk", "role:workshop-front-desk")
     one, other = link(y.kept["draft"]), link(y.at["doc"])
     y.at["about"] = ref(y.by("sam", "create_record", "Slip", {"name": "Another slip", "about": one, "also": [one, other], "lines": [
-        {"item": one, "said": f"The {WORD} first", "pages": 3}, {"item": other, "said": "Then the plan", "pages": 4, "see": one}]}))
+        {"item": one, "said": f"The {WORD} first"}, {"item": other, "said": "Then the plan", "see": one}]}))
     hub.update_record(AUTOMATION, y.at["about"], {"found": {"in": [{"on": y.kept["draft"], "said": f"The {WORD} is short"}, {"on": y.at["doc"], "said": "The plan is long"}]}})
     for r in (y.kept["draft"], y.kept["folder"]):
         hub.following.follow(M(hub, "jo"), r)
@@ -391,7 +391,7 @@ def test_a_field_that_names_it_reads_as_an_empty_one_and_a_save_keeps_it(yard):
     limited(yard)
     hub, slip, one, other = yard.hub, yard.at["about"], link(yard.kept["draft"]), link(yard.at["doc"])
     told = hub.read_record(M(hub, "jo"), slip)
-    assert "about" not in told and told["also"] == [other] and told["lines"] == [{"item": other, "said": "Then the plan", "pages": 4}]
+    assert "about" not in told and told["also"] == [other] and told["lines"] == [{"item": other, "said": "Then the plan"}]
     assert told["found"] == {"in": [{"on": yard.at["doc"], "said": "The plan is long"}]} and "rows_left_out" not in told["meta"]
     assert "not shown" not in asked(App(hub, dev=True), "jo", f"/records/{slip}")[1] and hub.read_record(M(hub, "sam"), slip)["about"] == one
     held = lambda: {k: v for k, v in hub.records.read(*slip.split("/", 1)).items() if k in ("about", "also", "lines")}   # noqa: E731
@@ -408,7 +408,8 @@ def test_a_field_that_names_it_reads_as_an_empty_one_and_a_save_keeps_it(yard):
 def test_no_search_finds_a_record_by_what_it_says_of_it(yard):
     """By the words of a row about it, those that a workflow wrote of it, its id or its key."""
     limited(yard)
-    hub, app, y, draft = yard.hub, App(yard.hub, dev=True), yard, yard.kept["draft"]
+    hub, app, draft = yard.hub, App(yard.hub, dev=True), yard.kept["draft"]
+    yard.by("sam", "create_record", "Slip", {"name": "Another slip, by hand", "about": link(draft), "lines": [{"item": link(draft), "said": f"The {WORD} first"}]})
 
     def found(who: str, words: str) -> dict[str, bool]:
         q, me = urllib.parse.quote(words, safe=""), M(hub, who)
@@ -420,7 +421,7 @@ def test_no_search_finds_a_record_by_what_it_says_of_it(yard):
     for words in (WORD, f"{WORD} first", f"{WORD} is short", draft.partition("/")[2]):
         assert set(found("sam", words).values()) == {True}, words
         assert [k for k, x in found("jo", words).items() if x] == [], words
-    assert set(found("jo", "Then the plan").values()) == {True} and y.at["about"]
+    assert set(found("jo", "Then the plan").values()) == {True}
 
 
 def test_a_view_counts_what_names_it_with_what_names_nothing(yard):
@@ -430,10 +431,10 @@ def test_a_view_counts_what_names_it_with_what_names_nothing(yard):
     assert shown(hub, "jo", "chart", **{**w, "group_by": "about"})["counts"] == {"none": 2}
     days = shown(hub, "jo", "history", **{**w, "group_by": "about"})
     assert [(x["name"], x["values"][-1]) for x in days["history"]["series"]] == [("none", 2)]
-    by_row, total = {**w, "rows": "lines", "group_by": "lines.*.said"}, {**w, "measure": "sum(lines.*.pages)"}
+    by_row, one_row = {**w, "rows": "lines", "group_by": "lines.*.said"}, {**w, "where": "count(record.lines.*) == 1"}
     assert shown(hub, "sam", "chart", **by_row)["counts"] == {f"The {WORD} first": 1, "Then the plan": 1}
-    of_rows, over_time = shown(hub, "jo", "chart", **by_row), shown(hub, "jo", "history", **total)
-    assert of_rows["counts"] == {"Then the plan": 1} and [shown(hub, who, "history", **total)["history"]["series"][0]["values"][-1] for who in ("jo", "sam")] == [4, 7]
+    of_rows, over_time = shown(hub, "jo", "chart", **by_row), shown(hub, "jo", "history", **one_row)
+    assert of_rows["counts"] == {"Then the plan": 1} and [shown(hub, who, "history", **one_row)["total"] for who in ("jo", "sam")] == [1, 0]
     board, table = shown(hub, "jo", "board", **{**w, "group_by": "about"}), shown(hub, "jo", "table", **{**w, "columns": ["name", "about", "also"]})
     for d in (board, table, days, of_rows, over_time):
         assert not d.get("aside") and not [x for x in (WORD, NOT_SHOWN, "may not open") if x in said_of(d) + html(hub, "jo", d)]
@@ -515,9 +516,10 @@ def test_a_message_about_it_is_in_no_list_and_answers_as_one_that_never_was(yard
     y, hub = yard, yard.hub
     limited(y)
     app, n = App(hub, dev=True), y.message(y.kept["draft"], f"{WORD} by fax", "member:jo")
-    y.message(y.kept["draft"], f"{WORD} by post", y.at["slip"])   # to a record that Jo opens, by work on this one
-    seen = lambda who: [how for how in ("fax", "post") if f"{WORD} by {how}" in asked(app, who, "/outbox")[1]]   # noqa: E731
-    assert seen("amara") == ["fax", "post"] and seen("jo") == []
+    post = y.message(y.kept["draft"], f"{WORD} by post", y.at["slip"])   # to a record that Jo opens, by work on this one
+    open_ = y.message(y.at["slip"], "The slip by post")
+    listed = lambda who: [k for k in (n, post, open_) if f'id="msg-{k}"' in asked(app, who, "/outbox")[1]]   # noqa: E731
+    assert listed("amara") == [n, post, open_] and listed("jo") == [open_]
     refused = lambda k: [said(lambda: hub.outbox_delivered_by_hand(M(hub, "jo"), k, "By hand")), said(lambda: hub.outbox_file(M(hub, "jo"), k, y.blobs[0])),   # noqa: E731
                          [(c, plain(t)) for c, t in (asked(app, "jo", f"/outbox?msg={k}"), asked(app, "jo", f"/outbox?refused={k}"))]]
     as_one = lambda got: re.sub(rf"\b({n}|{n + 1000})\b", "N", json.dumps(got))   # noqa: E731
