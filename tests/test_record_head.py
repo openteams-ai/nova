@@ -96,7 +96,7 @@ def test_what_is_done_now_and_then_is_in_the_menu_and_each_of_it_opens(hub):
     got = menu(head)
     # (its open step is an agent's: there is nobody it could be given to, so it is not offered)
     assert list(got) == ["Move to another time", "Follow", "View workflow", "What I can’t do here, and why",
-                         "Sign this version", "Export", "Entered in error", "Delete"]
+                         "Sign this version", "Export", "Who opened this", "Entered in error", "Delete"]
     assert head.index("menu-end") < head.index("Entered in error")             # last, apart: what sets it aside
     page = ask(hub, "GET", App(hub).record_href(at))[2]
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
