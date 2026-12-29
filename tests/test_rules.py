@@ -6223,7 +6223,7 @@ def test_a_running_hub_runs_only_module_code_the_track_sealed(tmp_path, monkeypa
     cli.approve_module_code(M(cli, "amara"), "dms")
     cli.install_module(M(cli, "rana"), "dms")
     # someone writes the install into the settings without a sealed install event: the served hub does not run it
-    cli.db.set_setting("modules", ["dms", "dms-site"])
+    cli.db.set_setting("modules", [*cli.installed_modules(), "dms-site"])
     cli.db.set_setting("modules_rev", "forged")
     st = served.module_status("dms-site")
     assert st["state"] == "not_running" and "signed install" in st["why"] and st["next"]
