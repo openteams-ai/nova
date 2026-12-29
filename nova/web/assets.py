@@ -569,7 +569,8 @@ table.kv tr:hover>td{background:transparent}
 table.kv:has(tr.kv-wide){width:100%}
 table.kv tr.kv-wide th{padding-bottom:0}
 table.kv tr.kv-wide td{padding:4px 0 8px}
-table.kv tr.kv-wide .tablewrap{width:0;min-width:100%;margin:0}
+table.kv tr.kv-wide .tablewrap,table.kv tr.draft-change td>pre{width:0;min-width:100%;margin:0}
+table.kv:has(tr.draft-change pre){width:100%}
 table.kv:has(tr.kv-wide)>tbody>tr:not(.kv-wide)>td{width:99%}
 table.kv table.rows{border:1px solid var(--border);border-radius:var(--radius)}
 table.kv table.rows th{padding:6px 8px;background:var(--sunken);border-bottom:1px solid var(--border)}

@@ -133,3 +133,12 @@ def test_what_came_of_the_words_is_saved_under_a_title_that_can_be_read_whole(hu
         assert look(f"[{at}.value.length, {at}.scrollWidth <= {at}.clientWidth]") == [45, True]
         field, save = look(f"[{at}, document.querySelector('button[value=save]')].map((x) => x.getBoundingClientRect().toJSON())")
         assert save["top"] >= field["bottom"] and save["left"] == field["left"]
+
+
+def test_what_a_new_version_changes_in_the_code_stays_on_its_card(plans):
+    hub, liam, ref = plans.hub, M(plans.hub, "liam"), plans.drawing()
+    hub.move_record(liam, ref, "draft")
+    hub.update_record(liam, ref, {"code": CODE + "\n// " + "a line much longer than the page is wide " * 9})
+    with opened(hub, "liam", f"/records/{ref}") as (_, _, run):
+        card, *code = run("[...document.querySelectorAll('.draft-beside, .draft-beside pre')].map((x) => x.getBoundingClientRect().toJSON())")
+        assert len(code) == 2 and all(c["right"] <= card["right"] and c["width"] > card["width"] / 2 for c in code)
