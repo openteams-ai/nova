@@ -19,6 +19,9 @@ FILES = ("/static/",)
 # what is lit is in the window whole, or from its top on when it is larger than that
 IN_SIGHT = ("((r) => !r || r.top >= -1 && r.top < innerHeight && (r.bottom <= innerHeight + 1 || r.height > innerHeight / 2))"
             "(document.querySelector('[data-lesson-here]')?.getBoundingClientRect())")
+# until Nova has answered that the lesson is finished, which the page tells it after it has said so
+TOLD = ("new Promise((go) => { const look = () => performance.getEntriesByType('resource').some((r) => r.name.endsWith('/finished'))"
+        " ? go(1) : setTimeout(look, 20); look(); })")
 every_lesson = pytest.mark.parametrize("lid", [x.id for x in record.every()])
 
 
@@ -48,8 +51,7 @@ def test_a_person_takes_the_lesson_and_the_organization_is_as_it_was(place, lid,
             seen.append(int(at))
             assert person.inside(IN_SIGHT), f"step {at}: what is lit is not in sight"
             person.do(it.steps[int(at)])
-        person.run("new Promise((go) => { const look = () => performance.getEntriesByType('resource').some((r) => r.name.endsWith('/finished'))"
-                   " ? go(1) : setTimeout(look, 20); look(); })")
+        person.run(TOLD)
         said = [a for a in person.asked if not a[1].startswith(FILES)]
     assert seen == [n for n, s in enumerate(it.steps) if n in seen or not s.get("if_shown")]   # none left out but those for another window
     assert said == [("GET", f"/learn/{lid}"), ("POST", f"/learn/{lid}/finished")]
@@ -217,6 +219,7 @@ def test_play_runs_the_whole_lesson_with_its_words_as_captions(place, lid):
         elsewhere = [s["say"] for s in it.steps if s.get("if_shown")]   # (a step for another window is asked for, and passed over)
         said = [x for x in person.run("said") if x not in elsewhere]
         assert said[:-1] == [s["say"] for s in it.steps if s["say"] not in elsewhere] and said[-1].startswith("That is the whole lesson")
+        person.run(TOLD)
         assert [x for x in person.asked if x[0] != "GET"] == [("POST", f"/learn/{lid}/finished")]
     assert held(hub) == before
 
