@@ -326,6 +326,11 @@ to the end and lists every failure, so all of them get fixed in one pass. `NOVA_
 the end too; `NOVA_TEST_FAST=1` (locally) or `gh workflow run tests.yml --ref <branch> -f fast=true` (CI) makes a full
 run stop at the first failure. `-f coverage=true` always runs everything.
 
+`.venv/bin/python -m pytest --changed` runs the tests that use what your branch changed since it left main, and no others: by
+function, as the last recorded full run saw them (`pytest --integration --record`, kept in `~/.cache/nova/test-uses` for every
+worktree; `tests/uses.py`). It says which changed file chose how many. `--since <commit>` compares with another commit. It is
+for trying a change while you build. It can miss a test, so it never decides a merge: the full run does.
+
 Before committing, `pre-commit run` (or `pre-commit install` once, so every commit runs it): the checks in
 `.pre-commit-config.yaml` (file hygiene, JSON/YAML/TOML that parses, no private keys, ruff for syntax errors). CI runs
 them on every PR (`.github/workflows/pre-commit.yml`) over every file.

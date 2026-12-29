@@ -1,6 +1,7 @@
 """The two kinds of test (tests/conftest.py): a test that opens no database is given none, and an integration test runs only
 when it is asked for."""
 
+import importlib
 import os
 import subprocess
 import sys
@@ -26,6 +27,10 @@ def test_the_database_a_test_names_is_handed_out_when_a_store_opens_it():
     assert not [c for c in st.collections() if st[c].count({})]   # empty: an earlier test of this process may have left the collections
     Store(database=os.environ["NOVA_DATABASE_NAME"])
     assert used() == [conftest._ASIDE]                           # once, however often it is opened
+
+
+def test_a_process_has_one_conftest_by_whichever_name_a_test_file_imports_it():
+    assert importlib.import_module("tests.conftest") is conftest
 
 
 def test_a_new_database_is_never_the_one_set_aside():
