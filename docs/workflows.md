@@ -215,7 +215,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 - **A state says where the record is.** It is not there to run a script or to go round: a script that has to run before or after someone's
   work, and work that repeats, belong inside the state (see "Work inside one state" below). A record that is being filled is in one state,
   "Being filled", however many parts there are.
-- **An edge** (an item of `edge`) is a way out of a state: `id`, `label`, `from`, `to`, `when`, `help` and `do`. **People
+- **An edge** (an item of `edge`) is a way out of a state: `id`, `label`, `from`, `to`, `when`, `gates` ([below](#gates-what-has-to-hold-before-a-record-takes-a-way-out)), `help` and `do`. **People
   choose the edge, never the state it leads to.**
   - From **a person's state** with several edges out, the work's outcomes are the edge ids, in order, shown as one
     button each, labelled with the edge's `label`. Later work reads the choice as `<work>.outcome` (the edge id). An
@@ -403,6 +403,75 @@ is a button only while its `when` holds. `call-client` makes the call a follow-u
 result closes. A `workflow.start` that says `"optional": true` in its params starts nothing, and says so in its output, when
 that workflow is not in force (an organization may leave it out of the modules it uses: `docs/overlays.md`, `leave_out`); one
 that does not is refused when such an organization is read.
+
+### Gates: what has to hold before a record takes a way out
+
+An access list says which groups may take a way out. A **gate** says what else has to hold: the person is the one named on the
+record, they did not do an earlier step, a field is filled. Gates are a library. Each is written once and approved once, and any
+workflow about a type it is for names it on an edge, with its settings:
+
+```json
+{
+  "id": "approve",
+  "label": "Approve",
+  "from": "review",
+  "to": "approved",
+  "gates": [
+    {"gate": "in-group", "groups": ["director"]},
+    {
+      "any": [
+        {"gate": "named-in", "fields": ["keeper"]},
+        {"gate": "field-value", "field": "due", "is": "filled"}
+      ]
+    }
+  ]
+}
+```
+
+**All of the list must hold.** `{"any": [...]}` holds when one of its own does, `{"all": [...]}` when each does, and they nest, up
+to five deep. (Work of the kind `gate` is something else: a decision a person signs.)
+
+Nova brings five:
+
+| Gate | It holds when | Settings |
+|---|---|---|
+| `named-in` | whoever makes the move is named in one of the fields | `fields`: member fields of the record |
+| `in-group` | whoever makes the move is in one of the groups | `groups` |
+| `not-earlier` | whoever makes the move did none of the work named | `work`: ids of earlier work of this workflow |
+| `field-value` | a field has the value the move needs | `field`; `is`: `filled`, `empty`, `equals`, `not`, `at-least` or `at-most`; `value` for the last four |
+| `been-in` | the record has been in one of the states before | `states`; `"never": true` for in none of them |
+
+The first three are about the **person** who makes the move, the other two about the **record**.
+
+**Your own gate** is a condition with a message, proposed under Settings, Gates, and approved by a second policy owner like any
+definition (`/define/gates`; an overlay or a module ships its own as `gates/<id>.json`):
+
+```json
+{
+  "id": "keeper-only",
+  "title": "The person is the record's keeper",
+  "about": "person",
+  "types": ["Contract"],
+  "must": "record.keeper == me",
+  "message": "Only its keeper may make this move."
+}
+```
+
+- `types` are the record types it is for. A workflow about one of them, or about a type under one, may name it. `"Record"` is any.
+- `about` is `person` or `record`. A condition about a person says `me`, who makes the move, or `me.groups`, the ids of their groups
+  (`'director' in me.groups`). This and a view are the only places `me` is allowed. A condition reads `record.<field>` and
+  `run.today` besides.
+- `message` is what whoever tries the move is told. Name no person and no value in it: it is the same for every reader.
+- What a condition cannot say is code: a module's gate, or an overlay's, names a function of its `GATES` in `code` in place of
+  `must`, and lists its `settings` ([overlays.md](overlays.md#a-modules-code-packpy)).
+
+**What is checked when a workflow is proposed.** The gate exists and is for the workflow's record type. Its settings are complete
+and name what the workflow has: a field of the type, and the right kind of field, a group, a state, earlier work. A gate about a
+person is refused on a way out that Nova takes by itself (out of an automated state, or after the last piece of an ordered one when
+that piece is Nova's), also inside an `any`: nobody would be there to ask about. The start has no gates. A gate in use is not
+retired, and a new version of it, or of the record type, that would break a workflow in force is refused.
+
+**The moves do not ask gates yet.** Until they do, a workflow that names one is refused when it is proposed, so that nobody relies on one.
 
 ### Reading a workflow's page
 
@@ -2114,7 +2183,7 @@ not sign.outcome == 'decline'
 Paths look up values in the run, and a missing path is `null`. The operators are `== != < <= > >= in and or not` and
 parentheses.
 
-`me`, the member looking at a view (`record.assignee == me`), is for a view's condition only (`docs/overlays.md`). A
+`me`, the member looking at a view (`record.assignee == me`), is for a view's condition (`docs/overlays.md`) and for a gate's. A
 workflow's condition, like a type's check, is the same for whoever writes the record or whatever starts the run, so one
 that says `me` is refused. A reference compares as the record it names (`record.client == 'Client/7f3a'`), however it is
 written.

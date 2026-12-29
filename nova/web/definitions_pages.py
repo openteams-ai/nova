@@ -1,5 +1,5 @@
 """Pages for the organization's definitions under change control: record types (fields, lifecycles, signature meanings),
-views (boards, lists, dashboards) and skills. A manager changes them here, without touching files on the server.
+views (boards, lists, dashboards), skills and gates. A manager changes them here, without touching files on the server.
 
 Saving is a proposal; a policy owner who did not write it approves and signs it, after reading what it changes.
 Agents may propose (definitions are data, never code); only people approve.
@@ -18,12 +18,13 @@ from .. import remarks
 from .. import schema
 from .. import views as viewmod
 from .. import decimals
+from .. import gates
 from .. import type_changes
 from ..workflows import DefinitionError
 
 KINDS = {"types": ("type", "Record types", "record type"), "screens": ("screen", "Screens", "screen"),
          "views": ("view", "Views", "view"), "skills": ("skill", "Skills", "skill"), "workflows": ("workflow", "Workflows", "workflow"),
-         "blocks": ("block", "Blocks", "block"), "actions": ("action", "Actions", "action")}
+         "gates": ("gate", "Gates", "gate"), "blocks": ("block", "Blocks", "block"), "actions": ("action", "Actions", "action")}
 # The pages of a workflow, a block and an action are their own (``/workflows``, ``/blocks``, ``/actions``); here they are
 # only retired.
 OWN_PAGES = {"workflows": "/workflows", "blocks": "/blocks", "actions": "/actions"}
@@ -58,6 +59,12 @@ HELP = {
              'A path may follow one reference (<code>customer.owner</code>).</li>'),
     "skill": ('<li><code>instructions</code>: what an agent with this skill does; <code>"output"</code>: the shape of '
               'its answer, checked like any answer.</li>'),
+    "gate": ('<li><code>id</code>, <code>title</code> and <code>types</code>: the record types it is for (<code>"Record"</code> for '
+             'any).</li><li><code>about</code>: <code>"person"</code> (who makes the move) or <code>"record"</code>.</li>'
+             '<li><code>must</code>: the condition that has to hold, over <code>record</code> and, about a person, <code>me</code>: '
+             '<code>record.keeper == me</code>, <code>\'reviewers\' in me.groups</code>.</li><li><code>message</code>: what a person who '
+             'tries the move is told when it does not hold. Name no person and no value in it.</li>'
+             '<li>A workflow names it on a way out: <code>"gates": [{"gate": "&lt;id&gt;"}]</code>.</li>'),
 }
 
 
@@ -72,7 +79,7 @@ class DefinitionPages:
     """Mixed into the web App."""
 
     def definition_routes(self, R):
-        k = "(?P<kinds>types|screens|views|skills)"
+        k = "(?P<kinds>types|screens|views|skills|gates)"
         R("GET", rf"/define/{k}", self.page_definitions)
         R("GET", rf"/define/{k}/new", self.page_definition_edit)
         R("POST", rf"/define/{k}/propose", self.post_definition_propose)
@@ -84,7 +91,7 @@ class DefinitionPages:
           self.post_definition_verb)
         R("GET", r"/define/together/(?P<tid>[\w-]+)", self.page_together)
         R("POST", r"/define/together/(?P<tid>[\w-]+)/(?P<verb>approve|withdraw)", self.post_together)
-        R("POST", r"/define/(?P<kinds>types|screens|views|skills|workflows|blocks|actions)/(?P<did>[\w-]+)/"
+        R("POST", r"/define/(?P<kinds>types|screens|views|skills|gates|workflows|blocks|actions)/(?P<did>[\w-]+)/"
                   r"(?P<verb>retire|approve-retire|withdraw-retire)",
           self.post_definition_retire)
         R("POST", r"/define/not-used/(?P<kind>workflow|type|view)/(?P<did>[\w-]+)/(?P<verb>propose|approve|withdraw)",
@@ -112,11 +119,16 @@ class DefinitionPages:
                 n = len(getattr(df, "widgets", []))
                 what = f"{n} widget{'' if n == 1 else 's'}: " + ", ".join(
                     sorted({viewmod.KINDS.get(w["kind"], {}).get("label", w["kind"]).lower() for w in df.widgets}))
+            elif kind == "gate":
+                what = df.title if not df.summary else df.summary
             pending = f' <span class="loz moved">{d["proposed"]} proposed</span>' if d["proposed"] else ""
             module = f'<span class="muted">{e(row.get("module") or "the organization")}</span>'
             rows.append(f'<tr><td><a href="/define/{kinds}/{e(d["id"])}">{e(label)}</a>{pending}<br>'
                         f'<code class="muted">{e(d["id"])}</code></td><td>{e(what)}</td><td>'
                         f'{"v" + str(row["version"]) if row["version"] else "not yet active"}</td><td>{module}</td></tr>')
+        if kind == "gate":  # Nova's own have no version and no page: they come with it
+            rows += [f'<tr><td>{e(g.title)}<br><code class="muted">{e(g.id)}</code></td><td>{e(g.summary)}</td><td>always</td>'
+                     f'<td><span class="muted">Nova</span></td></tr>' for g in gates.stock().values()]
         broken = ""
         if kind == "type":
             hub.record_types()

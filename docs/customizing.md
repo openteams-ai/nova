@@ -53,6 +53,7 @@ and is made wider on its own, and *Back to work* is at its top.
 | Screens | `/define/screens` | what the forms and pages of several record types show, in what tabs and order. A screen is changed once, for every type that uses it, and its page says which do |
 | Views | `/define/views` | boards, tables and dashboards |
 | Blocks | `/blocks` | reusable steps: Python, an agent prompt, or a call to an outside engine |
+| Gates | `/define/gates` | what has to hold before a record takes a way out of a state ([Writing workflows](workflows.md#gates-what-has-to-hold-before-a-record-takes-a-way-out)) |
 | Skills | `/define/skills` | what agents know how to do: instructions, and the shape of the answer |
 | Groups | `/records` (type Group) | each group of people (and agents): its members, its history and its comments. A group is a record; people join it from the people page |
 | Access | `/settings/access` | who may do what, by person and by group, read only. Change a scheme's lists on its record type's **Access** tab, and a workflow's Start and exit lists on the workflow's |
@@ -289,6 +290,16 @@ the skill with `"skill": "client-brief"`, and any member in the groups that may 
 For checks a schema cannot express, a module's `pack.py` (or an overlay's script) adds a **guard** for the skill: a Python function that
 returns the problems with an answer, whoever gave it. A guard can, for example, refuse an invoice whose amount does
 not match the price list.
+
+### A comment is open or resolved
+
+A comment starts open. Whoever wrote it, or may change the record, resolves it, and reopens it; a person's reply to a resolved
+comment reopens it too. The comment keeps each move: who made it, when, and whether a reply did. A comment that is already
+resolved is not resolved again, nor an open one reopened: Nova says so. The track has `comment.resolved` and `comment.reopened`.
+An agent that reads the internet does neither, not even to its own comment, and its answer in a resolved thread leaves it
+resolved. These two states and two moves are Nova's own and the same in every organization (`COMMENT_SHAPE` in `nova/live.py`):
+a comment is no record, so it has no workflow to propose or edit. Comments inside a Word file are the file's own and are not part
+of this.
 
 ### Deleting a comment
 
@@ -1245,6 +1256,7 @@ its Python lives:
 | `PROVIDERS` | computed context for a piece of work |
 | `GUARDS` | hard rules on an answer, from a person or an agent |
 | `CHECKS` | hard rules on a move a condition cannot say, such as one that reads the organization's settings |
+| `GATES` | gates on a workflow's way out that a condition cannot say |
 | `STANDINS` | fixed answers, so tests need no model |
 | `summarize`, `facts`, `register` | labels, headline facts and registration |
 

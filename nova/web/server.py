@@ -1176,6 +1176,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                  ("/define/views", "Views", "boards and tables of records", "view"),
                  ("/blocks", "Blocks", "reusable steps", "block"),
                  ("/actions", "Actions", "code that does one thing to a record", "code"),
+                 ("/define/gates", "Gates", "what has to hold before a record moves on", "gate"),
                  ("/define/skills", "Skills", "what agents know how to do", "skill"),
                  ("/settings/data-location", "Where data goes", "the law, models off the premises and internet access",
                   "globe"),
@@ -4044,7 +4045,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         if kind == "block" and rest:
             return e(self.hub.definition_title("block", rest) or "a block")
         words = {"step": "a step", "item": "a work item", "member": "a member", "role": "a group", "block": "a block",
-                 "type": "a record type", "screen": "a screen", "view": "a view", "skill": "a skill", "module": "a module"}
+                 "type": "a record type", "screen": "a screen", "view": "a view", "skill": "a skill", "gate": "a gate", "module": "a module"}
         if kind in words and rest:
             m = self.hub.db.members.get(rest) if kind == "member" else None
             return e(m["name"]) if m else words[kind]
@@ -4793,6 +4794,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         me, hub = req["me"], self.hub
         versions = hub.versions(wid)
         if not versions:
+            if wid in hub.home_workflows():
+                return self._page_own_workflow(req, wid)
             raise NotFound(f"there is no workflow {wid!r}")
         try:
             wf, active = hub.workflow(wid)
@@ -4861,6 +4864,14 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                            actions=f'<a class="btn" href="/workflows/{e(wid)}/edit">Edit workflow</a>'
                                    + (self.bpmn_download_link(wid) if wf else ""),
                            scripts=("nodegraph.js",) if any("data-wf-view" in m for m in main) else ())
+
+    def _page_own_workflow(self, req, wid):
+        """The page of one of Nova's own workflows (``Hub.home_workflows``), which every notice links: what it is for. It has
+        no versions, and nobody proposes, edits, starts or retires it."""
+        wf = self.hub.workflow(wid, 0)[0]
+        body = (f'<p>{e(wf.summary)}</p><p class="muted">This is one of Nova\'s own workflows. It carries notices to the people '
+                'they are for; nobody proposes or edits it.</p>')
+        return self.layout(req, wf.title, body, crumbs=[("/workflows", "Workflows")])
 
     @staticmethod
     def _impact_list(impact: list[str]) -> str:
