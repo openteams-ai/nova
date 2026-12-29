@@ -26,6 +26,7 @@ import datetime
 import hashlib
 import html
 import io
+import itertools
 import posixpath
 import re
 import unicodedata
@@ -57,6 +58,8 @@ _W15 = "http://schemas.microsoft.com/office/word/2012/wordml"
 _OOO = "http://openoffice.org/2009/office"
 _SS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _P = "http://schemas.openxmlformats.org/presentationml/2006/main"
+_P188 = "http://schemas.microsoft.com/office/powerpoint/2018/8/main"
+_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 _LOEXT = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
 _FIELD_LINK = re.compile(r'^\s*HYPERLINK\s+"([^"]{1,2000})"', re.I)
 _MEMBER_PAGE = re.compile(r"(?:^|/)team/([^/?#]+)/?$")
@@ -471,26 +474,45 @@ def _xlsx(zf: zipfile.ZipFile) -> list[dict]:
 
 
 def _pptx(zf: zipfile.ZipFile) -> list[dict]:
-    """A slide's comments as Collabora writes them in ``ppt/comments/comment*.xml``: the author (by name, from
-    ``commentAuthors.xml``), the time and the words. (It writes a second copy as ``modernComment_*.xml``, with ids that
-    change on every save; that one is not read.)"""
-    P = "{%s}" % _P
+    """A slide's comments: the author (by name), the time and the words. Collabora writes them in PowerPoint's own form
+    (``ppt/comments/modernComment_*.xml``, authors in ``authors.xml``), whose ids change on every save and are not read;
+    before CODE 26.04.7 it wrote the older ``comment*.xml`` (authors in ``commentAuthors.xml``) as well. A slide that has
+    both is read from the older one, and a comment has the same key from either, so none is told again after the change."""
+    P, N, A = "{%s}" % _P, "{%s}" % _P188, "{%s}" % _A
     root = filetext._xml(zf, "ppt/commentAuthors.xml")
     names = {a.get("id"): a.get("name") or "" for a in root.iter(P + "cmAuthor")} if root is not None else {}
     budget = _Inflate(zf)
     pres = budget.xml("ppt/presentation.xml")
     pages = [(i.get("{%s}id" % _R), f"slide {n}")
              for n, i in enumerate(pres.iter(P + "sldId") if pres is not None else (), 1)][:filetext.MAX_SLIDES]
-    out = []
-    for cm, name in _read_parts(budget, _comment_parts(budget, "ppt/presentation.xml", pages)):
-        for c in cm.iter(P + "cm"):
-            if len(out) >= MAX_COMMENTS:
-                return _keyed(out, [None] * len(out))
-            t = c.find(P + "text")
-            out.append({"author": names.get(c.get("authorId") or "", ""), "date": c.get("dt") or "", "resolved": False,
-                        "text": ("".join(t.itertext()) if t is not None else "").strip()[:MAX_WORDS], "links": [],
-                        "passage": name})
-    return _keyed(out, [None] * len(out))
+    root = budget.xml("ppt/authors.xml")
+    names |= {a.get("id"): a.get("name") or "" for a in root.iter(N + "author")} if root is not None else {}
+    out: list[dict] = []
+    parents: list[int | None] = []
+    for name, parts in itertools.groupby(_comment_parts(budget, "ppt/presentation.xml", pages), key=lambda p: p[1]):
+        if budget.spent_out or len(out) >= MAX_COMMENTS:
+            break
+        roots = [root for root, _ in _read_parts(budget, list(parts))]
+        older = [(c, None) for root in roots for c in root.iter(P + "cm")]
+        newer = [(c, above) for root in roots for cm in root.iter(N + "cm") for c, above in ((cm, None), *((r, cm) for r in cm.iter(N + "reply")))]
+        at: dict = {}
+        for c, above in (older or newer)[:MAX_COMMENTS - len(out)]:
+            if older:
+                when, words = c.get("dt") or "", "".join(t for x in c.findall(P + "text")[:1] for t in x.itertext())
+            else:
+                when = _ninths(c.get("created") or "")
+                words = "\n".join("".join(t.text or "" for t in p.iter(A + "t")) for x in c.findall(N + "txBody")[:1] for p in x.iter(A + "p"))
+            at[c] = len(out)
+            parents.append(at.get(above))
+            out.append({"author": names.get(c.get("authorId") or "", ""), "date": when, "resolved": False,
+                        "text": words.strip()[:MAX_WORDS], "links": [], "passage": name})
+    return _keyed(out, parents)
+
+
+def _ninths(when: str) -> str:
+    """A time of PowerPoint's newer comments ("2026-12-15T20:12:59Z") as the older ones have it ("…59.000000000")."""
+    m = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9})\d*)?Z?", when)
+    return f"{m[1]}.{(m[2] or '').ljust(9, '0')}" if m else when
 
 
 def _fold(text: str) -> str:

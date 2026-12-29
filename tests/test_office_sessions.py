@@ -141,7 +141,8 @@ def test_what_a_writer_types_beside_a_reader_is_saved_by_itself_and_as_they_leav
 
 
 def test_in_a_review_a_comment_is_saved_beside_a_reader_and_changed_words_are_not(review):
-    """Undo: take ``_check_words`` out of ``Wopi._put_file`` and the second save is kept."""
+    """Undo: take the last refusal out of ``Wopi._check_words`` (a save and the version made of it both ask it) and the second
+    save is kept."""
     review.join("noor", write=False)
     liam = review.join("liam", write=True)
     before = review.words()

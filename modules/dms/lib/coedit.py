@@ -71,7 +71,7 @@ put back as they were. A drop-down refuses typing, so it takes one of its own ch
 (``.uno:TransformDocumentStructure``), which is used for nothing else: it deletes a comment anchored inside a block control.
 The fields are listed again: the value is there and no other field changed, else what was written is taken back. Fields in
 a header, footer or footnote, and workbooks, are refused. A file with a field in a header or footer is refused whole,
-before anything is joined: CODE 26.04.5.2 ends its document process (a segfault in ``getCommandValues``) listing the
+before anything is joined: CODE, 26.04.7.1 too, ends its document process (a segfault in ``getCommandValues``) listing the
 fields of one whose header holds a field it does not show, which the file is after the editor has saved it.
 
 **Stopping.** Each check between steps asks ``Wopi.verify`` again: a switched-off agent's token fails, the steps made so far
@@ -145,8 +145,10 @@ def _added_comment(message: str, text: str) -> bool:
 
 
 def _plain(html: str) -> str:
-    """The words of a comment's html, as one line of single spaces."""
-    return " ".join(unescape(re.sub(r"<[^>]+>", " ", str(html or ""))).split())
+    """The words of a comment's html, as one line of single spaces. A link or a change of look inside a word is no space:
+    since CODE 26.04.7 the link of a mention comes back as one link for each letter of the name."""
+    words = re.sub(r"</?(?:a|b|i|u|s|em|strong|span|font|sub|sup)(?:\s[^>]*)?>", "", str(html or ""), flags=re.I)
+    return " ".join(unescape(re.sub(r"<[^>]+>", " ", words)).split())
 
 
 def _comment_of(message: str) -> dict:
