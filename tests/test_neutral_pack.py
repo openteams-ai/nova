@@ -79,7 +79,7 @@ def test_each_subject_has_its_own_pages_under_its_own_path(yard):  # noqa: F811
     made = hub.records.read("Vessel", headers["Location"].rsplit("/", 1)[1])
     assert made["name"] == "Petrel" and len(hub.records.search("Holder")) == 1
     code, _, body = app.handle("GET", headers["Location"], mel, b"")
-    assert code == 200 and b"Work about this vessel" in body and b"Export this vessel" in body
+    assert code == 200 and b"Export this vessel" in body and b"Work about this vessel" not in body   # it has no work yet: no empty list
 
 
 def test_a_part_lives_under_whichever_subject_owns_it(yard):  # noqa: F811
