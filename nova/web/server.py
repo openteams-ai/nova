@@ -110,6 +110,7 @@ from .assets import COLS_BOOT, CSS, ICON_SVG, ICONS, JS, font_file, vendor_scrip
 from .bpmn_pages import BpmnPages
 from .dashboard_pages import DashboardPages
 from .definitions_pages import HELP_REMARK, DefinitionPages
+from .draft_pages import Says
 from .flow_details import FlowDetails
 from .structure_pages import StructurePages
 from .type_preview import TypePreview
@@ -5051,6 +5052,11 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
             if wid in hub.home_workflows():
                 return self._page_own_workflow(req, wid)
             raise NotFound(f"there is no workflow {wid!r}")
+        return self.page_of_definition(req, "workflow", wid)
+
+    def _workflow_says(self, req, wid) -> Says:
+        me, hub = req["me"], self.hub
+        versions = hub.versions(wid)
         try:
             wf, active = hub.workflow(wid)
         except NotFound:
@@ -5110,17 +5116,15 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         if wf is None and any(v["status"] == "retired" for v in versions):
             main.insert(0, '<div class="flash warning" role="status"><p>This workflow was retired: it is no longer '
                            'started. Work that began on it finishes on the version it began on.</p></div>')
-        details = ('<aside class="details below"><h3>Details</h3><dl>'
+        details = ('<aside class="details below"><h3>How it runs</h3><dl>'
                    + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl) + "</dl></aside>") if dl else ""
-        main.insert(0, self.definition_record_line(me, "workflow", wid))
         if wf is not None:   # the workflow and who may start and move it, as tabs
             main.insert(0, self.access_tabs(req, f"/workflows/{wid}", "first", "Workflow"))
         # no side column: the page's content first, its details below (a stage's own panel opens under the graph)
-        return self.layout(req, wf.title if wf else wid, f'{"".join(main)}{details}',
-                           crumbs=[("/workflows", "Workflows")],
-                           actions=f'<a class="btn" href="/workflows/{e(wid)}/edit">Edit workflow</a>'
-                                   + (self.bpmn_download_link(wid) if wf else ""),
-                           scripts=("nodegraph.js",) if any("data-wf-view" in m for m in main) else ())
+        return Says(wf.title if wf else wid, f'{"".join(main)}{details}', ("/workflows", "Workflows"),
+                    f'<a class="btn" href="/workflows/{e(wid)}/edit">Edit workflow</a>'
+                    + (self.bpmn_download_link(wid) if wf else ""),
+                    ("nodegraph.js",) if any("data-wf-view" in m for m in main) else ())
 
     def _page_own_workflow(self, req, wid):
         """The page of one of Nova's own workflows (``Hub.home_workflows``), which every notice links: what it is for. It has
@@ -6414,10 +6418,13 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         return f'<table><tr><th>Name</th><th>Type</th><th>Default</th><th></th></tr>{rows}</table>'
 
     def page_block(self, req, bid):
+        if not self.hub.block_versions(bid):
+            raise NotFound(f"there is no block {bid!r}")
+        return self.page_of_definition(req, "block", bid)
+
+    def _block_says(self, req, bid) -> Says:
         me, hub = req["me"], self.hub
         versions = hub.block_versions(bid)
-        if not versions:
-            raise NotFound(f"there is no block {bid!r}")
         try:
             blk, active = hub.block(bid)
         except NotFound:
@@ -6474,14 +6481,13 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         main.append(f'<div class="section"><h2>Versions</h2><table><tr><th></th><th>Status</th><th>Author</th><th>Note</th>'
                     f'<th>Approved by</th></tr>{"".join(rows)}</table></div>')
         main.append(self.retire_section(req, "blocks", bid, blk is not None))
-        main.insert(0, self.definition_record_line(me, "block", bid))
         if blk is None and any(v["status"] == "retired" for v in versions):
             main.insert(0, '<div class="flash warning" role="status"><p>This block was retired: no workflow can '
                            'use it now. Work that began with it finishes with the version it began on.</p></div>')
-        details = ('<aside class="details below"><h3>Details</h3><dl>'
+        details = ('<aside class="details below"><h3>How it runs</h3><dl>'
                    + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl) + "</dl></aside>") if dl else ""
-        return self.layout(req, blk.title if blk else bid, f'{"".join(main)}{details}',
-                           crumbs=[("/blocks", "Blocks")], actions=f'<a class="btn" href="/blocks/{e(bid)}/edit">Edit block</a>')
+        return Says(blk.title if blk else bid, f'{"".join(main)}{details}', ("/blocks", "Blocks"),
+                    f'<a class="btn" href="/blocks/{e(bid)}/edit">Edit block</a>')
 
     def post_block_verb(self, req, bid, ver, verb):
         if verb == "approve":

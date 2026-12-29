@@ -61,10 +61,12 @@ class RecordHead:
         """Where a record is kept, as ``(address, words, tooltip, whether it is this page)``: a part under its owner (its key) and
         the owner's section that lists it, but not whom it is about, whom the line under the title names; a record in a tree
         under its space and folders; any other under its type's list. Last its own key, the address people quote for it. A
-        person is under the team, and their name is all they go by."""
+        person is under the team, and their name is all they go by; a definition is under the page that lists its kind."""
         hub = self.hub
         if is_member_type(rt):
             return [("/team", "Team", "", False)]
+        if of := hub.definition_of(ref):
+            return [(self._page_of(of[0], "").rstrip("/"), rt.plural, "", False)]
         owner = hub.owner_of(rec)
         o = self._seen(me, owner) if owner and self._may_read(me, owner.split("/", 1)[0]) else None
         if o:

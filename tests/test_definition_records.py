@@ -2,7 +2,6 @@
 gate the organization runs by, which says what the definition's versions say and holds its assignee, comments and followers
 (nova/definition_records.py)."""
 import json
-import re
 from types import SimpleNamespace
 
 import pytest
@@ -338,7 +337,7 @@ def test_the_types_themselves_stay_as_nova_wrote_them(yard):  # noqa: F811
         hub.retire(una, "type", "WorkflowDefinition", "not needed")
 
 
-def test_a_definition_and_its_record_lead_to_each_other(yard):  # noqa: F811
+def test_the_record_offers_no_move_and_no_list_of_types_shows_novas_own(yard):  # noqa: F811
     from nova.web.server import App
     hub, _ = yard
     app = App(hub, dev=True)
@@ -349,11 +348,7 @@ def test_a_definition_and_its_record_lead_to_each_other(yard):  # noqa: F811
         assert code == 200, path
         return body.decode()
     record = text(f"/records/{JOB}")
-    assert "In force" in record and re.search(r'href="/workflows/yard-job"[^>]*>Open the workflow<', record)
-    assert "Propose a version" not in record and "Put in force" not in record   # what moves it isn't done here
-    assert f'href="/records/{JOB}"' in text("/workflows/yard-job") and "Looked after by" in text("/workflows/yard-job")
-    assert 'href="/records/TypeDefinition/Haulout"' in text("/define/types/Haulout")
-    assert re.search(r'href="/define/types/Haulout"[^>]*>Open the record type<', text("/records/TypeDefinition/Haulout"))
+    assert "In force" in record and "Propose a version" not in record and "Put in force" not in record   # what moves it is an approval of a version
     assert "Yard job" in text("/records/WorkflowDefinition")
     # the types of these records are Nova's, so no list of the organization's own shows them
     for path in ("/define/types", "/define/structure"):

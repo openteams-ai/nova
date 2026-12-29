@@ -543,11 +543,13 @@ class RecordWork:
         if head:
             live = f' id="strip" data-version="{at}"{live_attrs(head, f"/records/{ref}/strip?at={at}")}' if not strip_says else ""
             head = f'<div class="rec-status"{live}>{head}</div>'
-        now = ""
+        now, (version_waits, to_approve) = "", self.definition_waits(me, ref)
         if strip_says:  # under the strip's stages: what it waits for and who, then the rest of where it is
             now = "".join(f'<p class="wfs-waits">{w}</p>' for w in waits) + (f'<p class="wfs-package">{whole}</p>' if whole else "")
             if not waits and rec and not editing:
                 now += self._agent_did(me, ref)
+            if version_waits:
+                now += f'<p class="wfs-waits">{version_waits}</p>'
             also = ([f'<span class="rs-item"><span class="muted">In force:</span> {in_force_loz}</span>']
                     if in_force_loz else []) + status[1:]
             if also:  # beside the stage: the revision in force, the draft beside it, a pass, other work about the record
@@ -583,7 +585,7 @@ class RecordWork:
         return {"head": head, "states": states, "now": now, "alerts": "".join(alerts), "open": body, "been": been, "stages": stages, "here": here,
                 "moves": moves, "later": later, "set_aside": "".join(dict.fromkeys([*set_aside, *put_aside, drop])), "act": act, "acts": acts, "screen": screen,
                 "quiet": quiet, "at": at, "pieces": steps[-1] if pieces else "", "starts": starts, "ends": "".join(ends), "recap": recap, "stop": stopped,
-                "asks": theirs or any("<button" in x or 'class="btn' in x for x in steps),  # something here is theirs to do
+                "asks": theirs or to_approve or any("<button" in x or 'class="btn' in x for x in steps),  # something here is theirs to do
                 "stop_at": stopped_at, "waits": waits, "aside": aside, "hand": hand, "scratch": "".join(scratch)}
 
     def _child_work_html(self, me, run: dict, wf, item: dict, again: dict, back: str) -> str:

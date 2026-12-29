@@ -1,11 +1,12 @@
 """Drafts on the pages (``nova/definition_drafts.py``): the same for every kind of definition they are kept of. An editor opens the
 draft its reader is writing, keeps it, and sends it when the change is proposed; the definition's own page shows each draft, with what
-this reader may do with it; and the list of a kind's definitions says which are being written."""
+this reader may do with it; and the list of a kind's definitions says which are being written. ``Says`` is what every such page is made of."""
 
 from __future__ import annotations
 
 import difflib
 from html import escape as e
+from typing import NamedTuple
 
 from .. import remarks, schema
 from ..catalog import DEFINITIONS
@@ -15,6 +16,15 @@ from ..definition_drafts import DRAFTED
 def _own(kind: str, source: str) -> str:
     """What the organization wrote of a definition's text: without what modules added to one of the kinds they add to."""
     return schema.own_text(source) if kind in DEFINITIONS else source
+
+
+class Says(NamedTuple):
+    """What a definition says, for its page: under which title, among which list (address, name), and what may be done with it."""
+    title: str
+    body: str
+    among: tuple[str, str]
+    actions: str = ""
+    scripts: tuple = ()
 
 
 class DraftPages:

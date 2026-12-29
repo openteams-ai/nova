@@ -18,6 +18,7 @@ from .. import remarks
 from .. import schema
 from .. import workflows as wfmod
 from ..hub import Denied, Invalid, NotFound
+from .draft_pages import Says
 
 e = html.escape
 
@@ -350,10 +351,13 @@ class ActionPages:
                 f'<p class="muted">SHA-256 {e(a.code_sha256)}</p></div>')
 
     def page_action(self, req, aid):
+        if not self.hub.action_versions(aid):
+            raise NotFound(f"there is no action {aid!r}")
+        return self.page_of_definition(req, "action", aid)
+
+    def _action_says(self, req, aid) -> Says:
         me, hub = req["me"], self.hub
         versions = hub.action_versions(aid)
-        if not versions:
-            raise NotFound(f"there is no action {aid!r}")
         try:
             act, active = hub.action(aid)
         except NotFound:
@@ -419,9 +423,8 @@ class ActionPages:
                     f'<th>Approved by</th><th><span class="visually-hidden">Actions</span></th></tr>{"".join(rows)}</table>'
                     f'</div>')
         main.append(self.retire_section(req, "actions", aid, act is not None))
-        main.insert(0, self.definition_record_line(me, "action", aid))
-        return self.layout(req, act.title if act else aid, "".join(main), crumbs=[("/actions", "Actions")],
-                           actions=f'<a class="btn" href="/actions/{e(aid)}/edit">Edit action</a>')
+        return Says(act.title if act else aid, "".join(main), ("/actions", "Actions"),
+                    f'<a class="btn" href="/actions/{e(aid)}/edit">Edit action</a>')
 
     def post_action_verb(self, req, aid, ver, verb):
         if verb == "approve":

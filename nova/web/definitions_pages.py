@@ -21,7 +21,7 @@ from .. import decimals
 from .. import gates
 from .. import type_changes
 from ..workflows import DefinitionError
-from .draft_pages import DraftPages
+from .draft_pages import DraftPages, Says
 
 KINDS = {"types": ("type", "Record types", "record type"), "screens": ("screen", "Screens", "screen"),
          "views": ("view", "Views", "view"), "skills": ("skill", "Skills", "skill"), "workflows": ("workflow", "Workflows", "workflow"),
@@ -167,37 +167,51 @@ class DefinitionPages(DraftPages):
                 f'for {self.who(author)}. Read it as you would anything a model wrote.</p></div>')
 
     # ------------------------------------------------------------------------------------------ a definition and its record
-    def definition_record_line(self, me, kind: str, did: str) -> str:
-        """On a definition's page: who looks after it, and the way to its record (``nova/definition_records.py``), where its comments,
-        its followers and its history are. Empty for one that has none, or for whoever may not read it."""
+    def page_of_definition(self, req, kind: str, did: str):
+        """The page of a definition is its record's (``nova/definition_records.py``), with what it says as the content: one page at both
+        addresses. A definition without a record, a view, has what it says alone; so has one whose record the reader may not see."""
         ref = self.hub.definition_ref(kind, did)
-        if not ref or not self._may_read(me, ref.partition("/")[0]) or self.hub.kept_from(me, ref):
-            return ""
-        has = self.hub.assignee_of(self.hub.records.read(*ref.split("/", 1)))
-        after = f"Looked after by {self.who(has)}. " if has else ""
-        return f'<p class="muted definition-record">{after}<a href="/records/{e(ref)}">Comments, followers and history</a></p>'
+        if ref and self._may_read(req["me"], ref.partition("/")[0]) and not self.hub.kept_from(req["me"], ref):
+            return self.page_record(req, *ref.split("/", 1))
+        says = self._what_it_says(req, kind, did)
+        return self.layout(req, says.title, says.body, crumbs=[says.among], actions=says.actions, scripts=says.scripts)
 
-    def definition_section(self, ref: str) -> str:
-        """On the record of a definition: the way to what it says. Empty for any other record."""
+    def _what_it_says(self, req, kind: str, did: str) -> Says:
+        own = {"workflow": self._workflow_says, "block": self._block_says, "action": self._action_says}
+        return own[kind](req, did) if kind in own else self._definition_says(req, self.hub.PAGES[kind][0], did)
+
+    def definition_said(self, req, ref: str) -> Says | None:
+        """What the definition a record is of says, for the record's page. None for any other record, and for one that is left of a
+        definition that went by this id."""
         kind, did = self.hub.definition_of(ref) or (None, None)
-        if kind is None:
-            return ""
-        page = self._page_of(kind, did)
-        noun = schema.mid_sentence(self.hub.record_type(ref.partition("/")[0]).label)
-        writes = "".join(f'<p>{self.who(v["author"])} is writing a draft of a change, <a href="{e(page)}#v{v["version"]}">version {v["version"]}</a>.</p>'
-                         for v in self.hub.drafts(kind, did))
-        return (f'<section class="definition-says" id="definition"><h2>What it says</h2><p><a class="btn secondary" href="{e(page)}">Open the {e(noun)}</a></p>{writes}'
-                f'<p class="muted">Read it, propose a change to it, or approve one, on its own page. It changes only when a second policy '
-                f'owner approves a new version.</p></section>')
+        table, col = self.hub.KINDS.get(kind) or (None, None)
+        return self._what_it_says(req, kind, did) if table and self.hub.db[table].exists({col: did}) else None
+
+    def definition_waits(self, me, ref: str) -> tuple[str, bool]:
+        """What the strip of a definition's record says of the version that waits for approval, and whether this reader may approve it.
+        Nothing of any other record, nor of a proposal that something approved since has overtaken."""
+        hub, (kind, did) = self.hub, self.hub.definition_of(ref) or (None, None)
+        table, col = hub.KINDS.get(kind) or (None, None)
+        row = max(hub.db[table].find({col: did, "status": "proposed"}), key=lambda v: v["version"], default=None) if table else None
+        if row is None or hub.stale_by(row) is not None:
+            return "", False
+        no = hub.approval_refusal(me, row)
+        yours = me["kind"] == "person" and hub.is_policy_owner(me) and (not no or hub.may_approve_alone(me, no))
+        return (f'<a href="#v{row["version"]}">Version {row["version"]}</a> waits for '
+                f'{"you" if yours else "a policy owner who did not write it"} to approve it.'), yours
 
     # ------------------------------------------------------------------------------------------ one definition
     def page_definition(self, req, kinds, did):
         from ..hub import NotFound
-        kind, title, noun = KINDS[kinds]
+        kind, _, noun = KINDS[kinds]
+        if not self.hub.definition_versions(kind, did):
+            raise NotFound(f"there is no {noun} {did!r}")
+        return self.page_of_definition(req, kind, did)
+
+    def _definition_says(self, req, kinds, did) -> Says:
+        kind, title, _ = KINDS[kinds]
         hub, me = self.hub, req["me"]
         versions = hub.definition_versions(kind, did)
-        if not versions:
-            raise NotFound(f"there is no {noun} {did!r}")
         active = next((v for v in versions if v["status"] == "active"), None)
         owner = me["kind"] == "person" and hub.is_policy_owner(me)
         main = []
@@ -253,12 +267,10 @@ class DefinitionPages(DraftPages):
                     '<span class="visually-hidden">Actions</span></th></tr></thead><tbody>' + "".join(rows)
                     + f'</tbody></table></div>{"".join(proposals)}</div>')
         main.append(self.retire_section(req, kinds, did, bool(active)))
-        main.insert(0, self.definition_record_line(me, kind, did))
         name = self._name_of(kind, did, versions)
         if kind == "type" and (hub.record_types().get(did) or None) is not None:   # Definition and Access, as tabs
             main.insert(0, self.access_tabs(req, f"/define/types/{did}", "first", "Definition"))
-        return self.layout(req, name, "".join(main), crumbs=[(f"/define/{kinds}", title)],
-                           actions=f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">Propose a change</a>')
+        return Says(name, "".join(main), (f"/define/{kinds}", title), f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">Propose a change</a>')
 
     @staticmethod
     def _impact_notes(impact: list[str]) -> str:
