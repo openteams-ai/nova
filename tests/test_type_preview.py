@@ -128,7 +128,7 @@ class _Controls(HTMLParser):
         elif tag == "option" and self._ctl:
             self._ctl["options"].append("")
         elif tag in ("input", "select", "textarea") and a.get("type") != "hidden":
-            self._ctl = {"name": a["name"], "kind": a.get("type", "text") if tag == "input" else tag, "label": self._label,
+            self._ctl = {"name": a.get("name", ""), "kind": a.get("type", "text") if tag == "input" else tag, "label": self._label,
                          "aria": a.get("aria-label", ""), "required": "required" in a, "options": [], "unit": "",
                          "checked": "checked" in a, "value": a.get("value", ""),
                          "disabled": "disabled" in a or any(s["disabled"] for s in self._sets), "sets": list(self._sets)}
