@@ -122,10 +122,12 @@ def _plan(rts: dict) -> Plan:
     return p
 
 
-def scope_ref(hub, rec: dict | None, plan: Plan | None = None, _depth: int = 0, strict: bool = False) -> str | None:
+def scope_ref(hub, rec: dict | None, plan: Plan | None = None, _depth: int = 0, strict: bool = False,
+              held: dict | None = None) -> str | None:
     """The scope record a record falls under (``Type/id``): a scope record, itself; a record under a scope
     (``[access]``), the record its field names; a part, its owner's (read from the owner's row; ``strict``: worked
-    out from the owner's record, as ``give_scopes`` and ``verify`` do, not taken from a column they check)."""
+    out from the owner's record, as ``give_scopes`` and ``verify`` do, not taken from a column they check). ``held``: the owners'
+    rows read already, for one pass over many records."""
     if not rec or not isinstance(rec, dict):
         return None
     plan = plan or plan_of(hub)
@@ -141,7 +143,12 @@ def scope_ref(hub, rec: dict | None, plan: Plan | None = None, _depth: int = 0, 
     owner = schema.ref_of(schema.first(rec, rt.owner["path"])) if rt is not None and rt.owner else None
     if not owner or _depth > 20:
         return None
-    row = hub.db.records.get(owner) or hub.db.records.get(hub.resolve_ref(owner) or "")   # (a deleted record names an owner as it was then)
+    if held is None or owner not in held:
+        row = hub.db.records.get(owner) or hub.db.records.get(hub.resolve_ref(owner) or "")   # (a deleted record names an owner as it was then)
+        if held is not None:
+            held[owner] = row
+    else:
+        row = held[owner]
     if not row:
         return None
     if "scope" in row and not strict:
@@ -203,6 +210,7 @@ class Reach:
         self.member = member
         self._roles: set[str] | None = None
         self._rows: dict[str, dict | None] = {}
+        self._owners: dict[str, dict | None] = {}   # the rows of the records its records are kept under (``scope_ref``)
         self._lists: dict[tuple, tuple] = {}
 
     @property
@@ -250,7 +258,7 @@ class Reach:
     # ------------------------------------------------------------------ one record
     def scope_of(self, rec: dict) -> str | None:
         """The scope ref a record falls under (a scope record: itself; a part: its owner's)."""
-        return scope_ref(self.hub, rec, self.plan)
+        return scope_ref(self.hub, rec, self.plan, held=self._owners)
 
     def _scope_row(self, ref: str) -> dict | None:
         if ref not in self._rows:

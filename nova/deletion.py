@@ -189,7 +189,7 @@ class DeletionMixin:
         rt = self.type_for(self._type(rec["resourceType"]), rec)
         if is_member_type(rt):
             return _sentence(self.member_record_refusal(rt, "deleted"))
-        if not self.may_delete(member, rt.id):
+        if not self.listed(member, "delete", rec):
             return _sentence(self._who_words("delete", rt.data_class,
                                              f"deleting {schema.with_article(schema.mid_sentence(rt.label))}"))
         if self.is_gone(rec, rt):
@@ -263,7 +263,7 @@ class DeletionMixin:
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
         why = " ".join(str(why or "").split())
-        self.require_writer(member, rt, f"delete {self.records_words(rtype)}", action="delete")
+        self.require_writer(member, ref, f"delete {self.records_words(rtype)}", action="delete")
         rec = self.read_record(member, ref, raw=True)
         rt = self.type_for(rt, rec)
         if self.is_gone(rec, rt):

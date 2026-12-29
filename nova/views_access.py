@@ -173,8 +173,7 @@ def may_open(hub, member: dict, ref: str, reach=None) -> bool:
     """Whether the viewer may open the record at ``ref``: they read its kind, and it is in their reach (``reach``: theirs,
     when the caller has it). A member, and a kind this organization doesn't have, are nothing to keep."""
     t = ref.partition("/")[0]
-    return t in hub.member_types() or hub.record_type_for_reading(t) is None or (
-        hub.may_read(member, t) and not (reach or hub.reach(member)).keeps_from(ref))
+    return t in hub.member_types() or hub.record_type_for_reading(t) is None or bool(hub.may(member, "view", ref, reach=reach))
 
 
 def closed(hub, member: dict, refs) -> set[str]:

@@ -7482,7 +7482,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
             except Exception:  # noqa: BLE001 - a role since removed
                 return e(to)
         if "/" in to and self.hub.record_type(to.split("/", 1)[0]) is not None \
-                and self.hub.may_read(me, to.split("/", 1)[0]) and not self.reach_of(me).keeps_from(to):
+                and self.hub.may(me, "view", to, reach=self.reach_of(me)):
             own = self.hub.resolve_ref(to)
             rec = self.hub.redact(me, self.hub.records.read(*own.split("/", 1))) if own else None
             if rec is not None:

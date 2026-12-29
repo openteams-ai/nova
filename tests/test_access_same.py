@@ -1,0 +1,73 @@
+"""Nobody can open, find, count, change, move, comment on, make or delete anything more, or anything less, than before one
+function answered for all of it (#682). ``tests/access_records_before.json`` is what each member of the test organization
+could do with its records, found out by trying, with the code as it was before (main at f3864de5); the same table made now is the same.
+
+A change that means to change who may do what says so by changing the table, and is read there."""
+import json
+from pathlib import Path
+
+import access_records
+from conftest import M, dms_org
+from dmstree import doc, folder, link, ref, template
+
+BEFORE = Path(__file__).parent / "access_records_before.json"
+
+
+def world(hub) -> tuple[dict, dict]:
+    """The test organization with two spaces, one open and one private to Sam and the billing group, each with records on two
+    levels; and, of every other type, its first record. ``(records by name, what is made in each place)``."""
+    dms_org(hub)
+    rana = M(hub, "rana")
+    hub.set_roles(rana, "sam", ["document-author", "workshop-billing"])
+    first: dict[str, str] = {}
+    for event in hub.db.events.find({"action": "record.created"}, sort=[("seq", 1)], fields=["subject"]):
+        rtype, _, rid = (event["subject"] or "").partition("/")   # the first one made, so the same one each time
+        if rtype not in first and hub.record_type(rtype) is not None and hub.records.read(rtype, rid) is not None:
+            first[rtype] = event["subject"]
+    records, places = dict(first), {}
+    for name, more in (("open", {}), ("private", {"private": True, "people": ["rana", "sam"], "reach_roles": ["workshop-manager"]})):
+        space = hub.create_record(rana, "DocumentSpace", {"name": f"The {name} one", **more})
+        inside = folder(hub, "rana", f"Plans, {name}", space)
+        records |= {f"{name} space": ref(space), f"{name} folder": ref(inside),
+                    f"{name} document": ref(doc(hub, "sam", f"Site plan, {name}", space)),
+                    f"{name} document below": ref(doc(hub, "rana", f"Older plan, {name}", inside)),
+                    f"{name} template": ref(template(hub, "rana", f"Plan pack, {name}", space))}
+        places[f"a document in the {name} space"] = ("Document", {"title": "New plan", "owned_by": link(space)})
+        places[f"a folder in the {name} folder"] = ("DocumentFolder", {"title": "New", "owned_by": link(inside), "parent": link(inside)})
+    places["a space"] = ("DocumentSpace", {"name": "One more"})
+    return records, places
+
+
+def differences(before: dict, now: dict) -> list[str]:
+    """Each answer that isn't what it was, in words."""
+    out = []
+    for who in sorted(set(before) | set(now)):
+        was, is_ = before.get(who) or {}, now.get(who) or {}
+        for act in sorted(set(was) | set(is_)):
+            for what in sorted(set(was.get(act) or {}) | set(is_.get(act) or {})):
+                a, b = (was.get(act) or {}).get(what), (is_.get(act) or {}).get(what)
+                if a != b:
+                    out.append(f"{who}, {act}, {what}: was {a}, is {b}")
+    return out
+
+
+def test_every_member_may_do_with_every_record_what_they_could_before(hub):
+    now = access_records.table(hub, *world(hub))
+    if not BEFORE.exists():
+        print("THE-TABLE " + json.dumps(now, sort_keys=True))
+    assert BEFORE.exists(), "there is no table from before"
+    assert differences(json.loads(BEFORE.read_text()), now) == []
+
+
+def test_the_table_says_something_of_each_act_and_of_the_private_space():
+    """The table isn't empty where it matters: each act was open to somebody and closed to somebody else, on one record at least, and
+    the private space, and what is in it, was open to some who read documents and closed to others."""
+    before = json.loads(BEFORE.read_text())
+    everything = {name for who in before.values() for act in access_records.ACTS for name in (who.get(act) or {}).get("yes", [])}
+    for act in access_records.ACTS:
+        could = [set((acts.get(act) or {}).get("yes", [])) for acts in before.values()]
+        assert set.union(*could) - set.intersection(*could), act
+    assert {"private space", "private folder", "private document", "private document below"} <= everything
+    opens = lambda name: {who for who, acts in before.items() if name in (acts.get("view") or {}).get("yes", [])}  # noqa: E731
+    assert opens("private document") < opens("open document")
+    assert {"sam", "rana"} <= opens("private document")

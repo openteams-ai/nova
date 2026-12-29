@@ -144,7 +144,7 @@ class AssigneesMixin:
         if rt.assignee:
             f = next(f for f in rt.fields if f["path"] == rt.assignee)
             return self.edit_refusal(member, rt, f"{rec['resourceType']}/{rec['id']}", rec) or self.field_refusal(member, rt, rec, f)
-        if self.assignee_of(rec) == member["id"] or self.may_write(member, rt.id) and self.writes_directly(member):
+        if self.assignee_of(rec) == member["id"] or self.listed(member, "edit", rec):
             return None
         return f"{member['name']} may not write {self.records_words(rt.id)}"
 

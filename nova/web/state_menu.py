@@ -22,11 +22,11 @@ class StateMenu:
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/moves", self.page_moves)
 
     def state_link(self, me, rt, ref: str, rec: dict, shown: str, back: str) -> str:
-        """``shown`` (a record's state, as a list draws it) as the link that opens its moves; as it is for a member who may move none
-        of the type, or when nothing leads on from there. ``rec``: the record as it is kept. ``back``: the page the list is on."""
+        """``shown`` (a record's state, as a list draws it) as the link that opens its moves; as it is for a member who may not
+        change it, or when nothing leads on from there. ``rec``: the record as it is kept. ``back``: the page the list is on."""
         now = self.hub.type_for(rt, rec)
         lc, cur = now.lifecycle, now.state_of(rec) if now.lifecycle else None
-        if (not lc or not self._may_write(me, rt.id) or self.hub.deleted_mark(rec)
+        if (not lc or not self.hub.may(me, "edit", rec, reach=self.reach_of(me)) or self.hub.deleted_mark(rec)
                 or not any(schema.leaves(lc, t, cur) and t["to"] != cur and not t.get("entry") for t in lc["transition"])):
             return shown
         href = f"/records/{ref}/moves?" + urllib.parse.urlencode({"_back": back})

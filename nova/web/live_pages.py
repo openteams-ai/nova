@@ -239,7 +239,7 @@ class LivePages:
                            f'<input type="hidden" name="seen" value="{self.hub._record_digest(rec)}">'
                            f'<p>Read it, then sign: “{e(g["meaning"])}”.</p>{self._sign_prompt(me)}'
                            f'<button class="primary">Read and sign</button></form>')
-            if self.hub.may_write(me, rt.id) and here:
+            if here and self.hub.may(me, "edit", rec, reach=self.reach_of(me)):
                 who = names([self._member_name(s["by"]) for s in here][:12])
                 out.append(f'<p class="muted">Signed for this version by {len(here)}: {e(who)}'
                            + ("…" if len(here) > 12 else "") + '.</p>')
@@ -326,7 +326,7 @@ class LivePages:
         plain = " ".join(markup.plain(v, 10 ** 7) for f in rt.fields if f["type"] == "markdown"
                          for v in schema.get(rec, f["path"]) if isinstance(v, str))
         url = f"/records/{e(rt.id)}/{e(rec['id'])}"
-        may_write = self.hub.may_write(me, rt.id)
+        may_write = bool(self.hub.may(me, "edit", rec, reach=self.reach_of(me)))
         closed = self.hub.deleted_mark(rec) is not None   # deleted: no comment is made on it until it is restored
         asked, loose = self._asked(me, ref, cs)
 
@@ -736,7 +736,7 @@ class LivePages:
         if not any_change:
             out.append("<p class='muted'>These two versions say the same.</p>")
         out.insert(0, '<p class="muted diff-key">Taken out: <del>like this</del>. Put in: <ins>like this</ins>.</p>')
-        if hub.may_write(me, rtype) and a != versions[0]["version"]:
+        if a != versions[0]["version"] and hub.may(me, "edit", ref, reach=self.reach_of(me)):
             out.append(f'<form method="post" action="{url}/restore" class="card stack"><input type="hidden" '
                        f'name="version" value="{a}"><p>Make version {a} the page’s text again. It is saved as a new '
                        f'version; nothing in between is lost.</p><button class="secondary" '

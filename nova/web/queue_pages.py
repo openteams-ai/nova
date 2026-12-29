@@ -48,7 +48,7 @@ class QueuePages:
         """One piece of work: its mark, the step or the question, with the way to it, its record, since when, when it is due, and
         why the agent did not do it."""
         item, row, ref = x["item"], x["mention"], x["ref"]
-        about = self._family_link(ref, me=me) if ref and "/" in ref and self._may_read(me, ref.split("/", 1)[0]) else ""
+        about = self._family_link(ref, me=me) if ref and "/" in ref and self.hub.listed(me, "view", ref) else ""
         if row:
             at = row.get("anchor") or ""
             link = f'{self.record_href(ref)}#{at if at.startswith("c-") else "comments"}'

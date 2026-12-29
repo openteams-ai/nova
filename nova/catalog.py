@@ -352,12 +352,25 @@ class CatalogMixin:
                 member is not None and now and now[0] is not None and now[0].get("id") == member.get("id")):
             yield
             return
-        before = (getattr(once, "reader", None), getattr(once, "titles", None), getattr(once, "reach", None))
+        before = self._reader_kept()
         self.read_as(member)
         try:
             yield
         finally:
-            once.reader, once.titles, once.reach = before
+            self._reader_back(before)
+
+    def _reader_kept(self) -> tuple:
+        """Who this thread reads as, and what it kept for them: to read as someone else for a while, and give it back."""
+        once = self.__dict__.setdefault("_once", threading.local())
+        return tuple(getattr(once, k, None) for k in ("reader", "titles", "reach", "wrote"))
+
+    def _reader_back(self, before: tuple) -> None:
+        """The reader of before (``_reader_kept``), with what was kept for them, unless a record, a member or a group was written
+        meanwhile: what they reach may be another thing since."""
+        once = self._once
+        once.reader, once.titles, once.reach, wrote = before
+        if getattr(once, "wrote", None) != wrote:
+            once.titles, once.reach = (None if once.titles is None else {}), None
 
     def reader_may_name(self, rec: dict) -> bool:
         """Whether the reader this request is for (``read_as``; else no one in particular, who reaches only what is
@@ -380,6 +393,19 @@ class CatalogMixin:
             return False
         ref = f"{t}/{rec.get('id')}"
         return not (hasattr(self, "restrictions") and self.kept_from(member, ref, reach=reach))
+
+    def _reach_now(self, member: dict | None):
+        """What ``member`` may reach (``Hub.reach``): the one this request keeps for its reader (``read_as``), when it is for them, so
+        a page that asks of a hundred records reads their spaces once. A write to a record, a member or who is in a group ends the
+        keeping (``_definition_written``). Outside a request, and for anyone else, a new one each time."""
+        once = self.__dict__.get("_once")
+        who = getattr(once, "reader", None)
+        if getattr(once, "rows", None) is None or not who or not isinstance(who[0], dict) or member is None \
+                or who[0].get("id") != member.get("id"):
+            return self.reach(member)
+        if getattr(once, "reach", None) is None:
+            once.reach = self.reach(who[0])
+        return once.reach
 
     def _unnamed_to_model(self, rec: dict) -> bool:
         """Whether the reader is a person a model acts for and ``rec`` is one the model may not be told of. Words kept
@@ -405,10 +431,13 @@ class CatalogMixin:
         """A definition's table was written, or a write to it put back, by the thread that is in a request: what it kept
         of the rows is no longer so, and it reads the database from here on."""
         once = self.__dict__.get("_once")
+        reached = coll in ("records", "members", "tuples")   # what the request named of other records, and what it reached, may be stale
+        if once is not None and reached:
+            once.wrote = (getattr(once, "wrote", None) or 0) + 1   # (``_reader_back``)
         if once is not None and getattr(once, "rows", None) is not None:
             if coll in ("roles", "data_classes"):  # the ones made under Settings (``_made_rows``): read again
                 once.rows = None
-            if coll in ("records", "members"):  # what the request named of other records, and what it reached, may be stale
+            if reached:
                 once.titles, once.reach = {}, None
             if coll == "runs":  # a run began or ended: the version a record's run is on is read again
                 once.running = {}

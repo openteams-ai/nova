@@ -625,7 +625,7 @@ class CalendarPages:
         """Move a booking: another time, or another member (the one whose column it is in)."""
         me = req["me"]
         rt, rec, seen = self._booking(me, rtype, rid)
-        if not self.hub.may_write(me, rtype):
+        if not self.hub.listed(me, "edit", rec):
             raise Denied(f"{me['name']} may not move {schema.mid_sentence(rt.plural)}")
         if seen.get("cancelled") or not schema.is_active(rt, rec):
             raise Invalid(f"this {schema.mid_sentence(rt.label)} no longer holds its time (cancelled or over): book a new one")

@@ -1,0 +1,150 @@
+"""Nothing decides about a record by its type alone (#682). ``Hub.may(member, action, record)`` answers for a record; asked of a type
+it only says that there is somewhere the member may do it, which is what a page asks before it offers New, never the answer about a
+record that is there. Scanned by syntax, over ``nova/`` and every module's code, so a new call site fails the build until it asks
+about the record, or someone has said here why a type is what it is about:
+
+* a question about changing, moving, deleting or making records, asked of a type, is on the list below with its reason;
+* a question about reading, asked of a type, is on the list too, unless the function goes on to ask about the records themselves
+  (reach, redaction, the hub's own reading calls: ``GUARDS``).
+
+An entry that no longer matches code fails too, so the list stays the list of what is left."""
+import ast
+
+from test_reach_audit import GUARDS as REACH_GUARDS
+from test_reach_audit import ROOT, _names
+
+GUARDS = REACH_GUARDS | {"may", "those", "reached_record", "count_records", "group_records", "may_open", "records_numbers"}
+OF_A_TYPE = {"may_read": "view", "_may_read": "view", "may_write": "edit", "_may_write": "edit", "may_create": "create",
+             "_may_create": "create", "may_move": "move", "may_delete": "delete"}
+ASKED_OF = {"may": 2, "listed": 2, "require_listed": 2, "require_writer": 1}   # which argument says what it is asked of
+TYPE_NAMES = {"rtype", "t", "tid", "kt", "st"}
+
+# why -> (module, function): what is asked is about the type itself
+AT_LARGE: dict[str, list[tuple[str, str]]] = {
+    "which types someone can search, list, filter or name: their records are found by the hub's own search, which asks about each": [
+        ("nova/query.py", "find_type"), ("nova/query.py", "readable_types"), ("nova/query.py", "_followed"),
+        ("nova/query_help.py", "readable"), ("nova/query_help.py", "_holders"), ("nova/mcp_names.py", "record"),
+        ("nova/sources.py", "own_types"), ("nova/listing.py", "links"), ("nova/listing.py", "save"), ("nova/hub.py", "_readable_kin"),
+        ("nova/hub.py", "readable_family"), ("nova/hub.py", "_counted"), ("nova/hub.py", "_readable_only"),
+        ("nova/hub.py", "navigator"), ("nova/views_access.py", "seen_by"), ("nova/views_access.py", "_listed"),
+        ("nova/views_access.py", "kind"), ("nova/views_access.py", "reads"), ("nova/web/records_pages.py", "page_saved_filters"),
+        ("nova/web/records_pages.py", "shortcuts"), ("nova/web/records_pages.py", "_place_options"),
+        ("nova/web/search_pages.py", "_query_help"), ("nova/web/source_words.py", "offered"), ("modules/sbir/lib/month.py", "may"),
+        ("modules/sbir/lib/screen.py", "may"), ("modules/sbir/lib/screen.py", "_no_limit")],
+    "which types someone can name while they write an action, a workflow or a group: definitions, and no record of them": [
+        ("nova/web/action_pages.py", "_action_new_form"), ("nova/web/action_pages.py", "_type_for"),
+        ("nova/web/server.py", "_workflow_types"), ("nova/web/server.py", "_places"), ("nova/web/settings_pages.py", "_held_team"),
+        ("nova/web/block_editor.py", "_asked_types"), ("nova/web/block_editor.py", "_asked_type")],
+    "the scheme of a field, of a message or of what a step was given, which is no record's: the record is asked about beside it": [
+        ("nova/visibility.py", "sees"), ("nova/visibility.py", "hidden_fields"), ("nova/visibility.py", "may_field"),
+        ("nova/visibility.py", "reads"),
+        ("nova/web/action_pages.py", "_readable_fields"), ("nova/outbox.py", "_as_seen"), ("nova/outbox.py", "may_read_message"),
+        ("nova/outbox.py", "outbox_claim"), ("nova/web/server.py", "_settings"), ("nova/web/server.py", "_may_open_outbox"),
+        ("nova/web/server.py", "page_outbox"), ("nova/engine.py", "act_notice_send"), ("nova/engine.py", "_agent_fits"),
+        ("nova/engine.py", "_read_at")],
+    "who keeps the privacy records, and what a directive withholds from someone: asked of the types it names": [
+        ("nova/restrictions.py", "_reviewers"), ("nova/restrictions.py", "_blind_reviewers"),
+        ("nova/restrictions.py", "reaches_withheld")],
+    "the access report: what someone may do, type by type": [
+        ("nova/access_edit.py", "access_of_member")],
+    "an offer to make a record of a type, before anyone has said where it is kept: the write asks": [
+        ("nova/web/records_pages.py", "_back_adders"), ("nova/web/records_pages.py", "owner_sections"),
+        ("nova/web/records_pages.py", "_can_create_any"), ("nova/web/records_pages.py", "_create_types"),
+        ("nova/web/records_pages.py", "_outline_page"), ("nova/web/records_pages.py", "_tree_page"),
+        ("nova/web/records_pages.py", "_view_add"), ("nova/web/records_pages.py", "navigator"),
+        ("nova/web/records_pages.py", "page_records"), ("nova/web/records_pages.py", "page_record_new"),
+        ("nova/web/records_pages.py", "may_import"), ("nova/web/server.py", "_register_form"), ("nova/web/server.py", "page_subjects"),
+        ("nova/web/empty_tree.py", "_one"), ("nova/web/empty_tree.py", "_who_may"), ("nova/mcp.py", "_tools"),
+        ("nova/portal.py", "asks"), ("nova/web/add_here.py", "post_add_here"), ("nova/hub.py", "kinds_for_change")],
+    "a new record, or a file for one, which is kept nowhere yet": [
+        ("nova/hub.py", "create_record"), ("nova/hub.py", "add_file"), ("nova/importer.py", "run"),
+        ("nova/assignees.py", "_first_assignee")],
+    "whether a list or a board shows its handles or its drafts at all: what one row offers is asked of its record": [
+        ("nova/web/records_pages.py", "_may_write"), ("nova/web/records_pages.py", "_board_moves"),
+        ("nova/web/records_pages.py", "_ranked_list"), ("nova/web/records_pages.py", "view_widget"),
+        ("nova/web/records_pages.py", "_filter_pick"), ("nova/query_help.py", "choices_of"), ("nova/hub.py", "faces"),
+        ("nova/hub.py", "revising_refs")],
+    "the exit of a workflow with no list of its own goes by the Move list of the type the workflow is about": [
+        ("nova/hub.py", "may_take_exit")],
+    "one of two questions: the record itself is asked about beside it (its reach, its link, the copy its reader is given)": [
+        ("nova/history.py", "readable_type"), ("nova/web/journey_pages.py", "_stage_html"), ("nova/web/server.py", "_item_home"),
+        ("nova/web/calendar_pages.py", "upcoming_section")],
+    "words about a record whose page is open (a version's number), or the way up from it": [
+        ("nova/hub.py", "version_words"),
+        ("nova/web/server.py", "_nav_path")],
+    "whether a person is shown by their record or by their account alone: asked of members at large, before any one of them": [
+        ("nova/web/people_pages.py", "_shows_member_record")],
+    "the page's own name for the hub's question, which its callers are asked about": [
+        ("nova/web/server.py", "_may_read")],
+}
+
+
+def _is_a_type(node) -> bool:
+    """Whether an argument is a type and no record: by how it is written (``rtype``, ``rt.id``, ``rec["resourceType"]``,
+    ``ref.split("/", 1)[0]``, a type's name)."""
+    if isinstance(node, ast.Name):
+        return node.id in TYPE_NAMES
+    if isinstance(node, ast.Attribute):
+        return node.attr == "id"
+    if isinstance(node, ast.Constant):
+        return "/" not in str(node.value)
+    if isinstance(node, ast.Subscript):
+        key = node.slice.value if isinstance(node.slice, ast.Constant) else None
+        return key == "resourceType" or key == 0
+    return False
+
+
+def _asks(call: ast.Call) -> str | None:
+    """The action a call asks a type about, or None: it asks nothing of a type."""
+    if not isinstance(call.func, ast.Attribute):
+        return None
+    name, args = call.func.attr, call.args
+    if isinstance(call.func.value, ast.Attribute) and call.func.value.attr in ("following", "live"):
+        return None   # who follows, and a comment's moves: both of a record, by its reference
+    if name in OF_A_TYPE and len(args) == 2 and not any(k.arg == "at" for k in call.keywords):
+        return OF_A_TYPE[name]
+    if name in ASKED_OF and len(args) > ASKED_OF[name] and not any(k.arg == "at" for k in call.keywords):
+        what = args[1].value if name != "require_writer" and isinstance(args[1], ast.Constant) else "edit"
+        return what if _is_a_type(args[ASKED_OF[name]]) else None
+    if name in ("allowed", "require_allowed") and len(args) > 2 and isinstance(args[2], ast.Tuple) \
+            and args[2].elts and isinstance(args[2].elts[0], ast.Constant) and args[2].elts[0].value in ("type", "scheme"):
+        return args[1].value if isinstance(args[1], ast.Constant) else "edit"
+    return None
+
+
+def _outermost(tree):
+    """The functions of a module and the methods of its classes, each with what is written inside it."""
+    for node in ast.iter_child_nodes(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            yield node
+        elif isinstance(node, (ast.ClassDef, ast.If, ast.Try)):
+            yield from _outermost(node)
+
+
+def _found() -> dict[tuple[str, str], tuple[int, str]]:
+    out = {}
+    for path in [*sorted(ROOT.rglob("*.py")), *sorted((ROOT.parent / "modules").rglob("*.py"))]:
+        rel = path.relative_to(ROOT.parent).as_posix()
+        if rel in ("nova/permissions.py", "nova/following.py"):   # the answer itself; and who follows a record, by its reference
+            continue
+        for fn in _outermost(ast.parse(path.read_text())):
+            asked = [(n.lineno, a) for n in ast.walk(fn) if isinstance(n, ast.Call) for a in [_asks(n)] if a]
+            writes = [x for x in asked if x[1] not in ("view", "comment")]
+            if writes or asked and not _names(fn) & GUARDS:
+                out[(rel, fn.name)] = (writes or asked)[0]
+    return out
+
+
+def test_nothing_decides_about_a_record_by_its_type_alone():
+    listed = {key for keys in AT_LARGE.values() for key in keys}
+    left = {key: at for key, at in _found().items() if key not in listed}
+    assert left == {}, "ask Hub.may(member, action, record), or say in AT_LARGE why it is about the type:\n" + "\n".join(
+        f"{mod}:{line} {fn} ({action})" for (mod, fn), (line, action) in sorted(left.items()))
+
+
+def test_every_entry_still_matches_code_and_says_why():
+    found = _found()
+    assert [key for keys in AT_LARGE.values() for key in keys if key not in found] == [], "no longer asks a type"
+    assert all(len(why) > 30 for why in AT_LARGE)
+    keys = [key for keys in AT_LARGE.values() for key in keys]
+    assert len(keys) == len(set(keys)), "listed twice"

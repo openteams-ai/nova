@@ -245,7 +245,7 @@ def _may(hub, ref: str, doc: dict, by: dict) -> str:
     if by.get("kind") != "person":
         return "Only a person marks a document as left blank here, or takes the mark off."
     member = hub.db.members.get(str(by.get("id") or ""))
-    if member is None or not (doc.get("keeper") == member["id"] or hub.may_write(member, "Document")):
+    if member is None or not (doc.get("keeper") == member["id"] or hub.may(member, "edit", doc)):
         return f"Only the owner of {_name(doc)}, or someone who may write documents, says whether it is left blank."
     return ""
 

@@ -45,7 +45,7 @@ class AddHere:
         for t in types:
             rt = hub.record_type(t)
             f = schema.typed_title(rt) if rt is not None and not rt.abstract else None
-            if (f is None or t in hub.member_types() or not self._may_create(me, t)
+            if (f is None or t in hub.member_types() or not self._may_create(me, t, held)
                     or not visibility.may_field(hub, me, f, write=True) or any(rt.field(n) is None for n in given)):
                 continue
             if held is not None and (places.home_field(rt, hub.record_type(held["resourceType"])) is None or not self.offered_in(rt, held)):

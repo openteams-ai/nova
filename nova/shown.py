@@ -65,8 +65,8 @@ def why_not(hub, member: dict, ref: str, name: str) -> str | None:
     if hub.deleted_mark(rec) is not None:
         return f"the {what} is deleted"
     # (an agent changes the record through the work it is given, so one that writes nothing directly may fill it in)
-    edits = hub.allowed(member, "edit", ("type", rt.id)) if member.get("kind") == "agent" else hub.may_write(member, rt.id)
-    if member.get("status") != "active" or not hub.may_read(member, rt.id) or hub.kept_from(member, ref, reaching=True) or not edits:
+    edits = hub.may(member, "edit", rec, by_hand=member.get("kind") != "agent")
+    if member.get("status") != "active" or not hub.may(member, "view", rec) or hub.kept_from(member, ref, reaching=True) or not edits:
         return f"{member.get('name') or 'they'} may not edit this {what}"
     st = rt.state_of(rec) if rt.lifecycle else None
     if st is not None and st in (rt.lifecycle.get("locked") or []):
