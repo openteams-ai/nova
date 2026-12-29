@@ -155,13 +155,13 @@ def test_keeping_the_review_writes_the_topics_table_in_the_templates_topics_plac
 def test_a_second_run_in_the_month_has_its_label_in_its_word_file_in_the_review_draft_and_at_the_close(templated):
     first = reviewed(templated)
     templated.engine.start(templated.member("priya"), "sbir-batch")          # by hand: the month's second run
-    second = ref_of("SbirBatch", next(b for b in batches(templated) if b["run"] == 1))
+    second = ref_of("SbirBatch", next(b for b in batches(templated) if b["run"] == 2))
     assert held(templated, first)["month"] == "December 2026"
     draft_review(templated, second)
-    assert held(templated, second)["month"] == "December 2026-1"                         # the review draft
+    assert held(templated, second)["month"] == "December 2026-2"                         # the review draft
     b = read(templated, second)
-    assert templated._lib.templates.batch_values(templated, b)["month"] == "December 2026-1"
-    assert templated._lib.summary.values_for(templated, b, "accepted", {}, {})["month"] == "December 2026-1"   # the close's summary fields
+    assert templated._lib.templates.batch_values(templated, b)["month"] == "December 2026-2"
+    assert templated._lib.summary.values_for(templated, b, "accepted", {}, {})["month"] == "December 2026-2"   # the close's summary fields
     assert templated._lib.summary.values_for(templated, read(templated, first), "accepted", {}, {})["month"] == "December 2026"
 
 

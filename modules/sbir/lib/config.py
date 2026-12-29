@@ -183,18 +183,18 @@ def month_of(hub) -> str:
 
 
 def batch_label(period: str, run=0) -> str:
-    """What a batch is called: its month ("December 2026"), and for each further run in that month a number after it
-    ("December 2026-1", "December 2026-2"). The first run keeps the plain month; to number it too (December 2026-1), change
-    ``first_plain`` here and nothing else: every title, summary and template field reads the label from this function."""
-    first_plain, n = True, int(run or 0)
-    words = month_words(period)
-    return words if n == 0 and first_plain else f"{words}-{n if first_plain else n + 1}"
+    """What a batch is called: its month, with the batch's ``run`` after it when it has one. The month's first has none
+    ("December 2026"), the second is "December 2026-2", the third "-3" (``next_run``). Every title, summary and template field
+    reads the label from here, so a batch opened before module version 15, whose second run was 1, stays "December 2026-1"."""
+    words, n = month_words(period), int(run or 0)
+    return f"{words}-{n}" if n else words
 
 
 def next_run(hub, period: str) -> int:
-    """The run number the next batch of ``period`` gets: 0 for the month's first, then one more than the highest there is."""
+    """The run number the next batch of ``period`` gets: 0 for the month's first, 2 for its second, 3 for its third. A month
+    begun before module version 15 (0, 1) goes on with its third, 3; a number a batch of the month has is never given again."""
     runs = [int(b.get("run") or 0) for b in hub.records.search("SbirBatch", limit=None) if b.get("period") == period]
-    return max(runs) + 1 if runs else 0
+    return max(len(runs), *runs) + 1 if runs else 0
 
 
 def month_before(period: str) -> str:
