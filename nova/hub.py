@@ -3810,6 +3810,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                             if self.db.records.exists({"type": old})],
                 **self.hand_over_plan(m)}
         plan["unread"] = web_access.unread_declared(m)  # what its code (read, not run) lets send an agent's words unread
+        plan["asks"] = web_access.asks_words(m.asks)
         plan["reviewed_by"] = self.module_code_reviewers(m.id, m)
         plan["records"] = self.shipped_plan(m)
         plan["changes"] = str(m.organization.get("changes") or "").strip()  # its own note of what this version changed
@@ -4025,6 +4026,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                              "pack_py_sha256": new.module_sha256})
             self._prune_module(new.id)
             self._modules_in_order(new)
+            self.keep_asked(actor, root)
             handed: dict = {}
             if given:   # first: what is compared, proposed and checked below says the new names
                 before = self._who_may_now(given)
@@ -4276,6 +4278,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.keep_shipped(cause=root)   # what it shipped is put aside, and what it added to others' records taken out
             if m is not None:
                 packmod.remove_module(self.pack, m)
+            self.keep_asked(actor, root)
             self.module_problems.pop(name, None)
             self._modules_noted(name)
             self._defs_reset()

@@ -10,6 +10,7 @@ import html
 
 from . import settings_fields
 from .. import frames as framesmod
+from .. import web_access
 from ..hub import Invalid, NotFound
 from .model_picks import check_hosted, hosted_choices, hosted_field
 
@@ -23,7 +24,7 @@ class PolicyPages:
 
     def policy_routes(self, R):
         R("GET", r"/settings/data-location", self.page_data_location)
-        R("POST", r"/settings/data-location/(?P<what>law|models|internet|internet-agent)", self.post_data_location)
+        R("POST", r"/settings/data-location/(?P<what>law|models|internet|internet-agent|internet-asked)", self.post_data_location)
         R("GET", r"/settings/declared/(?P<key>[a-z][a-z0-9_]*)", self.page_declared)
         R("POST", r"/settings/declared/(?P<key>[a-z][a-z0-9_]*)", self.post_declared)
         R("GET", r"/settings/frames", self.page_frames)
@@ -344,7 +345,7 @@ class PolicyPages:
                         + (f'<fieldset class="choices options" id="{has["internet_drop"].id}"><legend>{e(has["internet_drop"].label)}'
                            f'</legend>{drops}</fieldset>' if drops else "")
                         + f'{NOTE}<div class="filters"><button class="primary">Propose the change</button></div></form>')
-        rows = []
+        rows, waits = [], hub.internet_tools_asked() if owner else []
         for i, m in enumerate(agents):
             st = hub.internet_agent(m["id"])
             at = (lambda k: "" if i else f' id="{has[k].id}"')   # the first agent's: where the search opens
@@ -353,6 +354,8 @@ class PolicyPages:
                 boxes = "".join(f'<label class="radio multi"><input type="checkbox" class="opt-input" name="tool" '
                                 f'value="{e(t["name"])}"{" checked" if t["name"] in st["tools"] else ""}> {e(t["label"])}</label>'
                                 for t in st["available"])
+                boxes += "".join(f'<label class="radio multi"><input type="checkbox" class="opt-input" name="tool" value="{e(t["name"])}"> '
+                                 f'{e(t["label"])}: not approved yet, and approved with this change</label>' for t in waits)
                 change = (f'<details><summary>Change it</summary><form method="post" '
                           f'action="/settings/data-location/internet-agent" class="stack">'
                           f'<input type="hidden" name="agent" value="{e(m["id"])}">'
@@ -365,8 +368,8 @@ class PolicyPages:
             rows.append(f'<tr><th scope="row">{e(m["name"])}</th>'
                         f'<td>{e(", ".join(t["label"] for t in st["available"] if t["name"] in st["tools"]) or "none")}</td>'
                         f'<td>{"yes" if st["comments"] else ("no" if st["web"] else "any agent answers a mention")}</td>'
-                        f'<td>{"changed under Settings" if st["here"] else "the overlay\'s"}</td><td>{change}</td></tr>')
-        net_rows = ((f'<p>An agent with internet access writes nothing in Nova but the draft of a step a person then decides. '
+                        f'<td>{"changed under Settings" if st["here"] else "the overlay\'s" if st["web"] else ""}</td><td>{change}</td></tr>')
+        net_rows = self._asked_rows(owner) + ((f'<p>An agent with internet access writes nothing in Nova but the draft of a step a person then decides. '
                      f'It reads only through the tools below.</p><div class="tablewrap"><table><thead><tr>'
                      f'<th scope="col">Agent</th><th scope="col">{e(has["internet_tools"].label)}</th>'
                      f'<th scope="col">May answer a mention</th><th scope="col">Set by</th><th scope="col"></th></tr></thead>'
@@ -388,6 +391,25 @@ class PolicyPages:
                    '<p>No agent uses a model off the premises.</p>') + f'{add_model}</section>'
                 f'<section class="admin-group"><h2 id="{has["internet"].id}">{e(has["internet"].label)}</h2>{net_rows}{net_form}</section>')
         return self.layout(req, "Where data goes", body, crumbs=[("/settings", "Settings"), (None, "Where data goes")])
+
+    def _asked_rows(self, owner: bool) -> str:
+        """What the modules ask to reach, with who asks, where it is and whether the organization approved it (``Hub.internet_asked``)."""
+        out = []
+        for x in self.hub.internet_asked():
+            act = "" if not owner or x["state"] == "overlay" else (
+                f'<details><summary>{"End it" if x["state"] == "approved" else "Approve it"}</summary><form method="post" '
+                f'action="/settings/data-location/internet-asked" class="stack"><input type="hidden" name="name" value="{e(x["name"])}">'
+                f'<input type="hidden" name="drop" value="{"1" if x["state"] == "approved" else ""}">{NOTE}'
+                f'<div class="filters"><button class="primary">Propose {"that no agent uses it" if x["state"] == "approved" else "to approve it"}'
+                f'</button></div></form></details>')
+            tools = f'<br><span class="muted">Only {e(", ".join(x["spec"]["tools"]))}</span>' if x["spec"] else ""
+            state = {"asked": "not approved: no agent reaches it", "approved": "approved: agents may be given it, below",
+                     "overlay": "the overlay says it itself"}[x["state"]]
+            out.append(f'<tr><th scope="row">{e(x["title"])}</th><td>{e(" and ".join(x["by"]))}</td><td>{e(x["about"])}</td>'
+                       f'<td>{e(web_access.reached_at(x["spec"]))}{tools}</td><td>{e(state)}</td><td>{act}</td></tr>')
+        return ('<h3 id="modules-ask">What modules ask to reach</h3><div class="tablewrap"><table><thead><tr><th scope="col">What</th>'
+                '<th scope="col">Asked for by</th><th scope="col">What is there</th><th scope="col">Reached at</th><th scope="col">Now</th>'
+                f'<th scope="col"></th></tr></thead><tbody>{"".join(out)}</tbody></table></div><h3>What each agent reads with</h3>') if out else ""
 
     def post_data_location(self, req, what: str):
         f, hub, me = self.form(req), self.hub, req["me"]
@@ -414,6 +436,8 @@ class PolicyPages:
                 tools = f.get("tool") or []
                 hub.propose_internet_agent(me, str(f.get("agent", "")), tools=[tools] if isinstance(tools, str) else list(tools),
                                            comments=bool(f.get("comments")), note=note)
+            elif what == "internet-asked":
+                hub.propose_internet_asked(me, str(f.get("name", "")), drop=bool(f.get("drop")), note=note)
             else:
                 many = lambda k: [x for x in re_split(f.get(k))]
                 hub.propose_internet(me, add=many("add"), drop=many("drop"), note=note)

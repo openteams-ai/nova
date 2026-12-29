@@ -7,15 +7,28 @@
     "It builds on document control (dms): a batch is a kind of Document, a submission a kind of package, a template a kind of Template. The agents only draft: what",
     "each of their steps leads to is a person's own decision, and what is written before one has read it is listed in UNREAD, in pack.py.",
     "The organization brings the rest in its overlay: the groups under needs_groups, who may do what (its access lists), the agents, their models and their internet",
-    "access, and organization.sbir (the agencies, the programs, the words a topic must name, the research areas). The module holds no document template: a person",
+    "access (one with no overlay approves what stands under internet on Settings, Where data goes), and organization.sbir (the agencies, the programs, the words a topic must name, the research areas). The module holds no document template: a person",
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.243",
+    "requires_core": "1.252",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "31",
+    "version": "32",
     "replaces": ["sbir-score-again", "sbir-monthly"],
+    "internet": {
+      "search": "what is written of a topic, of the agency that asks and of the work before it",
+      "mcp": [
+        {
+          "id": "public-data",
+          "title": "Public awards and papers",
+          "about": "United States contracts and grants made (USAspending), health research projects (NIH RePORTER), grants offered (Grants.gov) and research papers (OpenAlex, arXiv). The words searched for go there, and nothing else of the organization",
+          "transport": "stdio",
+          "command": ["python", "-m", "nova.public_data"],
+          "tools": ["awards_search", "nih_projects_search", "grants_search", "papers_search"]
+        }
+      ]
+    },
     "starts_with": {
       "remark": "spaces, documents and the dms workflows: what the groups made with this module may do there, beside whoever may already",
       "schemes": {
@@ -110,6 +123,7 @@
       }
     },
     "changes": [
+      "32: the module says what its agents' steps read outside: a web search, and Nova's own server of public awards and papers (#753). Installing or upgrading it approves neither: both stand on Settings, Where data goes, until the organization approves them. An organization whose overlay names them keeps what it has, and nothing it stored changes. Needs core 1.252.",
       "31: a space it makes, for the month's work and for the templates, is limited to the SBIR groups on its page, as any record may be (#682), in place of the fields that said so. Where Settings names a space that is there and is open to everyone who may see spaces, the month's work stops and says so, until somebody limits that space; before, the module made it private by itself. A space that is limited already stays as it is. No stored data changes. Review it with spaces 9: the two are upgraded in one go. Needs core 1.238.",
       "30: an organization that installs this module without the groups it needs gets them with it, and who may do what (#753), shown before the install. One that has its own keeps them. No stored data changes. Needs core 1.243.",
       "28: what Nova writes on a batch or a submission says nothing of a record that fewer people may see than it, by a limit (#682): a submission in a batch's summary, table and history, a document in the count of what is left to fill, the research and the scores, a template, a batch or a solicitation's profile in a submission's comments. A profile that is limited to fewer people than a submission sets nothing on it. No stored data changes. Needs core 1.234 and dms 112.",

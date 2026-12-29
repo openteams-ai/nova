@@ -67,6 +67,92 @@
         "id": {
           "type": "string"
         },
+        "internet": {
+          "type": "object",
+          "properties": {
+            "mcp": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "about": {
+                    "type": "string"
+                  },
+                  "auth_env": {
+                    "type": "string"
+                  },
+                  "auth_header": {
+                    "type": "string"
+                  },
+                  "command": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "env": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "tools": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "transport": {
+                    "enum": [
+                      "http",
+                      "stdio"
+                    ]
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "remark": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "search": {
+              "type": "string"
+            },
+            "remark": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
         "libraries": {
           "type": "array",
           "items": {

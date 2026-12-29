@@ -6263,6 +6263,7 @@ class RecordPages:
                                crumbs=[("/modules", "Modules")])
         plan = hub.module_plan(mid, look)
         rows = [("unread", "Its code sends an agent's words unread, or reads words strangers wrote"),
+                ("asks", "It asks to reach these. No agent does until the organization approves it, on Settings under Where data goes"),
                 ("clashes", "Refused: these belong to someone else, so the module cannot change them"),
                 ("handed_over", "Handed over to another module, with who may do what"),
                 ("along", "Modules upgraded with it: each is reviewed first, as this one is"),
@@ -6327,7 +6328,7 @@ class RecordPages:
                 out.append("<p class='muted'>Nothing waits for approval: another policy owner reviewed the module, and "
                            "installing it is signed by you." + (" Records it left when it was removed open again, and "
                            "people who were in its groups are in them again." if again else "") + "</p>")
-                shown = [r for r in rows if r[0] in ("unread", "clashes", "records", "records_refused", "roles", "data_classes", "grants_added")]
+                shown = [r for r in rows if r[0] in ("unread", "asks", "clashes", "records", "records_refused", "roles", "data_classes", "grants_added")]
             for key, label in shown:
                 if plan[key]:
                     lines = [self._grant_line(x) if key.startswith('grants_') else ' '.join(x) if isinstance(x, list) else x

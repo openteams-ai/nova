@@ -1249,13 +1249,17 @@ def cmd_module_review(args):
     me = _person(hub, args.as_member)
     # said before the signature, not after: what the code lets send an agent's words unread is what the reviewer signs for
     try:
-        unread = hub.module_plan(args.name).get("unread")
+        plan = hub.module_plan(args.name)
+        unread, asks = plan["unread"], plan["asks"]
     except (FileNotFoundError, ValueError):
-        unread = None  # approve_module_code says what is wrong with the name or the files
+        unread = asks = None  # approve_module_code says what is wrong with the name or the files
     _say_other_publisher(hub, args.name)
     if unread:
         print(f"{args.name} names text strangers wrote, or may send an agent's words unread:")
         _say_unread(unread)
+    if asks:
+        print(f"{args.name} asks to reach these (no agent does until the organization approves it, on Settings under Where data goes):")
+        _say_unread(asks)
     out = hub.approve_module_code(me, args.name)
     print(f"reviewed {out['module']} {out['version']} ({out['digest'][:12]}): another policy owner can install or "
           f"upgrade it now; the organization's owner may on their own review, with --alone \"<reason>\"")
@@ -1559,7 +1563,7 @@ def cmd_module_plan(args):
                       ("pending", "already proposed, waiting"), ("removed", "retired: no longer in the module"), ("records", "a record it ships"),
                       ("records_refused", "refused: nobody signs for this version"), ("records_left_out", "left out: somebody may make it by hand"),
                       ("roles", "new group"), ("data_classes", "new scheme"),
-                      ("grants_added", "grant added"), ("grants_removed", "grant taken back")):
+                      ("grants_added", "grant added"), ("grants_removed", "grant taken back"), ("asks", "asks to reach")):
         if key == "changed":
             _say_impact(f"  {what:40} ", hub.upgrade_impact(hub.module_looked_at(args.name), plan[key]))
             continue

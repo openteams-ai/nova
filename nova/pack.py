@@ -179,6 +179,7 @@ class Pack:
     hand_over: list = field(default_factory=list)      # the overlay's ``hand_over``: definitions it had that a module it requires has now (``_hand_over``)
     gives: list = field(default_factory=list)          # a module's [module] hand_over: record types it had that a module it requires has now (``_gives``)
     starts_with: dict = field(default_factory=dict)   # a module's [module] starts_with: the lists an organization with none of its own gets with it (``_starts_with``)
+    asks: dict = field(default_factory=dict)          # a module's [module] internet: the outside servers and the search it asks the organization to approve (``web_access.parse_asks``)
     needs_groups: list = field(default_factory=list)   # a module's [module] needs_groups: the groups its definitions and code name, which the organization defines (``_needs_groups``)
     left_out: dict = field(default_factory=dict)       # the overlay's ``leave_out``: "workflows" / "types" / "views" -> the ids of its modules' it never installs
     settings: list = field(default_factory=list)       # the overlay's ``settings``: the groups of its own organization settings, each with a schema (``settings_schema``)
@@ -1395,6 +1396,9 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         pack.gives = _gives(doc["organization"].get("hand_over"), kind, pack)
         pack.needs_groups = _needs_groups(doc["organization"].get("needs_groups"), f"the {kind} {pack_dir.name}")
         pack.starts_with = _starts_with(doc["organization"].get("starts_with"), f"the {kind} {pack_dir.name}")
+        if kind == "module":
+            from .web_access import parse_asks
+            pack.asks = parse_asks(doc["organization"].get("internet"), f"the {kind} {pack_dir.name}")
     if kind == "connector":
         from .connectors import check_ids
         check_ids(pack, pack_dir, workflows, blocks)
@@ -2055,8 +2059,8 @@ def _pages(table, module: str | None, where: str) -> dict:
 
 
 def _internet(doc, where: str, in_force: bool = False) -> dict:
-    """``[internet]``, pinned with the pack's other settings (``nova/web_access.py``). A module has none: only the
-    organization says which of its agents reach the internet."""
+    """``[internet]``, pinned with the pack's other settings (``nova/web_access.py``). A module has none. It may ask (its ``[module]
+    internet``); only the organization says yes, and which of its agents."""
     from .web_access import parse
     return parse(doc, where, in_force=in_force)
 
@@ -2066,7 +2070,7 @@ SETTING_FIELD_KEYS = {"name", "label", "kind", "help", "choices", "min", "max", 
 SETTING_GROUP_KEYS = {"key", "label", "description", "fields", "remark"}
 CORE_ORGANIZATION_KEYS = {"id", "name", "code", "kind", "timezone", "phone", "email", "address", "website", "escalation_role",
                           "shortcuts", "office_format", "blank_kinds", "search_seconds", "ask_to_join", "sign_in_groups", "jurisdiction", "privacy_law", "data_residency", "logo", "requires_core", "requires",
-                          "version", "replaces", "replaces_types", "hand_over", "needs", "needs_groups", "starts_with", "libraries"}
+                          "version", "replaces", "replaces_types", "hand_over", "needs", "needs_groups", "starts_with", "internet", "libraries"}
 
 
 def settings_schema(doc, where: str) -> list[dict]:
@@ -2310,8 +2314,12 @@ def add_module(pack: Pack, m: Pack) -> None:
             raise ValueError(f"module {m.id}: {what} {', '.join(clash)} already exist in this organization")
     if m.id == "own" or any(str(a).startswith("own.") for a in m.actions):
         raise ValueError(f"module {m.id}: own is reserved for the actions people write in the web (own.<name>)")
-    from .web_access import check_action_params
+    from .web_access import check_action_params, same_server
     check_action_params(m.action_params, set(m.actions) if m.module is not None else None, f"module {m.id}")
+    for s in m.asks.get("mcp") or ():   # one id is one place: what the organization approved for one module is not another's
+        if other := next((x.id for x in pack.modules if x.id != m.id for y in x.asks.get("mcp") or ()
+                          if y["id"] == s["id"] and not same_server(s, y)), None):
+            raise ValueError(f"module {m.id} asks for the outside server {s['id']}, and the module {other} has another one under that id")
     hooks.check_clash(pack, m, f"module {m.id}")
     ids = {r["id"] for p in pack.all_parts() if p is not m for r in p.roles}
     clash = sorted(ids & {r["id"] for r in m.roles})

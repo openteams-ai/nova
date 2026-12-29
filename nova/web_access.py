@@ -202,7 +202,7 @@ def parse(doc, where: str, *, in_force: bool = False) -> dict:
                                                                                        for c in cmd)):
             raise ValueError(f"{at}: a stdio server has a command (a list: the program and its arguments)")
         who = e.get("agents") or []
-        if not isinstance(who, list) or not who or not all(isinstance(a, str) and a.strip() for a in who):
+        if not isinstance(who, list) or not (who or in_force) or not all(isinstance(a, str) and a.strip() for a in who):
             raise ValueError(f"{at}: agents is the list of web agents that may use it")
         outside = sorted({a.strip() for a in who} - set(agents))
         if outside:
@@ -234,7 +234,7 @@ def parse(doc, where: str, *, in_force: bool = False) -> dict:
         servers.append({"id": sid, "title": str(e.get("title") or sid), "transport": transport,
                         **({"url": str(e["url"])} if transport == "http" else {"command": list(cmd)}),
                         "agents": sorted({a.strip() for a in who}), "tools": list(tools), **extra})
-    only = _only(doc.get("only"), where, agents, servers)
+    only = _only(doc.get("only"), where, agents, servers, in_force)
     comments = _comments(doc.get("comments"), where, agents)
     out = {"agents": agents, "allow_domains": sorted({d.strip().lower() for d in domains}),
            "search": {"provider": provider, **({"url": url} if url else {})}, "mcp": servers,
@@ -242,7 +242,73 @@ def parse(doc, where: str, *, in_force: bool = False) -> dict:
     return out if (agents or servers or provider != "none" or domains) else {}
 
 
-def _only(table, where: str, agents: list, servers: list) -> dict:
+ASK_KEYS = (MCP_KEYS - {"agents"}) | {"about"}
+
+
+def parse_asks(doc, where: str) -> dict:
+    """A module's ``[module] internet``: the outside servers its steps name, and whether they search the web. ``{"search": "what for",
+    "mcp": [an entry of the organization's own table, with "about", what it reaches in words, and no agents]}``. It asks and no more:
+    nothing of it is reached until the organization approves it on Settings > Where data goes (``Hub.internet_asked``)."""
+    if doc is None:
+        return {}
+    at = f"{where}: internet"
+    if not isinstance(doc, dict) or set(doc) - {"search", "mcp", "remark"}:
+        raise ValueError(f"{at} holds search and mcp, what the module asks the organization to approve, and nothing else: which agents have "
+                         f"internet access is the organization's to say")
+    words = lambda x: isinstance(x, str) and bool(x.strip())   # noqa: E731
+    if "search" in doc and not words(doc["search"]):
+        raise ValueError(f"{at}.search says in words what the module searches the web for")
+    entries = doc.get("mcp") or []
+    if not isinstance(entries, list):
+        raise ValueError(f"{at}.mcp is a list of the outside servers it asks for")
+    for n, x in enumerate(entries, 1):
+        if not isinstance(x, dict) or set(x) - ASK_KEYS - {"remark"} or not words(x.get("about")):
+            raise ValueError(f"{at}.mcp entry {n}: it names {', '.join(sorted(ASK_KEYS))}, nothing else, and about says in words what is "
+                             f"reached there. Which agents may use it is the organization's to say")
+    anyone = ["any-agent"]   # held to the rules of the organization's own table, which wants to know who
+    read = parse({"agents": anyone, "mcp": [{**{k: v for k, v in x.items() if k not in ("about", "remark")}, "agents": anyone}
+                                            for x in entries]}, where)
+    servers = [{**{k: v for k, v in s.items() if k != "agents"}, "about": x["about"].strip()} for s, x in zip(read["mcp"], entries)]
+    return {**({"search": doc["search"].strip()} if "search" in doc else {}), **({"mcp": servers} if servers else {})}
+
+
+def asked(pack) -> dict:
+    """What the modules that run here ask for, by the name a step's ``internet`` list has for it (``search``, ``mcp:<id>``): ``{"title",
+    "about", "by": [names of the modules], "spec": the server (None for the search)}``."""
+    out: dict = {}
+    for m in getattr(pack, "modules", None) or ():
+        asks, name = getattr(m, "asks", None) or {}, m.organization.get("name") or m.id
+        each = [("search", "Search the web", asks["search"], None)] if asks.get("search") else []
+        for key, title, about, spec in each + [(f"mcp:{s['id']}", s["title"], s["about"], s) for s in asks.get("mcp") or ()]:
+            row = out.setdefault(key, {"title": title, "about": about, "by": [], "spec": spec})
+            row["by"].append(name)
+    return out
+
+
+def same_server(a: dict | None, b: dict | None) -> bool:
+    """Whether two entries reach the same place in the same way: all that is said of them but the words."""
+    said = lambda x: {k: v for k, v in (x or {}).items() if k not in ("title", "about", "agents")}   # noqa: E731
+    return bool(a) and bool(b) and said(a) == said(b)
+
+
+def reached_at(spec: dict | None) -> str:
+    """Where an outside server is, whole, for whoever approves it."""
+    if spec is None:
+        now = search_url({"search": {"provider": "searxng"}})
+        return "the search engine this server names" if now else f"the search engine this server names, and it names none yet ({SEARCH_ENV})"
+    if spec["transport"] == "http":
+        return spec["url"] + (f", with what the server keeps in {spec['auth_env']}" if spec.get("auth_env") else "")
+    return f"a program on this server: {' '.join(spec['command'])}" + (
+        f", given the server's {', '.join(spec['env'])}" if spec.get("env") else "")
+
+
+def asks_words(asks: dict) -> list[str]:
+    """What a module asks for, in words, for whoever reviews or installs it."""
+    return ([f"a web search: {asks['search']}"] if asks.get("search") else []) + [
+        f"{s['title']}: {s['about']} (at {reached_at(s)}; only {', '.join(s['tools'])})" for s in asks.get("mcp") or ()]
+
+
+def _only(table, where: str, agents: list, servers: list, in_force: bool = False) -> dict:
     """``[internet.only]``: an agent id -> the internet tools it is given, by the names a step's ``internet`` list uses
     (``search``, ``fetch``, ``mcp:<server id>``). An agent listed here has only those, in a step; one that
     is not has all that its pack gives it. For an agent that reads one outside source (text someone outside wrote) and must not
@@ -257,7 +323,7 @@ def _only(table, where: str, agents: list, servers: list) -> dict:
         at = f"{where}: internet.only {aid}"
         if aid not in agents:
             raise ValueError(f"{at}: {aid} is not among the agents with internet access: only such an agent is limited here")
-        if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
+        if not isinstance(names, list) or not (names or in_force) or not all(isinstance(n, str) for n in names):
             raise ValueError(f"{at}: is the list of the tools it is given, never empty: \"search\", \"fetch\" or "
                              f"\"mcp:<server id>\"")
         for n in names:
@@ -787,7 +853,8 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
     names ``internet``, or that reads a provider in ``pack.outside``. For outside work W in state S:
 
     * W is low risk, a plain skill step (no block, no ``for_each``); one that names ``internet`` is for a role a web
-      agent holds or is declared with (:func:`web_roles_of`), and an ``mcp:<id>`` it names is a server the pack approves;
+      agent holds or is declared with (:func:`web_roles_of`), and an ``mcp:<id>`` it names is a server the pack approves, or one a
+      module asks for (:func:`asked`);
     * S has exactly one edge E, with no ``when`` and no automation that diverts or says where a failure goes, and
       E has no automation (the exception below);
     * E leads to a state T all of whose work is for a person only (:func:`person_only`), and each piece of it lists W's
@@ -861,7 +928,8 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
         if s.subtasks and s.subtasks[9:] in outside:
             problems.append(f"step {s.id}: what lists its sub-tasks, {s.subtasks[9:]}, gives words strangers wrote, and each title is shown "
                             f"where work is listed: name a provider of the organization's own words")
-    servers = {m["id"] for m in (getattr(pack, "internet", None) or {}).get("mcp", [])}
+    # one a module asks for and nobody approved yet is no mistake of the workflow: until it is approved the step has no such tool
+    servers = {m["id"] for m in (getattr(pack, "internet", None) or {}).get("mcp", [])} | {k[4:] for k in asked(pack) if k != "search"}
     for w in out_of:
         at = f"step {w.id}"
         if w.risk != "low":
@@ -1070,7 +1138,7 @@ def unread_declared(pack) -> list[str]:
 
 
 # ------------------------------------------------------------------------------------------------ taking the work
-_CHECKED: dict = {}   # (workflow source digest, roles, declared roles, outside, unread, servers, record states) -> its problems: the check is pure
+_CHECKED: dict = {}   # (workflow source digest, roles, declared roles, outside, unread, servers, what modules ask for, record states) -> its problems: the check is pure
 
 
 def checked(hub, wf, web_roles=None) -> list[str]:
@@ -1080,7 +1148,7 @@ def checked(hub, wf, web_roles=None) -> list[str]:
     key = (hashlib.sha256((wf.source or f"{wf.id}\n{wf.steps!r}\n"
                           + json.dumps(wf.shape, sort_keys=True, default=str)).encode()).hexdigest(), roles, web_roles_of(pack) | groups_for_agents(pack), tuple(sorted(outside_of(pack))),
            json.dumps(unread_of(pack), sort_keys=True, default=str),
-           tuple(m["id"] for m in (getattr(pack, "internet", None) or {}).get("mcp", [])), tuple(sorted(states)))
+           tuple(m["id"] for m in (getattr(pack, "internet", None) or {}).get("mcp", [])), tuple(sorted(asked(pack))), tuple(sorted(states)))
     got = _CHECKED.get(key)
     if got is None:
         if len(_CHECKED) > 500:

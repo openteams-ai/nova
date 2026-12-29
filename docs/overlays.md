@@ -860,6 +860,30 @@ itself (core 1.243):
   Otherwise the groups start empty.
 - An overlay that requires a module says all of this itself, in `access`. The module's word isn't read then.
 
+#### What a module asks to reach (`internet`)
+
+The steps of a module may name outside servers and the web search (`internet` of a step). A module can't approve either. It may ask for them
+(core 1.252):
+
+```json
+"module": {"id": "matters", "internet": {
+  "search": "what the courts have published of a matter",
+  "mcp": [{"id": "court-lists", "title": "Court lists", "about": "The public lists of the courts, by the name of a party",
+           "transport": "http", "url": "https://lists.example.org/mcp", "tools": ["find_hearing"]}]}}
+```
+
+- An entry of `mcp` is written as in the overlay's own `internet.mcp` ([docs/customizing.md](customizing.md)), with `about`, what is
+  reached there in words, and without `agents`. `search` says what is searched for.
+- Installing the module approves none of it. The review and the module's page say what it asks for. Then each stands on **Settings > Where
+  data goes**, under **What modules ask to reach**, with the module that asks and the whole address. A policy owner proposes to approve it and
+  another one approves it. It can also be approved together with the first agent that is given it: the proposal says so.
+- Until then no agent reaches it. A step that names it is done without it.
+- What is approved is that address with those tools. When a later version of the module asks for another, the approval ends and the new one is
+  asked for. The agents that had it have it again once it is approved.
+- Which agent uses it is the organization's to say, agent by agent, on the same page.
+- What an overlay says of the same server, or of the search, in its own `internet` stands.
+- Two modules may ask for the same server. Two that have different servers under one `id` are not installed together.
+
 #### Dropping a workflow the overlay itself defines
 
 `leave_out` is for what a module or connector brings; it refuses an id the overlay defines itself. A workflow of the module is

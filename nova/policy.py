@@ -7,8 +7,8 @@ changes access or sends data anywhere at once. A proposal is one document of ``p
 ``key``, ``payload``); a newer proposal for the same thing replaces one still waiting, and approving it checks it against
 what is in force then. What an approval puts in force is kept where the rest of the organization keeps it: access lists in
 the tuples, settings in ``organization_local`` (on top of the overlay's own), listed models in ``hosted_listings`` (and the
-overlay's own entries the organization stopped in ``hosted_stopped``), the addresses and the per-agent internet tools and
-mentions in ``internet_local``. The organization's own version always wins over the overlay's. Other things the overlay
+overlay's own entries the organization stopped in ``hosted_stopped``), the addresses, the per-agent internet tools and
+mentions, and what was approved of what modules ask to reach (``internet_asked``) in ``internet_local``. The organization's own version always wins over the overlay's. Other things the overlay
 pinned and the organization changed here (models, internet) come back from an upgrade as a proposal with a diff
 (``overlay``, :mod:`nova.overlay_diff`). What a module brought changes by a reviewed upgrade of it. The overlay's groups and
 schemes are its own: their words come from its files. A group may be made here too (``nova/groups.py``), and a person changes
@@ -223,18 +223,28 @@ class PolicyMixin:
         if key.startswith("agent:"):
             who = self.member_name_of(p["agent"])
             names = {t["name"]: t["label"][:1].lower() + t["label"][1:]
-                     for t in self.internet_tools_available(p["agent"])}
+                     for t in self.internet_tools_available(p["agent"]) + self.internet_tools_asked()}
             lines = []
             if p.get("tools") is not None:
                 lines.append(f"{who} may read the internet with: " + ", ".join(names.get(t, t) for t in p["tools"])
                              if p["tools"] else f"{who} has no internet access.")
                 if p["tools"]:
                     lines.append("It writes nothing in Nova but the draft of a step a person then decides.")
+                lines += [f"This also approves {self._asked_said(x)}" for x in p.get("along") or ()]
             if p.get("comments") is not None:
                 lines.append(f"{who} may answer a person's mention of it with a comment in that thread."
                              if p["comments"] else f"{who} does not answer mentions.")
             return {"title": f"Change what {who} may read on the internet" if p.get("tools") is not None
                     else f"Change whether {who} answers mentions", "lines": lines}
+        if key != "allow_domains":
+            if p.get("drop"):
+                return {"title": f"No agent may use this any more: {p['title']}",
+                        "lines": [f"{' and '.join(p['by'])} asks for it. Every agent that has it loses it."]}
+            has = [self.member_name_of(a) for a in self._agents_named(key)]
+            return {"title": f"Approve what {' and '.join(p['by'])} asks to reach: {p['title']}",
+                    "lines": [self._asked_said(p),
+                              f"{', '.join(has)} had it and may use it again at once." if has else
+                              "This gives it to no agent: which agent uses it is changed agent by agent, on the same page."]}
         add, drop = p.get("add") or [], p.get("drop") or []
         lines = ([f"Agents with internet access may read: {', '.join(add)}"] if add else []) + (
             [f"Agents with internet access may no longer read: {', '.join(drop)}"] if drop else [])
@@ -607,18 +617,27 @@ class PolicyMixin:
         if not local or (not table and not local.get("agents")):
             return table
         out = dict(table or {})
+        ours = {sid: s for sid, s in (local.get("servers") or {}).items() if sid not in {x["id"] for x in out.get("mcp") or []}}
+        if local.get("search") and (out.get("search") or {}).get("provider", "none") == "none":
+            # an agent the overlay limits to nothing in particular keeps what it had: which agent searches is said agent by agent
+            out["only"] = {**{a: ["fetch", *(f"mcp:{x['id']}" for x in out.get("mcp") or [] if a in x["agents"])]
+                              for a in out.get("agents") or []}, **(out.get("only") or {})}
+            out["search"] = {"provider": "searxng"}
+        if ours:
+            out["mcp"] = [*(out.get("mcp") or []), *({**{k: v for k, v in s.items() if k != "about"}, "agents": []} for s in ours.values())]
         if local.get("add") or local.get("drop") or (table and not local.get("agents")):
             now = (set(out.get("allow_domains") or []) | set(local.get("add") or [])) - set(local.get("drop") or [])
             out["allow_domains"] = sorted(now)
         if local.get("agents"):
-            out = self._internet_agents_applied(out, local["agents"])
+            out = self._internet_agents_applied(out, local["agents"], frozenset(ours))
         return out
 
     @staticmethod
-    def _internet_agents_applied(table: dict, agents: dict) -> dict:
+    def _internet_agents_applied(table: dict, agents: dict, ours: frozenset = frozenset()) -> dict:
         """``table`` as the organization's own choices per agent make it: ``{agent: {"tools": [...], "comments": bool}}``.
         ``tools`` names what the agent reads the internet with (``search``, ``fetch``, ``mcp:<server id>``), and none at all
-        makes it no agent with internet access; ``comments`` says whether it may answer a mention."""
+        makes it no agent with internet access; ``comments`` says whether it may answer a mention. ``ours``: the servers approved here
+        that a module asked for. The agents that use one are those whose ``tools`` name it; one that is not approved (any more) is no tool."""
         out = {"agents": [], "allow_domains": [], "search": {"provider": "none"}, "mcp": [], **table}
         web, only = set(out["agents"]), dict(out.get("only") or {})
         comments, servers = set(out.get("comments") or ()), [dict(x) for x in out["mcp"]]
@@ -633,9 +652,14 @@ class PolicyMixin:
                     comments.discard(aid)
                     for x in servers:
                         x["agents"] = [a for a in x["agents"] if a != aid]
-                    servers = [x for x in servers if x["agents"]]
+                    servers = [x for x in servers if x["agents"] or x["id"] in ours]
             if "comments" in ch:
                 (comments.add if ch["comments"] and aid in web else comments.discard)(aid)
+        for x in servers:
+            if x["id"] in ours:
+                x["agents"] = sorted(a for a, names in only.items() if a in web and f"mcp:{x['id']}" in names)
+        uses = {(a, f"mcp:{x['id']}") for x in servers for a in x["agents"]}
+        only = {a: [n for n in names if not n.startswith("mcp:") or (a, n) in uses] for a, names in only.items()}
         out.update(agents=sorted(web), mcp=servers)
         for key, value in (("only", only), ("comments", sorted(comments & web))):
             if value:
@@ -689,6 +713,8 @@ class PolicyMixin:
         from .hub import Invalid
         if row["key"].startswith("agent:"):
             return self._apply_internet_agent(actor, row)
+        if row["key"] != "allow_domains":
+            return self._apply_internet_asked(actor, row)
         if not (getattr(self.pack, "internet", None) or {}).get("agents"):
             raise Invalid("no agent has internet access now: the proposal no longer applies")
         p = row["payload"]
@@ -703,20 +729,133 @@ class PolicyMixin:
         self.track.append(actor, "internet.addresses_changed", "organization:main",
                           data={"added": p.get("add") or [], "dropped": p.get("drop") or [], "asked_by": row["author"]})
 
+    # ------------------------------------------------------------------ what modules ask to reach
+    def internet_asked(self) -> list[dict]:
+        """What the modules that run here ask the organization to approve (``web_access.asked``), each ``{"name", "title", "about", "by",
+        "spec", "state"}``. ``state``: ``overlay`` (the overlay's own ``internet`` says it, and its word stands), ``approved`` (here), or
+        ``asked``: known, and reached by nobody."""
+        from . import web_access
+        pinned = (self.db.get_setting("pack_config") or {}).get("internet") or {}
+        local, theirs = self.db.get_setting(self.INTERNET_LOCAL, {}) or {}, {f"mcp:{x['id']}" for x in pinned.get("mcp") or []}
+        if (pinned.get("search") or {}).get("provider", "none") != "none":
+            theirs.add("search")
+        have = {f"mcp:{sid}": s for sid, s in (local.get("servers") or {}).items()}
+        return [{"name": name, **x, "state": "overlay" if name in theirs else "approved" if (
+            local.get("search") if name == "search" else web_access.same_server(have.get(name), x["spec"])) else "asked"}
+                for name, x in web_access.asked(self.pack).items()]
+
+    def internet_tools_asked(self) -> list[dict]:
+        """What an agent may be given only together with its approval, as ``internet_tools_available`` says a tool. No search while the
+        server names no search engine: there is nothing to give."""
+        from . import web_access
+        return [{"name": x["name"], "label": x["title"] + (" (an outside server)" if x["spec"] else "")} for x in self.internet_asked()
+                if x["state"] == "asked" and (x["spec"] or web_access.search_url({"search": {"provider": "searxng"}}))]
+
+    def _agents_named(self, name: str) -> list[str]:
+        """The agents whose own list of tools, as the organization approved it, names this one, in force or not."""
+        agents = (self.db.get_setting(self.INTERNET_LOCAL, {}) or {}).get("agents") or {}
+        return sorted(a for a, ch in agents.items() if name in (ch.get("tools") or ()))
+
+    @staticmethod
+    def _asked_said(x: dict) -> str:
+        from . import web_access
+        return (f"{x['title']}, which {' and '.join(x['by'])} asks for: {x['about'].rstrip('.')}. It is reached at "
+                f"{web_access.reached_at(x['spec'])}" + (f", for {', '.join(x['spec']['tools'])} and nothing else" if x["spec"] else "") + ".")
+
+    @staticmethod
+    def _with_asked(local: dict, xs) -> dict:
+        """``local`` with these approved (``internet_asked``'s rows, as a proposal keeps them)."""
+        local = dict(local)
+        for x in xs:
+            if x["name"] == "search":
+                local["search"] = True
+            else:
+                local["servers"] = {**(local.get("servers") or {}), x["spec"]["id"]: x["spec"]}
+        return local
+
+    def _still_asked(self, xs) -> list[dict]:
+        """Those of these that wait for an approval, as the modules ask for them now. Refused when a module asks for another place than the one
+        that was proposed: what is approved is what was read."""
+        from . import web_access
+        from .hub import Invalid
+        now = {x["name"]: x for x in self.internet_asked()}
+        for x in xs:
+            if x["name"] not in now or (x["spec"] and not web_access.same_server(x["spec"], now[x["name"]]["spec"])):
+                raise Invalid(f"what {' and '.join(x['by'])} asks to reach is not what was proposed any more ({x['title']}): propose it again")
+        return [x for x in xs if now[x["name"]]["state"] == "asked"]
+
+    def propose_internet_asked(self, actor: dict, name: str, drop: bool = False, note: str = "") -> dict:
+        """Propose to approve what a module asks to reach (``name``: ``search`` or ``mcp:<id>``), or to end that (``drop``). A second policy
+        owner approves. No agent has it by that: ``propose_internet_agent``."""
+        from .hub import Invalid
+        x = next((x for x in self.internet_asked() if x["name"] == name), None)
+        if x is None:
+            raise Invalid("no module here asks for that: name one of those on the page")
+        if x["state"] == "overlay":
+            raise Invalid(f"the organization's overlay says {x['title']} itself: it changes there")
+        if (x["state"] == "approved") != bool(drop):
+            raise Invalid("that is how it is: there is nothing to propose")
+        payload = {k: x[k] for k in ("name", "title", "about", "by", "spec")} | ({"drop": True} if drop else {})
+        words = self.policy_words({"kind": "internet", "key": name, "payload": payload})
+        return self._policy_propose(actor, "internet", name, payload, note, "A change to what agents may reach waits for your approval",
+                                    f"{actor.get('name') or actor['id']} proposed: {words['title']}. A second policy owner approves it, on "
+                                    f"Settings under Where data goes.", "/settings/data-location")
+
+    def _apply_internet_asked(self, actor: dict, row: dict) -> None:
+        p, local = row["payload"], dict(self.db.get_setting(self.INTERNET_LOCAL, {}) or {})
+        if p.get("drop"):
+            self._asked_ended(actor, [p["name"]], asked_by=row["author"])
+            return
+        xs = self._still_asked([p])
+        self._internet_local_is(self._with_asked(local, xs))
+        self._asked_approved(actor, xs, row["author"])
+
+    def _asked_approved(self, actor: dict, xs: list[dict], asked_by: str) -> None:
+        for x in xs:
+            self.track.append(actor, "internet.asked_approved", "organization:main",
+                              data={"name": x["name"], "spec": x["spec"], "for": x["by"], "asked_by": asked_by, "approved_by": actor["id"]})
+
+    def _asked_ended(self, actor: dict, names, cause: int | None = None, **data) -> None:
+        """These are approved no more. An agent whose list names one keeps the name, for when it is approved again, and has no such tool."""
+        local = dict(self.db.get_setting(self.INTERNET_LOCAL, {}) or {})
+        local["servers"] = {k: v for k, v in (local.get("servers") or {}).items() if f"mcp:{k}" not in names}
+        if "search" in names:
+            local["search"] = False
+        self._internet_local_is(local)
+        for name in names:
+            self.track.append(actor, "internet.asked_ended", "organization:main", cause=cause, data={"name": name, **data})
+
+    def _internet_local_is(self, local: dict) -> None:
+        self.db.set_setting(self.INTERNET_LOCAL, local)
+        self.pack.internet = self._internet_with_local((self.db.get_setting("pack_config") or {}).get("internet") or {}, local)
+
+    def keep_asked(self, actor: dict, cause: int) -> None:
+        """After a module was upgraded or removed: what was approved and no module asks for any more, or asks for at another place, ends.
+        The other place is asked for anew, on the same page."""
+        from . import web_access
+        local, now = self.db.get_setting(self.INTERNET_LOCAL, {}) or {}, web_access.asked(self.pack)
+        over = [n for sid, s in (local.get("servers") or {}).items()
+                if not web_access.same_server(s, (now.get(n := f"mcp:{sid}") or {}).get("spec"))]
+        if over := over + (["search"] if local.get("search") and "search" not in now else []):
+            self._asked_ended(actor, over, cause=cause)
+
     # ------------------------------------------------------------------ internet access, agent by agent
     def internet_tools_available(self, aid: str) -> list[dict]:
         """What an agent may be given to read the internet with, as ``[{"name", "label"}]``: ``search`` (when the overlay
-        asks for a search and it or the server says where one answers: ``web_access.search_url``), ``fetch``, and ``mcp:<id>`` for each outside server the overlay approved for
-        this agent (a server's approval names its agents: a policy owner here chooses among what was approved)."""
+        asks for a search, or the organization approved a module's, and it or the server says where one answers: ``web_access.search_url``),
+        ``fetch``, and ``mcp:<id>`` for each outside server the overlay approved for this agent (a server's approval names its agents: a
+        policy owner here chooses among what was approved) or the organization approved of what modules ask for (for any agent)."""
         from . import web_access
-        cfg = web_access.config(self.pack)
-        out = []
+        cfg, approved = web_access.config(self.pack), [x for x in self.internet_asked() if x["state"] == "approved"]
+        ours, out = {x["spec"]["id"] for x in approved if x["spec"]}, []
+        if any(x["name"] == "search" for x in approved):
+            cfg["search"] = {"provider": "searxng"}
         if web_access.search_url(cfg):
             out.append({"name": "search", "label": "Search the web"})
         out.append({"name": "fetch", "label": "Read a page"})
         out += [{"name": f"mcp:{x['id']}", "label": f"{x.get('title') or x['id']} (an outside server)"}
-                for x in cfg.get("mcp") or [] if aid in x["agents"]]
-        return out
+                for x in cfg.get("mcp") or [] if aid in x["agents"] and x["id"] not in ours]
+        return out + [{"name": x["name"], "label": f"{x['title']} (an outside server)"} for x in approved if x["spec"]]
 
     def internet_agent(self, aid: str) -> dict:
         """What an agent has of the internet in force now: ``{"web": bool, "tools": [names], "available": [{name, label}],
@@ -729,7 +868,8 @@ class PolicyMixin:
         available = self.internet_tools_available(aid)
         names = [t["name"] for t in available]
         only = web_access.only_of(self.pack, aid)
-        tools = [] if not web else ([n for n in names if n in only] if only is not None else names)
+        given = {f"mcp:{x['id']}" for x in web_access.config(self.pack).get("mcp") or [] if aid in x["agents"]}
+        tools = [] if not web else [n for n in names if (n in only if only is not None else not n.startswith("mcp:") or n in given)]
         here = aid in ((self.db.get_setting(self.INTERNET_LOCAL, {}) or {}).get("agents") or {})
         return {"web": web, "tools": tools, "available": available, "here": here,
                 "comments": bool(web and aid in web_access.comment_agents(self.pack))}
@@ -770,10 +910,10 @@ class PolicyMixin:
             except Denied as exc:
                 raise Invalid(str(exc)) from None
 
-    def _internet_candidate(self, aid: str, tools, comments) -> tuple[dict, dict]:
+    def _internet_candidate(self, aid: str, tools, comments, along=()) -> tuple[dict, dict]:
         """``(local, table)``: what ``internet_local`` would hold, and the ``[internet]`` table it would give, if this
-        agent were given ``tools`` (None: as they are) and ``comments`` (None: as they are)."""
-        local = dict(self.db.get_setting(self.INTERNET_LOCAL, {}) or {})
+        agent were given ``tools`` (None: as they are) and ``comments`` (None: as they are). ``along``: what is approved with it."""
+        local = self._with_asked(self.db.get_setting(self.INTERNET_LOCAL, {}) or {}, along)
         agents = dict(local.get("agents") or {})
         entry = dict(agents.get(aid, {}))
         if tools is not None:
@@ -788,14 +928,15 @@ class PolicyMixin:
     def propose_internet_agent(self, actor: dict, agent: str, tools=None, comments=None, note: str = "") -> dict:
         """Propose what an agent reads the internet with (``tools``: some of ``search``, ``fetch``, ``mcp:<server id>``; none
         at all takes its internet access away; None leaves it as it is) and whether it may answer a mention (``comments``;
-        None leaves it). A second policy owner approves, and the overlay's checks run again then: an agent that holds a role
+        None leaves it). A tool a module asks for that nobody approved yet is approved with it, and the proposal says so. A second policy owner approves, and the overlay's checks run again then: an agent that holds a role
         that writes is given no internet access."""
         from .hub import Invalid
         target = self.db.members.get(agent)
         if not target or target["kind"] != "agent" or target.get("status") != "active":
             raise Invalid("name an agent that is switched on")
         now = self.internet_agent(agent)
-        names = {t["name"] for t in now["available"]}
+        asked = {t["name"] for t in self.internet_tools_asked()}
+        names = {t["name"] for t in now["available"]} | asked
         if tools is not None:
             tools = sorted({str(t).strip() for t in tools if str(t).strip()})
             bad = [t for t in tools if t not in names]
@@ -809,8 +950,11 @@ class PolicyMixin:
             raise Invalid("that is how it is: there is nothing to propose")
         if now["web"] and not will_web and now["comments"] and comments is None:
             comments = False
-        payload = {"agent": agent, "tools": tools, "comments": None if comments is None else bool(comments)}
-        self._check_internet_table(agent, self._internet_candidate(agent, tools, comments)[1])
+        along = [{k: x[k] for k in ("name", "title", "about", "by", "spec")} for x in self.internet_asked()
+                 if x["name"] in asked and x["name"] in (tools or ())]
+        payload = {"agent": agent, "tools": tools, "comments": None if comments is None else bool(comments),
+                   **({"along": along} if along else {})}
+        self._check_internet_table(agent, self._internet_candidate(agent, tools, comments, along)[1])
         words = self.policy_words({"kind": "internet", "key": f"agent:{agent}", "payload": payload})
         return self._policy_propose(actor, "internet", f"agent:{agent}", payload, note,
                                     f"A change to what {target['name']} may read on the internet waits for your approval",
@@ -824,14 +968,17 @@ class PolicyMixin:
         target = self.db.members.get(agent)
         if not target or target["kind"] != "agent":
             raise Invalid(f"{agent} is not an agent now")
+        along = self._still_asked(p.get("along") or ())
         if p.get("tools") is not None:
-            gone = [t for t in p["tools"] if t not in {x["name"] for x in self.internet_tools_available(agent)}]
+            can = {x["name"] for x in self.internet_tools_available(agent)} | {x["name"] for x in along}
+            gone = [t for t in p["tools"] if t not in can]
             if gone:
                 raise Invalid(f"{', '.join(gone)} is no longer something {target['name']} may be given: propose it again")
-        local, table = self._internet_candidate(agent, p.get("tools"), p.get("comments"))
+        local, table = self._internet_candidate(agent, p.get("tools"), p.get("comments"), along)
         self._check_internet_table(agent, table)   # the same checks as the overlay's own, run again for what is in force now
         self.db.set_setting(self.INTERNET_LOCAL, local)
         self.pack.internet = table
+        self._asked_approved(actor, along, row["author"])
         self.track.append(actor, "internet.agent_changed", member_ref(agent),
                           data={"tools": p.get("tools"), "comments": p.get("comments"), "asked_by": row["author"],
                                 "approved_by": actor["id"]})

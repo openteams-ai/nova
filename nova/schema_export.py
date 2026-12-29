@@ -18,7 +18,7 @@ import re
 from pathlib import Path
 
 from . import pack as packmod
-from . import actions, blocks, fields, gates, prompts, schema, screens, states, views
+from . import actions, blocks, fields, gates, prompts, schema, screens, states, views, web_access
 
 DRAFT = "https://json-schema.org/draft/2020-12/schema"
 TEXT = {"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}   # text, or its lines
@@ -216,7 +216,10 @@ def _pack() -> dict:
 def _module() -> dict:
     return _table(COMMON | {"module", "requires"}, {"module": _table(
         {"id", "name", "version", "requires", "requires_core", "summary", "changes", "replaces", "replaces_types",
-         "hand_over", "shortcuts", "needs_groups", "starts_with", "libraries"}, {**_prose("summary", "changes"), "id": {"type": "string"},
+         "hand_over", "shortcuts", "needs_groups", "starts_with", "internet", "libraries"}, {**_prose("summary", "changes"), "id": {"type": "string"},
+        "internet": _table({"search", "mcp"}, {"search": {"type": "string"}, "mcp": _list(_table(web_access.ASK_KEYS, {
+            **{k: {"type": "string"} for k in ("id", "title", "about", "url", "auth_env", "auth_header")},
+            "transport": {"enum": list(web_access.TRANSPORTS)}, **{k: _list({"type": "string"}) for k in ("command", "tools", "env")}}, closed=True))}, closed=True),
         "hand_over": _list(_table({"to", "types", "schemes", "remark"}, {"to": {"type": "string"}, **{
             k: {"type": "object", "additionalProperties": {"type": "string"}} for k in ("types", "schemes")}}, closed=True)),
         "starts_with": _access(("schemes", "workflows")), "libraries": _list({"type": "string"}), "needs_groups": _list(_table(

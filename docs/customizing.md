@@ -79,7 +79,7 @@ value. The box in the top bar searches the records and the work, as before.
 | Skills | `/define/skills` | what agents know how to do: instructions, and the shape of the answer |
 | Groups | `/records` (type Group) | each group of people (and agents): its members, its history and its comments. A group is a record; people join it from the people page |
 | Access | `/settings/access` | who may do what, by person and by group, read only. Change a scheme's lists on its record type's **Access** tab, and a workflow's Start and exit lists on the workflow's |
-| Where data goes | `/settings/data-location` | the law the organization works under, the models off the premises each agent may use (stop, replace, files), and what each agent reads the internet with, whether it answers mentions, and the addresses agents with internet access may read |
+| Where data goes | `/settings/data-location` | the law the organization works under, the models off the premises each agent may use (stop, replace, files), the outside servers and the search the modules ask for (approve, end), and what each agent reads the internet with, whether it answers mentions, and the addresses agents with internet access may read |
 | Frames | `/settings/frames` | the context every agent is given, from the organization's Frames registry (below). Shown once Nova has one |
 | Your overlay's and its modules' own settings | `/settings/declared/<key>` | the groups of settings they declare (the `sbir` module: SBIR work: the default lead, the space and the names of a month's folders) |
 | Connections (MCP) | `/settings/connections` | which MCP servers are switched on, and tokens for clients |
