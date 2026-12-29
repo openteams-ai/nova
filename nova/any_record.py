@@ -253,17 +253,14 @@ class _Condition(query._Compiler):
     def __init__(self, hub, member, q, kinds=()):
         super().__init__(hub, member, q)
         self.stages: dict[tuple, list] = {}   # the types whose states are to do, and done, alike
-        said: dict[str, list] = {}   # each way a type says it: most say it in the one field, so the database tries few
+        self.kinds = list(kinds)
         for t in kinds:
             rt = hub.record_type(t)
             if rt.lifecycle:
                 self.stages.setdefault(tuple(tuple(st for st in rt.states() if rt.progress(st) == c) for c in ("todo", "done")), []).append(t)
-            f = rt.field(rt.owner["field"]) if rt.owner else None
-            if f is not None and not self.columns(rt).hidden(f):
-                e = self.columns(rt).column(f)(f["path"])
-                said.setdefault(repr(e), [e, []])[1].append(t)
-        self.exprs["$place"] = {"$switch": {"branches": [{"case": {"$in": ["$type", ts]}, "then": e} for e, ts in said.values()],
-                                            "default": None}} if said else None
+
+    def placed(self) -> list[str]:
+        return self.kinds
 
     def _column(self):
         """The column of a board each record is in (``RecordType.progress``), by its own type and the state its page shows; None for one
@@ -282,10 +279,7 @@ class _Condition(query._Compiler):
         if n[0] == "column":
             self.exprs["$column"] = self._column()
             return ("cmp", "==", ("path", "record.$column"), ("lit", n[1]))
-        if n[0] != "kept":
-            return super().rewrite(n)
-        at = ("path", "record.$place")
-        return ("cmp", "==", at, ("lit", None)) if n[1] is None else ("cmp", "in", at, ("lit", n[1]))
+        return self.kept(n[1]) if n[0] == "kept" else super().rewrite(n)
 
     def _type(self, text: str, at: int):
         rt = _type(self.hub, text)
