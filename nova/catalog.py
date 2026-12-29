@@ -30,7 +30,7 @@ from . import shown as shownmod
 from . import specifications
 from . import type_changes
 from . import views as viewmod
-from . import views_history, views_query, web_access
+from . import views_history, views_query, web_access, who_changes
 from .drawings import DRAWING_TYPE
 from .pack import Pack, forked, parse_skill
 from .people import MEMBER_TYPE
@@ -2806,9 +2806,10 @@ class CatalogMixin:
                                  f"who may do what with them changes.")
                 changes, after = type_changes.compare(old, new, self.screen_for), {f["name"]: f for f in new.fields}
                 for n in sorted(changes.new):
-                    notes.append(f"New field {after[n]['label']}" + (" (required: existing records without it can no"
-                                                                     " longer be saved until it is filled)"
-                                                                     if after[n]["required"] else "") + ".")
+                    apart = after[n].get("data_class") if after[n].get("data_class") != new.data_class else None
+                    notes.append(f"New field {after[n]['label']}" + (f", in the {apart} scheme" if apart else "")
+                                 + (" (required: existing records without it can no longer be saved until it is filled)"
+                                    if after[n]["required"] else "") + ".")
                 for f in sorted(changes.removed, key=lambda f: f["name"]):
                     notes.append(f"Field {f['label']} is removed" +
                                  (": records that hold it keep it; it is no longer shown or changed" if new.strict else "") + ".")
@@ -2818,6 +2819,7 @@ class CatalogMixin:
                         notes.append(f"{after[n]['label']} becomes required.")
                     if "type" in changes.changed[n]:
                         notes.append(f"{after[n]['label']} changes from {was[n]['type']} to {after[n]['type']}.")
+                notes += who_changes.of_fields(old, new)
                 notes += self._screens_impact(old, new)
                 if (old.lifecycle or {}) != (new.lifecycle or {}):
                     notes.append("Its lifecycle changes: check which moves only a workflow may make.")
@@ -2860,6 +2862,8 @@ class CatalogMixin:
             if old is None:
                 notes.append(f"A new screen, {new.title}" + (f", for {', '.join(new.roles)}" if new.roles else
                                                              ", for everyone") + ".")
+            else:
+                notes += who_changes.of_view(old, new, self.group_words)
         if old is not None:
             diff = list(difflib.unified_diff(old.source.splitlines(), new.source.splitlines(), lineterm="", n=0))
             changed = sum(1 for d in diff if d[:1] in "+-" and d[:3] not in ("+++", "---"))
@@ -2893,7 +2897,7 @@ class CatalogMixin:
 
     def _reach_impact(self, old, new) -> list[str]:
         """What a type that becomes a scope ([members]) or falls under one ([access]) changes, for the approver: who
-        would lose sight of what."""
+        would lose sight of what. And what changes for one that was (``who_changes.of_records``)."""
         notes = []
         if new.access and not (old and old.access):
             n = self.db.records.count({"type": {"$in": self.family(new.id)}})
@@ -2912,7 +2916,8 @@ class CatalogMixin:
                          f"them (the others stay open to every reader), {empty} list no member"
                          + (f"; override groups: {', '.join(new.members.override)}" if new.members.override else
                             "; no group reaches every one") + ".")
-        return notes
+        return notes + (who_changes.of_records(
+            old, new, self.group_words, lambda t: rt.label if (rt := self.record_type(t)) else t) if old is not None else [])
 
     def _workflows_broken_by(self, kind: str, did: str, apart=()) -> list[str]:
         """Active workflows that no longer validate after a change to a skill, record type, screen, block, gate or own action they depend on

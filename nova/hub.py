@@ -102,6 +102,7 @@ from .track import Track, hub_secret, with_older
 from . import decimals
 from . import expr
 from . import web_access
+from . import who_changes
 
 _ASK = object()  # an argument not given: asked of the hub
 RISK_ORDER = {"low": 0, "medium": 1, "high": 2}
@@ -13593,6 +13594,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 from . import sources as srcs
                 notes.append(f"'{s.title}' lets an agent search and read {', '.join(srcs.source_id(x) for x in s.sources)}, "
                              f"as the person it is for may read them.")
+        if old is not None:
+            notes += who_changes.of_workflow(old, new, self.group_words, lambda wf: {
+                x["id"]: (x["said"], self.exit_takers(wf.id, x["id"], wf.record)) for x in self._edges_of(wf) if not x["automatic"]})
         notes += self._unnamed_by_type(new)
         notes += [f"Warning: {why}." for why in [self.stage_warning(new)] if why]
         notes += [f"Warning: {w}" for w in self.workflow_access_warnings(new)]

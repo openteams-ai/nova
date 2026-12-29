@@ -1520,7 +1520,8 @@ nova module upgrade --as dr-amara dms
 ```
 
 The version's definitions, new and changed, come into force with the upgrade: the review of the version is their approval, so
-whoever reviews it reads what each changed one changes (`nova module plan`, the module's page, `nova overlay status`). A definition
+whoever reviews it reads what each changed one changes (`nova module plan`, the module's page, `nova overlay status`), in words:
+also who will see a record, a field or a view, and who may take a workflow's work, where that changes. A definition
 the organization changed or retired itself, or whose earlier change it declined, stays as it is; the version's text for it becomes a proposal, for a policy
 owner to compare and approve. A changed definition that only fits with such a proposal waits with it, and the upgrade says why. A
 version whose own definitions do not fit one another is refused, and nothing of it is left. Raise `version` in
