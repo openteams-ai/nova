@@ -20,6 +20,7 @@ from nova.hub import Invalid, MoveAsks
 from nova.store import RUNS_OLDEST
 from nova.visibility import Viewer
 from nova.web.server import App
+from measure_page import _measure
 from station import firm  # noqa: F401 - the fixture
 from test_dms_packages import a_package, send
 from test_web import token
@@ -247,6 +248,20 @@ def test_a_document_whose_work_opens_again_after_its_package_came_back_is_not_sa
     for who in ("sam", "noor"):                                        # who is told every step, and who is not
         staged = text(panel(h, who, p["two"], hv="stages"))
         assert "Walk it from" not in staged and "Taken under control" not in staged and "you may not see" not in staged, who
+
+
+def test_on_a_phone_the_words_of_a_line_begin_beside_its_icon(dms):
+    h = dms
+    p, _ = reviewed(h)
+    page = App(h, dev=False).handle("GET", f"/records/{p['two']}?tab=history&hv=stages", {"authorization": f"Bearer {token(h, 'sam')}"}, b"")[2].decode()
+    lines = _measure(page, 390, """return [...document.querySelectorAll('.jr-line')].map((li) => {
+        const mark = li.querySelector(':scope > .jr-mark'), words = document.createRange();
+        if (!mark || !li.getClientRects().length) return null;
+        words.setStartAfter(mark); words.setEndAfter(li.lastChild);
+        const all = [...words.getClientRects()].filter((r) => r.width > 1), first = all[0], m = mark.getBoundingClientRect();
+        return {beside: first.top < m.bottom && first.left >= m.right, lines: new Set(all.map((r) => Math.round(r.top))).size};
+    }).filter(Boolean)""")
+    assert len(lines) > 5 and max(x["lines"] for x in lines) > 1 and all(x["beside"] for x in lines), lines
 
 
 def test_the_list_filters_what_came_through_the_package_like_any_other_change(dms):

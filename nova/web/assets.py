@@ -7869,6 +7869,8 @@ background:var(--surface)}
 .jr-stage>details:not([open])>summary::after{content:"\2026";color:var(--subtlest)}
 ul.jr-lines{margin:2px 0 4px}
 ol.jr-stages li.jr-line{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:center;padding:3px 0;min-height:28px}
+ol.jr-stages li.jr-line:is(.jr-edit,.jr-note){position:relative;padding-left:32px}.jr-line:is(.jr-edit,.jr-note)>.jr-mark{position:absolute;left:0;top:5px}
+.jr-package>.jr-handnote{margin-left:0}
 .jr-mark{display:inline-grid;place-items:center;flex:none;width:24px;height:24px;color:var(--subtle)}
 .jr-who .who{display:inline-flex;align-items:center;gap:6px}
 .jr-work.jr-person .jr-who,.jr-work.jr-agent .jr-who{order:-1}
