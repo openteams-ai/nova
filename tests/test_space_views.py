@@ -13,10 +13,12 @@ import pytest
 from conftest import M, make_doc
 from nova import mcp_setup, schema
 from nova.hub import Denied, Invalid, NotFound
+from nova.live import live_of
 from nova.view_records import ViewRecordsMixin
 from nova.web.server import App
 from nova.web.view_pages import ViewPages
-from test_view_records import get, page, post, spaces, workshop  # noqa: F401 - spaces, workshop: fixtures
+from dmstree import in_force
+from test_view_records import get, own, page, post, spaces, workshop  # noqa: F401 - spaces, workshop: fixtures
 
 TABLE = {"kind": "table", "title": "Here", "type": "Document", "columns": ["title"]}
 
@@ -28,6 +30,10 @@ def save(h, who, space, **doc):
 def rows(h, who, vid) -> list[str]:
     from nova import views as viewmod
     return sorted(h.title(r) for r in viewmod.compute(h, M(h, who), h.view(vid))[0]["rows"])
+
+
+def tabs(space) -> list[str]:
+    return [f"base-space-{layout}-{space.split('/')[1]}" for layout in ("list", "board", "calendar")]
 
 
 def space_page(app, space, who, tab="") -> str:
@@ -152,11 +158,11 @@ def test_the_tabs_are_put_in_another_order(spaces):  # noqa: F811
     rana, app = M(h, "rana"), App(h, dev=True)
     for n in ("a", "b"):
         save(h, "rana", manual, id=n, title=f"More {n}")
-    order = lambda: [v.id for v in h.views_of_space(rana, manual)]  # noqa: E731
+    order = lambda: [v.id for v in own(h, "rana", manual)]  # noqa: E731
     assert order() == ["docs-0", "a", "b"]
     assert post(app, "/views/b/earlier", "rana")[0] == 303 and order() == ["docs-0", "b", "a"]
     assert post(app, "/views/docs-0/later", "rana")[0] == 303 and order() == ["b", "docs-0", "a"]
-    assert re.findall(r'\?tab=view-([\w-]+)#tabs', space_page(app, manual, "liam")) == ["b", "docs-0", "a"]
+    assert re.findall(r'\?tab=view-([\w-]+)#tabs', space_page(app, manual, "liam")) == [*tabs(manual), "b", "docs-0", "a"]
 
 
 def test_a_copy_in_another_space_is_of_that_space(spaces):  # noqa: F811
@@ -258,6 +264,67 @@ def test_a_search_is_saved_as_a_board_or_a_calendar(spaces, monkeypatch):  # noq
     assert month["date"] == "effective" and month["total"] == 1
     assert {d: [h.title(r) for r in rs] for d, rs in month["days"].items()} == {"2026-12-24": ["In December"]}
     assert "In December" in space_page(app, manual, "liam", "as-a-calendar")
+
+
+# ------------------------------------------------------------------ the three every space has
+def test_every_space_opens_with_a_list_a_board_and_a_calendar_of_all_it_holds(spaces, monkeypatch):  # noqa: F811
+    from datetime import datetime, timezone
+
+    from nova import clock
+    from nova import views as viewmod
+    h, manual, hidden = spaces
+    monkeypatch.setattr(clock, "real", lambda: datetime(2031, 5, 14, 15, 0, tzinfo=timezone.utc))
+    make_doc(h, M(h, "rana"), {"title": "Of today", "owned_by": {"reference": manual}})
+    in_force(h, {"id": "DatedDocument", "label": "Dated document", "extends": "Document", "due": "wanted",
+                 "field": [{"name": "wanted", "label": "Wanted by", "type": "date"}]})
+    h.create_record(M(h, "rana"), "DatedDocument", {"title": "Wanted", "keeper": "rana", "wanted": "2031-05-20", "owned_by": {"reference": manual}}, start_workflow=False)
+    liam, app, n = M(h, "liam"), App(h, dev=True), h.db.records.count({"type": "View"})
+    kind = manual.split("/")[0]
+    new = f"{kind}/{h.create_record(M(h, 'rana'), kind, {**h.space_defaults(kind), 'name': 'Website'})['id']}"
+    assert [(v.id, v.title) for v in h.views_of_space(liam, new)] == list(zip(tabs(new), ("List", "Board", "Calendar")))
+    listed, board, month = (viewmod.compute(h, liam, v)[0] for v in h.views_of_space(liam, manual)[:3])
+    for d in (listed["rows"], board["groups"]["todo"]):
+        assert sorted(h.title(r) for r in d) == ["In Manual", "Of today", "Wanted"]
+    assert {d: [h.title(r) for r in rs] for d, rs in month["days"].items()} == {"2031-05-20": ["Wanted"]} and month["undated"] == 2
+    assert "2 with no date." in space_page(app, manual, "liam", tabs(manual)[2])
+    said = space_page(app, manual, "liam", tabs(manual)[0])
+    assert "In Manual" in said and "History and comments" not in said and "Change this view" not in said
+    assert h.db.records.count({"type": "View"}) == n   # nothing is stored
+    gone, none = (get(app, f"/views/{tabs(s)[0]}", "liam") for s in (hidden, f"{kind}/none"))
+    assert gone[0] == none[0] == 404 and gone[1].replace(hidden.split("/")[1], "none") == none[1]
+    assert not {v.id for v in h.views_for(liam)} & {*tabs(manual), *tabs(hidden)}
+
+
+def test_a_changed_one_takes_the_place_of_its_own_only(spaces):  # noqa: F811
+    h, manual, hidden = spaces
+    app, (first, *rest) = App(h, dev=True), tabs(manual)
+    asked = {"did": first, "_version": "0", "note": "Documents alone"}
+    assert 'name="_version" value="0"' in page(app, f"/define/views/{first}/edit", "rana")
+    text = {**json.loads(h.view(first).source), "title": "Papers", "widget": [TABLE]}
+    assert post(app, "/define/views/design", "liam", source=json.dumps(text), **asked)[0] == 403
+    assert post(app, "/define/views/design", "rana", source=json.dumps(text), **asked)[0] == 303
+    assert [(v.id, v.title) for v in h.views_of_space(M(h, "liam"), manual)][:3] == [(first, "Papers"), (rest[0], "Board"), (rest[1], "Calendar")]
+    assert [v.title for v in h.views_of_space(M(h, "rana"), hidden)][:3] == ["List", "Board", "Calendar"]
+    code, _ = post(app, "/define/views/design", "rana", source=json.dumps({**text, "title": "Mine"}), **asked)   # opened before it was changed
+    assert code == 409 and h.view(first).title == "Papers"
+    said = space_page(app, manual, "rana", first)
+    assert "Move left" not in said and "Move right" not in said and ">Delete</a>" not in said and "History and comments" in said
+    live_of(h).restore(M(h, "rana"), h.view(first).ref, 1)   # the first version is Nova's own
+    assert h.view(first).title == "List" and h.view(first).widgets[0]["type"] == "Record"
+
+
+def test_the_id_of_one_is_of_its_space_alone(spaces):  # noqa: F811
+    h, manual, hidden = spaces
+    h.set_roles(M(h, "rana"), "sam", ["document-controller"])
+    said = []
+    for who, vid, space in (("rana", tabs(hidden)[0], manual), ("sam", tabs(hidden)[0], manual), ("sam", "base-space-list-none", manual)):   # sam may not open it
+        with pytest.raises(Invalid) as no:
+            save(h, who, space, id=vid)
+        said.append(" ".join(no.value.problems).replace(vid, "it"))
+    assert said == ["id: it is kept for a tab of one space"] * 3
+    out = h.copy_view(M(h, "rana"), tabs(manual)[0], hidden)
+    assert out["view_id"] == "list" and h.view("list").space == hidden
+    assert json.loads(h.view_file(M(h, "rana"), tabs(manual)[1]))["id"] == "board"
 
 
 # ------------------------------------------------------------------ from the chat

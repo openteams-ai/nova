@@ -93,6 +93,8 @@ FUNCTIONS = {
                                        "(Hub._may_open_space)",
     ("nova/owners.py", "_warm_owners"): "reads the owners of a list of records only to put them in the request's memo, so the walk up "
                                         "each chain that follows is served from it; nothing is returned",
+    ("nova/defaults.py", "view"): "of which type the space is whose id a tab's id ends with; who may open that tab is asked of "
+                                  "Hub.view_refusal, as of any view",
     ("nova/sources.py", "_warm"): "puts the records a step's sources name in the step's own memo, in one query; the reads that "
                                   "follow (``readable``) still check reach for each; nothing is returned",
     ("nova/owners.py", "owned_directly"): "lists the refs owned by a record to hand them over with it; the core's "

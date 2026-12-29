@@ -10,6 +10,9 @@ them is replaced by a definition of the same id, or by a view that says it is th
     base-<type>-in-<own>  of one record of an owning type: the records it owns, as a tab on its page (a table, or an
                           outline when the type has a tree)
 
+    base-space-<layout>-<space>  what is kept in one space, of any type, as a List, a Board and a Calendar: the first tabs of every
+                          space's page (``space_views``; #554), each replaced by the space's own view of that id
+
 A type is owned when it says ``owner`` (a type id, a list of them), or ``part_of``, or has a required reference field
 named ``owner``; the reference field that points at the owner is the one the owner's records are found through
 (``via``). A type with no ``[[screen]]`` gets a screen built from its fields (``screen``) once it has many of them.
@@ -187,7 +190,46 @@ def generate(catalog, stored: list[viewmod.View] | None = None) -> dict[str, vie
 
 
 def view(catalog, vid: str) -> viewmod.View | None:
+    if at := layout_of(vid):
+        space = next((f"{t}/{at[1]}" for t in catalog.space_types() if catalog.records.read(t, at[1]) is not None), None)
+        return space_view(catalog, space, at[0]) if space else None
     return generate(catalog).get(vid) if vid.startswith(PREFIX) else None
+
+
+# ---------------------------------------------------------------------------------------------------- the tabs every space has
+LAYOUTS = {
+    "list": ("List", {"kind": "table", "columns": ["title", "type", "state", "updated"], "limit": 50}),
+    "board": ("Board", {"kind": "board"}),
+    "calendar": ("Calendar", {"kind": "calendar", "date": "due", "empty": "Nothing is due then."})}
+SPACE = PREFIX + "space-"
+
+
+def layout_id(layout: str, space: str) -> str:
+    return f"{SPACE}{layout}-{space.partition('/')[2]}"
+
+
+def layout_of(vid: str) -> tuple[str, str] | None:
+    """``(layout, the space's id)`` of the id of one of the tabs every space has; None for any other id."""
+    layout, _, rid = vid[len(SPACE):].partition("-") if vid.startswith(SPACE) else ("", "", "")
+    return (layout, rid) if layout in LAYOUTS and rid else None
+
+
+def space_view(catalog, space: str, layout: str) -> viewmod.View | None:
+    """One of the tabs every space has, as nobody has changed it."""
+    key, vid = ("space view", space, layout), layout_id(layout, space)
+    if key not in catalog._defs:
+        title, widget = LAYOUTS[layout]
+        text = viewmod.to_text({"id": vid, "title": title, "nav": False, "widget": [{**widget, "title": title, "type": schema.ROOT}]})
+        try:
+            v = viewmod.parse(catalog.as_in_space(text, space), catalog)
+        except DefinitionError:   # (an id no view may have)
+            v = None
+        catalog._defs[key] = v and replace(v, generated=True, source=text, space=space)
+    return catalog._defs[key]
+
+
+def space_views(catalog, space: str) -> list[viewmod.View]:
+    return [v for v in (space_view(catalog, space, layout) for layout in LAYOUTS) if v] if enabled(catalog) else []
 
 
 def nav_views(catalog) -> list[viewmod.View]:

@@ -338,3 +338,30 @@ def test_a_view_that_names_the_type_of_space_there_was_names_the_one_there_is_an
     take_it(Hub(tmp_path / "state"), tmp_path, "rana", "amara")
     h = Hub(tmp_path / "state")
     assert json.loads(h.view("places").source)["widget"] == says("Space") and shown(h) == was and h.verify()["problems"] == []
+
+
+def test_a_space_s_views_go_with_it(tmp_path, nova):
+    """Its own views, the tab it changed and what a view of the whole organization says of spaces (#554)."""
+    from nova import views as viewmod
+    nova.before()
+    h = organization(tmp_path, old_spaces.overlay(workshop_overlay(), tmp_path / "overlays"))
+    h.authz.write([(f"group:{g}", "member", member_ref("rana")) for g in ("document-controller", "document-author") if g not in h.member("rana")["roles"]])
+    rana = M(h, "rana")
+    site = h.create_record(rana, "DocumentSpace", {"name": "Site plans"})["id"]
+    fill(h, h.records.read("DocumentSpace", site))
+    listed = f"base-space-list-{site}"
+    here = {"kind": "table", "title": "Here", "type": "Document", "columns": ["title"]}
+    h.save_view(rana, json.dumps({"id": "papers", "title": "Papers", "widget": [here]}), space=f"DocumentSpace/{site}")
+    h.save_view(rana, json.dumps({"id": listed, "title": "Everything", "widget": [here]}), space=f"DocumentSpace/{site}")
+    h.save_view(rana, json.dumps({"id": "places", "title": "Places", "widget": [
+        {"kind": "table", "title": "Spaces", "type": "Record", "query": "type = DocumentSpace ORDER BY name", "columns": ["title"]}]}))
+
+    def shown(h, space):
+        return [(v.id, v.title, [[h.title(r) for r in w.get("rows") or []] for w in viewmod.compute(h, M(h, "rana"), v)])
+                for v in (*h.views_of_space(M(h, "rana"), space), h.view("places")) if v.id in ("papers", listed, "places")]
+    was = shown(h, f"DocumentSpace/{site}")
+    assert [x[0] for x in was] == [listed, "papers", "places"] and all(rows for _, _, [rows] in was)
+    nova.after()
+    take_it(Hub(tmp_path / "state"), tmp_path, "rana", "amara")
+    h = Hub(tmp_path / "state")
+    assert shown(h, f"Space/{site}") == was and h.view("papers").space == f"Space/{site}" and h.verify()["problems"] == []

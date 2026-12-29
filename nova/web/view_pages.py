@@ -8,7 +8,7 @@ import difflib
 import html
 import urllib.parse
 
-from .. import any_record, definitions, query, remarks, schema, visibility
+from .. import any_record, defaults, definitions, query, remarks, schema, visibility
 from ..hub import Conflict, Denied, Invalid, NotFound
 from ..view_records import is_view_type
 from .records_pages import REQ, Download, multipart
@@ -119,15 +119,16 @@ class ViewPages:
 
     def space_view_html(self, req, me, v) -> str:
         """A space's view as its tab: what it lists, and what may be done with it."""
-        base, n = f"/views/{e(v.id)}", [x.id for x in self.hub.views_of_space(me, v.space)]
+        base, own = f"/views/{e(v.id)}", [x.id for x in self.hub.views_of_space(me, v.space) if not defaults.layout_of(x.id)]
+        n = own if v.id in own else []   # (the three every space has stay the first)
 
         def button(verb: str, words: str) -> str:
             return f'<form method="post" action="{base}/{verb}" class="inline"><button class="secondary">{words}</button></form>'
-        acts = [f'<a class="btn subtle" href="{e(self.record_href(v.ref))}">History and comments</a>', self.view_file_link(v.id)]
+        acts = [f'<a class="btn subtle" href="{e(self.record_href(v.ref))}">History and comments</a>' if v.ref else "", self.view_file_link(v.id)]
         if self.may_change_view(me, v):
             acts = [f'<a class="btn" href="/define/views/{e(v.id)}/edit">Change this view</a>',
                     button("earlier", "Move left") if n and n[0] != v.id else "", button("later", "Move right") if n and n[-1] != v.id else "", *acts,
-                    f'<a class="btn subtle" href="{e(self.delete_href(v.ref, self.record_href(v.space)))}" data-modal>Delete</a>']
+                    f'<a class="btn subtle" href="{e(self.delete_href(v.ref, self.record_href(v.space)))}" data-modal>Delete</a>' if v.ref and not defaults.layout_of(v.id) else ""]
         said = f"<p class='muted'>{e(v.summary)}</p>" if v.summary else ""
         return (f'{said}{self.view_of_html(req, me, v, v.space, keep={"tab": f"view-{v.id}"})}'
                 f'<p class="muted small">Some records may not be shown.</p>'   # of every space's view, so that the line itself says nothing
@@ -314,15 +315,15 @@ class ViewPages:
         raise self._redirect(self.view_href(out["view_id"], out["ref"]))
 
     def view_version_field(self, did: str | None) -> str:
-        """The version an editor was opened on: when somebody saved the view since, nothing is saved over it."""
-        v = self.hub.view_as_written(did) if did else None
+        """The version an editor was opened on: when somebody saved the view since, nothing is saved over it. 0: the one nobody has changed."""
+        v = (self.hub.view_as_written(did) or self.hub.view(did)) if did else None
         return f'<input type="hidden" name="_version" value="{v.version}">' if v else ""
 
     def view_space_asked(self, req, did: str | None) -> str | None:
         """The space an editor of views is for: that of the view it opens, else the one a new view was asked for in. NotFound, as for a
         record that is not there, for a space they may make no view of."""
         if did:
-            v = self.hub.view_as_written(did)
+            v = self.hub.view_as_written(did) or self.hub.view(did)
             return v.space if v else None
         space = str(req["query"].get("space") or (req.get("_form") or {}).get("space") or "")
         if space and (space.partition("/")[0] not in self.hub.space_types() or self.hub.view_change_refusal(req["me"], space, "create")):

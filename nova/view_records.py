@@ -18,7 +18,7 @@ import copy
 import re
 from types import SimpleNamespace
 
-from . import definitions, remarks, schema, who_changes
+from . import defaults, definitions, remarks, schema, who_changes
 from . import views as viewmod
 from .authz import SCHEME_RELATIONS
 from .db import utcnow
@@ -236,12 +236,16 @@ class ViewRecordsMixin:
                       key=lambda r: (self.short_title(r).casefold(), r["id"])) if member.get("kind") == "person" else []
 
     def views_of_space(self, member: dict, space: str) -> list[viewmod.View]:
-        """The views of one space that the member sees, in the order of its tabs; none where they may not open it."""
+        """The views of one space that the member sees, in the order of its tabs: the three every space has (``defaults.space_views``, or
+        what the space has in their place), then its own. None where they may not open it."""
         if not self.view_type() or not self._may_open_space(member, space):
             return []
         rows = self.db.records.find({"view_in": space, "data.meta.deleted": None}, fields=["data"])
-        found = [v for r in rows if (rec := self._view_in_force(r["data"])) and not viewmod.shows_nothing(self, member, v := self._def_of_row("view", self._view_row_of(rec)))]
-        return sorted(found, key=lambda v: (v.tab is None, v.tab or 0, v.title.casefold(), v.id))
+        found = [self._def_of_row("view", self._view_row_of(rec)) for r in rows if (rec := self._view_in_force(r["data"]))]
+        found.sort(key=lambda v: (v.tab is None, v.tab or 0, v.title.casefold(), v.id))
+        own = {v.id: v for v in found}
+        first = [own.pop(v.id, v) for v in defaults.space_views(self, space)]
+        return [v for v in (*first, *own.values()) if not viewmod.shows_nothing(self, member, v)]
 
     # ------------------------------------------------------------------ who sees one, and who changes one
     def _may_open_space(self, member: dict, space: str, edit: bool = False) -> bool:
@@ -377,6 +381,8 @@ class ViewRecordsMixin:
         out, space = [], schema.ref_of(rec.get("space"))
         if space and space.partition("/")[0] not in self.space_types():
             out.append("space: a view belongs to a space, and that record is none")
+        if (at := defaults.layout_of(str(rec.get("id") or ""))) and (space or "").partition("/")[2] != at[1]:
+            out.append(f"id: {rec['id']} is kept for a tab of one space")   # said of the text alone, whether there is such a space or not
         if space and rec.get("of"):
             out.append("of: a view of one space is a tab on the space's own page, not on every record of a type")
         if space and rec.get("groups"):
@@ -416,12 +422,21 @@ class ViewRecordsMixin:
             raise Invalid("this organization keeps no views")
         data, ref = data_of(source), self.view_ref(v.id)
         rec = self.records.read(*ref.split("/", 1))
+        first = defaults.view(self, v.id) if defaults.layout_of(v.id) else None   # in place of one of the tabs its space has from the start
+        if rec is None and not space and first is not None and self._may_open_space(member, first.space):   # (else it is told as of a space there is not)
+            space = first.space
         if space or rec is not None and rec.get("space"):
             data.pop("sidebar", None)   # it is found on its space's page
         if rec is not None and (of := schema.ref_of(rec.get("space"))) and not self._may_open_space(member, of):   # nor is there more to say of it
             raise Invalid(f"the id {v.id} is taken: give the view another one")
+        made = lambda data: self.create_record(member, self.view_type(), {**data, "id": v.id, **({"space": {"reference": space}} if space else {})}, cause=cause)
+        if rec is None and first is not None and first.space == space:   # its first version is the one every space has, to compare with and put back
+            with self.db:
+                made(data_of(first.source))
+                out = self.save_view(member, source, note, cause=cause)
+            return {**out, "made": True}
         if rec is None:
-            out = self.create_record(member, self.view_type(), {**data, "id": v.id, **({"space": {"reference": space}} if space else {})}, cause=cause)
+            out = made(data)
         else:
             if self.is_gone(rec):
                 raise Invalid(f"a view with the id {v.id} was deleted: restore it, or give this one another id")
@@ -441,7 +456,7 @@ class ViewRecordsMixin:
         doc = definitions.own_data(v.source)
         for k in ("roles", "nav", "of", "lead", "default_for"):   # of the whole organization's own
             doc.pop(k, None)
-        return self.save_view(member, remarks.dumps({**doc, "id": self.free_view_id(v.id)}), f"A copy of “{v.title}”", space=space)
+        return self.save_view(member, remarks.dumps({**doc, "id": self.free_view_id(v.title if defaults.layout_of(v.id) else v.id)}), f"A copy of “{v.title}”", space=space)
 
     def move_view(self, member: dict, vid: str, by: int) -> None:
         """A space's view goes one place back (-1) or on (1) among the tabs of its space."""
@@ -449,7 +464,9 @@ class ViewRecordsMixin:
         v = self.view(vid)
         if v is None or not v.space or self.view_out_of_sight(member, v):
             raise NotFound(f"there is no view {vid} of a space")
-        order = [x.id for x in self.views_of_space(member, v.space)]
+        order = [x.id for x in self.views_of_space(member, v.space) if not defaults.layout_of(x.id)]   # (those stay the first)
+        if vid not in order:
+            return
         at = order.index(vid)
         to = min(max(at + by, 0), len(order) - 1)
         order.insert(to, order.pop(at))

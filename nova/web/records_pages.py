@@ -4343,7 +4343,7 @@ class RecordPages:
         # the tabs, at the bottom: Details, Revisions (of a record that has released one), Signatures, Linked, History,
         # Work and the module's other views
         # (a view Nova makes up for what the record owns is no tab: those records are a list of the page, or in the tree beside it)
-        views_tabs = [(t, v.title, 0, not v.generated) for t, v in of_views.items() if t != lead]
+        views_tabs = [(t, v.title, 0, not v.generated or bool(v.space)) for t, v in of_views.items() if t != lead]   # (a space's own three)
         # a follower's notice of a change, or a person's notice that they were mentioned (its run hangs on the
         # record), is that person's own, in their Your work: not work about the record, so not listed among its
         # work, whoever reads the tab

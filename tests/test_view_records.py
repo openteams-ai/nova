@@ -515,11 +515,16 @@ def workshop(monkeypatch):
     return snapshot_hub("workshop", workshop_overlay(), _workshop)
 
 
+def own(h, who, space) -> list:
+    """A space's views but for the three every space has."""
+    return [v for v in h.views_of_space(M(h, who), space) if not v.generated]
+
+
 def test_a_view_of_a_space_is_seen_by_whoever_may_open_it_and_answers_the_others_as_none(spaces):
     h, manual, hidden = spaces
     app = App(h, dev=True)
-    assert [v.id for v in h.views_of_space(M(h, "liam"), manual)] == ["docs-0"] and h.views_of_space(M(h, "liam"), hidden) == []
-    assert [v.id for v in h.views_of_space(M(h, "rana"), hidden)] == ["docs-1"]
+    assert [v.id for v in own(h, "liam", manual)] == ["docs-0"] and h.views_of_space(M(h, "liam"), hidden) == []
+    assert [v.id for v in own(h, "rana", hidden)] == ["docs-1"]
     assert get(app, "/views/docs-0", "liam")[0] == 303 and get(app, "/views/docs-1", "rana")[0] == 303   # to the tab of its space's page
     gone, none = get(app, "/views/docs-1", "liam"), get(app, "/views/docs-9", "liam")
     assert gone[0] == none[0] == 404 and gone[1].replace("docs-1", "docs-9") == none[1]
@@ -544,7 +549,7 @@ def test_it_is_changed_by_whoever_may_edit_the_space_and_by_nobody_else(spaces):
     with pytest.raises(Denied, match=words):   # nor moved out of the space, or into it, by someone who edits only one end
         h.update_record(liam, "View/docs-0", {"space": None})
     h.delete_record(rana, "View/docs-0", "no use")
-    assert h.views_of_space(rana, manual) == []
+    assert own(h, "rana", manual) == []
 
 
 def test_who_edits_a_space_and_is_no_policy_owner_makes_views_there_and_none_for_the_organization(spaces):

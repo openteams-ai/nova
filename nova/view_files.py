@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from . import definitions, expr, person_paths, query, remarks, schema
+from . import defaults, definitions, expr, person_paths, query, remarks, schema
 from .workflows import DefinitionError
 
 MAX_BYTES = 256 * 1024
@@ -104,7 +104,10 @@ class ViewFilesMixin:
             raise NotFound(f"there is no view {vid}")
         if why := self.view_refusal(member, v):
             raise Denied(why)
-        text = remarks.dumps(definitions.own_data(v.source))
+        doc = definitions.own_data(v.source)
+        if at := defaults.layout_of(vid):   # one of the tabs a space has from the start: its id is of that space alone
+            doc["id"] = at[0]
+        text = remarks.dumps(doc)
         if bad := named(self, text):
             raise Invalid("this view can't be saved as a file: it names what only this organization has. Change these first", bad)
         return text
@@ -124,4 +127,5 @@ class ViewFilesMixin:
         if bad := named(self, text):
             raise Invalid("the file names records or people of the organization it was made in. Change these first", bad)
         said = str(doc.get("id") or doc.get("title") or "view")
+        said = str(doc.get("title") or "view") if defaults.layout_of(said) else said
         return self.save_view(member, remarks.dumps({**doc, "id": self.free_view_id(said)}), f"Read from the file {name}" if name else "Read from a file", space=space)

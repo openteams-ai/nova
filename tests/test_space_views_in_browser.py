@@ -58,5 +58,15 @@ def test_a_view_is_made_from_the_space_s_page_and_is_a_tab_of_it(spaces, window)
         d.click(".view-acts form[action$='/earlier'] button")   # before the one there was
         d.chrome.event("Page.loadEventFired")
         assert not d.run("!!document.querySelector(\".view-acts form[action$='/earlier']\")")
-    assert [v.title for v in h.views_of_space(h.member("rana"), manual)] == ["Kept here", "Documents of Manual"]
+    assert [v.title for v in h.views_of_space(h.member("rana"), manual)] == ["List", "Board", "Calendar", "Kept here", "Documents of Manual"]
     assert json.loads(h.view("kept-here").source)["widget"][0]["type"] == "Document"
+
+
+def test_the_three_tabs_every_space_has_fit_a_phone(spaces):  # noqa: F811
+    h, manual, _ = spaces
+    with opened(h, f"/records/{manual}", (390, 844)) as d:
+        for name in ("List", "Board", "Calendar"):
+            d.run(f"[...document.querySelectorAll('nav.tabs a')].find((a) => a.textContent.trim() === '{name}').click()")
+            d.chrome.event("Page.loadEventFired")
+            assert d.run("document.querySelector('nav.tabs a[aria-current]').textContent").strip() == name
+            assert "In Manual" in d.run(MAIN) and sideways(d) <= 0, name

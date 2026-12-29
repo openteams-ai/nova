@@ -1018,8 +1018,12 @@ without an id, by a tool or the API, has one of its title.
   where it lists what is there. It holds widgets of records only (not work, runs or sign-offs), and a type that is kept in no space is
   refused. Whoever may edit the space has *New view* beside the tabs, and *Change*, *Move left*, *Move right*, *Copy* and *Delete* under
   each. A deleted space takes its views out of sight, and they are back when it is.
+- **The three every space has.** *List*, *Board* and *Calendar* are the first tabs of every space's page: everything kept in the space, of
+  any type, the calendar by the day each is due, with how many have none below it. Nobody wrote them and nothing is stored. *Change this view* makes one the
+  space's own, in place of its own only; its first version is Nova's, so History puts that back. They keep their places and aren't
+  deleted from there.
 - **From a search.** *Save as a view* under the results of an advanced search makes a list, a board or a calendar of it, for a space
-  or, for those who may, the whole organization. A calendar is by the first date that each type the search names has, else by when
+  or, for those who may, the whole organization. A calendar is by the day each is due when each type the search names says one, else by the first date each has, else by when
   each record last changed. The widget keeps the search as it was typed (`"type": "Record", "query": "type = Task ORDER BY due"`), so
   the view lists what the search lists, for whoever opens it.
 - **As a file.** *Save as a file* on a view's page gives the file a module or an overlay ships, and *From a file* on the Views page reads
