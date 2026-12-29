@@ -80,7 +80,7 @@ def stages_of(strip: str) -> list[tuple[str, str]]:
                       r'(?:<span class="wfs-ring">)?<span class="loz[^"]*">([^<]*)</span>', strip)
 
 
-def test_the_strip_draws_the_stages_with_the_one_it_is_at_ringed_and_the_buttons_on_the_stage_they_lead_to(hub, server):
+def test_the_strip_draws_the_stages_with_the_one_it_is_at_ringed_and_the_moves_together_beside_them(hub, server):
     _in_force(hub, BRIEF)
     jo = M(hub, "jo")
     ref = f"Brief/{hub.create_record(jo, 'Brief', {'title': 'Rota'})['id']}"
@@ -91,11 +91,10 @@ def test_the_strip_draws_the_stages_with_the_one_it_is_at_ringed_and_the_buttons
     assert stages_of(strip) == [("now", "Draft"), ("future", "Review")] and "Starts here" in strip   # not the whole path
     now = strip.split('class="wfs-now"', 1)[1].split("</li>", 1)[0]
     assert 'aria-current="step"' in strip and "wfs-ring" in now and "Now: " in now
-    review = item_of(strip, "Review")
-    assert f'<form method="post" action="/records/{ref}/move" class="inline" data-quick>' in review  # the move's own button, on its stage
-    assert 'name="to" value="review"' in review and ">Send for review" in review
-    assert "Drop it" in strip.split('class="wfs-more"', 1)[1]  # a move to no stage shown has a group of its own
-    assert f'href="/records/{ref}/workflow" data-modal>View workflow</a>' in strip
+    acts = strip.split('class="wfs-acts"', 1)[1]
+    assert f'<form method="post" action="/records/{ref}/move" class="inline" data-quick>' in acts and "<button" not in item_of(strip, "Review")
+    assert 'name="to" value="review"' in acts and ">Send for review" in acts and "Drop it" in acts
+    assert f'href="/records/{ref}/workflow" data-modal>View workflow</a>' in page.split('rec-menu"', 1)[1].split("</details>", 1)[0]
     assert "wp-lifecycle" not in page and "issue-side" not in page  # no side column
     # after a move: the stage behind it is plain, the one ahead is greyed, and the one it is at is ringed
     code, _ = call(server, "POST", f"/records/{ref}/move", tok, form={"to": "review"})
@@ -103,14 +102,14 @@ def test_the_strip_draws_the_stages_with_the_one_it_is_at_ringed_and_the_buttons
     strip = strip_of(call(server, "GET", f"/records/{ref}", tok)[1])
     assert stages_of(strip) == [("past", "Draft"), ("now", "Review"), ("future", "Published")]
     assert "Starts here" not in strip and "Ends here" not in strip
-    assert "Send back" in item_of(strip, "Draft")
+    assert "Send back" in strip.split('class="wfs-acts"', 1)[1]
     assert hub.came_from(jo, ref) == "draft"
     # and the moves were not changed: made from the strip, they ask and refuse as before
     code, _ = call(server, "POST", f"/records/{ref}/move", tok, form={"to": "draft"})
     assert code == 303 and hub.records.read(*ref.split("/"))["status"] == "draft"
     strip = strip_of(call(server, "GET", f"/records/{ref}", tok)[1])                     # sent back: it came from the review, and goes there again
     assert stages_of(strip) == [("past", "Review"), ("now", "Draft"), ("future", "Review")] and "Starts here" not in strip
-    assert "Send for review" not in item_of(strip, "Review") and strip.count(">Send for review") == 1   # its button is on the way ahead
+    assert strip.count(">Send for review") == 1
     hub.move_record(jo, ref, "dropped")
     strip = strip_of(call(server, "GET", f"/records/{ref}", tok)[1])
     assert "Ends here" in strip and [k for k, _ in stages_of(strip)] == ["past", "now"]
@@ -127,7 +126,7 @@ def test_the_stages_say_how_they_stand_in_words_and_the_ringed_one_pulses_slowly
     assert strip.count('aria-current="step"') == 1
     css = assets.CSS
     assert "animation:wfs-pulse 3s" in css and "prefers-reduced-motion:reduce){.wfs-ring{animation:none}" in css
-    assert ".wfs-future>.loz{" in css and "opacity" not in css.split(".wfs-future>.loz{", 1)[1].split("}", 1)[0]  # ahead: quiet colours, not faded
+    assert ".wf-strip .wfs>li .loz{" in css and "opacity" not in css.split(".wf-strip .wfs>li .loz{", 1)[1].split("}", 1)[0]  # quiet colours, not faded
 
 
 def test_a_state_only_its_workflow_reaches_says_so_and_has_no_button(hub, server):
@@ -140,7 +139,7 @@ def test_a_state_only_its_workflow_reaches_says_so_and_has_no_button(hub, server
     strip = strip_of(page)
     published = item_of(strip, "Published")
     assert "<button" not in published and "<a class=\"btn" not in published and "by its workflow" not in strip
-    assert "<button" in item_of(strip, "Draft") and "Drop it" in strip
+    assert "Send back" in strip and "Drop it" in strip
     assert "Its workflow moves it" not in page
 
 
@@ -152,14 +151,12 @@ def test_a_move_the_viewer_may_not_make_has_no_button_and_its_reason_is_in_the_p
     hub.move_record(amara, ref, "doing")
     hub.move_record(amara, ref, "done", {"outcome": "Fixed"})  # Approve is signed, by the workshop director only
     director = strip_of(call(server, "GET", f"/records/{ref}", token(hub, "amara"))[1])
-    assert "Approve" in item_of(director, "Approved") and "<a class=\"btn" in item_of(director, "Approved")
+    assert re.search(r'<a class="btn [^>]*>Approve', director.split('class="wfs-acts"', 1)[1])
     other = next(m["id"] for m in hub.members("person") if m["id"] != "amara" and hub.may_read(m, "Job")
                  and "approved" in {x["to"] for x in hub.transition_screen(m, ref)["may_not"]})
     page = call(server, "GET", f"/records/{ref}", token(hub, other))[1]
     strip = strip_of(page)
-    approved = item_of(strip, "Approved")
-    assert "<button" not in approved and "<a class=\"btn" not in approved  # not theirs to make: no button
-    assert "by its workflow" not in approved  # and not the workflow's either: a person's move
+    assert item_of(strip, "Approved") and ">Approve<" not in strip and ">Approve…" not in strip  # not theirs to make: no button, nor a greyed one
     assert page.count('class="rw-not"') == 1 and 'class="rw-not"' not in strip
     why = call(server, "GET", f"/records/{ref}/not-allowed", token(hub, other))[1].split("data-modal-body", 1)[1]
     assert "What I can’t do here, and why" in page and "Approve" in why  # the reason is a dialog away
@@ -420,4 +417,4 @@ def test_a_record_whose_only_way_on_is_back_does_not_say_it_ends_there(hub, serv
     hub.move_record(jo, ref, "review")
     strip = strip_of(call(server, "GET", f"/records/{ref}", token(hub, "jo"))[1])
     assert stages_of(strip) == [("past", "Draft"), ("now", "Review")] and "Ends here" not in strip
-    assert "Send back" in item_of(strip, "Draft")
+    assert "Send back" in strip.split('class="wfs-acts"', 1)[1]

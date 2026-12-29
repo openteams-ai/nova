@@ -37,14 +37,14 @@ def test_a_released_document_s_strip_says_where_it_is_not_that_it_waits(dms, ser
 def test_a_wait_before_the_record_has_settled_still_says_waiting(dms, server):
     h = dms
     d = ref(doc(h, "sam", "Sharps", space(h, "Policies"), keeper="sam"))
-    code, page = call(server, "GET", f"/records/{d}", token(h, "sam"))
+    code, page = call(server, "GET", f"/records/{d}", token(h, "amara"))
     assert "Waiting for" in re.findall(r'<p class="wfs-waits">(.*?)</p>', _strip(page), re.S)[0]
 
 
 def test_who_a_document_waits_for_is_said_once_not_again_in_its_file_box(dms, server):
     h = dms
     d = ref(doc(h, "sam", "Sharps", space(h, "Policies"), keeper="sam"))
-    code, page = call(server, "GET", f"/records/{d}", token(h, "sam"))
+    code, page = call(server, "GET", f"/records/{d}", token(h, "amara"))
     assert "Waiting for" in _strip(page)
     box = page.split("rec-file-wait", 1)[1].split("</figure>", 1)[0]
     assert "It is not here yet." in box and "Waiting for" not in box            # undo: pass the strip's sentence to files_html again

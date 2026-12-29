@@ -2881,7 +2881,7 @@ def test_a_batch_names_next_only_the_state_its_work_reaches_and_its_board_has_no
     assert _stages(page) == [("past", "Being reviewed"), ("now", "Draft · Deciding on the draft"),
                              ("future", "Being researched"), ("future", "Assigning topics"), ("future", "Being redrafted")]   # kept, dropped, or another draft
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
-    assert strip.count('class="wfs-do"') == 3 and 'class="wfs-act"' not in strip    # each answer on the stage it leads to
+    assert strip.count('class="wfs-do"') == 1 and len(re.findall(r"<(?:a|button) [^>]*class=\"(?:btn )?secondary", strip)) == 3   # its three answers, together
     assert "by its workflow" not in page and 'class="wfs-next"' not in page
     rt = firm.record_type("SbirBatch")
     assert viewmod.card_states(firm, rt, []) == ["draft", "released"]
@@ -3677,7 +3677,7 @@ def test_the_batch_s_strip_shows_its_stages_in_each_of_them_and_says_what_it_wai
     got = page()
     assert [k for k, _ in _stages(got)] == ["past", "now", "future", "future", "future"]
     said = _waits(got)
-    assert said.startswith("Waiting for") and "Priya Singh" in said and "Read the review" in said and "due " in said   # who, what, when
+    assert said.startswith("Yours: ") and "Read the review" in said and "due " in said   # who (the reader), what, when
     decide(firm, "priya", ref, "sbir-batch", "look", "keep")
     got = page()
     assert _stages(got) == [("past", "Deciding on the draft"), ("now", "Draft · Assigning topics"), ("future", "Released")]   # no researcher here: the last stage it waited in

@@ -1029,8 +1029,10 @@ def test_with_two_open_steps_each_steps_moves_sit_under_a_line_that_names_it(tre
     revise, supply = "Write the revision and send it for review", "Supply the values for the document&#x27;s fields"
     groups = re.findall(r'<div class="wfs-act wfs-step" role="group" aria-label="([^"]*)"><span class="wfs-k">([^<]*)</span>(.*?)</div>',
                         strip, re.S)
-    assert [(a, k) for a, k, _ in groups] == [(supply, supply)]    # the title is text, not only a label; the other step's move is on its stage
-    assert "Fill in its fields…" in groups[0][2] and "Send for review…" not in groups[0][2] and revise not in groups[0][2]
+    assert sorted((a, k) for a, k, _ in groups) == sorted([(revise, revise), (supply, supply)])   # the title is text, not only a label
+    by = {a: body for a, _, body in groups}
+    assert "Send for review…" in by[revise] and "Send for review" not in by[supply]
+    assert "Fill in its fields…" in by[supply] and "Fill in" not in by[revise]
     assert "Discard draft" not in strip
     assert "Other moves" not in strip
 
