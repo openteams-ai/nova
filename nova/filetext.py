@@ -98,7 +98,8 @@ def extension(name: str) -> str:
     return n.rsplit(".", 1)[-1].lower() if "." in n else ""
 
 
-def _xml(zf: zipfile.ZipFile, member: str):
+def part(zf: zipfile.ZipFile, member: str) -> bytes | None:
+    """One XML part of an archive, or None: not there, over :data:`MAX_XML`, or with a DTD or an entity of its own."""
     try:
         info = zf.getinfo(member)
     except KeyError:
@@ -107,10 +108,13 @@ def _xml(zf: zipfile.ZipFile, member: str):
         return None
     with zf.open(info) as fh:
         raw = fh.read(MAX_XML + 1)
-    if len(raw) > MAX_XML or b"<!DOCTYPE" in raw[:4096] or b"<!ENTITY" in raw:
-        return None
+    return None if len(raw) > MAX_XML or b"<!DOCTYPE" in raw[:4096] or b"<!ENTITY" in raw else raw
+
+
+def _xml(zf: zipfile.ZipFile, member: str):
+    raw = part(zf, member)
     try:
-        return ET.fromstring(raw)
+        return ET.fromstring(raw) if raw is not None else None
     except ET.ParseError:
         return None
 
@@ -590,16 +594,28 @@ def _pptx_marks(zf: zipfile.ZipFile) -> _Budget | None:
     return out if out.content else None
 
 
+def _target(ext: str, ctype: str) -> tuple[str, str] | None:
+    """What the document converter is asked to make of this kind of file so that its words are read, and the extension it is
+    sent under; None for a kind Nova reads itself, and where no converter is set up."""
+    if ext in ODF or ext == "docx":
+        return None
+    from .integrations import convert
+    return convert.convert_target(ext, ctype) if convert.convert_url() else None
+
+
+def converted_to(name: str, content_type: str = "") -> str:
+    """The format the document converter is asked for so that this kind of file's words are read ("ods"), or ""."""
+    return (_target(extension(name), content_type) or ("",))[0]
+
+
 def _converted(data: bytes, ext: str, ctype: str) -> tuple[bytes, str] | None:
     """The file made OpenDocument (or a PDF) by the document converter, as ``(bytes, extension)``, when one is configured
     and the file is a kind it reads and Nova does not read itself (or reads less well: a spreadsheet or a
     deck); None otherwise, and when the conversion fails (it is logged there): the caller then reads the file itself."""
-    if ext in ODF or ext == "docx" or data[:5] == b"%PDF-":
+    target = _target(ext, ctype) if data[:5] != b"%PDF-" else None
+    if target is None:
         return None
     from .integrations import convert
-    target = convert.convert_target(ext, ctype)
-    if target is None or convert.convert_url() is None:
-        return None
     out = convert.convert(data, target[1], target[0])
     return (out, target[0]) if out is not None else None
 

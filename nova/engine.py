@@ -6755,7 +6755,7 @@ class Engine:
             from .models import WITHHELD
             return {**facts, "withheld": WITHHELD}
         hub.note_view(member, ref, how="file")
-        text = filetext.text_of(data, att.get("name") or "", ctype)
+        text = hub.file_words(att["blob"], data, att.get("name") or "", ctype)
         pages = filetext.scanned_pages(data) if text is None else 0
         return {**facts, "text": text, "picture": filetext.picture_type(data, ctype), **({"pages": pages} if pages else {})}
 

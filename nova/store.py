@@ -1089,6 +1089,12 @@ class Store:
         if add:
             self.db["files.files"].update_one({"_id": file_id}, {"$addToSet": add})
 
+    def note_unread(self, file_id: str, note: dict | None) -> None:
+        """Keep on a file, or take off it, that its words could not be read (``Hub.file_words``). Outside any transaction, as
+        ``note_file`` is: it says how the last reading went, whatever became of the write that asked for it."""
+        self.db["files.files"].update_one({"_id": file_id}, {"$set": {"metadata.unread": note}} if note
+                                          else {"$unset": {"metadata.unread": ""}})
+
     def get_file(self, file_id: str) -> tuple[bytes, dict] | None:
         meta = self.file_meta(file_id)
         if meta is None:

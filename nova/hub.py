@@ -49,6 +49,7 @@ from . import workflows as wfmod
 from .authz import Authorizer, LocalAuthorizer, OLDER_NAMES, SCHEME_RELATIONS, newer
 from .contract import TooOldToRun, check_still_runs
 from .db import Database, open_database, utcnow
+from .integrations import convert
 from .store import ASC, DESC, OWN_LOAD, RUNS_NEWEST
 from .catalog import CatalogMixin, lifecycle_fit
 from .credentials import CredentialsMixin
@@ -7631,6 +7632,46 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return data, {"name": named.get("name") or blob[:12], "contentType": meta.get("contentType")
                       or "application/octet-stream", "size": len(data)}
 
+    def file_words(self, blob: str, data: bytes, name: str = "", content_type: str = "", read=filetext.text_of):
+        """What ``read`` (``filetext.text_of``, or ``blocks_of``) makes of the kept file ``blob``. When the document converter
+        was asked for it and gave nothing, that is noted on the file: ``unread``, ``{why, at, until, words}``, ``words`` whether
+        Nova read it some other way (an .xlsx). Its records then say so (:meth:`unread`), and after a timeout no process sends
+        it to the converter again before ``until``. A reading that succeeds takes the note off."""
+        to = filetext.converted_to(name, content_type)
+        if not to:
+            return read(data, name, content_type)
+        note, now = (self.db.file_meta(blob) or {}).get("unread") or {}, clock.instant()
+        left = (datetime.fromisoformat(note["until"]) - now).total_seconds() if note.get("until") else 0
+        if left > 0:                  # it is not sent, whichever process found that out: what is known of it stands
+            convert.hold(blob, to, left, note["why"])
+            return read(data, name, content_type)
+        convert.forget(blob)          # nothing keeps it from being sent, or someone asked for it to be tried again
+        got = read(data, name, content_type)
+        why = convert.failed(blob, to)
+        if why == "timeout" or (why and not got):
+            until = (now + timedelta(seconds=convert.STALLED_FOR)).isoformat() if why == "timeout" else ""
+            self.db.note_unread(blob, {"why": why, "at": utcnow(), "until": until, "words": bool(got)})
+        elif note:
+            self.db.note_unread(blob, None)
+        return got
+
+    def unread(self, att: dict) -> dict | None:
+        """The note on an attachment whose words could not be read the last time they were asked for (:meth:`file_words`), so
+        neither a search nor an agent has them; None when they were, or were never asked for."""
+        if not filetext.converted_to(str(att.get("name") or ""), str(att.get("contentType") or "")):
+            return None
+        note = (self.db.file_meta(str(att.get("blob") or "")) or {}).get("unread")
+        return note if note and not note.get("words") else None
+
+    def read_again(self, member: dict, ref: str, blob: str) -> bool:
+        """Read a file's words now, whatever became of them before, for a member who may read it: whether they were read."""
+        data, meta = self.read_file(member, ref, blob)
+        self.db.note_unread(blob, None)
+        got = self.file_words(blob, data, meta["name"], meta["contentType"])
+        for row in self.db.source_docs.find({"blob": blob}):   # the index of an agent's sources reads it again too
+            self.db.source_docs.replace({**row, "at": ""})
+        return bool(got)
+
     def _reads_file_in(self, member: dict, ref: str, blob: str, *, but_model: bool = False) -> bool:
         """Whether the member may read the file through the record ``ref``: they read that record's class, and some
         version of it, as a subject's directive lets them see it, names the file (``read_file``'s rule). ``but_model``:
@@ -7667,7 +7708,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not (isinstance(att, dict) and _SHA256.fullmatch(str(att.get("blob") or ""))):
                 continue
             got = self.db.get_file(att["blob"])
-            words = filetext.text_of(got[0], att.get("name") or "", att.get("contentType") or got[1].get(
+            words = self.file_words(att["blob"], got[0], att.get("name") or "", att.get("contentType") or got[1].get(
                 "contentType") or "") if got else None
             if words:
                 out[f["path"]] = (att["blob"], words[:f["max_length"]] if f.get("max_length") else words)

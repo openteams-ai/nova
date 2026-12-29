@@ -1,16 +1,20 @@
 """Collabora reading office files for agents: a fake convert-to server on 127.0.0.1, results read by the OpenDocument
 reader (so sheets and slides keep their headings), failures falling back to the readers Nova has itself."""
+import hashlib
 import http.server
 import io
+import os
 import threading
 import zipfile
 
 import pytest
 
 from dmslib import collabora as cool
-from nova import filetext, pdf, sources
+from nova import filetext, office_write, pdf, sources
 from nova.integrations import convert as conv
 from test_filetext_office import deck, small_xlsx, slide
+
+REAL = os.environ.get("NOVA_TEST_COLLABORA_URL", "").strip()
 
 NS = ('xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
       'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
@@ -58,10 +62,11 @@ ODT = odf("odt", "<office:text><text:h text:outline-level=\"1\">Letter</text:h><
 
 
 class Fake:
-    """A convert-to server: ``results`` maps the target format to the bytes it answers with."""
+    """A convert-to server: ``results`` maps the target format to the bytes it answers with. A file that holds ``stuck`` is
+    answered only when the test is over."""
 
-    def __init__(self, results: dict, status: int = 200, delay: float = 0.0):
-        self.results, self.status, self.delay, self.requests = results, status, delay, []
+    def __init__(self, results: dict, status: int = 200, delay: float = 0.0, stuck: bytes = b""):
+        self.results, self.status, self.delay, self.requests, self.stuck = results, status, delay, [], stuck
         self.release = threading.Event()  # set at the end: a delayed answer is let go then, not by a clock
         outer = self
 
@@ -70,7 +75,7 @@ class Fake:
                 n = int(self.headers.get("Content-Length") or 0)
                 outer.requests.append({"path": self.path, "type": self.headers.get("Content-Type", ""),
                                        "body": self.rfile.read(n)})
-                outer.release.wait(outer.delay)
+                outer.release.wait(30.0 if outer.stuck and outer.stuck in outer.requests[-1]["body"] else outer.delay)
                 target = self.path.rsplit("/", 1)[-1]
                 data = outer.results.get(target, b"")
                 try:
@@ -169,6 +174,94 @@ def test_a_timeout_falls_back_and_is_logged(fake, monkeypatch, caplog):
     with caplog.at_level("WARNING", logger="nova.collabora"):
         assert filetext.text_of(deck_bytes, "secret-plans.pptx") == "Slide 1: Native\nwords"
     assert [r.getMessage() for r in caplog.records] == ["Collabora could not convert a .pptx file (timeout)"]
+
+
+def test_a_file_that_stalled_the_converter_is_not_sent_again_for_a_while_and_stops_no_other(fake, monkeypatch):
+    f = fake({"odt": ODT}, stuck=b"STUCK")
+    monkeypatch.setattr(conv, "CONVERT_TIMEOUT", 0.2)
+    stuck, sha = b"STUCK old words", hashlib.sha256(b"STUCK old words").hexdigest()
+    assert filetext.text_of(stuck, "a.doc") is None and conv.failed(sha, "odt") == "timeout"
+    monkeypatch.setattr(conv, "CONVERT_TIMEOUT", 20.0)
+    assert filetext.text_of(b"other old words", "b.doc") == "Letter\nDear all"       # the next file is sent and read
+    assert filetext.text_of(stuck, "a.doc") is None and filetext.blocks_of(stuck, "renamed.doc") is None
+    assert len(f.requests) == 2                                                       # the stuck one was sent once
+    f.stuck = b""
+    conv.forget(sha)                                                                  # asked for by a person
+    assert filetext.text_of(stuck, "a.doc") == "Letter\nDear all" and conv.failed(sha, "odt") == ""
+    f.stuck = b"STUCK"
+    monkeypatch.setattr(conv, "CONVERT_TIMEOUT", 0.2)
+    monkeypatch.setattr(conv, "STALLED_FOR", 0.0)                                     # and once the while is over
+    assert filetext.text_of(stuck, "a.doc") is None and filetext.text_of(stuck, "a.doc") is None
+    assert len(f.requests) == 5
+
+
+def test_an_answer_that_is_an_error_is_no_reason_to_wait(fake):
+    f = fake({}, status=503)
+    assert filetext.text_of(b"old", "a.doc") is None and filetext.text_of(b"old", "a.doc") is None
+    assert len(f.requests) == 2 and conv.failed(hashlib.sha256(b"old").hexdigest(), "odt") == "HTTP 503"
+
+
+# ---------------------------------------------------------------------------------- a Word file that ends in a table
+W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+TABLE = "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Spade</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+SECT = '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>'
+ADDED = f'<p xmlns="{W}"/>'
+
+
+def word(body: str, head: str = '<?xml version="1.0" encoding="UTF-8"?>') -> bytes:
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("word/document.xml", f'{head}<w:document xmlns:w="{W}"><w:body>{body}</w:body></w:document>'.encode())
+        z.writestr("word/styles.xml", "<kept/>")
+    return b.getvalue()
+
+
+def body_of(data: bytes) -> str:
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        assert z.read("word/styles.xml") == b"<kept/>"
+        return z.read("word/document.xml").decode().split("<w:body>")[1].split("</w:body>")[0]
+
+
+@pytest.mark.parametrize("before, after", [
+    (TABLE, SECT), (TABLE, ""), ("<w:p/>" + TABLE + TABLE, SECT),
+    (TABLE + '<w:bookmarkEnd w:id="1"/>', SECT),                                             # a mark is no paragraph
+    (f"<w:sdt><w:sdtContent>{TABLE}</w:sdtContent></w:sdt>", SECT),                          # nor is the control around it
+    ("<w:p><w:r><w:t>Été</w:t></w:r></w:p>" + TABLE, SECT),                                  # (bytes are counted, not letters)
+])
+def test_a_word_file_that_ends_in_a_table_is_given_the_paragraph_word_would_have_written(before, after):
+    assert body_of(conv.with_last_paragraph(word(before + after))) == before + ADDED + after
+
+
+@pytest.mark.parametrize("data", [
+    word(TABLE + "<w:p/>" + SECT), word("<w:p/>"), word(""), word(SECT),
+    word(TABLE.replace("</w:tc>", TABLE + "</w:tc>") + "<w:p/>"),                            # a cell's own table is not the body's end
+    word(TABLE, head='<?xml version="1.0" encoding="ISO-8859-1"?>'),
+    word(TABLE, head='<!DOCTYPE x>'), word(TABLE + "</w:p>"), b"not a zip", b""])
+def test_any_other_file_is_sent_as_it_is(data):
+    assert conv.with_last_paragraph(data) is data
+
+
+def test_only_the_copy_that_is_sent_is_given_the_paragraph(fake):
+    f, data = fake({"odt": ODT}), word(TABLE + SECT)
+    for name in ("a.docm", "a.dotx"):
+        assert filetext.text_of(data, name) == "Letter\nDear all"
+    assert filetext.text_of(data, "a.doc") == "Letter\nDear all"                             # (not one of Word's zipped kinds)
+    sent = [r["body"].split(b"\r\n\r\n", 1)[1].rsplit(b"\r\n--", 1)[0] for r in f.requests]
+    assert [body_of(s) for s in sent] == [TABLE + ADDED + SECT, TABLE + ADDED + SECT, TABLE + SECT]
+    assert filetext.text_of(data, "a.docx", "application/msword") == "Spade" and len(f.requests) == 3   # Nova reads a .docx itself, whatever it is said to be
+
+
+@pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
+def test_a_real_collabora_makes_text_of_a_word_file_that_ends_in_a_table():
+    """Sent as it is, this one never comes back (CODE 26.04.5.2 and 26.04.7.1; only the conversion to text does that)."""
+    b = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(office_write.docx("Tools", [("p", "In the shed:")]))) as src, zipfile.ZipFile(b, "w") as z:
+        for i in src.infolist():
+            data = src.read(i)
+            z.writestr(i, data.replace(b"<w:sectPr", TABLE.encode() + b"<w:sectPr", 1) if i.filename == "word/document.xml" else data)
+    assert conv.with_last_paragraph(b.getvalue()) != b.getvalue()
+    words = conv.convert(b.getvalue(), "docx", "txt", url=REAL, timeout=30)
+    assert words and "Spade" in words.decode() and "In the shed:" in words.decode()
 
 
 def test_unreachable_collabora_is_not_asked_again_for_a_while(monkeypatch, caplog):

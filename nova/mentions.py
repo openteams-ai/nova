@@ -517,9 +517,9 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             out["why"] = "the record does not hold this file now"
             return out
         data, meta = self.hub.read_file(member, ref, a["blob"])
-        if as_open:
-            data = self._open_copy(member, ref, field, a) or data
-        text = filetext.text_of(data, name, a.get("contentType") or meta.get("contentType") or "")
+        ctype = a.get("contentType") or meta.get("contentType") or ""
+        copy = self._open_copy(member, ref, field, a) if as_open else None
+        text = filetext.text_of(copy, name, ctype) if copy else self.hub.file_words(a["blob"], data, name, ctype)
         out["blob"] = a["blob"]
         if text is None:
             return out

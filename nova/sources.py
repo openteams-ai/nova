@@ -444,8 +444,9 @@ def _blocks(hub, d: dict):
     if got is None:
         return None, "the file is not in the store"
     data, meta = got
-    out = filetext.blocks_of(data, d["name"], d.get("contentType") or meta.get("contentType") or "")
-    return (out, "") if out else (None, "it has no words Nova can read (a picture or a scan)")
+    out = hub.file_words(d["blob"], data, d["name"], d.get("contentType") or meta.get("contentType") or "", filetext.blocks_of)
+    return (out, "") if out else (None, "its words could not be read" if hub.unread(d) else
+                                  "it has no words Nova can read (a picture or a scan)")
 
 
 RETRY_EMPTY = 300.0  # seconds before a file that had no words is read again, when the converter could now read it
