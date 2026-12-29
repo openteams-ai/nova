@@ -149,8 +149,9 @@ class UpgradesMixin:
         self.sync_modules()   # what another process put into force comes first: a change goes on with what it began with
         tally = None
         try:
-            # (the records Nova keeps of the definitions are as many as the definitions it writes, which are not counted either)
-            with self._definitions_change(), self.db.at_most(self.ONE_STEP, self.ONE_STEP_SECONDS, but=map(type_of, self._kinds_kept())) as tally:
+            # (the records Nova keeps of the definitions are as many as the definitions it writes, which are not counted either; nor is a module's own)
+            kept = [*map(type_of, self._kinds_kept()), *([modules.id] if (modules := self.module_record_type()) is not None else [])]
+            with self._definitions_change(), self.db.at_most(self.ONE_STEP, self.ONE_STEP_SECONDS, but=kept) as tally:
                 return self._changed_whole(change, actor, args, kw)
         except Exception as exc:
             if tally is None or not (tally.over or tally.late and is_transient(exc)):   # (or MongoDB ended it, on a machine slower still)

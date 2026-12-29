@@ -214,8 +214,8 @@ def test_the_upgrade_moves_the_definitions_and_the_work_goes_on(tmp_path, module
     finished, run2 = start(h, "Too loud")
     do(h, run2, "answer", "lee", {"note": "Moved"})
     room = h.create_record(lee, "Room", {"name": "Blue", "quiet": True})
-    # all but the definitions' own records, and the view, which has another id afterwards and so is made again under it
-    ours = lambda rows: {r["_id"]: r for r in rows if r["type"] not in {*h.definition_types(), "View"}}  # noqa: E731
+    # all but the records Nova keeps of the definitions and the modules, and the view, which has another id afterwards and so is made again under it
+    ours = lambda rows: {r["_id"]: r for r in rows if r["type"] not in {*h.fixed_types(), "View"}}  # noqa: E731
     records = ours(h.db.records.find({}))
     for t in (first, finished):   # which workflow a ticket follows is all that is written of it: the same one, by the name it has now
         r = records[f"Ticket/{t['id']}"]
