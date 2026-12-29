@@ -250,6 +250,7 @@ def test_a_document_whose_work_opens_again_after_its_package_came_back_is_not_sa
         assert "Walk it from" not in staged and "Taken under control" not in staged and "you may not see" not in staged, who
 
 
+@pytest.mark.integration   # a browser
 def test_on_a_phone_the_words_of_a_line_begin_beside_its_icon(dms):
     h = dms
     p, _ = reviewed(h)
