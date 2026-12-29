@@ -139,8 +139,9 @@ class ViewPages:
         if any(w["kind"] == "picture" for w in v.widgets):   # a picture is one record here, which most spaces do not hold: neither a file nor a copy takes it
             acts.remove(self.view_file_link(v.id))
             copy = ""
-        return (f'{said}{self.view_of_html(req, me, v, v.space, keep={"tab": f"view-{v.id}"})}'
-                f'<p class="muted small">Some records may not be shown.</p>'   # of every space's view, so that the line itself says nothing
+        # of every space's view, so that the line itself says nothing; a picture says it of itself
+        some = "" if v.widgets and all(w["kind"] == "picture" for w in v.widgets) else '<p class="muted small">Some records may not be shown.</p>'
+        return (f'{said}{self.view_of_html(req, me, v, v.space, keep={"tab": f"view-{v.id}"})}{some}'
                 f'<div class="filters view-acts">{"".join(acts)}{copy}</div>')
 
     def views_in_spaces(self, me, limit: int = 500) -> str:

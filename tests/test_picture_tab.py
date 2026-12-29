@@ -69,6 +69,7 @@ def test_a_picture_is_a_tab_of_its_own_space_for_who_may_open_it(tabs):
         "amara": ["written"], "liam": ["written"], "rana": [], "jo": []}
     seen = tabs.page("liam")
     assert f'<h2><a href="/records/{ref}">What is written</a></h2>' in seen and "Write the pages" in seen and "Book the hall" not in seen
+    assert seen.count("Some records may not be shown.") == 1   # the picture says it, and the tab not once more
     for who in ("rana", "jo"):
         assert not re.search("tab=view-written|>Written<|<h2><a[^>]*>What is written", tabs.page(who))   # no tab, and nothing of it in its place
     assert tabs.own("amara", tabs.fair) == [] and "tab=view-written" not in tabs.page("amara", tabs.fair)
