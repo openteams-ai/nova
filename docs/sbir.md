@@ -182,6 +182,7 @@ come back as new. Runs of a month started close together are collected one after
 the topics, and a later one what is new since (none: it closes by itself, as No new topics). A batch whose work was cancelled is not collected.
 
 SBIR.gov's file writes `BOTH` for a topic open to both programs, or to both phases. Nova says "SBIR and STTR" and "Phase I and II" wherever a person or an agent reads it, and counts the topic for each program.
+A submission of a topic open to both phases is a Phase I proposal: its template, its criteria, and what its research and its analyst are told the solicitation asks for are those of Phase I.
 
 A lead who has the topics already attaches the file to the batch's Export field **before** they are collected: the batch then holds what the file holds, and SBIR.gov is not asked.
 It is the way in for a topic SBIR.gov does not list yet, such as one in pre-release. A file that cannot be read says why on the batch, which then waits for another.

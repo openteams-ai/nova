@@ -215,6 +215,8 @@ def test_limits_portal_and_headings():
     assert L.limits_for(PROFILE, "2")["pages"] == {"Technical Proposal": 35}
     assert L.portal_for(PROFILE, "I") == [{"heading": "Technical Abstract", "guidance": "Summary Limit: 250 words."}]
     assert L.portal_for(PROFILE, "II") == []
+    for said in ("BOTH", "Phase I and II", None):   # a topic open to both phases, or one that names none, is answered with a Phase I proposal
+        assert L.limits_for(PROFILE, said) == L.limits_for(PROFILE, "I") and L.portal_for(PROFILE, said) == L.portal_for(PROFILE, "I"), said
     ok = ["I. Identification", "II. Technical Objectives", "Other"]
     assert L.heading_problems(PROFILE, "I", ok) == []
     assert L.heading_problems(PROFILE, "I", ["Technical Objectives"]) == ["The solicitation asks for the section “Identification and Significance”, which the template does not have."]
@@ -235,6 +237,8 @@ def test_the_criteria_are_drafted_with_the_profile_and_kept_by_phase(sol):
     got = lib(h).criteria_for(h, lib(h).profile_for(h, "DEMO-2027-01"), "Phase II")
     assert [(c["name"], c["weight"]) for c in got["criteria"]] == [("Results of Phase I", 60), ("Commercial potential", 40)]
     assert got["weights"] == "solicitation" and "solicitation's own" in got["said"]
+    both = lib(h).criteria_for(h, lib(h).profile_for(h, "DEMO-2027-01"), "BOTH")   # as SBIR.gov's file names the phase of most topics
+    assert [c["name"] for c in both["criteria"]] == ["Technical merit", "The team"]
 
 
 def test_two_criteria_that_count_the_same_share_an_order(sol):

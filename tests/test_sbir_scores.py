@@ -317,7 +317,9 @@ def test_what_does_not_fit_the_models_window_is_cut_and_said_on_the_page(filled,
 def test_what_the_solicitation_asks_is_cut_past_its_cap_and_said(filled, monkeypatch):
     h = filled
     monkeypatch.setattr(S(h), "RULES_CAP", 60)
-    text, cut = S(h).rules_of(h, read(h, h.ref))
+    said = S(h).rules_of(h, read(h, h.ref))
+    assert S(h).rules_of(h, {**read(h, h.ref), "phase": "BOTH"}) == said     # a topic of both phases: what is asked of Phase I
+    text, cut = said
     assert "(cut:" in text and "Only the first part" in cut
     assert S(h).provide_documents(h.engine, begin_run(h), None, None)["not_shown"] == [cut]
 

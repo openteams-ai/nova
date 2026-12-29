@@ -104,6 +104,16 @@ def test_a_topic_open_to_both_programs_and_both_phases_says_so_in_words_and_coun
     assert lib.summary.programs_of([{"program": "BOTH"}]) == "SBIR, STTR"   # a batch that was collected before
 
 
+def test_a_submission_of_a_topic_of_both_phases_is_a_phase_i_proposal_in_its_documents_and_in_its_research(firm, monkeypatch):
+    lib = firm._lib
+    known = lambda **row: lib.assign.known_values(firm, row, "").get("program_phase")   # noqa: E731
+    assert known(program="BOTH", phase="BOTH") == known(program="SBIR and STTR", phase="Phase I and II") == "SBIR and STTR Phase I"
+    assert known(program="STTR", phase="Phase II") == "STTR Phase II" and known(program="SBIR") == "SBIR"
+    asks = [{"phase": "I", "order": 1, "heading": "Problem"}, {"phase": "II", "order": 1, "heading": "Results"}]
+    monkeypatch.setattr(lib.solicitation, "profile_for", lambda *a: {"sections": asks})
+    assert [lib.dossier._required(firm, {"phase": p}) for p in ("BOTH", "Phase II")] == [["Problem:"], ["Results:"]]
+
+
 def test_the_agency_s_address_and_the_close_date_reach_the_rows_and_a_topic_number_two_agencies_share_stays_two_rows(firm):
     src = firm._lib.source
     sols = narrowed(firm)

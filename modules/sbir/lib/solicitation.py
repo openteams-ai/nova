@@ -280,8 +280,16 @@ def profile_for(hub, solicitation_number):
     return max(rows, key=lambda r: str(r.get("id"))) if rows else None
 
 
+def asked_phase(said) -> str:
+    """The phase a submission is made for, ``I``, ``II`` or ``III``, from how its topic names it ("Phase I", "I", "1", "PHASE II"). A topic
+    open to both phases (SBIR.gov's file says BOTH), or one that names none, is answered with a Phase I proposal: its template is
+    found so, and what the solicitation asks of Phase I is asked of it. A profile's own row names one phase (``phase_of``), or is refused."""
+    m = re.search(r"(?:^|[^a-z0-9])(iii|ii|i|3|2|1)(?![a-z0-9])", " ".join(str(said or "").split()).casefold())
+    return {"iii": "III", "3": "III", "ii": "II", "2": "II"}.get(m.group(1) if m else "", "I")
+
+
 def _rows(profile, table, phase):
-    ph = phase_of(phase)
+    ph = asked_phase(phase)
     rows = [r for r in (profile or {}).get(table) or [] if phase_of(r.get("phase")) == ph]
     return sorted(rows, key=lambda r: r.get("order") or 0) if table in ("sections", "criteria") else rows
 

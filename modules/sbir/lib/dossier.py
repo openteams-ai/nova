@@ -126,7 +126,7 @@ def _by_area(rows: list[str], listed: list[dict]) -> dict[str, str]:
 def _required(hub, pkg: dict) -> list[str]:
     """What the solicitation's approved profile asks of the submission's phase, one row for each section."""
     lb = _lb()
-    profile, phase = lb.solicitation.profile_for(hub, pkg.get("solicitation_number")), lb.solicitation.phase_of(pkg.get("phase"))
+    profile, phase = lb.solicitation.profile_for(hub, pkg.get("solicitation_number")), lb.solicitation.asked_phase(pkg.get("phase"))
     rows = [r for r in (profile or {}).get("sections") or [] if lb.solicitation.phase_of(r.get("phase")) == phase]
     return [_one(f"{r.get('heading')}: {r.get('guidance') or ''}" + (f" (at most {r['max_words']} words)" if r.get("max_words") else ""))
             for r in sorted(rows, key=lambda r: r.get("order") or 0)]

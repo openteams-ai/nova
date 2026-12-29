@@ -100,7 +100,7 @@ def rules_of(hub, pkg: dict) -> tuple[str, str]:
     if not profile:
         return "The solicitation has no approved profile here, so what it asks for beyond the topic is not known.", ""
     same = lambda table: [{k: v for k, v in r.items() if k != "phase" and v not in (None, "")} for r in profile.get(table) or []   # noqa: E731
-                          if lb.solicitation.phase_of(r.get("phase")) == lb.solicitation.phase_of(phase)]
+                          if lb.solicitation.phase_of(r.get("phase")) == lb.solicitation.asked_phase(phase)]
     asked = {**{k: profile[k] for k in ("title", "max_proposals", "font", "font_size", "font_size_max", "margins_in", "header") if profile.get(k)},
              **{t: rows for t in ("sections", "page_limits", "portal_parts", "options") if (rows := same(t))}}
     text = json.dumps(asked, ensure_ascii=False, indent=1, default=str)

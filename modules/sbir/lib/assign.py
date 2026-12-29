@@ -10,10 +10,7 @@ submission is written into its row, and the edge's ``sbir.write-table`` then wri
 column. The submission's own workflow starts at once, at its "Finding the template" state: ``sbir.use-template`` makes its documents
 from the released template of its agency and phase, or the submission waits in "Template missing" for a person (``act_use_template``)."""
 
-import re
-
 from nova import schema
-
 
 NOT_ACCEPTED = "Not accepted, the batch is still open."
 
@@ -52,9 +49,8 @@ def find_agency(hub, said, branch=None) -> str | None:
 
 # ------------------------------------------------------------------------------------------------ the template of a topic
 def phase_of(said) -> str:
-    """``I``, ``II`` or ``III`` from how a topic row names its phase ("Phase I", "I", "1", "PHASE II"); a row with none is Phase I."""
-    m = re.search(r"(?:^|[^a-z0-9])(iii|ii|i|3|2|1)(?![a-z0-9])", _one(said).casefold())
-    return {"iii": "III", "3": "III", "ii": "II", "2": "II"}.get(m.group(1) if m else "", "I")
+    """The phase of the submission made for a topic, from how its row names it (``solicitation.asked_phase``)."""
+    return _lb().solicitation.asked_phase(said)
 
 
 def _chain(hub, ref) -> list[str]:
@@ -143,9 +139,10 @@ def known_values(hub, row: dict, sme: str) -> dict:
     closes and the SME's name. ``row``: the topic's row of the batch; ``sme``: the member id of the person it is assigned to. A value
     Nova does not know is left out, for the analyst agent to fill or mark."""
     who = (hub.db.members.get(sme) or {}) if sme else {}
+    phase = f"Phase {phase_of(row['phase'])}" if row.get("phase") else ""
     words = {"topic_number": row.get("topic_number"), "topic_title": row.get("title"),
              "agency": row.get("agency"), "solicitation_number": row.get("solicitation_number"),
-             "program_phase": _one(f"{row.get('program') or ''} {row.get('phase') or ''}"),
+             "program_phase": _one(f"{_lb().source.said(row, 'program')} {phase}"),
              "close_date": row.get("close_date"), "sme": who.get("name") or sme}
     return {k: _one(v) for k, v in words.items() if v not in (None, "") and _one(v)}
 
