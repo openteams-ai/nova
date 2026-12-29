@@ -111,8 +111,7 @@ def saying(rt, tabs: list[dict], rec: dict, by_hand=()) -> list[dict]:
     """Those of a page's ``tabs`` (:func:`page_tabs`) that say something of the record ``rec``: with a field it shows that holds
     something, that says what being empty means (``empty``), or that whoever reads it can fill in now (``by_hand``, by name)."""
     def says(f) -> bool:
-        return schema.shows(rt, f, rec) and (bool(f.get("empty")) or f["name"] in by_hand or any(
-            v not in (None, "", [], {}) for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with")))))
+        return schema.shows(rt, f, rec) and (bool(f.get("empty")) or f["name"] in by_hand or schema.holds(rec, f))
     return [t for t in tabs if any(says(rt.field(n)) for n in t["fields"])]
 
 

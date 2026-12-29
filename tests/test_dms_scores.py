@@ -1,13 +1,15 @@
 """Scores and suggestions on a document package (dms 85, ``modules/dms/lib/scores.py``): a passage counts only when the document says it, a
 suggestion only at a place that is there, an agent may act only on what an agent wrote, the total is worked out from the weights, at most
 ten suggestions are kept with the wrong statements first, and the package's page shows it as an estimate. Everything is invented."""
+import json
 import re
 
 import pytest
 
 from conftest import M, tree_org
+from nova import reach as reachmod
 from dmslib import filecomments
-from dmstree import NOVA, doc, read, ref, release, space, template
+from dmstree import NOVA, decide, doc, in_force, read, ref, release, space, template
 from test_dms_fill_comments import attach
 from test_dms_required_fields import dlib, docs_of, file_of
 from test_dms_templates import document_xml, dotx, para, sdt
@@ -76,7 +78,8 @@ def held(h, pkg):
 
 
 def panel(h, pkg, name, who="sam"):
-    return h.pack.panels[name]["show"](h, M(h, who), pkg, read(h, pkg))
+    """A card, as the page of a package has it until the type in force says the same in fields: the record without them."""
+    return h.pack.panels[name]["show"](h, M(h, who), pkg, {k: v for k, v in read(h, pkg).items() if k not in dlib(h).scores.SAID})
 
 
 def idea(k, place="The Approach", kind="better", gain="some", who="person", change="Say how many trains a day."):
@@ -336,21 +339,146 @@ def test_the_packages_page_shows_the_score_as_an_estimate_and_links_each_suggest
     save(h, pkg)
     close(h, pkg)
     status, html = call(server, "GET", f"/records/{pkg}", token(h, "sam"))[:2]
-    assert status == 200 and "An agent&#x27;s estimate, not a prediction" in html and "3 of 5" in html and "No &lt;b&gt;numbers" in html
-    card = html.split("<h2>Suggestions</h2>", 1)[1].split("</section>", 1)[0]
-    assert re.search(rf'href="[^"]*(?:{re.escape(at)}|{re.escape(k)})', card) and "Say how many trains a day." in card and "For a person" in card
+    assert status == 200 and "An agent&#x27;s estimate, not a prediction" in html and '3.0 <span class="unit">of 5</span>' in html and "No &lt;b&gt;numbers" in html
+    assert "<h2>Score</h2>" not in html and "<h2>Suggestions</h2>" not in html                              # its fields say it: no card does
+    row = html.split("scope=colgroup>Suggestions</th>", 1)[1].split("</table>", 1)[0]
+    assert re.search(rf'href="[^"]*(?:{re.escape(at)}|{re.escape(k)})', row) and "Say how many trains a day." in row and "A person" in row
     form = call(server, "GET", f"/records/{pkg}?edit=1", token(h, "sam"))[1]
-    assert 'name="assessment"' not in form
+    assert not any(f'name="{n}"' in form for n in ("assessment", *dlib(h).scores.SAID))
+
+
+# ------------------------------------------------------------------------------------------------ the fields that take the cards' place
+def two_rounds(h, pkg):
+    """A full review, what was done about it, and the score after the changes: the second criterion went down."""
+    k, S = key(h, pkg), dlib(h).scores
+    start(h, pkg, ("Merit", 3), ("Team", 1), checks=["Claims"], said="The weights are invented.")
+    save(h, pkg, 3, why="No numbers.", passages=[f"{k} | The Approach {RAIL}"], suggestions=[idea(k, "theme", who="agent"), idea(k, "The Team", "wrong", "level", change="Name the crane.")])
+    save(h, pkg, 4)
+    save(h, pkg)
+    close(h, pkg)
+    first = same_as_the_cards(h, pkg)
+    S.set_done(h, NOVA, pkg, {2: (True, "Said six trains."), 1: (False, "No crane is named anywhere.")})
+    start(h, pkg, ("Merit", 3), ("Team", 1), title="After the changes")
+    save(h, pkg, 5, passages=[f"{k} | The Approach {RAIL}"], cut=["Only the first 10 characters were read."])
+    save(h, pkg, 3)
+    close(h, pkg)
+    return first
+
+
+def same_as_the_cards(h, pkg):
+    """What the fields of a package say, each checked against its two cards."""
+    rec, score, ideas = read(h, pkg), panel(h, pkg, "dms.score"), panel(h, pkg, "dms.suggestions")
+    of = lambda r: f"{r['before']} \u2192 {r['score']} of 5" if "before" in r else f"{r['score']} of 5" if "score" in r else "not scored"   # noqa: E731
+    assert score["tags"][0]["text"].endswith(f"{rec['score']} of 5")
+    assert [(f"{r['criterion']} (weight {r['weight']})", of(r)) for r in rec["score_by_criterion"]] == [(r["text"], r["tags"][0]["text"]) for r in score["rows"]]
+    said = " ".join(rec["score_about"].split("\n") + [r.get("why", "") for r in rec["score_by_criterion"]] + [r["quote"] for r in rec.get("score_passages") or []])
+    for words in [*score["lines"], *score["note"], *ideas["note"]]:
+        assert words in said, words
+    for row, r in zip(score["rows"], rec["score_by_criterion"], strict=True):
+        assert row["detail"].startswith(r.get("why", ""))
+    assert len(ideas["rows"]) == len(rec["suggestions"])
+    for row, r in zip(ideas["rows"], rec["suggestions"], strict=True):
+        assert row["ref"] == r["document"] and row["text"] == f"{r['n']}. {h.key_of(r['document'])}, {r['place']}" and f"{r['about']}: {r['change']}" in row["detail"]
+        assert ("Done" in str(row["tags"])) == r["state"].startswith("Done") and ("May be wrong" in str(row["tags"]) or r["state"].startswith("Done") or "wrong" not in r["worth"])
+        assert not (did := r["state"].partition(": ")[2]) or did in row["detail"]
+    return rec
+
+
+def test_the_fields_say_what_the_cards_said_before_and_after_a_second_round(dms, pkg):
+    first, now = two_rounds(dms, pkg), None
+    assert (str(first["score"]), len(first["suggestions"]), "before" in str(first["score_by_criterion"])) == ("3.3", 2, False)
+    assert [s["worth"] for s in first["suggestions"]] == ["May be wrong as it stands; could raise it by a level", "Would help some"]
+    assert [(p["criterion"], p["heading"]) for p in first["score_passages"]] == [("Merit", "1. The Approach")]
+    now = same_as_the_cards(dms, pkg)
+    assert str(now["score"]) == "4.5" and [(r["before"], r["score"]) for r in now["score_by_criterion"]] == [(3, 5), (4, 3)]
+    assert [s["state"] for s in now["suggestions"]] == ["Open: No crane is named anywhere.", "Done: Said six trains."]
+    assert "Team went down, from 4 to 3." in now["score_about"] and "Before that, 3.3 of 5." in now["score_about"]
+
+
+def test_the_cards_stay_until_the_type_in_force_has_the_fields_and_an_older_score_is_written_into_them_once(dms, pkg, server):  # noqa: F811
+    """Undo: draw no card (``_on_page`` always true): the old type's page says no score at all."""
+    h, S = dms, dlib(dms).scores
+    new = json.loads(h._active_row("type", "DocumentPackage")["source"])
+    in_force(h, {**new, "field": [f for f in new["field"] if f["name"] not in S.SAID]})                    # the type before this version, whose code runs already
+    shown = lambda: call(server, "GET", f"/records/{pkg}", token(h, "sam"))[1]   # noqa: E731
+    start(h, pkg, ("Merit", 1), ("Team", 1), checks=["Claims"])
+    save(h, pkg, 3, passages=[f"{key(h, pkg)} | The Approach {RAIL}"], suggestions=[idea(key(h, pkg))])
+    save(h, pkg, 4)
+    save(h, pkg)
+    close(h, pkg)
+    assert not set(S.SAID) & set(read(h, pkg))
+    html = shown()
+    assert "<h2>Score</h2>" in html and "<h2>Suggestions</h2>" in html
+    h.upgrade_state = {}
+    assert S.upgrade_fields(h, NOVA) is None                                                              # it waits for the type
+    h.update_record(M(h, "sam"), pkg, {"status": "review"})
+    decide(h, pkg, "approve", workflow="dms-package")
+    signed, was = h.signatures(M(h, "amara"), pkg), read(h, pkg)
+    assert was["status"] == "released" and signed and all(x["current"] for x in signed)
+    in_force(h, new)
+    html = shown()
+    assert "<h2>Score</h2>" in html and "<th>Score</th>" not in html                                      # the fields are there, and hold nothing yet
+    last = h.db.events.find_one({}, sort=[("seq", -1)])["seq"]
+    h.upgrade_state = {}
+    assert S.upgrade_fields(h, NOVA) == {"packages": 1, "not_the_same": 0, "more": False}
+    assert h.db.events.find_one({}, sort=[("seq", -1)])["seq"] == last                                    # nobody is told, and nothing is set going
+    same_as_the_cards(h, pkg)
+    now = read(h, pkg)
+    assert now["meta"] == was["meta"] and {k: v for k, v in now.items() if k not in S.SAID} == was
+    assert h.signatures(M(h, "amara"), pkg) == signed
+    html = shown()
+    assert "<h2>Score</h2>" not in html and "<h2>Suggestions</h2>" not in html and "<th>Score</th>" in html and "scope=colgroup>Suggestions</th>" in html
+    h.upgrade_state = {}
+    assert S.upgrade_fields(h, NOVA)["packages"] == 0
+
+
+def test_a_view_screen_with_no_place_for_the_fields_keeps_the_cards(dms, pkg, server):  # noqa: F811
+    h = dms
+    two_rounds(h, pkg)
+    new = json.loads(h._active_row("type", "DocumentPackage")["source"])
+    in_force(h, {**new, "screen": [{"id": "view", "tab": [{"label": "Package", "fields": ["title", "score"]}]}]})
+    html = call(server, "GET", f"/records/{pkg}", token(h, "sam"))[1]
+    assert "<h2>Score</h2>" in html and "<h2>Suggestions</h2>" in html
+
+
+def test_a_document_the_reader_may_not_open_has_no_row_on_the_page(dms, pkg, server, monkeypatch):  # noqa: F811
+    h, k = dms, key(dms, pkg)
+    start(h, pkg, ("Merit", 1), checks=["Claims"])
+    save(h, pkg, 3, passages=[f"{k} | The Approach {RAIL}"], suggestions=[idea(k, change="SECRET words"), idea(key(h, pkg, "Costs"), "client", change="Name the client.")])
+    save(h, pkg)
+    close(h, pkg)
+    at, real = docs_of(h, pkg)["Proposal"][0], reachmod.Reach.keeps_from
+
+    def keeps(self, rec):
+        named = rec if isinstance(rec, str) else f"{(rec or {}).get('resourceType')}/{(rec or {}).get('id')}"
+        return ((self.member or {}).get("id") == "sam" and named == at) or real(self, rec)
+    html = lambda: call(server, "GET", f"/records/{pkg}", token(h, "sam"))[1]   # noqa: E731
+    assert "SECRET words" in html() and "so no truck" in html()
+    monkeypatch.setattr(reachmod.Reach, "keeps_from", keeps)
+    page = html()
+    assert "SECRET" not in page and "so no truck" not in page and k not in page and "Name the client." in page
+    assert page.count("1 row is about a record you may not open, and is not shown.") == 2                 # of the suggestions, and of the passages
+    assert "<h2>Score</h2>" not in page and "<h2>Suggestions</h2>" not in page                             # the fields say it: no card beside them
+    read_ = h.read_record(M(h, "sam"), pkg)
+    assert read_["meta"]["rows_left_out"] == {"assessment": 2, "suggestions": 1, "score_passages": 1}
+    assert "SECRET" not in str(read_) and "so no truck" not in str(read_)
+    monkeypatch.setattr(dlib(h).scores, "_on_page", lambda *a: False)                                    # where the cards are still drawn, they count it
+    score, ideas = (h.pack.panels[name]["show"](h, M(h, "sam"), pkg, read_) for name in ("dms.score", "dms.suggestions"))
+    assert "in a document you may not read" in str(score) and "1 more is on documents you may not read." in ideas["note"] and "SECRET" not in str(ideas)
+    assert "SECRET" not in str([(r["before"], r["after"], r.get("full_after")) for r in h.history_rows(M(h, "sam"), pkg)])
 
 
 def test_a_suggestion_on_a_document_the_reader_may_not_read_is_only_counted(dms, pkg, monkeypatch):
     h, k = dms, key(dms, pkg)
-    start(h, pkg, checks=["Claims"])
+    start(h, pkg, ("Merit", 1), checks=["Claims"])
+    save(h, pkg, 3, passages=[f"{k} | The Approach {RAIL}"])
     save(h, pkg, suggestions=[idea(k, change="SECRET words")])
     close(h, pkg)
-    assert "SECRET" in str(panel(h, pkg, "dms.suggestions"))
+    assert "SECRET" in str(panel(h, pkg, "dms.suggestions")) and "so no truck" in str(panel(h, pkg, "dms.score"))
     monkeypatch.setattr(dlib(h).folders, "may_read_record", lambda *a: False)
     got = panel(h, pkg, "dms.suggestions")
+    card = str(panel(h, pkg, "dms.score"))
+    assert "so no truck" not in card and k not in card and "3 of 5" in card and "in a document you may not read" in card
     assert "SECRET" not in str(got) and got["rows"] == [] and any("1 more is on documents you may not read." in n for n in got["note"])
 
 
@@ -359,4 +487,6 @@ def test_no_person_writes_a_score_by_hand_and_no_signature_covers_it(dms, pkg):
     from nova.hub import HubError
     with pytest.raises(HubError):
         h.update_record(M(h, "sam"), pkg, {"assessment": {"rounds": []}})
-    assert "assessment" in {f["name"] for f in h.record_type("DocumentPackage").fields if f.get("note")}
+    with pytest.raises(HubError):
+        h.update_record(M(h, "sam"), pkg, {"score": "5.0"})
+    assert {"assessment", *dlib(h).scores.SAID} <= {f["name"] for f in h.record_type("DocumentPackage").fields if f.get("note")}

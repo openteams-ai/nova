@@ -426,8 +426,10 @@ def test_the_submissions_page_shows_its_sme_the_score_and_the_suggestions_as_an_
     h = filled
     begin(h)
     walk(h)
-    status, html = call(web, "GET", f"/records/{h.ref}", token(h, "ethan"))[:2]
-    assert status == 200 and "An agent&#x27;s estimate, not a prediction" in html and "3.0 of 5" in html and "Technical merit" in html and "<h2>Suggestions</h2>" in html
+    (status, first), (again, html) = [call(web, "GET", f"/records/{h.ref}{tab}", token(h, "ethan"))[:2] for tab in ("", "?tab=screen-agent-review")]
+    assert status == again == 200 and '3.0 <span class="unit">of 5</span>' in first and "Technical merit" not in first
+    assert "An agent&#x27;s estimate, not a prediction" in html and "Technical merit" in html and "scope=colgroup>Suggestions</th>" in html
+    assert "<h2>Score</h2>" not in first + html and "<h2>Suggestions</h2>" not in first + html                # on the tab Agent review: no card
     assert "the weights are this organization&#x27;s own" in html
 
 

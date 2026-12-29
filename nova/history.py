@@ -220,6 +220,8 @@ def value_lines(hub, viewer, rec: dict | None, f: dict, rt=None, *, strict: bool
 
     out = []
     for v in (v for v in schema.get(rec, f["path"]) if v not in (None, "", [], {})):
+        if viewer and f.get("type") in ("table", "object"):   # (not its rows about a record the viewer may not open)
+            v = visibility.without_closed(hub, viewer, f, v, reads.reach)[0]
         if f.get("type") == "table" and isinstance(v, list):  # a row a line: "No. 1 · Clause 7.4 · Grade Minor"
             out += [" · ".join(f"{c['label']} {word(c, x)}" for c in f.get("columns") or []
                                for x in [schema.first(row, c["path"])] if x not in (None, "", [], {}))

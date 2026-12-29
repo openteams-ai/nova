@@ -674,7 +674,8 @@ class RecordPages:
     def _value_html(self, f, rec) -> str:
         vals = [v for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with"))) if v not in (None, "", [], {})]
         if f["type"] == "table":
-            return self._table_html(f, vals[0]) if vals else "<span class='muted'>—</span>"
+            left = schema.rows_left_out(rec).get(f["name"], 0)
+            return self._table_html(f, vals[0] if vals else [], left) if vals or left else "<span class='muted'>—</span>"
         out = []
         for v in vals:
             for item in (v if isinstance(v, list) else [v]):
@@ -754,17 +755,26 @@ class RecordPages:
         """What a table row holds in column ``c``, as ``_value_html`` reads it: its values with the empty ones left out."""
         return [v for v in schema.get(row, schema.locate(row, c["path"], c.get("with"))) if v not in (None, "", [], {})]
 
-    def _table_html(self, f, rows) -> str:
+    def _table_html(self, f, rows, left: int = 0) -> str:
         """A table field's rows as a table: a column's values right-aligned when they are numbers, and each column given
         room by what it holds. A date or a yes or no is no wider than its words (``col-short``), and so is a text column
         with nothing in any row, which would only take room to show a dash. A text column with words, or a string with
         a long value in these rows (a title), is given room to wrap at its spaces (``col-long``); the rest are
         ``col-mid``. A cell whose whole value is a web address is marked ``url``, so it may break anywhere (it has no
-        spaces to wrap at), and one whose whole value is a short key, id or date is marked ``tok``, so it stays on one line. Each cell carries its column's label (``data-label``) for a phone, where a row is stacked."""
+        spaces to wrap at), and one whose whole value is a short key, id or date is marked ``tok``, so it stays on one line. Each cell carries its column's label (``data-label``) for a phone, where a row is stacked.
+        A row about a record the reader may not open is left out, since its words are about that record, and counted with the
+        ``left`` ones the record was handed out without (``visibility.row_closed``)."""
         if not isinstance(rows, list):
             return self._plain_html(rows)
         cols = f["columns"]
-        rows = [row for row in rows if isinstance(row, dict)]
+        every = [row for row in rows if isinstance(row, dict)]
+        me = self.reader()
+        rows = [row for row in every if not visibility.row_closed(self.hub, me, cols, row, self.reach_of(me) if me else None)]
+        kept = left + len(every) - len(rows)
+        said = (f'<p class="muted small">{kept} row{" is about a record" if kept == 1 else "s are about records"} you may not open, '
+                f'and {"is" if kept == 1 else "are"} not shown.</p>') if kept else ""
+        if not rows and said:
+            return said
 
         def kind(c):
             if c["type"] in self._SHORT_COLUMNS:
@@ -791,7 +801,7 @@ class RecordPages:
                                         for c in cols)
                        + "</tr>" for row in rows)
         return (f'<div class="tablewrap"><table class="rows"><thead><tr>{head}</tr></thead><tbody>{body}</tbody>'
-                f'</table></div>')
+                f'</table></div>{said}')
 
     def _grant_line(self, t) -> str:
         """A grant tuple (``["scheme:clinical", "viewer", "group:partner#member"]``, or one recorded under the older names:
@@ -1051,7 +1061,7 @@ class RecordPages:
 
     @staticmethod
     def _has_value(f, rec) -> bool:
-        return any(v not in (None, "", [], {}) for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with"))))
+        return schema.holds(rec, f)
 
     def _attachment_html(self, rec, a: dict) -> str:
         name = str(a.get("name") or a.get("title") or "file")
@@ -3903,7 +3913,7 @@ class RecordPages:
         # draft is beside it (``_draft_beside``). Editing it is of the draft itself.
         used = hub.in_use_version(me, ref) if lc and lc.get("in_use") and rt.layout != "page" \
             and not req["query"].get("edit") else None
-        face = {**used["data"], "meta": rec.get("meta")} if used else rec
+        face = {**used["data"], "meta": {**(rec.get("meta") or {}), "rows_left_out": schema.rows_left_out(used["data"])}} if used else rec
         locked = bool(lc and st in lc.get("locked", []))
         held = hub.package_lock(rec, rt)   # the package that locks it, while it holds what is below it (its record's own lock aside)
         by_hand = [f["name"] for f in rt.fields if schema.filled_in_by_hand(rt, f) and visibility.may_field(hub, me, f, write=True)] \

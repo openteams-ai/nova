@@ -381,7 +381,7 @@ Each score names the passages it rests on, copied from the documents. Nova looks
 
 **What whoever approves is told.** Beside the decision to approve a submission stand the documents left blank, the score in short, and each figure Nova drew in its documents: which document, its caption and the field it is under (`dms-figures-drawn`). None of it stops the decision.
 
-**What people see.** The submission's page has the scores by criterion, both rounds, and the open suggestions, each with a link to its document and its place in words. Each open suggestion is also a comment at its place, by the reviewer's name. The manager's decision shows the total, what went down and how many suggestions are open.
+**What people see.** The submission's page has the total on its tab Submission. On the tab Agent review are what to know of it, the scores by criterion (the round before beside the latest), the suggestions, each with a link to its document and its place in words, and the passages the scores rest on. A row about a document you may not open is left out, and counted. Each open suggestion is also a comment at its place, by the reviewer's name. The manager's decision shows the total, what went down and how many suggestions are open.
 
 **Score again.** While the submission is with its SME, the SME may ask for one more score with **Score again**, a choice of their own task. The submission goes back to Agent review: the reviewer agent scores each criterion again, blind, and makes the checks again, and the submission comes back to the SME with the new score beside the others. The analyst agent changes nothing this time, even when it is the first score there is: only the comments in the documents change. The SME can go on editing the documents meanwhile, but the submission can't be sent to management until the score is in. If the reviewer agent is late (two hours), the SME can take its step over and end the scoring there.
 
@@ -391,7 +391,7 @@ Each score names the passages it rests on, copied from the documents. Nova looks
 
 ## What is still open
 
-Whoever opens a submission sees what is in the way, without opening each document (`modules/sbir/lib/screen.py`). The card "Ready in time?" on the submission's own page names only what is open or over: the fields still to fill and who must answer them, and the documents over their page limit, with the price where a workbook has one. It isn't there when it has nothing to say, or before the submission has documents. The closing date is among the submission's details, the signatures are on the strip of its workflow and the Signatures tab, and the score has a card of its own.
+Whoever opens a submission sees what is in the way, without opening each document (`modules/sbir/lib/screen.py`). The card "Ready in time?" on the submission's own page names only what is open or over: the fields still to fill and who must answer them, and the documents over their page limit, with the price where a workbook has one. It isn't there when it has nothing to say, or before the submission has documents. The closing date is among the submission's details, the signatures are on the strip of its workflow and the Signatures tab, and the score is among its details too.
 
 The card links to the page "What is still open in each submission" (`/pages/sbir/still-open`, linked from the plain list of submissions too). The page says six things of each submission the agency does not have yet, the nearest closing date first, then each document with something open and who must answer it. Adding `?of=SBIR-12` to its address shows that submission alone.
 
@@ -410,7 +410,7 @@ What is not known is said in words, never as 0: no closing date, no approved pro
 
 ## A submission's details
 
-The submission's fields are on tabs of its page, each there once it has something to say: **Submission** (when it closes, its SME, why it was returned, what was left out), **Topic** (what the agency asked for, the batch it came from, the fit and why), **Agent review** (the deep research), **Agency** (what is typed into its portal, the confirmation, the answer, why it was withdrawn) and **More** (its owner, lead and manager, its template and limits). They are the `view` screen of `modules/sbir/types/SbirPackage.json`: a field an organization adds needs a place there.
+The submission's fields are on tabs of its page, each there once it has something to say: **Submission** (when it closes, its SME, its score, why it was returned, what was left out), **Topic** (what the agency asked for, the batch it came from, the fit and why), **Agent review** (the score by criterion, the suggestions, the deep research), **Agency** (what is typed into its portal, the confirmation, the answer, why it was withdrawn) and **More** (its owner, lead and manager, its template and limits). They are the `view` screen of `modules/sbir/types/SbirPackage.json`: a field an organization adds needs a place there.
 
 ## Every field of a submission
 

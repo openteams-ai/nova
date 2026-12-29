@@ -4536,6 +4536,16 @@ def first(rec, path: str | None):
     return vals[0] if vals else None
 
 
+def rows_left_out(rec) -> dict[str, int]:
+    """How many rows a record was handed out without, by field (``visibility.redact``): each is about a record its reader may not open."""
+    return ((rec or {}).get("meta") or {}).get("rows_left_out") or {}
+
+
+def holds(rec, f: dict) -> bool:
+    """Whether a record has something in the field to show its reader: a value, or that rows of it were left out for them."""
+    return any(v not in (None, "", [], {}) for v in get(rec, locate(rec, f["path"], f.get("with")))) or f["name"] in rows_left_out(rec)
+
+
 def locate(rec, path: str, siblings: dict | None = None) -> str:
     """Where a field's value is in this record. A list position beside ``with`` siblings (``telecom.0.value`` with
     ``system = phone``) means the entry that has those siblings, wherever it sits: the phone is the phone even when

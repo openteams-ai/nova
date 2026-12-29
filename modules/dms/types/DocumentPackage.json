@@ -123,7 +123,7 @@
       "remark": [
         "by, note: scores and suggestions on its documents, as a workflow's reviewer left them (lib/scores.py says what it holds): no signature covers them,",
         "they stop no move, and no form or tool edits them",
-        "show: its page shows them on two cards of their own (Score, Suggestions)"
+        "show: its page shows what it says in the five fields after it"
       ],
       "name": "assessment",
       "label": "Score and suggestions",
@@ -132,6 +132,140 @@
       "note": true,
       "show": false,
       "help": "what a reviewer agent made of its documents: a score for each criterion and what would raise it; an estimate that decides nothing"
+    },
+    {
+      "remark": [
+        "by, note (this and the four after it): the assessment as the page says it, written with it (lib/scores.py, as_fields): no signature covers them and no form edits them",
+        "document: the document's Type/id as text, which the page links; its row is left out for a reader who may not open that document"
+      ],
+      "name": "score",
+      "label": "Score",
+      "type": "decimal",
+      "scale": 1,
+      "unit": "of 5",
+      "by": "workflow",
+      "note": true,
+      "help": "a reviewer agent's estimate of its documents, weighed by criterion; it decides nothing"
+    },
+    {
+      "name": "score_about",
+      "label": "About the score",
+      "type": "text",
+      "by": "workflow",
+      "note": true,
+      "help": "where the scoring stands, what went down, what the reviewer was not shown, and that it is an estimate"
+    },
+    {
+      "name": "score_by_criterion",
+      "label": "Score by criterion",
+      "type": "table",
+      "by": "workflow",
+      "note": true,
+      "column": [
+        {
+          "name": "criterion",
+          "label": "Criterion",
+          "type": "string"
+        },
+        {
+          "name": "weight",
+          "label": "Weight",
+          "type": "number"
+        },
+        {
+          "name": "before",
+          "label": "Before",
+          "type": "number"
+        },
+        {
+          "name": "score",
+          "label": "Score",
+          "type": "number"
+        },
+        {
+          "name": "why",
+          "label": "Why not higher",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "name": "suggestions",
+      "label": "Suggestions",
+      "type": "table",
+      "by": "workflow",
+      "note": true,
+      "column": [
+        {
+          "name": "n",
+          "label": "No.",
+          "type": "number"
+        },
+        {
+          "name": "document",
+          "label": "Document",
+          "type": "string"
+        },
+        {
+          "name": "place",
+          "label": "Where",
+          "type": "string"
+        },
+        {
+          "name": "about",
+          "label": "About",
+          "type": "string"
+        },
+        {
+          "name": "change",
+          "label": "What to change",
+          "type": "text"
+        },
+        {
+          "name": "worth",
+          "label": "Worth",
+          "type": "string"
+        },
+        {
+          "name": "who",
+          "label": "Who can",
+          "type": "string"
+        },
+        {
+          "name": "state",
+          "label": "State",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "name": "score_passages",
+      "label": "What the score rests on",
+      "type": "table",
+      "by": "workflow",
+      "note": true,
+      "column": [
+        {
+          "name": "criterion",
+          "label": "Criterion",
+          "type": "string"
+        },
+        {
+          "name": "document",
+          "label": "Document",
+          "type": "string"
+        },
+        {
+          "name": "heading",
+          "label": "Under",
+          "type": "string"
+        },
+        {
+          "name": "quote",
+          "label": "Words quoted",
+          "type": "text"
+        }
+      ]
     },
     {
       "remark": [

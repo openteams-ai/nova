@@ -162,7 +162,73 @@ def redact(hub, member: dict | None, rec: dict | None, *, reach=None, hidden: li
     out = hub.restrictions.apply(member, out) if hasattr(hub, "restrictions") else out
     reach = reach or hub.reach(member)
     # asked of the record whole: the field that names its scope may be one the member's data class hides
-    return reach.stub(rec) if reach.keeps_from(rec) else out
+    return reach.stub(rec) if reach.keeps_from(rec) else _open_rows(hub, member, rt, out, reach)
+
+
+# ---------------------------------------------------------------- the rows of a table about a record the member may not open
+def row_closed(hub, member: dict | None, cols: list[dict], row, reach=None) -> bool:
+    """Whether a table's row is about a record the member may not open, since its words are about that record: one it refers to, or
+    names whole (``Type/id``) in a text column. The one question for every place that shows a table's rows."""
+    if _sees_all(member) or not isinstance(row, dict):
+        return False
+    return any(_closed(hub, member, x, reach) for c in cols for v in schema.get(row, schema.locate(row, c["path"], c.get("with")))
+               for x in (v if isinstance(v, list) else [v]) if isinstance(x, str) or c["type"] == "reference")
+
+
+def _closed(hub, member: dict | None, value, reach) -> bool:
+    """Whether ``value`` is a reference, or a text that is one's ``Type/id``, to a record the member may not open."""
+    ref = schema.ref_of(value) if isinstance(value, dict) else value if isinstance(value, str) and schema.REF_TEXT.fullmatch(value) else None
+    kind = ref.partition("/")[0] if ref else ""
+    return bool(kind) and kind not in hub.member_types() and hub.record_type(kind) is not None and (
+        member is None or not hub.may_read(member, kind) or hub.kept_from(member, ref, reach=reach))
+
+
+def _noted(rt) -> list[dict]:
+    """The tables and objects of a type that only a workflow writes: a read may leave rows out of these, since nobody saves the rest back."""
+    return [f for f in rt.fields if f["type"] in ("table", "object") and "*" not in f["path"]
+            and schema.written_by(rt, f) == "workflow"] if rt is not None else []
+
+
+def without_closed(hub, member: dict | None, f: dict, value, reach) -> tuple:
+    """A field's value without the rows about a record the member may not open, and how many went. An object's rows are the items of the
+    lists it holds, however deep, each asked by the values beside each other in it."""
+    if f["type"] == "table":
+        kept = [r for r in value if not row_closed(hub, member, f.get("columns") or [], r, reach)] if isinstance(value, list) else value
+        return kept, len(value) - len(kept) if kept != value else 0
+    gone = 0
+
+    def walk(v):
+        nonlocal gone
+        if isinstance(v, dict):
+            return {k: walk(x) for k, x in v.items()}
+        if not isinstance(v, list):
+            return v
+        kept = [x for x in v if not any(_closed(hub, member, y, reach) for y in (x.values() if isinstance(x, dict) else [x]))]
+        gone += len(v) - len(kept)
+        return [walk(x) for x in kept]
+    return walk(value), gone
+
+
+def _open_rows(hub, member: dict | None, rt, rec: dict, reach) -> dict:
+    """``rec`` without the rows about a record the member may not open, in what only a workflow writes; ``meta.rows_left_out`` says
+    how many, by field, so that what is handed out is never silently less."""
+    left = {}
+    for f in [] if _sees_all(member) else _noted(rt):
+        kept, gone = without_closed(hub, member, f, schema.first(rec, f["path"]), reach)
+        if gone:
+            left[f["name"]] = gone
+            rec = schema.put(rec, f["path"], kept)
+    return {**rec, "meta": {**(rec.get("meta") or {}), "rows_left_out": {**schema.rows_left_out(rec), **left}}} if left else rec
+
+
+def rows_put_back(hub, member: dict | None, rt, before: dict, after: dict) -> dict:
+    """``after`` as a member sends it who was handed the record without some rows (:func:`_open_rows`): a field that is as they were
+    given it is as it was stored."""
+    for f in [] if _sees_all(member) else _noted(rt):
+        was, sent = schema.first(before, f["path"]), schema.first(after, f["path"])
+        if was and sent != was and (sent or None) == (without_closed(hub, member, f, was, None)[0] or None):
+            after = schema.put(after, f["path"], was)
+    return after
 
 
 def withheld(rec: dict | None) -> dict | None:

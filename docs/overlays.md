@@ -1046,6 +1046,7 @@ rely on is this, and no more:
 | | `start_round`, `next_of`, `open_round`, `save_answer`, `close_round`, `no_score` | a round of scoring kept on the package, one criterion or check at a time; why there is none |
 | | `agent_fields`, `fields_at`, `change_fields`, `set_done`, `place_comments` | what an agent may change at a suggestion's place, and new words there and nowhere else; what was done about it; suggestions as comments in the documents |
 | | `assessment_of`, `total`, `went_down`, `summary_lines` | what a package holds, the total by weight, what scored lower than before, and it all in short |
+| | `as_fields`, `SAID` | the same as the values of the package's own fields, written with every change of it (dms 103) |
 | `field_definitions` | `value_problems` | why a value is not one the field takes |
 | `folders` | `released_revision`, `may_read_record` | the released revision of a document; whether a person may read a record |
 | `facts` | `title_of`, `released`, `fill_package` | the organization's facts workbook, and a package's fields filled from it as the package is made |
@@ -1181,6 +1182,10 @@ It names no record type. Each type that uses it says which of its names mean it,
 - **A name has one screen.** Naming one in `screens` that the type also draws itself is refused.
 - **A type under another** takes its parent's screens, and shows the fields it adds in a last tab. A screen it names itself for the
   same name is used instead, as it is.
+- **A table's row about a record the reader may not open** (it refers to it, or holds its `Type/id` in a text column) is left out of the
+  record's page, which counts them under the table, and of its history. A table (or an object's lists) only a workflow writes is without
+  it wherever the record is read: a list, an export, the API, a chat's tool. `meta.rows_left_out` says how many, by field; a record sent
+  back as it was read keeps them (core 1.164).
 - **A screen holds no data and gives no access.** A field the reader may not read is not on it, and how a field is asked
   (`required`, `help`, its choices) stays with the field. A base field (a booking's `reason`) is shown as the field of the type
   that holds it.

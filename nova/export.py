@@ -149,7 +149,7 @@ def plain_json(rec: dict) -> dict:
     """A record as the hub keeps it (its type, id and version too)."""
     meta = rec.get("meta") or {}
     return {"resourceType": rec.get("resourceType"), "id": rec.get("id"),
-            **({"meta": {k: meta[k] for k in ("versionId", "lastUpdated", "withheld") if k in meta}} if meta else {}),
+            **({"meta": {k: meta[k] for k in ("versionId", "lastUpdated", "withheld", "rows_left_out") if k in meta}} if meta else {}),
             **{k: v for k, v in rec.items() if k not in schema.RESERVED and not k.startswith("_")}}
 
 
@@ -206,7 +206,9 @@ def ref_words(hub, member, ref: str, reach=None) -> str:
 
 def value_words(hub, member, f, rec, reach=None) -> str:
     vals = [v for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with"))) if v not in (None, "", [], {})]
-    return "; ".join(views_access.once([w for w in (_item_words(hub, member, f, v, reach) for v in vals) if w]))
+    left = schema.rows_left_out(rec).get(f["name"])   # never silently fewer rows
+    return "; ".join([*views_access.once([w for w in (_item_words(hub, member, f, v, reach) for v in vals) if w]),
+                      *([f"{left} not shown: about {'a record' if left == 1 else 'records'} you may not open"] if left else [])])
 
 
 def record_rows(hub, member, rt, rec) -> list[tuple[str, str]]:

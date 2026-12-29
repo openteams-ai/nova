@@ -10646,6 +10646,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             after = self._fill_from_files(rt, before, after, words)
             self._check_number_kept(rt, before, after)
             self._check_stamps_kept(rt, before, after)
+            after = visibility.rows_put_back(self, member, rt, before, after)   # rows they were not shown are not theirs to take out
             self._workflow_fields(rt, member, run_id, before, after)
             self._moved_fields(rt, member, run_id, before, after, _screen[0] if _screen else ())
             after = visibility.guard_write(self, member, rt, before, after)  # untouched: kept; changed: refused
