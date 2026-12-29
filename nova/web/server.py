@@ -4742,7 +4742,11 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         if run["status"] == "running" and item and item["status"] in ("open", "claimed", "held", "waiting"):
             at = item.get("step_id")
             step = next((s for s in wf.steps if s.id == at), None)
-            if step and at in shown_steps and self.may_see_item(me, item, run):
+            stopped = next((s for s in wf.steps if ((run.get("steps") or {}).get(s.id) or {}).get("state") == "failed"), None)
+            if not at and (stopped is None or stopped.id in shown_steps):   # it is at no step: it has not reached one yet, or its first failed
+                now = (f'<b>{e(stopped.title)}</b> {self._loz(self.STEP_STATE, "failed")}' if stopped else
+                       '<span class="muted">It has not reached a step yet</span>')
+            elif step and at in shown_steps and self.may_see_item(me, item, run):
                 now = (f'<span class="key">{self._key(item["id"])}</span> '
                        f'<a href="/items/{e(item["id"])}"><b>{e(step.title)}</b></a>')
             else:
@@ -4751,7 +4755,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                 now = (f'<b>{schema.a_an(e(kinds))} step</b> <span class="muted">(kept from you)</span>' if kinds
                        else '<b>a step you may not see</b>')
             lines.append(("Now", now + (self._urgency(item) if item["status"] != "waiting" else "")))
-            if item["status"] == "waiting":
+            if not at and stopped:
+                lines.append(("Assignee", '<span class="muted">Nobody, until it is tried again</span>'))
+            elif item["status"] == "waiting":
                 lines.append(("Assignee", f'<span class="muted">Nobody: it waits for</span> '
                                          f'{e(item.get("waiting") or "the workflow to go on")}'))
             else:

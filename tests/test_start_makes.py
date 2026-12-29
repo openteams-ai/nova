@@ -5,6 +5,7 @@ from datetime import datetime
 import pytest
 from conftest import M, give_workflow_to
 from test_subtasks import TYPE, answer, edge, open_work, state, status, task
+from test_web import token
 
 from nova.hub import Denied, Invalid
 from nova.web.server import App
@@ -109,6 +110,16 @@ def test_the_notice_of_a_first_act_that_failed_names_a_few_of_what_waits_and_spe
     assert notice["title"] == (
         "Open the day's writeup failed: nobody keeps the writeups. Waiting on it: Do piece; Do more; Say so and 3 more. Other steps go on. "
         "Fix the cause, then try it again from the work's page, where it shows as Stopped.")
+
+
+def test_the_page_of_work_at_no_step_says_what_stopped_and_not_that_it_is_hidden(day):
+    HOW["fails"] = True
+    day.engine.tick(DAY)
+    (run,) = runs(day)
+    page = App(day, dev=False).respond("GET", f"/runs/{run['id']}", {"authorization": f"Bearer {token(day, 'amara')}"}, b"")[2].decode()
+    head = page.split('class="run-now"', 1)[1].split("</dl>", 1)[0]
+    assert "<dt>Now</dt><dd><b>Open the day&#x27;s writeup</b>" in head and "Stopped" in head and "a step you may not see" not in head
+    assert "Nobody, until it is tried again" in head and "waits for stopped" not in head
 
 
 def test_a_run_nova_starts_on_a_record_there_is_passes_it_over(day):
