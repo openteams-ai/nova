@@ -280,8 +280,7 @@ def _vendor(hub):
     hub.approve_workflow(amara, "vendor-flow", hub.propose_workflow(
         rana, VENDOR_FLOW.format(head=VENDOR_STARTED), "vendors")["version"])
     set_lists(hub, "vendor-flow", work={"proposed": "workshop-technician"})   # who takes the work the move sets going
-    _type(hub, VENDOR.format(top='workflow = { id = "vendor-flow", when = "record.status in [\'proposed\']" }')
-          .replace('initial = "draft"', 'initial = "draft"\nabandoned = { proposed = "draft" }'), "Vendor")
+    _type(hub, VENDOR.format(top='workflow = { id = "vendor-flow", when = "record.status in [\'proposed\']" }'), "Vendor")
     return f"Vendor/{hub.create_record(amara, 'Vendor', {'title': 'Harbour Surgical'})['id']}"
 
 
