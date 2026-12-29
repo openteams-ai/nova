@@ -223,6 +223,7 @@ def _posts(hub, control):
         "setting": lambda: [("/settings/policy/approve", {"kind": "setting", "key": "jurisdiction", "version": 1})],
         "access_list": lambda: [("/settings/policy/approve", {"kind": "access", "key": f"workflow:{intake}", "version": 1})],
         "sign_in_groups": lambda: [("/settings/policy/approve", {"kind": "sign_in", "key": "sign_in_groups", "version": 1})],
+        "new_group": lambda: [("/settings/policy/approve", {"kind": "group", "key": "night-shift", "version": 1})],
     }[control.__name__]()
 
 
