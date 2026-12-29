@@ -21,7 +21,7 @@ MAX_ROWS = 20          # conditions a form holds
 KINDS = {"string": "text", "choice": "one of a list", "boolean": "yes or no", "number": "number", "decimal": "number",
          "date": "date", "datetime": "date and time", "member": "person", "reference": "record"}
 SAID = {"type": "the kind of record", "key": "its key", "state": "where it is in its workflow",
-        "due": "when it is due", "finished": "whether it is done", "updated": "when it last changed",
+        "due": "when it is due", "finished": "whether the work on it is finished", "updated": "when it last changed",
         "text": "words anywhere in it"}
 # the operators, in the order they are offered: as written, in words, and of which kinds
 EQUAL = [("=", "is"), ("!=", "is not"), ("in", "is one of"), ("not in", "is none of")]

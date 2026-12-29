@@ -1040,7 +1040,7 @@ when each of them has the field):
 | `updated` | when it last changed |
 | `assignee`, `reporter` | who has it, and who asked for it: `assignee = me` |
 | `due` | the day it is due, in the field its type says holds that, whatever it is called there: `due < today`; a type that says none has none |
-| `finished` | yes for one in a state that counts as done, as a board's Done column has it: `NOT finished` |
+| `finished` | yes when the work on it is finished, by the states its workflow marks so, as a view's `record is finished` has it: `NOT finished` |
 | `text` | its words (only with `~`) |
 
 `due` and `finished` mean the types' own fields where every type asked for has one called so. `assignee`, `reporter` and `due` are

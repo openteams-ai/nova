@@ -35,6 +35,7 @@ from decimal import Decimal
 
 from . import clock, listing, owners, query, schema, visibility
 from . import views_query as vq
+from .finished import FINISHED
 from .person_paths import EVERY
 from .query import QueryError, TooCostly
 
@@ -403,7 +404,7 @@ def _value(hub, names, rec: dict, it: Item):
     if info.name in query.BUILTIN and not info.per:   # the day it is due and whether it is done, whatever its type calls that
         from .any_record import due_of
         if info.name == "finished":
-            return bool(rt is not None and rt.lifecycle and rt.progress(schema.first(rec, rt.lifecycle["path"])) == "done")
+            return names.ends.of(rec) == FINISHED
         return clock.shown(due_of(hub, rec) or "", hub.engine.zone())[:10] or None
     f = next((f for t, f in info.per if rt is not None and (f in EVERY or rt.is_a(t.id))), None)
     if f is None or not schema.shows(rt, f, rec):

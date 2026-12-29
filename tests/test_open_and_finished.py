@@ -5,7 +5,7 @@ import json
 import pytest
 
 from conftest import M
-from nova import expr, views as viewmod
+from nova import data_request, expr, query, views as viewmod
 from nova.finished import Finished
 from test_carried_workflow import BY_HAND, lend, lending  # noqa: F401 - lending is a fixture
 from test_check_together import FLOW, in_force
@@ -31,6 +31,15 @@ def in_the_database(hub, member, tid) -> dict:
     rt = hub.record_type(tid)
     e = Finished(hub, member, [tid]).expression(lambda v, rt, path: v)
     return {r["_id"]: r["said"] for r in hub.db.records.aggregate([{"$match": {"type": rt.id}}, {"$project": {"said": e}}])}
+
+
+def by_a_query(hub, member, tid) -> dict:
+    """The answer for each record of a type as an advanced search has it, which a picture's data has too."""
+    found = lambda src: {f"{tid}/{r['id']}" for r in query.run(hub, member, f"type = {tid} AND {src}", limit=100).rows}  # noqa: E731
+    done, still = found("finished"), found("NOT finished")
+    [got] = data_request.run(hub, member, data_request.parse([{"place": "everywhere", "query": f"type = {tid}", "columns": "finished"}]), None)
+    assert dict(zip(got.refs, (r["finished"] for r in got.rows))) == {**dict.fromkeys(done, True), **dict.fromkeys(still, False)}
+    return {**dict.fromkeys(done, "finished"), **dict.fromkeys(still, "open")}
 
 
 # ------------------------------------------------------------------------------------------------- the same records, however asked
@@ -70,6 +79,7 @@ def test_a_record_at_an_outcome_its_status_has_no_value_for_is_finished_by_the_o
     assert said() == ("open", "open")
     hub.engine.decide(M(hub, "bo"), open_item(hub, job)["id"], "passed", "")
     assert hub.records.read(*job.split("/"))["stage"] == "working" and said() == ("finished", "finished")
+    assert by_a_query(hub, una, "Job")[job] == "finished"
 
 
 GIVEN = {**FLOW, "id": "give-away", "title": "Give it away", "state": [FLOW["state"][0], {"id": "lent", "label": "Given", "terminal": True}],
@@ -92,7 +102,7 @@ def test_a_record_is_asked_by_the_workflow_it_carries_and_the_version_it_is_on(l
     want = {old: "open", begun: "open", new: "finished"}
     assert hub.finished(recs.values()) == {new}
     asks = Finished(hub, me, ["EquipmentLoan"])
-    assert {r: asks.of(rec) for r, rec in recs.items()} == in_the_database(hub, me, "EquipmentLoan") == want
+    assert {r: asks.of(rec) for r, rec in recs.items()} == in_the_database(hub, me, "EquipmentLoan") == want == by_a_query(hub, me, "EquipmentLoan")
 
 
 def test_a_reader_who_is_not_shown_the_draft_is_told_the_version_in_force_is_finished(dms):  # noqa: F811
@@ -102,7 +112,7 @@ def test_a_reader_who_is_not_shown_the_draft_is_told_the_version_in_force_is_fin
     for who, says in (("sam", "open"), ("liam", "finished")):
         other = {"open": "finished", "finished": "open"}[says]
         assert d in {f"Document/{r['id']}" for r in listed(who, says)["rows"]} and d not in {f"Document/{r['id']}" for r in listed(who, other)["rows"]}
-        assert in_the_database(h, M(h, who), "Document")[d] == says
+        assert in_the_database(h, M(h, who), "Document")[d] == by_a_query(h, M(h, who), "Document")[d] == says
         found = shown(h, who, where=f"record is {says} and record.type == 'Document'")
         assert d in {f"Document/{r['id']}" for r in found["rows"]}
 

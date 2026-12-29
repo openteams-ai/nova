@@ -38,7 +38,6 @@ from datetime import datetime, timedelta, timezone
 from functools import partial
 
 from . import clock, expr, query, schema
-from .finished import Finished
 from .person_paths import BY_NAME as PEOPLE, EVERY, in_database
 from .views_query import NoPlace, named_refs, places_of, under_problem
 
@@ -302,14 +301,9 @@ class _Condition(query._Compiler):
         return {"$let": {"vars": {"st": {"$ifNull": [self.exprs["state"], None]}}, "in": {"$switch": {"branches": branches, "default": None}}}} \
             if branches else None
 
-    def _work(self):
-        """Whether the work on each record is finished (``finished.Finished``), by the marks of its own type."""
-        mask = "$subject", "$_id"
-        return Finished(self.hub, self.member, self.kinds).expression(lambda v, rt, path: self.columns(rt).pipe.masked(v, rt, path, *mask))
-
     def rewrite(self, n):
         if n[0] == "work":
-            self.exprs[expr.WORK] = self._work()
+            self.exprs[expr.WORK] = self.work(self.kinds)
             return ("cmp", "==", ("path", f"record.{expr.WORK}"), ("lit", n[1]))
         if n[0] == "column":
             self.exprs["$column"] = self._column()

@@ -15,7 +15,7 @@ is only a string to compare with.
 
 Built-in names: ``type`` (a record type, by its name, label or plural), ``key``, ``state`` (the lifecycle state, by
 its name or its label), ``updated``, ``due`` (the day it is due, in the organization's time zone:
-each type says which of its fields holds it), ``finished`` (yes for one in a state that counts as done: ``NOT finished``), ``text`` (``text ~ "words"``: every word starts a word of what the reader may
+each type says which of its fields holds it), ``finished`` (whether the work on it is, as a view's ``record is finished``: ``NOT finished``), ``text`` (``text ~ "words"``: every word starts a word of what the reader may
 read of the record; at the top level, joined to the rest by AND, as the database's words match cannot sit under OR),
 ``assignee`` and ``reporter`` (who has the record, and who asked for it), ``me``, ``today``, ``myGroups()``, ``startOfWeek()`` (a Monday), ``startOfMonth()`` and ``endOfMonth()``. A date
 written without a time, compared with a time (``updated <= '2026-01-05'``), is the whole of that day. ``in folder
@@ -64,6 +64,7 @@ from . import owners
 from . import schema
 from . import views_query as vq
 from . import visibility
+from .finished import FINISHED, Finished
 from .person_paths import BY_NAME, EVERY, MEMBER_TYPE, members_type, person_field
 from .records import TooCostly  # noqa: F401 - what a caller of ``run`` catches
 
@@ -636,16 +637,15 @@ class _Compiler:
         return {"$switch": {"branches": [{"case": {"$in": ["$type", ts]}, "then": e} for e, ts in said.values()], "default": None}} \
             if said else None
 
+    def work(self, kinds):
+        """Whether the work on each record of ``kinds`` is ``open`` or ``finished`` (``finished.Finished``, the one answer: a view asks it
+        too), by the marks of its own type and of the workflow it follows; None for one with no states. ``ends`` says it of a record read."""
+        self.ends = Finished(self.hub, self.member, dict.fromkeys(kinds))
+        return self.ends.expression(lambda v, rt, path: self.columns(rt).pipe.masked(v, rt, path, "$subject", "$_id"))
+
     def finished(self, kinds):
-        """Whether each record of ``kinds`` is in a state its own type counts as done (``RecordType.progress``), as the Done column of a
-        board has it. One whose type has no states never is."""
-        branches = []
-        for t in dict.fromkeys(kinds):
-            rt = self.hub.record_type(t)
-            done = [st for st in rt.states() if rt.progress(st) == "done"] if rt.lifecycle else []
-            if done:
-                branches.append({"case": {"$eq": ["$type", t]}, "then": {"$in": [self.columns(rt).status(rt.lifecycle["path"]), {"$literal": done}]}})
-        return {"$switch": {"branches": branches, "default": False}} if branches else {"$literal": False}
+        """The same as yes or no: one whose type has no states never is finished."""
+        return {"$eq": [self.work(kinds), FINISHED]}
 
     def staged(self) -> list:
         """The types in scope (all they may read, with none) whose records have a state. It is read by whoever reads the
