@@ -40,3 +40,9 @@ def test_no_state_of_the_submission_is_there_to_run_a_script_or_to_go_round():
 def test_a_submission_is_finished_in_the_four_ways_it_can_end():
     doc = json.loads((Path(__file__).parent.parent / "modules/sbir/workflows/sbir-submission.json").read_text())
     assert terminal_states(compile_states(doc, [])[1]) == ["selected", "not-selected", "withdrawn-after", "withdrawn"]
+
+
+def test_a_submission_goes_to_management_the_agency_and_release_only_with_no_tracked_change_of_an_agent_s_open():
+    """The three ways out name document control's gate (#491), and no other does."""
+    doc = json.loads((Path(__file__).parent.parent / "modules/sbir/workflows/sbir-submission.json").read_text())
+    assert [e["id"] for e in doc["edge"] if {"gate": "dms-agent-changes-settled"} in e.get("gates", [])] == ["to-management", "approve", "approve-release"]
