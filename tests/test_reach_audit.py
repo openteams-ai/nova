@@ -96,6 +96,8 @@ FUNCTIONS = {
                                               "one comes back",
     ("nova/assignees.py", "_give_first"): "the core's own, for one of those: puts it with its field's person, its maker or whoever has the one above; "
                                           "nothing of it is returned",
+    ("nova/given.py", "changed"): "who has a record now and whether its work is finished; the one person told of it may read it (Following.may_read, asked "
+                                  "first), and only their id comes back",
     ("nova/reporters.py", "_reporters_ready"): "the core's own, when the hub opens: says who asked for each older record that says nobody; only "
                                                "how many were given one comes back",
     ("nova/reporters.py", "_reporter_before"): "the core's own, for one of those that no person made: the id of whoever set it going or has the one "

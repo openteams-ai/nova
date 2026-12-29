@@ -1086,7 +1086,8 @@ Urgent row, "in the work" beside a signature) opens its record's page on the **W
 (`<record>?tab=work#work-<the work's item>`). `/items/<id>` of open work on a record redirects there, and
 `/runs/<id>` of work on a record redirects there too. They keep a page only for work about no record (and for a notice,
 an approval, work that is over, or work the member may not open): laid out in one column like a record's page, its
-details under it. **Home** (Your work) lists the records the person leads (the type's owner) or follows, those they
+details under it. **Home** (Your work) lists, with the person's work, the open records they have that no work of theirs is
+about (docs/overlays.md "Who has a record"), then those they lead (the type's owner) or follow, those they
 opened lately, and, for a new organization (one person, no records, no work), a "Get set up" card.
 
 ### Moving the record on its page

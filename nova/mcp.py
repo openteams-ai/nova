@@ -713,7 +713,8 @@ def _core_tools(member: dict) -> list[dict]:
     item = {"item": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "description": "the item's id"}}
     out = [
         {"name": "list_inbox", "title": "My inbox",
-         "description": "The open items you may take, or are working on.", "inputSchema": _obj({}),
+         "description": "The open items you may take, or are working on, and the open records you have that no item is about.",
+         "inputSchema": _obj({}),
          "annotations": {**READ, "title": "My inbox"}, "_call": ("inbox", None)},
         {"name": "read_item", "title": "Read an item",
          "description": "What an item asks: the step, its instructions, the data it reads (as you may see it), the "
@@ -1058,10 +1059,19 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         return mcp_setup.run(hub, member, what, a, seq)
     eng = hub.engine
     if what == "inbox":
+        work = eng.inbox(member)
         items = [{"key": hub.item_key(i["id"]),
                   **{k: i.get(k) for k in ("id", "title", "kind", "status", "role", "run_title", "record", "eligible")}}
-                 for i in eng.inbox(member)]
-        return {"items": items, "_text": f"{len(items)} item(s)"}
+                 for i in work]
+        given = hub.given.of(member, work) if member["kind"] == "person" else []   # they have it, with no work on it
+        if not given:
+            return {"items": items, "_text": f"{len(items)} item(s)"}
+        hub.note_list(member, [g["rec"] for g in given], how="mcp", what="inbox")
+        return {"items": items, "records": [{"key": hub.key_shown(g["rec"]), "record": g["ref"], "title": hub.title(g["rec"]),
+                                             "type": g["rt"].label, "due_at": g["due_at"],
+                                             **({"state": g["rt"].state_label(g["state"])} if g["state"] is not None else {})}
+                                            for g in given],
+                "_text": f"{len(items)} item(s), and {len(given)} record{'' if len(given) == 1 else 's'} you have"}
     if what == "key":
         found = hub.find_key(member, a["key"])
         if not found:

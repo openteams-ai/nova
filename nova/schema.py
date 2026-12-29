@@ -144,6 +144,8 @@ answer that becomes a record, an engine calling the API.
     assignee = "keeper"           # a member field of one value: the field that says who has the record already, so it is
                                   #   the record's assignee (nova/assignees.py) and there are never two. A type that names
                                   #   none loses nothing: every record has an assignee, kept by the core
+    due = "due"                   # a date or datetime field of one value: when a record is due (a date: by the end of that
+                                  #   day). Past it, it is urgent to whoever has it until it is finished (nova/given.py)
     change_kind_by = { fields = ["keeper"], roles = ["admin"] }   # only a member named in one of these member fields
                                   #   (as the record stands) or holding one of these roles changes a record's kind
                                   #   (``Hub.change_kind``, to another kind of its family with the same lifecycle,
@@ -668,6 +670,7 @@ class RecordType:
     contact: dict = field(default_factory=dict)  # {channel or "*": path}: where a message to a record of it goes
     followers: list[str] = field(default_factory=list)  # paths of the member fields whose people follow its records
     assignee: str | None = None  # the path of the member field that says who has a record, where its type has one for it
+    due: str | None = None  # the path of the date or datetime field that says when a record of it is due
     change_kind_by: dict | None = None  # {"fields": paths, "roles": role ids}: who changes a record's kind (``Hub.change_kind``)
     keep: dict | None = None  # {"text", "title", "by": paths}: an agent's answer is kept as one (_check_keep)
     made_by: dict | None = None  # {"workflow", "says"}: only that workflow makes a record of it (``_check_made_by``)
@@ -902,7 +905,7 @@ KEYS = {
          "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key",
          "navigator", "layout", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
-         "package", "period", "closing", "check", "contact", "followers", "assignee", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
+         "package", "period", "closing", "check", "contact", "followers", "assignee", "due", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "min",
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
@@ -2041,6 +2044,10 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
     elif base is not None and base.assignee:   # as its core base says, by whatever field holds it here (none: the type has none)
         f = rt.base_field(next(x["name"] for x in base.fields if x["path"] == base.assignee))
         rt.assignee = f["path"] if f and f["type"] == "member" and not f.get("list") and not f.get("data_class") else None
+    if doc.get("due") is not None:
+        f, why = _one_field(rt, doc["due"], "a date or a time of one value", ("date", "datetime"), "due")
+        problems += [why] if why else []
+        rt.due = f["path"] if f else None
     if doc.get("change_kind_by") is not None:
         problems += _check_change_kind_by(rt, doc["change_kind_by"])
     if doc.get("made_by") is not None:

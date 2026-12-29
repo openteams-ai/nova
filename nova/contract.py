@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.143"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.144"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -191,6 +191,7 @@ CORE_CONTRACT = "1.143"  # 1.1: a decimal field (exact text) and a table field (
 # 1.141: a view may hold a calendar (``"kind": "calendar"``, #510): each record on the day its ``date`` falls on in the organization's time zone, a month at a time, the month in the address (``month<n>=2026-12``); over records of any type, by when they last changed (``nova/views_calendar.py``).
 # 1.142: every record has a reporter, who asked for it (#627): ``meta.reporter`` and the column ``records.reporter``, the core's (``nova/reporters.py``), a person always. ``Hub.set_reporter`` changes it, for whoever manages members, with no version, and the track has ``record.reported``. A record store may offer ``report``, and takes ``reporter`` in ``create`` and ``update``. A member's own record is with the person it is about, and an agent's with its owner.
 # 1.143: Nova brings one more gate, ``under-finished`` (#552): the work on every record under this one, at every level, is finished. ``Hub.open_under`` gives those that are open.
+# 1.144: the open records a person has are in their Your work, each once, and they are told once when someone else gives them one (``Hub.given``, ``nova/given.py``; the notice of the built-in ``given-notice`` workflow; ``given.told`` on the track). A type names the date its records are due by with ``due``. ``Following.changed`` takes ``besides``.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
