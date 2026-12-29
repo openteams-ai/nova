@@ -14,9 +14,10 @@
     "requires_core": "1.146",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "16",
+    "version": "17",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "changes": [
+      "17: a month's second batch is titled December 2026-2 and its third December 2026-3 (#125); the second was December 2026-1 before. The first keeps the plain month. A batch that is there already keeps its title, and a month that has a -1 goes on with -3. No stored data changes.",
       "16: its batches and submissions are kept in a space, which is a plain space now and no longer a document space (#555). Review it with dms 100: the two are upgraded in one go. Whether a space holds the SBIR templates is still said on it. Nothing else changes. Needs core 1.146.",
       "15: a submission is not sent to management, approved for the agency or approved for release while a tracked change an agent made is still open in one of its documents (#491): the document control module's gate on those three ways out. Work under way keeps the workflow it began on. No stored data changes. Needs core 1.138 and the dms module at version 98.",
       "14: who has a record (#553). Every record has an assignee now, and an agency and a solicitation profile name theirs by the field they had for it: Owner. No stored data changes. Needs core 1.136.",

@@ -363,13 +363,13 @@ def act_open_batch(engine, run, step, params, actor):
     """``sbir.open-batch``: the first act of the batch's own workflow, which starts with none (``start.makes``). Makes this month's batch ("SBIR topics: December 2026", the organization's ``name`` first, keeper:
     the lead the organization's settings name, when they hold the lead role; else the one person who holds it; else whoever started the run, when that is a lead; else the run stops and says so) in the Topics folder of the month's folder ("December 2026") of the organization's SBIR space (a space found by its
     name or key, or made when it is not there; the month's folders, Topics, Proposals and Submissions, made with it), and does
-    nothing when the clock starts it and the month already has one (a person's start always opens the month's next run, labelled -1, -2). The batch's own workflow starts with it, and the clock's collection fills it."""
+    nothing when the clock starts it and the month already has one (a person's start always opens the month's next run, labelled -2, -3). The batch's own workflow starts with it, and the clock's collection fills it."""
     hub, cf = engine.hub, _lb().config
     cfg = cf.settings(hub)
     period = cf.month_of(hub)
     # The clock opens the month's batch once and does nothing when the month has any (its tick, and a lead's start by hand before
     # it, both count): it fires every month, never again for the same one. A person who starts the workflow always opens a new
-    # run of the month: the first keeps the plain label, the next are "December 2026-1", "-2".
+    # run of the month: the first keeps the plain label, the next are "December 2026-2", "-3".
     starter = hub.db.members.get(str(run.get("started_by") or "")) or {}
     by_person = starter.get("kind") == "person"
     if not by_person and cf.next_run(hub, period):

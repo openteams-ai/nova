@@ -593,17 +593,17 @@ def test_the_clock_opens_one_batch_a_month_and_a_start_by_hand_in_the_same_month
     firm.engine.start(firm.member("priya"), "sbir-batch")      # by hand: a second run, no refusal
     firm.engine.start(firm.member("priya"), "sbir-batch")
     got = sorted(batches(firm), key=lambda x: x["run"])
-    assert [x["run"] for x in got] == [0, 1, 2] and {x["period"] for x in got} == {"2026-12"}
-    assert [x["title"].rsplit(": ", 1)[1] for x in got] == ["December 2026", "December 2026-1", "December 2026-2"]
+    assert [x["run"] for x in got] == [0, 2, 3] and {x["period"] for x in got} == {"2026-12"}
+    assert [x["title"].rsplit(": ", 1)[1] for x in got] == ["December 2026", "December 2026-2", "December 2026-3"]
     for x in got:                                                # each run's snapshot has its own file name
         firm._lib.collect.collect(firm, NOON)
     names = [firm.records.read("SbirBatch", x["id"])["snapshot"]["name"] for x in got]
-    assert names == ["sbir-2026-12-topics.json", "sbir-2026-12-1-topics.json", "sbir-2026-12-2-topics.json"]
+    assert names == ["sbir-2026-12-topics.json", "sbir-2026-12-2-topics.json", "sbir-2026-12-3-topics.json"]
     firm.engine._now = datetime(2027, 1, 1, 9, 0)
     firm.engine.tick(datetime(2027, 1, 1, 9, 0))                # the next month's slot: numbering starts again
     firm.engine.start(firm.member("priya"), "sbir-batch")
     jan = sorted((x for x in batches(firm) if x["period"] == "2027-01"), key=lambda x: x["run"])
-    assert [x["title"].rsplit(": ", 1)[1] for x in jan] == ["January 2027", "January 2027-1"]
+    assert [x["title"].rsplit(": ", 1)[1] for x in jan] == ["January 2027", "January 2027-2"]
 
 
 def test_a_lead_s_start_comes_first_and_the_clock_after_it_adds_none_and_the_labels_come_from_one_function(firm):
@@ -612,8 +612,37 @@ def test_a_lead_s_start_comes_first_and_the_clock_after_it_adds_none_and_the_lab
     firm.engine.tick(NOON)
     assert [x["run"] for x in batches(firm)] == [0]
     cf = firm._lib.config
-    assert [cf.batch_label("2026-12", n) for n in (0, None, 1, 2)] == ["December 2026", "December 2026", "December 2026-1", "December 2026-2"]
-    assert cf.batch_label("2026-12", 3) == "December 2026-3"
+    assert [cf.batch_label("2026-12", n) for n in (0, None, 2, 3)] == ["December 2026", "December 2026", "December 2026-2", "December 2026-3"]
+    assert cf.batch_label("2026-12", 1) == "December 2026-1"      # a second run of before module version 17 keeps its label
+
+
+@pytest.mark.parametrize("have, then", [
+    ([], [0, 2, 3]),            # a new month
+    ([0], [2, 3]),
+    ([0, 1], [3, 4]),           # begun before module version 17: a plain one and a "-1"
+    ([None, 1, 2], [4, 5]),     # the same with a "-2", which a new one never takes
+    ([0, 3], [4])])             # a number is never given twice, though one before it is missing
+def test_the_next_batch_of_a_month_is_numbered_by_its_place_and_never_takes_a_number_the_month_has(have, then):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("sbir_config_alone", MODULE / "lib" / "config.py")
+    cf = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cf)
+    rows = [{"period": "2026-12", "run": n} for n in have] + [{"period": "2026-11", "run": 7}]     # another month's do not count
+    hub = SimpleNamespace(records=SimpleNamespace(search=lambda rtype, limit: list(rows)))
+    for n in then:
+        assert cf.next_run(hub, "2026-12") == n
+        rows.append({"period": "2026-12", "run": n})
+
+
+def test_a_month_with_a_plain_batch_and_a_1_keeps_both_titles_and_goes_on_with_3(firm):
+    first, second = runs_of_the_month(firm, 2)
+    old = read(firm, second)                                      # as the second batch was written before module version 17
+    firm.update_record(firm._lib.collect.ACTOR, second, {**old, "run": 1, "title": "SBIR topics: December 2026-1"})
+    firm.engine.start(firm.member("priya"), "sbir-batch")
+    assert [(b["run"], b["title"]) for b in sorted(batches(firm), key=lambda b: b["run"])] == [
+        (0, "SBIR topics: December 2026"), (1, "SBIR topics: December 2026-1"), (3, "SBIR topics: December 2026-3")]
+    b = read(firm, second)                                        # what is written of the old one still says its own title
+    assert firm._lib.templates.batch_values(firm, b)["month"] == "December 2026-1"
 
 
 def test_only_a_lead_starts_it_by_hand_and_the_start_does_nothing_twice_when_the_clock_comes_after(firm):
@@ -967,7 +996,7 @@ def test_two_runs_started_together_are_collected_in_order_and_the_second_holds_o
     fake.site.csv = topics_csv("X1", "X2", "X3")                                                # the agency adds one before the next tick
     firm._lib.collect.collect(firm, NOON)
     assert numbers(firm, second) == ["X3"] and read(firm, second)["left_out"] == 2
-    assert [read(firm, r)["title"] for r in (first, second)] == ["SBIR topics: December 2026", "SBIR topics: December 2026-1"]
+    assert [read(firm, r)["title"] for r in (first, second)] == ["SBIR topics: December 2026", "SBIR topics: December 2026-2"]
 
 
 def test_a_second_run_with_nothing_new_closes_by_itself_and_says_so(firm, monkeypatch):
@@ -996,7 +1025,7 @@ def test_two_leads_who_start_a_run_at_the_same_moment_open_two_runs_with_a_numbe
         t.start()
     for t in threads:
         t.join(120)
-    assert not failed and sorted(b["title"] for b in batches(firm)) == ["SBIR topics: December 2026", "SBIR topics: December 2026-1"]
+    assert not failed and sorted(b["title"] for b in batches(firm)) == ["SBIR topics: December 2026", "SBIR topics: December 2026-2"]
     assert len({b["parent"]["reference"] for b in batches(firm)}) == 1                          # and one set of the month's folders
 
 
@@ -3510,7 +3539,7 @@ def test_starting_the_monthly_check_by_hand_lands_on_the_batch_it_opened_and_the
     code, dialog = call(web, "GET", "/start/sbir-batch", token(firm, "priya"))
     assert code == 200
     first = re.search(r'<p class="muted">(.*?)</p>', dialog, re.S).group(1)
-    assert first == "Opens a batch of new solicitation topics for review. The clock opens the month&#x27;s first on the 1st; starting it by hand opens the month&#x27;s next one (December 2026-1 once the month has one)."
+    assert first == "Opens a batch of new solicitation topics for review. The clock opens the month&#x27;s first on the 1st; starting it by hand opens the month&#x27;s next one (December 2026-2 once the month has one)."
     code, where = _start_by_hand(web, firm, "priya", "sbir-batch")
     (b,) = batches(firm)
     assert code == 303 and where == f"/records/SbirBatch/{b['id']}"        # the batch's page (no prefix: the gateway adds it), not the run's

@@ -177,7 +177,7 @@
       "min": 0,
       "by": "workflow",
       "show": false,
-      "help": "0 for the month's first batch, then 1, 2 ... for each further run the same month (December 2026-1)"
+      "help": "0 for the month's first batch, then 2, 3 ... for each further run the same month (December 2026-2)"
     },
     {
       "name": "narrowed_to",
