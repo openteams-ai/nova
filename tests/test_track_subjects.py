@@ -1,0 +1,82 @@
+"""What an event was about, for whoever may not open it: an event on a work item names the item only for those the item is open to
+(``Viewer.event`` asks ``Engine.open_to``); for anyone else, whoever audits the track too, it is "a piece of work you may not see", with no
+link, on the track, a member's page, an event's causes, the access report and the API. In a yard whose documents everybody reads
+(tests/test_limits.py)."""
+import json
+import re
+
+import pytest
+
+from conftest import M, run_on
+from nova.limits import SEE
+from nova.live import live_of
+from nova.web.server import App
+from test_limits import NOVA, yard  # noqa: F401 - yard is a fixture
+from test_web import call, server, token  # noqa: F401 - server is a fixture
+
+HIDDEN = "a piece of work you may not see"
+TITLE = "Zephyr at the top"
+
+
+def _limited(h, at):
+    h.set_limit(M(h, "sam"), at["top"], SEE, people=["sam"], why="Not agreed yet")
+
+
+def _private(h, at):
+    h.update_record(NOVA, at["space"], {"private": True, "people": ["sam"]})
+
+
+def _row(page: str, seq: int) -> str:
+    return page.split(f'<a href="/track/{seq}">', 1)[1].split("</tr>", 1)[0]
+
+
+@pytest.mark.parametrize("close", [_limited, _private])
+def test_an_event_on_work_says_what_it_was_on_to_whoever_may_open_the_work_and_to_nobody_else(yard, server, close):  # noqa: F811
+    h, at = yard
+    item = run_on(h, at["top"], "dms-document")["item"]
+    h.engine.claim(M(h, "sam"), item)
+    h.engine.release(M(h, "sam"), item)
+    seq = {e["action"]: e["seq"] for e in h.track.list(actor="sam", limit=20) if e["subject"] == f"item:{item}"}
+    took, gave = seq["item.claimed"], seq["item.released"]
+    rana, sam = token(h, "rana"), token(h, "sam")   # Rana audits the track; Sam wrote the document
+    places = ("/track?actor=sam", "/team/sam", f"/track/{took}")
+    named = f'<a href="/items/{item}">'
+    for path in places:
+        assert named in _row(call(server, "GET", path, rana)[1], took), path
+    events = lambda who: {e["seq"]: e for e in json.loads(call(server, "GET", "/api/events?actor=sam", who)[1])["events"]}  # noqa: E731
+    assert events(rana)[took]["subject"] == f"item:{item}"
+    close(h, at)
+    for path in places:
+        page = call(server, "GET", path, rana)[1]
+        row = _row(page, took)   # (a member's page has a form to give their work to somebody too: its events are the last table)
+        assert HIDDEN in row and TITLE not in page and item not in page[page.rindex("<table"):], path
+        assert "<a" not in row.split(HIDDEN)[0].rsplit("<td", 1)[1], path
+    assert events(rana)[took]["subject"] == "item" and item not in json.dumps(events(rana)[gave])
+    assert named in _row(call(server, "GET", "/team/sam", sam)[1], took) and events(sam)[took]["subject"] == f"item:{item}"
+
+
+def test_an_event_on_a_notice_says_which_to_whom_the_notice_is_for(yard, server):  # noqa: F811
+    h, at = yard
+    live_of(h).comment(M(h, "sam"), at["top"], "@liam is this the right one?")
+    notice = next(i for i in h.engine.inbox(M(h, "liam")) if i["kind"] == "notice" and TITLE in i["title"])
+    h.engine.acknowledge(M(h, "liam"), notice["id"])
+    seq = next(e["seq"] for e in h.track.list(actor="liam", limit=20) if e["action"] == "notice.acknowledged")
+    assert TITLE in _row(call(server, "GET", "/team/liam", token(h, "liam"))[1], seq)
+    row = _row(call(server, "GET", "/team/liam", token(h, "rana"))[1], seq)
+    on = next(c for c in row.split("<td") if HIDDEN in c)   # (what it was because of, a comment on a document she may open, is told)
+    assert TITLE not in on and "<a" not in on and notice["id"] not in row
+
+
+@pytest.mark.parametrize("close", [_limited, _private])
+def test_how_a_record_was_reached_names_the_work_only_to_whoever_may_open_it(yard, close):  # noqa: F811
+    h, at = yard
+    run = run_on(h, at["top"], "dms-document")
+    app, rana, sam = App(h), M(h, "rana"), M(h, "sam")
+    hows = (f"work item {run['item']}", f"run {run['id']}")
+    words = lambda how, who: re.sub(r"<[^>]+>", "", app._how(how, who))  # noqa: E731
+    for how in hows:
+        assert "href=" in app._how(how, rana) and "may not see" not in words(how, rana), how
+    close(h, at)
+    for how in hows:
+        assert App(h)._how(how, M(h, "rana")) == f"In {HIDDEN}", how
+        assert "href=" in App(h)._how(how, sam) and "may not see" not in words(how, sam), how

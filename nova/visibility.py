@@ -903,6 +903,7 @@ class Viewer:
         self._withheld_ref: str | None = None
         self._run_rows: dict[str, dict | None] = {}
         self._run_tainted: dict[str, bool] = {}
+        self._items: dict[str, bool] = {}
         self._own: dict[tuple, list[str] | None] = {}
         self._reach = None  # one Reach for this page's worth of events, remembering what it was asked
 
@@ -1203,8 +1204,21 @@ class Viewer:
         subj = ev.get("subject") or ""
         return subj[5:] if subj.startswith("step:") else None
 
+    def item_open(self, item_id: str) -> bool:
+        """Whether a work item is one the member may open or take (``Engine.open_to``), asked once for each: an event about any
+        other says only that it is about a piece of work."""
+        if item_id not in self._items:
+            row = self.hub.db.items.get(item_id) if self.me and not _sees_all(self.me) else None
+            run = self.run(row["run_id"]) if row else None
+            self._items[item_id] = _sees_all(self.me) or bool(run) and self.hub.engine.open_to(self.me, row, run, self.reach())
+        return self._items[item_id]
+
     def event(self, ev: dict) -> dict:
-        """The event with record content replaced by a note when the member may not read it."""
+        """The event with record content replaced by a note when the member may not read it, and a work item it is about that is
+        not theirs to open by no more than that it is one (``item_open``)."""
+        subject = str(ev.get("subject") or "")
+        if subject.startswith("item:") and not self.item_open(subject[5:]):
+            ev = {**ev, "subject": "item"}
         data, action = ev.get("data") or {}, ev["action"]
         hidden: list[str] | None = None
         wf = self.workflow_of_run(ev["run_id"]) if ev.get("run_id") else None

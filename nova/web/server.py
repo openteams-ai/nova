@@ -106,7 +106,7 @@ def client_address(peer: str, headers: dict) -> str:
             pass
     return str(near)
 from ..given import parts_words
-from ..visibility import Viewer, without_kept, workflow_classes as visibility_classes
+from ..visibility import Viewer, may_see_run, without_kept, workflow_classes as visibility_classes
 from . import prefix as prefixmod
 from .holder import HolderWords, holder, live_attrs
 from .analytics_pages import AnalyticsPages
@@ -4272,6 +4272,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
     # an internal id, with the short kind it may start with (a conversation's ch-…, its message's cm-…): all of it
     ID_RE = re.compile(r"\b(?:(?:run|item|ev|evt|out|tok|cred)[-_][A-Za-z0-9]{6,}|(?:[a-z]{1,4}[-_])?[0-9a-f]{10,})\b")
 
+    NOT_THEIRS = "a piece of work you may not see"
+
     def _event_on(self, me, subject: str, wf=None) -> str:
         """What an event was about, in words: a record by its title (or its kind), a workflow by its title, a step of
         ``wf`` (the event's run's workflow) by its title, a work item by its title."""
@@ -4283,7 +4285,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                 return e(wf.step(rest).title or "a step")
             except KeyError:
                 pass
-        if kind == "item" and rest:
+        if kind == "item" and not rest:   # not theirs to open (``Viewer.event``)
+            return f'<span class="muted">{self.NOT_THEIRS}</span>'
+        if kind == "item":
             row = self.hub.db.items.find_one({"_id": rest}, fields=["title"])
             if row and row.get("title"):
                 return f'<a href="/items/{e(rest)}">{e(row["title"])}</a>'
@@ -7509,17 +7513,19 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
 
     def _how(self, how, me: dict | None = None) -> str:
         """How a record was reached, in words: a work item, a piece of work or a record it was reached from by its
-        title and a link, never its id (``Hub.note_view``'s ``how``)."""
+        title and a link, never its id (``Hub.note_view``'s ``how``); one that is not theirs to open by no more than that."""
         how = str(how or "")
         m = re.fullmatch(r"work item (item-[\w-]+)", how)
         if m:
-            row = self.hub.db.items.find_one({"_id": m.group(1)}, fields=["title"])
-            return (f'In the work item <a href="/items/{e(m.group(1))}">{e(row["title"] if row else m.group(1))}</a>')
+            if me is None or not Viewer(self.hub, me).item_open(m.group(1)):
+                return f"In {self.NOT_THEIRS}"
+            return f'In the work item <a href="/items/{e(m.group(1))}">{e(self.hub.engine.item(m.group(1))["title"])}</a>'
         m = re.fullmatch(r"run (run-[\w-]+)", how)
         if m:
             run = self.hub.db.runs.get(m.group(1))
-            title = (run or {}).get("title") or "a piece of work"
-            return f'In the work <a href="{e(self.run_href(m.group(1)))}">{e(title)}</a>'
+            if me is None or not run or not may_see_run(self.hub, me, run):
+                return f"In {self.NOT_THEIRS}"
+            return f'In the work <a href="{e(self.run_href(m.group(1)))}">{e(self.hub.run_title(me, run))}</a>'
         m = re.fullmatch(r"(linked to|part of|whole file of|chart of) (\S+/\S+)", how)
         if m:
             said = {"linked to": "Linked from", "part of": "Part of", "whole file of": "In the whole file of",
