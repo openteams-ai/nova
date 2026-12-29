@@ -458,7 +458,8 @@ class AccessEditMixin:
         return ""
 
     def _scheme_id_free(self, sid: str) -> bool:
-        return sid not in self.data_class_ids() and not self.authz.read(obj=f"scheme:{sid}")
+        """Whether a scheme may be made under this id: one that was handed over goes on meaning what it became (``renamed_scheme``)."""
+        return sid not in self.data_class_ids() and self.renamed_scheme(sid) == sid and not self.authz.read(obj=f"scheme:{sid}")
 
     def propose_own_access(self, actor: dict, did: str, note: str = "") -> dict:
         """Propose that a record type have lists of its own, a copy of those it shares today. A second policy owner approves it

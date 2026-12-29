@@ -20,6 +20,7 @@ from test_access_tabs import _app, _get, _post
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
 from test_pack_policy_edits import _scratch
 from test_rules import _file_of_ellen, _lockbox
+from test_type_hand_over import made, mods, organization, to_two, upgrade  # noqa: F401  (a module that hands its dens over to another)
 
 TYPES = ("Holder", "Vessel", "Survey", "Haulout", "Job")
 
@@ -46,12 +47,12 @@ def _who_may(hub, types=TYPES) -> dict:
     return {(m["id"], a, t): hub.allowed(m, a, ("type", t)) for m in hub.members() for a in ACTIONS for t in types}
 
 
-def _in_force(hub, kind, doc):
+def _in_force(hub, kind, doc, by="una", approved_by="finn"):
     if kind == "workflow":
-        v = hub.propose_workflow(M(hub, "una"), json.dumps(doc))["version"]
-        hub.approve_workflow(M(hub, "finn"), doc["id"], v)
+        v = hub.propose_workflow(M(hub, by), json.dumps(doc))["version"]
+        hub.approve_workflow(M(hub, approved_by), doc["id"], v)
     else:
-        hub.approve(M(hub, "finn"), kind, doc["id"], hub.propose(kind, M(hub, "una"), json.dumps(doc))["version"])
+        hub.approve(M(hub, approved_by), kind, doc["id"], hub.propose(kind, M(hub, by), json.dumps(doc))["version"])
 
 
 def _source(hub, kind, did) -> dict:
@@ -268,6 +269,49 @@ def test_a_modules_type_is_given_its_own_and_the_modules_next_version_waits_to_b
     assert hub.record_type("Document").data_class == sid and hub.scheme_lists(sid) == lists and _who_may(hub, ("Document",)) == now
     (waits,) = [p for p in got["proposed"] if p["id"] == "Document"]     # its text names the shared lists: whoever approves it is told
     assert any("Its records move from the document to the documents scheme" in x for x in hub.impact("type", "Document", waits["version"]))
+
+
+def _named(tid, scheme, *fields, **more):
+    return {"id": tid, "label": tid, "plural": f"{tid}s", "scheme": scheme, "title": "{name}",
+            "field": [{"name": "name", "type": "string", "required": True}, *fields], **more}
+
+
+def test_a_copy_goes_on_following_the_shared_lists_once_a_module_hands_them_over(tmp_path, mods):  # noqa: F811
+    """The lists ``dens`` are another module's from an upgrade on, as ``rooms``. A locker, a type of the organization's, shared them and
+    has a copy: what named ``dens``, before or since, still holds for it."""
+    hub, both = organization(tmp_path), ("lee", "kai")
+    of = {"name": "client", "type": "reference", "target": ["Client"], "rel": "subject"}
+    for doc in (_named("Client", "papers", extends="Subject"), _named("Locker", "dens", of),
+                {**_named("Dens", "papers"), "key": "DEEP", "label": "Deep place", "plural": "Deep places"},
+                _named("Wish", "tags", of, {"name": "withheld", "type": "string", "list": True}, extends="Restriction",
+                       base={"subject": "client", "classes": "withheld"})):
+        _in_force(hub, "type", doc, *both)
+    _in_force(hub, "workflow", {"id": "look-in", "title": "Look in it", "record": "Locker", "trigger": {}, "start": {"to": "looking"}, "state": [
+        {"id": "looking", "label": "Looking", "work": [{"id": "look", "title": "Look", "kind": "task", "persons_only": True,
+                                                                 "context": ["record:dens"]}]},
+        {"id": "looked", "label": "Looked", "terminal": True}], "edge": [{"id": "ok", "from": "looking", "to": "looked"}]}, *both)
+    lee, mia = M(hub, "lee"), M(hub, "mia")
+    client = made(hub.create_record(lee, "Client", {"name": "Harbour Rowing"}))
+    locker = hub.create_record(lee, "Locker", {"name": "By the door", "client": {"reference": client}})
+    wish = made(hub.create_record(lee, "Wish", {"name": "Not the lockers", "client": {"reference": client}, "withheld": ["dens"]}))
+    assert _own(hub, "Locker", *both) == "locker"
+    may = _who_may(hub, ("Locker",))
+
+    def holds(shared):
+        step = hub.workflow("look-in")[0].step("look")
+        assert step.context == [f"record:{shared}"] and step.gives(shared) == step.schemes == {shared, "locker"}
+        hub.restrictions.reset()
+        assert hub.read_record(lee, wish)["withheld"] == ["dens"]                 # as it was written
+        assert hub.restrictions.masks_for(mia, hub.record_type("Locker"))["subjects"] == {client}
+        assert hub.restrictions.mask(mia, hub.records.read("Locker", locker["id"]))["whole"]
+        assert hub.record_type("Locker").data_class == "locker" and _who_may(hub, ("Locker",)) == may
+    holds("dens")
+    to_two(mods)
+    upgrade(hub)
+    assert hub.renamed_scheme("dens") == "rooms" and hub.record_type("Room").data_class == "rooms"
+    holds("rooms")
+    # the old name means the lists it became, so no copy is made under it
+    assert _propose(hub, "lee", "Dens")["payload"]["scheme"] == "dens-2"
 
 
 def test_an_upgrade_of_the_overlay_leaves_the_copy_and_the_type_that_names_it(tmp_path, monkeypatch):
