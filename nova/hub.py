@@ -432,6 +432,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._aliases: dict[str, str] | None = None   # older digests and what they covered (``_digest_aliases``)
         self.overlay_not_kept: str | None = None  # why no copy of the overlay is kept, told to whoever runs Nova
         self.modules_not_kept: dict[str, str] = {}  # the same for a module
+        self.upgrade_note: str | None = None  # what this Nova does otherwise for this organization, said at its first start on it
         self._keeps = keep_overlay
         self.pack, self.module_problems, self.connector_problems, self.pack_problem, self.pack_warnings = None, {}, {}, None, []
         self._module_seq, self._modules_seen = {}, None
@@ -486,6 +487,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             try:  # one record for each group: made when the hub opens, for an organization that had none
                 self.keep_groups()
                 self.carry_views()   # and one for each view, from before views were records
+                self.upgrade_note = self.tell_of_making()   # and who made records by the Edit list and no longer does
             except Exception as exc:  # noqa: BLE001 - the hub still opens; the next start tries again
                 self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "organization.groups_failed",
                                   f"organization:{(self.pack.organization or {}).get('id', self.pack.id)}",
@@ -3093,6 +3095,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.db.set_setting("connectors", [c.id for c in p.connectors])  # attached by the overlay, from outside
             # an organization that starts on this version has nothing an older one left: its upgrades are done
             self.db.set_setting("pack_upgrades_done", list(p.upgrades))
+            self.db.set_setting(self.MAKING_TOLD, {"at": utcnow(), "types": []})
             # the load order: the modules, each after the ones it builds on (``requires``), then the connectors the
             # overlay attaches, then the organization (the base organization with its overlay) last, so it may replace a
             # module's definition by id

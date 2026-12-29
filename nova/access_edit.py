@@ -15,8 +15,10 @@ from __future__ import annotations
 import copy
 import re
 
-from . import permission_lines, remarks
+from . import permission_lines, remarks, schema
 from .authz import SCHEME_RELATIONS
+from .db import utcnow
+from .view_records import is_view_type
 
 EVERYONE = "everyone"
 ACTIONS = ("view", "create", "edit", "delete", "move")
@@ -136,6 +138,45 @@ class AccessEditMixin:
             return (f"Everyone may {VERBS[action]} {subject} records: its {action} list names everyone, every person in the "
                     f"organization.")
         return None
+
+    # ------------------------------------------------------------------ who edits and makes none
+    MAKING_TOLD = "making_is_create"   # setting: when it was said here that the Create list alone says who makes a record, and of which types
+
+    def edits_without_making(self) -> list[tuple[str, list[str]]]:
+        """Each record type with groups that are on its Edit list and not on its Create list, by label, with those groups: they
+        change its records and make none. Not a type nobody makes by hand, nor a view's (``view_change_refusal``)."""
+        out, gone = [], self.undefined_role_ids()
+        for rt in sorted(self.record_types().values(), key=lambda rt: rt.label.casefold()):
+            if rt.abstract or is_view_type(rt) or schema.made_only_by_workflow(rt) or self.kept_record_refusal(rt):
+                continue
+            lists = self.scheme_lists(self.lists_or_none(rt.id))
+            short = [g for g in lists["edit"] if g not in lists["create"] and g not in gone
+                     and not (EVERYONE in lists["create"] and not self.role_agents_only(g))]
+            if short:
+                out.append((rt.label, short))
+        return out
+
+    def tell_of_making(self) -> str | None:
+        """Once, when an organization that is in use first opens on a Nova where the Create list alone says who makes a record: the types
+        with a group that is on Edit and not on Create, whose people can no longer make one, on the track and to every policy owner.
+        No list is changed. Returns what it said, None when there is nothing to say."""
+        if self.db.get_setting(self.MAKING_TOLD) is not None:
+            return None
+        found, actor = self.edits_without_making(), {"id": "hub", "kind": "automation", "name": "Nova"}
+        named = "; ".join(f"{label}: {', '.join('everyone' if g == EVERYONE else self.group_words(g) for g in groups)}" for label, groups in found)
+        said = (f"The Create list of a record type now says by itself who makes its records; being on its Edit list is no longer enough. "
+                f"These groups are on Edit and not on Create, so their people can no longer make one: {named}. Nothing was changed: "
+                f"put a group on the Create list, on the Access tab of the type, if its people are to make them.") if found else None
+
+        def tell():
+            if self.db.get_setting(self.MAKING_TOLD) is not None:   # another process opened it at the same moment
+                return
+            self.db.set_setting(self.MAKING_TOLD, {"at": utcnow(), "types": [label for label, _ in found]})
+            if said:
+                seq = self.track.append(actor, "access.warned", "organization:main", data={"warnings": [said]})
+                self._tell_approvers(actor, seq, set(), "Some groups can no longer make records", said, "/define/types")
+        self.db.atomic(tell)
+        return said
 
     # ------------------------------------------------------------------ what was changed here
     def access_local(self) -> dict:

@@ -136,6 +136,8 @@ def build_hub(args, pack: str | None = None, access_warnings: bool = True) -> Hu
         print(f"warning: {what} is not running: {why}", file=sys.stderr)
     for why in hub.pack_warnings:
         print(f"warning: the organization pack: {why}", file=sys.stderr)
+    if hub.upgrade_note:
+        print(f"note: {hub.upgrade_note}", file=sys.stderr)
     if missing := hub.names_not_given():
         print(f"warning: {hub.NAMES_NOT_GIVEN}: {'; '.join(missing)}", file=sys.stderr)
     if access_warnings:

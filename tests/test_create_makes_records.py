@@ -11,8 +11,8 @@ from test_core_is_neutral import NEUTRAL
 from test_gates_asked import a_job, api, form, ok, other_flow, stored
 from test_web import _multipart, call, raw, server, token  # noqa: F401 - server is a fixture
 
-from nova import importer, mcp
-from nova.hub import Denied, Invalid
+from nova import cli, importer, mcp
+from nova.hub import Denied, Hub, Invalid
 
 TICKET = {
     "id": "Ticket", "key": "TKT", "label": "Haul ticket", "plural": "Haul tickets", "scheme": "tickets", "title": "{what}", "strict": True,
@@ -36,6 +36,7 @@ STUB = {"id": "Stub", "key": "STB", "label": "Stub", "plural": "Stubs", "scheme"
         "field": [{"name": "what", "label": "What", "type": "string", "required": True}]}
 VESSEL = json.loads(Path(NEUTRAL, "types", "Vessel.json").read_text())   # one of the yard's own files, private where it says so
 VESSEL = {**VESSEL, "members": LOCKER["members"], "field": [*VESSEL["field"], *LOCKER["field"][1:]]}
+POST = {**STUB, "id": "Post", "key": "PST", "label": "Post", "plural": "Posts", "scheme": "posts"}
 OFFICE, WRIGHTS, LEAD = "dock-office", "shipwright", "yard-lead"
 MAKES, CHANGES = "mel", "bo"   # who is on Create alone, and on Edit alone
 
@@ -46,17 +47,18 @@ def lists(create, edit):
 
 def the_yard(doc):
     doc["schemes"] += [{"id": "tickets", "name": "Haul tickets", "record_types": ["Ticket", "RushTicket", "Strap", "Locker"]},
-                       {"id": "stubs", "name": "Stubs", "record_types": ["Stub"]}]
+                       {"id": "stubs", "name": "Stubs", "record_types": ["Stub"]}, {"id": "posts", "name": "Posts", "record_types": ["Post"]}]
     schemes = doc["access"]["schemes"]
     schemes["tickets"] = schemes["berths"] = lists([LEAD, OFFICE], [LEAD, WRIGHTS])
     schemes["stubs"] = {"view": [LEAD], "create": [], "edit": [], "delete": [], "move": []}
+    schemes["posts"] = lists(["everyone"], [OFFICE])
     agent = next(m for m in doc["members"] if m["id"] == "yard-agent")
     agent["groups"], agent["profile"]["max_risk"] = [OFFICE], "high"
     doc["members"].append({**agent, "id": "desk-agent", "name": "Desk agent", "profile": {**agent["profile"], "direct_writes": True}})
     doc["access"]["workflows"]["yard-issue"] = {"start": [LEAD]}
 
 
-FILES = {**{f"types/{t['id']}.json": t for t in (TICKET, RUSH, STRAP, LOCKER, STUB, VESSEL)},
+FILES = {**{f"types/{t['id']}.json": t for t in (TICKET, RUSH, STRAP, LOCKER, STUB, POST, VESSEL)},
          "workflows/yard-issue.json": other_flow("yard-issue", "record.create", {"type": "Stub", "data": {"what": "Kept by the yard"}})}
 
 
@@ -258,3 +260,33 @@ def test_a_file_is_registered_by_who_is_on_create_and_one_they_may_not_open_is_t
     code, page = register(MAKES, name="Heron", people="una", private="true")
     assert code == 200 and "was created. You may not open it." in page and "Heron" not in page
     assert sorted(r["name"] for r in hub.records.search("Vessel")) == ["Heron", "Osprey"]
+
+
+# ------------------------------------------------------------------------------------------------ an organization that was in use
+def test_an_organization_in_use_is_told_once_who_edits_and_makes_none_and_no_list_is_changed(tmp_path, tmp_path_factory, monkeypatch, hub):
+    said = lambda h: [e["data"]["warnings"] for e in h.db.events.find({"action": "access.warned"}) if "on Edit and not on Create" in str(e["data"])]  # noqa: E731
+    assert hub.upgrade_note is None and hub.tell_of_making() is None and said(hub) == []   # one that starts on this Nova
+    was = {s: hub.scheme_lists(s) for s in ("tickets", "berths", "yardwork")}
+    hub.db.del_setting(hub.MAKING_TOLD)
+    note = hub.tell_of_making()
+    assert "Haul ticket: Shipwright" in note and "Rush ticket: Shipwright" in note and "Berth holder: Shipwright" in note
+    assert not [x for x in ("Yard job", "Stub", "Post", "Dock office") if x in note]   # both lists are the same, name nobody, or everyone makes one
+    assert said(hub) == [[note]] and {s: hub.scheme_lists(s) for s in was} == was
+    told = hub.db.items.find({"title": "Some groups can no longer make records"})
+    assert sorted(i["assignee"] for i in told) == ["finn", "una"] and all(i["output"]["summary"] == note for i in told)
+    assert hub.tell_of_making() is None and len(said(hub)) == 1 and hub.verify()["ok"]
+
+
+def test_it_is_told_when_it_first_opens(tmp_path, monkeypatch, capsys):
+    a_yard(tmp_path, monkeypatch, edit=the_yard, files=FILES)   # (for its folder)
+    folder = tmp_path / "yard"
+    first = Hub(tmp_path / "state", pack=str(folder))
+    first.install(str(folder))
+    assert Hub(tmp_path / "state").upgrade_note is None
+    first.db.del_setting(first.MAKING_TOLD)
+    assert "Haul ticket: Shipwright" in Hub(tmp_path / "state").upgrade_note
+    assert Hub(tmp_path / "state").upgrade_note is None
+    first.db.del_setting(first.MAKING_TOLD)
+    for lines in (1, 0):   # and whoever starts Nova reads it, once
+        cli.main(["--state", str(tmp_path / "state"), "verify"])
+        assert capsys.readouterr().err.count("note: The Create list of a record type now says by itself who makes its records") == lines

@@ -483,6 +483,8 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   exit), the people page shows each person's groups, and `/settings/access` shows who may do what, by person and by group.
 - **Warnings.** An action nobody may take (a Delete list that names no group, a workflow nobody may start, an exit nobody
   may take) is warned about in plain words (`warning: access: ...` when Nova starts, and with a workflow's change when it is proposed). The organization still runs.
+  An organization that was in use before core 1.225 is told once, at its first start on it, which types have a group on Edit and not on Create:
+  the track says it, and so does a notice to each policy owner. No list is changed.
   A group or a scheme that `access` names and nothing defines is refused, with the nearest id offered.
 
 (`Hub.allowed(member, action, target)` in `nova/hub.py` is the one checker: `("type", rtype)` for view, create, edit, delete and
