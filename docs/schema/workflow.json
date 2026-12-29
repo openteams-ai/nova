@@ -180,6 +180,9 @@
               }
             ]
           },
+          "terminal": {
+            "type": "boolean"
+          },
           "tone": {},
           "work": {
             "type": "array",

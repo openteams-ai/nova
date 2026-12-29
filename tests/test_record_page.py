@@ -892,6 +892,7 @@ to = "checked"
 id = "checked"
 label = "Checked"
 tone = "done"
+terminal = true
 """
 
 

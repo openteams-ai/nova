@@ -92,7 +92,7 @@ def test_a_type_that_says_data_class_is_refused_and_told_to_say_scheme():
 FLOW = {"id": "check", "title": "Check", "record": "Entry", "summary": "x", "start": {"to": "checking"},
         "state": [{"id": "checking", "label": "Checking",
                    "work": [{"id": "look", "title": "Look", "kind": "task", "fields": [{"name": "ok", "type": "boolean"}]}]},
-                  {"id": "done", "label": "Done"}],
+                  {"id": "done", "label": "Done", "terminal": True}],
         "edge": [{"id": "seen", "from": "checking", "to": "done", "label": "Seen"}]}
 
 

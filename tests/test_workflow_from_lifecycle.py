@@ -149,7 +149,7 @@ BESIDE = {"id": "errand-approval", "title": "Errand approval", "record": "Errand
           "start": {"to": "doing"}, "state": [
               {"id": "doing", "label": "Being done", "work": [{"id": "do", "title": "Do it", "kind": "task",
                                                                "fields": [{"name": "note", "type": "text"}]}]},
-              {"id": "closed", "label": "Closed"}], "edge": [{"id": "finished", "from": "doing", "to": "closed"}]}
+              {"id": "closed", "label": "Closed", "terminal": True}], "edge": [{"id": "finished", "from": "doing", "to": "closed"}]}
 SAID = ("ts stages are not Errand's states (To do, In progress, Done): the record will show two lines, its own status and where "
         "this work is, and neither moves the other")
 

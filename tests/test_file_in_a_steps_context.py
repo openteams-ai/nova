@@ -37,6 +37,7 @@ from = "reading"
 to = "read"
 [[state]]
 id = "read"
+terminal = true
 '''
 
 

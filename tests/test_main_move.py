@@ -70,7 +70,7 @@ def flow(**marks):
     return {"id": "kite-flow", "title": "Kite", "record": "Kite", "start": {"to": "planned"},
             "state": [{"id": "planned", "label": "Planned", "work": [{"id": "build", "title": "Build it", "kind": "task", "persons_only": True}]},
                       {"id": "built", "label": "Built", "work": [{"id": "use", "title": "Use it", "kind": "task", "persons_only": True}]},
-                      {"id": "flown", "label": "Flown"}, {"id": "shown", "label": "Shown"}],
+                      {"id": "flown", "label": "Flown", "terminal": True}, {"id": "shown", "label": "Shown", "terminal": True}],
             "edge": [edge("done", "It is built", "planned", "built"), edge("fly", "Fly it", "built", "flown"),
                      edge("show", "Show it", "built", "shown"), edge("again", "Plan it again", "built", "planned")]}
 

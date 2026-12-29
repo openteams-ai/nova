@@ -126,6 +126,7 @@ to = "working"
 id = "finished"
 label = "Finished"
 tone = "done"
+terminal = true
 '''
 
 CLOSER = '''id = "{wid}"

@@ -11,12 +11,13 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.112",
+    "requires_core": "1.127",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "11",
+    "version": "12",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "changes": [
+      "12: each state in which the work is finished says so (#602): a batch that is released, a solicitation in force or superseded, a submission that is selected, not selected, withdrawn or withdrawn after it was submitted (not one that is with the agency), and the two answers to a page that changed. No move, right, work or stored data changes. Needs core 1.127.",
       "11: a cost workbook with fields left for a person still adds up (#483), as document control 94 marks them in the cell's note. The steps that fill or change it name any error value it shows, and Ready in time? says the price is so far, and may be short, while a cell is left empty for a person. Approve dms 94 first. No stored data changes.",
       "10: an agent on a local model fills every field it is shown (#419). It is given a box for each field of the part, where before it wrote a list of lines and often stopped after one, so that the part was refused and went to a person. What is asked, checked and kept is the same, and a hosted model is asked as before. No stored data changes. Needs core 1.112.",
       "9: every move of a batch or a submission changes its state (#535). An export that cannot be read, an accept that cannot make its submissions, Check again with no released template and Score again with nobody to score are refused in words, and the work stays open with whoever answered; before, the record went round to the same state. Make a new template has a state of its own, Template being made, until the template is released or the lead chooses another way. Needs core 1.111.",

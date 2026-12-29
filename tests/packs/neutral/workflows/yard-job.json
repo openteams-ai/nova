@@ -80,12 +80,14 @@
     {
       "id": "done",
       "label": "Done",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "dropped",
       "label": "Dropped",
-      "tone": "ended"
+      "tone": "ended",
+      "terminal": true
     }
   ],
   "edge": [

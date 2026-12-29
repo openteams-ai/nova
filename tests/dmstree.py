@@ -72,7 +72,7 @@ ERRAND = {"id": "Errand", "extends": "Page", "owner": ["DocumentSpace", "Errand"
           "scheme": "documents",
           "field": [{"name": "parent", "type": "reference", "target": ["Errand"], "rel": "parent"},
                     {"name": "status", "type": "choice", "choices": ["open", "done"]}],
-          "lifecycle": {"field": "status", "initial": "open", "final": ["done"], "transition": [{"from": ["open"], "to": "done"}]}}
+          "lifecycle": {"terminal": ["done"], "field": "status", "initial": "open", "final": ["done"], "transition": [{"from": ["open"], "to": "done"}]}}
 
 
 def in_force(h, *types: dict) -> None:

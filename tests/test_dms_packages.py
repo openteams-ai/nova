@@ -371,6 +371,7 @@ to = "looked-over"
 id = "looked-over"
 label = "Looked over"
 tone = "done"
+terminal = true
 [start]
 label = "Look it over"
 to = "looking"

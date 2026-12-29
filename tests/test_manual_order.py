@@ -28,6 +28,7 @@ name = "status"
 type = "choice"
 choices = ["open", "shipped"]
 [lifecycle]
+terminal = ["shipped"]
 field = "status"
 initial = "open"
 final = ["shipped"]
@@ -472,6 +473,7 @@ name = "status"
 type = "choice"
 choices = ["open", "sealed"]
 [lifecycle]
+terminal = ["sealed"]
 field = "status"
 initial = "open"
 [[lifecycle.transition]]

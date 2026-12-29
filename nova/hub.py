@@ -12455,6 +12455,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not legacy:
             problems += [p for p in leads_back(wf.shape or {}) if p not in problems]
             problems += self._own_id_problems(wf.id)
+            problems += [p for p in (wf.shape or {}).get("unmarked") or [] if p not in problems]   # where the work is finished
         problems += [p for p in self._state_problems(wf) if p not in problems]
         problems += [p for p in self._field_problems(wf) if p not in problems]
         problems += [p for p in self.gate_problems(wf) if p not in problems]

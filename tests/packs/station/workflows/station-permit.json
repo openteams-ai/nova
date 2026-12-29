@@ -285,22 +285,26 @@
     {
       "id": "granted",
       "label": "Permit granted",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "refused",
       "label": "Permit refused",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "withdrawn-after",
       "label": "Withdrawn after it was lodged",
-      "tone": "ended"
+      "tone": "ended",
+      "terminal": true
     },
     {
       "id": "withdrawn",
       "label": "Withdrawn",
-      "tone": "ended"
+      "tone": "ended",
+      "terminal": true
     }
   ],
   "edge": [

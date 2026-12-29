@@ -41,7 +41,9 @@ by a step of its own (``<state>--route``, its output ``{"edge": "<id>"}``) befor
 edges' steps read it, never the conditions, so an edge that changes what they read cannot route twice. A wait (``kind =
 "wait"``: until a condition holds, for a while, or at a moment) is automated work too. There, an edge's ``when``
 routes the record; on a person's state it says whether the edge is offered. A record type with no state field of its
-own may still be walked: the run keeps where it is (``run["at"]``). A state with no work and no edge out is where the record ends. A state may name
+own may still be walked: the run keeps where it is (``run["at"]``). A state with no work and no edge out is where the record ends.
+``terminal = true`` says that the work on the record is finished in the state (``terminal_states``), whatever its tone and whether or
+not an edge leaves it; it holds no work for anyone, though a wait may stand in it. A state may name
 several pieces of work, each with its own ``when`` (a critical result's review is urgent): the one that holds is
 done. With ``in_order`` they are done one after the other, people's work and scripts mixed; a task's ``save`` is the script that keeps its
 answer in the state, and with ``subtasks`` the task is done piece by piece there. So a state says where the record is, and never stands for
@@ -174,6 +176,15 @@ def end_states(shape: dict) -> list[str]:
     starts there (``Hub._pick_up``), and the workflow's check lists them."""
     out_of = {e.get("from") for e in shape.get("edges") or []}
     return [st["id"] for st in shape.get("states") or [] if st.get("id") and st["id"] not in out_of]
+
+
+def terminal_states(shape: dict) -> list[str]:
+    """The states of a workflow in which the work on its record is finished, in the order it lists them: the ones it marks
+    (``"terminal": true``). A state no edge leaves that is not marked counts too: a version from before the mark
+    (``shape["unmarked"]``: what a new version must put right). What asks about a record asks its type
+    (``RecordType.is_terminal``), which has these."""
+    ends = set(end_states(shape))
+    return [st["id"] for st in shape.get("states") or [] if st.get("id") and st.get("terminal", st["id"] in ends)]
 
 
 def state_of(wf, step) -> str | None:
@@ -794,12 +805,15 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     routes: dict[str, dict] = {}  # automated state -> the step that decides which edge it leaves by
     lands: dict[str, list[str]] = {sid: [] for sid in state_ids}  # state -> steps that may move the record there
     shape_states = []
+    unmarked: list[Problem] = []   # what a new version is refused for (``Hub.check_workflow``), and one in force runs on with
     for si, s in enumerate(raw_states):
         since = len(problems)
         sid = str(s.get("id", ""))
-        if set(s) - {"id", "label", "tone", "phase", "work", "help", "in_order"}:
-            problems.append(f"{state_said(sid)}: a state takes id, label, tone, phase, help, work (what is done there) and in_order (its work "
-                            f"is done one piece after the other)")
+        if set(s) - {"id", "label", "tone", "phase", "work", "help", "in_order", "terminal"}:
+            problems.append(f"{state_said(sid)}: a state takes id, label, tone, phase, help, work (what is done there), in_order (its work "
+                            f"is done one piece after the other) and terminal (the work on its record is finished there)")
+        if not isinstance(s.get("terminal", False), bool):
+            problems.append(f"{state_said(sid)}: terminal is true or false")
         if s.get("in_order") not in (None, True, False):
             problems.append(f"{state_said(sid)}: in_order is true or false")
         in_order = s.get("in_order") is True
@@ -818,6 +832,12 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                             f"record on with an automation's diversion instead")
         compiled = []
         kinds = {w.get("kind", "task") for w in ws}
+        if s.get("terminal") is True and kinds - {"wait"}:
+            problems.append(f"{state_said(sid)}: the work is finished there (terminal), so it holds no work for anyone: only a wait may stand in "
+                            f"it, until something takes the record on")
+        elif not outs and not ws and s.get("terminal") is not True:
+            unmarked.append(Problem(f"{state_said(sid)}: nothing leads out of it: say that the work is finished there (\"terminal\": true), or "
+                                    f"give it a way out", ("state", state_at[si])))
         automated = bool(ws) and kinds <= {"automation", "wait"}
         if kinds & {"automation", "wait"} and not automated and not in_order:
             problems.append(f"{state_said(sid)}: a state is worked by people or automated, not both at once: have its pieces done one after "
@@ -892,6 +912,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                              **({"phase": s["phase"].strip()} if isinstance(s.get("phase"), str) and s["phase"].strip() else {}),
                              "work": [w.get("id") for w in compiled], "out": [e["id"] for e in outs],
                              **({"in_order": True} if turns else {}),
+                             **({"terminal": s["terminal"]} if isinstance(s.get("terminal"), bool) else {}),
                              **({"saves": {a["answers"]: {k: a[k] for k in ("id", "title", "action", "params", "unread", "on_fail") if a.get(k)}
                                                for a in scripts[sid]}} if sid in scripts else {}),
                              "automated": automated})
@@ -1020,5 +1041,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             if follows:   # done in its turn, even after a piece that was not needed: only the ways in say whether it is
                 w["needs"], w["after"] = list(w["after"]), [*w["after"], *follows]
             work_steps.append(w)
-    shape = {"start": entry, "states": shape_states, "edges": edges}
+    if raw_states and not unmarked and not any(s.get("terminal") for s in shape_states):
+        unmarked.append(Problem("state: say of at least one state that the work on the record is finished there (\"terminal\": true)"))
+    shape = {"start": entry, "states": shape_states, "edges": edges, **({"unmarked": unmarked} if unmarked else {})}
     return work_steps + list(routes.values()) + steps, shape

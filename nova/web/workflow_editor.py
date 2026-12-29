@@ -92,7 +92,7 @@ def from_lifecycle(rt, tone=lambda st: None) -> dict | None:
     A stage for each state, in its words; its moves are the ways out. A stage with a way out has one task, given to no one in
     particular, since a record leaves a stage by its work. Two things stay the type's, made by hand on the record's page as
     before: a correction open from every state, and the way back out of a state that reads as over (reopening what is done):
-    such a stage is an end, and the work starts again where that move puts the record (the start's ``Walk it from``). A move
+    such a stage is an end, marked so (``terminal``), as is each state the type says the work is finished in, and the work starts again where that move puts the record (the start's ``Walk it from``). A move
     that says more than where it goes (``BY_HAND``), where the task has other ways to end, is made by its own dialog while
     the task is open (``moves``) and is a way out only then."""
     lc = rt.stages
@@ -103,7 +103,7 @@ def from_lifecycle(rt, tone=lambda st: None) -> dict | None:
 
     def out(st: str) -> list[dict]:
         ways = [t for t in lc["transition"] if st in t["from"] and t["to"] != st and not t.get("abandon")]
-        over = st != first and reads[st] in ("done", "ended") and all(
+        over = st in lc["terminal"] or st != first and reads[st] in ("done", "ended") and all(
             reads[t["to"]] == "ended" or order.index(t["to"]) < order.index(st) for t in ways)
         return [] if over else ways
     ways = {st: out(st) for st in order}
@@ -122,7 +122,7 @@ def from_lifecycle(rt, tone=lambda st: None) -> dict | None:
         return name
     stages, edges = [], []
     for st in order:
-        stage = {"id": st, "label": rt.state_label(st), **({"tone": reads[st]} if reads[st] else {})}
+        stage = {"id": st, "label": rt.state_label(st), **({"tone": reads[st]} if reads[st] else {}), **({} if ways[st] else {"terminal": True})}
         by_hand = [t for t in ways[st] if len(ways[st]) > 1 and t["by"] != "workflow"
                    and (t["to"] in lc["gone"] or any(t.get(k) for k in BY_HAND))]
         if ways[st]:

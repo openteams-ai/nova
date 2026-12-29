@@ -72,6 +72,7 @@
     ],
     "field": "registration",
     "initial": "received",
+    "terminal": ["withdrawn"],
     "abandoned": {
       "received": "withdrawn",
       "checked": "withdrawn"

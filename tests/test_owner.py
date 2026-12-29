@@ -139,6 +139,7 @@ to = "done"
 id = "done"
 label = "Done"
 tone = "done"
+terminal = true
 """
 REVIEW = SIMPLE.replace('id = "issue-simple"\ntitle = "Simple issue"', 'id = "issue-review"\ntitle = "Reviewed issue"').replace(
     '''[[edge]]

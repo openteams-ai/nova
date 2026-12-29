@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.126"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.127"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -174,6 +174,7 @@ CORE_CONTRACT = "1.126"  # 1.1: a decimal field (exact text) and a table field (
 # 1.126: an edge of a workflow, and a transition of a type's lifecycle, may say ``main`` (true): the way on its records' pages draw
 # as the one filled button (#610). Without it the only way that goes forward is that one, and where several do none is
 # (``states.main_way``); before, the first of a step's ways and the first forward move were filled whatever they were.
+# 1.127: a state says that the work on its record is finished there (``terminal``, on a workflow's state and in a type's ``lifecycle``, #602): ``RecordType.is_terminal`` is the one answer. A new version of a workflow marks at least one state and every state nothing leads out of, and a type every state no move leaves; a state so marked holds no work for anyone; a type and its workflow agree. A version in force since before is read as if its states with no way out were marked.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

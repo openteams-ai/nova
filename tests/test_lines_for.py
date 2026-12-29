@@ -15,7 +15,7 @@ def flow(field: dict, kind: str = "task") -> str:
                        "state": [{"id": "open", "label": "Open", "work": [{
                                      "id": "look", "title": "Look", "kind": kind, "skill": "s", "context": ["provider:rooms", "input.list"],
                                      "fields": [{"name": "lines", "type": "list", **field}, {"name": "why", "type": "text"}]}]},
-                                 {"id": "closed", "label": "Closed"}],
+                                 {"id": "closed", "label": "Closed", "terminal": True}],
                        "edge": [{"id": "done", "from": "open", "to": "closed"}]})
 
 

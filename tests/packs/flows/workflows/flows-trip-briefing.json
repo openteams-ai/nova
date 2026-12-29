@@ -42,7 +42,8 @@
     {
       "id": "briefed",
       "label": "Briefed",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

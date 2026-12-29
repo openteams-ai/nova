@@ -167,7 +167,7 @@ LEND = {
         {"id": "checked", "label": "Checked", "work": [{"id": "sort", "title": "Sort the papers", "kind": "task", "risk": "low",
                                                         "skill": "workshop-reading-triage"}]},
         {"id": "out", "label": "Out", "work": [{"id": "wait", "title": "Wait three days", "kind": "wait", "for": "3d"}]},
-        {"id": "back", "label": "Back", "tone": "done"}],
+        {"id": "back", "label": "Back", "tone": "done", "terminal": True}],
     "edge": [
         {"id": "handed", "from": "asked", "to": "lent", "do": [_set("terms", terms=TERMS), _set("lent-on", lent_on="{{run.today}}")]},
         {"id": "looked", "from": "lent", "to": "checked", "do": [_set("seen", note="Looked over"), _set("seen-again", note="Looked over twice")]},

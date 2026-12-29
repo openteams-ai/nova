@@ -215,6 +215,12 @@
             "type": "string"
           }
         },
+        "terminal": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "tones": {
           "type": "object"
         },

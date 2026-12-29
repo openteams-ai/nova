@@ -31,7 +31,7 @@ def provide_left(engine, run, step, member):
 
 
 def state(sid, *work):
-    return f'[[state]]\nid = "{sid}"\nlabel = "{sid.capitalize()}"\n' + "".join(work)
+    return f'[[state]]\nid = "{sid}"\nlabel = "{sid.capitalize()}"\n' + ("".join(work) or "terminal = true\n")
 
 
 def task(wid, script=True, more=""):

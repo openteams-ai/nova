@@ -75,12 +75,14 @@
     {
       "id": "issued",
       "label": "Issued",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "returned",
       "label": "Returned to the analyst",
-      "tone": "ended"
+      "tone": "ended",
+      "terminal": true
     }
   ],
   "edge": [

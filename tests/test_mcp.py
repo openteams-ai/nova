@@ -535,6 +535,7 @@ name = "status"
 type = "choice"
 choices = ["draft", "approved"]
 [lifecycle]
+terminal = ["approved"]
 field = "status"
 initial = "draft"
 in_use = "approved"

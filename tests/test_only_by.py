@@ -21,6 +21,7 @@ name = "status"
 type = "choice"
 choices = ["draft", "filed", "dropped"]
 [lifecycle]
+terminal = ["filed", "dropped"]
 field = "status"
 initial = "draft"
 [[lifecycle.transition]]

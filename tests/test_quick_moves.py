@@ -112,6 +112,7 @@ to = "finished"
 [[state]]
 id = "finished"
 label = "Finished"
+terminal = true
 '''
 MINE = 'assign_to = "{{run.started_by}}"\n'   # the work that follows names its own person: nobody to pick
 NOTE = '[[state.work.fields]]\nname = "note"\ntype = "text"\n'

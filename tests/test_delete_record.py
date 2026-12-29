@@ -99,6 +99,7 @@ name = "status"
 type = "choice"
 choices = ["open", "agreed", "filed"]
 [lifecycle]
+terminal = ["filed"]
 field = "status"
 initial = "open"
 locked = ["agreed"]

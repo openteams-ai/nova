@@ -106,6 +106,7 @@ until = "each_record.status == 'released' or each_record.status == 'superseded'"
 
 [[state]]
 id = "done"
+terminal = true
 
 [[edge]]
 id = "ready"
@@ -151,9 +152,11 @@ meaning = "I authorize this reorder"
 
 [[state]]
 id = "reordered"
+terminal = true
 
 [[state]]
 id = "declined"
+terminal = true
 
 [[edge]]
 id = "prepared"
@@ -223,6 +226,7 @@ note = "A reorder was asked for"
 
 [[state]]
 id = "noted"
+terminal = true
 """
 WRITTEN = ("start", "state", "edge")  # where a workflow's states and edges are written
 

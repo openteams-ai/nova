@@ -91,7 +91,8 @@
     {
       "id": "filed",
       "label": "Filed as a new draft",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

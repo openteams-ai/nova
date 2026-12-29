@@ -125,12 +125,14 @@
     {
       "id": "released",
       "label": "Released",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "withdrawn",
       "label": "Withdrawn",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

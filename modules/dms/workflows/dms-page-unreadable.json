@@ -53,12 +53,14 @@
     {
       "id": "mended",
       "label": "Fixed",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "given-up",
       "label": "Stopped watching",
-      "tone": "ended"
+      "tone": "ended",
+      "terminal": true
     }
   ],
   "edge": [

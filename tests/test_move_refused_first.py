@@ -106,9 +106,11 @@ reason = "{{pack.reason}}"
 [[state]]
 id = "shipped"
 label = "Shipped"
+terminal = true
 [[state]]
 id = "dropped"
 label = "Dropped"
+terminal = true
 '''
 
 CLOSER = '''id = "{wid}"
@@ -238,9 +240,11 @@ to = "dropped"
 [[state]]
 id = "shipped"
 label = "Shipped"
+terminal = true
 [[state]]
 id = "dropped"
 label = "Dropped"
+terminal = true
 """
 
 

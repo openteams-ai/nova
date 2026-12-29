@@ -30,7 +30,8 @@
     {
       "id": "looked",
       "label": "Looked into",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

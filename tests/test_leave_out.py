@@ -32,7 +32,7 @@ def task_flow(wid: str, title: str) -> dict:
             "state": [{"id": "doing", "label": "Doing", "tone": "active",
                        "work": [{"id": "do", "title": "Do it", "kind": "task", "persons_only": True,
                                  "fields": [{"name": "note", "type": "text"}]}]},
-                      {"id": "done", "label": "Done", "tone": "done"}],
+                      {"id": "done", "label": "Done", "tone": "done", "terminal": True}],
             "edge": [{"id": "finish", "from": "doing", "to": "done"}]}
 
 

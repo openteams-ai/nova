@@ -30,7 +30,8 @@
     {
       "id": "inspected",
       "label": "Inspected",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

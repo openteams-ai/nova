@@ -68,7 +68,7 @@ def org(root, agents, web=(SCOUT, SCRIBE), step=None, internet=None):
                   {"id": "reading", "label": "Reading", "work": person("read-it", "look")},
                   {"id": "writing", "label": "Writing", "work": web_step("write", "Write it")},
                   {"id": "agreeing", "label": "Agreeing", "work": person("agree", "write")},
-                  {"id": "over", "label": "Over", "tone": "done"}],
+                  {"id": "over", "label": "Over", "tone": "done", "terminal": True}],
         "edge": [{"id": "found", "from": "looking", "to": "reading"}, {"id": "read", "from": "reading", "to": "writing"},
                  {"id": "written", "from": "writing", "to": "agreeing"}, {"id": "agreed", "from": "agreeing", "to": "over"}]}))
     return str(d)

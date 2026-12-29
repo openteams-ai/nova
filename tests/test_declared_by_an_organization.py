@@ -170,6 +170,7 @@ name = "status"
 type = "choice"
 choices = ["open", "done"]
 [lifecycle]
+terminal = ["done"]
 field = "status"
 initial = "open"
 abandoned = { "open" = "open" }
@@ -200,6 +201,7 @@ to = "done"
 id = "done"
 label = "Done"
 tone = "done"
+terminal = true
 '''
 
 
@@ -330,6 +332,7 @@ action = "workshop.tidy-bench"
 id = "back"
 label = "Back in service"
 tone = "done"
+terminal = true
 [start]
 to = "bench"
 '''
@@ -456,6 +459,7 @@ to = "back"
 id = "back"
 label = "Back in service"
 tone = "done"
+terminal = true
 '''
 
 RIG_FROM_LINEUP = '''id = "lineup-adds"

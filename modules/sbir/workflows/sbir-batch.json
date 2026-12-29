@@ -401,7 +401,8 @@
     {
       "id": "released",
       "label": "Released",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

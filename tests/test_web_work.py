@@ -83,6 +83,7 @@ params = { body = "{{write.body}}" }
 [[state]]
 id = "done"
 label = "Done"
+terminal = true
 %(more)s'''
 
 UNREAD = '[[edge.do]]\nid = "note"\naction = "note.add"\nunread = true\nparams = { body = "{{write.body}}" }\n'
@@ -148,7 +149,8 @@ def test_a_draft_led_to_a_person_who_is_shown_it_is_allowed_and_anything_else_is
             (source(more='[[state.work]]\nid = "after"\ntitle = "After"\nkind = "task"\n'
                          'persons_only = true\ncontext = ["write"]\n[[state.work.fields]]\nname = "z"\nlabel = "Z"\n'
                          'type = "text"\nrequired = false\n[[edge]]\nid = "fin"\nfrom = "done"\nto = "end"\n'
-                         '[[state]]\nid = "end"\nlabel = "End"\n'), "step after")):
+                         '[[state]]\nid = "end"\nlabel = "End"\nterminal = true\n').replace('label = "Done"\nterminal = true', 'label = "Done"'),
+             "step after")):
         says(parsed(src), f"{who}: reads what write wrote, an agent's draft from outside words, before a person "
                                f"has decided on it")
 
@@ -496,6 +498,7 @@ to = "closed"
 id = "closed"
 label = "Closed"
 tone = "done"
+terminal = true
 """
 
 
@@ -1201,6 +1204,7 @@ type = "choice"
 choices = ["researching", "review", "kept"]
 
 [lifecycle]
+terminal = ["kept"]
 field = "status"
 initial = "researching"
 abandoned = { researching = "researching" }
@@ -1266,6 +1270,7 @@ to = "kept"
 [[state]]
 id = "kept"
 label = "Kept"
+terminal = true
 """
 NOTE_SKILL = """id = "office-note-draft"
 title = "Draft a note"

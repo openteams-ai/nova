@@ -165,7 +165,7 @@ def test_a_member_without_the_delete_list_is_refused_and_sees_no_delete(firm):
 
 def test_a_move_only_by_names_the_escalation_group_only_when_it_says_so():
     base = {"id": "Memo", "label": "Memo", "scheme": "documents", "field": [{"name": "note"}, {"name": "status", "type": "choice", "choices": ["draft", "gone"]}],
-            "lifecycle": {"field": "status", "states": ["draft", "gone"], "initial": "draft", "gone": ["gone"],
+            "lifecycle": {"terminal": ["gone"], "field": "status", "states": ["draft", "gone"], "initial": "draft", "gone": ["gone"],
                           "transition": [{"from": ["draft"], "to": "gone", "label": "Put aside",
                                           "only_by": {"roles": ["x"], "escalation": True}}]}}
     rt = schema.parse(json.dumps(base))

@@ -80,12 +80,14 @@
     {
       "id": "billable",
       "label": "Billable",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "on-hold",
       "label": "Held",
-      "tone": "attention"
+      "tone": "attention",
+      "terminal": true
     }
   ],
   "edge": [

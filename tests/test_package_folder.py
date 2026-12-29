@@ -50,6 +50,7 @@ name = "status"
 type = "choice"
 choices = ["drafting", "review", "released", "closed"]
 [lifecycle]
+terminal = ["closed"]
 field = "status"
 initial = "drafting"
 [[lifecycle.transition]]
@@ -122,6 +123,7 @@ name = "status"
 type = "choice"
 choices = ["draft", "final", "withdrawn"]
 [lifecycle]
+terminal = ["final", "withdrawn"]
 field = "status"
 initial = "draft"
 final = ["final"]
@@ -151,6 +153,7 @@ name = "status"
 type = "choice"
 choices = ["open", "shut"]
 [lifecycle]
+terminal = ["shut"]
 field = "status"
 initial = "open"
 [[lifecycle.transition]]
@@ -187,6 +190,7 @@ to = "final"
 id = "final"
 label = "Final"
 tone = "done"
+terminal = true
 """
 LEAF_FILL = """id = "leaf-fill"
 title = "Fill a leaf"
@@ -210,6 +214,7 @@ to = "filled"
 [[state]]
 id = "filled"
 label = "Filled"
+terminal = true
 """
 BINDER_FLOW = """id = "binder-flow"
 title = "Work the binder"
@@ -233,6 +238,7 @@ to = "review"
 [[state]]
 id = "review"
 label = "Review"
+terminal = true
 """
 
 

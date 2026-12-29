@@ -30,7 +30,7 @@ def flow(wid, about, trigger, title, **more) -> dict:
             "state": [{"id": "look", "label": "To look at", "work": [
                 {"id": "look", "title": title, "assign_to": "{{record.keeper}}", "context": ["record:notices"],
                 "fields": [{"name": "seen", "label": "Seen", "type": "text", "required": True}]}]},
-                {"id": "seen", "label": "Seen", "tone": "done"}],
+                {"id": "seen", "label": "Seen", "tone": "done", "terminal": True}],
             "edge": [{"id": "done", "label": "Seen", "from": "look", "to": "seen"}], **more}
 
 
@@ -229,7 +229,7 @@ def test_the_pages_of_the_workflows_and_of_the_type_say_which_runs(town):
     decided = json.loads(json.dumps(NOTICE_CHANGED))
     decided["state"][0]["work"] = [{"id": "look", "title": "Keep the notice up", "kind": "gate",
                                     "signer": "person", "meaning": "The notice stays up"}]
-    decided["state"].append({"id": "down", "label": "Taken down", "tone": "done"})
+    decided["state"].append({"id": "down", "label": "Taken down", "tone": "done", "terminal": True})
     decided["edge"].append({"id": "take-down", "label": "Take it down", "from": "look", "to": "down"})
     row = town.propose_workflow(M(town, "rana"), json.dumps(decided), "a manager decides")
     town.approve_workflow(M(town, "amara"), "notice-changed", row["version"])

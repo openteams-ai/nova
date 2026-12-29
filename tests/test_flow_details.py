@@ -287,6 +287,7 @@ from = "checking"
 to = "writing"
 [[state]]
 id = "checked"
+terminal = true
 '''
 
 

@@ -241,7 +241,7 @@ def test_workflow_changes_need_a_different_person_to_approve(hub):
 def test_bad_workflows_are_refused_with_reasons(hub):
     with pytest.raises(Invalid) as exc:
         hub.propose_workflow(M(hub, "rana"), 'id = "x"\ntitle = "X"\nrecord = "Customer"\n[start]\nto = "doing"\n'
-                                             '[[edge]]\nid = "did"\nfrom = "doing"\nto = "done"\n[[state]]\nid = "done"\n'
+                                             '[[edge]]\nid = "did"\nfrom = "doing"\nto = "done"\n[[state]]\nid = "done"\nterminal = true\n'
                                              '[[state]]\nid = "doing"\n[[state.work]]\nid = "a"\ntitle = "A"\nkind = "task"\n'
                                              'role = "astronaut"\n', "bad")
     assert any("role" in p and "no longer read" in p for p in exc.value.problems)  # who takes work is the exits' lists
@@ -259,7 +259,7 @@ def test_a_scheduled_workflow_is_started_by_hand_only_on_a_record_its_where_pick
     picked, other = (next(f"Customer/{p['id']}" for p in pats if p.get("gender") == g) for g in ("female", "male"))
     src = ('id = "recall"\ntitle = "Recall"\nrecord = "Customer"\n[trigger]\n'
            'schedule = "daily 07:00"\nfor_each = "Customer"\nwhere = "record.gender == \'female\'"\n'
-           '[start]\nto = "calling"\n[[state]]\nid = "done"\n[[edge]]\nid = "called"\nfrom = "calling"\nto = "done"\n'
+           '[start]\nto = "calling"\n[[state]]\nid = "done"\nterminal = true\n[[edge]]\nid = "called"\nfrom = "calling"\nto = "done"\n'
            '[[state]]\nid = "calling"\n[[state.work]]\nid = "call"\ntitle = "Call"\nkind = "task"\n'
            '[[state.work.fields]]\nname = "reached"\ntype = "boolean"\n')
     hub.approve_workflow(rana, "recall", hub.propose_workflow(jo, src, "recalls")["version"])
@@ -286,7 +286,7 @@ def test_a_workflow_started_by_hand_alone_is_offered_only_on_a_record_its_where_
     picked, other = (next(f"Customer/{p['id']}" for p in pats if p.get("gender") == g) for g in ("female", "male"))
     src = ('id = "greet"\ntitle = "Greet"\nrecord = "Customer"\n[trigger]\n'
            'where = "record.gender == \'female\'"\n'
-           '[start]\nto = "greeting"\n[[state]]\nid = "done"\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
+           '[start]\nto = "greeting"\n[[state]]\nid = "done"\nterminal = true\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
            '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\n'
            '[[state.work.fields]]\nname = "met"\ntype = "boolean"\n')
     hub.approve_workflow(rana, "greet", hub.propose_workflow(jo, src, "greetings")["version"])
@@ -314,7 +314,7 @@ def test_a_start_the_where_refuses_may_say_why_in_the_workflows_own_words(hub):
     picked, other = (next(f"Customer/{p['id']}" for p in pats if p.get("gender") == g) for g in ("female", "male"))
     src = ('id = "greet"\ntitle = "Greet"\nrecord = "Customer"\n[trigger]\n'
            'where = "record.gender == \'female\'"\nwhere_says = "choose a customer the workshop greets first"\n'
-           '[start]\nto = "greeting"\n[[state]]\nid = "done"\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
+           '[start]\nto = "greeting"\n[[state]]\nid = "done"\nterminal = true\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
            '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\n'
            '[[state.work.fields]]\nname = "met"\ntype = "boolean"\n')
     hub.approve_workflow(rana, "greet", hub.propose_workflow(jo, src, "greetings")["version"])
@@ -336,7 +336,7 @@ def test_a_workflow_that_ends_when_not_withdraws_an_unbegun_run_once_its_record_
     jo, rana = M(hub, "jo"), M(hub, "rana")
     src = ('id = "greet-new"\ntitle = "Greet a new customer"\nrecord = "Customer"\n[trigger]\n'
            'event = "record.created:Customer"\nwhere = "record.gender == \'female\'"\nends_when_not = true\n'
-           '[start]\nto = "greeting"\n[[state]]\nid = "done"\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
+           '[start]\nto = "greeting"\n[[state]]\nid = "done"\nterminal = true\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
            '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\n'
            '[[state.work.fields]]\nname = "met"\ntype = "boolean"\n')
     hub.approve_workflow(rana, "greet-new", hub.propose_workflow(jo, src, "greet new customers")["version"])
@@ -372,7 +372,7 @@ def test_a_claim_that_was_given_back_is_not_a_beginning_so_the_run_is_still_with
     jo, rana = M(hub, "jo"), M(hub, "rana")
     src = ('id = "greet-new"\ntitle = "Greet a new customer"\nrecord = "Customer"\n[trigger]\n'
            'event = "record.created:Customer"\nwhere = "record.gender == \'female\'"\nends_when_not = true\n'
-           '[start]\nto = "greeting"\n[[state]]\nid = "done"\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
+           '[start]\nto = "greeting"\n[[state]]\nid = "done"\nterminal = true\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
            '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\n'
            '[[state.work.fields]]\nname = "met"\ntype = "boolean"\n')
     hub.approve_workflow(rana, "greet-new", hub.propose_workflow(jo, src, "greet new customers")["version"])
@@ -406,7 +406,7 @@ def test_a_start_guard_refuses_a_start_in_its_own_words_before_anything_is_writt
     pat = next(f"Customer/{p['id']}" for p in hub.records.search("Customer", limit=None))
     src = ('id = "greet-guarded"\ntitle = "Greet"\nrecord = "Customer"\n[trigger]\n'
            'start_guard = "greet.open"\n[[input]]\nname = "note"\ntype = "string"\n'
-           '[start]\nto = "greeting"\n[[state]]\nid = "done"\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
+           '[start]\nto = "greeting"\n[[state]]\nid = "done"\nterminal = true\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
            '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\n'
            '[[state.work.fields]]\nname = "met"\ntype = "boolean"\n')
     with pytest.raises(Invalid) as bad:
@@ -824,6 +824,7 @@ from = "assessing"
 to = "assessed"
 [[state]]
 id = "assessed"
+terminal = true
 [[state]]
 id = "assessing"
 [[state.work]]
@@ -1050,6 +1051,7 @@ from = "posting"
 to = "posted"
 [[state]]
 id = "posted"
+terminal = true
 [[state]]
 id = "posting"
 [[state.work]]
@@ -1708,7 +1710,7 @@ def test_changed_module_code_is_not_run_until_someone_upgrades_to_it(tmp_path, m
 def test_for_each_is_for_automations_over_one_list():
     from nova import workflows as wfmod
     base = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\n[start]\nto = "s"\n'
-            '[[edge]]\nid = "e"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\n'
+            '[[edge]]\nid = "e"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\nterminal = true\n'
             '[[state]]\nid = "s"\n[[state.work]]\nid = "a"\nkind = "automation"\naction = "record.update"\n')
     wfmod.parse(base + 'for_each = "{{record.documents}}"\nwhere = "each_record.status == \'approved\'"\n')
     for bad in ('for_each = "record.documents"\n', 'where = "each == 1"\n', 'for_each = "{{a}} and {{b}}"\n'):
@@ -2101,7 +2103,7 @@ def test_what_changed_since_the_version_in_use_is_only_what_the_records_page_sho
 def test_a_wait_step_is_checked(hub):
     from nova.workflows import DefinitionError, parse
     head = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\n[start]\nto = "s"\n'
-            '[[edge]]\nid = "e"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\n'
+            '[[edge]]\nid = "e"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\nterminal = true\n'
             '[[state]]\nid = "s"\n[[state.work]]\nid = "x"\ntitle = "X"\n')
     with pytest.raises(DefinitionError, match="a wait needs until"):
         parse(head + 'kind = "wait"\n')
@@ -2119,7 +2121,7 @@ def test_a_step_setting_cannot_hide_among_its_parameters(hub):
     the check refuses it and says where it goes."""
     from nova.workflows import DefinitionError, parse
     src = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\n[start]\nto = "s"\n'
-           '[[edge]]\nid = "e"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\n'
+           '[[edge]]\nid = "e"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\nterminal = true\n'
            '[[state]]\nid = "s"\n[[state.work]]\nid = "x"\ntitle = "X"\n'
            'kind = "automation"\naction = "message.send"\n[state.work.params]\nto = "a"\nwhen = "input.x == 1"\n')
     with pytest.raises(DefinitionError, match="when is a step setting, not a parameter"):
@@ -2476,7 +2478,7 @@ def test_a_pack_upgrade_checks_a_new_workflow_against_the_schemes_it_brings(tmp_
     (copy / "workflows").mkdir(exist_ok=True)   # the pack's own: its service workflows are the workshop module's
     wf = copy / "workflows" / "audit-note.toml"
     wf.write_text('id = "audit-note"\ntitle = "Audit note"\nrecord = "Customer"\n\n[start]\nto = "looking"\n'
-                  '[[edge]]\nid = "looked"\nfrom = "looking"\nto = "looked"\n[[state]]\nid = "looked"\n'
+                  '[[edge]]\nid = "looked"\nfrom = "looking"\nto = "looked"\n[[state]]\nid = "looked"\nterminal = true\n'
                   '[[state]]\nid = "looking"\n[[state.work]]\nid = "look"\nkind = "task"\n'
                   'title = "Look at it"\ncontext = ["record:audit-notes"]\n'
                   '\n[[state.work.fields]]\nname = "seen"\ntype = "boolean"\n')
@@ -2490,7 +2492,7 @@ def test_a_pack_upgrade_checks_a_new_workflow_against_the_schemes_it_brings(tmp_
 
     # a refused upgrade puts back what the definitions are checked against
     wf.write_text('id = "audit-note-2"\ntitle = "Broken"\nrecord = "Customer"\n\n[start]\nto = "looking"\n'
-                  '[[edge]]\nid = "looked"\nfrom = "looking"\nto = "looked"\n[[state]]\nid = "looked"\n'
+                  '[[edge]]\nid = "looked"\nfrom = "looking"\nto = "looked"\n[[state]]\nid = "looked"\nterminal = true\n'
                   '[[state]]\nid = "looking"\n[[state.work]]\nid = "look"\nkind = "task"\n'
                   'title = "Look"\ncontext = ["record:no-such-scheme"]\n')   # a scheme nothing declares
     (copy / "workflows" / "audit-note-2.toml").write_text(wf.read_text())
@@ -3819,7 +3821,7 @@ def test_retiring_a_workflow_takes_a_second_policy_owner(hub):
     rana, amara, jo = M(hub, "rana"), M(hub, "amara"), M(hub, "jo")
     # a workflow no record type names (a type that names its workflow is changed first: see the rule below)
     src = ('id = "greet-simple"\ntitle = "Greet"\nrecord = "Customer"\n[trigger]\n'
-           '[start]\nto = "greeting"\n[[state]]\nid = "done"\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
+           '[start]\nto = "greeting"\n[[state]]\nid = "done"\nterminal = true\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
            '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\n'
            '[[state.work.fields]]\nname = "met"\ntype = "boolean"\n')
     hub.approve_workflow(rana, "greet-simple", hub.propose_workflow(jo, src, "greetings")["version"])
@@ -4071,6 +4073,7 @@ name = "status"
 type = "choice"
 choices = ["draft", "ready", "reviewed"]
 [lifecycle]
+terminal = ["reviewed"]
 field = "status"
 initial = "draft"
 [[lifecycle.transition]]
@@ -4448,7 +4451,7 @@ def test_a_navigator_is_only_for_a_tree_and_hides_only_its_own_states(hub):
     assert any("navigator" in p for p in e.value.problems)
     tree = ('id = "Binder"\nscheme = "workshop-service"\nparent = "up"\n[navigator]\ntops = "Areas"\nhide = ["gone"]\n'
             '[[field]]\nname = "name"\n[[field]]\nname = "up"\ntype = "reference"\ntarget = ["Binder"]\nrel = "up"\n'
-            '[[field]]\nname = "status"\ntype = "choice"\nchoices = ["open", "gone"]\n[lifecycle]\nfield = "status"\n'
+            '[[field]]\nname = "status"\ntype = "choice"\nchoices = ["open", "gone"]\n[lifecycle]\nfield = "status"\nterminal = ["gone"]\n'
             'initial = "open"\n[[lifecycle.transition]]\nfrom = ["open"]\nto = "gone"\n')
     assert hub.propose("type", M(hub, "rana"), tree)
     with pytest.raises(Invalid):
@@ -4633,6 +4636,7 @@ to = "discontinued"
 id = "discontinued"
 label = "Discontinued"
 tone = "done"
+terminal = true
 """
 SLIP_POST = """id = "slip-post"
 title = "Post a slip"
@@ -4774,6 +4778,7 @@ reject_reason = "Not signed off: {{sign-off.comment}}"
 id = "posted"
 label = "Posted"
 tone = "done"
+terminal = true
 """
 
 
@@ -4914,11 +4919,13 @@ to = "recount"
 id = "counted"
 label = "Counted"
 tone = "done"
+terminal = true
 
 [[state]]
 id = "recount"
 label = "Recount asked"
 tone = "done"
+terminal = true
 """
 
 
@@ -5106,7 +5113,7 @@ def test_a_run_moving_a_record_nothing_walks_moves_it_and_its_workflow_picks_it_
 def test_increment_and_decrement_take_amounts_and_for_each_takes_one_reference(hub):
     from nova.workflows import parse
     base = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\n[start]\nto = "s"\n'
-            '[[edge]]\nid = "e"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\n[[state]]\nid = "s"\n'
+            '[[edge]]\nid = "e"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\nterminal = true\n[[state]]\nid = "s"\n'
             '[[state.work]]\nid = "a"\n'
             'title = "A"\nkind = "automation"\naction = "record.update"\nfor_each = "{{run.record}}"\n'
             '[state.work.params]\nref = "{{each}}"\n')
@@ -5134,7 +5141,7 @@ def test_a_gate_signs_the_sentence_for_the_outcome_chosen(worked):
     with pytest.raises(Invalid) as exc:   # a sentence for an outcome the gate does not have is refused
         hub.propose_workflow(M(hub, "rana"), 'id = "x"\ntitle = "X"\nrecord = "Customer"\n[start]\nto = "s"\n'
                                              '[[edge]]\nid = "yes"\nfrom = "s"\nto = "t"\n'
-                                             '[[edge]]\nid = "no"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\n'
+                                             '[[edge]]\nid = "no"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\nterminal = true\n'
                                              '[[state]]\nid = "s"\n[[state.work]]\nid = "a"\ntitle = "A"\nkind = "gate"\n'
                                              'meaning = "I agree"\n'
                                              'meanings = { maybe = "I am not sure" }\n', "bad")
@@ -5213,6 +5220,7 @@ choices = ["asked", "doing", "checking", "done", "dropped"]
 [lifecycle]
 field = "status"
 initial = "asked"
+terminal = ["dropped"]
 [lifecycle.abandoned]
 asked = "dropped"
 doing = "doing"
@@ -5266,6 +5274,7 @@ from = "checking"
 to = "done"
 [[state]]
 id = "done"
+terminal = true
 """
 ERRAND_OWN = 'workflow = { id = "errand-flow", when = "record.status == \'asked\'" }'
 # A type alone, for what a lifecycle may say: {life} goes under [lifecycle], {rows} after its one move by hand.
@@ -5437,7 +5446,7 @@ def test_a_state_s_words_and_tone_are_said_once(hub):
     assert e.value.problems == twice
     # from the workflow's side: it may not gain a state the type in force names
     drops = ('[[edge]]\nid = "drop"\nfrom = "checking"\nto = "dropped"\n[[state]]\nid = "dropped"\n'
-             'label = "Dropped"\ntone = "ended"\n')
+             'label = "Dropped"\ntone = "ended"\nterminal = true\n')
     with pytest.raises(Invalid) as e:
         hub.propose_workflow(rana, ERRAND_FLOW + drops)
     assert e.value.problems == [p.replace("'asked'", "'dropped'") for p in twice]
@@ -5486,7 +5495,7 @@ def test_a_type_does_not_repeat_the_moves_its_workflow_makes(hub):
     assert e.value.problems == [ERRAND_REPEATS_A_MOVE]
     p = hub.propose("type", rana, own + _by_workflow("checking", "dropped"), "dropped by another workflow's run")
     hub.approve(amara, "type", "Errand", p["version"])
-    drops = '[[edge]]\nid = "drop"\nfrom = "checking"\nto = "dropped"\n[[state]]\nid = "dropped"\n'
+    drops = '[[edge]]\nid = "drop"\nfrom = "checking"\nto = "dropped"\n[[state]]\nid = "dropped"\nterminal = true\n'
     with pytest.raises(Invalid) as e:  # from the workflow's side: an edge for a move the type in force writes
         hub.propose_workflow(rana, ERRAND_FLOW + drops)
     assert e.value.problems == ["lifecycle.transition to 'dropped': the errand-flow workflow already moves a record "
@@ -5515,9 +5524,9 @@ def test_a_state_only_its_workflow_leaves_says_where_cancelled_work_leaves_it(hu
     assert e.value.problems == [ERRAND_STRANDED]
     filing = ('[[state]]\nid = "done"\n[[state.work]]\nid = "file"\ntitle = "File it"\nkind = "task"\n'
               '[[state.work.fields]]\nname = "note"\ntype = "text"\n'
-              '[[edge]]\nid = "filed"\nfrom = "done"\nto = "dropped"\n[[state]]\nid = "dropped"\n')
+              '[[edge]]\nid = "filed"\nfrom = "done"\nto = "dropped"\n[[state]]\nid = "dropped"\nterminal = true\n')
     with pytest.raises(Invalid) as e:  # from the workflow's side: an edge out of a state the type leaves nowhere
-        hub.propose_workflow(rana, ERRAND_FLOW.replace('[[state]]\nid = "done"\n', filing))
+        hub.propose_workflow(rana, ERRAND_FLOW.replace('[[state]]\nid = "done"\nterminal = true\n', filing))
     assert e.value.problems == [ERRAND_STRANDED.replace("'doing'", "'done'").replace('"doing"', '"done"')]
 
 
@@ -6594,6 +6603,7 @@ name = "kept_by"
 label = "Kept by"
 by = "workflow"
 [lifecycle]
+terminal = ["read", "withdrawn"]
 field = "status"
 initial = "open"
 [[lifecycle.transition]]
@@ -7049,7 +7059,7 @@ def test_an_agent_is_given_no_role_its_sponsor_does_not_reach_and_nothing_is_wri
 SIGNED = ('id = "{wid}"\ntitle = "Note check"\nrecord = "Customer"\n[trigger]\n'
           '[start]\nto = "writing"\n[[edge]]\nid = "written"\nfrom = "writing"\nto = "signing"\n'
           '[[edge]]\nid = "sign"\nfrom = "signing"\nto = "done"\n[[edge]]\nid = "return"\nfrom = "signing"\nto = "done"\n'
-          '[[state]]\nid = "done"\n'
+          '[[state]]\nid = "done"\nterminal = true\n'
           '[[state]]\nid = "writing"\n'
           '[[state.work]]\nid = "write"\ntitle = "Write it"\nkind = "task"\n'
           '[[state.work.fields]]\nname = "done"\ntype = "boolean"\n'
@@ -7416,7 +7426,7 @@ def test_a_record_type_names_its_workflow_and_a_step_names_the_state_it_puts_the
     assert any("due" in p.lower() for p in schema.validate(rt, {"status": "done"}))
     wf = ('id = "w"\ntitle = "W"\n[trigger]\n[start]\nto = "planned"\n'
           '[[state]]\nid = "planned"\n[[state.work]]\nid = "a"\ntitle = "A"\nkind = "automation"\naction = "workshop.clock-now"\n'
-          '[[edge]]\nid = "e"\nfrom = "planned"\nto = "done"\n[[state]]\nid = "done"\n')
+          '[[edge]]\nid = "e"\nfrom = "planned"\nto = "done"\n[[state]]\nid = "done"\nterminal = true\n')
     for bad, says in ((wf, "the workflow is about none"),
                       (wf + '[new_record]\nstatus = "asked"\n', "say which type"),
                       (wf.replace('[trigger]\n', '[trigger]\none_open_while = "record.status == \'asked\'"\n'), "with one_open_per")):
@@ -7442,7 +7452,7 @@ def test_a_step_lists_the_moves_it_waits_on_and_a_trigger_refuses_only_the_same_
     head = ('id = "w"\ntitle = "W"\nrecord = "Visit"\n[trigger]\n{trig}'
             '[[input]]\nname = "reason"\ntype = "text"\n'
             '[start]\nto = "in-progress"\n[[edge]]\nid = "e"\nfrom = "in-progress"\nto = "finished"\n'
-            '[[state]]\nid = "finished"\n[[state]]\nid = "in-progress"\n'
+            '[[state]]\nid = "finished"\nterminal = true\n[[state]]\nid = "in-progress"\n'
             '[[state.work]]\nid = "a"\ntitle = "A"\nkind = "{kind}"\n{step}'
             '[[state.work.fields]]\nname = "done"\ntype = "boolean"\n')
     ok = parse(head.format(trig="", kind="task", step='moves = ["onleave"]\n'))
@@ -7478,7 +7488,7 @@ def test_record_update_appends_one_entry_per_pass_and_never_an_empty_one():
     with pytest.raises(ValueError, match="not a list"):
         _record_update_append({"done": "text"}, {"append": {"done": "more"}})
     wf = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\n[start]\nto = "s"\n'
-          '[[edge]]\nid = "e"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\n[[state]]\nid = "s"\n'
+          '[[edge]]\nid = "e"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\nterminal = true\n[[state]]\nid = "s"\n'
           '[[state.work]]\nid = "a"\ntitle = "A"\n'
           'kind = "automation"\naction = "record.update"\n[state.work.params]\nref = "x/1"\n{append}')
     assert parse(wf.format(append='[state.work.params.append]\ndone = "{{run.today}}"\n'))
@@ -7614,7 +7624,7 @@ def _workshop_taking_files(tmp_path):
         "state": [{"id": "with-desk", "label": "With the front desk",
                    "work": [{"id": "file", "title": "File what the customer sent", "kind": "task", "persons_only": True,
                              "fields": [{"name": "filed_under", "label": "Filed under", "type": "text"}]}]},
-                  {"id": "done", "label": "Filed"}],
+                  {"id": "done", "label": "Filed", "terminal": True}],
         "edge": [{"id": "filed", "from": "with-desk", "to": "done"}]})
 
     def takes_files(d):
@@ -7797,6 +7807,7 @@ meaning = "Approved"
 roles = ["workshop-director"]
 states = ["done"]
 [lifecycle]
+terminal = ["cancelled"]
 field = "status"
 initial = "open"
 [[lifecycle.transition]]
@@ -7864,7 +7875,7 @@ to = "filed"
 [[state]]
 id = "filed"
 """
-JOB_FLOW = JOB_FLOW_HEAD + 'label = "Filed"\n'
+JOB_FLOW = JOB_FLOW_HEAD + 'label = "Filed"\nterminal = true\n'
 JOB_WORK = {"open": "workshop-technician", "done": "workshop-technician"}   # technicians do the work and file the sheet
 
 
@@ -8247,6 +8258,7 @@ choices = ["draft", "proposed", "approved"]
 [lifecycle]
 field = "status"
 initial = "draft"
+abandoned = {{ proposed = "draft" }}
 [[lifecycle.transition]]
 from = ["draft"]
 to = "proposed"
@@ -8281,9 +8293,10 @@ from = "proposed"
 to = "draft"
 [[state]]
 id = "approved"
+terminal = true
 """
 POLICY = '[[{on}.do]]\nid = "policy"\ntitle = "Read the policy"\naction = "context.set"\nparams = {{ signoff = "second" }}\n'
-VENDOR_STARTED = '[start]\nto = "proposed"\n' + POLICY.format(on="start") + '[[state]]\nid = "draft"\n'
+VENDOR_STARTED = '[start]\nto = "proposed"\n' + POLICY.format(on="start") + '[[state]]\nid = "draft"\nterminal = true\n'
 VENDOR_WALKED = ('[start]\nto = "draft"\n[[state]]\nid = "draft"\n[[state.work]]\nid = "write"\n'
                  'title = "Write it and propose it"\nkind = "wait"\nuntil = "record.status != \'draft\'"\n'
                  '[[edge]]\nid = "propose"\nfrom = "draft"\nto = "proposed"\n' + POLICY.format(on="edge"))
@@ -8304,8 +8317,7 @@ def test_work_a_move_s_own_automations_decide_goes_to_the_person_chosen_whicheve
         rana, VENDOR_FLOW.format(head=VENDOR_WALKED if walked else VENDOR_STARTED), "vendors")["version"])
     set_lists(hub, "vendor-flow", work={"proposed": "workshop-technician"})
     _type(hub, VENDOR.format(top='workflow = { id = "vendor-flow", when = "record.status in %s" }'
-                             % (["draft", "proposed"] if walked else ["proposed"])).replace(
-        'initial = "draft"', 'initial = "draft"\nabandoned = { proposed = "draft" }'), "Vendor")
+                             % (["draft", "proposed"] if walked else ["proposed"])), "Vendor")
     ref = f"Vendor/{hub.create_record(amara, 'Vendor', {'title': 'Harbour Surgical'})['id']}"
     assert bool(hub.engine.runs(record=ref)) == walked
     (need,) = hub.move_assignments(ref, "proposed", amara)
@@ -8808,6 +8820,7 @@ from = "returned"
 to = "closed"
 [[state]]
 id = "closed"
+terminal = true
 '''
 
 
@@ -8916,6 +8929,7 @@ from = "urgent"
 to = "closed"
 [[state]]
 id = "closed"
+terminal = true
 '''
 
 
@@ -9003,6 +9017,7 @@ from = "bill"
 to = "paid"
 [[state]]
 id = "paid"
+terminal = true
 '''
 
 
@@ -9106,6 +9121,7 @@ params = { copied = true }
 [[state]]
 id = "sent"
 label = "With the office"
+terminal = true
 """
 
 
@@ -9241,6 +9257,7 @@ from = "open"
 to = "doing"
 [[state]]
 id = "doing"
+terminal = true
 [[state]]
 id = "open"
 [[state.work]]
@@ -9409,6 +9426,7 @@ from = "finished"
 to = "referred-on"
 [[state]]
 id = "referred-on"
+terminal = true
 [[state]]
 id = "finished"
 [[state.work]]
@@ -9475,6 +9493,7 @@ choices = ["booked", "here", "missed"]
 name = "start"
 type = "datetime"
 [lifecycle]
+terminal = ["here", "missed"]
 field = "status"
 initial = "booked"
 [[lifecycle.transition]]
@@ -9671,6 +9690,7 @@ from = "filed"
 to = "approved"
 [[state]]
 id = "approved"
+terminal = true
 """
 
 
@@ -9731,6 +9751,7 @@ from = "asked"
 to = "read"
 [[state]]
 id = "read"
+terminal = true
 """
 
 
@@ -9790,6 +9811,7 @@ from = "asked"
 to = "sorted"
 [[state]]
 id = "sorted"
+terminal = true
 """
 
 
@@ -9866,7 +9888,7 @@ def test_a_persons_only_step_refuses_the_agent_assign_to_names(hub):
     signed = NAMED_WORK.replace('id = "named-sort"', 'id = "named-signed"').replace(
         'kind = "task"\n', 'kind = "gate"\nsigner = "person"\nmeaning = "I sorted it"\n').replace(
         'skill = "workshop-reading-triage"\n', "").replace('[[state]]\nid = "sorted"', '[[edge]]\nid = "back"\nfrom = "asked"\nto = "set-aside"\n'
-                                              '[[state]]\nid = "set-aside"\n[[state]]\nid = "sorted"')
+                                              '[[state]]\nid = "set-aside"\nterminal = true\n[[state]]\nid = "sorted"')
     run, item = _named(hub, "service-admin-agent", signed)
     assert not hub.engine.agents_could(_sort_step(hub, signed))
     assert item["assignee"] is None
@@ -10186,6 +10208,7 @@ name = "status"
 type = "choice"
 choices = ["open", "closed"]
 [lifecycle]
+terminal = ["closed"]
 field = "status"
 initial = "open"
 [[lifecycle.transition]]
@@ -10215,6 +10238,7 @@ from = "unread"
 to = "read"
 [[state]]
 id = "read"
+terminal = true
 """
 
 
@@ -10497,6 +10521,7 @@ name = "status"
 type = "choice"
 choices = ["draft", "sent", "void"]
 [lifecycle]
+terminal = ["void"]
 field = "status"
 initial = "draft"
 starts = ["sent"]
@@ -10828,6 +10853,7 @@ name = "status"
 type = "choice"
 choices = ["draft", "posted"]
 [lifecycle]
+terminal = ["posted"]
 field = "status"
 initial = "draft"
 final = ["posted"]
@@ -10951,6 +10977,7 @@ name = "status"
 type = "choice"
 choices = ["open", "reviewed", "filed"]
 [lifecycle]
+terminal = ["filed"]
 field = "status"
 initial = "open"
 locked = ["reviewed"]
@@ -11024,7 +11051,7 @@ def test_a_pinned_record_s_move_leaves_the_signature_that_covers_it_not_current(
     """A pinned record is covered as it was, where it was in its lifecycle too: moving it (a slip sent back to be read
     again) leaves a signature on the record that pins it not current, though none of its fields changed."""
     _type(hub, CHIT.replace('type = "number"\n', 'type = "number"\n[[field]]\nname = "status"\ntype = "choice"\n'
-                            'choices = ["read", "unread"]\n[lifecycle]\nfield = "status"\ninitial = "read"\n'
+                            'choices = ["read", "unread"]\n[lifecycle]\nfield = "status"\ninitial = "read"\nterminal = ["unread"]\n'
                             '[[lifecycle.transition]]\nfrom = ["read"]\nto = "unread"\n'), "Chit")
     _type(hub, FILE.replace('covers = ["Entry"]\n', ''), "Packet")
     amara = M(hub, "amara")
@@ -11445,7 +11472,7 @@ def test_a_field_asked_only_for_some_of_its_task_s_outcomes_is_required_and_take
             '[[state.work.fields]]\nname = "on"\nlabel = "Reached on"\ntype = "date"\nrequired = true\n'
             'outcomes = ["reached"]\n'
             '[[edge]]\nid = "reached"\nfrom = "s"\nto = "t"\n[[edge]]\nid = "missed"\nfrom = "s"\nto = "t"\n'
-            '[[state]]\nid = "t"\n')
+            '[[state]]\nid = "t"\nterminal = true\n')
     step = wfmod.parse(text).step("a")
     spec = [{"name": "outcome", "label": "Outcome", "type": "choice", "choices": step.outcomes, "required": True},
             *step.fields]
@@ -11614,6 +11641,7 @@ name = "status"
 type = "choice"
 choices = ["open", "done"]
 [lifecycle]
+terminal = ["done"]
 field = "status"
 initial = "open"
 [[lifecycle.transition]]
@@ -12537,6 +12565,7 @@ from = "looking"
 to = "looked"
 [[state]]
 id = "looked"
+terminal = true
 [[state]]
 id = "looking"
 [[state.work]]
@@ -12911,6 +12940,7 @@ from = "looking"
 to = "done"
 [[state]]
 id = "done"
+terminal = true
 """
 
 
@@ -13725,6 +13755,7 @@ to = "sent"
 id = "sent"
 label = "Sent"
 tone = "done"
+terminal = true
 '''
 
 
@@ -13902,6 +13933,7 @@ to = "done"
 id = "done"
 label = "Done"
 tone = "done"
+terminal = true
 """
 ENGAGEMENT_REVIEW = ENGAGEMENT_SIMPLE.replace('id = "engagement-simple"\ntitle = "Simple engagement"',
                                               'id = "engagement-review"\ntitle = "Reviewed engagement"').replace(
@@ -14436,7 +14468,7 @@ def test_a_scope_lists_only_workflows_that_use_the_types_states_and_start_where_
     _engagements(hub)
     paused = ENGAGEMENT_SIMPLE.replace('id = "engagement-simple"\ntitle = "Simple engagement"',
                                        'id = "engagement-paused"\ntitle = "Paused"').replace(
-        '[[state]]\nid = "done"', '[[edge]]\nid = "paused"\nfrom = "doing"\nto = "paused"\n[[state]]\nid = "paused"\n'
+        '[[state]]\nid = "done"', '[[edge]]\nid = "paused"\nfrom = "doing"\nto = "paused"\n[[state]]\nid = "paused"\nterminal = true\n'
                                   '[[state]]\nid = "done"')
     late = ENGAGEMENT_SIMPLE.replace('id = "engagement-simple"\ntitle = "Simple engagement"',
                                      'id = "engagement-late"\ntitle = "Late"').replace('[start]\nto = "todo"',

@@ -837,23 +837,27 @@
       "id": "selected",
       "phase": "Agency's answer",
       "label": "Selected for award",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "not-selected",
       "phase": "Agency's answer",
       "label": "Not selected",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "withdrawn-after",
       "label": "Withdrawn after it was submitted",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "withdrawn",
       "label": "Withdrawn",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

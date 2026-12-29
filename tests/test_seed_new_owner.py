@@ -45,7 +45,7 @@ ERRAND = {
     "state": [{"id": "todo", "label": "To do", "work": [
                   {"id": "do", "title": "Run the errand", "kind": "task", "assign_to": "{{run.started_by}}",
                    "fields": [{"name": "note", "label": "Note", "type": "text"}]}]},
-              {"id": "done", "label": "Done", "tone": "done"}],
+              {"id": "done", "label": "Done", "tone": "done", "terminal": True}],
     "edge": [{"id": "finish", "label": "Finish", "from": "todo", "to": "done"}]}
 _BUILT: dict = {}
 

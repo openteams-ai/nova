@@ -91,10 +91,13 @@ from = "with-nobody"
 to = "finished"
 [[state]]
 id = "started-plain"
+terminal = true
 [[state]]
 id = "started-staffed"
+terminal = true
 [[state]]
 id = "finished"
+terminal = true
 '''
 CHILD_PLAIN = '''id = "child-plain"
 title = "Plain child"
@@ -127,6 +130,7 @@ from = "open"
 to = "closed"
 [[state]]
 id = "closed"
+terminal = true
 '''
 
 

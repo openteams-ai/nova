@@ -76,7 +76,7 @@ def test_a_record_with_nothing_in_its_pinned_field_pins_nothing_and_pins_what_is
 
 # ------------------------------------------------------------------------------------------------ what a signature covered
 SHEET = ('id = "Sheet"\nkey = "SHT"\nscheme = "workshop-service"\n[[field]]\nname = "title"\n[[field]]\nname = "memo"\n'
-         '[[field]]\nname = "status"\ntype = "choice"\nchoices = ["open", "done"]\n[lifecycle]\nfield = "status"\n'
+         '[[field]]\nname = "status"\ntype = "choice"\nchoices = ["open", "done"]\n[lifecycle]\nterminal = ["done"]\nfield = "status"\n'
          'initial = "open"\n[[lifecycle.transition]]\nfrom = ["open"]\nto = "done"\n')
 
 

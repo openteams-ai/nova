@@ -32,7 +32,7 @@ def _problems(due):
     src = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n'
            '[start]\nto = "open"\n[[state]]\nid = "open"\n[[state.work]]\nid = "call"\nkind = "task"\n'
            f'due = "{due}"\n[[state.work.fields]]\nname = "note"\ntype = "text"\n'
-           '[[edge]]\nid = "called"\nfrom = "open"\nto = "done"\n[[state]]\nid = "done"\n')
+           '[[edge]]\nid = "called"\nfrom = "open"\nto = "done"\n[[state]]\nid = "done"\nterminal = true\n')
     try:
         wfmod.parse(src)
     except wfmod.DefinitionError as bad:
@@ -56,7 +56,7 @@ WAIT = ('id = "remind"\ntitle = "Remind"\nrecord = "Customer"\n'
         '[[input]]\nname = "appointment"\ntype = "datetime"\nrequired = true\n'
         '[start]\nto = "waiting"\n[[state]]\nid = "waiting"\n[[state.work]]\nid = "hold"\ntitle = "Hold"\nkind = "wait"\n'
         'at = "{{input.appointment}} - 1d"\n'
-        '[[edge]]\nid = "held"\nfrom = "waiting"\nto = "done"\n[[state]]\nid = "done"\n')
+        '[[edge]]\nid = "held"\nfrom = "waiting"\nto = "done"\n[[state]]\nid = "done"\nterminal = true\n')
 
 
 def test_a_wait_at_a_moment_is_drawn_as_a_timer_on_the_date_and_comes_back_as_written():

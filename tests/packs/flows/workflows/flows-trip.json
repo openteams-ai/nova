@@ -144,12 +144,14 @@
     {
       "id": "done",
       "label": "Done",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "wont-do",
       "label": "Won't do",
-      "tone": "ended"
+      "tone": "ended",
+      "terminal": true
     }
   ],
   "edge": [

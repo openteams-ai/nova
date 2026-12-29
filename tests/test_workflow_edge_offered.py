@@ -24,6 +24,7 @@ choices = ["open", "shipped", "scrapped", "returned"]
 [lifecycle]
 field = "status"
 initial = "open"
+terminal = ["returned"]
 abandoned = { "open" = "open" }
 [[lifecycle.transition]]
 from = ["open"]
@@ -73,9 +74,11 @@ to = "scrapped"
 [[state]]
 id = "shipped"
 label = "Shipped"
+terminal = true
 [[state]]
 id = "scrapped"
 label = "Scrapped"
+terminal = true
 '''
 
 

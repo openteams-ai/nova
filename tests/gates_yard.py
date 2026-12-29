@@ -54,7 +54,8 @@ def job_flow(gates=None, on="pass", **over) -> dict:
                       {"id": "checking", "label": "Checking", "work": [
                           {"id": "check", "title": "Check it", "kind": "gate", "signer": "person", "meaning": "I checked this job"}]},
                       {"id": "working", "label": "Being worked on", "work": [a_task("work")]},
-                      {"id": "done", "label": "Done", "tone": "done"}, {"id": "dropped", "label": "Dropped", "tone": "ended"}],
+                      {"id": "done", "label": "Done", "tone": "done", "terminal": True},
+                      {"id": "dropped", "label": "Dropped", "tone": "ended", "terminal": True}],
             "edge": edges, **over}
 
 

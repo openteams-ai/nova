@@ -45,7 +45,7 @@ def school(tmp_path, monkeypatch):
         "start": {"to": "mooring"},
         "state": [{"id": "mooring", "label": "Mooring", "tone": "attention", "work": [{
             "id": "tie", "title": "Tie it up", "kind": "task", "persons_only": True,
-            "fields": [{"name": "knots", "label": "Knots", "type": "list", "choices": ["bowline", "cleat", "hitch"]}]}]}, {"id": "moored", "label": "Moored"}],
+            "fields": [{"name": "knots", "label": "Knots", "type": "list", "choices": ["bowline", "cleat", "hitch"]}]}]}, {"id": "moored", "label": "Moored", "terminal": True}],
         "edge": [{"id": "tied", "label": "Tied up", "from": "mooring", "to": "moored"}]})
     def lists(d):   # the scheme names its two new types, and the workflow its Start list and who takes its one exit
         d["schemes"][0]["record_types"].extend(["Rental", "Mooring"])

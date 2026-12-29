@@ -92,7 +92,7 @@ def _house_dir() -> str:
                   {"id": "check", "label": "To check", "tone": "attention", "work": [{
                       "id": "look", "title": "Look at it", "kind": "task", "persons_only": True, "context": ["review", "find"],
                       "fields": [{"name": "ok", "type": "text", "required": False}]}]},
-                  {"id": "done", "label": "Done", "tone": "done"}],
+                  {"id": "done", "label": "Done", "tone": "done", "terminal": True}],
         "edge": [{"id": "reviewed", "from": "reviewing", "to": "looking-up", "do": [{
                       "id": "say", "title": "Say what the review found", "action": "record.update",
                       "params": {"ref": "{{run.record}}", "set": {"found": "{{review.summary}}"}}}]}, {"id": "found", "from": "looking-up", "to": "again"},

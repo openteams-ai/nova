@@ -68,6 +68,7 @@ to = "done"
 id = "done"
 label = "Done"
 tone = "done"
+terminal = true
 [start]
 to = "open"
 '''
@@ -126,6 +127,7 @@ to = "{to}"
 id = "{to}"
 label = "{to}"
 tone = "done"
+terminal = true
 '''
 
 

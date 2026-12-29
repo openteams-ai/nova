@@ -264,7 +264,7 @@ def _work(wid: str, title: str, **trigger) -> dict:
             "start": {"to": "checking"},
             "state": [{"id": "checking", "label": "Being checked", "work": [
                 {"id": "check", "title": title, "kind": "task",
-                 "fields": [{"name": "seen", "type": "boolean"}]}]}, {"id": "checked", "label": "Checked"}],
+                 "fields": [{"name": "seen", "type": "boolean"}]}]}, {"id": "checked", "label": "Checked", "terminal": True}],
             "edge": [{"id": "done", "label": "Checked", "from": "checking", "to": "checked"}]}
 
 

@@ -650,22 +650,26 @@
     {
       "id": "finished",
       "label": "Completed",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "cancelled",
       "label": "Cancelled",
-      "tone": "ended"
+      "tone": "ended",
+      "terminal": true
     },
     {
       "id": "noshow",
       "label": "No-show",
-      "tone": "ended"
+      "tone": "ended",
+      "terminal": true
     },
     {
       "id": "entered-in-error",
       "label": "Entered in error",
-      "tone": "ended"
+      "tone": "ended",
+      "terminal": true
     }
   ],
   "edge": [

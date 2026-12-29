@@ -36,6 +36,7 @@ type = "choice"
 choices = ["open", "closed"]
 
 [lifecycle]
+terminal = ["closed"]
 field = "status"
 initial = "open"
 final = ["closed"]

@@ -20,7 +20,7 @@ def _walk(*stops):
     for i, works in enumerate(stops, 1):
         nxt = f"s{i + 1}" if i < len(stops) else "done"
         out += f'[[state]]\nid = "s{i}"\n{works}[[edge]]\nid = "on-{i}"\nfrom = "s{i}"\nto = "{nxt}"\n'
-    return out + '[[state]]\nid = "done"\n'
+    return out + '[[state]]\nid = "done"\nterminal = true\n'
 
 
 def _install(hub, wid, steps, inputs=""):

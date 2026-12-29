@@ -38,7 +38,7 @@ def flow(params=None, action="own.weigh"):
         "id": "own-weigh", "title": "Weigh it", "record": "Visit", "trigger": {}, "start": {"to": "looking"},
         "state": [{"id": "looking", "label": "Looking", "work": [
             {"id": "look", "title": "Look", "kind": "task", "fields": [{"name": "found", "type": "text"}]}]},
-            {"id": "done", "label": "Done"}],
+            {"id": "done", "label": "Done", "terminal": True}],
         "edge": [{"id": "ok", "from": "looking", "to": "done", "label": "Go on", "do": [
             {"id": "weigh", "title": "Weigh", "action": action, "params": params or {}}]}]})
 

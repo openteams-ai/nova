@@ -208,12 +208,14 @@
     {
       "id": "report-received",
       "label": "Report received",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "cancelled",
       "label": "Cancelled",
-      "tone": "ended"
+      "tone": "ended",
+      "terminal": true
     }
   ],
   "edge": [

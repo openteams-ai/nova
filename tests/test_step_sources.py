@@ -110,7 +110,7 @@ def _flow(extra, kind="task"):
                        "state": [{"id": "open", "label": "Open", "work": [{"id": "look", "title": "Look", "kind": kind,
                                                                            "skill": "s",
                                                                            **json.loads("{" + extra + "}")}]},
-                                 {"id": "closed", "label": "Closed"}],
+                                 {"id": "closed", "label": "Closed", "terminal": True}],
                        "edge": [{"id": "done", "from": "open", "to": "closed"}]})
 
 
@@ -120,7 +120,7 @@ def test_a_workflow_that_asks_for_records_in_force_of_a_type_with_no_such_state_
                       "state": [{"id": "open", "label": "Open", "work": [{
                           "id": "look", "title": "Look", "kind": "task", "skill": "station-brief",
                           "sources": ["type:Site@in_use", "type:Nothing"],
-                          "fields": [{"name": "s", "type": "text"}]}]}, {"id": "closed", "label": "Closed"}],
+                          "fields": [{"name": "s", "type": "text"}]}]}, {"id": "closed", "label": "Closed", "terminal": True}],
                       "edge": [{"id": "done", "from": "open", "to": "closed"}]})
     with pytest.raises(wfmod.DefinitionError) as err:
         h.check_workflow(src)
@@ -412,7 +412,7 @@ def _desk_dir() -> str:
                   {"id": "check", "label": "To check", "tone": "attention", "work": [{
                        "id": "look", "title": "Look at the digest", "kind": "task", "persons_only": True,
                        "context": ["read"], "fields": [{"name": "ok", "type": "text", "required": False}]}]},
-                  {"id": "done", "label": "Done", "tone": "done"}],
+                  {"id": "done", "label": "Done", "tone": "done", "terminal": True}],
         "edge": [{"id": "read-done", "from": "reading", "to": "check"}, {"id": "checked", "from": "check", "to": "done"}]}))
     DESK = str(d)
     return DESK

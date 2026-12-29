@@ -196,7 +196,8 @@ def test_a_workflow_change_gives_a_diff_and_what_agents_may_do(hub, monkeypatch)
     real = hub.agent_impact_of
     monkeypatch.setattr(hub, "agent_impact_of", lambda old, new: seen.append((old.id, new.id)) or ["Agents may now: x."] + real(old, new))
     out = text_of(check(hub, kind="workflow", id="workshop-referral",
-                        ops=[{"op": "add_state", "id": "on-hold", "label": "On hold", "tone": "waiting"}]))
+                        ops=[{"op": "add_state", "id": "on-hold", "label": "On hold", "tone": "waiting"},
+                             {"op": "set_state", "id": "on-hold", "set": {"terminal": True}}]))
     assert out["problems"] == [] and '"id": "on-hold"' in out["diff"]
     assert out["impact"][0] == "Agents may now: x." and seen == [("workshop-referral", "workshop-referral")]
 
@@ -280,7 +281,7 @@ def test_impact_of_gives_the_notes_impact_and_agent_impact_give(hub):
     assert notes and notes == hub.impact_of("type", "Visit", hub._def_get("type", "Visit"),
                                             hub._def_parse("type", hub._def_row("type", "Visit", v)["source"]))
     w = json.loads(hub._active_row("workflow", "workshop-referral")["source"])
-    w["state"].append({"id": "on-hold", "label": "On hold", "tone": "waiting"})
+    w["state"].append({"id": "on-hold", "label": "On hold", "tone": "waiting", "terminal": True})
     wv = hub.propose_workflow(M(hub, "jo"), json.dumps(w), "x")["version"]
     new = hub.workflow("workshop-referral", wv)[0]
     assert hub.agent_impact("workshop-referral", wv) == hub.agent_impact_of(hub.workflow("workshop-referral")[0], new)
@@ -506,7 +507,7 @@ def test_the_version_page_says_a_type_came_from_the_chat_and_not_when_it_came_fr
 def test_the_workflow_and_view_pages_say_so_too(hub):
     on(hub)
     wf = json.loads(hub._active_row("workflow", "workshop-referral")["source"])
-    wf["state"].append({"id": "on-hold", "label": "On hold", "tone": "waiting"})
+    wf["state"].append({"id": "on-hold", "label": "On hold", "tone": "waiting", "terminal": True})
     got = text_of(propose(hub, "jo", kind="workflow", id="workshop-referral", text=json.dumps(wf)))
     assert got["status"] == "proposed" and NOTE in page(hub, "/workflows/workshop-referral")
     view = json.dumps({"id": "open-visits", "title": "Open visits",
@@ -517,7 +518,7 @@ def test_the_workflow_and_view_pages_say_so_too(hub):
 
 def test_a_workflow_proposed_on_a_page_has_no_chat_line(hub):
     wf = json.loads(hub._active_row("workflow", "workshop-referral")["source"])
-    wf["state"].append({"id": "on-hold", "label": "On hold", "tone": "waiting"})
+    wf["state"].append({"id": "on-hold", "label": "On hold", "tone": "waiting", "terminal": True})
     hub.propose_workflow(M(hub, "jo"), json.dumps(wf), "by hand")
     html = page(hub, "/workflows/workshop-referral")
     assert "Before you approve" not in html and "What changes for agents" in html and NOTE not in html

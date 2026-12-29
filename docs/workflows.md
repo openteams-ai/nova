@@ -203,8 +203,8 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   has no `reference`, or says `"made": false`, nothing is to be done and the run ends there. A run that is started on a record passes it over. The type
   can name the workflow as the one that makes it (`made_by`) and as its own (`workflow`); the action then makes the record with `start_workflow=False`.
 - **A state** (an item of `state`) is where the record waits. It takes `id`, `label`, `tone` (`active`, `attention`,
-  `done`...), `phase`, `help` and `work`. Its id is a value of the record type's state field; its label and tone are what the
-  record page shows. `phase` is optional: a few words for the stage of the workflow the state belongs to, the same words
+  `done`...), `phase`, `help`, `work` and `terminal` (the work on its record is finished there, below). Its id is a value of the
+  record type's state field; its label and tone are what the record page shows. `phase` is optional: a few words for the stage of the workflow the state belongs to, the same words
   on each state of it. The record's page then draws the phases in place of the states, so a workflow with many small
   steps reads as a few stages. A phase made only of Nova's own automations is not drawn.
 - **Its work** (the `work` list of a state) is what is done while the record is there. It is either **a person's** (`task` or
@@ -288,6 +288,17 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   (`do`) and no `to`, and no states or edges: the run ends once they are done. It may be started by an event as
   well as by hand or the clock: `"trigger": { "event": "record.transitioned:Task" }` with a `trigger.where` over the record starts
   one for each record that move concerns, and it only acts on it (for example a workflow that, when a task is completed, closes the groups above it, moving each by its own workflow's edge).
+- **`"terminal": true`** on a state says that the work on its record is finished there (core contract 1.127). It is said, never
+  worked out from the state's colour or its ways out. It does not say that nothing may change (that is `lifecycle.final` on the
+  type), nor that no edge leaves it: a released document is finished, and one that is revised is a draft, open again. A new
+  version of a workflow is refused, in words that name the state, until
+  - at least one of its states is marked (a workflow that only acts has none);
+  - every state with no edge out is marked, or given a way out;
+  - no marked state holds work for anyone: only a `wait` may stand in one, until something takes the record on.
+
+  Everything that asks whether a record is finished asks its type (`RecordType.is_terminal`), which has the marks of its
+  workflow and those of the type itself. A workflow in force since before the mark goes on as it was, and its states with no edge
+  out count as marked; the next change to it marks them.
 - **A state with no edge out** is where the record ends, by itself: the type need not list it as `lifecycle.final`.
   A run that reaches an end ends for good. No new pass starts there: not when the run ends (a pass walks on only when
   the record is back where the workflow starts or in a state with work of its own), and not when a type starts naming
@@ -562,6 +573,7 @@ it is in force, and when an overlay or module installs both.
 | the moves people make by hand (`lifecycle.transition`), and what each asks, requires or signs | the moves it makes: its edges |
 | where a record goes when its work is cancelled (`abandoned`) | |
 | words and a tone for a value the workflow has no state for (`lifecycle.labels`, `tones`) | |
+| the values the workflow has no state for in which the work is finished (`lifecycle.terminal`) | the states in which the work is finished (`"terminal": true`) |
 
 ```json
 {

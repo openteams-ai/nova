@@ -44,7 +44,7 @@ WORKFLOWS = [
      "start": {"to": "open"},
      "state": [{"id": "open", "label": "Open", "tone": "active", "work": [
          {"id": "plan", "title": "Plan it", "kind": "task", "fields": [{"name": "next_driver", "type": "member"}]}]},
-               {"id": "done", "label": "Done", "tone": "done"}],
+               {"id": "done", "label": "Done", "tone": "done", "terminal": True}],
      "edge": [{"id": "fetched", "from": "open", "to": "done"}]}]
 PEOPLE = [{"id": "sarah", "name": "Sarah Martin", "groups": ["shipwright"]},
           {"id": "s-chen", "name": "Sarah Chen", "groups": ["dock-office"]},

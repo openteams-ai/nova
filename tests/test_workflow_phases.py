@@ -14,7 +14,7 @@ def _shape() -> dict:
     edge = lambda a, b, when=None: {"id": f"{a}-{b}", "label": f"{a} {b}", "from": a, "to": b, **({"when": when} if when else {})}  # noqa: E731
     doc = {"id": "w", "title": "W", "record": "Thing", "start": {"to": "draft"},
            "state": [man("draft", "Writing"), auto("look"), man("check", "Checks"), man("mend", "Checks"), man("sign"),
-                     {"id": "end", "label": "End", "tone": "done"}],
+                     {"id": "end", "label": "End", "tone": "done", "terminal": True}],
            "edge": [edge("draft", "look"), edge("look", "check", "w-look.more == true"), edge("look", "sign"), edge("check", "mend"),
                     edge("check", "sign"), edge("mend", "sign"), edge("sign", "end"), edge("sign", "draft")]}
     problems: list[str] = []
@@ -56,5 +56,5 @@ def test_what_is_next_is_every_way_out_past_what_is_only_on_the_way():
 @pytest.mark.parametrize("bad", ["", "  ", 3])
 def test_a_phase_is_words(bad):
     problems: list[str] = []
-    compile_states({"start": {"to": "a"}, "edge": [], "state": [{"id": "a", "label": "A", "phase": bad}]}, problems)
+    compile_states({"start": {"to": "a"}, "edge": [], "state": [{"id": "a", "label": "A", "phase": bad, "terminal": True}]}, problems)
     assert any("phase is a few words" in p for p in problems)

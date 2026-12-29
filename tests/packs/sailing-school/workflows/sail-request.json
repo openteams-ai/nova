@@ -139,12 +139,14 @@
     {
       "id": "won",
       "label": "Won",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "lost",
       "label": "Lost",
-      "tone": "ended"
+      "tone": "ended",
+      "terminal": true
     }
   ],
   "edge": [

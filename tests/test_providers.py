@@ -58,6 +58,7 @@ to = "closed"
 id = "closed"
 label = "Closed"
 tone = "done"
+terminal = true
 '''
 
 

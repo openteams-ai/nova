@@ -112,10 +112,12 @@ to = "shelved"
 id = "shelved"
 label = "Shelved"
 tone = "done"
+terminal = true
 [[state]]
 id = "done"
 label = "Done"
 tone = "done"
+terminal = true
 '''
 
 

@@ -373,6 +373,7 @@
     "initial": "draft",
     "in_use": "released",
     "locked": ["review", "released", "retiring", "superseded"],
+    "terminal": ["superseded", "discarded"],
     "gone": ["discarded"],
     "edit_by": {
       "remark": [

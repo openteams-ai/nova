@@ -47,6 +47,7 @@ params = { agent = "%(agent)s", instructions = "Change the two days to the same 
 id = "edited"
 label = "Edited"
 tone = "done"
+terminal = true
 '''
 
 

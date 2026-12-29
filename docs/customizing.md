@@ -809,8 +809,9 @@ its `email` field is narrowed here: write only what changes):
   carries what you have so far to the next, and nothing is stored until you propose it. The preview is the one its
   approver reads: the states, the create form, and what changes from the version in force marked on the fields. A draft
   with problems lists them there. A text in a shape the form cannot show stays in **Text**, with the reason.
-- The builder also holds what a process needs, without going to **Text**: a lifecycle's locked states and, shown as final,
-  its end states (a state no move leaves: it is an end by itself, and nothing is written into the type for it); a
+- The builder also holds what a process needs, without going to **Text**: a lifecycle's locked states, the states in which the
+  work on a record is finished (**Finished in**, `lifecycle.terminal`: every state no move leaves is ticked) and, shown as final,
+  its end states (a state no move leaves); a
   field's decimal places and unit, whether it names a record (`identifier`), what a new record's form starts it with
   (`default`: today for a date, "me" for a member, yes or no for a yes-or-no field, one of its choices for a choice
   field, though never for the lifecycle's state field), a table's columns and fewest and most rows; the type's `unique`

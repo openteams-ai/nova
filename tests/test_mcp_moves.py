@@ -20,7 +20,8 @@ REFIT_WORK = {
               {"id": "checking", "label": "Checking", "tone": "attention", "work": [
                   {"id": "check", "title": "Check the plan", "kind": "gate", "signer": "person", "meaning": "The plan is sound",
                    "not_by": ["plan"]}]},
-              {"id": "done", "label": "Done", "tone": "done"}, {"id": "shelved", "label": "Shelved", "tone": "ended"}],
+              {"id": "done", "label": "Done", "tone": "done", "terminal": True},
+              {"id": "shelved", "label": "Shelved", "tone": "ended", "terminal": True}],
     "edge": [{"id": "send", "label": "Send to be checked", "from": "planning", "to": "checking"},
              {"id": "send-fast", "label": "Send in a hurry", "from": "planning", "to": "checking"},
              {"id": "shelve", "label": "Shelve", "from": "planning", "to": "shelved"},

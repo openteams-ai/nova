@@ -72,17 +72,20 @@
     {
       "id": "accepted",
       "label": "Accepted",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "waitlisted",
       "label": "Waitlisted",
-      "tone": "waiting"
+      "tone": "waiting",
+      "terminal": true
     },
     {
       "id": "declined",
       "label": "Declined",
-      "tone": "ended"
+      "tone": "ended",
+      "terminal": true
     }
   ],
   "edge": [

@@ -59,7 +59,7 @@ LOAN = {
             {"name": "what", "label": "What broke", "type": "string"}]},
         {"name": "why_lost", "label": "Why it is lost", "type": "text", "by": "move"},
         {"name": "place", "label": "Place in line", "type": "string", "show": False}],
-    "lifecycle": {"field": "status", "initial": "asked", "final": ["returned", "lost"],
+    "lifecycle": {"field": "status", "initial": "asked", "final": ["returned", "lost"], "terminal": ["lost"],
                   "abandoned": {"asked": "asked", "lent": "lent"}, "transition": [
         {"from": ["lent"], "to": "lost", "label": "Write it off", "asks": ["why_lost"]}]}}
 LEND = {
@@ -72,7 +72,7 @@ LEND = {
         {"id": "lent", "label": "Out on loan", "work": [{
             "id": "take", "title": "Take it back", "kind": "task", "persons_only": True,
             "fields": [{"name": "found", "label": "How it came back", "type": "text"}]}]},
-        {"id": "returned", "label": "Back", "tone": "done"}],
+        {"id": "returned", "label": "Back", "tone": "done", "terminal": True}],
     "edge": [{"id": "handed", "label": "Handed over", "from": "asked", "to": "lent"},
              {"id": "taken", "label": "Taken back", "from": "lent", "to": "returned"}]}
 PEOPLE = ("Ruth MacLeod", "Gus Fraser", "Nell Landry")

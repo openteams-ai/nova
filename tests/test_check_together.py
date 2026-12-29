@@ -26,7 +26,7 @@ FLOW = {"id": "equipment-loan", "title": "Lend equipment", "record": "EquipmentL
         "start": {"to": "asked"},
         "state": [{"id": "asked", "label": "Asked for", "tone": "attention", "work": [task("lend", "Hand it over")]},
                   {"id": "lent", "label": "Lent", "tone": "active", "work": [task("return", "Take it back")]},
-                  {"id": "back", "label": "Back", "tone": "done"}],
+                  {"id": "back", "label": "Back", "tone": "done", "terminal": True}],
         "edge": [{"id": "handed", "from": "asked", "to": "lent"}, {"id": "returned", "from": "lent", "to": "back"}]}
 
 

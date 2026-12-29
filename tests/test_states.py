@@ -51,8 +51,10 @@ from = "open"
 to = "done"
 [[state]]
 id = "held"
+terminal = true
 [[state]]
 id = "done"
+terminal = true
 '''
 
 
@@ -93,8 +95,10 @@ from = "checking"
 to = "normal"
 [[state]]
 id = "urgent"
+terminal = true
 [[state]]
 id = "normal"
+terminal = true
 ''')
     assert wf.step("check").outcomes == [] and wf.step("check").after == ["start--to"]
     assert wf.step("checking--route").route == [["hot", "check.now > '2'"], ["cold", None]]
@@ -137,6 +141,7 @@ from = "a"
 to = "b"
 [[state]]
 id = "b"
+terminal = true
 ''')
 
 
@@ -158,7 +163,7 @@ def test_an_edge_automation_may_say_where_the_record_goes_if_it_fails():
     """``on_fail`` on an edge's automation: a step the engine runs only when that automation fails, moving the record
     to the state named; it lands there like any move (that state's work follows it)."""
     wf = parse(PICK.replace('id = "tell"\n', 'id = "tell"\non_fail = "held"\n').replace(
-        '[[state]]\nid = "held"\n', '[[state]]\nid = "held"\n[[state.work]]\nid = "look"\nkind = "task"\n'
+        '[[state]]\nid = "held"\nterminal = true\n', '[[state]]\nid = "held"\n[[state.work]]\nid = "look"\nkind = "task"\n'
         'skill = "x"\n') + '''
 [[edge]]
 id = "looked"
@@ -195,6 +200,7 @@ from = "open"
 to = "open"
 [[state]]
 id = "done"
+terminal = true
 ''')
     assert wf.step("write").after == ["start--to"]
     assert wf.shape["edges"][1]["ends_pass"] == ["open"]
@@ -230,8 +236,10 @@ from = "checking"
 to = "far"
 [[state]]
 id = "near"
+terminal = true
 [[state]]
 id = "far"
+terminal = true
 '''
 
 
@@ -285,7 +293,7 @@ def test_a_workflow_that_only_acts_never_moves_its_record():
     # it only acts when it has nothing else: with no automations, or with states, [start] must say where to go
     assert "say which state a record enters in" in problems('[start]\nlabel = "x"\n')
     assert "say which state a record enters in" in problems(
-        '[start]\n[[start.do]]\nid = "n"\naction = "context.set"\nparams = { a = 1 }\n[[state]]\nid = "a"\n')
+        '[start]\n[[start.do]]\nid = "n"\naction = "context.set"\nparams = { a = 1 }\n[[state]]\nid = "a"\nterminal = true\n')
 
 
 def test_a_run_of_a_workflow_that_only_acts_ends_once_its_automations_are_done(hub):
@@ -348,8 +356,10 @@ from = "review"
 to = "returned"
 [[state]]
 id = "done"
+terminal = true
 [[state]]
 id = "returned"
+terminal = true
 '''
 
 
@@ -450,6 +460,7 @@ action = "context.set"
 params = { sent_back = true }
 [[state]]
 id = "done"
+terminal = true
 '''
 
 
@@ -519,9 +530,9 @@ def test_do_that_is_not_a_list_of_automations_is_a_problem_said_in_words():
     """A file is read from anywhere (the editor, an import): whatever stands where an edge's automations go, the
     answer is a problem in words, never an error of the hub's own."""
     from nova.states import compile_states
-    for doc, where in (({"start": {"to": "a"}, "state": [{"id": "a"}], "edge": [{"id": "e", "from": "a", "to": "a",
+    for doc, where in (({"start": {"to": "a"}, "state": [{"id": "a", "terminal": True}], "edge": [{"id": "e", "from": "a", "to": "a",
                                                                                  "do": 5}]}, "edge e"),
-                       ({"start": {"to": "a", "do": "x"}, "state": [{"id": "a"}]}, "start")):
+                       ({"start": {"to": "a", "do": "x"}, "state": [{"id": "a", "terminal": True}]}, "start")):
         found: list = []
         compile_states(doc, found)
         assert any(p.startswith(f"{where}: do is a list of automations") for p in found), found
@@ -604,6 +615,7 @@ to = "done"
 label = "Sign it off"
 [[state]]
 id = "done"
+terminal = true
 '''
 
 
@@ -800,6 +812,7 @@ kind = "automation"
 action = "workshop.clock-now"
 [[state]]
 id = "end"
+terminal = true
 [[state]]
 id = "done"
 tone = "done"
