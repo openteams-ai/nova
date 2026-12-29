@@ -20,7 +20,7 @@ import re
 import threading
 
 from . import acting
-from . import definitions, hooks, ids, remarks
+from . import definitions, gates, hooks, ids, remarks
 from . import defaults, expr, schema
 from . import reach as reachmod
 from . import type_changes
@@ -99,6 +99,7 @@ DEFINITIONS = {
     "type": ("type_versions", "type_id", "record type"),
     "view": ("view_versions", "view_id", "view"),
     "skill": ("skill_versions", "skill_id", "skill"),
+    "gate": ("gate_versions", "gate_id", "gate"),
 }
 
 
@@ -164,8 +165,9 @@ def _named(hub, f: dict, v) -> str:
 
 class _KeptOfDefinitions:
     """An attribute of the hub that holds what was worked out from the definitions in force. Every thread of the process
-    shares it, but a thread that tries texts nobody has approved (``CatalogMixin._as_if_in_force``) has its own for as long
-    as it does: no other thread reads what comes of them, and none of it is there afterwards."""
+    shares it, but a thread that has others than those (``CatalogMixin._definitions_apart``: it tries texts nobody has
+    approved, or its approval is not committed yet) has its own for as long as it does: no other thread reads what comes
+    of them, and none of it is there afterwards unless they came into force."""
 
     def __set_name__(self, owner, name):
         self.name = name
@@ -197,6 +199,12 @@ class CatalogMixin:
     restrictions = _KeptOfDefinitions()   # what a subject's directives withhold, read by the types in force
 
     def _defs_reset(self) -> None:
+        """What is kept of the definitions is worked out anew. A transaction that changes them is made in
+        ``_definitions_change``, so that this is about the one thread's own set until it is committed, and the steps such a
+        change is made of (a version put into force or retired, a module's part put in) call it as they are. What calls it
+        with no transaction open needs no set of its own: a hub that opens serves nobody yet; ``sync_modules`` takes up what
+        another process has committed; and where the running organization (``pack``) is changed after a commit, or put back
+        after a change that failed, every thread is to read it anew."""
         self._defs = {}
         self._request_forgets()
         if hasattr(self, "restrictions"):
@@ -354,6 +362,8 @@ class CatalogMixin:
             return schema.parse(source, catalog, parent=parent, numbers=self._type_numbers())
         if kind == "view":
             return viewmod.parse(source, catalog)
+        if kind == "gate":
+            return gates.parse(source, catalog)
         return parse_skill(source)
 
     def _def_get(self, kind: str, did: str, version: int | None = None):
@@ -2141,7 +2151,7 @@ class CatalogMixin:
         meaning = meaning or f"I approve version {version} of the {title} {noun}"
         before = self.record_type(did) if kind == "type" else None
         held = self._workflows_broken_by(kind, did)  # what is already wrong with them: not this change's to answer for
-        with self.db:
+        with self._definitions_change():
             self._activate(kind, actor, did, version, row, meaning)
             self._defs_reset()
             broken = [p for p in self._workflows_broken_by(kind, did) if p not in held]
@@ -2231,6 +2241,10 @@ class CatalogMixin:
                              f"{did!r} carry it out.")
             if old is not None and [f["name"] for f in old.output] != [f["name"] for f in new.output]:
                 notes.append("The shape of the answer changes: steps that read it may need updating.")
+        elif kind == "gate":
+            asked = [w["workflow"].title for w in self.workflows() if did in gates.named_in(w["workflow"])]
+            notes.append(f"Asked by {', '.join(asked)}: this version is what their moves are asked from now on, work under way "
+                         f"too." if asked else "No workflow asks it yet.")
         elif kind == "view":
             if old is None:
                 notes.append(f"A new screen, {new.title}" + (f", for {', '.join(new.roles)}" if new.roles else
@@ -2265,9 +2279,9 @@ class CatalogMixin:
         return notes
 
     def _workflows_broken_by(self, kind: str, did: str, apart=()) -> list[str]:
-        """Active workflows that no longer validate after a change to a skill, record type, block or own action they depend on
+        """Active workflows that no longer validate after a change to a skill, record type, block, gate or own action they depend on
         (a type's change is one to every type under it). ``apart``: the ids of those left out, checked elsewhere."""
-        if kind not in ("skill", "type", "block", "action"):
+        if kind not in ("skill", "type", "block", "action", "gate"):
             return []
         problems, kin = [], set(self.family(did)) if kind == "type" else set()
         for w in self.workflows():
@@ -2277,6 +2291,7 @@ class CatalogMixin:
             uses = ((kind == "skill" and any(s.skill == did for s in wf.steps)) or
                     (kind == "type" and wf.record in kin) or
                     (kind == "block" and any(s.block == did for s in wf.steps)) or
+                    (kind == "gate" and did in gates.named_in(wf)) or
                     (kind == "action" and any(s.action == f"own.{did}" for s in wf.steps)))
             if not uses:
                 continue
@@ -2297,24 +2312,59 @@ class CatalogMixin:
             return [p for p in self._workflows_broken_by(kind, did) if p not in held]
 
     @contextlib.contextmanager
+    def _definitions_apart(self):
+        """For the length of the block, what this thread keeps of the definitions is its own (``_trial.kept``,
+        ``_KeptOfDefinitions``), begun as a copy of what every thread has: no other thread is told of it, and it is gone when
+        the block ends. Given to the block, for a change that is committed (``_definitions_change``)."""
+        from .restrictions import Restrictions
+        trial = self.__dict__.setdefault("_trial", threading.local())
+        around = getattr(trial, "kept", None)
+        own = {"_defs": dict(self._defs), "_sealed_ok": set(self._sealed_ok),
+               "broken_types": dict(getattr(self, "broken_types", {})), "restrictions": Restrictions(self)}
+        trial.kept = own
+        try:
+            yield own
+        finally:
+            trial.kept = around
+            self._request_forgets()
+
+    @contextlib.contextmanager
+    def _definitions_change(self):
+        """The transaction of a change to the definitions in force (an approval, a module that comes, changes or goes, a list
+        of who may do what). Until it is committed they are so for this thread only, and when it is undone nothing is left of
+        them: what every other thread has meanwhile is not touched. Once it is committed, what this thread kept of them takes
+        the place of what the others had, so nobody reads them again; another thread may be told what was in force until then
+        up to that moment. The store's lock is held until that is done: of two changes, what the later one kept stands."""
+        with self.db.lock:
+            whole = False
+            try:
+                with self._definitions_apart() as own, self.db:
+                    yield
+                    whole = True
+            except BaseException:
+                if whole:  # the commit failed, and the database cannot always say whether it was made: all is read anew
+                    self._defs_reset()
+                raise
+            self._defs_reset()
+            self._sealed_ok |= own["_sealed_ok"]
+            self.broken_types, self._defs = own["broken_types"], own["_defs"]
+
+    @contextlib.contextmanager
     def _as_if_in_force(self, texts):
         """For the length of the block, in this thread, each of ``texts`` (``(kind, id, source)``) is the version in force
         of its definition: all are put there in one transaction that is always undone. Another thread that reads the
         database meanwhile waits for it to end (the store's lock), and what this one works out from the texts is kept apart
-        (``_trial.kept``, ``_KeptOfDefinitions``) and dropped. A check that compares a type with the one in force finds
-        that one in ``_trial.before``."""
+        (``_definitions_apart``) and dropped. A check that compares a type with the one in force finds that one in
+        ``_trial.before``."""
         from .db import utcnow
-        from .restrictions import Restrictions
         trial = self.__dict__.setdefault("_trial", threading.local())
         before = {did: self.record_type(did) for kind, did, _ in texts if kind == "type"}
-        around = getattr(trial, "kept", None), getattr(trial, "before", None)
-        trial.kept = {"_defs": {}, "_sealed_ok": set(self._sealed_ok), "broken_types": dict(getattr(self, "broken_types", {})),
-                      "restrictions": Restrictions(self)}
+        around = getattr(trial, "before", None)
 
         class Undone(Exception):
             pass
         try:
-            with self.db:
+            with self._definitions_apart(), self.db:
                 for kind, did, source in texts:
                     table, col = self.KINDS[kind]
                     version = (self.db[table].max("version", {col: did}) or 0) + 1
@@ -2331,8 +2381,7 @@ class CatalogMixin:
         except Undone:
             pass
         finally:
-            trial.kept, trial.before = around
-            self._request_forgets()
+            trial.before = around
 
     def check_together(self, items: list[dict], during=None) -> list[dict]:
         """What is wrong with several definitions meant to come into force at once, each checked as if all of them were
@@ -2514,33 +2563,27 @@ class CatalogMixin:
         whole = {"id": tid, "definitions": [{"kind": kind, "id": did, "version": row["version"],
                                              "source_sha256": self._sha(row["source"])} for kind, did, row in rows]}
         types = [did for kind, did, _ in rows if kind == "type"]
-        try:
-            with self.db:
-                self._fit_together([{"kind": kind, "id": did, "source": row["source"]} for kind, did, row in rows],
-                                   "the definitions no longer fit together")
-                # what is in force until now: once these are, it can no longer be asked for
-                before = {did: self.record_type(did) for did in types}
-                flows = {did: self._workflow_in_force(did) for kind, did, _ in rows if kind == "workflow"}
-                for kind, did, row in rows:
-                    unread = (web_access.unread_in(self._parsed_workflow(row["source"]), self.pack)
-                              if kind == "workflow" else [])
-                    said = meaning or (f"I approve version {row['version']} of {self._together_name(kind, row)}, together "
-                                       f"with {self._others_together(kind, row)}")
-                    self._activate(kind, actor, did, row["version"], row, said,
-                                   extra={"unread": unread} if unread else None, together=whole)
-                self._defs_reset()
-                for wid, cur in flows.items():
-                    wf = self.workflow(wid)[0]
-                    self._check_hand_over(wf, cur)
-                    self._sync_starters(wf)
-                for did in types:
-                    self._release_runs(actor, before[did], None)
-                    self._scopes_given(before[did], did)
-        except BaseException:  # undone: what was read of them meanwhile as in force is forgotten
-            self._sealed_ok.difference_update({(x["kind"], x["id"], x["version"], "active", x["source_sha256"])
-                                               for x in whole["definitions"]})
+        with self._definitions_change():
+            self._fit_together([{"kind": kind, "id": did, "source": row["source"]} for kind, did, row in rows],
+                               "the definitions no longer fit together")
+            # what is in force until now: once these are, it can no longer be asked for
+            before = {did: self.record_type(did) for did in types}
+            flows = {did: self._workflow_in_force(did) for kind, did, _ in rows if kind == "workflow"}
+            for kind, did, row in rows:
+                unread = (web_access.unread_in(self._parsed_workflow(row["source"]), self.pack)
+                          if kind == "workflow" else [])
+                said = meaning or (f"I approve version {row['version']} of {self._together_name(kind, row)}, together "
+                                   f"with {self._others_together(kind, row)}")
+                self._activate(kind, actor, did, row["version"], row, said,
+                               extra={"unread": unread} if unread else None, together=whole)
             self._defs_reset()
-            raise
+            for wid, cur in flows.items():
+                wf = self.workflow(wid)[0]
+                self._check_hand_over(wf, cur)
+                self._sync_starters(wf)
+            for did in types:
+                self._release_runs(actor, before[did], None)
+                self._scopes_given(before[did], did)
         self._upgrades_after(actor)  # once, for all of them
         return {"together": tid, "definitions": [{k: x[k] for k in ("kind", "id", "version")} for x in whole["definitions"]]}
 
@@ -2598,7 +2641,7 @@ class CatalogMixin:
         if row["version"] != req["version"]:
             raise Invalid(f"the {kind} {did} changed since its retirement was proposed (version {req['version']}, now "
                           f"{row['version']}): propose it again")
-        with self.db:
+        with self._definitions_change():
             self.db.del_setting(f"retire_request:{kind}:{did}")
             self._retire_now(actor, kind, did, req["reason"], proposed_by=req["by"], alone=extra)
 
@@ -2627,7 +2670,7 @@ class CatalogMixin:
         users = self.retire_blockers(kind, did, in_flight=in_flight, by_module=by_module)
         if users:
             words = [t for t, _ in users]
-            if kind == "workflow":
+            if kind == "workflow" or any(w.startswith("the gate ") for w in words):
                 raise Invalid(f"it is still in use: {'; '.join(words)}")
             raise Invalid(words[0] if words[0].startswith("record types are under") else
                           f"active workflows still use it: {', '.join(words)}")
@@ -2636,7 +2679,7 @@ class CatalogMixin:
     def retire_blockers(self, kind: str, did: str, in_flight: bool = False, by_module: bool = False
                         ) -> list[tuple[str, str | None]]:
         """What keeps a definition from being retired, each as (words, a page that changes it, or None): a workflow
-        that uses a block, skill or record type; for a workflow, the types that name it, the records that follow it
+        that uses a block, skill, gate or record type; for a workflow, the types that name it, the records that follow it
         and the runs open on it; for a record type, the types under it. ``retire`` and ``_retirable`` refuse while
         there is any."""
         users: list[tuple[str, str | None]] = []
@@ -2649,6 +2692,7 @@ class CatalogMixin:
             if ((kind == "block" and any(s.block == did for s in wf.steps)) or
                     (kind == "action" and any(s.action == f"own.{did}" for s in wf.steps)) or
                     (kind == "skill" and any(s.skill == did for s in wf.steps)) or
+                    (kind == "gate" and did in gates.named_in(wf)) or
                     (kind == "type" and wf.record == did)):
                 users.append((wf.title, f"/workflows/{wf.id}"))
         if kind == "type":
@@ -2658,6 +2702,8 @@ class CatalogMixin:
             if under and not users:
                 users.append((f"record types are under it ({', '.join(under)}): retire those first, or move them "
                               f"under another type", f"/define/types/{under[0]}"))
+            users += [(f"the gate {g.title}", f"/define/gates/{gid}") for gid in self._def_ids("gate")
+                      if (g := self._def_get("gate", gid)) and did in g.types]
         return users
 
     def _retire_replaced(self, actor: dict, did: str, new: str, reason: str) -> None:

@@ -287,7 +287,9 @@ left to fill, or (for a Word file) Collabora is not set up: the start is refused
 1. **Its fields are read** from the file each time the form is shown (the provider `dms-document-fields`): the same tag, name, kind, count and surrounding words as for a template,
    from the draft's own file. A workbook is read the same way: one form field for each `fill_` name of a single cell (titled by the
    name in words, with where the cell is, the words beside it and the sheet's own input message), and its cells are written by Nova
-   itself (no Collabora). A `fill_` name that is a table of rows is not asked: it is said, and written in the office editor. A cell
+   itself (no Collabora). A number given as text is written as a number in a cell of the General format, as a spreadsheet does
+   when it is typed, so a total counts it (version 93); it stays text in a cell of the Text format, with a leading zero (a
+   code), with more than 15 digits, or with anything but digits, a sign and one decimal point. A `fill_` name that is a table of rows is not asked: it is said, and written in the office editor. A cell
    marked {REQUIRES INPUT} is asked like an empty one, and its red goes when it is given words. A number or date cell refuses words
    that are not one, in the dialog.
 2. **The values are supplied**: a document author, or an agent in the document authors' group and the skill

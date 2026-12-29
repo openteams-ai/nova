@@ -1,0 +1,23 @@
+{
+  "id": "been-in",
+  "title": "The record has been in a state",
+  "summary": "The record has been in one of the states before now, or, with never, in none of them.",
+  "about": "record",
+  "types": ["Record"],
+  "settings": [
+    {
+      "name": "states",
+      "label": "States",
+      "type": "state",
+      "many": true,
+      "required": true
+    },
+    {
+      "name": "never",
+      "label": "Never",
+      "type": "yes"
+    }
+  ],
+  "code": "been-in",
+  "message": "The record has not been where this move needs it to have been."
+}

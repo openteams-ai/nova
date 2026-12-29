@@ -321,8 +321,27 @@ def test_its_reply_leaves_a_resolved_thread_resolved_and_a_persons_reopens_it(te
     live_of(h).resolve(sophie, ref, c["id"])
     got = answer(h, row["id"], "Yes: still open.")
     assert got["resolved"] is True and got["replies"][-1]["by"] == ANALYST
+    assert [m["edge"] for m in got["moves"]] == ["resolve"]
     live_of(h).reply(sophie, ref, c["id"], "Thanks, one more thing.")
     assert h.db.live_comments.get(c["id"])["resolved"] is False  # a person's reply behaves as before
+
+
+def test_it_neither_resolves_nor_reopens_a_comment_its_own_included(team):
+    h, ref = team, page(team)
+    live, agent, sophie = live_of(h), M(h, ANALYST), M(h, "sophie")
+    c, _ = ask(h, ref)
+    wrote = lambda who: h.db.live_comments.set(c["id"], {"by": who})   # whoever wrote a comment may move it: not this agent
+    wrote(ANALYST)
+    with pytest.raises(Denied, match="neither resolves nor reopens a comment: a person does"):
+        live.move(agent, ref, c["id"], "resolve")
+    wrote("sophie")
+    live.move(sophie, ref, c["id"], "resolve")
+    wrote(ANALYST)
+    n = len(events(h, "access.denied"))
+    with pytest.raises(Denied, match="neither resolves nor reopens a comment: a person does"):
+        live.move(agent, ref, c["id"], "reopen")
+    assert len(events(h, "access.denied")) == n + 1 and live.state_of(h.db.live_comments.get(c["id"])) == "resolved"
+    assert not live.may_move(agent, ref, c) and live.may_move(sophie, ref, c)
 
 
 def test_its_model_use_is_said_only_on_the_notice_of_an_open_mention_a_person_made(team):
