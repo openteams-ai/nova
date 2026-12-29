@@ -162,8 +162,9 @@ def test_a_note_in_a_submission_may_name_a_page_the_analyst_opened_and_no_other_
         assert only in refused(words), words
     assert "leave out web addresses" in refused("Fine.", [f"{tags[0]} | See {AWARDS}", *lines[1:]])
     answer(f"The figure is from {AWARDS}, read today.")
-    said = [c["text"] for d in package_docs(team, ref).values() for c in comments_in(team, d)]
-    assert any(AWARDS in t and t.startswith("Please check:") for t in said), said
+    # a line of its own in the file's comment: a cell left empty has its mark first in the same note (docs/dms.md)
+    said = [line for d in package_docs(team, ref).values() for c in comments_in(team, d) for line in c["text"].split("\n")]
+    assert [line for line in said if "http" in line] == [f"Please check: The figure is from {AWARDS}, read today."], said
 
 
 def test_a_note_may_name_a_page_the_topic_s_research_brief_names(team):
