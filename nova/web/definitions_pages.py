@@ -882,9 +882,9 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         views = self._type_views("json") if kind == "type" else ""
         editor = (f'<form method="post" action="/define/{kinds}/propose" class="card">{self._begun_field(begun)}{views}<label>{e(noun.capitalize())} '
                   f'(JSON) *<textarea name="source" rows="28" class="code" spellcheck="false" required '
-                  f'data-check="/api/define/{kinds}/check" data-status="def-status" aria-describedby="def-status">'
+                  f'data-check="/api/define/{kinds}/check{f"?space={e(urllib.parse.quote(space, safe=''))}" if space else ""}" data-status="def-status" aria-describedby="def-status">'
                   f'{e(source)}</textarea></label><div class="status" id="def-status" aria-live="polite" '
-                  f'data-checked="1">{self._check_status(kind, source)}</div>'
+                  f'data-checked="1">{self._check_status(kind, source, space)}</div>'
                   + (f'<input type="hidden" name="did" value="{e(did)}">' if did else f'<input type="hidden" name="space" value="{e(space)}">' if space else "")
                   + (self.view_version_field(did) + f'<label>What changes and why<input name="note" value="{e(note)}"></label>' if kind == "view" else
                      f'<label>What changes and why *<input name="note" value="{e(note)}" required></label>') +
@@ -906,13 +906,17 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         except remarks.TextError:
             return False
 
-    def _check_status(self, kind, source) -> str:
+    def _check_text(self, kind: str, source: str, space: str | None = None) -> None:
+        """DefinitionError with every problem of a text, a view's as it stands in its ``space``."""
+        self.hub.check_view_text(source, space) if kind == "view" else self.hub.check_definition(kind, source)
+
+    def _check_status(self, kind, source, space: str | None = None) -> str:
         """The check's verdict on the text as the page opens, rendered here so the page never depends on a
         request it may not get to finish (the script re-checks as you type)."""
         if not source.strip():
             return ""
         try:
-            self.hub.check_definition(kind, source)
+            self._check_text(kind, source, space)
         except Exception as exc:  # noqa: BLE001 - every problem comes back in plain words
             problems = self.told(getattr(exc, "problems", [str(exc)]))
             n = len(problems)
@@ -1083,8 +1087,9 @@ class DefinitionPages(DraftPages, SetupFlowPages):
 
     def api_definition_check(self, req, kinds):
         kind, _, _ = KINDS[kinds]
+        space = str(req["query"].get("space") or "") if kind == "view" else ""
         try:
-            self.hub.check_definition(kind, str(self.body_json(req).get("source", "")))
+            self._check_text(kind, str(self.body_json(req).get("source", "")), space if space and not self.hub.view_change_refusal(req["me"], space, "create") else None)
         except Exception as exc:  # noqa: BLE001 - every problem comes back in plain words
             return {"ok": False, "problems": self.told(getattr(exc, "problems", [str(exc)]))}
         return {"ok": True, "problems": []}

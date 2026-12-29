@@ -359,6 +359,34 @@ def test_the_id_of_one_is_of_its_space_alone(spaces):  # noqa: F811
     assert json.loads(h.view_file(M(h, "rana"), tabs(manual)[1]))["id"] == "board"
 
 
+def test_the_text_of_one_is_checked_as_it_stands_in_its_space(spaces):  # noqa: F811
+    h, manual, _ = spaces
+    app, vid = App(h, dev=True), tabs(manual)[0]
+    said = page(app, f"/define/views/{vid}/edit?as=toml", "rana")
+    at = html.unescape(re.search(r'data-check="([^"]+)"', said)[1])
+    assert "Nova accepts this." in said and at == f"/api/define/views/check?space={urllib.parse.quote(manual, safe='')}"
+    head = {"cookie": "nova_as=rana", "sec-fetch-site": "same-origin", "content-type": "application/json"}
+    checked = [json.loads(app.handle("POST", path, head, json.dumps({"source": h.view(vid).source}).encode())[2])["ok"] for path in (at, at.partition("?")[0])]
+    assert checked == [True, False]   # (its box adds whatever kinds the space keeps: not in a view of the whole organization)
+
+
+def test_the_list_every_space_has_keeps_the_box_that_adds_when_it_is_changed_or_read_in(spaces):  # noqa: F811
+    """Its box adds whatever kinds the space keeps, which only a view of a space can ask: the text is checked as it stands in one."""
+    h, manual, hidden = spaces
+    rana, app, vid = M(h, "rana"), App(h, dev=True), tabs(manual)[0]
+    text = {**json.loads(h.view(vid).source), "title": "All of it"}
+    head = {"cookie": "nova_as=rana", "sec-fetch-site": "same-origin", "content-type": "application/json"}
+    assert text["widget"][0]["add"] == "Record"
+    got = [json.loads(app.handle("POST", "/api/views/draft", head, json.dumps({"source": json.dumps(text), "space": at}).encode())[2]) for at in (manual, None)]
+    assert got[0]["problems"] == [] and "it is for a view of one" in " ".join(got[1]["problems"])   # (None: a view of the whole organization)
+    assert post(app, "/define/views/design", "rana", did=vid, source=json.dumps(text))[0] == 303
+    file = h.view_file(rana, vid)
+    into = h.read_view(rana, file, space=hidden)["view_id"]
+    assert h.view(vid).title == "All of it" and [h.view(v).widgets[0]["add"] for v in (vid, into)] == ["Record"] * 2
+    with pytest.raises(Invalid):
+        h.read_view(rana, file)
+
+
 # ------------------------------------------------------------------ from the chat
 def test_a_person_s_chat_makes_one_as_that_person_may(spaces):  # noqa: F811
     h, manual, hidden = spaces

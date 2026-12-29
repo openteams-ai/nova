@@ -270,7 +270,7 @@ class DashboardPages:
                 return {"source": "", "problems": exc.problems, "widgets": []}
         out["source"] = source
         try:
-            self.hub.check_definition("view", self.hub.with_module_additions("view", source))
+            self.hub.check_view_text(self.hub.with_module_additions("view", source), space)
         except Exception as exc:  # noqa: BLE001 - every problem, in plain words
             out["problems"] = list(getattr(exc, "problems", None) or [str(exc)])
         if space and not out["problems"]:

@@ -226,6 +226,25 @@ class ViewRecordsMixin:
         doc = definitions.with_marked(source)
         return remarks.dumps({**doc, "of": space.partition("/")[0], "widget": [self.widget_here(w) for w in doc.get("widget") or []]})
 
+    def check_view_text(self, source: str, space: str | None) -> viewmod.View:
+        """The view a text makes, checked as it will be worked out: in its ``space`` when it has one, where a widget may ask what only a view
+        of one record can (``add`` of whatever kinds it keeps). DefinitionError with every problem."""
+        if space:
+            vid = viewmod.parse(source).id   # as it is written first, so that what is wrong is said of that; then as its record would be refused
+            if bad := self.view_problems({**data_of(source), "id": vid, "space": {"reference": space}}):
+                raise DefinitionError(bad)
+        return self.check_definition("view", self.as_in_space(source, space))
+
+    def _space_it_is_in(self, member: dict, source: str) -> str | None:
+        """The space of the view a text is a change of, one of the tabs a space has from the start included; None for a new view, for one of
+        the whole organization, and for one of a space the member may not open."""
+        try:
+            vid = str(definitions.own_data(source).get("id") or "")
+        except (DefinitionError, ValueError, TypeError, AttributeError):   # (the check of the text says so)
+            return None
+        v = self.view_as_written(vid) or self.view(vid) if vid else None
+        return v.space if v is not None and v.space and self._may_open_space(member, v.space) else None
+
     def widget_here(self, w):
         """A widget of a space's view, as :meth:`as_in_space` has it."""
         if not isinstance(w, dict) or w.get("source", "records") != "records" or w.get("kind") in viewmod.UNSOURCED:
@@ -467,7 +486,7 @@ class ViewRecordsMixin:
         from .hub import Invalid
         source = self.with_module_additions("view", source)
         try:
-            v = self.check_definition("view", source)
+            v = self.check_view_text(source, space or self._space_it_is_in(member, source))
         except DefinitionError as exc:
             raise Invalid("the view has problems", exc.problems) from None
         except (TypeError, ValueError, AttributeError, KeyError, IndexError) as exc:   # a shape the parser missed
