@@ -42,7 +42,8 @@ def _page(firm, ref, who="priya"):
 @pytest.mark.parametrize("where", ["drafting", "review", "controller", "released"])
 def test_a_withdrawn_submission_shows_its_reason_once_on_its_page(fielded, firm, where):
     """The edges write the reason in two fields (the submission's own and the package's); Details showed both, "Why withdraw it" and
-    "Why it was withdrawn". The page says it once, whether it was withdrawn before release (the package is withdrawn) or after."""
+    "Why it was withdrawn". The page says it once as it is opened, on no tab that has to be found first, whether it was withdrawn before
+    release (the package is withdrawn) or after. Undo: ``withdrawn_reason`` on the tab Agency."""
     ref = to_stage(firm, fielded["DEMO-C01-01"], where)
     withdraw(firm, ref, WHY)
     page = _page(firm, ref)

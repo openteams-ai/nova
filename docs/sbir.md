@@ -410,7 +410,7 @@ What is not known is said in words, never as 0: no closing date, no approved pro
 
 ## A submission's details
 
-The submission's fields are on tabs of its page, each there once it has something to say: **Submission** (when it closes, its SME, its score, why it was returned, what was left out), **Topic** (what the agency asked for, the batch it came from, the fit and why), **Agent review** (the score by criterion, the suggestions, the deep research), **Agency** (what is typed into its portal, the confirmation, the answer, why it was withdrawn) and **More** (its owner, lead and manager, its template and limits). They are the `view` screen of `modules/sbir/types/SbirPackage.json`: a field an organization adds needs a place there.
+The submission's fields are on tabs of its page, each there once it has something to say: **Submission** (why it was withdrawn, when it closes, its SME, its score, why it was returned, what was left out), **Topic** (what the agency asked for, the batch it came from, the fit and why), **Agent review** (the score by criterion, the suggestions, the deep research), **Agency** (what is typed into its portal, the confirmation, the answer) and **More** (its owner, lead and manager, its template and limits). They are the `view` screen of `modules/sbir/types/SbirPackage.json`: a field an organization adds needs a place there.
 
 ## Every field of a submission
 
