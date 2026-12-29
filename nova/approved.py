@@ -100,7 +100,10 @@ def put(hub, brought: list[tuple[str, str, dict]]) -> list[str]:
         there = hub.db.records.get_many(refs)
         new = [(hub.record_type(tid), rid, data) for (tid, rid, data), row in zip(brought, there) if row is None]
         if new:
-            made = hub.records.create_many([(rt.id, hub.put_in_setup(rt, {"id": rid, **data, STATUS: IN_FORCE}), {}) for rt, rid, data in new])
+            nobody = {"id": None}   # each is with whoever answers for the organization, from the start
+            made = hub.records.create_many([
+                (rt.id, hub.put_in_setup(rt, {"id": rid, **data, STATUS: IN_FORCE}),
+                 {**hub._with_first(rt, data, nobody, None, None), **hub._with_reporter(rt, data, nobody, None, None)}) for rt, rid, data in new])
             hub._write_first_versions([(rt, rec) for (rt, *_), rec in zip(new, made)], HUB)
             for rec in made:
                 hub.track.append(HUB, "record.created", f"{rec['resourceType']}/{rec['id']}", data={
