@@ -321,6 +321,17 @@ def test_an_overlay_whose_code_does_not_run_here_is_not_put_into_force(tmp_path)
     assert runs(line) == runs(Hub(state)) == before and not line.record_type("Crew")
 
 
+def test_an_overlay_that_does_not_open_as_a_restart_would_open_it_is_not_put_into_force(tmp_path, monkeypatch):
+    """Its code was read and runs; opening the whole organization with it, the last thing the upgrade does, is what fails."""
+    state, root = organization(tmp_path)
+    line = Hub(state)
+    before, opened = runs(line), line._open_overlay
+    monkeypatch.setattr(line, "_open_overlay", lambda *a: (opened(*a)[0], "its kept copy does not read"))
+    with pytest.raises(Invalid, match="nothing of it was put into force: its kept copy does not read"):
+        second_overlay(line, root)
+    assert runs(line) == runs(Hub(state)) == before and not line.record_type("Crew") and line.pack_problem is None
+
+
 def test_what_does_not_open_here_leaves_what_ran(tmp_path, monkeypatch):
     state, root = organization(tmp_path)
     served, line = Hub(state), Hub(state)
@@ -329,10 +340,30 @@ def test_what_does_not_open_here_leaves_what_ran(tmp_path, monkeypatch):
     with monkeypatch.context() as at:
         at.setattr(served, "_open_overlay", lambda *a: (_ for _ in ()).throw(OSError("the disk is full")))
         assert not served.sync_modules()
-    assert runs(served) == before and "the disk is full" in served.pack_problem
+    assert runs(served) == {**before, "access": line.pack.access} and "the disk is full" in served.pack_problem
     assert not served.sync_modules()   # not tried at every request
     set_access(line, "kit-inspect", exits={"inspected": ["kit-lead"]}, by="lee", approved_by="kai")
     assert served.sync_modules() and runs(served) == runs(line) and served.pack_problem is None
+
+
+def test_who_may_do_what_is_followed_though_the_overlay_does_not_open_here(tmp_path, monkeypatch):
+    state, root = organization(tmp_path)
+    served, line = Hub(state), Hub(state)
+    defs.edit(root / "pack", lambda d: d["access"]["workflows"]["kit-inspect"].update(start=["kit-lead", "kit-online"]) and None)
+    monkeypatch.setattr(served, "_open_overlay", lambda *a: (_ for _ in ()).throw(OSError("the disk is full")))
+    dale = M(served, "dale")
+    assert served.can(dale, "starter", "workflow:kit-inspect")
+    second_overlay(line, root, internet={"allow_domains": ["python.org"]})
+    assert not served.sync_modules() and "the disk is full" in served.pack_problem
+    assert not served.can(dale, "starter", "workflow:kit-inspect") and served.pack.access == line.pack.access
+    assert served.pack.internet == line.pack.internet and served.pack.internet["allow_domains"] == ["python.org"]
+    assert served.pack.calendar["slot_minutes"] == 30   # of the overlay itself, what it ran
+    ours = {**json.loads(served._active_row("workflow", "kit-inspect")["source"]), "summary": "In other words."}
+    served.approve_workflow(M(served, "kai"), "kit-inspect", served.propose_workflow(M(served, "lee"), json.dumps(ours))["version"])
+    assert served.start_groups("kit-inspect") == ["kit-lead", "kit-online"]   # written anew by the server that runs the older overlay
+    set_access(line, "kit-inspect", exits={"inspected": ["kit-lead"]}, by="lee", approved_by="kai")
+    assert not served.sync_modules() and served.exit_groups("kit-inspect", "inspected") == ["kit-lead"]
+    assert served.pack.access == line.pack.access
 
 
 def test_nothing_changed_is_one_small_read(two, trips):  # noqa: F811
