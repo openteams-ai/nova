@@ -150,11 +150,13 @@ def test_the_tree_s_dot_is_on_what_is_not_finished(crates):
     assert dot == {"open": True, "packed": True, "shut": False, "scrapped": False}
 
 
-def test_the_strip_goes_on_where_the_work_does_and_then_to_where_a_record_is_put_aside(crates):
-    """Scrapped is written first and has no colour: it is where its type puts a crate aside, so the main course is the other way."""
+def test_the_strip_goes_on_where_the_work_does_and_not_to_where_a_record_is_put_aside(crates):
+    """Scrapped is written first and has no colour: it is where its type puts a crate aside, so the main course is the other way, and
+    the move that does it is in the page's "…" menu."""
     page = page_of(crates, "amara", _crate(crates, "A"))
     strip = page.split('class="wf-strip"', 1)[1].split("</ol>", 1)[0]
-    assert re.findall(r'<span class="loz[^"]*">([^<]*)</span>', strip) == ["Open", "Packed", "Scrapped"], strip
+    assert re.findall(r'<span class="loz[^"]*">([^<]*)</span>', strip) == ["Open", "Packed"], strip
+    assert "/move?to=scrapped" in page.split("class=menu-end", 1)[1].split("</details>", 1)[0]
 
 
 def test_a_finished_record_is_no_source_and_a_green_one_that_is_not_finished_is(crates):

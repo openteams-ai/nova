@@ -21,7 +21,7 @@ NOTE = 'so we "know" who has it\'s key'
 WRITTEN = ('{"remark": "Lent from the shed",\n\n   "id": "ToolLoan", "label": "Tool loan & more", "scheme": "workshop-service",\n'
            '  "title": "{item}", "field": [\n{"name": "item",   "label": "Item <kept>", "remark": "what it is", "required": true},'
            '\n{"name": "status", "type": "choice", "choices": ["out", "back"]}],\n'
-           ' "lifecycle": {"field": "status", "initial": "out", "transition": [{"from": ["out"], "to": "back"}]}}')
+           ' "lifecycle": {"field": "status", "initial": "out", "terminal": ["back"], "transition": [{"from": ["out"], "to": "back"}]}}')
 
 
 def posted(page: str) -> dict:

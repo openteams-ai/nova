@@ -1273,7 +1273,7 @@ def test_a_page_reads_as_a_page_with_its_place_in_the_tree_and_its_links(notes):
     assert re.search(r'<form method="post" action="/records/Note/' + oncall["id"] + r'/edit" class="page-edit" id="edit"[^>]*>', editing)
     assert 'class="markdown"' in editing and '<article class="page-body">' not in editing   # edited where it is read
     assert "Editing</span>" in editing and ">Cancel</a><button class=\"primary\">Save</button>" in editing
-    assert '<h1 class=visually-hidden>' in editing                                     # the title is the title field
+    assert f"<h1>Editing {hub.key_of('Note/' + oncall['id'])}</h1>" in editing             # which page it is; its title is the title field
     assert f'<option value="Note/{oncall["id"]}"' not in page  # not offered as its own parent
 
     # a page written with HTML in it shows the HTML as text; a page under it starts from "Add a page under this one"
@@ -2096,7 +2096,7 @@ def test_moving_a_visit(hub, server):
     (v,) = [v for v in hub.records.search("Visit", limit=None) if v.get("plannedStartDate", "").startswith(DAY)]
     url = f"/records/Visit/{v['id']}"
     page = call(server, "GET", url, token(hub, "jo"))[1]
-    assert f'href="{addr(hub, "Visit/" + v["id"])}/reschedule" data-modal>Move</a>' in page
+    assert f'href="{addr(hub, "Visit/" + v["id"])}/reschedule" data-modal>Move to another time…</a>' in page.split('class="menu-pop rec-menu"', 1)[1]
     status, form = call(server, "GET", f"{url}/reschedule", token(hub, "jo"))
     assert status == 200 and "data-modal-body" in form and f'value="{DAY}T09:00"' in form
     _book(server, hub, at=f"{DAY}T11:00", member="liam", reason="Filter swap")
@@ -2256,8 +2256,11 @@ def test_a_board_marks_where_each_card_may_be_dropped_by_the_same_rules_as_its_m
     page = call(server, "GET", "/views/dms-documents", rana)[1]
     assert all(f'data-col="{s}"' in page for s in ("draft", "review", "released", "superseded"))
     moves = _moves(page, f"Document/{doc['id']}")
-    assert set(moves) == {"review", "retiring", "discarded"} and moves["review"]["how"] == "screen" \
-        and moves["retiring"]["how"] == "screen" and moves["discarded"]["how"] == "screen"  # released: a workflow's; review asks who does the work, retiring and discarding their reason
+    assert set(moves) == {"review", "retiring"} and moves["review"]["how"] == "screen" \
+        and moves["retiring"]["how"] == "screen"  # released: a workflow's; review asks who does the work, retiring its reason
+    first = _file_doc(hub, "Never released")   # discarded: only a draft that never was, and it asks its reason; there is nothing to supersede
+    moves = _moves(call(server, "GET", "/views/dms-documents", rana)[1], f"Document/{first['id']}")
+    assert set(moves) == {"review", "discarded"} and moves["discarded"]["how"] == "screen"
     card = page.split(f'data-card="Document/{doc["id"]}"')[1].split("</form>")[0]
     assert f'action="/records/Document/{doc["id"]}/move"' in card and '<select name="to"' in card \
         and '<option value="review">' in card and 'value="released"' not in card and 'type="radio"' not in card
@@ -2601,7 +2604,9 @@ def test_where_cancelled_work_leaves_a_record_is_not_told_as_a_step_of_its_workf
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     stages = strip.split("</ol>", 1)[0]  # the stages it is drawn as: each state once; where only cancelled work leads is not one
     assert stages.count(f">{rt.state_label('checked')}</span>") == 1 and rt.state_label("withdrawn") not in stages
-    assert "only its workflow moves it to withdrawn, if its work is cancelled" in strip  # the note, not a stage, says when that move is made
+    assert "moves it to withdrawn" not in strip                                      # nor is it said there: when that move is made is in the menu's
+    why = call(server, "GET", f"/records/QuestionnaireResponse/{reg['id']}/not-allowed", amara)[1]   # "What I can't do here, and why"
+    assert "only its workflow moves it to withdrawn, if its work is cancelled" in why
     modal = call(server, "GET", f"/records/QuestionnaireResponse/{reg['id']}/workflow", amara)[1]
     assert (f'<td>{rt.state_label("received")}</td><td>{rt.state_label("withdrawn")}</td>'
             f'<td>{rt.state_label("withdrawn")}</td><td>only when its work is cancelled</td>') in modal
@@ -2982,7 +2987,7 @@ def test_set_up_pages_a_member_may_not_change_are_marked_view_only(hub, server):
     assert 'href="/workflows"' in page.split("View only", 1)[1]
     owner = html.unescape(call(server, "GET", "/settings", token(hub, "rana"))[1])
     for shown in (page, owner):   # the settings open on the organization: it is first for everyone, under the way back
-        assert re.findall('href="([^"]+)"', _settings_column(shown))[:3] == ["/", "/settings", "/team"]
+        assert re.findall('href="([^"]+)"', _settings_column(shown))[:4] == ["/", "/settings/search", "/settings", "/team"]   # (and the search)
     assert "View only" not in owner
 
 
@@ -3244,6 +3249,8 @@ def test_reason_boxes_are_labelled_and_cancelling_work_is_asked_for(hub, server)
     iid = item_for(hub, run, "propose")
     hub.engine.claim(M(hub, "jo"), iid)
     page = call(server, "GET", f"/items/{iid}", token(hub, "jo"))[1]
+    assert f'href="/items/{iid}/release' in page and "Give it back…</a>" in page       # its dialog
+    page = call(server, "GET", f"/items/{iid}/release", token(hub, "jo"))[1]
     give = page.split(f'action="/items/{iid}/release"', 1)[1].split("</form>", 1)[0]
     assert "<label>Why you give it back" in give and "placeholder" not in give
     page = call(server, "GET", addr(hub, run["record"]) + "?tab=work", token(hub, "jo"))[1]  # the record's Work tab
@@ -3262,8 +3269,9 @@ def test_the_reassign_form_starts_on_nobody_and_refuses_a_post_that_chooses_no_o
     iid = item_for(hub, run, "propose")
     hub.db.items.set(iid, {"assignee": "noor"})
     amara, chart = token(hub, "amara"), addr(hub, run["record"])
-    page = call(server, "GET", chart, amara)[1]
-    form = page.split('class="inline reassign"', 1)[1].split("</form>", 1)[0]
+    assert f'href="/items/{iid}/take-over' in call(server, "GET", chart, amara)[1]     # from the page's "…" menu
+    page = call(server, "GET", f"/items/{iid}/take-over", amara)[1]
+    form = page.split(f'action="/items/{iid}/take-over"', 1)[1].split("</form>", 1)[0]
     select = form.split("<select", 1)[1].split("</select>", 1)[0]
     assert re.search(r'name="to"[^>]*\brequired\b', "<select" + select)
     assert select.split("<option", 2)[1].strip().startswith('value="" selected>Choose a person…</option>')
@@ -3287,7 +3295,7 @@ def test_the_reassign_form_starts_on_nobody_and_refuses_a_post_that_chooses_no_o
         hub.db.items.set(iid, {"assignee": "noor", "status": "open", "claimed_by": None, "escalated": 1,
                                "due_at": "2000-01-01T01:00:00Z"})
         jo = token(hub, "jo")  # may do the step itself, so Me is among the choices
-        select = call(server, "GET", chart, jo)[1].split('class="inline reassign"', 1)[1].split("</select>", 1)[0]
+        select = call(server, "GET", f"/items/{iid}/take-over", jo)[1].split(f'action="/items/{iid}/take-over"', 1)[1].split("</select>", 1)[0]
         assert '<option value="me">Me</option>' in select
         status, _ = call(server, "POST", f"/items/{iid}/take-over", jo, form={**sent, "note": "mine now"})
         assert status == 303 and eng.holder(eng.item(iid)) == "jo"
@@ -3755,7 +3763,7 @@ def test_file_boxes_carry_the_limit_and_the_page_script_refuses_a_larger_file(hu
     from nova.web.assets import JS
     assert "input.dataset.maxBytes" in JS and "a file may be at most" in JS
     logo = call(server, "GET", "/settings/organization", token(hub, "rana"))[1]
-    assert f'type="file" name="logo" required data-max-bytes="{hub.MAX_FILE}"' in logo
+    assert re.search(rf'<input type="file" name="logo"[^>]* required data-max-bytes="{hub.MAX_FILE}"', logo)
 
 
 def test_every_place_collabora_is_started_switches_its_welcome_dialog_off():

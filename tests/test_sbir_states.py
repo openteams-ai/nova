@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from nova.states import compile_states, stage_path
+from nova.states import compile_states, stage_path, terminal_states
 
 
 def test_the_sbir_submission_s_strip_goes_through_release_to_the_agency_s_answer():
@@ -35,3 +35,8 @@ def test_no_state_of_the_submission_is_there_to_run_a_script_or_to_go_round():
     doc = json.loads((Path(__file__).parent.parent / "modules/sbir/workflows/sbir-submission.json").read_text())
     only_scripts = [s["id"] for s in doc["state"] if s.get("work") and all(w["kind"] == "automation" for w in s["work"])]
     assert only_scripts == ["approved"] and len(doc["state"]) == 16
+
+
+def test_a_submission_is_finished_in_the_four_ways_it_can_end():
+    doc = json.loads((Path(__file__).parent.parent / "modules/sbir/workflows/sbir-submission.json").read_text())
+    assert terminal_states(compile_states(doc, [])[1]) == ["selected", "not-selected", "withdrawn-after", "withdrawn"]

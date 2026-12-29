@@ -62,6 +62,7 @@ FUNCTIONS = {
                                                    "holding for them; nothing is returned",
     ("nova/seed_owner.py", "_hand_records"): "part of a seed's load, by the installer, before anyone can sign in: puts the new owner where a "
                                              "switched-off person was named; only the refs of what it changed come back",
+    ("nova/seed_owner.py", "_hand_assigned"): "part of the same load: the records of a switched-off person are the new owner's; only how many",
     ("nova/seed_owner.py", "_signed"): "part of the same load: which records a signature covers as they stand, for it to leave alone; only refs",
     ("nova/handover.py", "_rename_in_work"): "an overlay upgrade renames a workflow it hands over: it reads which workflow each "
                                              "record follows, to write the new name, and shows nothing to anyone",
@@ -82,6 +83,16 @@ FUNCTIONS = {
     ("nova/owners.py", "_owned_follow"): "hands owned records over to the owner's new workflow, all or none; the "
                                          "core's own write, no content shown",
     ("nova/owners.py", "_check_owner_kept"): "reads the new owner's chain to refuse a loop; only refs are compared",
+    ("nova/assignees.py", "records_with"): "how many records are with a member, for whoever switches them off: a number, no ref",
+    ("nova/assignees.py", "work_given"): "puts the record a step walks with who was given the step; whether they may read it is asked first "
+                                         "(``following.may_read``), and nothing is returned",
+    ("nova/assignees.py", "_records_passed_on"): "puts the records of someone switched off with whoever has the one above, of those who may read "
+                                                 "it; only how many there were comes back",
+    ("nova/assignees.py", "_assignees_ready"): "the core's own, when the hub opens: puts each record with who its field names; nothing is returned",
+    ("nova/assignees.py", "_give_assignees"): "the core's own, when the hub opens: finds the records that are with nobody; only how many were given "
+                                              "one comes back",
+    ("nova/assignees.py", "_give_first"): "the core's own, for one of those: puts it with its field's person, its maker or whoever has the one above; "
+                                          "nothing of it is returned",
     ("nova/keep.py", "framed_history"): "reads only the record's own kept mark (meta.kept) to frame the versions "
                                         "Hub.record_history already gave the member, after its reach and redact",
     ("nova/views_history.py", "_reached"): "the query carries the member's own reach condition (Hub.reach_filter); "
@@ -120,6 +131,15 @@ FUNCTIONS = {
                                                     "the route's read_record (and the journey's own require_reach)",
     ("nova/web/records_pages.py", "_move_page"): "the record was opened by read_record above; the raw copy is what its "
                                                  "signature covers (never shown)",
+    ("nova/web/records_pages.py", "_sign_alone"): "a part of that page, for the organization's owner: the raw copy is what the signature "
+                                                  "covers, and of a drawing its code, which is what they sign",
+    ("nova/revisions.py", "drop_refusal"): "why a revision is not dropped, for the record's page and its dialog, which read it as the member first "
+                                           "(``read_record``); ``drop_revision`` reads it so itself",
+    ("nova/revisions.py", "_links_since"): "whether the other end of a link is still there, to put back what a dropped revision took off; "
+                                           "nothing of it is shown",
+    ("nova/web/revision_pages.py", "drop_offer"): "whether the record is a revision that may be dropped, for the page of it that ``read_record`` "
+                                                  "opened; a button or why there is none, nothing of the record",
+    ("nova/web/server.py", "_subject_words"): "the key alone of a record a power put in force, for the policy owners' list of what was approved alone",
     ("nova/sources.py", "_record"): "the hub's own reading of a source's record, used only to resolve what a "
                                     "workflow step's sources name: what comes of it reaches a person or a model "
                                     "only through readable (the type, kept_from reach and directive, the redacted "

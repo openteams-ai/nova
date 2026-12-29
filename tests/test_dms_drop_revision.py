@@ -58,6 +58,11 @@ def runs(h, d: str, wid: str = "dms-document") -> list[dict]:
     return list(h.db.runs.find({"record": d, "workflow_id": wid}, sort="n"))
 
 
+def menu(page: str) -> str:
+    """The end of a record page's "…" menu: what sets the record aside or drops its revision."""
+    return page.split("class=menu-end", 1)[1].split("</details>", 1)[0]
+
+
 def offered(h, who: str, d: str) -> set[str]:
     return {m["to"] for m in h.transition_screen(M(h, who), d)["may"]}
 
@@ -71,12 +76,10 @@ def test_discard_draft_is_not_offered_on_a_document_that_was_released_and_is_ref
     assert "discarded" in offered(h, "sam", first) and "discarded" not in offered(h, "sam", d)
     assert "released once" in next(m["why"] for m in h.transition_screen(M(h, "sam"), d)["may_not"] if m["to"] == "discarded")
     code, page = call(server, "GET", f"/records/{first}", token(h, "sam"))
-    strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
-    assert code == 200 and "Discard draft…</a>" in strip and "Drop this revision" not in strip
+    assert code == 200 and "Discard draft…</a>" in menu(page) and "Drop this revision" not in page
     code, page = call(server, "GET", f"/records/{d}", token(h, "sam"))
-    strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
-    assert "Discard draft…</a>" not in strip
-    assert f'<a class="btn danger-subtle" href="/records/{d}/drop-revision" data-modal>Drop this revision…</a>' in strip
+    assert "Discard draft…</a>" not in page
+    assert f'<a class="btn danger-subtle" href="/records/{d}/drop-revision" data-modal>Drop this revision…</a>' in menu(page)
     # Delete says why before anyone types a reason
     code, page = call(server, "GET", f"/records/{d}/delete", token(h, "sam"))
     assert "released once" in page and "<textarea" not in page
@@ -177,7 +180,9 @@ def test_the_page_asks_why_and_drops_it_and_what_someone_wrote_meanwhile_is_not_
     revised(h, d)
     sam, liam = token(h, "sam"), token(h, "liam")
     code, page = call(server, "GET", f"/records/{d}", liam)
-    assert "/drop-revision" not in page and re.search(r"Drop this revision</b>: only the owner or the [^<]* may drop a revision", page)
+    assert "/drop-revision" not in page
+    code, page = call(server, "GET", f"/records/{d}/not-allowed", liam)
+    assert re.search(r"Drop this revision</b>: only the owner or the [^<]* may drop a revision", page)
     code, page = call(server, "GET", f"/records/{d}/drop-revision", liam)
     assert "Only the owner" in page and "<textarea" not in page
     code, page = call(server, "GET", f"/records/{d}/drop-revision", sam)

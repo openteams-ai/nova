@@ -234,7 +234,6 @@ def test_every_shipped_workflow_says_where_its_work_is_finished(path):
     assert not (workflows.parse(path.read_text()).shape or {}).get("unmarked")
 
 
-def test_a_submission_is_finished_in_the_four_ways_it_can_end_and_a_document_once_released():
+def test_a_document_is_finished_once_released():
     flow = {p.stem: workflows.parse(p.read_text()).shape for p in SHIPPED}
-    assert terminal_states(flow["sbir-submission"]) == ["selected", "not-selected", "withdrawn-after", "withdrawn"]
     assert terminal_states(flow["dms-document"]) == ["released", "superseded", "discarded"]

@@ -688,12 +688,11 @@ def test_a_record_page_says_each_place_its_workflow_moves_it_once_though_two_way
     stages = strip.split('<ol class="wfs">', 1)[1].split("</ol>", 1)[0]  # the strip's stages: where it came from, is and can go next
     approved = [x for x in stages.split("<li ") if ">Approved</span>" in x]
     assert strip.count(">Approved</span>") == 1 and len(approved) == 1  # one place, though two edges lead there
-    # both ways there are beside that one place, and the way to the other place is beside that
+    # both ways there are offered, and the way to the other place, each once: together, at the strip's right
     ways = lambda text, o: len(re.findall(rf"/decide\?outcome={o}(?![-\w])", text))  # an outcome's button, not a longer name
-    assert ways(approved[0], "approve") == 1 and ways(approved[0], "approve-noted") == 1
-    rejected = [x for x in stages.split("<li ") if ">Rejected</span>" in x]
-    assert len(rejected) == 1 and ways(rejected[0], "reject") == 1 and stages.index(">Approved<") < stages.index(">Rejected<")
-    assert ways(strip, "approve") == 1 and ways(strip, "approve-noted") == 1 and ways(strip, "reject") == 1
+    assert strip.count(">Rejected</span>") == 1 and stages.index(">Approved<") < stages.index(">Rejected<")
+    for text in (strip, strip.split('class="wfs-acts"', 1)[1]):
+        assert ways(text, "approve") == 1 and ways(text, "approve-noted") == 1 and ways(text, "reject") == 1
     assert "<h2>Decide</h2>" not in page
     # one who may not read all the workflow reads is told of a way off the main course only where a move of their own leads there
     strip_for = lambda who: call(server, "GET", f"/records/{ref}", token(hub, who))[1].split('class="wf-strip"', 1)[1].split("</section>", 1)[0]  # noqa: E731

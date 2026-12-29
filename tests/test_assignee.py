@@ -297,6 +297,7 @@ def test_work_of_another_workflow_and_a_field_of_the_type_are_left_alone(desk):
     plain = errand(hub)
     head = HEAD.replace("pieces-flow", "look").replace("Writeup", "Errand").replace('to = "draft"', 'to = "looking"')
     approved(hub, "look", head + state("looking", work("see", 'assign_to = "liam"\n')) + state("looked") + edge("seen", "looking", "looked"))
+    set_access(hub, "look", start=["workshop-technician"])
     hub.engine.start(M(hub, "amara"), "look", record=plain)
     assert hub.db.items.exists({"assignee": "liam", "step_id": "see"}) and has(hub, plain) == "amara"
 

@@ -192,7 +192,7 @@ def test_a_folder_in_a_space_lists_its_children_once_in_its_contents_and_the_two
     # one indent for a level, for the outline and the column alike (no rule of the column's own), and a wider column
     assert len(re.findall(r"ul\.ot-list\{[^}]*margin:0 0 0 8px;padding:0 0 0 4px", OUTLINE_CSS)) == 1
     assert not re.search(r"\.ot-nav[^{]*ul\.ot-list\{[^}]*(margin|padding)", OUTLINE_CSS)
-    assert "--nav-w,340px" in COLS_CSS and "def:340" in COLS_BOOT
+    assert "--nav-w,340px" in COLS_CSS and "nav:{def:root.dataset.cols?260:340," in COLS_BOOT      # (the settings' own is narrower)
 
 
 def test_the_tree_title_wins_and_breaks_at_word_ends():
