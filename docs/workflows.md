@@ -2177,6 +2177,10 @@ A `block` that is a python or engine block is an automation. A prompt block is a
     what they are told of one that is not there. Code and engines never get a field the type keeps in a scheme of its own,
     because what they answer is read by everyone who reads the record. A prompt's step must name that scheme in its
     `context`. What a block that takes a record answers, says and fails with is shown only to who may read the record.
+  - A Python block is written on its own page (Blocks, New Python block): its inputs and outputs beside a code editor, where
+    Check marks the lines that are wrong. Pick a record type and one of its fields, and Nova writes the field's line in the
+    class, as the type has it. The block's page says what the record must have, which record types fit, and what each other
+    one lacks, of the types the reader may read.
 - **The types in a Python block's code are checked before anybody approves it** (core contract 1.162, `nova/typecheck.py`).
   mypy reads the code against the class above, the block's inputs and its outputs. The code is never run for this.
   - Said, with the line: a text added to a number, a field the class does not name, an input or an output the block does not

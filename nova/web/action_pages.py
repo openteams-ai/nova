@@ -63,6 +63,34 @@ def words(rt, fields: list[str], params: list[str]) -> list[dict]:
     return out
 
 
+def code_editor_script(prefix: str, check: str, accepts: str, words: str, more: str = "") -> str:
+    """The script of a page whose form holds code: CodeMirror over the textarea ``<prefix>-code`` and the button ``<prefix>-check``,
+    which sends the form to ``check`` and marks the lines its answer names. ``words`` declares ``words()``, what is offered as
+    the person types, and ``load()``, which is awaited first; ``more`` is the page's own (``val()`` and ``put(text)`` are the code)."""
+    return ('<script>window.addEventListener("load",function(){'
+            f'const t=document.getElementById("{prefix}-code"),f=document.getElementById("{prefix}-form"),'
+            f's=document.getElementById("{prefix}-status"),btn=document.getElementById("{prefix}-check");'
+            'let ed=null;const val=()=>ed?ed.get():t.value,put=x=>{if(ed)ed.set(x);else t.value=x};'
+            f'{words}'
+            'async function check(){const body={};for(const el of f.elements){if(!el.name)continue;'
+            'body[el.name]=el.type==="checkbox"?el.checked:el.value}body.code=val();'
+            f'try{{const r=await fetch("{check}",{{method:"POST",credentials:"same-origin",'
+            'headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const j=await r.json();'
+            's.textContent="";if(ed)ed.mark(j.marks||[]);'
+            'const note=()=>{if(j.note){const p=document.createElement("p");p.className="muted";p.textContent=j.note;s.append(p)}};'
+            f'if(j.ok){{s.innerHTML=\'<span class="loz done">ready</span> {accepts}\';note();return}}'
+            'const ul=document.createElement("ul");ul.className="ed-problems";'
+            'for(const p of j.problems||[]){const li=document.createElement("li");li.textContent=p;ul.append(li)}'
+            'const b=document.createElement("span");b.className="loz bad";'
+            'b.textContent=(j.problems||[]).length+" problem"+((j.problems||[]).length===1?"":"s");s.append(b,ul);note()}'
+            'catch(x){s.textContent="Could not reach Nova to check."}}'
+            'load().then(()=>{if(window.NovaCodeMirror){ed=window.NovaCodeEditor=window.NovaCodeMirror.create(t.parentNode,'
+            '{doc:t.value,words:words,label:"Code (Python)"});t.hidden=true;'
+            f'const box=ed.view.dom;box.id="{prefix}-editor";t.parentNode.insertBefore(box,t.nextSibling)}}}});'
+            'btn.addEventListener("click",check);'
+            f'f.addEventListener("submit",()=>{{t.value=val()}});{more}}});</script>')
+
+
 def _redirect(to: str):
     from .server import Redirect
     return Redirect(to)
@@ -273,31 +301,12 @@ class ActionPages:
 
     @staticmethod
     def _editor_script() -> str:
-        return ('<script>window.addEventListener("load",function(){'
-                'const t=document.getElementById("ac-code"),f=document.getElementById("ac-form"),'
-                's=document.getElementById("ac-status"),btn=document.getElementById("ac-check");'
-                'let ed=null,list=[];'
-                'const val=()=>ed?ed.get():t.value;'
-                'const names=n=>(f.elements[n].value||"").split(/[,\\s]+/).filter(Boolean);'
-                'async function load(){try{let ps=[];try{ps=JSON.parse(f.elements.params.value||"[]").map(p=>p.name).filter(Boolean)}catch(x){}'
-                'const r=await fetch("/api/actions/words?type="+encodeURIComponent(t.dataset.record)+"&params="+encodeURIComponent(ps.join(",")),'
-                '{credentials:"same-origin"});list=(await r.json()).words||[]}catch(x){}}'
-                'async function check(){const body={};for(const el of f.elements){if(!el.name)continue;'
-                'body[el.name]=el.type==="checkbox"?el.checked:el.value}body.code=val();'
-                'try{const r=await fetch("/api/actions/check",{method:"POST",credentials:"same-origin",'
-                'headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const j=await r.json();'
-                's.textContent="";if(ed)ed.mark(j.marks||[]);'
-                'if(j.ok){s.innerHTML=\'<span class="loz done">ready</span> Nova accepts this action.\';return}'
-                'const ul=document.createElement("ul");ul.className="ed-problems";'
-                'for(const p of j.problems||[]){const li=document.createElement("li");li.textContent=p;ul.append(li)}'
-                'const b=document.createElement("span");b.className="loz bad";'
-                'b.textContent=(j.problems||[]).length+" problem"+((j.problems||[]).length===1?"":"s");s.append(b,ul)}'
-                'catch(x){s.textContent="Could not reach Nova to check."}}'
-                'load().then(()=>{if(window.NovaCodeMirror){ed=window.NovaActionEditor=window.NovaCodeMirror.create(t.parentNode,'
-                '{doc:t.value,words:()=>list,label:"Code (Python)"});t.hidden=true;'
-                'const box=ed.view.dom;box.id="ac-editor";t.parentNode.insertBefore(box,t.nextSibling)}});'
-                'btn.addEventListener("click",check);'
-                'f.addEventListener("submit",()=>{t.value=val()})});</script>')
+        return code_editor_script(
+            "ac", "/api/actions/check", "Nova accepts this action.",
+            'let list=[];const words=()=>list,names=n=>(f.elements[n].value||"").split(/[,\\s]+/).filter(Boolean);'
+            'async function load(){try{let ps=[];try{ps=JSON.parse(f.elements.params.value||"[]").map(p=>p.name).filter(Boolean)}catch(x){}'
+            'const r=await fetch("/api/actions/words?type="+encodeURIComponent(t.dataset.record)+"&params="+encodeURIComponent(ps.join(",")),'
+            '{credentials:"same-origin"});list=(await r.json()).words||[]}catch(x){}}')
 
     def post_action_propose(self, req):
         f = self.form(req)

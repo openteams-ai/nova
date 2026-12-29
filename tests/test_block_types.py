@@ -65,7 +65,7 @@ def test_a_block_in_force_keeps_running_and_its_page_says_what_was_found(boat, m
     page = ask("GET", "/blocks/count")
     assert "A version in force keeps running" in page and "Line 3: `+` can&#x27;t take a whole number and a text" in page
     got = json.loads(ask("POST", "/api/blocks/check", json.dumps({"source": block(WRONG)}).encode()))
-    assert got == {"ok": False, "problems": [SAID], "note": ""}
+    assert got == {"ok": False, "problems": [SAID], "marks": [{"line": 3, "message": SAID}], "note": ""}
     unchecked(monkeypatch)
     got = json.loads(ask("POST", "/api/blocks/check", json.dumps({"source": block(WRONG)}).encode()))
     assert got["ok"] and got["problems"] == [] and "is not installed on this server" in got["note"]
