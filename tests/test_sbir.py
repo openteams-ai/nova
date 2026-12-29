@@ -25,7 +25,7 @@ import pytest
 import defs
 from builders import sbir as ob
 from builders.sbir import ORG, sbir_code, sbir_org
-from conftest import item_for, make_doc, quiet, snapshot_hub
+from conftest import item_for, make_doc, prepared, quiet, snapshot_hub, stands
 from dmslib import Wopi
 from sbir_people import install_with_people
 from nova import engine as engmod, keep, mcp_client, pack as packmod, remarks, schema, web_access, workflows
@@ -79,6 +79,7 @@ def firm_of(monkeypatch, pack=ORG):
     h = snapshot_hub("sbir:firm" if pack == ORG else f"sbir:firm:{Path(pack).name}", str(pack), build)
     ob.use_standin(h)   # the test topic feed, in the place of SBIR.gov's website
     h._lib = sbir_code(h)
+    stands(h, f"sbir:firm:{Path(pack).name}")
     return h
 
 
@@ -129,6 +130,7 @@ def run_of(h, ref, workflow=None, *, status=None):
     return rows[0]
 
 
+@prepared
 def opened(h, who="priya"):
     """This month's batch, made by a lead starting its workflow by hand, and (the stand-in) collected."""
     h.engine._now = NOON
@@ -169,6 +171,7 @@ def release(h, ref, author, controller):
     assert h.records.read(*ref.split("/", 1))["status"] == "released"
 
 
+@prepared
 def company_documents(h, author="priya", controller="ethan"):
     """The invented company's documents (``COMPANY_DOCUMENTS``) written and released, unless the firm already has documents of
     its own (what a template holds is released too, and is none of them): what the analyst draws on, as a person would have loaded them."""
@@ -178,6 +181,7 @@ def company_documents(h, author="priya", controller="ethan"):
         release(h, write_doc(h, author, title, body), author, controller)
 
 
+@prepared
 def reviewed(h):
     """A collected batch with the analyst's draft waiting for the lead (the company's documents released first, when it has none)."""
     company_documents(h)
@@ -186,6 +190,7 @@ def reviewed(h):
     return ref
 
 
+@prepared
 def kept(h):
     ref = reviewed(h)
     decide(h, "priya", ref, "sbir-batch", "look", "keep")
@@ -239,6 +244,7 @@ def edit_table(h, ref, cells, by="priya", save=True):
     return data
 
 
+@prepared
 def assign_topics(h, ref, who, by="priya"):
     """The lead picks a person in the Assignee drop-down of each topic in ``who`` ({topic: member}) in the batch's Word file, and saves
     it: those choices are changed and nothing else."""
@@ -325,6 +331,7 @@ def agency_templates(h, fielded=False, where="SBIR Documents", build=None) -> di
     return out
 
 
+@prepared
 def ensure_template(h):
     """Released templates in the firm, made (with no fields) when it has none: the general "SBIR submission template" and one for each
     of the stand-in's agencies (a submission is made from the one of its agency and phase)."""
@@ -334,12 +341,14 @@ def ensure_template(h):
         agency_templates(h)
 
 
+@prepared
 def accept(h, ref, who="priya"):
     """The lead accepts the batch (a released submission template is made first when the firm has none: see ``ensure_template``)."""
     ensure_template(h)
     return decide(h, who, ref, "sbir-batch", "assign", "accept")
 
 
+@prepared
 def proposed(h, numbers=("DEMO-C01-01", "DEMO-N02-01"), smes=("ethan", "chloe")):
     """A batch kept, two topics assigned in the table of its Word document and the batch accepted by the lead, and the agents run once (the
     analyst begins to fill each submission): the batch's ref. A released "SBIR submission template" is made first when the firm has none (the
@@ -361,6 +370,7 @@ def pref(h, number):
     return ref_of("SbirPackage", submission(h, number))
 
 
+@prepared
 def to_management(h, number, who="ethan", manager="daniel"):
     """The submission for a topic filled by the analyst agent (the fill loop run), finished by its SME and sent to the manager: its ref."""
     ref = pref(h, number)
@@ -1796,6 +1806,7 @@ def volume_to_fill() -> tuple:
     return ("Technical volume.dotx", dotx(para("Objectives: ", sdt(2, "objectives", "Technical objectives"))))
 
 
+@prepared
 def released_submission_template(h, where="SBIR Documents", file=None) -> str:
     """A released template titled "SBIR submission template" (the batch's accept edge finds it by that title) in the SBIR space (``where``
     names the space), with one document in it (``file``, else the plain one): written by Priya, released by Ethan, who wrote none of it."""
@@ -1848,6 +1859,7 @@ def test_a_package_template_kept_in_the_sbir_templates_space_makes_each_submissi
     assert firm.owner_chain(mine)[-1] == ref_of("Space", space_page(firm, "SBIR Documents"))   # filed with the work, not with the templates
 
 
+@prepared
 def filled(h, ref, rounds=20):
     """The analyst agent run until it has filled the submission's documents and the SME's ``finish`` task is open (a bounded loop: it
     fails if it never gets there)."""
@@ -1901,6 +1913,7 @@ def _fielded_documents(h, ref):
     doc(h, "priya", "Cost workbook", ref, ("Cost workbook.xltx", book(COST_NAMES, template=True)))
 
 
+@prepared
 def fielded_submission_template(h) -> dict:
     """A released Phase I template for each of the stand-in's agencies whose documents have fields (``agency_templates``): a Word cover
     sheet (what Nova knows of a topic, a technical abstract, a principal investigator no one has said, and the Proposal field the
@@ -2139,8 +2152,6 @@ def test_accepting_reads_the_roles_and_classes_made_under_settings_once_not_for_
     """Accepting a batch writes some hundreds of records (each proposal, its package, its folders and documents), and every write
     asked the database for the roles and access classes made under Settings: of a minute's wait, a third. A request reads them once."""
     from nova import store
-    ref = kept(firm)
-    assign_topics(firm, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
     reads = []
     real = store.Collection.find
 
@@ -2149,6 +2160,9 @@ def test_accepting_reads_the_roles_and_classes_made_under_settings_once_not_for_
             reads.append(self.name)
         return real(self, *a, **k)
     monkeypatch.setattr(store.Collection, "find", counting)
+    ref = kept(firm)
+    assign_topics(firm, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
+    reads.clear()
     with firm.definitions_read_once():   # as the web server holds each request
         accept(firm, ref)
     assert len(submissions(firm)) == 2

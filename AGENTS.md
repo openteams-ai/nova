@@ -388,13 +388,19 @@ function, as the last recorded full run saw them (`pytest --integration --record
 worktree; `tests/uses.py`). It says which changed file chose how many. `--since <commit>` compares with another commit. It is
 for trying a change while you build. It can miss a test, so it never decides a merge: the full run does.
 
+`pytest` alone runs the unit tests, on a stand-in for MongoDB in memory (`tests/standin`), and needs no server. The stand-in answers
+as MongoDB does or refuses, naming what it doesn't know: teach it that and add the case to
+`tests/test_standin_same_answers.py`. A test that needs a real server, a browser, Collabora, docker or helm is marked
+`@pytest.mark.integration`, with what it needs in a comment. `pytest --integration` runs both kinds, all on a real MongoDB.
+
 Before committing, `pre-commit run` (or `pre-commit install` once, so every commit runs it): the checks in
 `.pre-commit-config.yaml` (file hygiene, JSON/YAML/TOML that parses, no private keys, ruff for syntax errors). CI runs
 them on every PR (`.github/workflows/pre-commit.yml`) over every file.
 
 ```sh
+.venv/bin/python -m pytest -q   # the unit tests
 scripts/test-mongo.sh   # a one-node MongoDB replica set on 127.0.0.1:27118; every test gets its own database
-.venv/bin/python -m pytest -q
+.venv/bin/python -m pytest -q --integration   # every test
 scripts/test-parallel.sh     # or: the suite in one shard per core, all on one shared test MongoDB (nova-test-mongo-shared, kept running); runs queue for slots, half the cores by default (NOVA_TEST_SLOTS)
 python3 -m nova.cli --state /tmp/ph init --overlay openteams --owner Check --force && \
   python3 -m nova.cli --state /tmp/ph agents run --once && \

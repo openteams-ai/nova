@@ -2,7 +2,9 @@
 when it is asked for."""
 
 import importlib
+import inspect
 import os
+import socketserver
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -77,6 +79,10 @@ def test_an_integration_test_runs_only_when_it_is_asked_for(monkeypatch):
 def test_the_parts_of_a_run_share_out_only_the_tests_it_has(monkeypatch):
     assert _kept(monkeypatch, integration=False, shard="0/2")[0] == ["a", "d"]
     assert _kept(monkeypatch, integration=False, shard="1/2")[0] == ["c"]
+
+
+def test_a_server_a_test_started_is_told_to_stop_and_stops_at_once():
+    assert inspect.signature(socketserver.BaseServer.serve_forever).parameters["poll_interval"].default < .05   # (Python's own is half a second)
 
 
 @pytest.mark.parametrize("script", ["scripts/test-parallel.sh", "scripts/ci-shards.sh"])

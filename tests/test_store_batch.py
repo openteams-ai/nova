@@ -2,10 +2,11 @@
 (events, runs, items, tuples) together, before anything reads or changes the collection and before it commits."""
 
 import pytest
-import pymongo.collection as pc
 
 import station
 from conftest import M
+from conftest import M, collection_class
+from nova import drawings
 from nova.groups import HUB
 from nova.store import DuplicateKey, Transient
 from test_advance import _chore, chores  # noqa: F401  (the fixture and the helper of a record that walks a workflow)
@@ -18,13 +19,13 @@ WRITES = ("insert_one", "insert_many", "update_one", "update_many", "replace_one
 
 
 class Trips:
-    """The round trips that reach MongoDB, by (operation, collection), counted outside pymongo's own calls inside one another."""
+    """The round trips that reach MongoDB, by (operation, collection), counted outside the driver's own calls inside one another."""
 
     def __init__(self, monkeypatch):
         self.log: list[tuple[str, str]] = []
         self.depth = 0
         for name in READS + WRITES:
-            monkeypatch.setattr(pc.Collection, name, self._wrap(name, getattr(pc.Collection, name)))
+            monkeypatch.setattr(collection_class(), name, self._wrap(name, getattr(collection_class(), name)))
 
     def _wrap(self, name, real):
         def run(coll, *a, **k):
@@ -287,7 +288,7 @@ def test_who_is_here_is_read_once_for_all_the_records_a_transaction_makes(chores
 def test_what_nova_keeps_itself_is_looked_at_once_and_not_written_again(hub, monkeypatch):
     asked, seq = [], hub.db.events.max("seq")
     with monkeypatch.context() as watched:
-        watched.setattr(pc.Collection, "find", _noting(pc.Collection.find, asked))
+        watched.setattr(collection_class(), "find", _noting(collection_class().find, asked))
         hub.keep_own_types()                                             # all of it is there: the organization was installed with it
     tables = {t for t, _ in hub.KINDS.values()} | {"roles", "data_classes"}
     asked = [a for a in asked if a[0] in tables]

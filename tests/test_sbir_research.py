@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from conftest import item_for, quiet
+from conftest import item_for, prepared, quiet, stands
 from nova import drawing_agent, filetext, internet, keep, mcp, scratch, web_access
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid
@@ -73,6 +73,7 @@ def team(firm, monkeypatch):   # noqa: F811
     add_researcher(firm)
     space = space_page(firm)
     firm.update_record(firm.member("priya"), f"Space/{space['id']}", {**space, "reach_roles": list(firm._lib.config.WORK_ROLES)})
+    stands(firm, "sbir:with a researcher")
     return firm
 
 
@@ -97,6 +98,7 @@ def agents(h, only=None):
     run_all_local(h, log=quiet, **({"only": only} if only else {}))
 
 
+@prepared
 def drafted(h, again=False):
     """A batch whose review (the second, with ``again``) waits for the lead."""
     company_documents(h)
@@ -105,14 +107,17 @@ def drafted(h, again=False):
     if again:
         decide(h, "priya", ref, BATCH, "look", "redraft", changes=f"Shorter. {LEAD}")
         agents(h)
+    assert not h.web.asked   # (a copy of this step cannot say what was asked while it was made)
     return ref
 
 
+@prepared
 def to_research(h, again=False):
     """A batch whose kept review sent it to its research: the work is open and nobody has it."""
     ref = drafted(h, again)
     decide(h, "priya", ref, BATCH, "look-again" if again else "look", "keep-again" if again else "keep", comment=f"Fine. {LEAD}")
     assert stop(h, ref) == "researching"
+    assert not h.web.asked   # (as above)
     return ref
 
 

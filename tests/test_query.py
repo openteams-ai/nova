@@ -558,9 +558,9 @@ def test_where_a_record_is_kept_finds_nothing_for_who_may_not_read_that_field(hu
 
 # ------------------------------------------------------------------------------------------------- cost and lists of types
 def test_a_search_gets_a_time_limit_and_one_that_runs_past_it_is_too_costly(chores, monkeypatch):
-    from pymongo.cursor import Cursor
     from pymongo.errors import ExecutionTimeout
     asked = []
+    Cursor = type(chores.db.records.c.find())
     real = Cursor.max_time_ms
     monkeypatch.setattr(Cursor, "max_time_ms", lambda self, ms: (asked.append(ms), real(self, ms))[1])
     assert rows(chores, "amara", "type = Chore", max_ms=1234).total == 6

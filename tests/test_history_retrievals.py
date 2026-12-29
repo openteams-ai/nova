@@ -90,7 +90,8 @@ def test_an_event_written_in_the_old_shape_resolves_its_version_and_file(firm):
     h = firm
     refs, run, item, doc = start(h)
     v = h.record_version(refs["past"])
-    then = h.db.record_versions.find_one({"type": "Document", "id": refs["past"].split("/")[1], "version": v})["at"]
+    then = "2026-12-08T12:00:00Z"   # an hour or more before the next version: times are whole seconds, and all of this may take less than one
+    h.db.record_versions.update({"type": "Document", "id": refs["past"].split("/")[1], "version": v}, {"$set": {"at": then}})
     for e in events(h):   # as written before the versions were kept, at the time the version was the latest
         d = {k: x for k, x in e["data"].items() if k not in ("hits", "read")}
         h.db.events.update({"_id": e["_id"]}, {"$set": {"data": d, "at": then}})

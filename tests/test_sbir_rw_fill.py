@@ -8,6 +8,7 @@ import re
 import types
 from datetime import datetime
 
+from conftest import prepared
 from test_dms_templates import document_xml, fake  # noqa: F401 - fake: a Collabora that reads and fills
 from test_sbir import NOON, MODULE, batches, firm, history_comments  # noqa: F401  (the fixture and helpers shared with the batch tests)
 from test_sbir_submission import (  # noqa: F401
@@ -114,6 +115,7 @@ def test_the_analyst_agent_s_gaps_comment_still_names_the_agent_and_is_marked_as
 JANUARY = datetime(2027, 1, 1, 9, 0)
 
 
+@prepared
 def collect_month(h, when):
     """The month's batch opened by the clock and collected from the stand-in; the batch's record."""
     h.engine._now = when
@@ -722,6 +724,7 @@ def drawing(firm, monkeypatch, figures: dict, docref: str):
     monkeypatch.setitem(firm.pack.standins, "sbir-fill", standin)
 
 
+@prepared
 def figure_template(firm, ref):
     """Give the submission's first Word document a rich-text field on lines of its own (work_plan) beside its fields; returns the
     document's ref."""
@@ -1024,6 +1027,7 @@ CAP_ROWS = [["survey", "We surveyed docks (invented).", "PP-1", "12 docks"], ["g
 README_ROWS = [["Citing", "Cite a past project only by its ID (invented rule)."], ["Never say", "Never say the company is the largest (invented rule)."]]
 
 
+@prepared
 def facts_workbook(h, past=PAST_ROWS, past_head=PAST_HEAD, title=FACTS_TITLE, name_it=True):
     """The invented bid workbook as a released Document of the firm, named by the setting unless ``name_it`` is False."""
     from conftest import make_doc

@@ -1,10 +1,14 @@
+import __future__
 import contextlib
 import copy
 import functools
+import hashlib
+import inspect
 import json
 import os
 import re
 import signal
+import socketserver
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -37,11 +41,12 @@ os.environ.pop("LITELLM_URL", None)
 # Some test files import this one as tests.conftest: they are given this same module, not a second one with its own databases.
 sys.modules.setdefault("tests.conftest", sys.modules[__name__])
 
+import standin  # noqa: E402
 import uses  # noqa: E402
 
 USES: uses.Recorder | None = uses.begin()   # while a run records which test uses which code (tests/uses.py)
 
-from nova import clock, remarks, sandbox  # noqa: E402
+from nova import clock, overlay_scripts, pack, remarks, sandbox  # noqa: E402
 from nova.agents.runner import run_all_local  # noqa: E402
 from nova.hub import Hub  # noqa: E402
 from nova.store import Store  # noqa: E402
@@ -132,15 +137,71 @@ def _run_code_unhurried(code, inputs, *, timeout=sandbox.TIMEOUT, **given):
 
 sandbox.run_code = _run_code_unhurried
 
+# Opening a hub compiles the code of its modules anew, most of what an opening costs. Here the same text is compiled once a
+# process: compiled code can't be changed, and each hub still runs it for itself.
+@functools.cache
+def _compile_once(source, path, mode):
+    return compile(source, path, mode, __future__.annotations.compiler_flag, dont_inherit=True)   # (as the two modules below are read)
+
+
+pack.compile = overlay_scripts.compile = _compile_once
+
+# A server a test started looks this often whether it is to stop (Python's half a second is how long the test then waits).
+socketserver.BaseServer.serve_forever.__defaults__ = (0.02,)
+
 
 def quiet(*_):
     pass
 
 
-# Tests run against a MongoDB replica set: NOVA_TEST_DATABASE, else a one-node set on 127.0.0.1:27118
-# (scripts/test-mongo.sh starts one in docker).
+# The unit tests run on a stand-in for MongoDB in this process's memory (tests/standin), which refuses what it does not do
+# exactly as MongoDB does. ``--integration`` runs every test on a MongoDB replica set: NOVA_TEST_DATABASE, else a one-node
+# set on 127.0.0.1:27118 (scripts/test-mongo.sh starts one in docker).
 TEST_URI = os.environ.get("NOVA_TEST_DATABASE",
                           "mongodb://127.0.0.1:27118/?replicaSet=rs0&directConnection=true")
+STANDIN: standin.Client | None = None   # the stand-in, when the tests run on it
+
+
+def _stand_in() -> None:
+    """Nova's clients for the tests' address are the stand-in from here on. The address leads nowhere, so whatever would open
+    it another way (a process of its own, a client of a test's own making) fails and does not find another database."""
+    global STANDIN, TEST_URI
+    from nova import anchors, store
+    STANDIN, TEST_URI = standin.Client(), "mongodb://stand-in.invalid/?replicaSet=standin&directConnection=true"
+    for of in (store, anchors):
+        of._CLIENTS = _StandInClients(of._CLIENTS)
+    pymongo.MongoClient = _RealClient
+    _read_once()
+
+
+def _read_once() -> None:
+    """Every hub reads the definitions of its organization anew, and again after each approval: with a database that costs
+    nothing, half of a test's time. Here what these functions made of a text is kept for the process and given for the same text
+    again. They read nothing but their arguments; a refusal is not kept, and each caller gets a copy of its own. The
+    integration tests leave Nova as it is."""
+    import pickle
+    from nova import expr, workflows
+    words, checked, paths = (functools.lru_cache(20000)(f) for f in (expr.tokenize, expr.check, expr.paths))
+    expr.tokenize, expr.paths = lambda src: list(words(src)), lambda src: list(paths(src))
+    expr.check = lambda src, *, reader=False, places=False: checked(src, reader=reader, places=places)
+    flow = functools.lru_cache(5000)(lambda source, parse=workflows.parse: pickle.dumps(parse(source), pickle.HIGHEST_PROTOCOL))
+    real = workflows.parse
+    workflows.parse = lambda source, catalog=None: pickle.loads(flow(source)) if catalog is None else real(source, catalog)
+    as_json = functools.lru_cache(5000)(lambda path, text, read=remarks.read: read(path))
+    remarks.read = lambda path, read=remarks.read: as_json(path, path.read_bytes()) if path.suffix == ".json" else read(path)
+
+
+class _RealClient(pymongo.MongoClient):
+    """A client that is opened another way: for the stand-in's address it says at once that nobody answers there, and does not
+    wait the ten seconds Nova gives a server."""
+
+    def __init__(self, host=None, *args, **more):
+        super().__init__(host, *args, **{**more, **({"serverSelectionTimeoutMS": 50} if "stand-in.invalid" in str(host) else {})})
+
+
+class _StandInClients(dict):
+    def get(self, uri, default=None):
+        return STANDIN if str(uri).startswith("mongodb://stand-in.invalid/") else super().get(uri, default)
 
 # Every test still has databases of its own, but a test process makes them once and hands them on: making a database
 # means dozens of collections and index files, seconds a test and thousands of files on the server. A test asks for
@@ -156,6 +217,7 @@ _BARE = re.compile(r"ph_[0-9a-f]{12}")   # ``scratch_store``: a store with no hu
 _EMPTY_MD5 = "d41d8cd98f00b204e9800998ecf8427e"
 _DATABASES: set = set()   # every database this process made: dropped when it ends
 _BASELINE: dict = {}      # database -> (snapshot it is put back to, or None for empty; dbHash of that state)
+_FILLED: dict = {}        # on the stand-in, the id of a snapshot -> (the snapshot, what a database filled with it holds)
 _TEST: dict = {}          # this test's: "names" -> random name to database given, "used" -> databases to put back
 _ASIDE = f"{_PREFIX}_s0"  # the database NOVA_DATABASE_NAME names in every test, handed out when it is first used
 
@@ -163,6 +225,11 @@ _ASIDE = f"{_PREFIX}_s0"  # the database NOVA_DATABASE_NAME names in every test,
 def _db(name: str):
     from nova.store import client_for
     return client_for(TEST_URI)[name]
+
+
+def collection_class() -> type:
+    """The class of the collections of the tests' database, for a test that counts or forbids its operations: pymongo's, or the stand-in's."""
+    return type(_db("nova")["any"])
 
 
 def _forget_cache(name: str) -> None:
@@ -211,11 +278,19 @@ def _index(db, asked: dict, uri: str = "") -> None:
         _INDEXED.setdefault((uri, uuids[coll]), set()).update(want[coll])
 
 
+def _mark(name: str):
+    """What ``name`` holds now, to be put back to: each collection's dbHash, or all of it where that costs nothing (the stand-in)."""
+    return STANDIN.of(name).snapshot() if STANDIN else _hashes(name)
+
+
 def _put_back(name: str) -> None:
     """``name`` as it was handed out: each collection that differs (one dbHash says which) refilled or emptied."""
     snap, want = _BASELINE[name]
-    db = _db(name)
     _forget_cache(name)
+    if STANDIN:
+        STANDIN.of(name).put_back(want)
+        return
+    db = _db(name)
     for coll, md5 in _hashes(name).items():
         if coll.startswith("system.") or md5 == want.get(coll, _EMPTY_MD5):
             continue
@@ -246,6 +321,10 @@ def _fill(name: str, snap: dict | None) -> None:
     """Make ``name`` hold ``snap`` (None: nothing), the state it is put back to after each test from now on."""
     db = _db(name)
     _forget_cache(name)
+    if STANDIN and snap is not None and id(snap) in _FILLED:
+        _BASELINE[name] = _FILLED[id(snap)]
+        STANDIN.of(name).put_back(_BASELINE[name][1])
+        return
     have = set(db.list_collection_names())
     for coll in have:
         if not coll.startswith("system."):
@@ -256,7 +335,9 @@ def _fill(name: str, snap: dict | None) -> None:
             db.create_collection(coll)
         if docs:
             db[coll].insert_many(docs, ordered=False)
-    _BASELINE[name] = (snap, _hashes(name))
+    _BASELINE[name] = (snap, _mark(name))
+    if STANDIN and snap is not None:
+        _FILLED[id(snap)] = _BASELINE[name]
 
 
 def _take(name: str) -> str:
@@ -264,7 +345,7 @@ def _take(name: str) -> str:
     if name not in _DATABASES:
         _db(name).client.drop_database(name)  # one a process with this pid left
         _DATABASES.add(name)
-        _BASELINE[name] = (None, {})
+        _BASELINE[name] = (None, None if STANDIN else {})
     _TEST["used"].append(name)
     return name
 
@@ -294,12 +375,21 @@ def _given(name: str) -> str:
     return _TEST["names"][name]
 
 
+_OUTSIDE = re.compile(r"[\w.-]*chrom[\w.-]*|headless_shell|docker|helm", re.I)   # programs that make a test an integration test, whatever it does with them
+
+
 def _told(event: str, args) -> None:
     """A process this one starts may open the database NOVA_DATABASE_NAME names: it is handed out before it starts. One
     whose environment does not name it (a sandbox block, a browser with one of its own) uses none."""
-    if event != "subprocess.Popen" or not _TEST or _ASIDE in _TEST["used"]:
+    if event != "subprocess.Popen" or not _TEST:
         return
-    _, argv, _, env = args
+    program, argv, _, env = args
+    if STANDIN:
+        for part in (program, *(argv if isinstance(argv, (list, tuple)) else ())):   # (also one that another program starts)
+            if _OUTSIDE.fullmatch(name := os.path.basename(str(part))):
+                raise standin.NotInStandin(f"what a test with {name} needs")
+    if _ASIDE in _TEST["used"]:
+        return
     env = os.environ if env is None else env
     if env.get("NOVA_DATABASE_NAME") == _ASIDE or (isinstance(argv, (list, tuple)) and _ASIDE in argv):
         _take(_ASIDE)
@@ -321,6 +411,7 @@ def _databases():
 @pytest.fixture(autouse=True)
 def _database(monkeypatch, request):
     _TEST.update(names={}, used=[], bare=set())
+    standin.NotInStandin.said.clear()
     monkeypatch.setenv("NOVA_DATABASE", TEST_URI)
     monkeypatch.setenv("NOVA_DATABASE_NAME", _ASIDE)  # the name itself: a subprocess opens it too
     import nova.store as st
@@ -341,6 +432,8 @@ def _database(monkeypatch, request):
     monkeypatch.setattr(st.Store, "ensure_indexes", asked_once)
     try:
         yield
+        if STANDIN and standin.NotInStandin.said:  # also when the code under test caught it
+            pytest.fail(f"the stand-in database does not do this: {'; '.join(dict.fromkeys(standin.NotInStandin.said))}")
         for name in dict.fromkeys(_TEST["used"]):  # every workflow any test walked: one item from start to finish
             one_item_per_run(_db(name))
             if not request.node.get_closest_marker("own_shapes"):  # and nothing stored that db.py does not name
@@ -471,7 +564,6 @@ _FILE_HASH: dict = {}
 def _digest(path: Path) -> bytes:
     got = _FILE_HASH.get(path)
     if got is None:
-        import hashlib
         got = _FILE_HASH[path] = hashlib.sha256(path.read_bytes()).digest()
     return got
 
@@ -485,7 +577,6 @@ def _hash_files(h, paths) -> None:
 def _common_hash() -> bytes:
     """What every hub's build reads: the code, the packs, the test helpers, the dependencies, the Python, the clock the tests start from."""
     if not _SHARED_HASH:
-        import hashlib
         h = hashlib.sha256()
         files = []
         for d in ("nova", "modules", "overlays", "connectors", "base", "tests/packs"):
@@ -564,7 +655,6 @@ def _cell_has(cell) -> bool:
 def _fingerprint(make) -> str:
     """Sixteen hex digits that change whenever anything building this hub reads changes: the common part
     (``_common_hash``) and the contents of the test files that define it (``_test_files``)."""
-    import hashlib
     with USES.aside() if USES else contextlib.nullcontext():
         h = hashlib.sha256(_common_hash())
         _hash_files(h, _test_files(make))
@@ -588,7 +678,7 @@ def _shared(key: str, make):
     import pickle
     from bson.raw_bson import RawBSONDocument
     Path(where).mkdir(parents=True, exist_ok=True)
-    path = Path(where) / f"{key.replace(':', '-')}-{_fingerprint(make)}{'-recorded' if USES else ''}.pickle"
+    path = Path(where) / f"{key.replace(':', '-')}-{_fingerprint(make)}{'-recorded' if USES else ''}{'-standin' if STANDIN else ''}.pickle"
     with open(path.with_suffix(".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if path.exists():
@@ -678,7 +768,6 @@ def workshop_overlay(dest: Path | None = None, requires=()) -> str:
     installed. Written once into a directory named for what it holds,
     shared by every test process, or into ``dest`` (a directory the test owns and may edit: its ``workshop/`` is the
     overlay). A requirement named ``workshop`` is ignored: the workshop is the overlay itself."""
-    import hashlib
     import shutil
     import tempfile
     src = Path(__file__).resolve().parent / "packs" / "workshop"
@@ -721,7 +810,6 @@ def overlay_on(base_pack: str, modules=(), connectors=None, schemes=None) -> str
     the overlay and of the pack.json made), shared by every test process and never removed or changed while any runs
     (the copy keeps the overlay's directory name: its scripts' ids start with it). A connector comes with an
     overlay, not by installing it on a running hub (connectors/<id>/)."""
-    import hashlib
     import shutil
     import tempfile
     src = Path(base_pack)
@@ -773,7 +861,7 @@ def snapshot_hub(key: str, pack: str, build, modules=(), *, result: bool = False
             return _snapshot(h), copy.deepcopy(out[0])
         got, made = _shared(key, make)
         if made:  # the database holds what was built: the test is given a new Hub over it, as every other test is
-            _BASELINE[name] = (got[0], _hashes(name))
+            _BASELINE[name] = (got[0], _mark(name))
             _TEST["next"] = name  # the hub that built it took the name
         else:
             _fill(name, got[0])
@@ -783,6 +871,7 @@ def snapshot_hub(key: str, pack: str, build, modules=(), *, result: bool = False
     # never the one that built them (its caches are warm), never one made before they were put there (its are stale)
     h = Hub(None, pack=pack)
     _as_built(h, modules)
+    stands(h, key)
     return (h, copy.deepcopy(got[1])) if result else h
 
 
@@ -801,13 +890,17 @@ def snapshot_onto(h, key: str, build, modules=()):
     if made:  # ``h`` is the hub that built it, with warm caches and its modules already in: as a copy's hub is, but cooled
         h.engine._now = was
         _cooled(h)
-        _TARGET[key] = _hashes(h.db.name)
+        _TARGET[key] = _mark(h.db.name)
         return copy.deepcopy(got[1])
     snap, _ = _BASELINE[h.db.name]
     db = h.db.db
     h.db.forget_cache()
-    have = _hashes(h.db.name)
     target = _TARGET.get(key)
+    if STANDIN and target:
+        STANDIN.of(h.db.name).put_back(target)
+        _as_built(h, modules)
+        return copy.deepcopy(got[1])
+    have = _hashes(h.db.name)
     for coll in db.list_collection_names():
         if not coll.startswith("system.") and coll not in got[0]:
             db[coll].delete_many({})
@@ -821,9 +914,83 @@ def snapshot_onto(h, key: str, build, modules=()):
         if docs:
             db[coll].insert_many(docs, ordered=False)
     if target is None:  # the first time in this process: what the database holds now is what every later time wants
-        _TARGET[key] = _hashes(h.db.name)
+        _TARGET[key] = _mark(h.db.name)
     _as_built(h, modules)
     return copy.deepcopy(got[1])
+
+
+# What many tests of a file begin with (a batch reviewed, a package filled) is often most of their time. On the stand-in, where
+# a database is put back to any earlier state at no cost, it is done once a process: see ``prepared``.
+_STOOD: dict = {}   # database -> where a hub handed out stands: (what it is called, its database's state, its engine's day, how many patches)
+_LEFT: dict = {}    # what was done from where -> (the database's state after it, the engine's day, what it returned)
+
+
+class Patches(pytest.MonkeyPatch):
+    """``monkeypatch``, which counts what the test has changed: see ``prepared``."""
+    made = 0
+
+
+def _counted(name):
+    real = getattr(pytest.MonkeyPatch, name)
+
+    @functools.wraps(real)
+    def run(self, *args, **kw):
+        Patches.made += 1
+        return real(self, *args, **kw)
+    return run
+
+
+for _name in ("setattr", "delattr", "setitem", "delitem", "setenv", "delenv", "syspath_prepend", "chdir"):
+    setattr(Patches, _name, _counted(_name))
+
+
+@pytest.fixture
+def monkeypatch():
+    patches = Patches()
+    yield patches
+    patches.undo()
+
+
+def stands(h, what) -> None:
+    """A fixture's word that ``h``, with all it changed or patched so far, is the same in every test that asks for ``what``."""
+    if STANDIN:
+        _STOOD[h.db.name] = (what, _mark(h.db.name), repr(h.engine._now), Patches.made)
+
+
+def _stands(h):
+    what, state, day, patches = _STOOD.get(h.db.name) or (None, None, None, None)
+    same = (what and patches == Patches.made and day == repr(h.engine._now) and clock.real == _CLOCK.read   # (not a test's own, stopped or set)
+            and STANDIN.of(h.db.name).is_at(state))
+    return what if same else None
+
+
+def prepared(fn):
+    """``fn(h, ...)``, which many tests begin with, is done by the first of them and its outcome given to the others: ``h`` as
+    ``fn`` leaves it and a copy of what it returned (plain data). Only to a test that has changed nothing before it: after a write
+    to its database, a patch, another day or a clock of its own, ``fn`` is done for that test. One may begin with, or follow, another. What ``fn``
+    changes beside the database is not kept, so a test that looks at that must not be given a copy. The integration tests are
+    given none: there it is done every time."""
+    @functools.wraps(fn)
+    def run(h, *args, **kw):
+        at = _stands(h)
+        if at is None:
+            return fn(h, *args, **kw)
+        asked = inspect.signature(fn).bind(h, *args, **kw)
+        asked.apply_defaults()
+        said = [v for name, v in asked.arguments.items() if v is not h]
+        key = (at, fn, repr(said), *filter(callable, said))   # a function is itself: another may come to stand at its address
+        if key not in _LEFT:
+            got = fn(h, *args, **kw)
+            _LEFT[key] = (_mark(h.db.name), h.engine._now, copy.deepcopy(got))
+        else:
+            state, h.engine._now, got = _LEFT[key]
+            h.db.forget_cache()
+            STANDIN.of(h.db.name).put_back(state)
+            got = copy.deepcopy(got)
+        _cooled(h)   # whoever did it, the hub remembers nothing of it
+        stands(h, key)
+        return got
+    return run
 
 
 def dms_org(h):
@@ -1034,6 +1201,8 @@ _SAID = pytest.StashKey()       # what it says of them
 
 
 def pytest_configure(config):
+    if not config.getoption("--integration", True):
+        _stand_in()
     if USES and (config.getoption("-k") or config.getoption("-m") or any("::" in a or a.endswith(".py") for a in config.args)):
         raise pytest.UsageError("a record is of every test there is: --record goes without the names of files or tests, -k and -m")
     if config.getoption("--changed", False):
