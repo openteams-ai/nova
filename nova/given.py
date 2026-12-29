@@ -28,6 +28,7 @@ from __future__ import annotations
 from . import clock, schema
 from . import views_query as vq
 from .definition_records import is_definition_type
+from .module_records import is_module_type
 from .store import utcnow
 from .workflows import acts_only_source
 
@@ -45,9 +46,9 @@ class Given:
     @staticmethod
     def has_work(rt) -> bool:
         """Whether there is work in a record of the type: it goes through stages, and the work is finished in one of them. Never
-        in a member's own record, whatever stages an organization gives it, nor in a definition's."""
+        in a member's own record, whatever stages an organization gives it, nor in a definition's or a module's."""
         return bool(rt is not None and not rt.abstract and rt.stages and rt.stages.get("terminal") and not rt.is_a(schema.MEMBER_BASE)
-                    and not is_definition_type(rt))
+                    and not is_definition_type(rt) and not is_module_type(rt))
 
     def due_at(self, rt, rec: dict) -> str | None:
         """When the record is due, as a track time (a date at the end of that day); None when it says no date."""

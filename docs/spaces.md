@@ -298,7 +298,13 @@ from **Add** or at the row: a group, an agent, a service, and a person unless pe
 `/team`, with who is in which group. A search finds them by the place, `under "Setup"`. Everyone reads Setup, and that gives nobody a name
 they could not read before: a reader who may not read the people's records, or the groups', sees no row, no number and no name of them.
 
-**None of what follows holds for them.** It is said of the definitions. Who may read, change and limit a person's or a group's record, and what a
+It also has a record of each **module** the organization installed, or was given and has not put in force yet (`nova/module_records.py`): its version, the
+version that waits, what it adds and how much it brings, with links to the definitions that came with it. It is *Installed*, *Waiting for approval* (a
+version waits, and the one in force counts until then) or *Not installed* (removed, or dropped before it was put in). A policy owner reviews, installs,
+upgrades and removes the module on this page. Nova keeps the record in step with what is installed, and nobody writes one; what people
+add is who looks after it, comments, and who follows it. An organization that is there already has them from its next start.
+
+**None of what follows holds for who works here, nor for the modules.** It is said of the definitions. Who may read, change and limit a person's or a group's record, and what a
 workflow may do with it, is said by their own access and their own way of being changed ([Groups, schemes and access](overlays.md#groups-schemes-and-access)).
 
 - **It is always there.** Nobody makes a second one, renames it, makes it private, empties it or deletes it: not on a page, by import or

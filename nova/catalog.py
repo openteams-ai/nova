@@ -33,6 +33,7 @@ from . import views as viewmod
 from . import views_history, views_query, web_access, who_changes
 from .drawings import DRAWING_TYPE
 from .pack import Pack, forked, parse_skill
+from .module_records import MODULE_TYPE
 from .restrictions import Restrictions
 from .states import no_edge_leaves, terminal_states, ways
 from .store import ASC, DESC
@@ -1684,6 +1685,7 @@ class CatalogMixin:
         problems += self._tree_problems(rt, known)
         problems += self.member_type_problems(rt)
         problems += self.definition_type_problems(rt)
+        problems += self.module_type_problems(rt)
         problems += self.setup_type_problems(rt)
         problems += self.view_type_problems(rt)
         problems += self._key_problems(rt)
@@ -3539,7 +3541,7 @@ class CatalogMixin:
         if kind == "type" and did in self.types_of_members():
             users.append(("Nova keeps a record of it for each member", None))
         if kind == "type" and did in self.fixed_types():
-            users.append(("Nova keeps its records of the definitions as it", None))
+            users.append((f"Nova keeps its records of the {'modules' if did == MODULE_TYPE else 'definitions'} as it", None))
         if kind == setup_flow.KIND:
             users.append(("everything in Setup goes by it", None))
         if kind == "type" and did == self.view_type():

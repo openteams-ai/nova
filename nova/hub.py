@@ -98,6 +98,7 @@ from .setup_flow import SetupFlowMixin
 from .setup_space import SETUP_REF, SETUP_SEEN, SETUP_TYPE, SetupSpaceMixin, is_setup_type
 from .definition_drafts import DefinitionDraftsMixin
 from .definition_records import DefinitionRecordsMixin, is_definition_type
+from .module_records import MODULE_TYPE, ModuleRecordsMixin, is_module_type
 from .view_files import ViewFilesMixin
 from .view_records import ViewRecordsMixin, is_view_type, view_in
 from .deletion import DeletionMixin
@@ -417,7 +418,7 @@ class _OutsideCalls:
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin, OrderMixin, PanelMixin,
           RetypeMixin, HandOverMixin, TypeHandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, ViewRecordsMixin, ViewFilesMixin, AccessEditMixin, SpaceChoiceMixin,
           DeletionMixin, MoveSpaceMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, PullBackMixin, AssigneesMixin, AgentDraftsMixin, ReportersMixin, UnderMixin, SpaceListsMixin, ShippedRecordsMixin, WhyMixin,
-          upgrades.UpgradesMixin, PackageHistoryMixin, SetupSpaceMixin, DefinitionRecordsMixin, DefinitionDraftsMixin, BackToDefaultMixin, WhereUsedMixin,
+          upgrades.UpgradesMixin, PackageHistoryMixin, SetupSpaceMixin, DefinitionRecordsMixin, ModuleRecordsMixin, DefinitionDraftsMixin, BackToDefaultMixin, WhereUsedMixin,
           SetupFlowMixin, PermissionsMixin, LimitsMixin, LimitedWorkMixin, OrgKeyMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
@@ -1133,6 +1134,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._modules_changed(here=False)   # (``sync_modules``, below, opens it here)
             else:
                 self._settle_approval(f"module:{mid}")   # who was told of the version reviewed before: it is not what waits now
+                self._keep_module_records((mid,))
             return restores
         restored = self.db.atomic(work)
         self.sync_modules()
@@ -1174,6 +1176,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.track.append(actor, "module.dropped", f"module:{name}", data=said)
             self._settle_approval(f"module:{name}")
             self._prune_module(name)
+            self._keep_module_records((name,))
             return said
         return self.db.atomic(work)
 
@@ -4209,20 +4212,24 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._settle_approval(f"module-removal:{name}")
             self.track.append(actor, "module.removal_withdrawn", f"module:{name}", data={"module": name})
 
+    def module_kept_by(self, name: str) -> str | None:
+        """What builds on an installed module and so keeps it here, in words, or None: another module, or the organization itself."""
+        # every installed module, running here or not: one that builds on this one keeps it
+        users = [x for x in self.installed_modules() if x != name and name in self.module_requires(x)]
+        if users:
+            return f"{', '.join(users)} build{'s' if len(users) == 1 else ''} on {name}: remove {'it' if len(users) == 1 else 'them'} first"
+        if name in self.pack.requires:  # the organization's own types and workflows are written on it
+            return f"the organization ({self.pack.organization.get('name') or self.pack.id}) builds on {name}: it is not removed"
+        return None
+
     def _check_removable(self, name: str) -> tuple:
         """What stops a module being removed, said in words, else (the module, what it owns, the running work,
         and the work at rest): another module or the organization builds on it, or work is under way."""
         if name not in self.installed_modules():
             raise Invalid(f"the module {name} is not installed")
         m = next((x for x in self.pack.modules if x.id == name), None)
-        # every installed module, running here or not: one that builds on this one keeps it
-        users = [x for x in self.installed_modules() if x != name and name in self.module_requires(x)]
-        if users:
-            raise Invalid(f"{', '.join(users)} build{'s' if len(users) == 1 else ''} on {name}: remove "
-                          f"{'it' if len(users) == 1 else 'them'} first")
-        if name in self.pack.requires:  # the organization's own types and workflows are written on it
-            raise Invalid(f"the organization ({self.pack.organization.get('name') or self.pack.id}) builds on {name}: it is "
-                          f"not removed")
+        if why := self.module_kept_by(name):
+            raise Invalid(why)
         owned = {}
         for kind, (table, col) in self.KINDS.items():
             owned[kind] = [r[col] for r in self.db[table].find({"module": name, "version": 1}, sort=[(col, ASC)])]
@@ -7183,21 +7190,26 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def kept_record_refusal(self, rt, what: str = "made") -> str | None:
         """Why nobody makes, converts or deletes a record of the type by hand, or None: Nova keeps the records of members
-        (``nova/people.py``) and of definitions (``nova/definition_records.py``) itself, and the space they are in (``nova/setup_space.py``)."""
+        (``nova/people.py``), of definitions (``nova/definition_records.py``) and of modules (``nova/module_records.py``) itself, and the space they
+        are in (``nova/setup_space.py``)."""
         if is_definition_type(rt):
             return self.definition_record_refusal(rt, what)
+        if is_module_type(rt):
+            return self.module_record_refusal(rt, what)
         if is_setup_type(rt):
             return self.setup_refusal(rt, what)
         return self.member_record_refusal(rt, what) if is_member_type(rt) else None
 
     @staticmethod
     def _nova_writes(rt) -> bool:
-        """Whether nobody but Nova writes records of the type at all: the definitions' and the space Setup (a member's has fields people fill)."""
-        return is_definition_type(rt) or is_setup_type(rt)
+        """Whether nobody but Nova writes records of the type at all: the definitions', the modules' and the space Setup (a member's has fields
+        people fill)."""
+        return is_definition_type(rt) or is_module_type(rt) or is_setup_type(rt)
 
     def fixed_types(self) -> list[str]:
         """The record types that are Nova's own from end to end, which nobody changes: no list of the organization's own types has them."""
-        return [*self.definition_types(), *([SETUP_TYPE] if self.setup_type() is not None else [])]
+        return [*self.definition_types(), *([SETUP_TYPE] if self.setup_type() is not None else []),
+                *([MODULE_TYPE] if self.module_record_type() is not None else [])]
 
     def _creatable(self, rtype: str) -> schema.RecordType:
         """A type records are created as: one of this organization's, not abstract (its records are of the types under
@@ -13034,7 +13046,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         track_part["mac"] = self.track.seal("verified:" + canonical({k: x for k, x in track_part.items() if k != "mac"}))
         self.db.set_setting("track_verified", track_part)
         v["at"], v["full"] = track_part["at"], track_part["full"]
-        defs = self.definitions_problems() + (self.scope_problems() + self.limit_marks_problems() + self.definition_record_problems() if full else [])
+        defs = self.definitions_problems() + (self.scope_problems() + self.limit_marks_problems() + self.definition_record_problems() + self.module_record_problems() if full else [])
         return {**v, "ok": False, "problems": list(v.get("problems") or []) + defs} if defs else v
 
     def scope_problems(self) -> list[str]:

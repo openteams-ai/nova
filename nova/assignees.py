@@ -28,6 +28,7 @@ from __future__ import annotations
 from . import schema
 from .authz import SCHEME_RELATIONS
 from .definition_records import is_definition_type
+from .module_records import is_module_type
 from .people import is_member_type
 from .setup_space import is_setup_type
 from .owners import MAX_OWNER_DEPTH
@@ -155,7 +156,7 @@ class AssigneesMixin:
             return self.edit_refusal(member, rt, f"{rec['resourceType']}/{rec['id']}", rec) or self.field_refusal(member, rt, f, rec)
         if self.assignee_of(rec) == member["id"] or self.listed(member, "edit", rec):
             return None
-        if (is_definition_type(rt) or is_setup_type(rt)) and member.get("kind") == "person" and (
+        if (is_definition_type(rt) or is_module_type(rt) or is_setup_type(rt)) and member.get("kind") == "person" and (
                 self.can(member, SCHEME_RELATIONS["edit"], self.lists_for(rt.id, rec)) or self.is_policy_owner(member)):   # (whoever is on the list, though only Nova writes it)
             return None
         return f"{member['name']} may not write {self.records_words(rt.id)}"

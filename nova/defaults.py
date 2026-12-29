@@ -31,6 +31,7 @@ from dataclasses import replace
 from . import schema
 from . import views as viewmod
 from .definition_records import is_definition_type
+from .module_records import is_module_type
 from .setup_space import is_setup_type
 from .workflows import DefinitionError
 
@@ -171,9 +172,9 @@ def generate(catalog, stored: list[viewmod.View] | None = None) -> dict[str, vie
     for tid, rt in rts.items():
         if rt.abstract:
             continue
-        # (the first two are listed with the team and the definitions with the setup, not among these; views on the Views page)
+        # (the first two are listed with the team, the definitions and the modules with the setup, not among these; views on the Views page)
         if tid not in mine and not rt.is_a("Group") and not rt.is_a(schema.MEMBER_BASE) and not rt.is_a(schema.VIEW_BASE) \
-                and not is_definition_type(rt) and not is_setup_type(rt):
+                and not is_definition_type(rt) and not is_module_type(rt) and not is_setup_type(rt):
             add(_list(catalog, rt))
         base = schema.tree_base(rt)
         if base is not None:

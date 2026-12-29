@@ -149,11 +149,11 @@ class Following:
         return items
 
     def _named(self, ref: str) -> str:
-        """How a notice names the record: its key, else its type and id; never its title (a value people change). A definition's by its
-        id, which is what people know it by: its record's key is shown nowhere (``Hub.key_shown``)."""
+        """How a notice names the record: its key, else its type and id; never its title (a value people change). A definition's or a
+        module's by its id, which is what people know it by: its record's key is shown nowhere (``Hub.key_shown``)."""
         rtype, rid = ref.split("/", 1)
         rt = self.hub.record_type(rtype)
-        return (None if self.hub.definition_of(ref) else self.hub.key_of(ref)) or f"{rt.label if rt else rtype} {rid}"
+        return (None if self.hub.definition_of(ref) or self.hub.module_at(ref) else self.hub.key_of(ref)) or f"{rt.label if rt else rtype} {rid}"
 
     def _tell(self, actor: dict, ref: str, m: dict, cause: int | None) -> str:
         from .engine import _item_doc, _new_id, home_run

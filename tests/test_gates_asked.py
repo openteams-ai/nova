@@ -489,6 +489,8 @@ WRITES = {
     ("nova/people.py", "PeopleMixin._write_member_record"): "a member's record, which has no states",
     ("nova/definition_records.py", "DefinitionRecordsMixin._keep_definition_records"):
         "where a definition's versions stand already: the gates of its way into force were asked of the version (Hub.approve_refusal)",
+    ("nova/module_records.py", "ModuleRecordsMixin._keep_module_records"):
+        "what was done with a module already: its review and who puts it in force were asked there (Hub._require_code_review)",
     ("nova/setup_space.py", "SetupSpaceMixin._setup_space_ready"): "the name of the one space Setup, which has no states",
     ("nova/setup_flow.py", "SetupFlowMixin._setup_flow_taken_up"):
         "a specification waiting in a state that Setup's workflow no longer has begins again at the first one: every way on from there asks its gates",

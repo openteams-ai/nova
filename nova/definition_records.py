@@ -210,10 +210,10 @@ class DefinitionRecordsMixin:
                 kept[types[r["type"]]][r["id"]] = r["data"]
         out = []
         for kind in kinds:
-            (table, col), have = self.KINDS[kind], kept[kind]
+            (table, col), have, novas = self.KINDS[kind], kept[kind], self.fixed_types() if kind == "type" else ()
             versions: dict[str, list[dict]] = {}
             for r in self.db[table].find({}, fields=[col, "version", "status", "module", "author", "stage"]):
-                if kind != "type" or r[col] not in types and not (home and r[col] == SETUP_TYPE):   # the types of these very records have none
+                if r[col] not in novas:   # the types of these very records, and of the others that are Nova's from end to end, have none
                     versions.setdefault(r[col], []).append(r)
             stands = {did: standing(rows, self.setup_stage_of) for did, rows in versions.items()}
             texts = {r[col]: r["source"] for r in self.db[table].find(

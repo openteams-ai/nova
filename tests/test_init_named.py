@@ -30,7 +30,7 @@ def test_it_holds_setup_and_its_first_owner_and_nothing_else(run, tmp_path):
     assert hub.installed_modules() == ["spaces"] and hub.workflows() == []   # what the base organization itself needs
     made = Counter(r["type"] for r in hub.db.records.find({}))
     assert {t: n for t, n in made.items() if t in hub.space_types()} == {} and made["Setup"] == 1 and made["Person"] == 1
-    assert not set(made) - {"Setup", "Person"} - hub.definition_types().keys() - hub.types_ruled_by_setup().keys() - {"UserGroup"}
+    assert not set(made) - {"Setup", "Person"} - hub.definition_types().keys() - hub.types_found_in_setup().keys() - {"UserGroup"} and made["NovaModule"] == 1
     assert hub.track.verify()["ok"]
 
 

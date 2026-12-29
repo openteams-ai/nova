@@ -109,13 +109,14 @@ class SetupSpaceMixin:
         return [*self.types_of_members(), *([GROUP_TYPE] if (rt := self.record_type(GROUP_TYPE)) is not None and rt.is_a(GROUP_BASE) else [])]
 
     def types_found_in_setup(self) -> dict[str, schema.RecordType]:
-        """The types of what is found in the space, beside its own: the definitions', and those of who works here. Whether somebody may read a
-        record of one is asked of that type, as anywhere."""
+        """The types of what is found in the space, beside its own: the definitions', those of who works here, and the modules'
+        (``nova/module_records.py``). Whether somebody may read a record of one is asked of that type, as anywhere."""
         if self.setup_type() is None:
             return {}
         return dict(self._worked_out(("found in setup",), lambda: {
             **{t: rt for t, rt in self.types_ruled_by_setup().items() if t != SETUP_TYPE},
-            **{t: self.record_type(t) for t in self.types_of_who_works_here()}}))
+            **{t: self.record_type(t) for t in self.types_of_who_works_here()},
+            **({modules.id: modules} if (modules := self.module_record_type()) is not None else {})}))
 
     def found_in_setup(self, ref: str | None) -> bool:
         """Whether a record is one that is found in the space."""

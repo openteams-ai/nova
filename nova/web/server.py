@@ -1761,7 +1761,7 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
         hub, pack = self.hub, self.hub.pack
         if pack is None or pack.requires_by or pack.type_sources or pack.workflow_sources:
             return True
-        novas = [GROUP_TYPE, *hub.member_types(), *hub.types_not_automated()]
+        novas = [GROUP_TYPE, *hub.member_types(), *hub.types_not_automated(), *hub.fixed_types()]
         return bool(hub.db.records.find({"type": {"$nin": novas}, "data.meta.deleted": None}, fields=["_id"], limit=1) or hub.db.runs.count({}))
 
     def _sidebar(self, req, me) -> str:

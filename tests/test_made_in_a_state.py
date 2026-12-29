@@ -244,6 +244,7 @@ def test_an_upgrade_writes_a_record_as_it_was(hub):
 # through create_record, or says so here
 STORES = {("nova/approved.py", "put"): "what an organization begins with, in force: nobody but Nova gives it",
           ("nova/definition_records.py", "DefinitionRecordsMixin._make_definition_records"): "the records of definitions, as their versions say",
+          ("nova/module_records.py", "ModuleRecordsMixin._keep_module_records"): "the records of modules, as they are installed",
           ("nova/hub.py", "Hub.convert_record"): "an upgrade's, and change_kind's, which refuses another state",
           ("nova/hub.py", "Hub.create_record"): "the one that asks",
           ("nova/people.py", "PeopleMixin._write_member_record"): "a member's record, as their account says",

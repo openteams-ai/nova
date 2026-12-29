@@ -1,0 +1,50 @@
+{
+  "remark": [
+    "Core base type: a module the organization has, had, or was given to look at, as a record. Nova keeps one for each, with the",
+    "module's id (``nova/module_records.py``). What puts a module into force stays where it is, the signed track: this record shows",
+    "what the module is called, which version is in force, which one waits, and what it brings, and holds who looks after it, its",
+    "comments and its followers. Nobody writes one of its fields, and nothing moves it but adding, installing, upgrading, dropping or",
+    "removing the module itself."
+  ],
+  "id": "InstalledModule",
+  "label": "Module",
+  "abstract": true,
+  "extends": "Record",
+  "summary": "A module the organization has installed, or that waits to be.",
+  "title": "{name}",
+  "layout": "record",
+  "field": [
+    {
+      "name": "status",
+      "label": "Status",
+      "type": "string"
+    },
+    {
+      "name": "name",
+      "label": "Name",
+      "type": "string",
+      "help": "what the module calls itself, in the version in force"
+    },
+    {
+      "name": "about",
+      "label": "What it adds",
+      "type": "text"
+    },
+    {
+      "name": "version",
+      "label": "Version in force",
+      "type": "string"
+    },
+    {
+      "name": "waiting",
+      "label": "Version waiting",
+      "type": "string",
+      "help": "waits until one policy owner has reviewed it and another puts it in force; the version in force counts until then"
+    },
+    {
+      "name": "brings",
+      "label": "What it brings",
+      "type": "string"
+    }
+  ]
+}
