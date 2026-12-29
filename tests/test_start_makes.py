@@ -97,6 +97,20 @@ def test_one_that_cannot_make_it_waits_and_is_tried_again(day, how, says):
     assert run["record"] == ref and TOLD == [ref] and open_work(day, run) == ["piece"]
 
 
+def test_the_notice_of_a_first_act_that_failed_names_a_few_of_what_waits_and_speaks_of_no_record(day):
+    """The whole workflow waits on it: here six names, "Move to Review" for two ways there."""
+    longer = (FLOW.replace(state("review"), state("again", task("more", script=False)) + state("review"))
+              + edge("later", "draft", "again") + edge("filed", "again", "review"))
+    day.approve_workflow(M(day, "amara"), "pieces-flow", day.propose_workflow(M(day, "rana"), longer, "two ways")["version"])
+    HOW["fails"] = True
+    day.engine.tick(DAY)
+    (run,) = runs(day)
+    (notice,) = day.db.items.find({"run_id": run["id"], "kind": "notice"})
+    assert notice["title"] == (
+        "Open the day's writeup failed: nobody keeps the writeups. Waiting on it: Do piece; Do more; Say so and 3 more. Other steps go on. "
+        "Fix the cause, then try it again from the work's page, where it shows as Stopped.")
+
+
 def test_a_run_nova_starts_on_a_record_there_is_passes_it_over(day):
     ref = f"Writeup/{day.create_record(NOVA, 'Writeup', {'title': 'Brought in'})['id']}"
     (run,) = runs(day)

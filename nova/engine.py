@@ -2795,14 +2795,16 @@ class Engine:
                          None) or fb.state
             text += f". The record goes to “{where}” instead; the step is not tried again."
         else:
-            titles = [wf.step(s).title for s in sorted(self._waiting_on(wf, step.id))]
-            if titles:
-                text += ". Waiting on it: " + "; ".join(titles)
+            late = self._waiting_on(wf, step.id)
+            titles = list(dict.fromkeys(s.title for s in wf.steps if s.id in late))   # as the workflow lists them, each name once
+            if titles:   # the first few: what waits on the first step is the whole workflow
+                text += ". Waiting on it: " + "; ".join(titles[:3]) + (f" and {len(titles) - 3} more" if len(titles) > 3 else "")
             text += ". Other steps go on."
-        moves = bool(step.on_edge and fb is None)
+        about = "/" in str(run.get("record") or "")
+        moves = bool(step.on_edge and fb is None and about)
         if moves:  # an edge's automation: the record did not take the move
             text += " The record did not move."
-        fix = "" if fb is not None else f" Fix the cause, then try it again from {self._shown_on(run)}, where it shows as Stuck."
+        fix = "" if fb is not None else f" Fix the cause, then try it again from {self._shown_on(run)}, where it shows as {'Stuck' if about else 'Stopped'}."
         self.alert(run, step, text + fix, role=hub.organization.get("escalation_role"), cause=seq, priority="urgent")
         told = set()
         for sid, out in reversed(list((run.get("ctx") or {}).items())):  # the latest of theirs: what they decided last
