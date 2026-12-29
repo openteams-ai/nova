@@ -9,8 +9,10 @@ import pytest
 
 from nova import visibility
 from nova.hub import Denied, Invalid, NotFound
+from nova.limits import SEE
 from nova.mentions import mentions_of
 from tests.conftest import M, item_for, give_workflow_to, set_access
+from test_limits import may_limit
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
@@ -420,6 +422,24 @@ def test_the_work_about_a_record_gives_an_agent_only_a_stub_of_the_records_it_is
     assert "not a member" in ctx["context"]["withheld"]
 
 
+def test_the_work_about_a_record_says_nothing_to_an_agent_of_one_that_a_limit_keeps_from_it(hub):
+    """A record about the same subject that is limited to others is not among what the agent is given, nor is the rest said to be incomplete (#682)."""
+    w = _world(hub)
+    amara, agent = M(hub, "amara"), M(hub, "service-admin-agent")
+    may_limit(hub, "Job", *amara["roles"])
+    ellen = max((f"Customer/{p['id']}" for p in hub.records.search("Customer")), key=lambda ref: len(hub.records.search(subject=ref, limit=None)))
+    make = lambda title: hub.create_record(amara, "Job", {"title": title, "team": {"reference": w["alpha"]}, "customer": {"reference": ellen}})  # noqa: E731
+    here, there = make("Visit Ellen"), make("Call Ellen")
+    _, item = _item(hub, amara, f"Job/{here['id']}", "job-sort", "sort")
+
+    def given() -> tuple[set, bool]:
+        ctx = hub.engine.context(agent, item["id"])["context"]
+        return {r.get("title") for r in ctx["record:workshop-service"] if r["resourceType"] == "Job"}, "withheld" in ctx
+    assert given() == ({"Visit Ellen", "Call Ellen"}, False)
+    hub.set_limit(amara, f"Job/{there['id']}", SEE, people=["amara"], why="Not yet")
+    assert given() == ({"Visit Ellen"}, False)
+
+
 def test_a_directive_and_reach_both_apply_and_neither_opens_the_other(hub):
     """Rule 8: a directive's allowance does not open reach, and reach (member or override) does not open a directive."""
     w = _world(hub)
@@ -598,7 +618,7 @@ def test_emergency_access_to_a_record_out_of_reach_is_refused_and_its_notice_nam
     """Opening a record with emergency access is not a way past a scope (it opens a directive, never reach): a
     technician who is not on the team is refused. The notice a reviewer gets names the record, by title and address,
     only when the reviewer reaches it: the privacy officer is on no team and has no implicit reach, so for a job on a
-    team she is not on she is told only that a record she is not a member of was opened, and by whom."""
+    team she is not on she is told only that a record she may not open was opened, and by whom."""
     w = _world(hub)
     amara, noor, rana, liam = M(hub, "amara"), M(hub, "noor"), M(hub, "rana"), M(hub, "liam")
     ellen = max((f"Customer/{p['id']}" for p in hub.records.search("Customer")),
@@ -615,13 +635,13 @@ def test_emergency_access_to_a_record_out_of_reach_is_refused_and_its_notice_nam
     assert hub.reach(rana).keeps_from(ref) and "rana" in got["told"]
     mine = hub.db.items.find_one({"run_id": got["run"], "assignee": "rana", "kind": "notice"})
     assert "secretly" not in str(mine) and ref not in str(mine) and "Job/" not in str(mine)
-    assert "a record you are not a member of" in mine["output"]["summary"] and "record" not in mine["output"]
+    assert "a record you may not open" in mine["output"]["summary"] and "record" not in mine["output"]
     assert mine["output"]["reason"].startswith("Collapsed")  # the review itself is whole
     # a reviewer who reaches it is told as before (the assistant is not a reviewer here: the privacy officer joins the team)
     hub.update_record(amara, w["beta"], {"members": ["kim", "rana"]})
     got = hub.break_glass(noor, ref, "Collapsed in the waiting room; need the file now again")
     seen = hub.db.items.find_one({"run_id": got["run"], "assignee": "rana", "kind": "notice"})
-    assert "a record you are not a member of" not in seen["output"]["summary"] and seen["output"]["record"] == ref
+    assert "a record you may not open" not in seen["output"]["summary"] and seen["output"]["record"] == ref
 
 
 # ------------------------------------------------------------------------------- G7 (c): writes that must check reach

@@ -1027,8 +1027,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
 
     def api_track(self, req):
         q = req["query"]
-        evs = self.hub.track.list(run_id=q.get("run"), actor=q.get("actor"), limit=min(int(q.get("limit", 200)), 2000))
-        return {"events": Viewer(self.hub, req["me"]).events(evs)}
+        viewer = Viewer(self.hub, req["me"])
+        return {"events": viewer.events(viewer.latest(max(1, min(int(q.get("limit", 200)), 2000)), run_id=q.get("run"), actor=q.get("actor")))}
 
     def api_chain(self, req, seq):
         return {"chain": Viewer(self.hub, req["me"]).events(self._chain_of(req["me"], seq))}
@@ -6809,7 +6809,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         # what a member did, and what was done to them (groups, credentials, a switch-off and why), lists only for them and
         # for those who administer members or policy
         may_see_actions = mid == me["id"] or can_admin or hub.is_policy_owner(me)
-        events = hub.track.list(actor=mid, limit=50) if may_see_actions else []
+        events = Viewer(hub, me).latest(50, actor=mid) if may_see_actions else []
         about = Viewer(hub, me).events(hub.track.list(subject=member_ref(mid), limit=50)) if may_see_actions else []
         own = ""
         if mid == me["id"] and m["kind"] == "person" and not self.signed_in_by:  # your own profile holds it
@@ -7631,7 +7631,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
     def _message_card(self, me, oid) -> str:
         """The message a notice is about, with the way to mark it delivered by hand (for whoever reads it)."""
         try:
-            r = self.hub._message(oid)
+            r = self.hub._message(oid, me)
         except NotFound:
             return '<div class="card"><p class="muted">The message is gone.</p></div>'
         readable = self.hub.may_read_message(me, r)
@@ -7656,7 +7656,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         if not self._may_open_outbox(me):
             raise Denied(f"the outbox holds messages to {self._outbox_to()}: it is read by members who read "
                          f"{self._class_name(self.hub.message_class)}")
-        rows = self.hub.db.outbox.find({}, sort=[("id", -1)], limit=200)
+        reach = self.reach_of(me)
+        there = lambda rows: self.hub.messages_there(me, rows, reach)  # noqa: E731
+        rows = there(self.hub.db.outbox.find({}, sort=[("id", -1)], limit=1000 if reach.limited_somewhere() else 200))[:200]
         flash = ""
         q = req.get("query") or {}
         try:
@@ -7665,8 +7667,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         except (TypeError, ValueError):
             gone = asked = 0
         if asked and not any(r["id"] == asked for r in rows):
-            rows += [r for r in [self.hub.db.outbox.get(asked)] if r is not None]
-        refused = self.hub.db.outbox.get(gone) if gone else None
+            rows += there([r for r in [self.hub.db.outbox.get(asked)] if r is not None])
+        refused = next(iter(there([r for r in [self.hub.db.outbox.get(gone) if gone else None] if r is not None])), None)
         if refused is not None and refused.get("status") == "refused":
             # the stored refusal, never words from the address: who may read the message reads why it was refused
             why = (f': {e(refused["note"])}' if refused.get("note") and self.hub.may_read_message(me, refused)

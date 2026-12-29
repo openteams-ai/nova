@@ -430,17 +430,17 @@ class Restrictions:
 
         def told(o: dict) -> tuple[str, str, dict]:
             """How a notice to this reviewer names the file and the record, and the addresses it carries: a reviewer
-            has no reach of their own to a scope (a policy owner has none implicitly), so one they are not a member
-            of is named neutrally and by no ref or title. What a title names of other records is what this reviewer
+            has no reach of their own to a scope or past a limit (a policy owner has none implicitly), so one they may not
+            open is named neutrally and by no ref or title. What a title names of other records is what this reviewer
             may read of them, not the one who opened it."""
             reach = hub.reach(o)
             with hub.reading_as(o):
                 t, w = hub.short_title(subject_rec) or "a file", hub.short_title(rec) or "a record"
             at = {"about": subject, "subject_ref": subject}
             if reach.keeps_from(subject):
-                t, at = "a file you are not a member of", {}
+                t, at = "a file you may not open", {}
             if reach.keeps_from(ref):
-                w = "a record you are not a member of"
+                w = "a record you may not open"
             else:
                 at = {**at, "record": ref}
             return t, w, at

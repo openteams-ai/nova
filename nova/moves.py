@@ -386,6 +386,7 @@ class MovesMixin:
         the record. ``cause``: the track event that asked for it (an MCP call). Then ``_move_record``."""
         kept = self.records.read(*ref.split("/", 1)) if "/" in ref else None
         if kept:
+            self._require_reach(actor, kept, f"move this {self._label_of(kept['resourceType'])}")
             self.require_told(actor, kept)
         picks = {}
         if assign is not None or assign_required:

@@ -527,11 +527,13 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         return {**out, "available": True, "text": text[:DOCUMENT_WORDS], "why": "", **({"more": True} if more else {})}
 
     def _reach_checks(self, member: dict, ref: str) -> None:
-        """Whether ``member`` may still read where they were mentioned: out of the scope or kept by a directive since, they
+        """Whether ``member`` may still read where they were mentioned: out of the scope, kept out by a limit or by a directive since, they
         may not (:class:`Denied`, and the refusal is tracked)."""
         if visibility.kept_by_reach(self.hub, member, ref):  # removed from the scope since: no longer theirs to read
             self.hub.track.append(member, "access.denied", ref, data={
                 "relation": "reader", "what": "read where they were mentioned, out of their reach"})
+            if self.hub.reach(member).limited_somewhere():   # in the words of any record that is not there for them
+                raise Denied(self.hub.out_of_reach_words(member, ref.partition("/")[0], "read where you were mentioned"))
             raise Denied(f"{member.get('name') or member['id']} is not a member of this "
                          f"{visibility.scope_word(self.hub, member, ref) or 'scope'}, so may not read where they "
                          f"were mentioned")

@@ -137,9 +137,16 @@ def act_message_send(engine, run, step, params, actor):
     neutral_subject = subject if not quoted else "A message about a restricted file"
     neutral_scope = subject if not quoted else "A message about a record you may not open here"
     base = {hub.message_class}
+    neutral_words = subject if not quoted else ""   # (else the record's title, as each may read it)
+    if split and all(kept == "limit" for _, kept in split):
+        raise ValueError("nobody it is for may open the record it is about" if len(split) > 1 else f"{split[0][0]['name']} may not open the record it is about")
     ids = []
     for m, kept in split:
-        if kept:
+        if kept == "limit":
+            continue   # the record is not there for them: not a word that there is a message about it
+        if kept == "words":
+            ids.append(put(f"member:{m['id']}", neutral_words or hub.run_title(m, run), NEUTRAL_WORDS_BODY, base))
+        elif kept:
             ids.append(put(f"member:{m['id']}", neutral_scope if kept == "reach" else neutral_subject,
                            NEUTRAL_SCOPE_BODY if kept == "reach" else NEUTRAL_BODY, base))
         else:
@@ -151,18 +158,20 @@ NEUTRAL_BODY = ("A message for you about someone whose file is restricted at the
                 "open it in Nova.")
 NEUTRAL_SCOPE_BODY = ("A message for you about a record you are not a member of the scope of. It is not sent here: "
                       "open it in Nova.")
+NEUTRAL_WORDS_BODY = "A message for you about a record in Nova. What it says is not sent here: open the record there."
 
 
 def _split_for_directive(hub, run, to: str):
     """For a message to ``role:<id>`` about a file that some of the role's holders are kept from, by a subject's
-    directive or because the record is out of their reach (a scope they are not a member of): [(holder, kept)], one
-    per person on duty who holds it, ``kept`` being None, ``"directive"`` or ``"reach"``. A message to one
-    ``member:<id>`` is the same, for that one. None when nothing needs splitting."""
+    directive or because the record is out of their reach: [(holder, kept)], one per person on duty who holds it, ``kept`` being None,
+    ``"directive"``, ``"reach"`` (a scope they are not a member of) or ``"limit"`` (a limit keeps them from the record, which for them is not
+    there: they are sent nothing), or ``"words"`` (they may open it, and a limit keeps from them another record that the work names, which its
+    words may quote). A message to one ``member:<id>`` is the same, for that one. None when nothing needs splitting."""
     if not to.startswith(("role:", "member:")) or not run.get("record"):
         return None
     subject = hub.restrictions.subject_of_ref(run["record"])
     directive = bool(subject and hub.restrictions.of_subject(subject))
-    if not directive and not hub.scoped_types():
+    if not directive and not hub.anyone_kept_out():
         return None
     ref = run["record"]
     marks = []
@@ -175,10 +184,14 @@ def _split_for_directive(hub, run, to: str):
     else:
         holders = hub.active_holders(to.split(":", 1)[1])
     for m in holders:
-        if kept_by_reach(hub, m, ref):
-            marks.append((m, "reach"))
+        reach = hub.reach(m)
+        if kept_by_reach(hub, m, ref, reach):
+            marks.append((m, "limit" if reach.kept_by(ref) == "limit" else "reach"))
+        elif directive and hub.kept_from(m, ref, reaching=True):
+            marks.append((m, "directive"))
         else:
-            marks.append((m, "directive" if directive and hub.kept_from(m, ref, reaching=True) else None))
+            named = visibility.refs_named(hub, run.get("ctx"), True) if reach.limited_somewhere() else ()
+            marks.append((m, "words" if any(reach.kept_by(r) == "limit" for r in named) else None))
     if not any(k for _, k in marks):
         return None
     return marks
@@ -2739,16 +2752,19 @@ class Engine:
 
     def _why_failed(self, run: dict, exc: Exception, wf=None, step=None) -> str:
         """``": <what went wrong>"`` for a notice of a failed step, or "" when the run names a record that falls under
-        a limited scope other than its own record's (its input or what its steps made): the notice goes to whoever is on
-        duty, who may be out of that scope's reach, and an error quotes what it was working on. The run's page says
+        a limited scope, or a limit, other than its own record's (its input or what its steps made): the notice goes to whoever is on
+        duty, who may not open that one, and an error quotes what it was working on. The run's page says
         it to who may read it. The error of an own action (``step`` of ``wf``) that was given a value kept in a scheme other
         than the record's, or of any step given an input kept so, may quote that value, so the notice says where the reason
         is instead."""
         db = self.hub.db.records
-        own = (db.get(run["record"]) or {}).get("scope") if "/" in str(run.get("record") or "") else None
+        own = (db.get(run["record"]) or {}) if "/" in str(run.get("record") or "") else {}
         for ref in visibility.refs_named(self.hub, [run.get("ctx"), run.get("input")]):
-            scope = (db.get(ref) or {}).get("scope")
-            if scope and scope != own and (db.get(scope) or {}).get("scope_closed"):  # a limited scope: not for all
+            row = db.get(ref) or {}
+            if row.get("limit") and row["limit"] != own.get("limit"):  # limited, by itself or by what it is under: not for all
+                return ""
+            scope = row.get("scope")
+            if scope and scope != own.get("scope") and (db.get(scope) or {}).get("scope_closed"):  # a limited scope: nor this
                 return ""
         if step is not None and visibility.given_classes(wf, step, visibility.input_classes(self.hub, wf)):
             return f": the reason is on {self._shown_on(run)}"
@@ -6666,7 +6682,8 @@ class Engine:
                             recs.append(r)
                             seen.add(ref)
                 from . import keep  # an agent's kept words, written after it read outside ones, are framed for an agent
-                data[c] = keep.framed_all(hub, member, hub.redact_all(member, recs))  # no field of a class it may not read
+                told = [r for r in hub.redact_all(member, recs) if not (visibility.withheld(r) or {}).get("limited")]  # (limited: not there)
+                data[c] = keep.framed_all(hub, member, told)  # no field of a class it may not read
             elif c.startswith("file:"):
                 data[c] = self._file_context(member, run, step, c[5:])
             elif c.startswith("provider:"):

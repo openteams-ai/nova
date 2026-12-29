@@ -533,7 +533,7 @@ class CalendarPages:
         to = {r for r in (run.get("record"), run.get("subject")) if r}
         if not to or not me:
             return ""
-        rows = [r for r in self.hub.db.outbox.find({"run_id": run.get("id")}) if r.get("recipient") in to]
+        rows = self.hub.messages_there(me, [r for r in self.hub.db.outbox.find({"run_id": run.get("id")}) if r.get("recipient") in to])
         if not rows:
             return ""
         rt = self.hub.record_type(rows[0]["recipient"].split("/", 1)[0])

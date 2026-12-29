@@ -157,7 +157,7 @@ class OutboxMixin:
         or for a person who may deliver it by hand. Reading it is on the track, and is a view of the file the message
         is about."""
         from .hub import Denied, NotFound
-        row = self._message(oid)
+        row = self._message(oid, member)
         named = next((f for f in row.get("files") or [] if f.get("blob") == blob), None)
         if named is None:
             raise NotFound(f"message {row['id']} carries no such file")
@@ -260,6 +260,26 @@ class OutboxMixin:
         classes still limit it)."""
         return self._message_kept_by(member, row) is not None
 
+    def messages_there(self, member: dict, rows: list[dict], reach=None) -> list[dict]:
+        """Those of the messages that are there for the member. One is not where a limit keeps from them the record it is about, the one it is
+        to, the one the work that sent it is about, or another that this work names, which its words may quote: it is in no list then, and
+        answers as one that isn't there.
+        All are there for the connector that carries them (:meth:`message_restricted`)."""
+        reach = reach or self.reach(member)
+        if not reach.limited_somewhere():
+            return rows
+        runs = {r["_id"]: r for r in self.db.runs.find({"_id": {"$in": sorted({r["run_id"] for r in rows if r.get("run_id")})}}, fields=["record", "ctx"])}
+        carries: dict[str, bool] = {}
+
+        def there(row: dict) -> bool:
+            channel = row["channel"]
+            if member.get("kind") == "service" and carries.setdefault(channel, self.can(member, "sender", f"channel:{channel}")):
+                return True
+            run = runs.get(row.get("run_id")) or {}
+            refs = [self.message_about(row), row.get("recipient"), run.get("record"), *visibility.refs_named(self, run.get("ctx"), True)]
+            return not any("/" in r and visibility.not_there(reach, r) for r in dict.fromkeys(filter(None, refs)))
+        return [r for r in rows if there(r)]
+
     def message_kept_note(self, row: dict, member: dict | None = None) -> str:
         """What is said in place of a message a directive keeps from the reader (``Information withheld at the
         client's request``)."""
@@ -282,13 +302,14 @@ class OutboxMixin:
         return sorted(c for c in self.message_classes_of(row)
                       if not all(self.reads_class(member, c, ref) for ref in ([about] if not work or c in held else []) + work))
 
-    def _message(self, oid) -> dict:
+    def _message(self, oid, member: dict | None = None) -> dict:
+        """``member``: who asks for it; one that is not there for them (:meth:`messages_there`) is refused as one that isn't."""
         from .hub import NotFound
         try:
             row = self.db.outbox.get(int(oid))
         except (TypeError, ValueError):
             row = None
-        if not row:
+        if not row or member is not None and not self.messages_there(member, [row]):
             raise NotFound(f"there is no message {oid}")
         return row
 
@@ -418,7 +439,7 @@ class OutboxMixin:
     def outbox_delivered_by_hand(self, member: dict, oid, note: str) -> dict:
         """A person who reads the message delivered it themselves (phoned, faxed): it is marked delivered."""
         from .hub import Denied, Invalid
-        row = self._message(oid)
+        row = self._message(oid, member)
         if member.get("kind") != "person":
             raise Denied("a message is marked delivered by hand by a person")
         if row["status"] not in OPEN:
