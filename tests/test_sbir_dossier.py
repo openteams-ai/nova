@@ -507,12 +507,18 @@ def test_an_area_taken_out_of_the_setting_is_not_researched_and_a_bad_list_is_a_
 # -------------------------------------------------------------------------------------------------- the submission's page
 def test_the_submission_s_page_shows_the_research_as_checked_by_nobody_and_the_sme_is_told_of_it(team, web):
     ref = researched(team)
-    status, html = call(web, "GET", f"/records/{ref}", token(team, "ethan"))[:2]
-    assert status == 200
-    name = read(team, ref)["dossier"]["name"]
-    assert name.startswith("Deep research (not checked by a person)") and name in html                # its file, by a name that says so
-    assert "About the deep research" in html and UNREAD_NOTE in html
+
+    def shown(tab=""):
+        status, html = call(web, "GET", f"/records/{ref}{tab}", token(team, "ethan"))[:2]
+        assert status == 200
+        return html
+    first, (name, blob) = shown(), (read(team, ref)["dossier"][k] for k in ("name", "blob"))
+    assert name.startswith("Deep research (not checked by a person)") and UNREAD_NOTE in words_of(team, ref)[:300]     # its file says so, by its name and at its top
+    offers = {t: re.findall(rf'<a [^>]*{blob}[^>]*>(.*?)</a>', shown(f"?tab={t}")) for t in re.findall(r'href="\?tab=([\w-]+)#tabs"', first)}
+    assert {t: set(names) for t, names in offers.items() if names} == {"screen-agent-review": {name}, "history": {name}}   # wherever it can be opened, by that name
+    review = shown("?tab=screen-agent-review")
+    assert "Deep research (internal, not checked by a person)" in review and "About the deep research" in review and UNREAD_NOTE in review
+    assert blob not in first and "under About the deep research: no person has checked it" in first       # the page as it opens: the SME's work says so
     finish = team.workflow(WF, run_of(team, ref, WF)["version"])[0].step("finish")
     assert "About the deep research" in finish.context_note
-    blob = read(team, ref)["dossier"]["blob"]
     assert call(web, "GET", f"/records/{ref}/files/{blob}", token(team, "jacob"))[0] in (403, 404)   # who may not see the submission may not open it
