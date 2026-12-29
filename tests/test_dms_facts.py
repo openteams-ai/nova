@@ -190,6 +190,17 @@ def test_one_row_of_the_second_column_is_the_value_when_no_column_is_headed_valu
 
 
 # ------------------------------------------------------------------------------------------------ revisions of the workbook
+def test_a_workbook_a_template_holds_is_never_read_for_the_company_s_facts(dms, lib):
+    """A template's documents are released one by one (dms 108), and one of them may carry the facts workbook's title: it is a form."""
+    h = dms
+    holder = template(h, "sam", "A new company's file", space(h, "Forms"))
+    doc(h, "sam", TITLE, holder, ("Company facts.xlsx", facts_book(lib)))
+    release(h, ref(holder))
+    assert dlib(h).facts.released(h, TITLE) is None
+    d = facts_doc(h, lib)
+    assert dlib(h).facts.released(h, TITLE)["ref"] == d
+
+
 def test_a_workbook_revised_after_a_package_was_made_reaches_the_next_package_and_never_the_first(dms, lib):
     h = dms
     d = facts_doc(h, lib)

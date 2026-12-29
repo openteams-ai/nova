@@ -258,6 +258,15 @@ def fielded(firm):
 
 
 # ============================================================================================ the analyst fills the documents
+def test_a_submission_s_documents_are_released_together_under_its_own_workflow_and_none_is_reviewed_by_itself(firm):
+    """A document package's documents are each reviewed by themselves (dms 108, #76); a submission says that its are not."""
+    ref = accepted(firm, ("DEMO-C01-01",))["DEMO-C01-01"]
+    assert firm.record_type("SbirPackage").package["own_workflows"] == []
+    docs = [d for d in firm.package_contents(ref) if d.startswith("Document/")]
+    assert docs and not firm.db.runs.count({"workflow_id": "dms-document", "record": {"$in": docs}})
+    assert firm.package_of(read(firm, docs[0])).governs
+
+
 def test_accepting_a_batch_makes_a_submission_for_each_topic_in_the_months_submissions_folder_and_the_analyst_is_asked_to_fill_it(firm):
     subs = accepted(firm, fielded=True)
     ref = subs["DEMO-C01-01"]

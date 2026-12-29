@@ -14,9 +14,10 @@
     "requires_core": "1.218",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "23",
+    "version": "24",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "changes": [
+      "24: a submission's documents are written, approved and released together under its own workflow, as before, where the documents of a document package are each reviewed by themselves since document control 108 (#76). A submission template is a template: its documents are released one by one before it is. No stored data changes. Needs core 1.186 and dms 108.",
       "23: the spaces it makes, for the month's work and for the templates, are made with the standard specifications, as every space needs some now (#577). Nothing changes in a space there is. No stored data changes. Needs core 1.176.",
       "22: no agent finds the past performance rows of the bid workbook that it is not given (part of #269). A row whose verification status is neither Verified nor Verify paper (Gap, Unverified, none), and a capability claim that rests on no other row, are left out of whatever an agent searches or reads in that workbook, with no count, place or row number that tells of them; before, only what the analyst was handed left them out. A workbook that cannot be read as tables is not shown to agents at all, no agent edits the workbook, and none is handed the file itself. A person finds, reads and edits all of it as before. No stored data changes. Needs core 1.169 and dms 104.",
       "21: a submission's score is on its tab Submission, and its criteria, its suggestions, the passages the scores rest on and the documents not read in full are on the tab Agent review (#600), as document control 103 keeps them. The cards Score and Suggestions go once this type is approved. Whoever may read a batch and not one of its submissions still has that topic in the batch, with no word of the submission. Approve dms 103 first. No work, move or right changes. Needs core 1.218.",
@@ -42,7 +43,7 @@
       "1: the first version (#489). Watched agencies, monthly batches of topics, solicitation profiles, submissions with their templates, research, fill, scores and changes, the watched pages of solicitations, and the settings group SBIR work."
     ],
     "summary": "SBIR and STTR proposals: each month's new topics reviewed, the ones to pursue picked, and a submission for each drafted from the company's documents, approved, released and sent.",
-    "requires": ["dms>=104"],
+    "requires": ["dms>=108"],
     "shortcuts": ["Agency"],
     "needs_groups": [
       {

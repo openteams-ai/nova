@@ -8,7 +8,7 @@ import zipfile
 import pytest
 
 from conftest import M
-from dmstree import decide, read, ref, space, status, template, doc, release
+from dmstree import decide, doc, read, ref, release, release_contents, space, status, template
 from nova.hub import Denied, Invalid
 from test_dms_required_fields import dlib, dms, docs_of, file_of, fill, made, refusal, send  # noqa: F401 - dms is a fixture
 from test_module_workflows import open_run, runs
@@ -211,6 +211,7 @@ def test_it_is_released_with_its_package_as_marked_with_no_yearly_review_and_nob
         h.update_record(M(h, "sam"), r, {"trainees": ["amara"]})
     blank(h, cover)
     fill(h, pkg, {"client": "Acme (invented)", "rate": 120, "start": "2027-01-04"})
+    release_contents(h, pkg)
     send(h, pkg)
     decide(h, pkg, "approve", workflow="dms-package")
     got, other = read(h, cover), read(h, costs)

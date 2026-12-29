@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 from conftest import M, item_for, tree_org
-from dmstree import decide, doc, office, output_of, package, proposal_template, read, ref, release, space, template, use
+from dmstree import (decide, doc, office, output_of, package, proposal_template, read, ref, release, release_contents, revise_document, space,
+                     template, use)
 from test_dms_pptx_fill import deck, para as slide_para, shape
 from test_dms_templates import dotx, para, sdt
 from test_dms_xlsx_fill import book as costs
@@ -230,6 +231,7 @@ def test_the_workbook_is_locked_once_the_template_is_sent_for_review(dms, lib):
     first = file_defs(h, lib, [["a", "A"]], t["template"])        # a draft takes it, and a new one
     second = file_defs(h, lib, [["a", "A"], ["b", "B"]], t["template"])
     assert read(h, t["template"])["field_definitions"]["blob"] == second["blob"] != first["blob"]
+    release_contents(h, t["template"])
     h.update_record(M(h, "sam"), t["template"], {"status": "review"})
     third = h.add_file(M(h, "sam"), "Template", book(lib, [["c", "C"]]), "definitions.xlsx", XLSX)
     with pytest.raises(Invalid, match="a template that is in review is not edited"):
@@ -515,7 +517,7 @@ def test_a_presentations_fill_shapes_are_in_the_field_list_and_what_it_says_reac
     new = h.add_file(M(h, "sam"), "Document", deck([shape("fill_title", line("[Project title]"))], template=True), "Deck.potx",
                      "application/vnd.openxmlformats-officedocument.presentationml.template")
     revise(h, tref)
-    h.update_record(M(h, "sam"), docs["Deck"], {"file": new})
+    revise_document(h, docs["Deck"], file=new)
     out, rows = refresh(h, tref)                     # the shapes are gone from the deck: their rows are marked unused
     assert out["unused"] == 3 and rows["title"]["Remark"] == "" and rows["Budget"]["Remark"] == mod(h).field_definitions.UNUSED
 

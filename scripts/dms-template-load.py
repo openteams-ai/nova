@@ -5,8 +5,8 @@ It holds no content: the folder is an argument, and it works on any organization
 subfolders become the template's document folders (in their order, each under its parent), and each file in them becomes a
 Document, kept by the starter, with the file attached as it is (never converted). The template is made in a space
 (``--space``, made once, by the person who releases) as a draft kept by the starter; then, by the `dms-template` workflow's
-own edges, the starter sends it for review and ``--release-by`` (a different person, a document controller) releases it. The
-first release is revision 1. Nothing is written as a state.
+own edges, the starter sends each document for review and ``--release-by`` (a different person, a document controller) approves
+it, and then the template the same way: a template is released only once every document in it is. The first release is revision 1. Nothing is written as a state.
 
     scripts/dms-template-load.py FOLDER --starter <person> --release-by <other person> [--title T] [--space S]
         [--type T] [--value field=value ...] [--state DIR] [--dry-run]
@@ -104,18 +104,35 @@ def _status(hub, ref: str) -> str:
     return hub.records.read(rtype, rid)["status"]
 
 
+def _decide(hub, workflow: str, ref: str, releaser: dict, outcome: str, note: str) -> None:
+    """The releaser takes the open approval of ``ref`` in ``workflow``, if there is one, and answers it."""
+    for run in hub.db.runs.find({"workflow_id": workflow, "record": ref, "status": "running"}):
+        item = hub.db.items.find_one({"run_id": run["id"], "step_id": "approve", "kind": {"$ne": "notice"},
+                                      "status": {"$in": ["open", "claimed"]}}, sort="n")
+        if item is not None:
+            hub.engine.claim(releaser, item["id"])
+            hub.engine.decide(releaser, item["id"], outcome, note)
+            return
+
+
+def _open_documents(hub, ref: str) -> list[str]:
+    """The documents below the template that are not released yet, in its order."""
+    return [r for r in hub.package_contents(ref) if hub.is_a(r.split("/", 1)[0], "Document") and _status(hub, r) in ("draft", "review")]
+
+
 def release(hub, ref: str, starter: dict, releaser: dict) -> str:
-    """Draft -> review (the starter sends it) -> released (the releaser approves it). Returns its status."""
+    """Each document in it draft -> review (the starter sends it) -> released (the releaser approves it), then the template the same
+    way: it is released only once every document in it is. Returns its status."""
+    if _status(hub, ref) == "review" and _open_documents(hub, ref):   # left there by an earlier load: its documents come first
+        _decide(hub, "dms-template", ref, releaser, "return", "Its documents are released first.")
+    for doc in _open_documents(hub, ref) if _status(hub, ref) == "draft" else []:
+        if _status(hub, doc) == "draft":
+            hub.update_record(starter, doc, {"status": "review", "change_summary": "Loaded from its file"})
+        _decide(hub, "dms-document", doc, releaser, "approve", "Released as loaded.")
     if _status(hub, ref) == "draft":
         hub.update_record(starter, ref, {"status": "review"})
     if _status(hub, ref) == "review":
-        for run in hub.db.runs.find({"workflow_id": "dms-template", "record": ref, "status": "running"}):
-            item = hub.db.items.find_one({"run_id": run["id"], "step_id": "approve", "kind": {"$ne": "notice"},
-                                          "status": {"$in": ["open", "claimed"]}}, sort="n")
-            if item is not None:
-                hub.engine.claim(releaser, item["id"])
-                hub.engine.decide(releaser, item["id"], "approve", "Released as loaded.")
-                break
+        _decide(hub, "dms-template", ref, releaser, "approve", "Released as loaded.")
     return _status(hub, ref)
 
 

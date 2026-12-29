@@ -5,8 +5,8 @@ only a signature that released the package, a gate's or a hand one that passed t
 import pytest
 
 from conftest import M, item_for, tree_org
-from dmstree import (decide, doc, folder, from_folder, link, office, proposal_template, read, ref, release,
-                     space, status)
+from dmstree import (decide, doc, folder, from_folder, link, office, proposal_template, read, ref, release, release_contents,
+                     revise_document, space, status)
 from nova.hub import Denied
 from test_module_workflows import open_run
 
@@ -67,7 +67,7 @@ def test_a_hand_signature_by_a_writer_is_refused_and_does_not_restart_the_count(
     t = proposal_template(h)
     release(h, t["template"])
     h.update_record(M(h, "sam"), t["template"], {"status": "draft"}, comment="A new edition")
-    h.update_record(M(h, "amara"), t["tech"], {"title": "Technical volume, by Amara"})
+    revise_document(h, t["tech"], "amara", title="Technical volume, by Amara")
     run = to_review(h, t["template"])
     assert refused(h, run, "amara")
     with pytest.raises(Denied):                              # she wrote below it: her hand signature is refused too
@@ -81,7 +81,7 @@ def test_a_hand_signature_by_a_non_writer_restarts_the_count(dms):
     t = proposal_template(h)
     release(h, t["template"])
     h.update_record(M(h, "sam"), t["template"], {"status": "draft"}, comment="A new edition")
-    h.update_record(M(h, "amara"), t["tech"], {"title": "Technical volume, by Amara"})
+    revise_document(h, t["tech"], "amara", title="Technical volume, by Amara")
     run = to_review(h, t["template"])
     h.sign_record(M(h, "liam"), t["template"], REL)
     assert "amara" not in h.package_writers(t["template"], since=h._released_at(t["template"], REL))
@@ -94,7 +94,8 @@ def test_a_gate_release_restarts_the_count_for_the_next_revision(dms):
                                                "parent": link(t["vol2"])})
     release(h, t["template"])                                # amara releases revision 1
     h.update_record(M(h, "sam"), t["template"], {"status": "draft"}, comment="A new edition")
-    h.update_record(M(h, "sam"), t["tech"], {"title": "Revision 2, by Sam"})
+    revise_document(h, t["tech"], title="Revision 2, by Sam")
+    release_contents(h, t["template"])                       # by amara: approving a document is not writing it
     run = to_review(h, t["template"])
     assert refused(h, run, "sam") and h.not_by_refusal(["record.editors"], M(h, "sam"), t["template"])
     assert h.not_by_refusal(["record.editors"], M(h, "amara"), t["template"]) is None   # released 1, wrote nothing since
@@ -111,7 +112,7 @@ def test_a_document_moved_out_of_a_package_still_counts_its_writer_until_the_nex
     elsewhere = folder(h, "sam", "Elsewhere", t["where"])   # a document stays in the space it is kept in
     # amara moves a document out of the template (she may write documents): that is a change of what it holds
     h.set_roles(M(h, "rana"), "amara", list(set(M(h, "amara")["roles"]) | {"document-author"}))
-    h.update_record(M(h, "amara"), t["notes"], {"owned_by": link(elsewhere), "parent": link(elsewhere)})
+    revise_document(h, t["notes"], "amara", owned_by=link(elsewhere), parent=link(elsewhere))
     assert t["notes"] not in h.package_contents(t["template"])
     run = to_review(h, t["template"])
     assert "amara" in h.package_writers(t["template"], since=h._released_at(t["template"], REL))

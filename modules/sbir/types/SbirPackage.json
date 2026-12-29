@@ -25,6 +25,10 @@
   "order": 51,
   "title": "{title}",
   "summary": "The package of documents for one SBIR topic: filled by the analyst agent, finished by its SME, approved by management and document control, submitted to the agency, and the agency's answer.",
+  "package": {
+    "remark": "own_workflows: none, where a document package's documents are each reviewed by themselves while it is drafting: the analyst agent and the SME write a submission's documents under this workflow alone, and document control's approval of the submission releases them together",
+    "own_workflows": []
+  },
   "made_by": {
     "workflow": "sbir-batch",
     "says": "accepting a topic in a month's batch makes its submission (Review a month's new topics)"

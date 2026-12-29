@@ -202,7 +202,9 @@ released revision**, never a draft one, so a new revision applies to the next ba
   summary and date wait for the close. The draft note ("no person has checked it") and the outside-words mark are kept, what people are typing in the office editor
   is saved first, and History keeps each version. The record's comment and the action's note say which template and revision it was made from.
 - **The submission.** The package is made from the latest released revision of the submission template when the lead accepts the batch (below).
-  Each document of it is a draft copy of one of the template's skeletons, with its fields still to fill.
+  Each document of it is a draft copy of one of the template's skeletons, with its fields still to fill. They are written under the submission's workflow and released
+  together by document control's approval of it; none is reviewed by itself, as a document package's are (`SbirPackage` says `"own_workflows": []`). The skeletons in
+  the template are: each is released by itself, and the template once all of them are ([dms.md](dms.md)).
 - **No released template.** When the monthly template is missing, was never released, or cannot be used (its file has no place for the body), the plain document is
   written as before and says so in words, in the action's note and the record's comment: "No released SBIR monthly summary template, so the review was written as
   a plain document." A batch is never held back for it. Accepting a batch with no released submission template makes no submission: nothing is made and the refusal says why.
@@ -645,6 +647,8 @@ To see the price on the page of what is still open, name the two cells in each t
 
 ## Changes
 
+- 2026-12-28 (each document of a template approved by itself, #76; module version 24, needs core 1.186 and the dms module at version 108): a submission template is
+  released once each of its documents is, one by one. A submission's own documents are released together, as before.
 - 2026-12-28 (pulling back, #602; module version 19, needs core 1.183): a submission withdrawn before its release has **Pull back** on its page, with a reason: it is With the SME again, with its documents as they were left. One withdrawn in Template missing, or after it was submitted, stays withdrawn.
 - 2026-12-28 (a month's second batch is "-2", #125; module version 17): it is titled "December 2026-2" and the third "December 2026-3", where the second was "December 2026-1" before. The first keeps the plain month. A batch that is there already keeps its title, and a month that has a "-1" goes on with "-3".
 - 2026-12-28 (spaces, #555; module version 16, needs core 1.146 and the dms module at version 100): the spaces the batches, the submissions and the templates are kept in are plain spaces of the module spaces, no longer document spaces. Review this module and dms 100 together: they are upgraded in one go, after spaces is installed ([spaces.md](spaces.md#an-organization-that-had-document-spaces)). Nothing a person may see or do changes.

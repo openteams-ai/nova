@@ -6,6 +6,10 @@
   "plural": "GIS packs",
   "order": 51,
   "title": "{title}",
+  "package": {
+    "remark": "its documents are written and released under its own workflow (station-pack), never each by itself",
+    "own_workflows": []
+  },
   "workflow": {
     "id": "station-pack",
     "when": "record.status == 'drafting'"

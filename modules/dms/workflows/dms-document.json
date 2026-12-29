@@ -226,9 +226,10 @@
           }
         },
         {
+          "remark": "a document of a template, or one left blank, gets no day to be reviewed by: nobody reads it as one in force (dms.publish)",
           "id": "publish",
           "title": "Publish the approved document",
-          "action": "record.update",
+          "action": "dms.publish",
           "params": {
             "ref": "{{run.record}}",
             "set": {

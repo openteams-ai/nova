@@ -1,18 +1,19 @@
 {
   "remark": [
     "The DocumentPackage type names this workflow: making a package starts it, and the package's status is its position.",
-    "A package is a folder of documents worked on together: its keeper prepares them (they are editable while it is drafting) and",
-    "sends it for review, a document controller who wrote none of what is in it approves it (one signature over everything",
-    "below) or returns it with the reason, and approving it releases each document in it through dms.release-package; the",
-    "package then lets go and each document is walked by its own workflow, already released. While it is in review or approved its",
-    "documents are locked, and they are not walked by their own workflow. Returned, it is a new run, and the next one walks it again."
+    "A package is a folder of documents worked on together: its keeper prepares them (they are editable while it is drafting),",
+    "each is reviewed, approved and signed by itself (dms-document), and the keeper sends the package for review; a document controller",
+    "who wrote none of what is in it approves it (one signature over everything below) once each document in it is finished, or returns",
+    "it with the reason. While it is in review or approved its documents are locked and their own work waits. Approved, it is",
+    "released (dms.release-package releases a document that is not yet, where an organization took the gate off), lets go, and each",
+    "document is walked by its own workflow, already released. Returned, it is a new run, and the next one walks it again."
   ],
   "id": "dms-package",
   "title": "Release a document package",
   "summary": [
-    "A package of documents from drafting to released: its owner prepares the documents and sends them for review, a document",
-    "controller who wrote none of them approves the lot (and signs) or returns it with the reason, and approving it releases",
-    "every document in it at once."
+    "A package of documents from drafting to released: its owner prepares the documents, each is reviewed and released by",
+    "itself, and the owner sends the package for review; once every document in it is released, a document controller who wrote none",
+    "of them approves the lot (and signs), or returns it with the reason, and the package is released."
   ],
   "record": "DocumentPackage",
   "start": {
@@ -56,8 +57,9 @@
           "escalate_to": "document-controller",
           "context": ["record:documents"],
           "instructions": [
-            "Write and check each document in the package, then send the package for review (here, or on its page). If it was returned,",
-            "the reason is on it: Returned because. Whoever writes any of it cannot approve it."
+            "Write and check each document in the package and send it for review on its own page: it is approved by itself. Once every one",
+            "is released, send the package for review (here, or on its page): it cannot be approved before, and while it is in review",
+            "their own work waits. If it was returned, the reason is on it: Returned because. Whoever writes any of it cannot approve it."
           ],
           "fields": [
             {
@@ -103,7 +105,8 @@
           "due": "3d",
           "escalate_to": "document-controller",
           "instructions": [
-            "Read every document in the package: your signature covers each of them, as shown here. Approve them for release, or return",
+            "Each document in the package was approved by itself; the package is approved only once every one of them is, and is refused,",
+            "with how many are left, while one is not: return it then. Read every document in the package: your signature covers each of them, as shown here. Approve them for release, or return",
             "the package to its owner with what to change (your comment is required and is written on it as the reason). A return is not signed:",
             "it is kept in the history, with your name and your comment."
           ]
@@ -154,12 +157,20 @@
     },
     {
       "id": "approve",
+      "remark": [
+        "gates: the core's under-finished: refused while any document in the package is not released, superseded or discarded, and it",
+        "says how many. An organization that does not want that takes that gate off in its own version: the release then releases",
+        "the drafts with the package"
+      ],
       "label": "Approve",
       "from": "review",
       "to": "approved",
       "gates": [
         {
           "gate": "dms-agent-changes-settled"
+        },
+        {
+          "gate": "under-finished"
         }
       ]
     },

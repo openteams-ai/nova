@@ -1,13 +1,13 @@
 """Document control, two rules the 2026-12-10 review asked for: a document number is held until its document is
 discarded (a released number is never reused: a superseded or released document keeps it, and the refusal says who holds
-it and what it is), and a document made again from a template starts none of its kind's own creation workflow. Everything
-is invented and built in code (tests/dmstree.py)."""
+it and what it is), and a document made again from a template follows its kind's own workflow once, as one made by hand does (#76).
+Everything is invented and built in code (tests/dmstree.py)."""
 import json
 
 import pytest
 
 from conftest import M, tree_org
-from dmstree import doc, folder, from_folder, link, read, ref, release, space, template, tree_of, use
+from dmstree import doc, folder, from_folder, link, read, ref, release, space, take_off_gate, template, tree_of, use
 from nova.hub import Invalid
 
 
@@ -65,31 +65,32 @@ def _a_kind_that_starts_its_own_workflow(h):
     h.approve(amara, "type", "Form", h.propose("type", rana, json.dumps(FORM), "a kind with its own workflow")["version"])
 
 
-def test_a_document_made_again_from_a_template_or_a_folder_starts_none_of_its_kind_s_own_workflow(dms):
-    """A kind of document that starts a workflow of its own when one is made by hand (here, filing a form) is made again
-    as that kind from a template, and again into a template from a folder, and neither starts that workflow: what a
-    package or a template holds is governed by it and starts nothing until the package lets go."""
+def test_a_document_made_again_from_a_template_or_a_folder_starts_its_kind_s_own_workflow_once(dms):
+    """A kind of document that starts a workflow of its own when one is made by hand (here, filing a form) starts it in a
+    template or a document package being made too, by hand or as a copy: each document there follows its own workflow. It
+    starts once for each, and neither the template's review nor its release starts one again."""
     h = dms
+    take_off_gate(h, "dms-template")                       # this kind has no review of its own: its template goes with it a draft
     _a_kind_that_starts_its_own_workflow(h)
     sam = M(h, "sam")
     where = space(h, "Forms")
     h.create_record(sam, "Form", {"title": "A loose form", "owned_by": link(ref(where)), "keeper": "sam"})
-    assert _forms(h) == 1                                  # made by hand outside a package: it starts its workflow
+    assert _forms(h) == 1                                  # made by hand outside a package
     t = template(h, "sam", "Forms pack", space(h, "Templates"))
-    form = h.create_record(sam, "Form", {"title": "Intake form", "owned_by": link(ref(t)), "parent": link(ref(t)),
-                                         "keeper": "sam"})
-    assert _forms(h) == 1                                  # in a template: governed, starts nothing
+    h.create_record(sam, "Form", {"title": "Intake form", "owned_by": link(ref(t)), "parent": link(ref(t)), "keeper": "sam"})
+    assert _forms(h) == 2                                  # and in a template
     release(h, ref(t))
+    assert _forms(h) == 2                                  # sent, approved and released: nothing starts again
     _run, got = use(h, ref(t))
     made = tree_of(h, got["package"])[("Intake form",)]
     assert made["resourceType"] == "Form" and got["documents"] == 1
-    assert _forms(h) == 1                                  # the copy made in the package started nothing
+    assert _forms(h) == 3                                  # the copy made in the package is a draft of its own
     f = folder(h, "sam", "Forms folder", space(h, "Drafts"))
     h.create_record(sam, "Form", {"title": "Folder form", "owned_by": link(ref(f)), "parent": link(ref(f)), "keeper": "sam"})
-    assert _forms(h) == 2                                  # in a plain folder: made by hand, it starts its workflow
+    assert _forms(h) == 4                                  # in a plain folder
     _run, got = from_folder(h, ref(f))
     assert tree_of(h, got["template"])[("Folder form",)]["resourceType"] == "Form"
-    assert _forms(h) == 2                                  # a template made from a folder starts nothing either
+    assert _forms(h) == 5                                  # and the copy in the template made from it
 
 
 # ------------------------------------------------------------------------------------ the tree asks a package once

@@ -10,7 +10,7 @@ import zipfile
 import pytest
 
 from conftest import M, item_for, tree_org
-from dmstree import decide, doc, read, ref, release, space, status, template
+from dmstree import decide, doc, read, ref, release, release_contents, space, status, take_off_gate, template
 from nova.hub import Invalid
 from test_dms_templates import document_xml, docx, dotx, fake, para, sdt  # noqa: F401 - fake: a Collabora that reads and fills
 from test_dms_xlsx_fill import S1, book, cell, part
@@ -150,6 +150,7 @@ def test_a_package_whose_every_field_is_required_is_refused_naming_each_document
     assert "Sam" in lead and MARK not in lead and "FF0000" not in lead
     data = file_of(h, costs)
     assert not red_cell(data, "B3") and not red_cell(data, "B4") and MARK not in cell(data, S1, "B3") + part(data, "xl/comments1.xml")
+    release_contents(h, pkg)
     send(h, pkg)
     assert status(h, pkg) == "review"
     decide(h, pkg, "approve", workflow="dms-package")
@@ -158,6 +159,7 @@ def test_a_package_whose_every_field_is_required_is_refused_naming_each_document
 
 def test_a_package_that_does_not_say_so_goes_with_fields_unfilled_and_its_approval_is_refused_before_it_is_signed(dms):
     h = dms
+    take_off_gate(h, "dms-package")   # its documents are released with it: nothing but the fields holds the approval back
     pkg = made(h, required=False)
     assert not read(h, pkg).get("every_field_required")
     send(h, pkg)                                               # dms 22's warning only: it is not stopped
