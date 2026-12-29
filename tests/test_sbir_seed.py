@@ -31,6 +31,7 @@ def loaded(firm, monkeypatch, tmp_path):
     monkeypatch.delenv("NOVA_ANCHORS", raising=False)
     monkeypatch.setenv("NOVA_DATABASE_NAME", firm.db.name)
     seed, other = tmp_path / "seed", f"nova_test_seed_{secrets.token_hex(4)}"
+    Hub(tmp_path / "state-one")   # opened once more since its people came, as the loaded one is: the records made while nobody was here are with someone
     cli.main(["--state", str(tmp_path / "state-one"), "seed", "save", str(seed)])
     monkeypatch.setenv("NOVA_SECRET", "another-secret")
     try:
