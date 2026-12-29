@@ -60,6 +60,7 @@ value. The box in the top bar searches the records and the work, as before.
 
 | Page | Path | What you change there |
 |---|---|---|
+| Setup | `/records/Setup/setup` | nothing is changed here: every definition below, with who looks after it, its comments and where it stands |
 | Organization | `/settings` | the organization's name, contact details and time zone: Settings opens on it. A policy owner changes them; everyone else reads them. It also shows the overlay it runs and why each module is here (the overlay requires it, or another module needs it), and, under "About this organization", what it is built from |
 | Team | `/team` | people, agents and services: their groups, owners, and an agent's model, skills, risk limit and how much work it has |
 | An agent's page | `/team/<id>` | whether its worker runs and, when it does not, why and who can put that right; then its work queue, kept current: what it is working on, what waits in the order it is taken, and what it passed to people in the last two weeks, with its reason. Work you may not see is only counted |
@@ -94,7 +95,8 @@ its record) is refused to an agent or a service, and an agent that was in it bef
 used at all is the server's own switch, which whoever looks after the server turns on: the pages say so in words.
 
 **Every definition is also a record.** Nova keeps one for each workflow, record type, screen, skill, block, action and gate, with the
-definition's id: `/records/WorkflowDefinition` lists the workflows, `/records/TypeDefinition` the record types, and so on. The record
+definition's id: `/records/WorkflowDefinition` lists the workflows, `/records/TypeDefinition` the record types, and so on. They are kept in the
+space **Setup** ([Spaces](spaces.md#setup-the-space-that-holds-how-the-organization-works)), which opens from Settings. The record
 says what the definition is called, what it is for, where it stands (draft, in review, in force, retired), which version is in force
 and which one waits. On it people comment, follow it to be told when it changes, and see who looks after it: whoever wrote it, until
 a policy owner gives it to someone else (it is in nobody's Your work for that). Its history is the definition's: who proposed, approved or retired which version, and why.

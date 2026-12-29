@@ -215,7 +215,7 @@ class DeletionMixin:
         locked, one that closes a period, one below a package or a record that holds it as it is, one in a closed period, one that was signed, a limit on a file that is in
         force, one that still holds records, and one with work open on it."""
         from .hub import Denied, Invalid
-        if why := self.kept_record_refusal(rt, "deleted"):   # whichever way it is asked: the Delete list does not matter
+        if why := self.kept_record_refusal(rt, "deleted") or self.automation_refusal(rt, member, None):   # whichever way it is asked: the Delete list does not matter
             raise Denied(why)
         lc = rt.lifecycle or {}
         st = rt.state_of(rec) if lc else None

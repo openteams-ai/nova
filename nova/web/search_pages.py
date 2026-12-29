@@ -250,7 +250,7 @@ class SearchPages:
     def _query_help(self, me) -> str:
         """How a query is written, in examples a reader can run: of a type they may read, never of one they may not."""
         types = [rt for t, rt in self.hub.record_types().items() if not rt.abstract and self.hub.may_read(me, t)
-                 and t not in self.hub.member_types() and t not in self.hub.definition_types()]
+                 and t not in self.hub.member_types() and t not in self.hub.fixed_types()]
         rt = next((x for x in types if x.stages), types[0] if types else None)
         of = query_help.type_word(self.hub, me, rt) if rt is not None else ""
         rows = [("Words anywhere in a record", 'text ~ "annual report"'), ("What changed this week", "updated >= startOfWeek()"),

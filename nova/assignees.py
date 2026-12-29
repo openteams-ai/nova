@@ -28,6 +28,7 @@ from __future__ import annotations
 from . import schema
 from .definition_records import is_definition_type
 from .people import MEMBER_TYPE, is_member_type
+from .setup_space import is_setup_type
 from .owners import MAX_OWNER_DEPTH
 from .store import ASC
 
@@ -153,7 +154,7 @@ class AssigneesMixin:
             return self.edit_refusal(member, rt, f"{rec['resourceType']}/{rec['id']}", rec) or self.field_refusal(member, rt, f, rec)
         if self.assignee_of(rec) == member["id"] or self.may_write(member, rt.id) and self.writes_directly(member):
             return None
-        if is_definition_type(rt) and member.get("kind") == "person" and (
+        if (is_definition_type(rt) or is_setup_type(rt)) and member.get("kind") == "person" and (
                 self.is_policy_owner(member) or self.allowed(member, "edit", ("type", rt.id))):
             return None
         return f"{member['name']} may not write {self.records_words(rt.id)}"

@@ -51,6 +51,7 @@ from .. import pack as packmod
 from .. import reach as reachmod
 from .. import person_paths
 from .. import schema
+from ..setup_space import SETUP_REF
 from .. import screens as screensmod
 from .. import shown as shownmod
 from .. import sources
@@ -1293,6 +1294,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         owner = bool(me and self.hub.is_policy_owner(me))
         setup = [("/settings", "Organization", "its name, code, contact details and time zone", "organization"),
                  ("/team", "Team", "who works here, the groups they are in and their owners", "team"),
+                 *([(f"/records/{SETUP_REF}", "Setup", "how the organization works: every definition, who looks after it and what waits for approval",
+                     "setup")] if self.hub.setup_type() is not None else []),
                  ("/modules", "Modules", "what the organization has installed", "module"),
                  ("/workflows", "Workflows", "how work moves, step by step", "flow"),
                  ("/define/types", "Record types", "what the organization keeps records of", "type"),
@@ -1342,7 +1345,14 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         own = f"/team/{me['id']}"
         if path == own or path.startswith(own + "/"):  # a member's own profile is theirs, under the profile menu
             return False
+        if self._in_setup(path):
+            return True
         return any(path == p or path.startswith(p + "/") for p in self.ADMIN_PREFIXES)
+
+    def _in_setup(self, path: str) -> bool:
+        """Whether a page is of Setup or of what is kept in it: a settings page, for how the organization works is not among its work."""
+        m = re.match(r"/records/([A-Za-z][A-Za-z0-9_]*)(?:/|$)", path)
+        return bool(m) and self.hub.in_setup(f"{m.group(1)}/")
 
     def _mark(self) -> str:
         """The organization's mark, top left: its logo when a policy owner has set one, else its short code."""
@@ -1730,7 +1740,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         groups = self._settings(me)
         # (Organization is lit on its own page only: a page the person may not open, or none that exists, lights nothing)
         hits = [h for _, links in groups for h, *_ in links if path == h or (h != "/settings" and path.startswith(h + "/"))]
-        best = max(hits, key=len) if hits else None
+        best = max(hits, key=len) if hits else f"/records/{SETUP_REF}" if self._in_setup(path) else None
         parts = [self._side_link("/", "Back to work", "back"),
                  self.settings_search_box(str(req["query"].get("q") or "")[:200] if path == "/settings/search" else "", path == "/settings/search")]
         for i, (g, links) in enumerate(groups):
@@ -4791,7 +4801,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
             return [{"id": self.main["type"], "label": self.main["label"], "about": schema.a_an(schema.mid_sentence(self.main["label"]))}] \
                 if self.main else []
         main = self.main["type"] if self.main else None
-        apart = hub.definition_types()   # nothing is automated on how the organization works
+        apart = hub.types_not_automated()   # nothing is automated on how the organization works
         rts = [t for t in hub.record_types().values() if not t.abstract and t.id not in apart and hub.may_read(me, t.id)]
         rts.sort(key=lambda t: (t.id != main, t.label.lower()))
         # "about": the phrase for the About list ("an agency", "a proposal"), made here, once, so one rule gives the article

@@ -108,7 +108,7 @@ class DefinitionPages(DraftPages):
         kind, title, noun = KINDS[kinds]
         hub, me = self.hub, req["me"]
         rows, used = [], self.gates_used() if kind == "gate" else {}
-        novas = hub.definition_types() if kind == "type" else {}   # the types of the definitions' own records: nobody's to change
+        novas = hub.fixed_types() if kind == "type" else ()   # the types of the definitions' own records: nobody's to change
         for d in hub.definitions(kind):
             if d["id"] in novas:
                 continue
@@ -204,6 +204,23 @@ class DefinitionPages(DraftPages):
         yours = me["kind"] == "person" and hub.is_policy_owner(me) and (not no or hub.may_approve_alone(me, no))
         return (f'<a href="#v{row["version"]}">Version {row["version"]}</a> waits for '
                 f'{"you" if yours else "a policy owner who did not write it"} to approve it.'), yours
+
+    def setup_contents(self, me) -> str:
+        """What Setup holds, as its page's content: each kind of definition, with how many are in each state and the way to them."""
+        kinds = self.hub.setup_counts(me)
+        states = dict.fromkeys(s for rt, _ in kinds for s in rt.lifecycle["states"])
+        words = {s: next(rt.state_label(s) for rt, _ in kinds if s in rt.lifecycle["states"]) for s in states}
+        rows = ""
+        for rt, n in kinds:
+            of = lambda s: (f'<a href="/records/{e(rt.id)}?f.{e(rt.lifecycle["field"])}={e(s)}" aria-label="{n[s]} {e(rt.plural.lower())}: {e(words[s])}">'  # noqa: E731,B023
+                            f'{n[s]}</a>' if n.get(s) else '<span class="muted">0</span>')   # noqa: B023
+            rows += (f'<tr><th scope="row"><a href="/records/{e(rt.id)}">{e(rt.plural)}</a></th>'
+                     + "".join(f'<td class="num">{of(s)}</td>' for s in states) + "</tr>")
+        return (f'<section class="children contents setup-holds" aria-labelledby="contents-h"><h2 id="contents-h">Definitions '
+                f'<span class="count">{sum(sum(n.values()) for _, n in kinds)}</span></h2><div class="tablewrap"><table><thead><tr><th scope="col">Kind</th>'
+                + "".join(f'<th scope="col" class="num">{e(words[s])}</th>' for s in states) + f"</tr></thead><tbody>{rows}</tbody></table></div>"
+                '<p class="muted">A definition changes by a version that somebody proposes and a second policy owner approves. '
+                'Nothing the organization automates runs on one or changes one.</p></section>')
 
     # ------------------------------------------------------------------------------------------ one definition
     def page_definition(self, req, kinds, did):

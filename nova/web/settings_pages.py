@@ -101,7 +101,7 @@ class SettingsPages:
             waits.update(d for k, d in {(r["kind"], r["id"]), *(tuple(x) for x in r.get("with") or [])} if k == kind)
         named = ({w["workflow"].id: w["workflow"].title for w in hub.workflows()} if kind == "workflow" else
                  {t.id: t.label for t in hub.record_types().values()} if kind == "type" else {})
-        out, novas = [], hub.definition_types() if kind == "type" else {}   # (Nova's own types of these very records: nobody's to change)
+        out, novas = [], hub.fixed_types() if kind == "type" else ()   # (Nova's own types of these very records: nobody's to change)
         for did, r in rows.items():
             if did in novas:
                 continue

@@ -130,6 +130,27 @@ space and the day that space needs it by.
 In code: `hub.add_to_space(member, ref, space, section=…, needed_by=…)`, `hub.take_out_of_space`, `hub.spaces_listing(member, ref)` and
 `hub.listed_by_space(member, space)` (`nova/space_lists.py`).
 
+## Setup: the space that holds how the organization works
+
+Nova makes one space itself, with the organization: **Setup** (`Setup/setup`, `nova/setup_space.py`). It holds a record of each
+[definition](customizing.md#1-change-a-running-organization-in-the-browser) the organization runs by: its workflows, record types, screens,
+skills, blocks, own actions and gates. The other spaces only use them. It opens from **Settings, Setup**, and its page says how many
+definitions of each kind are drafts, wait for approval, are in force or were retired.
+
+- **It is always there.** Nobody makes a second one, renames it, makes it private, empties it or deletes it: not on a page, by import or
+  in the chat, and whatever the lists say. If somebody takes it away in the database, `nova verify` says so and the next start puts it back.
+- **It is none of the spaces people work in.** No list or choice of spaces has it, and it follows no specification.
+- **Nova says what is in it.** Its own type and those of the definitions' records can't be changed, and no other type may say it is kept
+  there. A kind of definition that is written as a record itself says `"owner": ["Setup"]` in the text Nova brings it with, and is then under all
+  of this.
+- **It holds automations and runs none.** No workflow, schedule, own action or import is about what is in it, and a step of a workflow in
+  another space that reaches for one is refused, also when only its run shows what it reaches. An automation could otherwise change the
+  rules it runs by. Nova's own steps stay: telling the approver, reminders, putting an approved version in force.
+- **Everyone here may read it**, as they may read the definitions' pages. Definitions change only by a proposal that a second policy
+  owner approves (or the organization's owner alone, with a reason).
+
+An organization that has a record type of its own called `Setup` keeps it, and has the definitions' records without the space.
+
 ## An organization that had document spaces
 
 Until dms 100 a space was document control's *document space* (`DocumentSpace`, key `DSPACE`, scheme `document-spaces`). With this

@@ -1618,6 +1618,7 @@ class CatalogMixin:
         problems += self._tree_problems(rt, known)
         problems += self.member_type_problems(rt)
         problems += self.definition_type_problems(rt)
+        problems += self.setup_type_problems(rt)
         problems += self._key_problems(rt)
         problems += self._reach_problems(rt)
         problems += self._part_problems(rt, known)
@@ -3440,7 +3441,7 @@ class CatalogMixin:
         users: list[tuple[str, str | None]] = []
         if kind == "type" and did == MEMBER_TYPE and self.member_record_type() is not None:
             users.append(("Nova keeps a record of it for each member", None))
-        if kind == "type" and did in self.definition_types():
+        if kind == "type" and did in self.fixed_types():
             users.append(("Nova keeps its records of the definitions as it", None))
         if kind == "workflow" and not in_flight:
             users += self._follow_notes(did, own=not by_module)

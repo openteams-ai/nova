@@ -34,7 +34,7 @@ class StructurePages:
         """Every type, the types that may own its records, the one of them it is drawn under, its rows in tree order,
         and the arcs: hand links, and (shown on request) what its reference fields point at."""
         hub = self.hub
-        novas = hub.definition_types()   # the definitions' own records are no part of what the organization keeps
+        novas = hub.fixed_types()   # the definitions' own records are no part of what the organization keeps
         rts = {t: rt for t, rt in hub.record_types().items() if t not in novas}
         owners = {t: self._owners(rt, rts) for t, rt in rts.items()}
         owner: dict[str, str | None] = {}   # the first it names that is not itself, nor drawn under it (each may own the other)

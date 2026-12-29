@@ -51,7 +51,7 @@ def test_a_definition_has_one_page_at_both_addresses(yard, pages, kind):  # noqa
         assert f'href="{at_of(kind, did)}/edit"' in page.partition('id="definition"')[0]              # a change to it, beside its title
         assert f'action="/records/{type_of(kind)}/{did}/comments"' in page and 'href="?tab=history#tabs"' in page
         assert "You may read this record but not change it" not in page
-        assert page.partition('class="crumbs"')[2].partition("</nav>")[0].count("<a ") == 1 and f'<li><a href="{at_of(kind, did).rpartition("/")[0]}">' in page
+        assert page.partition('class="crumbs"')[2].partition("</nav>")[0].count("<a ") == 2 and f'<li><a href="{at_of(kind, did).rpartition("/")[0]}">' in page
     assert content(was) == content(record)
 
 

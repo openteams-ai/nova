@@ -20,6 +20,7 @@ from .. import export as exportmod
 from .. import defaults, drawings, keep, keylinks, listing, pictures, places, schema, specifications, visibility
 from .. import screens as screensmod
 from .. import query as querymod, query_help
+from ..setup_space import SETUP_REF, SETUP_TYPE, is_setup_type
 from .. import naming
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, LockOutNeeded, NotFound
@@ -2077,7 +2078,8 @@ class RecordPages:
     def page_record_types(self, req):
         me, hub = req["me"], self.hub
         rows: list[str] = []
-        rts = hub.record_types()
+        novas = hub.definition_types()   # they are on Setup's own page, which is listed
+        rts = {t: rt for t, rt in hub.record_types().items() if t not in novas}
         under: dict[str | None, list[str]] = {}  # each type under the nearest of the hub's types above it
         for t, rt in rts.items():
             up = next((a for a in rt.ancestors if a in rts and a not in schema.bases()), None)
@@ -2118,6 +2120,8 @@ class RecordPages:
 
     def page_records(self, req, rtype):
         me, hub = req["me"], self.hub
+        if rtype == SETUP_TYPE and hub.setup_type() is not None:  # there is one
+            raise self._redirect(f"/records/{SETUP_REF}")
         rt = hub.record_type(rtype)
         people = is_member_type(rt)
         if hub.accounts_only(rtype):  # members with no records of their own: the team
@@ -3642,8 +3646,8 @@ class RecordPages:
                 + (f'<table class="kv">{rows}</table>' if rows else "") + file + '</section>')
 
     def _holds_others(self, rt) -> bool:
-        """Whether a record of this type is there for what it holds: a space, a folder, a template or a package. That is its content."""
-        return rt.id in self.hub.space_types() or bool(rt.package) or self.hub.is_a(rt.id, "Folder")
+        """Whether a record of this type is there for what it holds: a space, Setup, a folder, a template or a package. That is its content."""
+        return rt.id in self.hub.space_types() or is_setup_type(rt) or bool(rt.package) or self.hub.is_a(rt.id, "Folder")
 
     def _linked_file(self, rt, f) -> bool:
         """Whether a file is a link among the record's details, with no frame at the top of its page and no box while there is none: one
@@ -4141,7 +4145,8 @@ class RecordPages:
             if says:   # a definition's record: what it says is its content
                 belongs.insert(0, f'<section class="definition-says" id="definition" aria-label="What it says">{says.body}</section>')
             under = hub.under(me, ref)
-            section, beneath = self.under_section(req, me, rt, rec, ref, under, contents=container, drawn=drawn, read=read)
+            section, beneath = (self.setup_contents(me), set(under.refs)) if ref == SETUP_REF else self.under_section(
+                req, me, rt, rec, ref, under, contents=container, drawn=drawn, read=read)
             belongs.append(section)   # what is under it: for a space, a folder, a template or a package, its content
             belongs.append(self.listed_section(req, me, ref))   # and what a space lists beside that
             listed_here |= beneath

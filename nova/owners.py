@@ -13,6 +13,7 @@ import re
 
 from . import schema, shown as shownmod, specifications
 from .natural import natural_key
+from .setup_space import is_setup_type
 from .store import ASC
 
 
@@ -702,10 +703,11 @@ class OwnersMixin:
         """The types whose records are spaces, as each says itself (``"space": true``), whether or not anything here can be
         kept in one yet. The list of a space type is drawn as an outline (``outline``). So are the owners of a tree of pages that are not in
         the tree themselves, as a type's ``navigator`` says them (``_navigator_spaces``): a type written before there was the
-        key. No type is named here."""
+        key. No type is named here. Setup (``nova/setup_space.py``) is none of them: nobody works in it, chooses it for a record or gives it
+        specifications, so nothing that is offered of spaces has it."""
         def work():
             types = self.record_types()
-            out = [t for t, rt in types.items() if rt.space and not rt.abstract]
+            out = [t for t, rt in types.items() if rt.space and not rt.abstract and not is_setup_type(rt)]
             for t, rt in types.items():
                 if rt.abstract or rt.part_of or not rt.owner or not (rt.navigator or {}).get("says_tops"):
                     continue

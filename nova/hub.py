@@ -90,8 +90,9 @@ from .drawings import DRAWINGS_OPEN
 from . import specifications
 from .groups import GROUPS_SEEN, GroupsMixin
 from .people import MEMBER_TYPE, MEMBERS_SEEN, PeopleMixin, is_member_type
+from .setup_space import SETUP_SEEN, SETUP_TYPE, SetupSpaceMixin, is_setup_type
 from .definition_drafts import DefinitionDraftsMixin
-from .definition_records import SETUP_SEEN, DefinitionRecordsMixin, is_definition_type
+from .definition_records import DefinitionRecordsMixin, is_definition_type
 from .deletion import DeletionMixin
 from .pull_back import PullBackMixin
 from .revisions import DropRevisionMixin
@@ -390,7 +391,7 @@ class _OutsideCalls:
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin, OrderMixin,
           RetypeMixin, HandOverMixin, TypeHandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, AccessEditMixin,
           DeletionMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, PullBackMixin, AssigneesMixin, AgentDraftsMixin, ReportersMixin, UnderMixin, SpaceListsMixin,
-          upgrades.UpgradesMixin, PackageHistoryMixin, DefinitionRecordsMixin, DefinitionDraftsMixin):
+          upgrades.UpgradesMixin, PackageHistoryMixin, SetupSpaceMixin, DefinitionRecordsMixin, DefinitionDraftsMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None, database: Store | None = None):
@@ -3798,7 +3799,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Whether a tuple is one a pack's access keys give (``_grant_tuples``), not a membership, a sponsor or a
         starter: a scheme's or an organization's power, or an exit's taker, given to a group. That everyone sees the
         groups, the members and the definitions, and writes drawings and specifications, is Nova's own (``groups.GROUPS_SEEN``,
-        ``people.MEMBERS_SEEN``, ``definition_records.SETUP_SEEN``, ``drawings.DRAWINGS_OPEN``, ``specifications.OPEN``)."""
+        ``people.MEMBERS_SEEN``, ``setup_space.SETUP_SEEN``, ``drawings.DRAWINGS_OPEN``, ``specifications.OPEN``)."""
         return bool(_group_of(t[2]) is not None and tuple(t) not in (GROUPS_SEEN, MEMBERS_SEEN, SETUP_SEEN, *DRAWINGS_OPEN, *specifications.OPEN) and (
             (t[0].startswith("scheme:") and t[1] in SCHEME_RELATIONS.values())
             or (t[0] == "organization:main" and t[1] in ("policy_owner", "member_admin", "break_glass"))
@@ -7049,10 +7050,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def kept_record_refusal(self, rt, what: str = "made") -> str | None:
         """Why nobody makes, converts or deletes a record of the type by hand, or None: Nova keeps the records of members
-        (``nova/people.py``) and of definitions (``nova/definition_records.py``) itself."""
+        (``nova/people.py``) and of definitions (``nova/definition_records.py``) itself, and the space they are in (``nova/setup_space.py``)."""
         if is_definition_type(rt):
             return self.definition_record_refusal(rt, what)
+        if is_setup_type(rt):
+            return self.setup_refusal(rt, what)
         return self.member_record_refusal(rt, what) if is_member_type(rt) else None
+
+    @staticmethod
+    def _nova_writes(rt) -> bool:
+        """Whether nobody but Nova writes records of the type at all: the definitions' and the space Setup (a member's has fields people fill)."""
+        return is_definition_type(rt) or is_setup_type(rt)
+
+    def fixed_types(self) -> list[str]:
+        """The record types that are Nova's own from end to end, which nobody changes: no list of the organization's own types has them."""
+        return [*self.definition_types(), *([SETUP_TYPE] if self.setup_type() is not None else [])]
 
     def _creatable(self, rtype: str) -> schema.RecordType:
         """A type records are created as: one of this organization's, not abstract (its records are of the types under
@@ -7094,7 +7106,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def may_write(self, member: dict, rtype: str) -> bool:
         return self.allowed(member, "edit", ("type", rtype)) and self.writes_directly(member) \
-            and not is_definition_type(self.record_type(rtype))
+            and not self._nova_writes(self.record_type(rtype))
 
     def may_create(self, member: dict, rtype: str) -> bool:
         """Whether the member may make a record of the type by hand, so a page offers New for it and MCP a create
@@ -7547,7 +7559,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def types_kept_apart(self) -> list[str]:
         """The types a search of everything leaves out, which are listed when they are asked for by type: people are found as people
         (their account), not a second time as records, and how the organization works is not among what it works on."""
-        return [*([MEMBER_TYPE] if self.member_record_type() is not None else []), *self.definition_types()]
+        return [*([MEMBER_TYPE] if self.member_record_type() is not None else []), *self.fixed_types()]
 
     def _listed_where(self, member: dict | None, kin: list[str] | None, match: dict | None, aside: bool) -> dict | None:
         """The database condition of a member's list, search or count: what is in their reach (``reach_filter``) and,
@@ -10271,6 +10283,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ``origin`` (``{step, edge}``) says which step, on which edge, made it. ``imported`` (``{import, row}``): an
         import made it, from that row of its file (``importer``); its event says so."""
         rt = self._creatable(rtype)
+        if why := self.automation_refusal(rt, member, run_id):
+            raise Denied(why)
         rtype = rt.id   # (asked for by the id it had before a module renamed it: one of the type it is now)
         if rt.made_by and not self._made_by_its_workflow(member, rt, run_id):  # only its workflow makes one
             one = schema.a_an(schema.mid_sentence(rt.label))
@@ -10703,8 +10717,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if member.get("kind") != "automation" and _signature is None and _commented is None and not is_member_type(rt):
             self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id or (_screen[1] if _screen else None),
                                 action=self._move_list(rt, data) if _moved else "edit")   # a move of the record is the Move list's
-        if is_definition_type(rt):   # whoever writes, a workflow too (nova/definition_records.py)
-            raise Denied(self.definition_record_refusal(rt, "changed"))
+        if self._nova_writes(rt):   # whoever writes, a workflow too (nova/definition_records.py)
+            raise Denied(self.kept_record_refusal(rt, "changed"))
+        if why := self.automation_refusal(rt, member, run_id):
+            raise Denied(why)
         words = self._file_words(rt, data)  # a file's words, read before the transaction
         if hooks.commits(self.pack) and rt.lifecycle and schema.first(data, rt.lifecycle["path"]) is not None:
             was = self.records.read(rtype, rid)
@@ -13042,7 +13058,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise exc from None
         problems += [p for p in self._block_problems(wf, approving=approving) if p not in problems]
         problems += [p for p in self._own_action_problems(wf) if p not in problems]
-        problems += self.definition_use_problems(wf)
+        problems += self.setup_use_problems(wf)
         if not legacy:
             problems += [p for p in leads_back(wf.shape or {}) if p not in problems]
             problems += self._own_id_problems(wf.id)

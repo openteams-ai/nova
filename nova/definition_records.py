@@ -23,15 +23,15 @@ from __future__ import annotations
 
 from . import remarks, schema
 from .groups import HUB
+from .setup_space import SCHEME, SETUP_REF, SETUP_TYPE
 from .store import ASC, DESC
 
 BASE = "Definition"                # the core base type of them all
-SCHEME = "access-setup"            # who may view them: everyone, which is people, as every page of a definition is open to every member
-SETUP_SEEN = (f"scheme:{SCHEME}", "viewer", "group:everyone#member")   # Nova's own entry: no overlay gives it or takes it away
 DRAFT, REVIEW, IN_FORCE, RETIRED = "draft", "review", "in-force", "retired"
 NOT_KEPT = ("view",)
 WORDS = {"type": ("Record type", "Record types"), "action": ("Own action", "Own actions")}   # a kind whose id is not what it is called
 KEPT = ("status", "name", "about", "version", "proposed", "module")   # what the versions say
+KEPT_IN = schema.OWNER_FIELD       # and where it is kept: in Setup (nova/setup_space.py)
 # where a definition stands. Nothing but its versions moves it (``by`` the workflow: no person's page offers a move), and it stays there
 LIFECYCLE = {
     "field": "status", "states": [DRAFT, REVIEW, IN_FORCE, RETIRED], "initial": DRAFT, "terminal": [RETIRED],
@@ -50,14 +50,16 @@ def type_of(kind: str) -> str:
     return f"{kind.capitalize()}{BASE}"
 
 
-def type_source(kind: str, key: str) -> str:
-    """The text of the type a kind's records are of, in the one layout every definition is written in."""
+def type_source(kind: str, key: str, in_setup: bool = True) -> str:
+    """The text of the type a kind's records are of, in the one layout every definition is written in. ``in_setup``: they are kept in the
+    space Setup, unless the organization has none."""
     label, plural = WORDS.get(kind) or (kind.capitalize(), schema.plural_of(kind.capitalize()))
     about = schema.a_an(schema.mid_sentence(label))
     return remarks.dumps({
         "remark": ["The records Nova keeps of the organization's definitions (``nova/definition_records.py``). The type is Nova's own:",
                    "nobody changes it, and nobody makes, changes or deletes a record of it by hand."],
         "id": type_of(kind), "label": label, "plural": plural, "extends": BASE, "scheme": SCHEME, "title": "{name}",
+        **({"owner": [SETUP_TYPE]} if in_setup else {}),
         "key": key,   # said nowhere a person reads: a definition is named by its name (``key_shown``)
         "summary": f"{about[:1].upper()}{about[1:]} the organization runs by.",
         "order": 920,
@@ -125,13 +127,10 @@ class DefinitionRecordsMixin:
 
     # ------------------------------------------------------------------ the types
     def _definition_types_ready(self, actor: dict) -> None:
-        """The types, their scheme and who views them, in force: made once, and Nova's own text put right when it moved on."""
+        """The space they are kept in (its scheme is theirs too) and the types, in force: made once, and Nova's own text put right when it
+        moved on."""
         table, col = self.KINDS["type"]
-        if self.db.data_classes.get(SCHEME) is None:
-            self.db.data_classes.insert({"_id": SCHEME, "id": SCHEME, "name": "Setup",
-                                         "description": "How the organization works: its workflows, record types and other definitions.",
-                                         "module": "", "made_by": None})
-        self.authz.write([SETUP_SEEN])
+        self._setup_space_ready(actor)
         have: dict[str, dict] = {}   # each type's version in force, else any (it had a type of its own by that id, and retired it)
         for r in self.db[table].find({col: {"$in": [type_of(k) for k in self._kinds_kept()]}}):
             if r[col] not in have or r["status"] == "active":
@@ -139,13 +138,16 @@ class DefinitionRecordsMixin:
         for kind in self._kinds_kept():
             tid, row = type_of(kind), have.get(type_of(kind))
             if row is not None and row["status"] == "active" and is_definition_type(self.record_type(tid)) and row["source"] != (
-                    src := type_source(kind, self.record_type(tid).key)):
+                    src := self._definition_type_source(kind, self.record_type(tid).key)):
                 self._put_version(actor, "type", tid, src, "Kept in step with Nova", "", None, "type.upgraded")
         new = [k for k in self._kinds_kept() if type_of(k) not in have]
         for kind, key in self._free_definition_keys(new).items():   # put in together: after each one, every type would be read again
-            self._install_put(actor, "", None, "type", type_of(kind), type_source(kind, key), type_of(kind), new=True)
+            self._install_put(actor, "", None, "type", type_of(kind), self._definition_type_source(kind, key), type_of(kind), new=True)
         if new:
             self._defs_reset()
+
+    def _definition_type_source(self, kind: str, key: str) -> str:
+        return type_source(kind, key, in_setup=self.setup_type() is not None)
 
     def _free_definition_keys(self, kinds: list[str]) -> dict[str, str]:
         """A key for the type of each kind: the first of the kind's own that no type, record or organization code here has, nor another of
@@ -170,10 +172,17 @@ class DefinitionRecordsMixin:
         kind = next((k for k in self._kinds_kept() if type_of(k) == rt.id), None)
         if kind is None:
             return [f"extends: Nova keeps the records of definitions itself: no other type is under {BASE}"]
-        own, row = remarks.meaning(rt.source), self._active_row("type", rt.id)
-        if own in (remarks.meaning(type_source(kind, rt.key)), remarks.meaning(row["source"]) if row else None):
+        if self.definition_type_ours(rt):
             return []
         return [f"{rt.id}: it is Nova's own type for the records of definitions, and nobody changes it"]
+
+    def definition_type_ours(self, rt: schema.RecordType) -> bool:
+        """Whether the text of a type of the definitions' records is Nova's own, or as it is in force."""
+        kind = next((k for k in self._kinds_kept() if type_of(k) == rt.id), None)
+        if kind is None:
+            return False
+        own, row = remarks.meaning(rt.source), self._active_row("type", rt.id)
+        return own in (remarks.meaning(self._definition_type_source(kind, rt.key)), remarks.meaning(row["source"]) if row else None)
 
     # ------------------------------------------------------------------ keeping them in step
     def _definitions_written(self, written: set[str]) -> None:
@@ -186,7 +195,7 @@ class DefinitionRecordsMixin:
     def _definitions_behind(self, kinds: list[str]) -> list[tuple[str, str, dict, dict | None, str | None]]:
         """The definitions of these kinds whose record isn't there or says something else than their versions: each its kind and id, what
         the record should say, what it says now, and who wrote the version it is named from."""
-        types = self.definition_types()
+        types, home = self.definition_types(), {KEPT_IN: SETUP_REF} if self.setup_type() is not None else {}
         kinds = [k for k in kinds if type_of(k) in types]
         kept: dict[str, dict[str, dict]] = {k: {} for k in kinds}
         if kinds:
@@ -197,7 +206,7 @@ class DefinitionRecordsMixin:
             (table, col), have = self.KINDS[kind], kept[kind]
             versions: dict[str, list[dict]] = {}
             for r in self.db[table].find({}, fields=[col, "version", "status", "module", "author"]):
-                if kind != "type" or r[col] not in types:   # the types of these very records have none
+                if kind != "type" or r[col] not in types and not (home and r[col] == SETUP_TYPE):   # the types of these very records have none
                     versions.setdefault(r[col], []).append(r)
             stands = {did: standing(rows) for did, rows in versions.items()}
             texts = {r[col]: r["source"] for r in self.db[table].find(
@@ -209,8 +218,8 @@ class DefinitionRecordsMixin:
                     by = next(r["author"] for r in versions[did] if r["version"] == said["shown"])
                 else:   # its versions are under another id now (nova/handover.py): this one stays, retired, with what was said on it
                     said, by = {**now, "status": RETIRED, "version": None, "proposed": None}, None
-                want = {k: said.get(k) for k in KEPT if said.get(k) not in (None, "")}
-                if now is None or want != {k: now[k] for k in KEPT if now.get(k) not in (None, "")}:
+                want = {**{k: said.get(k) for k in KEPT if said.get(k) not in (None, "")}, **home}
+                if now is None or want != {k: now[k] for k in (*KEPT, KEPT_IN) if now.get(k) not in (None, "")}:
                     out.append((kind, did, want, now, by))
         return out
 
@@ -225,7 +234,7 @@ class DefinitionRecordsMixin:
             old = [(kind, did, want, now) for kind, did, want, now, _ in behind if now is not None]
             for kind, did, want, now in old:
                 rt = self.record_type(type_of(kind))
-                rec = self.records.update(rt.id, did, {**{k: v for k, v in now.items() if k not in KEPT}, **want})
+                rec = self.records.update(rt.id, did, {**{k: v for k, v in now.items() if k not in (*KEPT, KEPT_IN)}, **want})
                 self._write_version(rt, rec, HUB, None)
                 if self.following.following_ids(f"{rt.id}/{did}", rec):
                     self._tell_who_follows(kind, did, f"{rt.id}/{did}", rec)
@@ -261,7 +270,8 @@ class DefinitionRecordsMixin:
 
     def definition_record_problems(self) -> list[str]:
         """The records that say something else than the definitions do: somebody wrote one around Nova (``verify``)."""
-        return [f"the record {type_of(kind)}/{did} does not say what the {kind} {did} does: the next start of Nova puts it right"
+        return self.setup_space_problems() + [
+            f"the record {type_of(kind)}/{did} does not say what the {kind} {did} does: the next start of Nova puts it right"
                 for kind, did, *_ in self._definitions_behind(self._kinds_kept())]
 
     # ------------------------------------------------------------------ who changes one
@@ -269,20 +279,6 @@ class DefinitionRecordsMixin:
         """Why nobody makes, changes, converts or deletes a definition's record."""
         return (f"the record of {schema.a_an(schema.mid_sentence(rt.label))} is not {what} by hand: Nova keeps it as the definition's versions "
                 f"say, and those change only by a proposal that a second policy owner approves")
-
-    def definition_use_problems(self, wf) -> list[str]:
-        """What a workflow may not have to do with the definitions' records: nothing the organization automates runs on them or
-        changes them, or a workflow could change how workflows work."""
-        types, out = self.definition_types(), []
-        rule = "they change only by a proposal that a second policy owner approves"
-        for tid, where in ((wf.record, "record"), ((wf.event or "").partition(":")[2], "trigger.event"), (wf.for_each, "trigger.for_each")):
-            if tid in types or tid == BASE:
-                out.append(f"{where}: no workflow is about definitions ({tid}): {rule}")
-        for s in [*wf.steps, *wf.on_cancel]:
-            for v in (s.params or {}).values() if (s.action or "").startswith("record.") else ():
-                if isinstance(v, str) and v.partition("/")[0] in types:
-                    out.append(f"step {s.id}: {s.action} works on no definition ({v}): {rule}")
-        return out
 
     # ------------------------------------------------------------------ its history
     ACTS = {"drafted": "Draft begun", "draft_dropped": "Draft dropped", "proposed": "Proposed", "approved": "Approved", "installed": "Installed", "upgraded": "Upgraded", "extended": "Added to by a module",

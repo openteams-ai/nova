@@ -8,10 +8,11 @@ import pytest
 
 from conftest import M
 from nova import defaults, importer, mcp, query, remarks, schema, views_access
-from nova.definition_records import (BASE, SETUP_SEEN, DefinitionRecordsMixin, called, keys, standing, type_of, type_source)
+from nova.definition_records import BASE, DefinitionRecordsMixin, called, keys, standing, type_of, type_source
 from nova.groups import HUB
 from nova.hub import Denied, Hub, Invalid
 from nova.people import member_type_source
+from nova.setup_space import SETUP_SEEN
 from nova.workflows import DefinitionError
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard: una and finn own policy; bo and mel do not)
 
@@ -52,7 +53,7 @@ def test_each_kind_of_definition_has_a_type_of_novas_own(kind):
     assert rt.id == type_of(kind) and rt.is_a(BASE) and rt.label and rt.plural != rt.label
     assert rt.lifecycle["states"] == ["draft", "review", "in-force", "retired"] and rt.lifecycle["terminal"] == ["retired"]
     assert {t["by"] for t in rt.lifecycle["transition"]} == {"workflow"}   # no page offers a person one of its moves
-    assert DefinitionRecordsMixin.definition_type_problems(desk(kind), rt) == []
+    assert desk(kind).definition_type_problems(rt) == []
 
 
 def test_a_type_takes_a_key_of_its_own():
@@ -60,8 +61,10 @@ def test_a_type_takes_a_key_of_its_own():
 
 
 def desk(*kinds):
-    """What the rules on the types ask of a hub: the kinds of definition, and no version of theirs in force."""
-    return SimpleNamespace(_kinds_kept=lambda: list(kinds), _active_row=lambda *_: None)
+    """What the rules on the types ask of a hub: the kinds of definition, that there is a Setup, and no version of theirs in force."""
+    at = DefinitionRecordsMixin()
+    at._kinds_kept, at._active_row, at.setup_type = lambda: list(kinds), lambda *_: None, lambda: True
+    return at
 
 
 @pytest.mark.parametrize("more, word", [
@@ -69,8 +72,8 @@ def desk(*kinds):
     ({"id": "DeskDefinition"}, "no other type is under")])
 def test_nobody_changes_a_type_of_novas_or_puts_another_beside_it(more, word):
     rt = schema.parse(json.dumps({**json.loads(type_source("workflow", "DEFW")), **more}))
-    assert word in " ".join(DefinitionRecordsMixin.definition_type_problems(desk("workflow"), rt))
-    assert DefinitionRecordsMixin.definition_type_problems(desk("workflow"), schema.parse(member_type_source())) == []
+    assert word in " ".join(desk("workflow").definition_type_problems(rt))
+    assert desk("workflow").definition_type_problems(schema.parse(member_type_source())) == []
 
 
 # ------------------------------------------------------------------------------------------ the store's part of it
@@ -135,7 +138,7 @@ def test_every_definition_in_force_has_a_record_with_its_id(yard):  # noqa: F811
             assert hub.record_type(tid) is None and ids
             continue
         have = {r["id"] for r in hub.search_records(M(hub, "mel"), tid, limit=500)}
-        assert have == ids - set(hub.definition_types()), kind
+        assert have == ids - set(hub.fixed_types()), kind
     assert says(hub) == ("in-force", 1, None, "Yard job") and says(hub, "TypeDefinition/Haulout")[0] == "in-force"
     assert rec(hub)["about"] == remarks.loads(hub.workflow("yard-job")[1]["source"])["summary"]
     assert hub.sync_definition_records() == {"made": [], "changed": []}   # and nothing more to do

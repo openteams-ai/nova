@@ -28,6 +28,7 @@ from dataclasses import replace
 from . import schema
 from . import views as viewmod
 from .definition_records import is_definition_type
+from .setup_space import is_setup_type
 from .workflows import DefinitionError
 
 PREFIX = "base-"
@@ -168,7 +169,7 @@ def generate(catalog, stored: list[viewmod.View] | None = None) -> dict[str, vie
         if rt.abstract:
             continue
         # (the first two are listed with the team and the definitions with the setup, not in the sidebar)
-        if tid not in mine and not rt.is_a("Group") and not rt.is_a(schema.MEMBER_BASE) and not is_definition_type(rt):
+        if tid not in mine and not rt.is_a("Group") and not rt.is_a(schema.MEMBER_BASE) and not is_definition_type(rt) and not is_setup_type(rt):
             add(_list(catalog, rt))
         base = schema.tree_base(rt)
         if base is not None:
@@ -178,7 +179,7 @@ def generate(catalog, stored: list[viewmod.View] | None = None) -> dict[str, vie
         elif rt.parent and tid not in mine:
             add(_tree(catalog, rt))
         for owner, f in owners(catalog, rt):
-            if tid not in mine:
+            if tid not in mine and not is_setup_type(catalog.record_type(owner)):   # (its page lists what it holds itself)
                 add(_owned(catalog, rt, owner, f))
     catalog._defs[key] = (seen[0], seen[1], out)
     return out

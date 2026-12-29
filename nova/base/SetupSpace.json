@@ -1,0 +1,27 @@
+{
+  "remark": [
+    "Core base type: the one space that holds how the organization works. Nova makes it with the organization (``nova/setup_space.py``)",
+    "and keeps in it a record of each definition the others run by. It is always there: nobody makes a second one, changes, empties,",
+    "hides or deletes it, and nothing the organization automates runs on what it holds."
+  ],
+  "id": "SetupSpace",
+  "label": "Setup",
+  "abstract": true,
+  "extends": "Record",
+  "summary": "The space that holds how the organization works.",
+  "title": "{name}",
+  "layout": "record",
+  "field": [
+    {
+      "name": "name",
+      "label": "Name",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "about",
+      "label": "What it is for",
+      "type": "text"
+    }
+  ]
+}
