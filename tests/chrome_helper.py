@@ -203,17 +203,36 @@ class _DevTools:
         one, self.buffer = self.buffer.split(b"\0", 1)
         return json.loads(one)
 
-    def call(self, method: str, params: dict | None = None, session: str | None = None) -> dict:
+    def _send(self, method: str, params: dict | None, session: str | None) -> int:
         self.n += 1
         message = {"id": self.n, "method": method, "params": params or {}, **({"sessionId": session} if session else {})}
         os.write(self.out, json.dumps(message).encode() + b"\0")
+        return self.n
+
+    def call(self, method: str, params: dict | None = None, session: str | None = None) -> dict:
+        n = self._send(method, params, session)
         while True:
             got = self._read(method)
-            if got.get("id") == self.n:
+            if got.get("id") == n:
                 if "error" in got:
                     pytest.fail(f"Chrome: {method}: {got['error'].get('message')}", pytrace=False)
                 return got.get("result") or {}
             self.events.append(got)
+
+    def draw(self, tab: str) -> None:
+        """Draws a frame of the page in ``tab``, by asking for a picture of it. Of a page that is being left (a link was
+        clicked, a form was sent) Chrome never makes that picture, once the next page has taken its place: it answers that
+        the page is not the active one, or not at all. Then there is nothing left to draw, and the next page is there."""
+        n = self._send("Page.captureScreenshot", None, tab)
+        while True:
+            got = self._read("a frame of the page")
+            if got.get("id") == n:
+                if "error" in got and got["error"].get("message") != "Not attached to an active page":
+                    pytest.fail(f"Chrome: no frame of the page: {got['error'].get('message')}", pytrace=False)
+                return
+            self.events.append(got)
+            if got.get("method") == "Page.frameNavigated" and got.get("sessionId") == tab and not got["params"]["frame"].get("parentId"):
+                return
 
     def event(self, method: str, where=lambda p: True) -> dict:
         while True:

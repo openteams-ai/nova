@@ -54,8 +54,10 @@ class Driven:
 
     def at(self, selector: str, dx: float = 0.5, dy: float = 0.5) -> tuple[float, float]:
         """A point of the element ``selector`` (its middle, unless said), after it is brought into sight: clear of the bar
-        that sticks at the foot of the page."""
+        that sticks at the foot of the page. A person points at what is drawn: what the page has put off to its next frame (its
+        tables laid out for a phone, say) is done first, or it would move from under the finger."""
         self.until(f"document.querySelector({json.dumps(selector)})")
+        self.settle()
         x, y = self.run(f"(() => {{ const n = document.querySelector({json.dumps(selector)}), point = () => {{ const r = "
                         f"n.getBoundingClientRect(); return [r.left + r.width * {dx}, r.top + r.height * {dy}]; }}; "
                         "n.scrollIntoView({block: 'nearest'}); const over = document.elementFromPoint(...point()); "
@@ -70,7 +72,7 @@ class Driven:
     def settle(self) -> None:
         """Draws a frame. Headless Chrome draws none of its own, and input can wait for one (as a dialog's close event
         does), so what follows would run before the page had what was just done."""
-        self.call("Page.captureScreenshot")
+        self.chrome.draw(self.tab)
 
     def click(self, selector: str | tuple) -> None:
         x, y = self.at(selector) if isinstance(selector, str) else selector
