@@ -6,14 +6,23 @@ it) that does not end in ``0``. ``between(a, b)`` is a rank that sorts after ``a
 no record above; ``b`` None: none below), the midpoint of the two, so a record dropped between two others needs
 nothing else rewritten. The strings grow only where a place is split again and again.
 
-This is fractional indexing, as in the well-known write-ups of it; a field with ``rank = true`` holds one
-(``schema.rank_field``) and ``Hub.place_record`` writes it.
+This is fractional indexing, as in the well-known write-ups of it. Ranks are kept in two places, and neither writes the other:
+
+* **the order of a list**: a field of a type with ``rank = true`` (``schema.rank_field``), one order over every record of the
+  type's family. It is content, so ``Hub.place_record`` makes a version;
+* **the order under a parent**: every record under another has one, whatever its type, with no field to add. It is part of the
+  record's place, beside its owner and parent, so ``Hub.place`` makes no version. It is kept in the record's ``meta``
+  (``rank``: ``{"in": the parent, "at": the rank}``), where its version and key are, which no write of the record's own reaches.
+  A parent nobody has put in order has none, and its records are read by title (``Hub.in_order``, the one function that
+  puts records in order; a query sorts by ``AT``).
 """
 
 from __future__ import annotations
 
 DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-MAX_LENGTH = 120  # a rank this long was split too often: the records around it are given places again by hand
+MAX_LENGTH = 120  # a rank this long was split too often: the records around it are given places again
+IN, AT = "data.meta.rank.in", "data.meta.rank.at"  # where the database keeps a record's rank under its parent
+_STEP = 3  # the digits ``after`` counts in: 62 ** 3 places, half of them left free by ``spread``
 
 
 def valid(rank) -> bool:
@@ -50,3 +59,42 @@ def _mid(a: str, b: str | None) -> str:
     if b and len(b) > 1:
         return b[:1]
     return DIGITS[da] + _mid(a[1:], None)
+
+
+def after(a: str) -> str:
+    """A rank after ``a`` with nothing below it, for a record that comes last: one step on, not halfway to the end, so that a
+    thousand added one after the other keep short ranks."""
+    n = _number((a + DIGITS[0] * _STEP)[:_STEP]) + 1
+    return _digits(n, _STEP) if n < len(DIGITS) ** _STEP else between(a, None)
+
+
+def spread(n: int) -> list[str]:
+    """``n`` ranks in order, evenly apart over the lower half: room between each two, and after the last."""
+    width = 1
+    while len(DIGITS) ** width // 2 < (n + 1) * len(DIGITS):
+        width += 1
+    half = len(DIGITS) ** width // 2
+    return [_digits((i + 1) * half // (n + 1), width) for i in range(n)]
+
+
+def under(rec: dict | None, parent: str | None) -> str | None:
+    """The place of ``rec`` among the records under ``parent`` (``Type/id``), or None: it has been given none there. A rank it was
+    given under another parent says nothing here."""
+    kept = ((rec or {}).get("meta") or {}).get("rank") or {}
+    here = parent and str(kept.get("in") or "").partition("/")[2] == parent.partition("/")[2]
+    return kept["at"] if here and valid(kept.get("at")) else None
+
+
+def _number(digits: str) -> int:
+    n = 0
+    for d in digits:
+        n = n * len(DIGITS) + DIGITS.index(d)
+    return n
+
+
+def _digits(n: int, width: int) -> str:
+    out = ""
+    for _ in range(width):
+        n, d = divmod(n, len(DIGITS))
+        out = DIGITS[d] + out
+    return out.rstrip(DIGITS[0])

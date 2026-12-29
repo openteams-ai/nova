@@ -96,6 +96,7 @@ class Names:
             if rt is not None and rt.owner:
                 up = rt.field(rt.parent) if rt.parent else None
                 a["to"] = self.record("to", a["to"], [*rt.owner["target"], *((up or {}).get("target") or [])])
+            a.update({k: self.record(k, a[k], ["*"]) for k in ("after", "before") if a.get(k)})
         elif what == "start":
             wf = hub.workflow(target)[0]
             if a.get("record"):

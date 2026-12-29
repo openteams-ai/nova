@@ -571,7 +571,8 @@ class OwnersMixin:
         the records out of their reach and those in the states a type's navigator hides or its lifecycle puts aside
         (``gone``), and a record whose owner
         they may not see is not shown. Spaces by title, then in each space and folder the folders first, each by
-        title (the numbers in it by value). None: the type is no space (``space_types``) or they may not read it."""
+        title (the numbers in it by value), or in the order somebody has given what is in it (``in_order``). None: the type is
+        no space (``space_types``) or they may not read it."""
         if space_type not in self.space_types() or not self.may_read(member, space_type):
             return None
         refof = lambda r: f"{r['resourceType']}/{r['id']}"
@@ -601,10 +602,9 @@ class OwnersMixin:
         for node, up in owned:
             if up in nodes and nodes[up] is not node:
                 nodes[up]["kids"].append(node)
-        folder = lambda n: not self.is_a(n["rec"]["resourceType"], "Folder")
 
         def settle(node: dict, seen: frozenset) -> int:
-            node["kids"].sort(key=lambda k: (folder(k), natural_key(self.title(k["rec"]))))
+            node["kids"] = self.in_order(node["kids"], self.folders_first, rec=lambda k: k["rec"])
             node["kids"] = [k for k in node["kids"] if k["ref"] not in seen]   # a loop no write lets in is cut, never looped on
             node["n"] = sum(1 + settle(k, seen | {k["ref"]}) for k in node["kids"])
             return node["n"]

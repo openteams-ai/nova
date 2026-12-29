@@ -236,6 +236,8 @@ INDEXES = {
                 ("type", "workflow"),   # the workflows a type's records follow: a list's status picker (list_states)
                 "words",
                 ("search_parts.c", "search_parts.w"),
+                {"fields": ["data.meta.rank.in", "data.meta.rank.at"],   # the order under a parent (nova/ranks.py)
+                 "partial": {"data.meta.rank.in": {"$exists": True}}},
                 {"fields": ["key"], "unique": True, "partial": {"key": {"$type": "string"}}},
                 {"fields": ["number", "number_of"], "unique": True, "partial": {"number_of": {"$type": "string"}}}],
     "office_drafts": [("ref", "field", "base"), ("ref", "working")],

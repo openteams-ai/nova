@@ -625,10 +625,14 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
             add({"name": "move_to_place", "title": "Move to another place",
                  "description": "Move a record to another place (a space, a folder, or a record it may sit under) it may be kept in. Where a record "
                                 "is kept is not part of what it says: a move makes no new version and changes nothing of its "
-                                "content, signatures, approvals or state. A place that does not take it refuses, in words.",
+                                "content, signatures, approvals or state. A place that does not take it refuses, in words. With "
+                                "after or before it is put in order among the records there, also where it already is.",
                  "inputSchema": _obj({"ref": {"type": "string", "pattern": REF_PATTERN, "description": "the record to move (Type/id)"},
                                       "to": {"type": "string", "pattern": REF_PATTERN,
-                                             "description": "the space, folder or record to keep it in (Type/id)"}}, ["ref", "to"]),
+                                             "description": "the space, folder or record to keep it in (Type/id)"},
+                                      "after": {"type": "string", "pattern": REF_PATTERN, "description": "the record there to put it right after (Type/id)"},
+                                      "before": {"type": "string", "pattern": REF_PATTERN, "description": "the record there to put it right before (Type/id)"}},
+                                     ["ref", "to"]),
                  "annotations": {**CHANGE, "title": "Move to another place"}, "_call": ("move_to_place", None)})
         sibs = sorted(o.id for o in _types(hub, sid) if o.id != rt.id and not o.abstract
                       and hub.root_of(o) == hub.root_of(rt) and hub.may_create(member, o.id))
@@ -1162,7 +1166,11 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         ref = hub.resolve_ref(a["ref"]) or a["ref"]
         if acting.is_model(member) and not acting.may_see_ref(hub, member, ref):
             raise NotFound(f"there is no {a['ref']}")
-        rec = hub.place(member, ref, a["to"])
+        beside = {k: a[k] for k in ("after", "before") if a.get(k)}
+        for name in beside.values():
+            if acting.is_model(member) and not acting.may_see_ref(hub, member, hub.resolve_ref(name) or name):
+                raise NotFound(f"there is no {name}")
+        rec = hub.place(member, ref, a["to"], **beside)
         rt = hub.record_type(rec.get("resourceType") or ref.split("/", 1)[0])
         return {**_summary(hub, rt, rec), "_text": f"{ref} is kept in {a['to']}"}
     if what == "delete":

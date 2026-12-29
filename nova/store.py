@@ -68,7 +68,7 @@ from datetime import datetime, timezone
 
 import gridfs
 import pymongo
-from pymongo import ReturnDocument
+from pymongo import ReturnDocument, UpdateOne
 from pymongo.errors import BulkWriteError, DuplicateKeyError, PyMongoError
 from pymongo.read_concern import ReadConcern
 from pymongo.write_concern import WriteConcern
@@ -439,6 +439,21 @@ class Collection:
 
     def set(self, _id, fields: dict) -> int:
         return self.update({"_id": _id}, {"$set": fields})
+
+    @_bumping
+    @_guarded
+    def set_each(self, fields: dict) -> int:
+        """``set`` of several documents, each its own fields (``{_id: fields}``), in one round trip. How many there were."""
+        if not fields:
+            return 0
+        with self.store.lock:
+            self.store._wrote(self.name, list(fields))
+            self.store._flush(self.name)
+            s = self.store.session()
+            before = list(self.c.find({"_id": {"$in": list(fields)}}, session=s)) if self.store.logging() else []
+            r = self.c.bulk_write([UpdateOne({"_id": i}, {"$set": f}) for i, f in fields.items()], ordered=False, session=s)
+            self.store._log(self.name, [(d["_id"], d) for d in before])
+            return r.matched_count
 
     @_bumping
     @_guarded
