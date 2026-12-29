@@ -72,7 +72,7 @@ def team(firm, monkeypatch):   # noqa: F811
     monkeypatch.setattr(internet, "fetch", firm.web.fetch)
     add_researcher(firm)
     space = space_page(firm)
-    firm.update_record(firm.member("priya"), f"DocumentSpace/{space['id']}", {**space, "reach_roles": list(firm._lib.config.WORK_ROLES)})
+    firm.update_record(firm.member("priya"), f"Space/{space['id']}", {**space, "reach_roles": list(firm._lib.config.WORK_ROLES)})
     return firm
 
 
@@ -220,7 +220,7 @@ def test_no_way_of_reading_nova_gives_the_researcher_the_company_s_or_the_analys
     run = run_of(team, ref, BATCH)
     iid = run["steps"]["research"]["item"]
     doc = next(d for d in team.records.search("Document", limit=None) if COMPANY in d["title"])
-    space = f"DocumentSpace/{space_page(team)['id']}"
+    space = f"Space/{space_page(team)['id']}"
     refs = [ref, f"Document/{doc['id']}", space, *(f"DocumentFolder/{f['id']}" for f in team.records.search("DocumentFolder", limit=None))]
 
     leaks = set()   # (when, the page or tool, the marked word it gave): all of them are told at once, at the end
@@ -569,7 +569,7 @@ def test_the_whole_review_given_when_a_topic_s_section_is_missing_never_holds_th
 
 # ================================================================================ an organization that upgrades
 def test_an_upgrade_lists_the_researcher_s_group_on_the_work_space_only_and_leaves_a_changed_list_alone(firm):   # noqa: F811
-    ref = f"DocumentSpace/{space_page(firm)['id']}"
+    ref = f"Space/{space_page(firm)['id']}"
     up = "sbir-2-researcher-reach"
 
     def again():

@@ -187,7 +187,7 @@ def test_a_module_that_no_longer_comes_with_nova_runs_is_listed_and_can_be_remov
     shutil.rmtree(mods / "kit")   # one the overlay requires, with the access classes the overlay names
     hub = Hub(state)
     assert _says(hub) == "version 1" and hub.pack_problem is None and not hub.module_problems
-    assert hub.modules_here() == ["kit", "pump"] and hub.offered_module("pump") is None
+    assert hub.modules_here() == ["kit", "pump", "spaces"] and hub.offered_module("pump") is None
     assert hub.module_other_version("pump")["words"] == "this Nova does not come with it: the copy the organization keeps runs"
     plan = hub.module_plan("pump")   # the one in force is what there is to look at
     assert plan["version"] == "1" and not plan["needs_review"] and not plan["changed"]
@@ -200,7 +200,7 @@ def test_a_module_that_no_longer_comes_with_nova_runs_is_listed_and_can_be_remov
     assert "this Nova does not come with it" in capsys.readouterr().out
     remove_module(hub, M(hub, "lee"), "pump", "not used")
     hub = Hub(state)
-    assert hub.installed_modules() == ["kit"] and not _copies(hub) and _copies(hub, "kit")   # nothing reads them
+    assert hub.installed_modules() == ["spaces", "kit"] and not _copies(hub) and _copies(hub, "kit")   # nothing reads them
     assert hub.records.read("Pump", made["id"])["name"] == "Bilge"
     with pytest.raises(Invalid, match="no module at pump"):
         hub.approve_module_code(M(hub, "lee"), "pump")

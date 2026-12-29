@@ -468,6 +468,9 @@
       }
     },
     "slug": {},
+    "space": {
+      "type": "boolean"
+    },
     "strict": {},
     "subject": {},
     "summary": {

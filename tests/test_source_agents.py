@@ -24,7 +24,7 @@ def team(monkeypatch):
 
 
 def page(hub, title, body, by=PRIYA):
-    """A draft document (controlled, kept in the first document space) whose text is its Word file."""
+    """A draft document (controlled, kept in the first space) whose text is its Word file."""
     return f"Document/{make_doc(hub, hub.member(by), {'title': title, 'words': body})['id']}"
 
 

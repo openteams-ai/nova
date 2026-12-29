@@ -21,7 +21,7 @@ from test_trial_apart import LONG, changed, told_from_memory
 
 OPEN = changed(CLIENT, members=None)              # every reader of its scheme may see every client
 MENDED = changed(PLAIN, summary="Can be read")
-LIMITED = {"scoped": {"Client": "people"}, "reaches all": False, "unreadable": ["Plain"]}
+LIMITED = {"scoped": {"Space": "people", "Client": "people"}, "clients are closed off": True, "unreadable": ["Plain"]}
 
 
 @pytest.fixture
@@ -60,8 +60,8 @@ def several(hub):
     return lambda: hub.approve_together(M(hub, "amara"), tid)
 
 
-APPROVALS = {one: {"scoped": {}, "reaches all": True, "unreadable": ["Plain"]},
-             several: {"scoped": {}, "reaches all": True, "unreadable": []}}
+APPROVALS = {one: {"scoped": {"Space": "people"}, "clients are closed off": False, "unreadable": ["Plain"]},
+             several: {"scoped": {"Space": "people"}, "clients are closed off": False, "unreadable": []}}
 both = pytest.mark.parametrize("proposed", APPROVALS, ids=lambda f: f.__name__)
 
 
@@ -157,7 +157,7 @@ def test_a_request_begun_before_an_approval_leaves_nothing_of_the_version_before
     hub.approve(M(hub, "amara"), "type", "Client", version)
     approved.set()
     asked.result(LONG)
-    assert [t["reaches all"] for t in every_thread(hub, liam, other)] == [False, False]
+    assert [t["clients are closed off"] for t in every_thread(hub, liam, other)] == [True, True]
 
 
 def test_a_reach_worked_out_while_a_type_is_approved_is_not_kept_after_it(hub, other, monkeypatch):
@@ -165,8 +165,8 @@ def test_a_reach_worked_out_while_a_type_is_approved_is_not_kept_after_it(hub, o
     liam, version = M(hub, "liam"), hub.propose("type", M(hub, "rana"), CLIENT)["version"]
     worked_out, approved, plan, mine = threading.Event(), threading.Event(), reach._plan, threading.get_ident()
 
-    def slow(types):
-        got = plan(types)
+    def slow(*of):
+        got = plan(*of)
         if threading.get_ident() != mine:
             worked_out.set()
             assert approved.wait(LONG)
@@ -177,5 +177,5 @@ def test_a_reach_worked_out_while_a_type_is_approved_is_not_kept_after_it(hub, o
     assert worked_out.wait(LONG)
     hub.approve(M(hub, "amara"), "type", "Client", version)
     approved.set()
-    assert asked.result(LONG) == {}  # it had asked before
-    assert [t["reaches all"] for t in every_thread(hub, liam, other)] == [False, False]
+    assert asked.result(LONG) == {"Space": "people"}  # it had asked before
+    assert [t["clients are closed off"] for t in every_thread(hub, liam, other)] == [True, True]

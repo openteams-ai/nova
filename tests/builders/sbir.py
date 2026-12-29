@@ -1,6 +1,6 @@
 """An organization doing SBIR work, for the tests of the sbir module: a test overlay on document control and the module
 (``ORG``: tests/packs/dunmarrow, an invented instrument maker), installed on its own, then what the work starts from: the
-SBIR groups given to the policy owners, the agencies, the two private SBIR document spaces, and the invented monthly summary
+SBIR groups given to the policy owners, the agencies, the two private SBIR spaces, and the invented monthly summary
 Word template, released by two different people. It makes no batch: the lead starts the month's. The data is invented, made
 for tests only; the SBIR stand-in (``tests/builders/sbir_standin.py``) is the topic feed the tests collect from, put in place of
 SBIR.gov's website by ``use_standin``.
@@ -150,7 +150,7 @@ def make_drafts(hub, actor: dict, cfg: dict, keepers: dict | None = None) -> lis
     wherever it is kept (found again, never made twice). ``keepers``: ``{"summary": member}``, who writes and
     keeps it; one not named is kept by the lead the settings name (when they are an active person) and written by ``actor``.
     Returns what was made, ``[{"kind", "ref", "title"}]``: [] when it is there already, or the space cannot be made."""
-    if hub.record_type("Document") is None or hub.record_type("DocumentSpace") is None:
+    if hub.record_type("Document") is None or hub.record_type("Space") is None:
         return []
     todo = [(kind, cfg[kind[1]]) for kind in KINDS if not candidates(hub, cfg[kind[1]])]
     if not todo:
@@ -160,7 +160,7 @@ def make_drafts(hub, actor: dict, cfg: dict, keepers: dict | None = None) -> lis
     except ValueError:
         return []
     lead = next((m for m in hub.members("person") if m["id"] == cfg.get("lead") and m.get("status") == "active"), None)
-    where = {"reference": f"DocumentSpace/{space['id']}"}   # directly in the space: owned by it, with no parent
+    where = {"reference": f"Space/{space['id']}"}   # directly in the space: owned by it, with no parent
     made = []
     for kind, title in todo:
         keeper = (keepers or {}).get(kind[0]) or lead
@@ -239,7 +239,7 @@ def _grant(hub, role: str, people: list[dict]) -> None:
 
 
 def ensure_document_space(hub, maker: dict, which: str = "space") -> str:
-    """One of the organization's SBIR document spaces, found or made by ``maker`` (a document controller): ``"space"`` is the one its
+    """One of the organization's SBIR spaces, found or made by ``maker`` (a document controller): ``"space"`` is the one its
     settings name for the work ("SBIR Documents" when they name none; each month's folders are made in it when the month's batch is
     opened, ``sbir_pages.month_folders``), ``"templates_space"`` the one the SBIR templates are kept in ("SBIR Templates"). Returns
     the space's ref. Both are private and list the SBIR roles."""
@@ -251,7 +251,7 @@ def ensure_document_space(hub, maker: dict, which: str = "space") -> str:
     else:
         # SBIR work is private, whatever space it was kept in before; the roles it lists are filled in only when it lists none
         pages.fill_roles(hub, maker, found)
-    return f"DocumentSpace/{found['id']}"
+    return f"Space/{found['id']}"
 
 
 def build(hub, pack=ORG) -> None:
@@ -297,7 +297,7 @@ def make(hub) -> None:
         cfg = lib.config.settings(hub)
     except ValueError:
         return
-    if not hub.record_type("DocumentSpace"):
+    if not hub.record_type("Space"):
         return
     people = [m for m in hub.members("person") if m.get("status") == "active"]
     owners = [m for m in people if hub.is_policy_owner(m)] or people[:1]
@@ -309,7 +309,7 @@ def make(hub) -> None:
     me = {"id": "pack:sbir-tests", "kind": "automation", "name": "Test set-up", "status": "active"}
     _agencies(hub, me, cfg, lead)
     maker = next(iter(_holders(hub, "document-controller")), None)
-    if maker is not None:   # the document space each batch and its submissions are kept in (a document controller makes a space)
+    if maker is not None:   # the space each batch and its submissions are kept in (a document controller makes a space)
         ensure_document_space(hub, maker)
         ensure_document_space(hub, maker, "templates_space")   # the private space the SBIR templates are kept in
     lib.pages.ensure_space(hub, me, cfg, lead["id"])   # the organization's SBIR space, when it names another: each month's batch goes in it

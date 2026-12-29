@@ -25,9 +25,9 @@ def _policy_in_force(h):
 
 
 def _document(h, keeper="chloe", title="Travel policy"):
-    space = next(r for r in h.records.search("DocumentSpace", limit=None) if r["name"] == SPACE)
+    space = next(r for r in h.records.search("Space", limit=None) if r["name"] == SPACE)
     rec = make_doc(h, h.member(keeper), {"title": title, "keeper": keeper, "words": "How we travel.",
-                                         "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
+                                         "owned_by": {"reference": f"Space/{space['id']}"}})
     return f"Document/{rec['id']}"
 
 

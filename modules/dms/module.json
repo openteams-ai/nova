@@ -128,12 +128,15 @@
       "32: the fill-in form is in words (a field's title, never its tag; what it holds or the template shows; where a value Nova filled",
       " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes."
     ],
-    "requires_core": "1.138",
+    "requires_core": "1.146",
     "id": "dms",
     "name": "Document control",
-    "version": "99",
+    "version": "100",
+    "requires": ["spaces"],
+    "hand_over": [{"to": "spaces", "types": {"DocumentSpace": "Space"}, "schemes": {"document-spaces": "spaces"}}],
     "replaces": ["dms-review"],
     "changes": [
+      "100: a space is a plain space, not a document space (#555). The type is the module spaces' now, which every organization has: install it first. The spaces become its records in place, with their numbers, links, versions, signatures and history, and a new one is numbered SPACE-1 and on. Who may see, make, change, delete and move a space is who could before. Old links and saved filters still work. Needs core 1.146.",
       "99: works with Collabora Online 26.04.7 as with the one before (#517). That version writes a presentation's comments in PowerPoint's newer form alone, and Nova reads it, so a person named with @ in one is still told, once; it gives the link of a mention back letter by letter, and an agent's reply still finds the comment it answers in a file that is open. Approve this version when Nova's Collabora is updated: until then, on 26.04.7, nobody is told of an @ in a presentation, and an agent's reply to an @ in an open Word file waits until the file is closed. No stored data changes.",
       "98: a document or a package is not sent for review or approved while a tracked change an agent made is still open in its file (#491): the gate dms-agent-changes-settled on those ways out. The refusal says how many are open, and the record's page says how many and whose. A person's own open changes are shown and hold nothing back. A document already in review with one is returned, not approved. Work under way keeps the workflow it began on. No stored data changes. Needs core 1.138.",
       "97: who has a record (#553). Every record has an assignee now, and these name theirs by the field they had for it: a document, a template and a package their Owner, a watched page who looks after it, a training record who reads it. No stored data changes. Needs core 1.136.",
@@ -225,8 +228,7 @@
       "kept by whoever started it, and goes through the usual review and release. It needs Collabora (NOVA_COLLABORA_URL or",
       "NOVA_COLLABORA_CONVERT_URL); without it the start is refused in words. New code (lib/templates.py) runs once reviewed."
     ],
-    "summary": "Controlled documents (policies, SOPs, forms) written as Word, Excel, PowerPoint or OpenDocument files, approved, reviewed yearly, read and signed by those who must; a released Word, Excel or PowerPoint template is filled into a new draft.",
-    "shortcuts": ["DocumentSpace"]
+    "summary": "Controlled documents (policies, SOPs, forms) written as Word, Excel, PowerPoint or OpenDocument files, approved, reviewed yearly, read and signed by those who must; a released Word, Excel or PowerPoint template is filled into a new draft."
   },
   "settings": [
     {
@@ -248,11 +250,6 @@
       "id": "documents",
       "name": "Controlled documents",
       "description": "Policies, procedures and forms under document control, and the folders they are kept in."
-    },
-    {
-      "id": "document-spaces",
-      "name": "Document spaces",
-      "description": "The places controlled documents are kept. The organization says who makes or renames one."
     }
   ]
 }

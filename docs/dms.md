@@ -1,8 +1,9 @@
 # Document control (`dms`)
 
-Controlled documents (policies, procedures, forms) that are reviewed, released and read. The module needs only the core.
+Controlled documents (policies, procedures, forms) that are reviewed, released and read. The module needs the core and
+[spaces](spaces.md), which every organization has.
 
-The module names no groups. It declares two **schemes** (`documents` and `document-spaces`) and its workflows say what happens
+The module names no groups. It declares one **scheme** (`documents`; the spaces have their own, `spaces`) and its workflows say what happens
 at each exit; the organization's overlay names the groups (a document controller, a document author, and whatever it calls them)
 and lists them in the schemes and on the exits (`access`, [Overlays and modules](overlays.md#groups-schemes-and-access)). This page
 says "a document controller" for whoever the organization lets approve a release, and "a document author" for whoever it
@@ -15,15 +16,15 @@ tree with every other kind of page, and `[[Title]]` (or `[[SOP-014]]`, its numbe
 is `DOC`, its scheme `documents`. The owner (the `keeper` field) is the person who writes its revisions (before module version 11 this
 was the document's own `owner` field; the module's upgrade carries each document across). It has no body (version 57): its words are its file. Text an older document held stays in its stored record and is shown once as a comment by Nova (`dms-57-body-to-comment`; no new version, so signatures stay current; for a document being revised the comment holds the version in force's text, never the draft's, which stays in the record). A change of a document's kind drops a key the new kind does not declare from the stored record (its versions and the track keep it), so the comment is where that text stays shown. A template fill writes no note and no link to the record it was filled for (owner decision): the new document's first version has no change summary, and versioning is in the template's own text. `made_from` names the template, with `made_from_version` and `made_from_revision` (the exact version and revision filled, as it stood then, so a later revision never changes an earlier fill's).
 
-## Where documents are kept: document spaces and folders (version 13)
+## Where documents are kept: spaces and folders (version 13)
 
-Every controlled document is kept in a **document space** (`DocumentSpace`, key `DSPACE`: a name and what it is for) or in a
+Every controlled document is kept in a **space** (`Space`, key `SPACE`: a name and what it is for; [spaces.md](spaces.md)) or in a
 **document folder** (`DocumentFolder`, key `DFOLD`) of one, and never loose and never under another kind of page: a document's owner is
 a space or a folder (required) and its `parent` is a folder. Folders nest. A
 folder is a kind of the core's `Folder` (a page that holds pages and has no text of its own, `nova/base/Folder.json`): it has
 no review and no signature, and its page lists the folders and documents it holds. Whoever the organization's lists name makes and renames
-spaces (their own scheme, `document-spaces`); whoever may write controlled documents makes
-folders. Moving a document or a folder is a write like any other, on the track. The column beside a document, a folder or a space lists the document spaces and the open space's folders and documents. The sidebar has one entry, Document spaces
+spaces (their own scheme, `spaces`); whoever may write controlled documents makes
+folders. Moving a document or a folder is a write like any other, on the track. The column beside a document, a folder or a space lists the spaces and the open space's folders and documents. The sidebar has one entry, Spaces
 (the Documents board stays under Views). The upgrade `dms-13-spaces` moves each document that was not in one into the space
 *Controlled documents*, into a folder named after the page it sat under (one folder per page), or to the space's top.
 
@@ -88,24 +89,12 @@ no new version of a document), remove the inner folders and then the outer ones,
 
 ### Private spaces (version 88)
 
-A document space is open to whoever may read document spaces and documents, unless it is marked **Private**. A private space, and
-every folder, document, template and package kept in it at any depth, is seen only by the people it lists (**Also open to**) and
-by who holds a group it lists (**Groups that may see it**). For everyone else it is not there: not in the tree, a list, a search, a
-count, a link's name, an answer over MCP or what an agent is shown. (A document number held there is still taken: the refusal says
-that and nothing more.) This is the core's scoped access (`members` on the type, `nova/reach.py`), so it is asked in one place for all
-of them.
+A space marked **Private**, and every folder, document, template and package kept in it at any depth, is seen only by the people and the
+groups it lists: see [Private spaces](spaces.md#private-spaces). A document number held there is still taken: the refusal says that and
+nothing more.
 
-- **It only narrows.** Someone it lists still needs the right to read documents (the View lists of `document-spaces` and `documents`), and
-  to write, move or approve there, the lists that say so. The form offers people only: an agent is let in by its group.
-- **Who marks a space private and changes its lists** is who may edit a space (the Edit list of `document-spaces`, in most
-  organizations the document controllers) and sees it: a controller a private space does not list cannot open it or add themselves.
-  No group reaches every private space. So a private space that lists nobody is refused, in words, since no one could open it again.
-- **At once, both ways.** Someone added sees everything in the space on their next request. Someone taken off, or whose group is
-  taken off, sees nothing of it, and the open work they had there goes back to be given to someone else. A record moved into the space
-  takes what it holds with it.
-- **On upgrade nothing changes.** The type's new version waits for a policy owner's approval as any changed definition does. A
-  space made before says nothing about being private, so it is open, and every member sees what they saw. An organization that has
-  replaced `DocumentSpace` keeps its own text (`nova overlay status` says a newer one is there).
+Until version 100 a space was a type of this module, `DocumentSpace`. It is the module spaces' `Space` now, with the same records and the
+same lists: see [An organization that had document spaces](spaces.md#an-organization-that-had-document-spaces).
 
 ## Its content is an office file
 

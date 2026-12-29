@@ -27,7 +27,7 @@ def test_a_draft_never_released_is_discarded_by_its_keeper_and_leaves_the_tree_t
     t = proposal_template(h)
     sam, rana, amara = M(h, "sam"), M(h, "rana"), M(h, "amara")
     h.update_record(sam, t["notes"], {"keeper": "sam"})
-    shown = lambda who: {n["ref"] for top in h.outline(who, "DocumentSpace") for n in _walk(top)}
+    shown = lambda who: {n["ref"] for top in h.outline(who, "Space") for n in _walk(top)}
     assert t["notes"] in shown(rana)
     contents = len(h.package_contents(t["template"]))
     with pytest.raises(Invalid):   # a reason is required

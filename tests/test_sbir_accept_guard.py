@@ -19,7 +19,7 @@ def test_accepting_with_no_released_template_is_no_refusal_and_the_submission_wa
 def test_a_template_that_is_not_released_yet_is_not_used_and_the_submission_waits_in_template_missing(firm):
     from dmstree import doc, ref as ref_of_record, template
     from test_sbir import ref_of, space_page
-    t = template(firm, "priya", "SBIR submission template", ref_of("DocumentSpace", space_page(firm, "SBIR Documents")))
+    t = template(firm, "priya", "SBIR submission template", ref_of("Space", space_page(firm, "SBIR Documents")))
     doc(firm, "priya", "Technical volume", t, file=_VOLUME)
     ref = kept(firm)
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})

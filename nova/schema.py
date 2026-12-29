@@ -107,7 +107,7 @@ answer that becomes a record, an engine calling the API.
     parent = "parent"             # a reference field to the same type: its records form a tree (pages under pages, folders);
                                   #   ``parent = "owned_by"``: the owners are the tree (a parent's children, and theirs), the
                                   #   types of one family walk it as one and a widget's ``via = "owned_by"`` reads everything below
-    owner = "Project"             # the type (or list of types: ["DocumentSpace", "DocumentFolder"], its own kind among them for a
+    owner = "Project"             # the type (or list of types: ["Space", "DocumentFolder"], its own kind among them for a
                                   #   tree) of the one record that owns each of its records: a task's project, a
                                   #   page's space or page. Every record of it has exactly one, never none and
                                   #   never one of another type: the core adds a required reference field to it,
@@ -162,6 +162,9 @@ answer that becomes a record, an engine calling the API.
                                   #   not inside a list, a table or an object). A type under it keeps the rule and adds no
                                   #   second attachment field, and cannot say false: the file of another goes in its own
                                   #   record, linked (core 1.42)
+    space = true                  # its records are spaces: what the organization keeps its work in, above everything it
+                                  #   holds (``Hub.space_types``), so it has no owner. What a space holds are the types that
+                                  #   name it as an owner. Its page is the outline of what each holds. A type under it is one too
     [keep]                        # an agent's answer is kept as a record of this type (nova/keep.py): the markdown
     text = "body"                 #   or text field the answer goes in, and the text an agent is given framed,
     title = "title"               #   the string field its first heading names, and (optional) the member field
@@ -632,6 +635,7 @@ class RecordType:
     data_class: str                 # the id of the access scheme its records are in (the key is ``scheme``)
     fields: list[dict] = field(default_factory=list)
     subject: bool = False
+    space: bool = False             # its records are spaces: what the organization keeps its work in, above everything it holds
     strict: bool = True
     object_references: bool = False  # its references are held as {"reference": "Type/id"}, whoever writes them
     date: str | None = None
@@ -903,7 +907,7 @@ KEYS = {
          "order",
          "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "screens",
          "parent",
-         "part_of", "owner", "hidden", "slug", "link", "links", "key",
+         "part_of", "owner", "hidden", "slug", "link", "links", "key", "space",
          "navigator", "layout", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
          "package", "period", "closing", "check", "contact", "followers", "assignee", "due", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
@@ -1515,7 +1519,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
     tid = str(doc.get("id", ""))
     if not TYPE_ID.fullmatch(tid) or tid.lower() == "new":
         problems.append("id: give the record type an id of letters, digits and dashes, starting with a letter")
-    for k in ("subject", "strict", "alert", "abstract", "object_references", "hidden", "one_file"):
+    for k in ("subject", "strict", "alert", "abstract", "object_references", "hidden", "one_file", "space"):
         if k in doc and not isinstance(doc[k], bool):
             problems.append(f"{k}: true or false, not {doc[k]!r}")
     for k in ("label", "plural", "summary", "scheme", "title", "short_title", "active", "date", "flag", "version",
@@ -1930,7 +1934,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
     label = str(doc.get("label") or tid)
     rt = RecordType(id=tid, label=label, plural=str(doc.get("plural") or plural_of(label)),
                     data_class=str(doc.get("scheme") or ""), fields=fields,
-                    subject=doc.get("subject") is True,
+                    subject=doc.get("subject") is True, space=doc.get("space") is True,
                     strict=doc.get("strict", True) is not False, date=doc.get("date"), flag=doc.get("flag"),
                     flag_tones=flag_tones,
                     object_references=doc.get("object_references") is True,
@@ -2180,9 +2184,11 @@ OWNER_FIELD = "owned_by"  # the reference field the core gives a type that says 
 
 
 def _owner_decl(doc: dict, problems: list) -> list[str] | None:
-    """``owner = "Project"`` or ``owner = ["DocumentSpace", "DocumentFolder"]``: the types whose records may own a record of this
+    """``owner = "Project"`` or ``owner = ["Space", "DocumentFolder"]``: the types whose records may own a record of this
     type, as a list; None when the type has no owner (or says it wrongly: the problem is added)."""
     said, old = doc.get("owner"), doc.get("part_of")
+    if doc.get("space") is True and (said is not None or old):
+        problems.append("space: a space is above everything it holds, so it is kept in nothing: give it no owner")
     if "hidden" in doc and doc.get("hidden") is True and said is None and not old:
         problems.append("hidden: says a type's records are reached only through their owner; give it an owner")
     if said is None:
@@ -3751,7 +3757,7 @@ def _inherit(base: RecordType, fields: list[dict], spec: dict, after: tuple = ()
 MAX_CHAIN = 8  # the most types a chain runs through, counting from Record (its depth: ``RecordType.depth``)
 # What a type under another says of its own: each of these is its parent's, and it may not say it otherwise.
 FIXED_KEYS = ("base", "lifecycle", "number", "reverses", "covers", "package", "period", "closing",
-              "part_of", "hidden", "parent", "consent", "booking", "strict", "subject", "active", "date", "flag", "flag_tones",
+              "part_of", "hidden", "parent", "consent", "booking", "strict", "subject", "space", "active", "date", "flag", "flag_tones",
               "version", "members", "access", "dropped_notes")
 NEVER_INHERITED = ("id", "label", "plural", "slug", "abstract")
 ADDED_KEYS = ("field", "check", "signature", "link", "unique", "screen")  # the parent's, then its own

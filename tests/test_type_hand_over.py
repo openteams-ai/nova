@@ -244,7 +244,7 @@ def test_the_records_are_the_other_module_s_with_their_keys_links_and_history(tm
     out = upgrade(h)
     assert out["retyped"] == {"Room": 3} and out["proposed"] == []
     for hub in (h, Hub(tmp_path / "state")):   # in the process that upgraded, and once Nova is started again
-        assert hub.installed_modules() == ["rooms", "files", "tags"] and hub.module_problems == {} and hub.pack_problem is None
+        assert hub.installed_modules() == ["spaces", "rooms", "files", "tags"] and hub.module_problems == {} and hub.pack_problem is None
         assert hub.record_type("Room").label == "Room" and hub.db.records.count({"type": "Den"}) == 0
         for r in refs.values():
             rec = hub.records.read(*now(r).split("/"))

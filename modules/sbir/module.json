@@ -11,12 +11,13 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.138",
+    "requires_core": "1.146",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "15",
+    "version": "16",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "changes": [
+      "16: its batches and submissions are kept in a space, which is a plain space now and no longer a document space (#555). Review it with dms 100: the two are upgraded in one go. Whether a space holds the SBIR templates is still said on it. Nothing else changes. Needs core 1.146.",
       "15: a submission is not sent to management, approved for the agency or approved for release while a tracked change an agent made is still open in one of its documents (#491): the document control module's gate on those three ways out. Work under way keeps the workflow it began on. No stored data changes. Needs core 1.138 and the dms module at version 98.",
       "14: who has a record (#553). Every record has an assignee now, and an agency and a solicitation profile name theirs by the field they had for it: Owner. No stored data changes. Needs core 1.136.",
       "13: the month's page asks Nova which batches and submissions are finished (#602), as their workflows mark it, and reads no field for it.",
@@ -34,44 +35,44 @@
       "1: the first version (#489). Watched agencies, monthly batches of topics, solicitation profiles, submissions with their templates, research, fill, scores and changes, the watched pages of solicitations, and the settings group SBIR work."
     ],
     "summary": "SBIR and STTR proposals: each month's new topics reviewed, the ones to pursue picked, and a submission for each drafted from the company's documents, approved, released and sent.",
-    "requires": ["dms>=98"],
+    "requires": ["dms>=100"],
     "shortcuts": ["Agency"],
     "needs_groups": [
       {
         "id": "sbir-lead",
         "name": "SBIR lead",
         "people_only": true,
-        "description": "Runs the monthly SBIR review: attaches an export when the API does not answer, keeps the analyst's review, assigns the topics to pursue (who answers for each, in the table of the batch's Word document), and releases the batch (accepts it, or rejects it). Also submits each released submission to the agency and records the agency's answer. Reaches the private SBIR document space and everything in it. Give it to people only: it reads what strangers wrote; and give it document-author as well, which is what lets a person edit the batch's Word document, its topics table included."
+        "description": "Runs the monthly SBIR review: attaches an export when the API does not answer, keeps the analyst's review, assigns the topics to pursue (who answers for each, in the table of the batch's Word document), and releases the batch (accepts it, or rejects it). Also submits each released submission to the agency and records the agency's answer. Reaches the private SBIR space and everything in it. Give it to people only: it reads what strangers wrote; and give it document-author as well, which is what lets a person edit the batch's Word document, its topics table included."
       },
       {
         "id": "sbir-manager",
         "name": "SBIR manager",
         "people_only": true,
-        "description": "Reviews a submission after its SME and approves it for the agency (signed), or sends it back with a note. Reaches the private SBIR document space and everything in it. Give it to people only."
+        "description": "Reviews a submission after its SME and approves it for the agency (signed), or sends it back with a note. Reaches the private SBIR space and everything in it. Give it to people only."
       },
       {
         "id": "sbir-sme",
         "name": "SBIR subject-matter expert",
         "people_only": true,
-        "description": "Finishes the submission the analyst agent filled (checks and completes the documents in it) and sends it to management. Reaches the private SBIR document space and everything in it. Give it to people only, with document-author as well (which is what lets a person edit the submission's documents)."
+        "description": "Finishes the submission the analyst agent filled (checks and completes the documents in it) and sends it to management. Reaches the private SBIR space and everything in it. Give it to people only, with document-author as well (which is what lets a person edit the submission's documents)."
       },
       {
         "id": "sbir-analyst",
         "name": "SBIR analyst",
         "agents_only": true,
-        "description": "For the agent that drafts a month's review and fills a submission's documents, a chunk at a time. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, as the person the task is for may read them) and, through the module's provider, a topic's words framed as untrusted; it reaches the private SBIR document space, as its work on a batch and a submission needs, and where they are kept (document spaces and folders, never more than the person its task is for may read), and because SBIR batches and submissions are documents too, it is given the released ones as company documents, past proposals among them. It writes nothing itself: Nova writes the values it gives into the submission's documents, marked as filled by the agent, and a person finishes them. Give it only to an agent that has internet access (a group whose tasks read words from outside the company may be given only to such an agent), never to a person's account. It may also search the web and public award and paper data, and read pages, while it reviews, researches a submission and fills it. What it searches for goes to services outside the company and stays in the work's history: its skills tell it to search in the topic's public words alone, and nothing but those instructions holds it to that."
+        "description": "For the agent that drafts a month's review and fills a submission's documents, a chunk at a time. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, as the person the task is for may read them) and, through the module's provider, a topic's words framed as untrusted; it reaches the private SBIR space, as its work on a batch and a submission needs, and where they are kept (spaces and folders, never more than the person its task is for may read), and because SBIR batches and submissions are documents too, it is given the released ones as company documents, past proposals among them. It writes nothing itself: Nova writes the values it gives into the submission's documents, marked as filled by the agent, and a person finishes them. Give it only to an agent that has internet access (a group whose tasks read words from outside the company may be given only to such an agent), never to a person's account. It may also search the web and public award and paper data, and read pages, while it reviews, researches a submission and fills it. What it searches for goes to services outside the company and stays in the work's history: its skills tell it to search in the topic's public words alone, and nothing but those instructions holds it to that."
       },
       {
         "id": "sbir-researcher",
         "name": "SBIR researcher",
         "agents_only": true,
-        "description": "For the agent that looks up on the web the topics a kept review rated strong or possible. It reads the open web, so it is given nothing of the company's: it may view no document, no space and no record, and its work shows it only what the agencies published about the topics, never how they were rated or why. It reaches the private SBIR document space only because an agent may not take a step about a record its groups do not reach; it can open nothing there. It writes nothing itself: Nova adds its notes to the batch's Word document, marked as checked by no person. Give it only to an agent that has internet access, give that agent no other group, and never give it to a person's account."
+        "description": "For the agent that looks up on the web the topics a kept review rated strong or possible. It reads the open web, so it is given nothing of the company's: it may view no document, no space and no record, and its work shows it only what the agencies published about the topics, never how they were rated or why. It reaches the private SBIR space only because an agent may not take a step about a record its groups do not reach; it can open nothing there. It writes nothing itself: Nova adds its notes to the batch's Word document, marked as checked by no person. Give it only to an agent that has internet access, give that agent no other group, and never give it to a person's account."
       },
       {
         "id": "sbir-reviewer",
         "name": "SBIR reviewer",
         "agents_only": true,
-        "description": "For the agent that scores a filled submission by the agency's criteria and says how to raise the score, before a person reads it. It is not the analyst that filled the documents: give it to another agent. While it scores it is shown only the submission's documents, the topic, what the solicitation asks and one criterion; while it checks the submission's statements it may also read the company's released controlled documents, as the person the task is for may read them. It has no web tool. It reaches the private SBIR document space, as its work on a submission needs. It writes nothing itself: Nova saves its scores and suggestions on the submission, as an agent's estimate. Give it only to an agent listed under internet, never to a person's account."
+        "description": "For the agent that scores a filled submission by the agency's criteria and says how to raise the score, before a person reads it. It is not the analyst that filled the documents: give it to another agent. While it scores it is shown only the submission's documents, the topic, what the solicitation asks and one criterion; while it checks the submission's statements it may also read the company's released controlled documents, as the person the task is for may read them. It has no web tool. It reaches the private SBIR space, as its work on a submission needs. It writes nothing itself: Nova saves its scores and suggestions on the submission, as an agent's estimate. Give it only to an agent listed under internet, never to a person's account."
       },
       {
         "id": "document-controller",
@@ -101,7 +102,7 @@
         },
         {
           "name": "space",
-          "label": "Document space",
+          "label": "Space",
           "kind": "text",
           "help": "The private space that holds each month's batch and its submissions. It is made when it is not there."
         },
@@ -136,7 +137,7 @@
     {
       "id": "sbir",
       "name": "SBIR agencies",
-      "description": "The agencies the SBIR solicitations come from (name and code): public facts, nothing about the people the organization serves. The batches and submissions are controlled documents, in the private SBIR document space."
+      "description": "The agencies the SBIR solicitations come from (name and code): public facts, nothing about the people the organization serves. The batches and submissions are controlled documents, in the private SBIR space."
     }
   ]
 }

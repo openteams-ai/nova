@@ -214,12 +214,12 @@ def answered(server, h, r: str, to: str, who: str = "rana", **beside) -> tuple[i
 
 
 # owned by a space alone and sitting under its own kind: its owner and its parent are two different things
-STAGE = {"id": "Stage", "extends": "Page", "owner": "DocumentSpace", "key": "STG", "label": "Stage", "plural": "Stages", "scheme": "documents",
+STAGE = {"id": "Stage", "extends": "Page", "owner": "Space", "key": "STG", "label": "Stage", "plural": "Stages", "scheme": "documents",
          "field": [{"name": "parent", "type": "reference", "target": ["Stage"], "rel": "parent"}]}
 # its parent may be any page, most of which may not own it
-SCRAP = {**STAGE, "id": "Scrap", "owner": ["DocumentSpace", "Scrap"], "key": "SCR", "label": "Scrap", "plural": "Scraps", "field": []}
+SCRAP = {**STAGE, "id": "Scrap", "owner": ["Space", "Scrap"], "key": "SCR", "label": "Scrap", "plural": "Scraps", "field": []}
 # its owners are its tree
-ROUND = {"id": "Round", "owner": ["DocumentSpace", "Round"], "parent": "owned_by", "key": "RND", "label": "Round", "plural": "Rounds",
+ROUND = {"id": "Round", "owner": ["Space", "Round"], "parent": "owned_by", "key": "RND", "label": "Round", "plural": "Rounds",
          "scheme": "documents", "title": "{title}", "field": [{"name": "title", "required": True}]}
 
 

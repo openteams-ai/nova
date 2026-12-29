@@ -1382,7 +1382,7 @@ class RecordPages:
 
     def _home_root(self, f: dict, rec: dict | None) -> str | None:
         """For the fields that place a record already made in a tree of folders (``_folder_tree``: its owner and its
-        parent): the root its owners end at (a document space), whose records alone the field then offers. So a record
+        parent): the root its owners end at (a space), whose records alone the field then offers. So a record
         is moved within the space it is kept in, never into another space's folder by its form (a private space's
         record is never put where another space's readers read it). None for any other field, a record not made yet
         (``_within_owner``) or one kept under nothing."""
@@ -2101,7 +2101,7 @@ class RecordPages:
 
     def _outline_page(self, req, rt, nodes: list[dict]) -> str:
         """A space type's page: its spaces as a folded tree (``outline.py``), each opening to what it holds. The button
-        at the top makes a space, in the type's own words (New document space), for whoever may (with no space yet it is
+        at the top makes a space, in the type's own words (New space), for whoever may (with no space yet it is
         in the page, under what one is for: ``empty_tree``). ``?at=Type/id`` opens the tree to a record and marks it."""
         me = req["me"]
         at = req["query"].get("at") or None

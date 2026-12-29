@@ -26,7 +26,7 @@ def shown(h, who="rana") -> set[str]:
         yield node["ref"]
         for k in node["kids"]:
             yield from walk(k)
-    return {r for top in h.outline(M(h, who), "DocumentSpace") for r in walk(top)}
+    return {r for top in h.outline(M(h, who), "Space") for r in walk(top)}
 
 
 def refused(h, r, who="rana") -> str:

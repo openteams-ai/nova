@@ -39,7 +39,7 @@ def test_start_offers_no_bare_sbir_batch_or_submission_and_nothing_made_by_hand_
     code, page = call(web, "GET", "/start", tok)
     assert code == 200
     assert "/records/SbirBatch/new" not in page and "/records/SbirPackage/new" not in page
-    assert "/records/Document/new?from=start" in page and "/records/DocumentSpace/new?from=start" in page
+    assert "/records/Document/new?from=start" in page and "/records/Space/new?from=start" in page
     priya = firm.member("priya")
     assert not firm.may_create(priya, "SbirBatch") and not firm.may_create(priya, "SbirPackage")
     assert firm.may_create(priya, "Document")
@@ -47,9 +47,9 @@ def test_start_offers_no_bare_sbir_batch_or_submission_and_nothing_made_by_hand_
     code, page = call(web, "GET", "/records/SbirBatch/new", tok)
     assert code == 403 and "made by a workflow" in page and "Review a month&#x27;s new topics" in page
     # and nobody makes one by hand any other way
-    space = firm.records.search("DocumentSpace", limit=None)[0]
+    space = firm.records.search("Space", limit=None)[0]
     with pytest.raises(Denied) as e:
-        firm.create_record(priya, "SbirBatch", {"title": "By hand", "period": "2026-12", "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
+        firm.create_record(priya, "SbirBatch", {"title": "By hand", "period": "2026-12", "owned_by": {"reference": f"Space/{space['id']}"}})
     assert "made by a workflow" in str(e.value)
     code, page = call(web, "POST", "/records/SbirPackage", tok, form={"title": "By hand"})
     assert code in (403, 422) and "made by a workflow" in page
@@ -74,12 +74,12 @@ def test_start_lists_only_what_can_be_started_from_it_with_each_description_whol
 
 def test_a_space_that_takes_no_sbir_batch_is_not_offered_one_by_its_folders_plus(firm, web):
     priya = firm.member("priya")
-    manual = firm.create_record(priya, "DocumentSpace", {"name": "Quality manual"})
-    mref = f"DocumentSpace/{manual['id']}"
+    manual = firm.create_record(priya, "Space", {"name": "Quality manual"})
+    mref = f"Space/{manual['id']}"
     procedures = firm.create_record(priya, "DocumentFolder", {"title": "Procedures", "owned_by": {"reference": mref}})
     pref = f"DocumentFolder/{procedures['id']}"
     app = App(firm, dev=False)
-    adds = adder(app, priya, firm.outline_kinds("DocumentSpace"))
+    adds = adder(app, priya, firm.outline_kinds("Space"))
     for node in ({"ref": mref, "rec": manual}, {"ref": pref, "rec": procedures}):
         said = [words for words, _ in adds(node)]
         assert "New controlled document" in said and "New document folder" in said
@@ -117,14 +117,14 @@ def _submission_in(firm, folder_ref, batch):
 def test_only_a_run_of_its_own_workflow_makes_a_record_that_names_one(firm):
     from conftest import snapshot_hub  # noqa: F401
     priya = firm.member("priya")
-    space = firm.records.search("DocumentSpace", limit=None)[0]
-    folder = firm.create_record(priya, "DocumentFolder", {"title": "Submissions", "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
+    space = firm.records.search("Space", limit=None)[0]
+    folder = firm.create_record(priya, "DocumentFolder", {"title": "Submissions", "owned_by": {"reference": f"Space/{space['id']}"}})
     ref = opened(firm)                                                   # its own run made the batch
     other = next(r for r in firm.engine.runs(record=ref, limit=50) if r["workflow_id"] == "sbir-batch")
     fref = f"DocumentFolder/{folder['id']}"
     data = {"title": "Sensor topic", "topic_number": "DEMO-1", "batch": {"reference": ref}, "parent": {"reference": fref}, "owned_by": {"reference": fref}, "keeper": "ethan"}
     firm.create_record(NOVA, "SbirPackage", data, run_id=other["id"], start_workflow=False)          # its workflow's own run: fine
-    copying = firm.engine.start(priya, "dms-folder-to-template", record=fref, inputs={"where": f"DocumentSpace/{space['id']}", "title": "A template"})
+    copying = firm.engine.start(priya, "dms-folder-to-template", record=fref, inputs={"where": f"Space/{space['id']}", "title": "A template"})
     with pytest.raises(Denied):                                          # a run of any other workflow is not
         firm.create_record(NOVA, "SbirPackage", data, run_id=copying["id"], start_workflow=False)
     with pytest.raises(Denied):
@@ -152,23 +152,23 @@ def test_a_template_made_from_a_folder_holding_a_batch_holds_a_plain_document_an
 
 def test_a_current_place_outside_a_members_reach_is_not_named(firm):
     priya, jacob = firm.member("priya"), firm.member("jacob")
-    space = next(x for x in firm.records.search("DocumentSpace", limit=None) if x["name"] == "SBIR Documents")   # the private one
-    secret = firm.create_record(priya, "DocumentFolder", {"title": "Hidden month", "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
+    space = next(x for x in firm.records.search("Space", limit=None) if x["name"] == "SBIR Documents")   # the private one
+    secret = firm.create_record(priya, "DocumentFolder", {"title": "Hidden month", "owned_by": {"reference": f"Space/{space['id']}"}})
     sref = f"DocumentFolder/{secret['id']}"
     app = App(firm, dev=False)
-    f = {"path": "where", "name": "where", "type": "reference", "target": ["DocumentSpace", "DocumentFolder"], "label": "Location"}
+    f = {"path": "where", "name": "where", "type": "reference", "target": ["Space", "DocumentFolder"], "label": "Location"}
     options, many = app._place_options(jacob, f, [sref], None)
     assert dict(options)[sref] == sref and not many                         # the address as it was, no title or path
     assert "Hidden month" not in str(options) and "SBIR Documents" not in str(options)
-    idx = firm.places(jacob).load(["DocumentSpace", "DocumentFolder"])
+    idx = firm.places(jacob).load(["Space", "DocumentFolder"])
     assert not idx.reaches(sref) and "SBIR Documents" not in idx.label(sref).replace("…", "")
 
 
 def test_a_folder_s_location_label_starts_with_its_space_for_a_member_who_reads_the_space_and_leaks_nothing_to_one_who_does_not(firm):
     priya, jacob = firm.member("priya"), firm.member("jacob")
-    space = next(x for x in firm.records.search("DocumentSpace", limit=None) if x["name"] == "SBIR Documents")   # the private one
-    folder = firm.create_record(priya, "DocumentFolder", {"title": "Label month", "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
-    fref, sref = f"DocumentFolder/{folder['id']}", f"DocumentSpace/{space['id']}"
+    space = next(x for x in firm.records.search("Space", limit=None) if x["name"] == "SBIR Documents")   # the private one
+    folder = firm.create_record(priya, "DocumentFolder", {"title": "Label month", "owned_by": {"reference": f"Space/{space['id']}"}})
+    fref, sref = f"DocumentFolder/{folder['id']}", f"Space/{space['id']}"
     # a field that offers only folders loads only folders: the space above is another type, read as one record when it is asked for
     mine = firm.places(priya).load(["DocumentFolder"])
     assert mine.reaches(sref) and mine.label(fref).startswith("SBIR Documents › ") and not mine.label(fref).startswith("…")

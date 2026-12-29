@@ -151,10 +151,10 @@ def test_everyone_never_covers_a_group_of_agents(firm):  # noqa: F811
     group = {t["id"]: t["can"] for t in firm.access_of_group("scout")["types"]}
     agent = {t["id"]: t["can"] for t in firm.access_of_member(M(firm, "scout"))["types"]}
     assert not group["UserGroup"]["view"] and group["UserGroup"] == agent["UserGroup"]
-    # the scout reads the document spaces because the overlay names its group there, not because everyone does
-    assert group["DocumentSpace"]["view"] and "scout" in firm.scheme_lists(firm.record_type("DocumentSpace").data_class)["view"]
+    # the scout reads the spaces because the overlay names its group there, not because everyone does
+    assert group["Space"]["view"] and "scout" in firm.scheme_lists(firm.record_type("Space").data_class)["view"]
     person = {t["id"]: t["can"] for t in firm.access_of_group("document-author")["types"]}
-    assert person["DocumentSpace"]["view"]             # for a group of people it still counts
+    assert person["Space"]["view"]             # for a group of people it still counts
 
 
 # ------------------------------------------------------------------------------------------ F8: who reads the Access tabs
@@ -185,7 +185,7 @@ def test_two_types_with_one_label_are_told_apart(firm, monkeypatch):  # noqa: F8
     labels = [t["label"] for t in firm.access_of_member(M(firm, "sophie"))["types"]]
     assert len(labels) == len(set(labels))
     assert "Document package (SitePack)" in labels and "Document package (DocumentPackage)" in labels
-    assert "Document space" in labels             # one that is alone says nothing more
+    assert "Space" in labels             # one that is alone says nothing more
 
 
 def test_exit_help_keeps_the_written_case_of_a_state_and_an_exit_label_carries_its_state(firm):  # noqa: F811

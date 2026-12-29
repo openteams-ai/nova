@@ -27,7 +27,7 @@ def test_a_kind_of_template_is_sent_for_review_released(hub, mods):
     build_dms(hub)
     install(hub, "site-kind")
     where = space(hub)
-    made = hub.create_record(M(hub, "sam"), "SiteTemplate", {"title": "Site pack", "owned_by": {"reference": f"DocumentSpace/{where['id']}"}, "keeper": "sam"})
+    made = hub.create_record(M(hub, "sam"), "SiteTemplate", {"title": "Site pack", "owned_by": {"reference": f"Space/{where['id']}"}, "keeper": "sam"})
     ref = f"SiteTemplate/{made['id']}"
     with pytest.raises(Invalid, match="holds nothing yet"):        # the check runs, and goes by this record: an empty one is still refused
         hub.update_record(M(hub, "sam"), ref, {"status": "review"})

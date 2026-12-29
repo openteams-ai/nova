@@ -40,7 +40,7 @@ def team(monkeypatch):
 
 
 def page(h, title="Call notes"):
-    """A document kept in a document space, with an address of its own in a field it holds (what an answer may name again)."""
+    """A document kept in a space, with an address of its own in a field it holds (what an answer may name again)."""
     rec = make_doc(h, {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"},
                    {"title": title, "words": "Notes on the call.", "change_summary": f"See {KNOWN} for the call."})
     return f"Document/{rec['id']}"

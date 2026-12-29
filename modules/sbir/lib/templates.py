@@ -287,7 +287,7 @@ def make_drafts(hub, actor: dict, cfg: dict, keepers: dict | None = None) -> lis
     wherever it is kept (found again, never made twice). ``keepers``: ``{"summary": member}``, who writes and
     keeps it; one not named is kept by the lead (the one the settings name, else the only person in the lead group) and written by ``actor``.
     Returns what was made, ``[{"kind", "ref", "title"}]``: [] when it is there already, or the space cannot be made."""
-    if hub.record_type("Document") is None or hub.record_type("DocumentSpace") is None:
+    if hub.record_type("Document") is None or hub.record_type("Space") is None:
         return []
     todo = [(kind, cfg[kind[1]]) for kind in KINDS if not candidates(hub, cfg[kind[1]])]
     if not todo:
@@ -298,7 +298,7 @@ def make_drafts(hub, actor: dict, cfg: dict, keepers: dict | None = None) -> lis
         return []
     named = _lb().config.lead_id(hub, cfg.get("lead") or "")
     lead = next((m for m in hub.members("person") if m["id"] == named and m.get("status") == "active"), None)
-    where = {"reference": f"DocumentSpace/{space['id']}"}   # directly in the space: owned by it, with no parent
+    where = {"reference": f"Space/{space['id']}"}   # directly in the space: owned by it, with no parent
     made = []
     for kind, title in todo:
         keeper = (keepers or {}).get(kind[0]) or lead

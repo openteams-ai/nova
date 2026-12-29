@@ -134,14 +134,14 @@ def test_a_source_that_names_a_record_out_of_the_reader_s_reach_is_not_named(fir
     doc = {"state": [{"work": [{"id": "x", "sources": [f"tree:{secret}", {"kind": "tree", "ref": space(firm)}, "nonsense"]}]}]}
     assert source_words.said_in(firm, firm.member("priya"), doc) == {
         f"tree:{secret}": f"Everything in {SECRET}", f"tree:{space(firm)}": f"Everything in {COMPANY}"}
-    assert source_words.said_in(firm, firm.member("jacob"), doc)[f"tree:{secret}"] == "Document space (not shown)"
+    assert source_words.said_in(firm, firm.member("jacob"), doc)[f"tree:{secret}"] == "Space (not shown)"
 
 
 # ------------------------------------------------------------------------------------------------------------ the search
 def test_a_record_is_found_by_its_title_or_key_with_how_much_of_it_may_be_taken_in_words(firm):  # noqa: F811
     ref = space(firm)
     (got,) = [r for r in suggest(firm, "company doc") if r["title"] == COMPANY]
-    assert got["about"] == f"Document space · {firm.key_of(ref)}"
+    assert got["about"] == f"Space · {firm.key_of(ref)}"
     assert got["reach"] == [{"value": f"tree:{ref}", "words": f"Everything in {COMPANY}"},
                             {"value": f"record:{ref}", "words": f"The record {COMPANY}"}]
     assert suggest(firm, firm.key_of(ref))[0] == got     # by its key
@@ -155,7 +155,7 @@ def test_a_record_is_found_by_its_title_or_key_with_how_much_of_it_may_be_taken_
 
 
 def test_the_search_offers_only_what_the_person_may_read_and_a_person_is_no_source(firm):  # noqa: F811
-    spaces = lambda who: [r["title"] for r in suggest(firm, SECRET, who) if r["about"].startswith("Document space")]
+    spaces = lambda who: [r["title"] for r in suggest(firm, SECRET, who) if r["about"].startswith("Space")]
     assert spaces("priya") == [SECRET] and spaces("jacob") == []
     key = firm.key_of(space(firm, SECRET))      # nor by its key, which names it exactly
     assert suggest(firm, key)[0]["title"] == SECRET and SECRET not in json.dumps(suggest(firm, key, "jacob"))

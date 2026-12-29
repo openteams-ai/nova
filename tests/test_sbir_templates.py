@@ -76,10 +76,10 @@ def test_the_test_organization_has_the_summary_template_released_by_someone_who_
     from dmstree import ref as ref_of_record
     got = templates_of(org)
     assert [d["title"] for d in got] == [SUMMARY]
-    space = next(s for s in org.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Templates")
+    space = next(s for s in org.records.search("Space", limit=None) if s["name"] == "SBIR Templates")
     assert not [f for f in org.records.search("DocumentFolder", limit=None) if f["title"] == "Templates"]   # no folder: it sits in the space
     (d,) = got
-    assert d["status"] == "released" and d["revision"] == 1 and d["owned_by"]["reference"] == f"DocumentSpace/{space['id']}" and not d.get("parent")
+    assert d["status"] == "released" and d["revision"] == 1 and d["owned_by"]["reference"] == f"Space/{space['id']}" and not d.get("parent")
     who = [by for by, _ in signed_meanings(org, ref_of_record(d))]
     assert len(who) == 1 and who[0] != d["keeper"]                          # nobody released what they kept
     lib = dms(org)
@@ -296,7 +296,7 @@ def test_no_upgrade_makes_a_template_and_a_draft_is_no_template_yet(firm):
 
 
 def sbir_space(h, name):
-    return next((s for s in h.records.search("DocumentSpace", limit=None) if s["name"] == name), None)
+    return next((s for s in h.records.search("Space", limit=None) if s["name"] == name), None)
 
 
 def test_the_test_organization_keeps_the_templates_in_their_own_private_space_and_each_month_s_batch_in_the_documents_space(org):
@@ -305,12 +305,12 @@ def test_the_test_organization_keeps_the_templates_in_their_own_private_space_an
     assert templates and documents and templates["id"] != documents["id"]
     for space, more in ((templates, []), (documents, ["sbir-researcher", "sbir-reviewer"])):   # the work's space is reached by the researcher and the reviewer agents too
         assert space["private"] is True and sorted(space["reach_roles"]) == sorted([*roles, *more])   # the templates are read by no more people than the work
-    assert [d["owned_by"]["reference"] for d in templates_of(org)] == [f"DocumentSpace/{templates['id']}"]
+    assert [d["owned_by"]["reference"] for d in templates_of(org)] == [f"Space/{templates['id']}"]
     org.engine.start(org.member("priya"), "sbir-batch")
     (batch,) = [b for b in org.records.search("SbirBatch", limit=None)]
-    assert org.owner_chain(batch)[-1] == f"DocumentSpace/{documents['id']}"      # the month's batch is filed in SBIR Documents
+    assert org.owner_chain(batch)[-1] == f"Space/{documents['id']}"      # the month's batch is filed in SBIR Documents
     assert not [d for d in org.records.search("Document", limit=None) if d["id"] == batch["id"] and d.get("template")]
-    assert org.owner_chain(templates_of(org)[0])[-1] == f"DocumentSpace/{templates['id']}"
+    assert org.owner_chain(templates_of(org)[0])[-1] == f"Space/{templates['id']}"
 
 
 def test_making_the_templates_makes_the_private_templates_space_when_it_is_not_there(firm):
@@ -321,9 +321,9 @@ def test_making_the_templates_makes_the_private_templates_space_when_it_is_not_t
     assert [m["kind"] for m in made] == ["summary"]
     space = sbir_space(firm, "SBIR Templates")
     assert space["private"] is True and sorted(space["reach_roles"]) == sorted(sbir_code(firm).config.SBIR_ROLES)
-    assert all(d["owned_by"]["reference"] == f"DocumentSpace/{space['id']}" and not d.get("parent") for d in templates_of(firm))
+    assert all(d["owned_by"]["reference"] == f"Space/{space['id']}" and not d.get("parent") for d in templates_of(firm))
     assert not firm.records.search("DocumentFolder", limit=None)                   # no Templates folder
-    assert [s["name"] for s in firm.records.search("DocumentSpace", limit=None)].count("SBIR Templates") == 1
+    assert [s["name"] for s in firm.records.search("Space", limit=None)].count("SBIR Templates") == 1
     assert tpl(firm).make_drafts(firm, firm.member("priya"), cfg) == []              # and not made twice
 
 
@@ -331,13 +331,13 @@ def test_the_templates_space_takes_the_name_the_settings_give(firm):
     firm.db.set_setting("organization_local", {"sbir": {**firm.organization["sbir"], "templates_space": "Forms"}})
     tpl(firm).make_drafts(firm, firm.member("priya"), firm._lib.config.settings(firm))
     assert sbir_space(firm, "Forms") and not sbir_space(firm, "SBIR Templates")
-    assert all(d["owned_by"]["reference"] == f"DocumentSpace/{sbir_space(firm, 'Forms')['id']}" for d in templates_of(firm))
+    assert all(d["owned_by"]["reference"] == f"Space/{sbir_space(firm, 'Forms')['id']}" for d in templates_of(firm))
 
 
 def test_a_template_kept_elsewhere_by_its_title_is_found_and_not_made_again(firm):
     """An organization whose template still sits in a Templates folder of the documents space keeps working: it is found by title."""
     priya, space = firm.member("priya"), sbir_space(firm, "SBIR Documents")
-    folder = firm.create_record(priya, "DocumentFolder", {"title": "Templates", "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
+    folder = firm.create_record(priya, "DocumentFolder", {"title": "Templates", "owned_by": {"reference": f"Space/{space['id']}"}})
     where = {"reference": f"DocumentFolder/{folder['id']}"}
     old = firm.create_record(priya, "Document", {"title": SUMMARY, "owned_by": where, "parent": where, "template": True, "keeper": "priya"})
     assert [d["id"] for d in tpl(firm).candidates(firm, SUMMARY)] == [old["id"]]

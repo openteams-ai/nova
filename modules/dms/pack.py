@@ -939,8 +939,8 @@ def check_folder_tree(record: dict, hub, before=None) -> list[str]:
     if up:
         if owner != up:
             out.append("A document or folder in a folder is kept in it: change its folder, not only where it is kept.")
-    elif owner and not owner.startswith("DocumentSpace/"):
-        out.append("A document or folder at the top is kept in a document space: pick the space, or the folder it goes in.")
+    elif owner and not owner.startswith("Space/"):
+        out.append("A document or folder at the top is kept in a space: pick the space, or the folder it goes in.")
     if out or not owner or "/" not in owner:
         return out
     held_by = hub.records.read(*owner.split("/", 1))
@@ -1017,14 +1017,14 @@ SPACE_NAME = "Controlled documents"  # the space an upgrade finds or makes for d
 
 
 def upgrade_spaces(hub, actor):
-    """dms-13-spaces: every document is kept in a document space or a folder of one. A document not owned by one moves into the
+    """dms-13-spaces: every document is kept in a space or a folder of one. A document not owned by one moves into the
     space named Controlled documents (made only when one is needed, or found by that name): one that sat under another page (a
     page of some other module, say) goes into a folder of that space named after the page, one folder for each such page (found by its name and
     kept in the space's top, so a second run makes none again); one that sat under nothing goes to the top of the space. A
     document already in a space or a folder is left alone. Written straight to the record, by Nova, to each document's History
     (a document in review is locked to people, not to this). None until the spaces and folders and the owner of a document are in
     force; then a batch of documents a call, in id order from where the last stopped."""
-    doc, space, folder = hub.record_type("Document"), hub.record_type("DocumentSpace"), hub.record_type("DocumentFolder")
+    doc, space, folder = hub.record_type("Document"), hub.record_type("Space"), hub.record_type("DocumentFolder")
     if doc is None or space is None or folder is None or not doc.owner:
         return None
     kinds = [t for t in hub.record_types() if hub.is_a(t, "Document")]
@@ -1034,10 +1034,10 @@ def upgrade_spaces(hub, actor):
 
     def the_space() -> str:
         if "space" not in home:
-            found = next((r for r in hub.records.search("DocumentSpace", limit=None) if r.get("name") == SPACE_NAME), None)
-            made = found or hub.create_record(actor, "DocumentSpace", {
-                "name": SPACE_NAME, "description": "Every controlled document that was kept before document spaces."})
-            home["space"] = f"DocumentSpace/{made['id']}"
+            found = next((r for r in hub.records.search("Space", limit=None) if r.get("name") == SPACE_NAME), None)
+            made = found or hub.create_record(actor, "Space", {
+                "name": SPACE_NAME, "description": "Every controlled document that was kept before spaces."})
+            home["space"] = f"Space/{made['id']}"
             home["made"] = [] if found else [home["space"]]
             home["folders"] = {r.get("title"): f"DocumentFolder/{r['id']}"
                                for r in hub.records.search("DocumentFolder", limit=None)
@@ -1059,7 +1059,7 @@ def upgrade_spaces(hub, actor):
         was, up = dict(rec), _ref(rec.get("parent"))
         owner = _ref(rec.get("owned_by"))
         held = owner.split("/", 1)[0] if owner else ""
-        if held and (hub.is_a(held, "DocumentSpace") or hub.is_a(held, "DocumentFolder")) \
+        if held and (hub.is_a(held, "Space") or hub.is_a(held, "DocumentFolder")) \
                 and hub.records.read(*owner.split("/", 1)) is not None:
             continue
         above = hub.records.read(*up.split("/", 1)) if "/" in up else None
@@ -1078,7 +1078,7 @@ def upgrade_spaces(hub, actor):
             continue
         rt = hub.type_for(hub.record_type(rec["resourceType"]), rec)
         rec = hub.records.update(rec["resourceType"], rec["id"], rec)
-        why = "The dms module 13 keeps every controlled document in a document space or folder"
+        why = "The dms module 13 keeps every controlled document in a space or folder"
         hub._write_version(rt, rec, actor, None, comment=why)
         hub.track.append(actor, "record.updated", ref, data={"changed": ["owned_by", "parent"], "comment": why})
         moved.append(f"{ref}: {target}")
@@ -1247,7 +1247,7 @@ ACTION_PARAMS = {
         {"name": "template", "label": "Template", "type": "string",
          "help": "the released template the package is made from: Template/<id>, or {{run.record}} (the run's record when not given)"},
         {"name": "where", "label": "Where it is kept", "type": "string", "required": True,
-         "help": "the document space or folder the new package is kept in: its reference, or {{input.<field>}}"},
+         "help": "the space or folder the new package is kept in: its reference, or {{input.<field>}}"},
         {"name": "title", "label": "Title of the package", "type": "string", "required": True,
          "help": "the new package's title; the step is refused without one"},
         {"name": "keeper", "label": "Owner", "type": "member",
@@ -1271,7 +1271,7 @@ ACTION_PARAMS = {
         {"name": "folder", "label": "Folder", "type": "string",
          "help": "the document folder the template is made from: DocumentFolder/<id>, or {{run.record}} (the run's record when not given); it is left as it was"},
         {"name": "where", "label": "Where it is kept", "type": "string", "required": True,
-         "help": "the document space or folder the new template is kept in, outside the folder it is made from"},
+         "help": "the space or folder the new template is kept in, outside the folder it is made from"},
         {"name": "title", "label": "Title of the template", "type": "string", "required": True,
          "help": "the new template's title; the step is refused without one"},
         {"name": "keeper", "label": "Owner", "type": "member",
@@ -1281,7 +1281,7 @@ ACTION_PARAMS = {
         {"name": "template", "label": "Template", "type": "string", "required": True,
          "help": "the template a package is made from: Template/<id>, its key, or its title (a released one first); or {{record.<field>}}"},
         {"name": "into", "label": "Where it is kept", "type": "string", "required": True,
-         "help": "a document space or folder: its reference, key or name, or a path such as Quality manual/Procedures (the space, then folders); or {{record.<field>}}"},
+         "help": "a space or folder: its reference, key or name, or a path such as Quality manual/Procedures (the space, then folders); or {{record.<field>}}"},
         {"name": "make_folders", "label": "Make the folders of the path", "type": "boolean",
          "help": "make a folder of the path that is not there (never the space); without it the package is not made and the note says why"},
         {"name": "keeper", "label": "Owner", "type": "member",

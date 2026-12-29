@@ -28,10 +28,10 @@ def build(hub) -> None:
     groups = [g for g in (_work_groups(hub, mine) if mine else []) if hub.db.roles.get(g)]
     hub.authz.write([(f"group:{r}", "member", member_ref(m["id"])) for m in owners for r in groups])
     installer = {"id": "module:dms", "kind": "automation", "name": "Document control test data", "status": "active"}
-    manual = hub.create_record(installer, "DocumentSpace", {
+    manual = hub.create_record(installer, "Space", {
         "name": "Quality manual", "description": "The procedures and forms everyone here works under."})
     procedures = hub.create_record(installer, "DocumentFolder", {
-        "title": "Procedures", "owned_by": {"reference": f"DocumentSpace/{manual['id']}"}})
+        "title": "Procedures", "owned_by": {"reference": f"Space/{manual['id']}"}})
     _procedure(hub, installer, procedures["id"], owners[0]["id"])
 
 

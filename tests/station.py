@@ -1,5 +1,5 @@
 """The test-only field station (``tests/packs/station``) with people in it: what the tests of core and of document control share
-when they need a web agent that may only fetch, a step that drafts from the documents in force, private document spaces,
+when they need a web agent that may only fetch, a step that drafts from the documents in force, private spaces,
 groups for people or for agents alone, and an organization with no subject.
 
 Priya keeps the briefings (HSE lead, a document author and controller), Ethan and Chloe are station members, Daniel is a station
@@ -59,11 +59,11 @@ def install_with_people(hub, name: str = NAME):
 def spaces(h) -> str:
     """The private records space and the open one with one ordinary document in it: the open space's ref."""
     priya = h.member("priya")
-    home = h.create_record(priya, "DocumentSpace", {"name": COMPANY})   # made first: a document with no place goes here
-    h.create_record(priya, "DocumentSpace", {"name": SECRET, "private": True, "reach_roles": [LEAD, MANAGER, MEMBER, AGENT]})
+    home = h.create_record(priya, "Space", {"name": COMPANY})   # made first: a document with no place goes here
+    h.create_record(priya, "Space", {"name": SECRET, "private": True, "reach_roles": [LEAD, MANAGER, MEMBER, AGENT]})
     make_doc(h, priya, {"title": HANDBOOK, "words": "How the team works: weekly planning, review before release.",
-                        "keeper": "priya", "owned_by": {"reference": f"DocumentSpace/{home['id']}"}})
-    return f"DocumentSpace/{home['id']}"
+                        "keeper": "priya", "owned_by": {"reference": f"Space/{home['id']}"}})
+    return f"Space/{home['id']}"
 
 
 def build(h):
@@ -113,7 +113,7 @@ def web(firm):
 
 # ---------------------------------------------------------------------------------------------------------- what tests do there
 def space(h, name: str = COMPANY) -> str:
-    return next(f"DocumentSpace/{s['id']}" for s in h.records.search("DocumentSpace", limit=None) if s.get("name") == name)
+    return next(f"Space/{s['id']}" for s in h.records.search("Space", limit=None) if s.get("name") == name)
 
 
 def run_of(h, ref, workflow=None, *, status=None):

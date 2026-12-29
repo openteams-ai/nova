@@ -909,14 +909,14 @@ def remove_module(hub, actor, name, reason=""):
 
 
 def a_document_space(hub) -> str:
-    """The reference (``DocumentSpace/<id>``) of a document space for a controlled document to be kept in: the first open one
+    """The reference (``Space/<id>``) of a space for a controlled document to be kept in: the first open one
     there is (a private space, such as a team's records, is not everyone's), or one made."""
-    found = [sp for sp in hub.records.search("DocumentSpace", limit=None) if not sp.get("private")][:1]
+    found = [sp for sp in hub.records.search("Space", limit=None) if not sp.get("private")][:1]
     if found:
-        return f"DocumentSpace/{found[0]['id']}"
-    made = hub.create_record({"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}, "DocumentSpace",
+        return f"Space/{found[0]['id']}"
+    made = hub.create_record({"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}, "Space",
                              {"name": "Controlled documents"})
-    return f"DocumentSpace/{made['id']}"
+    return f"Space/{made['id']}"
 
 
 def words_file(hub, actor, words: str, title: str = "Document") -> dict:
@@ -927,7 +927,7 @@ def words_file(hub, actor, words: str, title: str = "Document") -> dict:
 
 
 def make_doc(hub, actor, data):
-    """A controlled document made by ``actor``, kept in the first document space there is (``data`` may say where it is
+    """A controlled document made by ``actor``, kept in the first space there is (``data`` may say where it is
     kept: ``owned_by``, and ``parent`` for a folder). A document is never loose."""
     where = {} if data.get("owned_by") or data.get("parent") else {"owned_by": {"reference": a_document_space(hub)}}
     data = dict(data)

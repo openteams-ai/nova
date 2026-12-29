@@ -118,7 +118,7 @@ Nova serves `/.well-known/oauth-protected-resource` (RFC 9728) naming `NOVA_MCP_
 
 **What a model may read and do for the person.**
 - It reads with the person's groups, minus every group marked `"people_only": true`; the organization's `owner`
-  relation gives it nothing. In openteams the SBIR batches and submissions (the private SBIR document space, reached only
+  relation gives it nothing. In openteams the SBIR batches and submissions (the private SBIR space, reached only
   through the three people-only SBIR groups) are never read from the chat, because their text comes from strangers.
 - What it writes is marked as an agent's words, so a later reader gets it framed as content.
 - A move that puts a record into force, a signed one and a decision are not offered, and are refused with the link to the

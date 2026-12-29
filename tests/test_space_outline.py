@@ -1,4 +1,4 @@
-"""A space type's page is its spaces as a folded tree (``Hub.outline``, ``nova/web/outline.py``): the sidebar's Document spaces
+"""A space type's page is its spaces as a folded tree (``Hub.outline``, ``nova/web/outline.py``): the sidebar's Spaces
 (and the spaces of any other kind of page, here the test-only Notebook, tests/notes.py) open it. Each space holds its folders and pages, and theirs, as only the reader may read them; the
 page offers a New <space> button, and a way to make what a space holds, to whoever may."""
 
@@ -37,14 +37,14 @@ def _tree(hub):
 def test_the_outline_nests_spaces_folders_and_documents_in_one_read_for_each_type(dms, monkeypatch):
     hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
-    nodes = {n["ref"]: n for n in hub.outline(M(hub, "rana"), "DocumentSpace")}
+    nodes = {n["ref"]: n for n in hub.outline(M(hub, "rana"), "Space")}
     assert {ref_of(space), ref_of(other)} <= set(nodes)   # and the test data's own
     q = nodes[ref_of(space)]
     assert [k["ref"] for k in q["kids"]] == [ref_of(procedures), ref_of(top)]   # folders first, then documents
     assert [k["ref"] for k in q["kids"][0]["kids"]] == [ref_of(nested)]
     assert [k["ref"] for k in q["kids"][0]["kids"][0]["kids"]] == [ref_of(doc)]
     assert q["n"] == 4 and nodes[ref_of(other)]["kids"] == [] and nodes[ref_of(other)]["n"] == 0
-    assert {"DocumentSpace", "Notebook"} <= set(hub.space_types())
+    assert {"Space", "Notebook"} <= set(hub.space_types())
     assert hub.outline(M(hub, "rana"), "Document") is None and hub.outline(M(hub, "rana"), "DocumentFolder") is None   # no space
     # the restrictions in force are read again every two seconds, which a slow run can land inside the counted call (a
     # second read of the same type): keep them for the hour and read them once, here, before counting
@@ -55,7 +55,7 @@ def test_the_outline_nests_spaces_folders_and_documents_in_one_read_for_each_typ
     real = hub.records.search
     hub.records.search = lambda t, *a, **k: (reads.append(t), real(t, *a, **k))[1]
     try:
-        hub.outline(M(hub, "rana"), "DocumentSpace")
+        hub.outline(M(hub, "rana"), "Space")
     finally:
         hub.records.search = real
     assert sorted(reads) == sorted(set(reads))   # one query a type, never one a record
@@ -64,7 +64,7 @@ def test_the_outline_nests_spaces_folders_and_documents_in_one_read_for_each_typ
 def test_the_outline_shows_only_what_the_person_may_read_and_not_what_a_type_hides(dms):
     hub = dms
     _tree(hub)
-    assert hub.outline(M(hub, "billing-agent"), "DocumentSpace") is None   # an agent whose role does not read documents
+    assert hub.outline(M(hub, "billing-agent"), "Space") is None   # an agent whose role does not read documents
     assert hub.outline(M(hub, "billing-agent"), "Notebook") is None
     olivia = M(hub, "liam")
     wspace = hub.records.search("Notebook", limit=1)[0]
@@ -84,10 +84,10 @@ def test_the_sidebar_entries_open_the_trees_with_spaces_folded_and_what_they_hol
     hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
     side = _page(server, hub, "rana", "/")
-    assert 'href="/records/DocumentSpace"' in side
-    html = _page(server, hub, "rana", "/records/DocumentSpace")
-    assert 'class="otree ot-nav ot-still" data-tree="DocumentSpace"' in html and "<table" not in html   # the record page's navigator
-    toggles = len(hub.records.search("DocumentSpace", limit=None)) + len(hub.records.search("DocumentFolder", limit=None))
+    assert 'href="/records/Space"' in side
+    html = _page(server, hub, "rana", "/records/Space")
+    assert 'class="otree ot-nav ot-still" data-tree="Space"' in html and "<table" not in html   # the record page's navigator
+    toggles = len(hub.records.search("Space", limit=None)) + len(hub.records.search("DocumentFolder", limit=None))
     assert html.count("<details data-id") == toggles   # every space and folder, and no document: it holds nothing
     assert not re.search(r'<details data-id="[^"]*" open', html)   # every space starts folded
     order = [html.index(f'href="/records/{r}"') for r in (ref_of(space), ref_of(procedures), ref_of(nested), ref_of(doc))]
@@ -99,10 +99,10 @@ def test_the_sidebar_entries_open_the_trees_with_spaces_folded_and_what_they_hol
     assert 'class="ot-dot' in html   # a document not yet in force says so, as a dot
     books = _page(server, hub, "rana", "/records/Notebook")
     assert 'data-tree="Notebook"' in books and "Quality manual" not in books and "Supplier checklist" not in books
-    here = _page(server, hub, "rana", "/records/DocumentSpace", f"?at={ref_of(doc)}")
+    here = _page(server, hub, "rana", "/records/Space", f"?at={ref_of(doc)}")
     assert 'aria-current=page' in here and re.search(rf'<details data-id="{ref_of(space)}" open', here)   # opened to the record
-    assert 'ot-row on' in here and "<table" in _page(server, hub, "rana", "/records/DocumentSpace", "?as=list")
-    assert "<table" in _page(server, hub, "rana", "/records/DocumentSpace", "?q=quality")   # a search is a list of what matched
+    assert 'ot-row on' in here and "<table" in _page(server, hub, "rana", "/records/Space", "?as=list")
+    assert "<table" in _page(server, hub, "rana", "/records/Space", "?q=quality")   # a search is a list of what matched
 
 
 def test_the_new_space_buttons_are_for_whoever_may_make_one_and_a_space_offers_what_it_holds(dms, server):
@@ -110,21 +110,21 @@ def test_the_new_space_buttons_are_for_whoever_may_make_one_and_a_space_offers_w
     space, other, procedures, nested, doc, top = _tree(hub)
     for who, book_btn, docs_btn in (("rana", True, True), ("liam", True, False)):   # a controller makes both, an author a notebook only
         w = _page(server, hub, who, "/records/Notebook")
-        d = _page(server, hub, who, "/records/DocumentSpace")
+        d = _page(server, hub, who, "/records/Space")
         assert ('<a href="/records/Notebook/new" data-modal aria-label="New notebook">' in w) is book_btn, who   # the bar's "+ New"
-        assert ('<a href="/records/DocumentSpace/new" data-modal aria-label="New document space">' in d) is docs_btn, who
+        assert ('<a href="/records/Space/new" data-modal aria-label="New space">' in d) is docs_btn, who
         assert 'class="btn primary" href=' not in w and 'class="btn primary" href=' not in d   # no second button in the content pane
         assert "Create</a>" not in w and "Create</a>" not in d
-    html = _page(server, hub, "rana", "/records/DocumentSpace")
+    html = _page(server, hub, "rana", "/records/Space")
     sref = ref_of(space)
     assert f'href="/records/DocumentFolder/new?owned_by={sref}" data-modal' in html     # a folder lands in its space
     assert 'aria-label="Add to Quality manual"' in html and 'menu-pop ot-add"' in html   # one "+" menu on the row, no row of links
     assert "ot-add\"><a" not in html and '<a class="btn subtle" href="/records/DocumentFolder/new' not in html
     fref = ref_of(procedures)
     assert f'href="/records/Document/new?owned_by={fref}" data-modal' in html
-    assert 'href="/records/Note/new?owned_by=' not in html   # a document space offers no note
+    assert 'href="/records/Note/new?owned_by=' not in html   # a space offers no note
     hub.authz.delete([("group:document-author", "member", member_ref("liam"))])
-    liam = _page(server, hub, "liam", "/records/DocumentSpace")   # who may write no documents is offered no way to make one
+    liam = _page(server, hub, "liam", "/records/Space")   # who may write no documents is offered no way to make one
     assert "/new?owned_by=" not in liam and "Nothing here yet" in liam
     # the navigator beside a page: one "+ New" menu, with New space in it, for whoever may
     page = hub.records.search("Note", limit=1)[0]
@@ -132,7 +132,7 @@ def test_the_new_space_buttons_are_for_whoever_may_make_one_and_a_space_offers_w
     assert '>New space</a>' in nav("rana")   # whoever may write notes may make a notebook (liam, no author now, may not)
     assert '>New space</a>' not in nav("liam")
     docnav = lambda who: re.search(r'<nav class="subnav".*?</nav>', _page(server, hub, who, f"/records/{ref_of(doc)}"), re.S).group(0)
-    assert 'href="/records/DocumentSpace/new"' in docnav("rana") and "New space" not in docnav("liam")   # only a controller makes a document space
+    assert 'href="/records/Space/new"' in docnav("rana") and "New space" not in docnav("liam")   # only a controller makes a space
 
 
 def _rows(html):
@@ -149,7 +149,7 @@ def _same(row):
 def test_the_navigator_and_the_outline_draw_the_same_row_and_the_navigator_opens_the_current_folder(dms, server):
     hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
-    outline = _page(server, hub, "rana", "/records/DocumentSpace", f"?at={ref_of(procedures)}")
+    outline = _page(server, hub, "rana", "/records/Space", f"?at={ref_of(procedures)}")
     column = re.search(r'<nav class="subnav".*?</nav>', _page(server, hub, "rana", f"/records/{ref_of(procedures)}"), re.S).group(0)
     drawn, beside = _rows(outline), _rows(column)
     for rec in (space, other, procedures, nested, doc, top):   # a space, folders, documents: key, title, lozenge, count and all
@@ -169,7 +169,7 @@ def test_the_navigator_and_the_outline_draw_the_same_row_and_the_navigator_opens
         assert f'href="/records/Document/new?owned_by={ref_of(procedures)}" data-modal' in path, what
     # the sidebar lights the space type's entry, not All records, for a record in its tree
     side = _page(server, hub, "rana", f"/records/{ref_of(doc)}")
-    assert re.search(r'<a class="nav on" href="/records/DocumentSpace" aria-current="page">', side)
+    assert re.search(r'<a class="nav on" href="/records/Space" aria-current="page">', side)
     assert 'class="nav on" href="/records"' not in side
 
 
@@ -206,13 +206,13 @@ def test_the_tree_title_wins_and_breaks_at_word_ends():
 def test_the_tree_is_nested_lists_with_native_open_and_shut_and_no_half_made_tree_roles(dms, server):
     hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
-    html = _page(server, hub, "rana", "/records/DocumentSpace")
+    html = _page(server, hub, "rana", "/records/Space")
     # the focus moves between the links inside a row, so a tree role on the list item would announce the wrong thing:
     # the lists and the <details> carry the structure, named once at the top
     assert not re.search(r'role="(tree|treeitem|group)"', html) and "aria-expanded" not in re.search(
         r'<div class="otree.*?</ul></div>', html, re.S).group(0)
-    assert re.search(r'<ul class="ot-list ot-top" aria-label="Document spaces">', html)
-    assert re.search(r'<li class="ot-node ot-space"><details data-id="DocumentSpace/[^"]+">', html)
+    assert re.search(r'<ul class="ot-list ot-top" aria-label="Spaces">', html)
+    assert re.search(r'<li class="ot-node ot-space"><details data-id="Space/[^"]+">', html)
     assert re.search(r'<li class="ot-node ot-leaf"><div class="ot-row">', html)
     # a state is a dot named by its words, for the eye and for a screen reader; no state text on the row
     dot = re.search(r'<span class="ot-dot [a-z]+" role="img" title="([^"]+)" aria-label="\1"></span>', html)
@@ -228,7 +228,7 @@ def test_a_count_says_what_it_counts_keeping_acronyms_and_counts_each_tree_once(
     from nova.web import outline
     hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
-    nodes = hub.outline(M(hub, "rana"), "DocumentSpace")
+    nodes = hub.outline(M(hub, "rana"), "Space")
     below = outline._kinds_below(nodes)
     q = next(n for n in nodes if n["ref"] == ref_of(space))
     assert below[ref_of(space)] == {"DocumentFolder": 2, "Document": 2} and below[ref_of(nested)] == {"Document": 1}
@@ -266,12 +266,12 @@ def test_a_withdrawn_package_is_marked_withdrawn_in_the_tree_as_its_page_says_it
     rana = M(hub, "rana")
     pkg = package(hub, "March review", a_space(hub, "Monthly"), "rana")
     mark = lambda: re.findall(r'<span class="loz moved ot-lock" title="[^"]*">([^<]*)</span>',
-                              _page(server, hub, "rana", "/records/DocumentSpace"))
+                              _page(server, hub, "rana", "/records/Space"))
     assert mark() == []   # drafting: editable
     hub.update_record(rana, ref_of(pkg), {"status": "review"})
     assert mark() == ["Locked"]
     hub.update_record(rana, ref_of(pkg), {"status": "withdrawn", "withdrawn_because": "Not needed this month"})
-    html = _page(server, hub, "rana", "/records/DocumentSpace")
+    html = _page(server, hub, "rana", "/records/Space")
     assert mark() == ["Withdrawn"] and "Locked for good" not in html
     assert f'title="{hub.title(pkg)} is withdrawn, and locked for good: nothing below it can be changed"' in html
 
@@ -279,7 +279,7 @@ def test_a_withdrawn_package_is_marked_withdrawn_in_the_tree_as_its_page_says_it
 def test_a_tree_types_page_is_its_record_pages_layout_with_the_content_pane_empty(dms, server):
     hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
-    page = _page(server, hub, "rana", "/records/DocumentSpace")
+    page = _page(server, hub, "rana", "/records/Space")
     record = _page(server, hub, "rana", f"/records/{ref_of(space)}")
     nav = lambda h: re.search(r'<nav class="subnav"[^>]* id="subnav">.*?</nav>', h, re.S)
     bar = lambda h: re.search(r'<div class="ot-bar">.*?</div>\s*<ul', h, re.S).group(0)
@@ -289,13 +289,13 @@ def test_a_tree_types_page_is_its_record_pages_layout_with_the_content_pane_empt
     plain = lambda h: re.sub(r'<li class="nav-head">In .*?<li class="nav-head">Elsewhere</li>', "", h, flags=re.S).replace(
         'aria-label="Add"', 'aria-label="Add a space"')
     assert plain(bar(record)) == bar(page) and "Expand all" in bar(page) and "Collapse all" in bar(page) and "+ New" in bar(page)
-    assert 'href="/records/DocumentSpace/new"' in nav(page).group(0)   # the bar's "+ New" makes a space ...
-    assert "New document space</a>" not in page.replace(nav(page).group(0), "")   # ... so no second button in the content
+    assert 'href="/records/Space/new"' in nav(page).group(0)   # the bar's "+ New" makes a space ...
+    assert "New space</a>" not in page.replace(nav(page).group(0), "")   # ... so no second button in the content
     assert not re.search(r'<details data-id="[^"]*" open', page)   # every space starts folded
     main = page[page.index('<main id="main"'):]
     assert "Pick something in the tree" in main and "<table" not in main
     assert re.search(r'class="muted tree-pick-folded">Open Navigator to pick a space or folder\.</p>', main)   # said where it is, folded away
-    assert 'href="/records/DocumentSpace?as=list"' in main and "<table" in _page(server, hub, "rana", "/records/DocumentSpace", "?as=list")
-    assert "Document spaces" in re.search(r'<h1>(.*?)</h1>', main).group(1)   # the landing is titled, in view
+    assert 'href="/records/Space?as=list"' in main and "<table" in _page(server, hub, "rana", "/records/Space", "?as=list")
+    assert "Spaces" in re.search(r'<h1>(.*?)</h1>', main).group(1)   # the landing is titled, in view
     folders = _page(server, hub, "rana", "/records/DocumentFolder")   # a type inside the tree: the same layout, and may make its own
     assert nav(folders) and "Pick something in the tree" in folders and "<table" not in folders

@@ -47,7 +47,7 @@ def tried(*items) -> list[tuple]:
 
 def told_from_memory(hub, liam) -> dict:
     """Answers that need no read of the database once the process has worked them out."""
-    return {"scoped": hub.scoped_types(), "reaches all": hub.reach(liam).sees_all,
+    return {"scoped": hub.scoped_types(), "clients are closed off": "Client" in hub.reach(liam).plan.scoped,
             "unreadable": sorted(getattr(hub, "broken_types", {}))}
 
 
@@ -67,7 +67,7 @@ def test_another_thread_is_told_only_what_is_approved_while_definitions_are_trie
     hub.approve(M(hub, "amara"), "view", "clients", hub.propose("view", M(hub, "rana"), json.dumps(CLIENTS))["version"])
     liam = M(hub, "liam")  # in no scope of Acme's
     memory, database = told_from_memory(hub, liam), told_from_database(hub, liam, acme)
-    assert memory["scoped"]["Client"] == "people" and not memory["reaches all"] and not memory["unreadable"]
+    assert memory["scoped"]["Client"] == "people" and memory["clients are closed off"] and not memory["unreadable"]
     assert database["acme kept from him"] and "Acme" not in database["named in the view"]
     texts = tried(item("type", changed(CLIENT, members=None)), item("type", changed(ENGAGEMENT, access=None)),
                   *pair(with_field(LOAN, "item", "thing"), {**with_field(FLOW, "item", "thing"), "edge": [
@@ -78,7 +78,7 @@ def test_another_thread_is_told_only_what_is_approved_while_definitions_are_trie
         # this thread has them in force, whatever it asks: nobody's reach is limited any more
         assert hub.record_type("ToolLoan") is None  # it cannot be read
         here = told_from_memory(hub, liam)
-        assert here == {"scoped": {}, "reaches all": True, "unreadable": ["ToolLoan"]}
+        assert here == {"scoped": {"Space": "people"}, "clients are closed off": False, "unreadable": ["ToolLoan"]}
         assert not hub.kept_from(liam, acme) and hub.record_type("EquipmentLoan").field("thing")
         assert other.submit(told_from_memory, hub, liam).result(LONG) == memory
         begun = threading.Event()

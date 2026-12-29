@@ -95,7 +95,7 @@ class StructurePages:
 
     @staticmethod
     def _type_words(st: dict, types) -> str:
-        """The types named in a sentence: "document spaces, document folders and templates"."""
+        """The types named in a sentence: "spaces, document folders and templates"."""
         known = {**schema.bases(), **st["types"]}
         return _and([schema.mid_sentence(known[t].plural) if t in known else t for t in types])
 

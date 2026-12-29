@@ -329,7 +329,7 @@ def test_an_event_whose_files_are_gone_or_damaged_offers_nothing_and_says_so(tmp
     _add(hub, data)    # the same package again puts it right
     assert hub.offered_module("pump").version == "3" and hub.module_other_version("pump")["waits"]
     hub.drop_module_package(M(hub, "lee"), "siren")
-    assert hub.modules_here() == ["kit", "pump"]
+    assert hub.modules_here() == ["kit", "pump", "spaces"]
 
 
 def test_a_package_that_an_updated_nova_does_not_take_any_more_is_said_and_not_offered(tmp_path, mods, made, monkeypatch):
@@ -568,7 +568,7 @@ def test_a_module_whose_library_is_not_here_is_not_put_in_and_does_not_run(tmp_p
     hub.approve_module_code(M(hub, "lee"), "siren")
     with pytest.raises(Invalid, match="the module siren needs no_such_library_here"):
         hub.install_module(M(hub, "kai"), "siren")
-    assert _says(hub) == "version 1" and hub.installed_modules() == ["kit", "pump"]
+    assert _says(hub) == "version 1" and hub.installed_modules() == ["spaces", "kit", "pump"]
     have = mp.missing_libraries
     monkeypatch.setattr(mp, "missing_libraries", lambda names: [n for n in have(names) if n != "no_such_library_here"])
     hub.upgrade_module(M(hub, "kai"), "pump")   # on an image that has it

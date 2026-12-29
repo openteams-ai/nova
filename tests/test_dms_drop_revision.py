@@ -259,7 +259,7 @@ def test_training_and_page_watches_the_draft_had_started_are_closed_and_those_of
     assert h.record_history(M(h, "sam"), since)[0]["comment"] == f"Paused: the revision it was for was dropped: {WHY}"
 
 
-RECIPE = {"id": "Recipe", "extends": "Document", "owner": ["DocumentSpace", "DocumentFolder"], "key": "RCP", "label": "Recipe",
+RECIPE = {"id": "Recipe", "extends": "Document", "owner": ["Space", "DocumentFolder"], "key": "RCP", "label": "Recipe",
           "plural": "Recipes", "field": [{"name": "parent", "target": ["DocumentFolder"]}],
           "link": [{"rel": "goes-with", "label": "Goes with", "to": ["Document"], "many": True}]}
 

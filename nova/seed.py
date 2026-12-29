@@ -439,9 +439,8 @@ def _admit(src: Path, own: _Carried, pinned: bool, at: dict[str, Path]) -> None:
             p = packmod.load(str(where), run_code=False, run_modules=False, in_force=True, modules_at=at)
         except (FileNotFoundError, ValueError) as exc:
             raise SystemExit(f"the overlay {said(src)} carries does not read: {exc}") from None
-        let_in = {d.resolve() for d in at.values()}
-        foreign = [f"module {m.id}" for m in p.modules
-                   if m.dir.resolve() not in let_in and m.dir.resolve().parent != packmod.MODULES_DIR.resolve()]
+        let_in = {d.resolve() for d in at.values()} | {d.resolve() for m in p.modules if (d := packmod.module_folder(m.id))}
+        foreign = [f"module {m.id}" for m in p.modules if m.dir.resolve() not in let_in]
         tops = {d.resolve() for d in connectors.CONNECTORS_DIRS}
         foreign += [f"connector {c.id}" for c in p.connectors if c.dir.resolve().parent not in tops]
         if foreign:
@@ -546,8 +545,8 @@ def _modules(told: list, installed, held, tmp: Path) -> tuple[list[_Module], set
                 and force.get("pack_py_sha256", "") == p.module_sha256
         if m.id in copies:
             _look_at_copy(m, *copies[m.id], in_force, tmp)
-        where = packmod.MODULES_DIR / m.id
-        if definitions.has_unit_file(where, "module"):
+        where = packmod.module_folder(m.id)
+        if where is not None:
             try:
                 p = packmod.load_module(str(where), run_code=False)
                 m.shipped, m.says_the_same = p.version, in_force(p)

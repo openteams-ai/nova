@@ -1,4 +1,4 @@
-"""Ownership declared on the type (``owner = "Project"``, ``owner = ["DocumentSpace", "DocumentFolder"]``): which record owns a
+"""Ownership declared on the type (``owner = "Project"``, ``owner = ["Space", "DocumentFolder"]``): which record owns a
 record, up the chain to its root, and what follows the owner: the key (``key = { from = "owner" }``: the code of the
 root owner, up the chain, starts the key: WEB-42 for a record three owners down from the record coded WEB), the
 workflow (``workflow = { id = ..., from = "owner" }``: the one the nearest owner that lists some chooses), and the
@@ -62,7 +62,7 @@ class OwnersMixin:
         return self.resolve_record(schema.ref_of(schema.first(rec, rt.owner["path"])))
 
     def owner_follows_parent(self, rt, before: dict | None, data: dict) -> dict:
-        """A type that is owned and in a tree, whose owner may be a record of the tree (``owner = ["DocumentSpace",
+        """A type that is owned and in a tree, whose owner may be a record of the tree (``owner = ["Space",
         "DocumentFolder"]``, ``parent`` a page): a record under another of the tree sits in that record's tree and is owned by
         it, so the two are one record and naming one names the other. Under a record of the tree and no new owner: the
         owner is that record. Owned by a record of the tree and no new parent: it sits under it. Moved to an owner
@@ -663,10 +663,11 @@ class OwnersMixin:
 
     # ------------------------------------------------------------------ the outline of a space type
     def space_types(self) -> list[str]:
-        """The types whose records are spaces: the owners of a tree of pages that are not in the tree themselves (document control's
-        spaces), as a type's ``navigator`` says them (``_navigator_spaces``). A list of one is
-        drawn as an outline (``outline``); no type is named here, a module says it with its navigator."""
-        out: list[str] = []
+        """The types whose records are spaces, as each says itself (``"space": true``), whether or not anything here can be
+        kept in one yet. The list of a space type is drawn as an outline (``outline``). So are the owners of a tree of pages that are not in
+        the tree themselves, as a type's ``navigator`` says them (``_navigator_spaces``): a type written before there was the
+        key. No type is named here."""
+        out = [t for t, rt in self.record_types().items() if rt.space and not rt.abstract]
         for t, rt in self.record_types().items():
             if rt.abstract or rt.part_of or not rt.owner or not (rt.navigator or {}).get("says_tops"):
                 continue

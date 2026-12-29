@@ -26,17 +26,17 @@ MODULE = Path(packmod.MODULES_DIR) / "dms"
 def test_the_module_ships_schemes_and_no_roles_grants_or_access_classes():
     doc = json.loads((MODULE / "module.json").read_text())
     assert not {"roles", "groups", "grants", "data_classes", "access"} & set(doc)
-    assert [s["id"] for s in doc["schemes"]] == ["documents", "document-spaces"]
+    assert [s["id"] for s in doc["schemes"]] == ["documents"]
     assert all(s["name"] and s["description"] for s in doc["schemes"])
-    assert doc["module"]["requires_core"] == "1.138"
+    assert doc["module"]["requires_core"] == "1.146"
     m = packmod.load_module("dms", run_code=False)
-    assert m.roles == [] and [d["id"] for d in m.data_classes] == ["documents", "document-spaces"]
+    assert m.roles == [] and [d["id"] for d in m.data_classes] == ["documents"]
 
 
 def test_its_types_name_a_scheme_and_none_an_access_class():
     for path in sorted((MODULE / "types").glob("*.json")):
         doc = json.loads(path.read_text())
-        assert "data_class" not in doc and doc["scheme"] in ("documents", "document-spaces"), path.name
+        assert "data_class" not in doc and doc["scheme"] == "documents", path.name
 
 
 def test_its_workflows_name_no_role_for_their_work_and_no_starter():
@@ -53,7 +53,7 @@ def test_the_test_data_puts_the_policy_owners_in_the_groups_its_work_is_for(hub)
     assert not {"document-controller", "document-author"} & set(hub.member("rana")["roles"])
     dms_data.build(hub)
     assert {"document-controller", "document-author"} <= set(hub.member("rana")["roles"])
-    assert hub.allowed(rana, "edit", ("type", "Document")) and hub.allowed(rana, "create", ("type", "DocumentSpace"))
+    assert hub.allowed(rana, "edit", ("type", "Document")) and hub.allowed(rana, "create", ("type", "Space"))
 
 
 def _person_in(hub, group):
@@ -68,8 +68,8 @@ def test_the_test_organization_gives_the_lists_a_module_that_names_none(hub):
     assert hub.exit_groups("dms-document", "send") == ["document-author"]
     author, controller = _person_in(hub, "document-author"), _person_in(hub, "document-controller")
     assert hub.allowed(author, "edit", ("type", "Document")) and hub.allowed(controller, "edit", ("type", "Document"))
-    assert hub.allowed(controller, "create", ("type", "DocumentSpace"))
-    assert not hub.allowed(author, "create", ("type", "DocumentSpace"))   # only a controller makes a space
+    assert hub.allowed(controller, "create", ("type", "Space"))
+    assert not hub.allowed(author, "create", ("type", "Space"))   # only a controller makes a space
     assert hub.allowed(author, "start", ("workflow", "dms-use-template"))
     assert not hub.allowed(author, "start", ("workflow", "dms-folder-to-template"))
 

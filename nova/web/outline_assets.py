@@ -346,7 +346,7 @@ OUTLINE_JS = r"""
       const r = up && up.querySelector(".ot-row");   // its own row, the first in it: a row below it may be a place too
       return (r && r.dataset.place) || "";
     };
-    const pathOf = (r) => {   // a place as its path reads: Space › Folder › Folder
+    const pathOf = (r) => {   // a place as its path reads: Plans › Drawings › Floors
       const out = [];
       for (let li = r.closest("li.ot-node"); li; li = li.parentElement.closest("li.ot-node")) out.unshift(title(li.querySelector(".ot-row")));
       return out.join(" › ");

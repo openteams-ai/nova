@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.145"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.146"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -193,6 +193,7 @@ CORE_CONTRACT = "1.145"  # 1.1: a decimal field (exact text) and a table field (
 # 1.143: Nova brings one more gate, ``under-finished`` (#552): the work on every record under this one, at every level, is finished. ``Hub.open_under`` gives those that are open.
 # 1.144: the open records a person has are in their Your work, each once, and they are told once when someone else gives them one (``Hub.given``, ``nova/given.py``; the notice of the built-in ``given-notice`` workflow; ``given.told`` on the track). A type names the date its records are due by with ``due``. ``Following.changed`` takes ``besides``.
 # 1.145: a module gives a record type to another module it requires (``hand_over`` in its module.json, ``nova/type_handover.py``): the records become the other type's in place and keep their keys, its scheme's lists go with them (``scheme_renames``), what is in force names the new ids, installed modules that name the old one are upgraded in the same transaction (``along``), and all of it is undone when any member could do more or less than before. A type id a module renamed is read as the new one in a search, a family, a restriction and the plan of who sees what; no type is defined under it again; a type whose records came from another may have a key of its own.
+# 1.146: a type says its records are spaces (``"space": true``): what the organization keeps its work in, above everything it holds and owned by nothing; ``Hub.space_types`` lists them, whatever they hold. The base organization may require modules, which every organization then has: one of those is found beside the base organization when ``NOVA_MODULES`` names a directory without it (``packmod.module_folder``).
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

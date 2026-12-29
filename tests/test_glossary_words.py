@@ -124,7 +124,7 @@ def test_the_main_pages_of_the_field_station_say_none_of_the_glossary_s_not_word
     urls = list(MAIN) + ["/views/station-briefings", "/views/station-packs"]
     for w in firm.workflows():
         urls.append(f"/workflows/{w['row']['workflow_id']}")
-    for rtype in ("Document", "DocumentFolder", "DocumentSpace", "Briefing", "SitePack", "Site"):
+    for rtype in ("Document", "DocumentFolder", "Space", "Briefing", "SitePack", "Site"):
         urls.append(f"/records/{rtype}")
         for rec in firm.records.search(rtype, limit=3):
             base = f"/records/{rtype}/{rec['id']}"

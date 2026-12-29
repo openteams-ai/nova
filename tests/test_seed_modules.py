@@ -130,7 +130,7 @@ def test_a_pinned_seed_runs_its_own_copy_whatever_comes_with_this_nova(tmp_path,
     assert _copies(hub) == _copies(saved)   # and the version before it, for the seed is pinned
     other = hub.module_other_version("pump")
     if here == "nothing":
-        assert "does not come with it: the copy the organization keeps runs" in said.out and hub.modules_here() == ["kit", "pump"]
+        assert "does not come with it: the copy the organization keeps runs" in said.out and hub.modules_here() == ["kit", "pump", "spaces"]
     elif here == "a newer one":
         assert other["waits"] and "version 3 came with this Nova and waits for review; version 2, in force, goes on" in said.out
         assert "nova module review pump --as" in said.out and "nova module upgrade pump --as" in said.out
@@ -239,7 +239,7 @@ def test_nova_s_own_files_run_where_they_say_what_was_put_into_force(tmp_path, m
     (mods / "pump" / "module.json").write_text(json.dumps(doc, indent=4))
     assert "Not pinned, version 1, which comes with this Nova and is what was put into force, runs" in checked(seed, capsys)
     hub = _loaded(tmp_path, monkeypatch, seed)
-    assert _says(hub) == "version 1" and _doc(hub)["kept_by"] == "hub" and list(let_in(hub)) == ["kit"]
+    assert _says(hub) == "version 1" and _doc(hub)["kept_by"] == "hub" and list(let_in(hub)) == ["spaces", "kit"]
 
 
 @pytest.mark.parametrize("seen", ["pinned", "unpinned"])
@@ -371,8 +371,8 @@ def test_a_module_named_by_a_path_is_refused_and_a_copy_under_one_does_not_stay(
     edit(seed, lambda es: [{**e, "subject": "module:../pump", "data": {**e["data"], "files": digest}}
                            if e["action"] == "module.code_approved" else e for e in es], "events")
     hub = _loaded(tmp_path, monkeypatch, seed, *pin(seed))
-    assert _says(hub) == "version 1" and hub.db[COPIES].count({}) == 2
-    set_setting(seed, "modules", ["kit", "../pump"])
+    assert _says(hub) == "version 1" and hub.db[COPIES].count({}) == 3
+    set_setting(seed, "modules", ["spaces", "kit", "../pump"])
     reseal(seed)
     for extra in ((), pin(seed)):
         assert "its modules are not a list of names" in refused(tmp_path, seed, *extra)
@@ -522,7 +522,7 @@ def test_a_copy_that_needs_a_library_this_nova_does_not_have_is_loaded_and_the_l
     assert f"But {needs}" in checked(seed, capsys) and "needs" not in checked(seed, capsys, "kit")
     hub = _loaded(tmp_path, monkeypatch, seed, *pin(seed))
     said = capsys.readouterr()
-    assert needs in said.out + said.err and hub.installed_modules() == ["kit", "pump"] and hub.record_type("Pump") is not None
+    assert needs in said.out + said.err and hub.installed_modules() == ["spaces", "kit", "pump"] and hub.record_type("Pump") is not None
 
 
 @pytest.mark.parametrize("here", ["nothing", "a newer one"])

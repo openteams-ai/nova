@@ -11,7 +11,7 @@ CLI's environment (database, secret, state), which `scripts/laptop-nova.sh --run
 
 * title: the file name without its extension; number: whatever dms assigns (the key, DOC-n); file: the file itself,
   kept as it is (never converted); body: a one-line note of the folder it came from.
-* Every Document is kept in a document space (``--space``, made once by the approver, a document controller). The folder
+* Every Document is kept in a space (``--space``, made once by the approver, a document controller). The folder
   structure is kept as document folders in that space (made by the keeper): each Document is in its folder's document
   folder. With ``--tree none`` the Documents are at the top of the space and the folder path is in the body only.
 * Idempotent: a file whose SHA-256 is already on a Document is skipped and reported (one left part-way, in draft or in
@@ -60,12 +60,12 @@ class Walk:
 
     # ---------------------------------------------------------------- the space and its folders
     def space_ready(self, space_name: str):
-        """The document space the load goes in (made once, by the approver: a document controller makes spaces)."""
+        """The space the load goes in (made once, by the approver: a document controller makes spaces)."""
         hub = self.hub
-        for r in hub.records.search("DocumentSpace", limit=None):
+        for r in hub.records.search("Space", limit=None):
             if r.get("name") == space_name:
                 return r
-        return hub.create_record(self.approver, "DocumentSpace", {
+        return hub.create_record(self.approver, "Space", {
             "name": space_name, "description": "Folders of documents loaded from a folder; each document is in its folder."})
 
     def folder_of(self, space, parts: tuple[str, ...], made: dict) -> str | None:
@@ -75,7 +75,7 @@ class Walk:
         if parts in made:
             return made[parts]
         up = self.folder_of(space, parts[:-1], made)
-        owner = up or f"DocumentSpace/{space['id']}"
+        owner = up or f"Space/{space['id']}"
         found = next((r for r in self.hub.records.search("DocumentFolder", limit=None)
                       if r.get("title") == parts[-1] and (r.get("owned_by") or {}).get("reference", r.get("owned_by")) == owner), None)
         if found is None:
@@ -93,7 +93,7 @@ class Walk:
         where = "/".join(rel.parent.parts) or "(the folder it was loaded from)"
         rec = {"title": path.stem, "keeper": self.keeper["id"], "file": att,
                "change_summary": f"From the folder {where}."}
-        rec["owned_by"] = {"reference": folder or f"DocumentSpace/{space['id']}"}
+        rec["owned_by"] = {"reference": folder or f"Space/{space['id']}"}
         if folder:
             rec["parent"] = {"reference": folder}
         made = hub.create_record(self.keeper, "Document", rec)
@@ -128,7 +128,7 @@ def main(argv=None) -> int:
                     help="the other person who approves and signs each (holds document-controller)")
     ap.add_argument("--tree", choices=("auto", "none"), default="auto",
                     help="auto: a document folder per folder; none: every document at the top of the space, the folder path in the body only")
-    ap.add_argument("--space", default="Loaded documents", help="the document space the documents are kept in (made once)")
+    ap.add_argument("--space", default="Loaded documents", help="the space the documents are kept in (made once)")
     ap.add_argument("--limit", type=int, default=0, help="load at most this many files (0: all)")
     ap.add_argument("--dry-run", action="store_true", help="say what would be done and write nothing")
     ap.add_argument("--no-warm", action="store_true", help="do not warm the sources index at the end")

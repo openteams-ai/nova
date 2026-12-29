@@ -16,7 +16,7 @@
   ],
   "id": "DocumentPackage",
   "extends": "Folder",
-  "owner": ["DocumentSpace", "DocumentFolder"],
+  "owner": ["Space", "DocumentFolder"],
   "key": "DPKG",
   "label": "Document package",
   "plural": "Document packages",

@@ -43,7 +43,7 @@ def shown(h, parent: str, who: str = "liam") -> list[str]:
             if got:
                 return got
         return None
-    return [h.title(k["rec"]) for k in find(h.outline(M(h, who), "DocumentSpace"))["kids"]]
+    return [h.title(k["rec"]) for k in find(h.outline(M(h, who), "Space"))["kids"]]
 
 
 def placed(h, r: str | None = None) -> list[dict]:

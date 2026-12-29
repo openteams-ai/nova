@@ -99,7 +99,7 @@ def arm(hub, mid):
 
 
 def a_document(hub):
-    """A controlled document a person made (its reference), kept in a document space."""
+    """A controlled document a person made (its reference), kept in a space."""
     rec = make_doc(hub, M(hub, "priya"), {"title": "A policy", "words": "Words."})
     return f"Document/{rec['id']}"
 

@@ -70,7 +70,7 @@ class Hand(Driven):
 
 
 @contextlib.contextmanager
-def outline(h, window, who="rana", path="/records/DocumentSpace"):
+def outline(h, window, who="rana", path="/records/Space"):
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(h, dev=True)))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:

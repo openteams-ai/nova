@@ -147,8 +147,8 @@ def test_a_scope_record_lists_members_and_what_falls_under_it_keeps_the_scope_in
     assert _row(hub, refs["audit_acme"])["scope"] == refs["acme"] and "scope_members" not in _row(hub, refs["audit_acme"])
     assert _row(hub, refs["memo"])["scope"] == refs["acme"]  # a part: its owner's
     assert "scope" not in _row(hub, refs["plain"])  # an unscoped type stores nothing more
-    assert hub.scoped_types() == {"Client": "people", "Engagement": "client", "Audit": "client", "Memo": "audit"}
-    assert set(hub.scope_types()) == {"Client"}
+    assert hub.scoped_types() == {"Space": "people", "Client": "people", "Engagement": "client", "Audit": "client", "Memo": "audit"}
+    assert set(hub.scope_types()) == {"Space", "Client"}
 
 
 def test_a_member_of_a_scope_sees_its_records_and_a_reader_who_is_not_a_member_does_not(hub):
@@ -176,7 +176,7 @@ def test_an_override_role_reaches_every_scope_and_a_member_without_the_scheme_se
     noor, rana = M(hub, "noor"), M(hub, "rana")
     for k in ("audit_acme", "audit_bolt", "memo", "acme", "bolt"):
         assert hub.read_record(noor, refs[k])["id"] == refs[k].split("/")[1]
-    assert hub.reach(noor).filter() is None  # nothing is left out of a query
+    assert hub.reach(noor).filter(["Client", "Engagement", "Audit", "Memo"]) is None  # nothing is left out of a query
     with pytest.raises(Denied, match="Rana Haddad may not read audits"):
         hub.read_record(rana, refs["audit_acme"])  # in the scope, but the scheme is not hers
     assert hub.reach(rana).keeps_from(refs["audit_bolt"]) and not hub.reach(rana).keeps_from(refs["audit_acme"])
@@ -443,7 +443,7 @@ def test_a_type_change_with_no_scope_hides_nothing_and_a_limited_scope_limits_at
     audit = hub.create_record(amara, "Audit", {"title": "Before", "client": {"reference": f"Client/{old['id']}"}})
     memo = hub.create_record(amara, "Memo", {"text": "Before", "audit": {"reference": f"Audit/{audit['id']}"}})
     audit_ref = f"Audit/{audit['id']}"
-    assert hub.scoped_types() == {} and "scope" not in _row(hub, audit_ref)
+    assert hub.scoped_types() == {"Space": "people"} and "scope" not in _row(hub, audit_ref)
     assert hub.read_record(liam, audit_ref)["title"] == "Before"
     _in_force(hub, CLIENT)
     _in_force(hub, ENGAGEMENT)

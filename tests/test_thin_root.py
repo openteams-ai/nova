@@ -41,7 +41,7 @@ def _app(hub):
 
 def test_a_thin_root_loads_over_the_module_it_requires():
     p = packmod.load(THIN)
-    assert p.requires == ["kit"] and [m.id for m in p.modules] == ["kit"]
+    assert p.requires == ["spaces", "kit"] and [m.id for m in p.modules] == ["spaces", "kit"]
     # the root defines nothing of the trade itself; the module does
     assert p.roles == [] and p.data_classes == [] and p.access["schemes"]["kit-notes"]["view"] == ["kit-lead", "kit-desk"] and not p.type_sources and p.workflow_sources == {}
     assert p.module is None and p.module_sha256 == "" and p.actions == {}
@@ -71,13 +71,13 @@ def test_the_organization_s_facts_still_come_when_no_module_has_them():
 
 
 def test_a_thin_root_installs_into_a_hub_with_its_module_first(marina):
-    assert marina.db.get_setting("modules") == ["kit"]
+    assert marina.db.get_setting("modules") == ["spaces", "kit"]
     assert marina.pack.organization["escalation_role"] == "kit-lead" and marina.message_class == "kit-notes"
     assert {r["id"] for r in marina.roles()} >= {"kit-lead", "kit-worker", "kit-desk", "kit-online"}
     assert marina.member("wren")["roles"] == ["kit-worker"]
     assert marina.subject_types() == {"Widget"}
     install = [r for r in marina.db.events.find({"action": {"$in": ["organization.installed", "module.installed"]}})]
-    assert [r["action"] for r in sorted(install, key=lambda r: r["seq"])] == ["organization.installed", "module.installed"]
+    assert [r["action"] for r in sorted(install, key=lambda r: r["seq"])] == ["organization.installed", "module.installed", "module.installed"]
     assert next(r for r in install if r["action"] == "organization.installed")["data"]["pack_py_sha256"] == ""
 
 
@@ -86,7 +86,7 @@ def test_a_thin_root_opens_again_from_its_own_database(tmp_path):
     Hub(state, pack=THIN).install(THIN)
     again = Hub(state)
     assert again.pack.id == "marina" and again.pack_problem is None
-    assert [m.id for m in again.pack.modules] == ["kit"] and again.module_problems == {}
+    assert [m.id for m in again.pack.modules] == ["spaces", "kit"] and again.module_problems == {}
     assert again.facts({"resourceType": "Widget", "id": "w2"}) == {"Kit says": "widget w2"}  # the module's code runs
 
 

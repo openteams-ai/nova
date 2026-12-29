@@ -89,7 +89,7 @@ def test_made_by_says_the_workflow_and_the_words(hub):
 
 
 # ------------------------------------------------------------------------------------------------------------- offered_in
-SHEET = ('{"id": "MapSheet", "extends": "Document", "owner": ["DocumentSpace", "DocumentFolder"], "key": "MAP",'
+SHEET = ('{"id": "MapSheet", "extends": "Document", "owner": ["Space", "DocumentFolder"], "key": "MAP",'
          ' "label": "Map sheet", "plural": "Map sheets", "offered_in": "record.name == \'Station records\'"}')
 
 

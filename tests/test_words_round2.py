@@ -22,7 +22,7 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def _space(h, name="Company documents"):
-    return next(r for r in h.records.search("DocumentSpace", limit=None) if r["name"] == name)
+    return next(r for r in h.records.search("Space", limit=None) if r["name"] == name)
 
 
 def test_the_new_document_form_puts_its_file_on_its_first_page_before_next(firm, web):
@@ -36,7 +36,7 @@ def test_a_record_page_lists_no_not_filled_in_line_for_what_is_optional_and_empt
     """A space's "Also open to", a folder's Owner and the like, left empty, are not rows: not one line naming them."""
     sp = _space(firm)
     inner = folder(firm, "priya", "Procedures", sp)
-    for path in (f"/records/DocumentSpace/{sp['id']}", f"/records/DocumentFolder/{inner['id']}"):
+    for path in (f"/records/Space/{sp['id']}", f"/records/DocumentFolder/{inner['id']}"):
         assert "Not filled in" not in call(web, "GET", path, token(firm, "priya"))[1], path
 
 
@@ -46,7 +46,7 @@ def test_every_location_choice_reads_title_first_and_key_after(firm, web):
     sel = html.split('<select name="owned_by"', 1)[1].split("</select>", 1)[0]
     labels = re.findall(r'<option value="[^"]+"[^>]*>([^<]*)</option>', sel)
     assert len(labels) >= 3 and any(x.startswith("Procedures (DFOLD-") and x.endswith(", in Company documents") for x in labels)
-    for label in labels:   # "Company documents (DSPACE-2)", "Procedures (DFOLD-1), in Company documents"
+    for label in labels:   # "Company documents (SPACE-2)", "Procedures (DFOLD-1), in Company documents"
         assert re.fullmatch(r"[^›,]*[^›,\s] \([A-Z]+-\d+\)(, in [^›]*[^›\s]( › [^›]*[^›\s])*)?", label), label
         assert not re.match(r"[A-Z]+-\d+ ", label), label
 
@@ -117,7 +117,7 @@ def test_home_names_a_kind_of_document_by_its_own_label_not_its_bases(firm, web)
         {"id": "Policy", "extends": "Document", "key": "POL", "label": "Policy", "plural": "Policies"}), "a kind")
     firm.approve(firm.member("sophie"), "type", "Policy", p["version"])
     firm.create_record(M(firm, "priya"), "Policy", {"title": "Travel policy", "keeper": "priya",
-                                                    "owned_by": {"reference": f"DocumentSpace/{_space(firm)['id']}"}})
+                                                    "owned_by": {"reference": f"Space/{_space(firm)['id']}"}})
     page = call(web, "GET", "/", token(firm, "priya"))[1]
     row = re.search(r"<tr><td>(?:(?!</tr>).)*Travel policy(?:(?!</tr>).)*</tr>", page, re.S)
     assert row and "<td>Policy</td>" in row.group(0) and "Controlled document" not in row.group(0)

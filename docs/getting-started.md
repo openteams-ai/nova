@@ -67,7 +67,7 @@ agents in the same process, so they take new work as it appears.
 
 Sign in as the owner you named. There is nobody else yet: add people and put them into groups on **Team**. (Behind Tapas, or
 a cluster's gateway, people are not added: they are members from their first visit, with the groups their sign-in gives.)
-Load the documents and templates the work needs into the document spaces (**Documents**), then start work from a workflow's
+Load the documents and templates the work needs into the spaces (**Documents**), then start work from a workflow's
 page.
 
 Things to try:

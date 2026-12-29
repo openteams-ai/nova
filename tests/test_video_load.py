@@ -79,7 +79,7 @@ def typed(tmp_path, monkeypatch):
 def counts(state) -> dict:
     hub = Hub(state)
     return {t: len(hub.records.search(t, limit=None))
-            for t in ("Template", "DocumentFolder", "Document", "DocumentSpace")} | {"runs": len(list(hub.db.runs.find({})))}
+            for t in ("Template", "DocumentFolder", "Document", "Space")} | {"runs": len(list(hub.db.runs.find({})))}
 
 
 def run_template(state, extra=()):
@@ -110,12 +110,12 @@ def test_the_load_step_files_the_fixture_documents_in_the_named_space(organizati
     assert p.returncode == 0, p.stdout
     assert json.loads(p.stdout.strip().splitlines()[-1]) == {"loaded": ["documents", "template"]}
     hub = Hub(organization)
-    (space,) = [s for s in hub.records.search("DocumentSpace", limit=None) if s["name"] == "Invented space"]
+    (space,) = [s for s in hub.records.search("Space", limit=None) if s["name"] == "Invented space"]
     docs = [d for d in hub.records.search("Document", limit=None) if d["title"] in ("Handbook", "Safety plan", "Site visit")]
     assert sorted(d["title"] for d in docs) == ["Handbook", "Safety plan", "Site visit"]
     assert {d["status"] for d in docs} == {"released"}
     handbook = next(d for d in docs if d["title"] == "Handbook")
-    assert handbook["owned_by"]["reference"] == f"DocumentSpace/{space['id']}"
+    assert handbook["owned_by"]["reference"] == f"Space/{space['id']}"
     (tpl,) = hub.records.search("Template", limit=None)
     assert tpl["status"] == "released" and tpl["revision"] == 1
 

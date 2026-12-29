@@ -300,7 +300,7 @@ def test_every_page_of_an_organization_that_is_none_of_ours_says_nothing_of_ours
     from nova.web.server import App
     hub, ids = yard
     app = App(hub, dev=True)
-    own = set(_words_of(hub.pack))
+    own = {w for part in (hub.pack, *hub.pack.modules) for w in _words_of(part)}   # its own, and those of the modules every organization has
     banned = frozenset(w for w in vocabulary() if w not in own and w not in allowances()["generic"])
     members = list({tuple(m["roles"]) + (m.get("kind", "person"),): m["id"] for m in hub.pack.members}.values())
     texts = [{"kind": "type", "id": "Job", "source": hub._def_row("type", "Job")["source"]},

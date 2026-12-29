@@ -190,9 +190,9 @@ def say_profile(hub, who, run, pkg: str, profile, phase: str) -> None:
 
 
 def _place(container: str) -> dict:
-    """Where a record made in ``container`` is kept: a document space owns it at its top, any other container is its owner and its parent."""
+    """Where a record made in ``container`` is kept: a space owns it at its top, any other container is its owner and its parent."""
     link = {"reference": container}
-    return {"owned_by": link} if container.startswith("DocumentSpace/") else {"owned_by": link, "parent": link}
+    return {"owned_by": link} if container.startswith("Space/") else {"owned_by": link, "parent": link}
 
 
 def act_accept_batch(engine, run, step, params, actor):
@@ -218,7 +218,7 @@ def act_accept_batch(engine, run, step, params, actor):
         raise ValueError(f"{NOT_ACCEPTED} No topic is assigned: choose a person in the Assignee of each topic to pursue in the batch's Word document.")
     space = lb.pages.space_ref_of(hub, batch)
     if not space:
-        raise ValueError(f"{NOT_ACCEPTED} The batch is not kept in a document space, so there is no Submissions folder to keep its submissions in.")
+        raise ValueError(f"{NOT_ACCEPTED} The batch is not kept in a space, so there is no Submissions folder to keep its submissions in.")
     rows = [dict(r) for r in batch.get("topics") or []]
     chosen = [rows[k] for k, _, _ in picks]
     if capped := cap_problems(hub, chosen):
@@ -400,7 +400,7 @@ def act_new_template(engine, run, step, params, actor):
     space = lb.pages.templates_space_of(hub, cfg) or lb.pages.ensure_space(hub, actor, cfg, lead, "templates_space")
     title = f"{_name(hub, agency)} Phase {phase} submission template"
     with hub.db:
-        made = hub.create_record(actor, "SbirTemplate", {"title": title, "owned_by": {"reference": f"DocumentSpace/{space['id']}"}, "keeper": lead,
+        made = hub.create_record(actor, "SbirTemplate", {"title": title, "owned_by": {"reference": f"Space/{space['id']}"}, "keeper": lead,
                                                          "agency": {"reference": agency}, "phase": phase}, run_id=run.get("id"))
         tref = f"SbirTemplate/{made['id']}"
         if info is not None:

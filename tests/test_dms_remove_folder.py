@@ -30,7 +30,7 @@ def walk(node):
 
 
 def shown(h, who: str = "rana") -> set[str]:
-    return {n["ref"] for top in h.outline(M(h, who), "DocumentSpace") for n in walk(top)}
+    return {n["ref"] for top in h.outline(M(h, who), "Space") for n in walk(top)}
 
 
 def remove(h, r: str, who: str = "sam") -> dict:

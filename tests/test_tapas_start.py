@@ -214,9 +214,9 @@ def test_a_start_with_an_empty_database_gives_the_starting_state_and_no_demo_set
         monkeypatch.setenv("NOVA_DATABASE_NAME", pod.database)
         hub = Hub(pod.state)
         seen.update(members=hub.db.members.count({}), groups=set(hub.db.roles.distinct("_id")),
-                    workflows=len(hub.workflows()), types=[t for t in ("Site", "Briefing", "Document", "DocumentSpace")
+                    workflows=len(hub.workflows()), types=[t for t in ("Site", "Briefing", "Document", "Space")
                                                          if hub.record_type(t) is not None],
-                    records={t: len(hub.records.search(t, limit=None)) for t in ("Site", "Briefing", "Document", "DocumentSpace")},
+                    records={t: len(hub.records.search(t, limit=None)) for t in ("Site", "Briefing", "Document", "Space")},
                     owners=hub.policy_owner_count(), verify=hub.track.verify()["ok"])
     code, log = pod.start("", look, NOVA_OVERLAY=overlay, NOVA_DEMO="1")
     assert code == 0, log

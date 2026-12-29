@@ -63,7 +63,7 @@ def test_the_dialog_asks_why_and_goes_back_to_what_held_the_record(dms, server):
     assert code == 409 and f">{WHY}</textarea>" in html        # what was typed is still there
     assert post(server, f"/records/{f}/delete", who, {"reason": WHY}) == (303, f"/records/{sp}")
     assert read(h, f)["status"] == "removed"
-    assert post(server, f"/records/{sp}/delete", who, {"reason": WHY, "_back": f"/records/{sp}"}) == (303, "/records/DocumentSpace")
+    assert post(server, f"/records/{sp}/delete", who, {"reason": WHY, "_back": f"/records/{sp}"}) == (303, "/records/Space")
 
 
 def test_the_dialog_of_a_record_that_is_kept_says_why_and_asks_nothing(dms, server):
@@ -83,7 +83,7 @@ def test_the_page_of_a_deleted_record_says_so_and_offers_nothing_but_restore_to_
     sp = ref(space(h, "Old projects"))
     live_of(h).comment(M(h, "sam"), sp, "Is this one used?")
     h.delete_record(M(h, "rana"), sp, WHY)
-    assert h.may_write(M(h, "rana"), "DocumentSpace")   # who may write it changes it no more
+    assert h.may_write(M(h, "rana"), "Space")   # who may write it changes it no more
     writers = call(server, "GET", f"/records/{sp}", token(h, "rana"))[1].split('<main', 1)[1]
     html = call(server, "GET", f"/records/{sp}", token(h, "sam"))[1]
     note = html.split('class="flash warning deleted-note"', 1)[1].split("</div>", 1)[0]

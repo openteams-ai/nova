@@ -1452,7 +1452,7 @@ def test_a_module_install_that_fails_leaves_the_organization_as_it_was(hub, monk
 
 
 # ------------------------------------------------------------------------------------------- module lifecycle
-ROOT_MODULES = ()   # what the workshop overlay requires (nothing): not what these tests install
+ROOT_MODULES = ("spaces",)   # what every organization has: not what these tests install
 
 
 @pytest.fixture
@@ -2401,7 +2401,7 @@ def _give_dms_lists(d):
                                       if g["id"] in ("document-controller", "document-author") and g["id"] not in have)
     access = d.setdefault("access", {})
     access.setdefault("schemes", {}).update({k: v for k, v in mine["access"]["schemes"].items()
-                                             if k in ("documents", "document-spaces")})
+                                             if k in ("documents", "spaces")})
     access.setdefault("workflows", {}).update({k: v for k, v in mine["access"]["workflows"].items() if k.startswith("dms-")})
     access.setdefault("organization", {})
 
@@ -2428,7 +2428,7 @@ def test_an_organization_that_builds_on_modules_is_installed_with_them_and_none_
     with pytest.raises(ValueError, match=rf"the organization office builds on dms {now} \(needs {now + 1} or later\)"):
         packmod.load(str(_building_on(tmp_path / "old", monkeypatch, f'["dms>={now + 1}"]')))
     copy = _building_on(tmp_path, monkeypatch, '["dms"]')
-    assert [m.id for m in packmod.load(str(copy)).modules] == ["dms"]
+    assert [m.id for m in packmod.load(str(copy)).modules] == ["spaces", "dms"]
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy))
     hub = Hub(state)
@@ -3020,7 +3020,7 @@ def test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_chan
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     ot = packmod.load(station.NAME, run_modules=False)   # a client's overlay (tests/packs/station)
-    assert [m.id for m in ot.modules] == ["dms"]
+    assert [m.id for m in ot.modules] == ["spaces", "dms"]
     assert ot.id == "station" and ot.base == "base" and ot.organization["timezone"] == "America/Toronto"
 
     base = tmp_path / "base"
@@ -3034,7 +3034,7 @@ def test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_chan
     assert [m.id for m in bay.modules if m.id not in ROOT_MODULES] == ["dms"] and bay.organization["name"] == "Bayside Workshop"
     assert remarks.loads(bay.workflow_sources["dms-periodic-review"])["title"] == "Bayside periodic review"
     before = packmod.digest(other)
-    defs.edit(base / "base", lambda d: d.update(version="2"))
+    defs.edit(base / "base", lambda d: d.update(version="next"))
     assert packmod.digest(other) != before
 
     (other / "pack.py").write_text("X = 1\n")
@@ -4338,7 +4338,7 @@ def test_documents_form_a_tree_under_their_folder(docs):
     assert (0, "Procedures") in tree and (1, "Workshop handbook") in tree
     oncall = _draft(hub, "On-call guide", folder)
     # a folder knows what is above it and below it
-    # (above the folder is its document space, which has a name, not a title: hub.title reads either)
+    # (above the folder is its space, which has a name, not a title: hub.title reads either)
     assert [hub.title(a) for a in hub.ancestors(amara, f"Document/{oncall['id']}")][-1] == "Procedures"
     assert [k["title"] for k in hub.children(amara, folder)] == ["On-call guide", "Handling a critical lab result", "Workshop handbook"]  # by title (SOP-014 ...)
     assert home["parent"] == folder

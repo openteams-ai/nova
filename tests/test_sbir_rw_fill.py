@@ -1036,8 +1036,8 @@ def facts_workbook(h, past=PAST_ROWS, past_head=PAST_HEAD, title=FACTS_TITLE, na
                            ("Read Me", ["Section", "Text"], README_ROWS)])
     who = h.member("priya")
     mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    space = next(s for s in h.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Documents")
-    d = make_doc(h, who, {"title": title, "keeper": "priya", "owned_by": {"reference": f"DocumentSpace/{space['id']}"},
+    space = next(s for s in h.records.search("Space", limit=None) if s["name"] == "SBIR Documents")
+    d = make_doc(h, who, {"title": title, "keeper": "priya", "owned_by": {"reference": f"Space/{space['id']}"},
                           "file": h.add_file(who, "Document", data, "bid.xlsx", mime)})
     ref = f"Document/{d['id']}"
     release(h, ref, "priya", "ethan")

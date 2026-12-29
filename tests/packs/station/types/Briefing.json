@@ -2,7 +2,7 @@
   "remark": "A kind of controlled document closed by its own workflow, never read and understood by anyone.",
   "id": "Briefing",
   "extends": "Document",
-  "owner": ["DocumentSpace", "DocumentFolder"],
+  "owner": ["Space", "DocumentFolder"],
   "key": "BRF",
   "label": "Briefing",
   "plural": "Briefings",

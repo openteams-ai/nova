@@ -13,7 +13,7 @@
     "the status, it only asks for a revision (revise_asked), and the document's own workflow opens it.",
     "base: a document has no body of its own: its words are its file (documents held one before dms 57; it is kept in the record and shown as a comment)",
     "layout: a controlled document is its file, its review and its signatures: a record page, not a text page",
-    "owner: every document is in a document space (at its top) or in a document folder, and never loose; its owner and its",
+    "owner: every document is in a space (at its top) or in a document folder, and never loose; its owner and its",
     "parent are one record, as a folder's are, and it is never under another kind of page: its parent is a document folder.",
     "owner: not hidden: a document is listed and searched as any record is",
     "unique: no two documents share a document number (any kind of document); the refusal names the one that holds it and its status; a discarded draft (gone) frees its number, a superseded one keeps it",
@@ -26,7 +26,7 @@
   "base": {
     "body": false
   },
-  "owner": ["DocumentSpace", "DocumentFolder", "Template", "DocumentPackage"],
+  "owner": ["Space", "DocumentFolder", "Template", "DocumentPackage"],
   "key": "DOC",
   "label": "Controlled document",
   "plural": "Controlled documents",

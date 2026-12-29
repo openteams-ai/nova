@@ -2,7 +2,7 @@
   "remark": [
     "TEST ONLY, never shipped: an invented field station over document control, for the tests of the core and of the",
     "dms module that need an organization with a web agent (it may only fetch), a step that drafts from the documents in",
-    "force, private document spaces, groups that are for people or for agents only, a listed hosted model, parts of a",
+    "force, private spaces, groups that are for people or for agents only, a listed hosted model, parts of a",
     "module left out, and no subject. It names no person (tests/station.py makes them); its agent is sponsored by the",
     "first owner."
   ],
@@ -95,7 +95,7 @@
   ],
   "access": {
     "schemes": {
-      "document-spaces": {
+      "spaces": {
         "view": ["everyone", "scout", "document-controller"],
         "create": ["document-controller"],
         "edit": ["document-controller"],

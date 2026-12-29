@@ -14,6 +14,6 @@ def access(schemes: dict | None = None, workflows: dict | None = None, organizat
     """An ``access`` section with document control's lists (its schemes, and every workflow of its) and ``schemes``,
     ``workflows`` and ``organization`` as the test says them."""
     mine = remarks.raw((Path(__file__).parent / "packs" / "workshop" / "pack.json").read_text())["access"]
-    return {"schemes": {**{k: v for k, v in mine["schemes"].items() if k in ("documents", "document-spaces")}, **(schemes or {})},
+    return {"schemes": {**{k: v for k, v in mine["schemes"].items() if k in ("documents", "spaces")}, **(schemes or {})},
             "workflows": {**{k: v for k, v in mine["workflows"].items() if k.startswith("dms-")}, **(workflows or {})},
             "organization": dict(organization or {})}

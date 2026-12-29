@@ -1,4 +1,4 @@
-"""Deleting in a private document space (#231): what was deleted in it is there for nobody who could not reach it before, an
+"""Deleting in a private space (#231): what was deleted in it is there for nobody who could not reach it before, an
 administrator of the organization included, and one that is restored is where it was, for the same people. The space and what it holds
 are invented and built in code (tests/dmstree.py)."""
 import json

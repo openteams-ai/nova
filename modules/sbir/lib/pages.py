@@ -1,4 +1,4 @@
-"""The SBIR document space the month's batches sit in, and the Word document that is each batch's text.
+"""The SBIR space the month's batches sit in, and the Word document that is each batch's text.
 
 A batch is a controlled document whose text is its own Word file (the document's ``file``, read and edited in
 the office editor). The analyst agent's draft is written into that file as soon as its work finishes, while the record is a draft
@@ -33,21 +33,21 @@ MONTHS = "sbir_months"   # the setting that remembers each month's folders: {per
 
 
 def _space_named(hub, text) -> dict | None:
-    """A document space by its name or key, or None."""
+    """A space by its name or key, or None."""
     text = " ".join(str(text or "").split())
     if not text:
         return None
     found = hub.find_key(None, text)
-    if found and str(found.get("ref", "")).startswith("DocumentSpace/"):
+    if found and str(found.get("ref", "")).startswith("Space/"):
         return hub.records.read(*found["ref"].split("/", 1))
-    for sp in sorted(hub.records.search("DocumentSpace", limit=None), key=lambda r: str(r.get("id"))):
+    for sp in sorted(hub.records.search("Space", limit=None), key=lambda r: str(r.get("id"))):
         if " ".join(str(sp.get("name") or "").split()).casefold() == text.casefold():
             return sp
     return None
 
 
 def space_of(hub, cfg: dict) -> dict | None:
-    """The organization's SBIR document space ([organization.sbir] space: a document space by its name or key), or None when it
+    """The organization's SBIR space ([organization.sbir] space: a space by its name or key), or None when it
     is not there."""
     return _space_named(hub, cfg["space"])
 
@@ -68,18 +68,18 @@ def fill_roles(hub, actor, space: dict, templates: bool = False) -> dict:
     could). A list that is there is the document controllers' to change (dropping one role, say) and is left as it is: only
     an empty or missing one is filled in, and nothing here compares the list with the SBIR groups. Returns the space as it is
     after."""
-    if hub.record_type("DocumentSpace").field("reach_roles") is None:
+    if hub.record_type("Space").field("reach_roles") is None:
         return space
-    want = {"private": True, **({"holds_templates": True} if templates and hub.record_type("DocumentSpace").field("holds_templates") else {})}
+    want = {"private": True, **({"holds_templates": True} if templates and hub.record_type("Space").field("holds_templates") else {})}
     if not list(space.get("reach_roles") or []):
         want["reach_roles"] = space_roles(templates)
     if all(space.get(k) == v for k, v in want.items()):
         return space
-    return hub.update_record(actor, f"DocumentSpace/{space['id']}", {**space, **want})
+    return hub.update_record(actor, f"Space/{space['id']}", {**space, **want})
 
 
 def ensure_space(hub, actor, cfg: dict, owner: str = "", which: str = "space") -> dict:
-    """The space: found, or made as a private document space with one line saying what is in it. A space that is found and is not private
+    """The space: found, or made as a private space with one line saying what is in it. A space that is found and is not private
     is made so (SBIR work is private: only the SBIR roles, which the space lists itself, and who it lists see what is in it);
     one that lists no groups gets the SBIR ones (:func:`space_roles`), and a list a document controller changed is left alone. A name that is a key and
     finds nothing cannot be made: said in words. ``which``: ``"space"`` (where each month's work is filed) or ``"templates_space"``
@@ -93,14 +93,14 @@ def ensure_space(hub, actor, cfg: dict, owner: str = "", which: str = "space") -
     name = cfg[which]
     if re.fullmatch(r"[A-Z]+-\d+", name):
         raise ValueError(f"The SBIR {'template ' if templates else ''}space named under Settings, SBIR work, is {name!r}, a key that is not there: name the space by its name, or make it")
-    return hub.create_record(actor, "DocumentSpace", {"name": name[:100], "description": TEMPLATES_SPACE_LINE if templates else SPACE_LINE, "private": True,
-                                                      **({"reach_roles": roles} if hub.record_type("DocumentSpace").field("reach_roles") else {}),
-                                                      **({"holds_templates": True} if templates and hub.record_type("DocumentSpace").field("holds_templates") else {})})
+    return hub.create_record(actor, "Space", {"name": name[:100], "description": TEMPLATES_SPACE_LINE if templates else SPACE_LINE, "private": True,
+                                                      **({"reach_roles": roles} if hub.record_type("Space").field("reach_roles") else {}),
+                                                      **({"holds_templates": True} if templates and hub.record_type("Space").field("holds_templates") else {})})
 
 
 def under(space: dict) -> dict:
     """What puts a record in the space: owned by it."""
-    return {"owned_by": {"reference": f"DocumentSpace/{space['id']}"}}
+    return {"owned_by": {"reference": f"Space/{space['id']}"}}
 
 
 def _ref(v) -> str:
@@ -114,19 +114,19 @@ def _kept_in(hub, ref: str, container: str) -> bool:
     rec = hub.records.read(*ref.split("/", 1)) if ref.startswith("DocumentFolder/") else None
     if rec is None:
         return False
-    if container.startswith("DocumentSpace/"):
+    if container.startswith("Space/"):
         return container in hub.owner_chain(rec)
     return _ref(rec.get("parent")) == container
 
 
 def month_folders(hub, actor, space: str, period: str, run_id=None) -> dict:
-    """The month's folders in the SBIR space (``DocumentSpace/<id>``): ``{month, topics, submissions}``, each a
+    """The month's folders in the SBIR space (``Space/<id>``): ``{month, topics, submissions}``, each a
     ``DocumentFolder/<id>``. The month's folder is named for it ("December 2026") at the top of the space, and holds Topics (its
     batch) and Submissions (the SBIR submissions made from that batch, each a package of documents). Each is
     made the first time the month needs it and remembered by its reference (the ``sbir_months`` setting), never found again by its
     name: a folder a person renamed is still the month's, and one that is gone, or was moved out of the month, is made again."""
-    if not space.startswith("DocumentSpace/") or not period:
-        raise ValueError("the month's folders are kept in the SBIR document space: there is no space, or no month, to keep them in")
+    if not space.startswith("Space/") or not period:
+        raise ValueError("the month's folders are kept in the SBIR space: there is no space, or no month, to keep them in")
     words = _lb().config.month_words(period)
     known = dict(hub.db.get_setting(MONTHS, {}) or {})
     have = dict(known.get(period) or {})
@@ -147,12 +147,12 @@ def month_folders(hub, actor, space: str, period: str, run_id=None) -> dict:
 
 
 def space_ref_of(hub, rec: dict) -> str:
-    """The document space a record is kept in: its owner, or the space the folders it sits in are kept in."""
+    """The space a record is kept in: its owner, or the space the folders it sits in are kept in."""
     ref, seen = _ref(rec.get("owned_by")), set()
     while ref.startswith("DocumentFolder/") and ref not in seen:
         seen.add(ref)
         ref = _ref((hub.records.read(*ref.split("/", 1)) or {}).get("owned_by"))
-    return ref if ref.startswith("DocumentSpace/") else ""
+    return ref if ref.startswith("Space/") else ""
 
 
 # ---------------------------------------------------------------------------------------------------- the Word document

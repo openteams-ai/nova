@@ -188,9 +188,9 @@ def test_a_folder_whose_document_has_its_own_work_open_is_not_moved_into_a_templ
 def test_a_document_or_folder_may_be_kept_in_a_template_and_a_package(dms):
     h = dms
     t = proposal_template(h)
-    assert h.owner_chain(read(h, t["annex"]))[-1].startswith("DocumentSpace/")
+    assert h.owner_chain(read(h, t["annex"]))[-1].startswith("Space/")
     assert h.package_of(read(h, t["annex"])).ref == t["template"]
-    assert h.record_type("Document").owner["target"] == ["DocumentSpace", "DocumentFolder", "Template", "DocumentPackage"]
+    assert h.record_type("Document").owner["target"] == ["Space", "DocumentFolder", "Template", "DocumentPackage"]
 
 
 def test_the_page_says_what_a_record_is_part_of_in_the_words_of_its_package(dms):

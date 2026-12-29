@@ -49,7 +49,7 @@ def told(hub, who) -> list[str]:
 def has(hub, who) -> list[str]:
     """The records in a person's Your work, of the kinds these tests make: the workshop has some of its own from the start."""
     return [g["ref"] for g in hub.given.of(M(hub, who), hub.engine.inbox(M(hub, who)))
-            if g["rt"].id in ("Errand", "DocumentSpace", "DocumentFolder")]
+            if g["rt"].id in ("Errand", "Space", "DocumentFolder")]
 
 
 class Page:
@@ -237,7 +237,7 @@ def test_a_space_and_a_folder_are_with_someone_and_in_nobodys_work(hub):
     tree_org(hub)
     where = space(hub, "Manual")
     one = folder(hub, "rana", "One", where)
-    hub.assign(M(hub, "rana"), f"DocumentSpace/{where['id']}", "amara")
+    hub.assign(M(hub, "rana"), f"Space/{where['id']}", "amara")
     hub.assign(M(hub, "rana"), f"DocumentFolder/{one['id']}", "amara")
     assert has(hub, "amara") == [] == told(hub, "amara")
 

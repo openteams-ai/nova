@@ -67,8 +67,8 @@ def target(r):
     return r.get("reference") if isinstance(r, dict) else r
 
 
-# A type that sits in a document space or under its own kind, one day done for good: a page kept beside folders and documents (#572).
-ERRAND = {"id": "Errand", "extends": "Page", "owner": ["DocumentSpace", "Errand"], "key": "ERD", "label": "Errand", "plural": "Errands",
+# A type that sits in a space or under its own kind, one day done for good: a page kept beside folders and documents (#572).
+ERRAND = {"id": "Errand", "extends": "Page", "owner": ["Space", "Errand"], "key": "ERD", "label": "Errand", "plural": "Errands",
           "scheme": "documents",
           "field": [{"name": "parent", "type": "reference", "target": ["Errand"], "rel": "parent"},
                     {"name": "status", "type": "choice", "choices": ["open", "done"]}],
@@ -92,12 +92,12 @@ def build_dms(h) -> None:
 
 
 def space(h, name="Templates") -> dict:
-    return h.create_record(M(h, "rana"), "DocumentSpace", {"name": name})
+    return h.create_record(M(h, "rana"), "Space", {"name": name})
 
 
 def folder(h, who: str, title: str, owner) -> dict:
     return h.create_record(M(h, who), "DocumentFolder", {"title": title, "owned_by": link(owner), "parent": link(owner)}
-                           if not str(owner if isinstance(owner, str) else ref(owner)).startswith("DocumentSpace/")
+                           if not str(owner if isinstance(owner, str) else ref(owner)).startswith(("Space/", "DocumentSpace/"))
                            else {"title": title, "owned_by": link(owner)})
 
 
@@ -105,7 +105,7 @@ def doc(h, who: str, title: str, owner, file: tuple[str, bytes] | None = None, *
     actor = M(h, who)
     holder = owner if isinstance(owner, str) else ref(owner)
     data = {"title": title, "owned_by": link(holder), **more}
-    if not holder.startswith("DocumentSpace/"):
+    if not holder.startswith(("Space/", "DocumentSpace/")):
         data["parent"] = link(holder)
     if file:
         name, raw = file
@@ -116,7 +116,7 @@ def doc(h, who: str, title: str, owner, file: tuple[str, bytes] | None = None, *
 def template(h, who: str, title: str, owner, keeper: str | None = None, **more) -> dict:
     holder = owner if isinstance(owner, str) else ref(owner)
     data = {"title": title, "owned_by": link(holder), "keeper": keeper or who, **more}
-    if not holder.startswith("DocumentSpace/"):
+    if not holder.startswith(("Space/", "DocumentSpace/")):
         data["parent"] = link(holder)
     return h.create_record(M(h, who), "Template", data)
 
@@ -167,7 +167,7 @@ def lib(h):
 def package(h, title: str, owner, who: str = "sam") -> dict:
     holder = owner if isinstance(owner, str) else ref(owner)
     data = {"title": title, "owned_by": link(holder), "keeper": who}
-    if not holder.startswith("DocumentSpace/"):
+    if not holder.startswith(("Space/", "DocumentSpace/")):
         data["parent"] = link(holder)
     return h.create_record(M(h, who), "DocumentPackage", data)
 

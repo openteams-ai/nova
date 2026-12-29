@@ -67,7 +67,7 @@
   "access": {
     "remark": "everyone: everyone who works here reads the documents they must follow (and signs they understood them), and where they are kept",
     "schemes": {
-      "document-spaces": {
+      "spaces": {
         "view": ["everyone", "document-controller"],
         "create": ["document-controller"],
         "edit": ["document-controller"],
