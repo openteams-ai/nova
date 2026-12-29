@@ -11,7 +11,8 @@ What holds for everything kept in it (:meth:`SetupSpaceMixin.setup_types`), what
   nobody edits, are not among these: they write past the checks that ask (``definition_records``).
 * Nobody makes, renames, hides, empties or deletes the space, by hand, by import or in the chat.
 * Only a type Nova put there is kept in it. A kind of definition that is a record itself says ``"owner": ["Setup"]`` in the text Nova installs
-  it with, and all of this holds for it with no change here; no type of the organization's or a module's own says so.
+  it with (:data:`KEPT`), and all of this holds for it with no change here, as for the specifications (``nova/specifications.py``); no type of the
+  organization's or a module's own says so.
 
 An organization that has a type of its own called ``Setup`` keeps it, and has the definitions' records without the space.
 """
@@ -39,6 +40,11 @@ def setup_type_source(key: str) -> str:
         "space": True,
         "summary": "How the organization works: every definition the spaces use.", "order": 919,
     })
+
+
+# what the text of a type says whose records are kept in Setup: they are there without anyone choosing it (``OwnersMixin.owner_follows_parent``)
+KEPT = {"owner": [SETUP_TYPE]}
+KEPT_FIELD = {"name": schema.OWNER_FIELD, "label": "Kept in", "show": False}
 
 
 def is_setup_type(rt) -> bool:
@@ -70,7 +76,7 @@ class SetupSpaceMixin:
         found: dict[str, dict[str, int]] = {rt.id: {} for rt in types}
         for f in {rt.lifecycle["field"] for rt in types}:
             mine = [rt.id for rt in types if rt.lifecycle["field"] == f]
-            here = {"$and": [{"type": {"$in": mine}}, self._listed_where(member, mine, None, False) or {}]}
+            here = {"$and": [{"type": {"$in": mine}, "data.meta.deleted": None}, self._listed_where(member, mine, None, False) or {}]}
             for row in self.db.records.aggregate([{"$match": here}, {"$group": {"_id": {"t": "$type", "s": f"$data.{f}"}, "n": {"$sum": 1}}}]):
                 found[row["_id"]["t"]][row["_id"].get("s") or ""] = row["n"]
         return [(rt, found[rt.id]) for rt in types]

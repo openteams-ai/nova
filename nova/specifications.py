@@ -9,6 +9,8 @@ and a field on the space's type: nothing else here names one, and :func:`keep` g
   (:func:`space_of`), and for a record in no space, which follows the kind's default (:func:`default`). What that one says now is
   :func:`says`: the version that was approved, or None, and then whoever asks refuses rather than guesses.
 
+* **They are kept in Setup** (``nova/setup_space.py``), as every other definition is, so nothing the organization automates writes one. One
+  from before there was that space says so from its next change on: what was approved stays as it was signed.
 * **It counts once it is approved** (``nova/approved.py``): written by anyone, put into force by a policy owner who did not write it,
   and a change is a new version beside the one in force. Changing one changes every space that uses it, from its approval on.
 * **A space names its specifications** in reference fields of its own type, required, one for each kind it has (:func:`fields_of`): the
@@ -26,7 +28,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from . import approved, remarks, schema
+from . import approved, remarks, schema, setup_space
 from . import screens as screensmod
 
 SCHEME = "specifications"
@@ -54,14 +56,17 @@ class Kind:
     usual: str = ""   # what one says that lists nothing, in words
     icon: str = "sliders"   # its entry in Settings (``ICONS`` in nova/web/assets.py), no other entry's
 
-    def source(self, key: str | None = None) -> str:
-        """The text of the type, in the one layout every definition is written in."""
+    def source(self, key: str | None = None, in_setup: bool = True) -> str:
+        """The text of the type, in the one layout every definition is written in. ``in_setup``: its records are kept in the space Setup
+        (``nova/setup_space.py``), unless the organization has none."""
         return remarks.dumps({
             "remark": ["What spaces are set up by (``nova/specifications.py``). A space follows the version that was approved, which Nova reads",
                        "from the signature on the track, whatever this text says."],
             "id": self.type, "label": self.label, "plural": f"{self.label}s", "extends": "Record", "scheme": SCHEME, "title": "{name}",
+            **(setup_space.KEPT if in_setup else {}),
             "key": key or self.keys[0], "summary": self.summary, "order": self.order,
             "field": [
+                *([setup_space.KEPT_FIELD] if in_setup else []),
                 {"name": approved.STATUS, "type": "string", "label": "Status"},
                 {"name": "name", "type": "string", "label": "Name", "required": True, "max_length": 100},
                 {"name": "about", "type": "text", "label": "What it is for", "max_length": 1000},
@@ -503,12 +508,15 @@ def keep(hub, actor: dict | None = None) -> tuple[list[Kind], list[str]]:
     actor = approved.by_nova(actor)
     scheme = {"id": SCHEME, "name": "Specifications",
               "description": "What spaces are set up by. Whoever may write one, only an approved version counts."}
+    if kinds and hub.setup_type() is None:   # an organization that begins, or one from before: they are kept in it
+        hub._setup_space_ready(actor)
+    in_setup = hub.setup_type() is not None
     wanted, taken = [], set()   # each key first, then the types together: once one is written, all that is in force is read again
     for k in kinds:
         have = hub.record_type(k.type)
-        key = have.key if have else next((x for x in k.keys if x not in taken and not hub._key_problems(schema.parse(k.source(x)))), None)
+        key = have.key if have else next((x for x in k.keys if x not in taken and not hub._key_problems(schema.parse(k.source(x, in_setup)))), None)
         taken.add(key)
-        wanted.append((k.type, k.source(key), scheme))
+        wanted.append((k.type, k.source(key, in_setup), scheme))
     there = approved.keep_types(hub, actor, wanted)
     approved.put(hub, [(k.type, STANDARD, {"name": "Standard", **k.standard(hub)}) for k in kinds if k.type in there])
     return kinds, spaces

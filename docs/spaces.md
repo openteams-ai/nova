@@ -134,15 +134,15 @@ In code: `hub.add_to_space(member, ref, space, section=…, needed_by=…)`, `hu
 
 Nova makes one space itself, with the organization: **Setup** (`Setup/setup`, `nova/setup_space.py`). It holds a record of each
 [definition](customizing.md#1-change-a-running-organization-in-the-browser) the organization runs by: its workflows, record types, screens,
-skills, blocks, own actions and gates. The other spaces only use them. It opens from **Settings, Setup**, and its page says how many
+skills, blocks, own actions and gates, and the [specifications](#how-a-space-works-its-specifications) spaces are set up by. The other spaces only use them. It opens from **Settings, Setup**, and its page says how many
 definitions of each kind are drafts, wait for approval, are in force or were retired.
 
 - **It is always there.** Nobody makes a second one, renames it, makes it private, empties it or deletes it: not on a page, by import or
   in the chat, and whatever the lists say. If somebody takes it away in the database, `nova verify` says so and the next start puts it back.
 - **It is none of the spaces people work in.** No list or choice of spaces has it, and it follows no specification.
 - **Nova says what is in it.** Its own type and those of the definitions' records can't be changed, and no other type may say it is kept
-  there. A kind of definition that is written as a record itself says `"owner": ["Setup"]` in the text Nova brings it with, and is then under all
-  of this.
+  there. A kind of definition that is written as a record itself, as a specification is, says `"owner": ["Setup"]` in the text Nova brings it with, and is
+  then under all of this. Whoever writes one isn't asked where it is kept.
 - **It holds automations and runs none.** No workflow, schedule, own action or import is about what is in it, and a step of a workflow in
   another space that reaches for one is refused, also when only its run shows what it reaches. An automation could otherwise change the
   rules it runs by. Nova's own steps stay: telling the approver, reminders, putting an approved version in force.

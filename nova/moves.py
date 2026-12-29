@@ -484,7 +484,7 @@ class MovesMixin:
                 asked = ", ".join(rt.field(n)["label"] for n in t["asks"]) or "nothing"
                 raise Invalid(f"moving it to {schema.mid_sentence(rt.state_label(to))} asks for {asked}, not "
                               + ", ".join(str(rt.field(k)["label"] if rt.field(k) else k) for k in extra))
-            after = dict(rec)
+            after = dict(self.put_in_setup(rt, rec))   # as it is written, so as it is signed
             for n, v in values.items():
                 after = schema.put(after, rt.field(n)["path"], v)
             kept = self.move_kept(actor, rt, ref, t)

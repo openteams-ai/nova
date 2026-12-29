@@ -6,11 +6,12 @@ import re
 import pytest
 
 from conftest import M
-from nova import importer, mcp, remarks, schema
+from nova import approved, importer, mcp, remarks, schema, specifications
 from nova.definition_records import KEPT_IN, type_source
 from nova.groups import HUB
 from nova.hub import Denied, Hub, Invalid
 from nova.setup_space import SAYS, SETUP_BASE, SETUP_REF, SETUP_SEEN, SETUP_TYPE, setup_type_source
+from nova.specifications import KINDS, RECORDS, STANDARD
 from nova.web.server import App
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard: una and finn own policy; bo and mel do not)
 from test_definition_records import JOB, flow, refused
@@ -86,12 +87,12 @@ def test_nobody_takes_a_definition_out_of_it(yard):  # noqa: F811
     assert JOB in hub.owned_directly(SETUP_REF)
 
 
-def test_the_chat_has_no_tool_that_touches_it(yard):  # noqa: F811
+def test_the_chat_has_no_tool_that_touches_it_or_a_definition(yard):  # noqa: F811
     hub, _ = yard
     una = M(hub, "una")
     names = {t["name"] for t in mcp.tools(hub, mcp.ORGANIZATION, una)}
     assert "delete_vessel" in names or "search_vessel" in names   # it has some, for the organization's records
-    ours = {mcp.slug(t) for t in hub.setup_types()}
+    ours = {mcp.slug(t) for t in (SETUP_TYPE, *hub.definition_types())}   # (a specification is written like any record: what counts is its approval)
     assert not {n for n in names if n.partition("_")[2] in ours}
 
 
@@ -228,3 +229,50 @@ def test_settings_opens_it_and_its_page_says_what_it_holds(yard):  # noqa: F811
     assert "/records/WorkflowDefinition" not in everything and 'href="/records/Setup"' in everything
     code, headers, _ = get("/records/Setup")
     assert code in (302, 303) and dict(headers)["Location"].endswith(SETUP_REF)
+
+
+# ------------------------------------------------------------------------------------------ the specifications are kept in it
+def _spec(hub, name="Loans", who="mel") -> str:
+    return f"{RECORDS}/{hub.create_record(M(hub, who), RECORDS, {'name': name, 'offers': 'every'})['id']}"
+
+
+def test_a_specification_is_in_it_without_anyone_saying_so(yard):  # noqa: F811
+    hub, _ = yard
+    ref = _spec(hub)
+    assert {ref, f"{RECORDS}/{STANDARD}"} <= set(hub.owned_directly(SETUP_REF)) and set(KINDS) <= set(hub.setup_types())
+    assert KEPT_IN not in [f["name"] for f in mcp.editable(hub.record_type(RECORDS))]
+    app = App(hub, dev=True)
+    text = lambda path: app.handle("GET", path, {"cookie": "nova_as=una", "sec-fetch-site": "same-origin"}, b"")[2].decode()   # noqa: E731
+    assert f'name="{KEPT_IN}"' not in text(f"/records/{RECORDS}/new")
+    assert re.search(rf'<nav class="crumbs".*?href="/records/{SETUP_REF}".*?href="/records/{RECORDS}"', text(f"/records/{ref}"), re.S)
+    hub.records.set_deleted(*_spec(hub, "Not wanted").split("/"), {"at": "2026-01-01", "by": "una", "why": "x"})   # (one put aside is not counted)
+    assert re.search(rf'href="/records/{RECORDS}\?f\.status=draft"[^>]*>1</a>', text(f"/records/{SETUP_REF}"))
+
+
+def test_an_automation_writes_no_specification(yard):  # noqa: F811
+    hub, _ = yard
+    ref = _spec(hub)
+    with pytest.raises(Denied, match="nothing that is automated writes"):
+        hub.update_record(HUB, ref, {"name": "Mine"})
+    refused(lambda: hub.check_workflow(flow(record=RECORDS)), "record: no workflow is about definitions")
+
+
+def test_a_specification_from_before_goes_on_as_it_was_signed(yard):  # noqa: F811
+    hub, _ = yard
+    una, finn = M(hub, "una"), M(hub, "finn")
+    waits, stands = _spec(hub, "Waits"), _spec(hub, "Stands")
+    for ref in (waits, stands):
+        hub.move_record(M(hub, "mel"), ref, approved.REVIEW)
+    # as they were written before there was the space: kept in nothing, in every version
+    hub.db.records.update({"type": RECORDS}, {"$unset": {f"data.{KEPT_IN}": ""}}, many=True)
+    hub.db.record_versions.update({"type": RECORDS}, {"$unset": {f"data.{KEPT_IN}": ""}}, many=True)
+    signed = hub.records.read(*stands.split("/"))
+    hub.approve_record(finn, stands, approved.IN_FORCE)
+    assert KEPT_IN not in signed and specifications.says(hub, stands)["name"] == "Stands"   # what was signed is what was written
+    hub.move_record(una, stands, approved.DRAFT)
+    hub.update_record(una, stands, {"name": "Stood"})
+    hub.move_record(una, stands, approved.REVIEW)
+    hub.approve_record(finn, stands, approved.IN_FORCE)
+    assert specifications.says(hub, stands)["name"] == "Stood" and hub.records.read(*stands.split("/"))[KEPT_IN]
+    hub.move_record(una, waits, approved.DRAFT)   # and one that waited is sent back
+    assert waits in hub.owned_directly(SETUP_REF)

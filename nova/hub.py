@@ -90,7 +90,7 @@ from .drawings import DRAWINGS_OPEN
 from . import specifications
 from .groups import GROUPS_SEEN, GroupsMixin
 from .people import MEMBER_TYPE, MEMBERS_SEEN, PeopleMixin, is_member_type
-from .setup_space import SETUP_SEEN, SETUP_TYPE, SetupSpaceMixin, is_setup_type
+from .setup_space import SETUP_REF, SETUP_SEEN, SETUP_TYPE, SetupSpaceMixin, is_setup_type
 from .definition_drafts import DefinitionDraftsMixin
 from .definition_records import DefinitionRecordsMixin, is_definition_type
 from .deletion import DeletionMixin
@@ -9071,7 +9071,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         members, problems = self.member_types(), []
         for rel, to in schema.links(rt, rec):
             t, _, tid = to.partition("/")
-            if to in had or t in members or not self.record_type(t):
+            if to in had or t in members or to == SETUP_REF or not self.record_type(t):   # (Setup is always there: Nova put it so)
                 continue
             ok = self.may_read(member, t)
             if ok:
@@ -10747,6 +10747,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rt = self.type_for(rt, before)  # the moves of the workflow this record follows
             self._check_reach_before(member, rt, ref, before)  # a record out of reach is not written
             self.refuse_deleted(before)
+            before = self.put_in_setup(rt, before)   # one from before it was kept there: no change of whoever writes it now
             if _commented is not None:
                 # (that its saver held the review's work was checked when they saved: it may be done by now, a decision
                 # that moves the record first makes their save a version)

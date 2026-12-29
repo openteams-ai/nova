@@ -66,9 +66,13 @@ class RecordHead:
         hub = self.hub
         if is_member_type(rt):
             return [("/team", "Team", "", False)]
-        if of := hub.definition_of(ref):
+        if ref == SETUP_REF:
+            return [(f"/records/{rt.id}", rt.plural, "", False)]
+        if (of := hub.definition_of(ref)) or hub.in_setup(ref):
             home = [(f"/records/{SETUP_REF}", "Setup", "", False)] if hub.setup_type() is not None else []
-            return [*home, (self._page_of(of[0], "").rstrip("/"), rt.plural, "", False)]
+            key = None if of else hub.key_of(ref)
+            return [*home, (self._page_of(of[0], "").rstrip("/") if of else f"/records/{rt.id}", rt.plural, "", False),
+                    *([(f"/{key}", key, "Its key: this address opens it", True)] if key else [])]
         owner = hub.owner_of(rec)
         o = self._seen(me, owner) if owner and self._may_read(me, owner.split("/", 1)[0]) else None
         if o:
@@ -84,7 +88,7 @@ class RecordHead:
             in_space = bool(ups) and any(hub.is_a(ups[0]["resourceType"], sp) for sp in hub.space_types())
             out = [*(() if in_space else ((f"/records/{rt.id}", rt.plural, ""),)),
                    *[(self.record_href(f"{a['resourceType']}/{a['id']}"), hub.short_title(a), hub.key_shown(a)) for a in ups]]
-        key = None if hub.in_setup(ref) else hub.key_of(ref)   # (a definition is known by its name and its id)
+        key = hub.key_of(ref)
         return [*[(*x, False) for x in out], *([(f"/{key}", key, "Its key: this address opens it", True)] if key else [])]
 
     # ------------------------------------------------------------------------------------------ the line under the title

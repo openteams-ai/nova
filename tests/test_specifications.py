@@ -24,7 +24,7 @@ def yard(hub):
 
 def says(hub, ref: str) -> dict | None:
     """What the specification says now, without what every record has."""
-    return {k: v for k, v in (specifications.says(hub, ref) or {}).items() if k not in ("id", "meta", "resourceType", "status", "about")} or None
+    return {k: v for k, v in (specifications.says(hub, ref) or {}).items() if k not in ("id", "meta", "resourceType", "status", "about", "owned_by")} or None
 
 
 # ------------------------------------------------------------------------------------------------ a space names its specifications

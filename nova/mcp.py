@@ -453,6 +453,7 @@ def editable(rt: schema.RecordType) -> list[dict]:
             if (SIMPLE.fullmatch(f["path"]) or (NESTED.fullmatch(f["path"]) and f["type"] in (*SCALAR, "reference")))
             and schema.written_by(rt, f) == "anyone" and f["type"] != "attachment"
             and not (rt.lifecycle and f["path"] == rt.lifecycle["path"])
+            and not (rt.owner and f["path"] == rt.owner["path"] and f.get("show") is False)   # kept where Nova puts it
             and not (f["type"] == "list" and any(g["path"] == f["path"] + ".*" for g in rt.fields))]
 
 

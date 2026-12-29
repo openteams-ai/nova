@@ -13,7 +13,7 @@ import re
 
 from . import schema, shown as shownmod, specifications
 from .natural import natural_key
-from .setup_space import is_setup_type
+from .setup_space import SETUP_REF, SETUP_TYPE, is_setup_type, kept_in
 from .store import ASC
 
 
@@ -67,6 +67,13 @@ class OwnersMixin:
             return None, None
         return self.resolve_record(schema.ref_of(schema.first(rec, rt.owner["path"])))
 
+    def put_in_setup(self, rt, data: dict) -> dict:
+        """``data``, of a record of a kind that is kept in Setup, with the place said: it is there without anyone choosing it. A record from
+        before its kind was kept there says so from its next change on, so what was signed stays as it was."""
+        if kept_in(rt, SETUP_TYPE) and self.setup_type() is not None and not schema.first(data, rt.owner["path"]):
+            return schema.put(data, rt.owner["path"], {"reference": SETUP_REF})
+        return data
+
     def owner_follows_parent(self, rt, before: dict | None, data: dict) -> dict:
         """A type that is owned and in a tree, whose owner may be a record of the tree (``owner = ["Space",
         "DocumentFolder"]``, ``parent`` a page): a record under another of the tree sits in that record's tree and is owned by
@@ -74,6 +81,7 @@ class OwnersMixin:
         owner is that record. Owned by a record of the tree and no new parent: it sits under it. Moved to an owner
         outside the tree (a space), it sits at the top. Both changed, or an owner and a parent given that disagree, is left
         as it is: the type's own check refuses what does not fit."""
+        data = self.put_in_setup(rt, data)
         if not (rt.owner and rt.parent and not rt.part_of) or rt.parent == rt.owner["field"]:
             return data
         pf, op = rt.field(rt.parent), rt.owner["path"]

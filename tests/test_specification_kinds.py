@@ -137,8 +137,12 @@ def test_what_it_says_is_the_version_that_was_approved(yards):
     assert says(yards, own)["hours"] == "5 to 9"
     yards.update_record(M(yards, "amara"), south, {"name": "South yard"})   # the space goes on, and is still changed
     robot = {"id": "workflow:tidy", "kind": "automation", "name": "Tidy", "status": "active"}
-    forced = yards.create_record(robot, TIDE.type, {"name": "Mine", "hours": "none", approved.STATUS: approved.IN_FORCE})
-    assert says(yards, f"{TIDE.type}/{forced['id']}") is None   # nobody approved it, whatever it says of itself
+    forced = {"name": "Mine", "hours": "none", approved.STATUS: approved.IN_FORCE}
+    with pytest.raises(Denied):   # what is kept in Setup, no automation writes
+        yards.create_record(robot, TIDE.type, forced)
+    rec = yards.records.create(TIDE.type, forced)   # and around Nova
+    yards._write_version(yards.record_type(TIDE.type), rec, robot, None)
+    assert says(yards, f"{TIDE.type}/{rec['id']}") is None   # nobody approved it, whatever it says of itself
 
 
 def test_a_space_is_not_saved_without_one_and_one_in_use_is_not_retired(yards):
