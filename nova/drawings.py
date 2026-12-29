@@ -4,13 +4,13 @@ A picture (a record under ``Visualization``) keeps what it asks for and points a
 the sealed frame (``nova/web/viewport.py``) of whoever looks at the picture. One drawing serves many pictures, each with its own data:
 it says which columns it needs (``needs``), and a picture whose request lacks one is refused with the reason (:func:`lacking`).
 
-Its lifecycle is draft, in review, in force, retired. A policy owner who did not write it reads the code and approves it with a
-signature (the signature's ``power``: ``Hub.power_refusal``). A change is a new version, and the one in force goes on being
-drawn until the new one is approved.
+It is approved as every definition that is a record is (``nova/approved.py``): draft, in review, in force, retired, and a policy owner
+who did not write it reads the code and signs it. A change is a new version, and the one in force goes on being drawn until the new
+one is approved.
 
-Which code runs is decided here and nowhere else, from the track and not from the record: :func:`in_force` is the newest version that
-was put into force, if a power's signature covers exactly what it says, and none once the drawing is retired; :func:`draft` is the code
-as it stands, for whoever wrote it last and nobody else.
+Which code runs is decided here and nowhere else, from the track and not from the record: :func:`in_force` is the version that counts
+(``approved.in_force``), and none once the drawing is retired; :func:`draft` is the code as it stands, for whoever wrote it last and
+nobody else.
 
 The type is Nova's own, made in an organization once a type of its records points at a drawing (:func:`keep`), and it is everyone's to
 read and to write: what keeps code from running is the approval. An agent is not in ``everyone``, so it writes none.
@@ -19,17 +19,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from . import remarks, schema, visibility
+from . import approved, remarks, schema, visibility
+from .approved import DRAFT, RETIRED, REVIEW
 
 DRAWING_TYPE = "Drawing"
 DRAWING_SCHEME = "drawings"
-DRAFT, REVIEW, IN_FORCE, RETIRED = "draft", "review", "in-force", "retired"
 APPROVED = "I have read this code and approve it to run"
 MAX_CODE = 64 * 1024
 KINDS = {"text": ("text",), "number": ("number",), "date": ("date", "time"), "yes or no": ("yes or no",)}   # a need's kind: the kinds of column that meet it
-# Nova's own entries, which no overlay gives or takes away; an organization changes the lists under Settings, as any other's
-DRAWINGS_OPEN = tuple((f"scheme:{DRAWING_SCHEME}", rel, "group:everyone#member") for rel in ("viewer", "creator", "editor", "mover"))
-HUB = {"id": "hub", "kind": "automation", "name": "Nova"}
+DRAWINGS_OPEN = approved.opened(DRAWING_SCHEME)
 
 
 def type_source() -> str:
@@ -53,19 +51,8 @@ def type_source() -> str:
             {"name": "code", "type": "text", "label": "Code", "max_length": MAX_CODE, "language": "javascript",
              "help": "JavaScript that defines draw({rows, data, width, rowOf}) and returns an SVG; D3 is there as d3, Observable Plot as Plot"},
         ],
-        "lifecycle": {
-            "field": "status", "states": [DRAFT, REVIEW, IN_FORCE, RETIRED], "initial": DRAFT, "in_use": IN_FORCE,
-            "locked": [REVIEW, IN_FORCE, RETIRED],
-            "labels": {DRAFT: "Draft", REVIEW: "In review", IN_FORCE: "In force", RETIRED: "Retired"},
-            "transition": [
-                {"from": DRAFT, "to": REVIEW, "label": "Send for review", "requires": ["code"]},
-                {"from": REVIEW, "to": IN_FORCE, "label": "Approve", "sign": APPROVED, "comment": True},
-                {"from": REVIEW, "to": DRAFT, "label": "Send back", "comment": True},
-                {"from": IN_FORCE, "to": DRAFT, "label": "Change it"},
-                {"from": IN_FORCE, "to": RETIRED, "label": "Retire", "comment": True},
-                {"from": RETIRED, "to": DRAFT, "label": "Bring back"},
-            ]},
-        "signature": [{"meaning": APPROVED, "power": "policy_owner", "states": [REVIEW]}],
+        "lifecycle": approved.lifecycle(APPROVED, ["code"]),
+        "signature": approved.signature(APPROVED),
     })
 
 
@@ -76,25 +63,9 @@ def keep(hub, actor: dict | None = None) -> bool:
         types = hub.record_types()
     if not hub.pack or not any(DRAWING_TYPE in f["target"] for t, rt in types.items() if t != DRAWING_TYPE for f in rt.references):
         return DRAWING_TYPE in types
-    actor = actor if actor and actor.get("kind") == "automation" else HUB
-    table, col = hub.KINDS["type"]
-    row, src = hub._active_row("type", DRAWING_TYPE), type_source()
-    if row is None and hub.db[table].exists({col: DRAWING_TYPE}):
-        return False   # two policy owners retired it: Nova does not bring it back
-    ours = row is not None and not row.get("module") and row["source"] != src and row.get("author") == actor["id"]   # an older text of Nova's own
-    scheme = hub.db.data_classes.get(DRAWING_SCHEME)
-    if row is not None and scheme is not None and not ours:
-        return True
-    with hub._definitions_change():
-        if scheme is None:
-            hub.db.data_classes.insert({"_id": DRAWING_SCHEME, "id": DRAWING_SCHEME, "name": "Drawings", "module": "", "made_by": None,
-                                        "description": "The code pictures are drawn with. Whoever may write it, only an approved version runs for others."})
-            hub.authz.write(list(DRAWINGS_OPEN))
-        if row is None:
-            hub._install_put(actor, "", None, "type", DRAWING_TYPE, src, DRAWING_TYPE)
-        elif ours:
-            hub._put_version(actor, "type", DRAWING_TYPE, src, "Kept in step with Nova", "", None, "type.upgraded")
-    return True
+    return approved.keep_type(hub, approved.by_nova(actor), DRAWING_TYPE, type_source(), {
+        "id": DRAWING_SCHEME, "name": "Drawings",
+        "description": "The code pictures are drawn with. Whoever may write it, only an approved version runs for others."})
 
 
 # ------------------------------------------------------------------------------------------------ which code runs
@@ -141,16 +112,8 @@ def in_force(hub, member: dict, ref: str) -> Code | None:
     the signature that is said to have put it there."""
     if _readable(hub, member, ref) is None:
         return None
-    rid = ref.split("/", 1)[1]
-    row = hub.db.record_versions.find_one({"type": DRAWING_TYPE, "id": rid, "data.status": {"$in": [IN_FORCE, RETIRED]}}, sort=[("version", -1)])
-    if row is None or row["data"]["status"] != IN_FORCE:
-        return None
-    digest, named = hub._record_digest(row["data"]), hub.refs_of(ref)
-    for ev in hub.track.trusted({"action": "record.signed", "subject": {"$in": named}}, sort=[("seq", -1)]):
-        said = ev["data"].get("signed") or {}
-        if said.get("power") == "policy_owner" and said.get("record_sha256") == digest and said.get("record") in named and hub.track.verify_signature(ev):
-            return _code(hub, ref, row, ev["seq"])
-    return None
+    got = approved.in_force(hub, ref)
+    return _code(hub, ref, *got) if got else None
 
 
 def draft(hub, member: dict, ref: str) -> Code | None:
