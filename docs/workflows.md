@@ -449,20 +449,49 @@ workflow about a type it is for names it on an edge, with its settings:
 **All of the list must hold.** `{"any": [...]}` holds when one of its own does, `{"all": [...]}` when each does, and they nest, up
 to five deep. (Work of the kind `gate` is something else: a decision a person signs.)
 
-Nova brings six:
+Nova brings twelve. Five are about the **person** who makes the move:
 
 | Gate | It holds when | Settings |
 |---|---|---|
-| `named-in` | whoever makes the move is named in one of the fields | `fields`: member fields of the record |
-| `in-group` | whoever makes the move is in one of the groups | `groups` |
-| `not-earlier` | whoever makes the move did none of the work named | `work`: ids of earlier work of this workflow |
-| `field-value` | a field has the value the move needs | `field`; `is`: `filled`, `empty`, `equals`, `not`, `at-least` or `at-most`; `value` for the last four |
+| `named-in` | they are named in one of the fields | `fields`: member fields of the record |
+| `in-group` | they are in one of the groups, or in the group a field of the record names | `groups`, `fields` (a text or a choice that holds a group's id or its name), or both |
+| `not-earlier` | they did none of the work named | `work`: ids of earlier work of this workflow |
+| `may` | they may edit the record, or take a decision of its workflow | `may`: `edit` or `approve` |
+| `a-person` | they are a person: not an agent, and not a model in a chat that acts for someone | none |
+
+The others are about the **record**:
+
+| Gate | It holds when | Settings |
+|---|---|---|
+| `field-value` | a field has the value the move needs | `field`, `is`, `value` (below) |
+| `date-compared` | a date is before, after or near another | `field`; `is`: `before`, `after` or `within`; `than`: the other date field, today when left out; `days` |
 | `been-in` | the record has been in one of the states before | `states`; `"never": true` for in none of them |
 | `under-finished` | the work on every record under this one, at every level, is finished | none |
+| `place-in-state` | what the record is under is in one of the states | `states`: of the type it is under |
+| `signed` | so many people have signed the record as it stands | `count`; `groups` they are in and `meaning` they signed with, when it matters |
+| `only-nova` | nobody makes the move by hand: an automation does, a time that has come or another workflow | none |
 
-The first three are about the **person** who makes the move, the others about the **record**.
+**`field-value`** asks one of these (`is`):
 
-`under-finished` counts what sits under the record in its tree, what it owns, and what is under those. A record is finished in a state
+- `filled`, `empty`, of any field.
+- `equals`, `not`; `above`, `below`, `at-least`, `at-most` of a number or a date: with a `value`. An empty field is `not` anything, and nothing else.
+- `matches`, of a text: the `value` is a pattern in which `#` is a digit, `?` any one character and `*` any number of them
+  (`"PO-####"`). Everything else in it is itself, capitals too.
+- `one`, of a field that may hold several: it holds exactly one.
+- `changed`: it is not as it was when the record came to the state it is in. An edit there or the move itself changes it.
+
+**`date-compared`** reads a time by its day, and today is the organization's. With `days`, `before` and `after` ask for at least that many
+days between the two; `within` needs `days` and counts both ways. A date that is not filled in holds for nothing.
+
+**`place-in-state`** asks the record this one sits under in its tree, or the one that owns it when it is at the top. A record under
+nothing does not pass: put `place-in-state` in an `any` with what lets those through.
+
+**`signed`** counts people, each once, and only signatures that cover what the record says now. A decision signed in a workflow counts as
+one. Work that only waits for one decision needs no gate: that is work of the kind `gate`.
+
+**`only-nova`** is not offered to anyone, and stands beside no gate about a person: the two never hold together.
+
+**`under-finished`** counts what sits under the record in its tree, what it owns, and what is under those. A record is finished in a state
 marked `terminal`. One that is deleted or put aside is not counted, nor one there is no work in, such as a folder; what is under a folder is.
 Whoever is refused is told how many are still open, unless some of them are not theirs to read.
 

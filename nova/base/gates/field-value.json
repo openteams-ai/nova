@@ -1,7 +1,7 @@
 {
   "id": "field-value",
   "title": "A field has a value",
-  "summary": "A field of the record is filled, is empty, or compares with a value, as the move would leave it.",
+  "summary": "A field of the record, as the move would leave it, is filled or empty, compares with a value, fits a pattern, holds exactly one, or has changed since the record came to its state.",
   "about": "record",
   "types": ["Record"],
   "settings": [
@@ -15,7 +15,19 @@
       "name": "is",
       "label": "Is",
       "type": "choice",
-      "choices": ["filled", "empty", "equals", "not", "at-least", "at-most"],
+      "choices": [
+        "filled",
+        "empty",
+        "equals",
+        "not",
+        "above",
+        "below",
+        "at-least",
+        "at-most",
+        "matches",
+        "one",
+        "changed"
+      ],
       "required": true
     },
     {

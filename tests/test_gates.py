@@ -70,8 +70,10 @@ def test_each_mistake_in_a_gate_is_said(over, word):
     assert any(word in p for p in e.value.problems), e.value.problems
 
 
-def test_nova_brings_six_and_their_ids_are_taken(yard):
-    assert sorted(gates.stock()) == ["been-in", "field-value", "in-group", "named-in", "not-earlier", "under-finished"]
+def test_nova_brings_twelve_and_their_ids_are_taken(yard):
+    assert sorted(gates.stock()) == ["a-person", "been-in", "date-compared", "field-value", "in-group", "may", "named-in", "not-earlier",
+                                     "only-nova", "place-in-state", "signed", "under-finished"]
+    assert {g.code for g in gates.stock().values()} == set(gates._ASKS)
     assert {g.about for g in gates.stock().values()} == {"person", "record"} and all(g.message and g.summary for g in gates.stock().values())
     with pytest.raises(Invalid) as e:
         yard.propose("gate", M(yard, "una"), a_gate(id="in-group"))
@@ -131,10 +133,11 @@ def test_gates_written_wrongly_are_refused_where_they_stand(yard, bad, word):
 
 @pytest.mark.parametrize("gate, word", [
     ({"gate": "in-grup", "groups": ["yard-lead"]}, "there is no gate 'in-grup' (did you mean \"in-group\"?)"),
-    ({"gate": "in-group"}, "gate in-group: groups: say a group"),
+    ({"gate": "in-group"}, "gate in-group: groups: say a group, or in fields a field that names one"),
     ({"gate": "in-group", "groups": "yard-lead"}, "groups: a list (a group)"),
     ({"gate": "in-group", "groups": ["director"]}, "there is no group 'director'"),
-    ({"gate": "in-group", "groups": ["yard-lead"], "fields": ["keeper"]}, "it has no setting 'fields'"),
+    ({"gate": "in-group", "groups": ["yard-lead"], "field": "keeper"}, "it has no setting 'field' (did you mean \"fields\"?)"),
+    ({"gate": "in-group", "fields": ["keeper"]}, "keeper holds a person, and this asks for short text or one of a list"),
     ({"gate": "named-in", "fields": ["keper"]}, "has no field 'keper' (did you mean \"keeper\"?)"),
     ({"gate": "named-in", "fields": ["what"]}, "what holds short text, and this asks for a person"),
     ({"gate": "named-in", "fields": [7]}, "a field of the record, not 7"),
@@ -153,7 +156,18 @@ def test_gates_written_wrongly_are_refused_where_they_stand(yard, bad, word):
     ({"gate": "field-value", "field": "paint", "is": "at-least", "value": "red"}, "at-least is for a number or a date"),
     ({"gate": "field-value", "field": "hours", "is": "at-least", "value": "many"}, "hours is a number"),
     ({"gate": "field-value", "field": "insured", "is": "equals", "value": "yes"}, "insured is yes or no"),
-    ({"gate": "field-value", "field": "keeper", "is": "equals", "value": "bo"}, "only filled or empty can be asked of it"),
+    ({"gate": "field-value", "field": "keeper", "is": "equals", "value": "bo"}, "only filled, empty, one or changed can be asked of it"),
+    ({"gate": "field-value", "field": "keeper", "is": "one"}, "one is for a field that may hold several"),
+    ({"gate": "field-value", "field": "hours", "is": "matches", "value": "##"}, "matches is for text, and hours holds number"),
+    ({"gate": "field-value", "field": "what", "is": "matches", "value": 12}, "the pattern is text"),
+    ({"gate": "may", "may": "sign"}, "may: one of edit, approve"),
+    ({"gate": "date-compared", "field": "due", "is": "near"}, "is: one of before, after, within"),
+    ({"gate": "date-compared", "field": "due", "is": "within"}, "days: say within how many days"),
+    ({"gate": "date-compared", "field": "due", "is": "before", "than": "due"}, "due is compared with itself"),
+    ({"gate": "date-compared", "field": "due", "is": "before", "than": "hours"}, "hours holds number, and this asks for date"),
+    ({"gate": "date-compared", "field": "due", "is": "within", "days": 1.5}, "days: a whole number, not 1.5"),
+    ({"gate": "signed", "count": 0}, "count: at least 1"), ({"gate": "signed", "count": True}, "count: a whole number"),
+    ({"gate": "place-in-state", "states": ["asked"]}, "a Yard job is never under another record that goes through states"),
     ({"gate": "field-value", "field": "hours", "is": "equals", "value": [1]}, "one plain value"),
 ])
 def test_a_gates_settings_say_what_the_workflow_has(yard, gate, word):
@@ -165,9 +179,17 @@ def test_a_gates_settings_say_what_the_workflow_has(yard, gate, word):
 def test_every_kind_of_field_goes_with_what_can_be_asked_of_it(yard):
     ok = [("due", "at-most", "2026-12-31"), ("hours", "at-least", 2), ("hours", "equals", 2.5), ("paint", "not", "red"),
           ("insured", "equals", False), ("what", "equals", "Antifoul"), ("keeper", "filled", None), ("survey", "empty", None),
-          ("parts", "filled", None), ("helpers", "empty", None)]
+          ("parts", "filled", None), ("helpers", "empty", None), ("helpers", "one", None), ("parts", "one", None), ("keeper", "changed", None),
+          ("hours", "above", 2), ("due", "below", "2026-12-31"), ("what", "matches", "A*")]
     for f, how, v in ok:
         assert said_of([{"gate": "field-value", "field": f, "is": how, **({"value": v} if v is not None else {})}], yard) == [], f
+
+
+def test_only_a_workflow_with_a_decision_has_someone_who_approves(yard):
+    approve, states = [{"gate": "may", "may": "approve"}], job_flow()["state"]
+    assert said_of(approve, yard) == []
+    found = said_of(approve, yard, state=[states[0], {"id": "checking", "work": [a_task("look")]}, *states[2:]])
+    assert len(found) == 1 and "nobody approves a record in this workflow" in found[0], found
 
 
 def test_a_gate_is_used_only_on_the_types_it_is_for(yard):

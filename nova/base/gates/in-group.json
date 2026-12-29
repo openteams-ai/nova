@@ -1,7 +1,7 @@
 {
   "id": "in-group",
   "title": "The person is in a group",
-  "summary": "Whoever makes the move is in one of the groups.",
+  "summary": "Whoever makes the move is in one of the groups, or in the group that a field of the record names.",
   "about": "person",
   "types": ["Record"],
   "settings": [
@@ -9,8 +9,14 @@
       "name": "groups",
       "label": "Groups",
       "type": "group",
-      "many": true,
-      "required": true
+      "many": true
+    },
+    {
+      "name": "fields",
+      "label": "Or in the group named in",
+      "type": "field",
+      "of": ["string", "choice"],
+      "many": true
     }
   ],
   "code": "in-group",

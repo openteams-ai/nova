@@ -1,0 +1,28 @@
+{
+  "id": "signed",
+  "title": "It is signed",
+  "summary": "Enough people have signed the record as it stands, of the groups and with the meaning given when they are.",
+  "about": "record",
+  "types": ["Record"],
+  "settings": [
+    {
+      "name": "count",
+      "label": "How many people",
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "groups",
+      "label": "In one of the groups",
+      "type": "group",
+      "many": true
+    },
+    {
+      "name": "meaning",
+      "label": "Signed as",
+      "type": "value"
+    }
+  ],
+  "code": "signed",
+  "message": "The record is not signed as this move needs."
+}

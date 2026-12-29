@@ -30,12 +30,13 @@ from __future__ import annotations
 import difflib
 import re
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
-from . import definitions, expr, remarks, schema, visibility
+from . import acting, definitions, expr, remarks, schema, visibility
 from . import pack as packmod
 from .states import ARRIVE
-from .store import RUNS_NEWEST
+from .store import DESC, RUNS_NEWEST
 from .workflows import DefinitionError
 
 ID = re.compile(r"[a-z][a-z0-9-]{0,47}")
@@ -43,9 +44,9 @@ NAME = re.compile(r"[a-z][a-z0-9_]{0,40}")
 KEYS = {"id", "title", "summary", "about", "types", "settings", "must", "code", "message"}
 ABOUT = ("person", "record")
 SETTING_KEYS = {"name", "label", "help", "type", "of", "many", "required", "choices"}
-# what a setting names: a field of the record, a group, earlier work of the workflow, a state, a plain value, one of a
-# list, or a yes or no
-SETTING_TYPES = ("field", "group", "work", "state", "value", "choice", "yes")
+# what a setting names: a field of the record, a group, earlier work of the workflow, a state, a state of what the record is
+# under, a plain value, a whole number, one of a list, or a yes or no
+SETTING_TYPES = ("field", "group", "work", "state", "state_above", "value", "number", "choice", "yes")
 GROUPS = ("any", "all")
 MAX_DEPTH = 5   # how deep any and all may nest: more than anyone reads
 STOCK_DIR = Path(__file__).with_name("base") / "gates"
@@ -230,6 +231,16 @@ def each(raw):
             yield from each(inner)
 
 
+def together(raw, all_hold: bool = True):
+    """Every list in an edge's gates of which all must hold: the edge's own, and each ``all``, however deep."""
+    if all_hold:
+        yield raw
+    for x in raw:
+        for k in GROUPS:
+            if k in x:
+                yield from together(x[k], k == "all")
+
+
 def named_in(wf) -> set[str]:
     """The ids of the gates a workflow's edges name."""
     return {x["gate"] for e in (wf.shape or {}).get("edges") or [] for x in each(e.get("gates"))}
@@ -261,6 +272,12 @@ class GatesMixin:
                      s.get("in_order") and s["work"] and getattr(wf.step(s["work"][-1]), "kind", "") in ("automation", "wait")}
         out = []
         for e in edges:
+            for listed in together(e["gates"]):   # what keeps everybody's hands off never holds beside what asks who makes the move
+                about = {x["gate"]: self.gate(x["gate"]) for x in listed if "gate" in x}
+                person = next((gid for gid, g in about.items() if g is not None and g.about == "person"), None)
+                if ONLY_NOVA in about and person:
+                    out.append(f"edge {e['id']}: gates: {ONLY_NOVA} leaves the move to nobody, and {person} asks who makes it: the two never "
+                               f"hold together")
             for x in each(e["gates"]):
                 where = f"edge {e['id']}: gate {x['gate']}"
                 g = self.gate(x["gate"])
@@ -296,7 +313,7 @@ class GatesMixin:
                 why = self._setting_problem(s, one, wf, rt, edge)
                 if why:
                     out.append(f"{s['name']}: {why}")
-        return out or (_CROSS[g.code](x, rt, edge) if g.id in stock() and g.code in _CROSS else [])
+        return out or (_CROSS[g.code](x, rt, edge, wf) if g.id in stock() and g.code in _CROSS else [])
 
     def _setting_problem(self, s: dict, v, wf, rt, edge: dict) -> str | None:
         kind = s["type"]
@@ -306,6 +323,8 @@ class GatesMixin:
             return None if v in s["choices"] else f"one of {', '.join(map(str, s['choices']))}, not {v!r}"
         if kind == "value":
             return None if isinstance(v, (str, int, float)) else "one plain value: text, a number, or yes or no"
+        if kind == "number":
+            return None if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else f"a whole number, not {v!r}"
         if not isinstance(v, str):
             return f"{_asked_for(s)}, not {v!r}"
         if kind == "field":
@@ -325,6 +344,10 @@ class GatesMixin:
         if kind == "state":
             known = [y["id"] for y in (wf.shape or {}).get("states") or []] + rt.states()
             return None if v in known else f"there is no state {v!r} (states: {', '.join(dict.fromkeys(known))})"
+        if kind == "state_above":
+            known = self.states_above(rt)
+            return None if v in known else f"there is no state {v!r} (states: {', '.join(known)})" if known else \
+                f"{schema.a_an(rt.label)} is never under another record that goes through states"
         step = next((y for y in wf.steps if y.id == v), None)   # work
         if step is None or not step.at_state or step.kind not in ("task", "gate"):
             people = [y.id for y in wf.steps if y.at_state and y.at_state != edge["from"] and y.kind in ("task", "gate")]
@@ -332,6 +355,23 @@ class GatesMixin:
         if step.at_state == edge["from"]:
             return f"{v} is the work this way out finishes: whoever does it is who makes the move; name earlier work"
         return None
+
+    def states_above(self, rt) -> dict[str, str]:
+        """The states of the types a record of ``rt`` may be directly under (``above``), each with its label."""
+        out = {}
+        up = rt.field(rt.parent) if rt.parent else None
+        for t in dict.fromkeys(self.concrete([*(up["target"] if up else ()), *(rt.owner["target"] if rt.owner else ())])):
+            over = self.record_type(t)
+            wf = self._own_workflow(over) if over is not None and over.lifecycle else None
+            out.update({s["id"]: s.get("label") or s["id"] for s in ((wf.shape or {}).get("states") or [] if wf else ())})
+            out.update({s: over.state_label(s) for s in (over.states() if over is not None and over.lifecycle else ())})
+        return out
+
+    def above(self, rt, rec: dict) -> tuple[str | None, dict | None]:
+        """The record ``rec`` is directly under, as ``(ref, record)``: the one its place in its tree is under, else the one that owns
+        it; ``(None, None)`` at the top."""
+        up = self.resolve_record(self.parent_of(rt, rec)) if self.parent_of(rt, rec) else (None, None)
+        return up if up[1] is not None else self._owner_record(rec, rt)
 
     # -------------------------------------------------------------------------------------------- asking them
     def edge_refusal(self, who: dict | None, wf, edge: dict, ref: str, before: dict, after: dict, run: dict | None = None,
@@ -377,6 +417,8 @@ class GatesMixin:
             return Refusal(f"{schema.mid_sentence(g.title)}: that cannot be asked now")
         if got is True:
             return None
+        if isinstance(got, Refusal):
+            return got
         return Refusal(got.strip().rstrip(".") if isinstance(got, str) and got.strip() else g.message.rstrip("."), g.about == "person")
 
     def _gate_to_ask(self, gid: str) -> Gate | None:
@@ -391,7 +433,8 @@ class GatesMixin:
             return None
 
     def _gate_says(self, q: _Asked, g: Gate, x: dict):
-        """What a gate answers: True when it holds; else what has to, or nothing for its own message."""
+        """What a gate answers: True when it holds; else what has to (or, of Nova's own, a ``Refusal``), or nothing for its own
+        message."""
         if g.id in stock():
             return _ASKS[g.code](q, x)
         today = self.engine.now().date().isoformat()
@@ -458,27 +501,36 @@ class GatesMixin:
 
 def _asked_for(s: dict) -> str:
     return {"field": "a field of the record", "group": "a group", "work": "earlier work, by its id", "state": "a state",
-            "value": "a value", "choice": "one of " + ", ".join(map(str, s.get("choices") or [])), "yes": "true or false"}[s["type"]]
+            "state_above": "a state of what the record is under", "value": "a value", "number": "a whole number",
+            "choice": "one of " + ", ".join(map(str, s.get("choices") or [])), "yes": "true or false"}[s["type"]]
 
 
 # ------------------------------------------------------------------------------------------------ Nova's own, further
-COMPARED = ("equals", "not", "at-least", "at-most")   # what a field-value gate compares with its value
+ONLY_NOVA = "only-nova"
+COMPARED = ("equals", "not", "above", "below", "at-least", "at-most", "matches")   # what a field-value gate compares with its value
 _ORDERED = ("number", "decimal", "date", "datetime")
 _PLAIN = ("string", "text", "choice", "boolean", *_ORDERED)
+_KINDS_FOR = {"equals": _PLAIN, "not": _PLAIN, "matches": ("string", "text"), **dict.fromkeys(("above", "below", "at-least", "at-most"), _ORDERED)}
 
 
-def _field_value(x: dict, rt, edge: dict) -> list[str]:
+def _field_value(x: dict, rt, edge: dict, wf) -> list[str]:
     f, how, v = rt.field(x["field"]), x["is"], x.get("value")
+    holds = schema.field_type_words(f).lower()
     if rt.lifecycle and f["path"] == rt.lifecycle["path"]:
         return [f"field: {f['name']} says the record's state, which is the edge's own from and to"]
     if how not in COMPARED:
-        return [f"value: {how} compares with none; leave it out"] if v is not None else []
+        if v is not None:
+            return [f"value: {how} compares with none; leave it out"]
+        return [f"is: one is for a field that may hold several, and {f['name']} holds {holds}: say filled"] \
+            if how == "one" and not (f.get("list") or f["type"] in ("table", "list")) else []
     if v in (None, ""):
         return [f"value: say what {f['name']} is compared with"]
-    if f["type"] not in (_ORDERED if how.startswith("at-") else _PLAIN) or f.get("list"):
-        return [f"is: {how} does not go with {f['name']}, which holds {schema.field_type_words(f).lower()}: only filled or empty "
-                f"can be asked of it" if f["type"] not in _PLAIN or f.get("list") else
-                f"is: {how} is for a number or a date, and {f['name']} holds {schema.field_type_words(f).lower()}"]
+    if f["type"] not in _PLAIN or f.get("list"):
+        return [f"is: {how} does not go with {f['name']}, which holds {holds}: only filled, empty, one or changed can be asked of it"]
+    if f["type"] not in _KINDS_FOR[how]:
+        return [f"is: {how} is for {'text' if how == 'matches' else 'a number or a date'}, and {f['name']} holds {holds}"]
+    if how == "matches" and not isinstance(v, str):
+        return ["value: the pattern is text: # for a digit, ? for any one character, * for any number of them"]
     if f["type"] == "choice" and f.get("choices") and v not in f["choices"]:
         return [f"value: {f['name']} is never {v!r} (it is one of {', '.join(map(str, f['choices']))})"]
     if f["type"] == "boolean" and not isinstance(v, bool):
@@ -490,13 +542,41 @@ def _field_value(x: dict, rt, edge: dict) -> list[str]:
     return []
 
 
-def _been_in(x: dict, rt, edge: dict) -> list[str]:
+def _been_in(x: dict, rt, edge: dict, wf) -> list[str]:
     if edge["from"] in x["states"]:
         return [f"states: the record is in {edge['from']!r} when it takes this way out, so it always has been: name another"]
     return []
 
 
-_CROSS = {"field-value": _field_value, "been-in": _been_in}
+def _which_groups(x: dict, rt, edge: dict, wf) -> list[str]:
+    return [] if x.get("groups") or x.get("fields") else ["groups: say a group, or in fields a field that names one"]
+
+
+def _may_what(x: dict, rt, edge: dict, wf) -> list[str]:
+    if x["may"] == "approve" and not any(s.kind == "gate" for s in wf.steps):
+        return ["may: nobody approves a record in this workflow: none of its work is a decision"]
+    return []
+
+
+def _two_dates(x: dict, rt, edge: dict, wf) -> list[str]:
+    if x.get("than") == x["field"]:
+        return [f"than: {x['field']} is compared with itself: name another date, or leave it out for today"]
+    if x["is"] == "within" and x.get("days") is None:
+        return ["days: say within how many days"]
+    return []
+
+
+def _signed_how(x: dict, rt, edge: dict, wf) -> list[str]:
+    said = list(dict.fromkeys([*(g["meaning"] for g in rt.signatures), *(s.meaning for s in wf.steps if s.kind == "gate" and s.meaning)]))
+    if x["count"] < 1:
+        return ["count: at least 1"]
+    if x.get("meaning") and rt.signatures and x["meaning"] not in said:
+        return [f"meaning: nobody signs {schema.a_an(rt.label)} as {x['meaning']!r} (it is signed as {', '.join(map(repr, said))})"]
+    return []
+
+
+_CROSS = {"field-value": _field_value, "been-in": _been_in, "in-group": _which_groups, "may": _may_what, "date-compared": _two_dates,
+          "signed": _signed_how}
 
 
 # ------------------------------------------------------------------------------------------------ asking them
@@ -547,9 +627,39 @@ def _named_in(q: _Asked, x: dict):
 
 def _in_group(q: _Asked, x: dict):
     from .hub import EVERYONE
-    if {EVERYONE, *q.hub.roles_of(q.who["id"])} & set(x["groups"]):
+    mine, groups, fields = q.hub.roles_of(q.who["id"]), x.get("groups") or [], x.get("fields") or []
+    if {EVERYONE, *mine} & set(groups):
         return True
-    return f"only the {q.hub.role_name(x['groups'])} makes this move"
+    known = {w.casefold() for g in mine for w in (g, q.hub.role(g)["name"])} if fields else set()   # a field says a group by its id or its name
+    if any(isinstance(v, str) and v.strip().casefold() in known for n in fields for v in _held(q.before, q.rt.field(n))):
+        return True
+    labels = q.named(fields) if fields else None
+    if fields and labels is None:
+        return None
+    who = ([f"the {q.hub.role_name(groups)}"] if groups else []) + ([f"someone in the group named in {' or '.join(labels)}"] if fields else [])
+    return f"only {' or '.join(who)} makes this move"
+
+
+def _held(record: dict, f: dict | None) -> list:
+    """What the record holds in a field, one value after another."""
+    return [v for got in (schema.get(record, f["path"]) if f else ()) for v in (got if isinstance(got, list) else [got]) if v not in (None, "")]
+
+
+def _a_person(q: _Asked, x: dict):
+    return q.who.get("kind") == "person" and not acting.is_model(q.who)
+
+
+def _may(q: _Asked, x: dict):
+    if x["may"] == "edit":
+        rt = q.hub.type_for(q.rt, q.before)
+        holds = q.hub.may_write(q.who, rt.id) and q.hub.edit_by_refusal(q.who, rt, q.ref, q.before) is None
+    else:   # what a decision takes: a person, by their own hand, in a group that takes one of this workflow's
+        holds = _a_person(q, x) and any(q.hub.takes_work(q.who, s) for s in q.wf.steps if s.kind == "gate")
+    return True if holds else f"only someone who may {x['may']} it makes this move"
+
+
+def _only_nova(q: _Asked, x: dict):
+    return True if q.who is None else Refusal("only Nova makes this move, by itself", never=True)
 
 
 def _not_earlier(q: _Asked, x: dict):
@@ -562,6 +672,32 @@ def _not_earlier(q: _Asked, x: dict):
     return f"whoever did {' or '.join(repr(title.get(w, w)) for w in did)} does not also make this move"
 
 
+def fits(pattern: str, text: str) -> bool:
+    """Whether the whole of ``text`` is as ``pattern`` says: ``#`` is a digit, ``?`` any one character, ``*`` any number of them, and
+    every other character is itself. Each stretch between two ``*`` is taken where it first fits, so no pattern makes a long
+    text slow to read, as one written as a regular expression may."""
+    def at(part: str, i: int) -> bool:
+        return i >= 0 and i + len(part) <= len(text) and all(
+            c == "?" or (t in "0123456789" if c == "#" else c == t) for c, t in zip(part, text[i:i + len(part)]))
+    first, *rest = pattern.split("*")
+    if not rest:
+        return len(first) == len(text) and at(first, 0)
+    if not at(first, 0):
+        return False
+    here = len(first)
+    for part in rest[:-1]:
+        found = next((i for i in range(here, len(text) - len(part) + 1) if at(part, i)), None)
+        if found is None:
+            return False
+        here = found + len(part)
+    return len(text) - len(rest[-1]) >= here and at(rest[-1], len(text) - len(rest[-1]))
+
+
+# how a field-value gate compares, and how a refusal says it
+_COMPARES = {"equals": ("==", "has to be"), "not": ("!=", "may not be"), "above": (">", "has to be above"), "below": ("<", "has to be below"),
+             "at-least": (">=", "has to be at least"), "at-most": ("<=", "has to be at most")}
+
+
 def _has_value(q: _Asked, x: dict):
     f, how, want = q.rt.field(x["field"]), x["is"], x.get("value")
     v = schema.first(q.after, f["path"])
@@ -569,13 +705,74 @@ def _has_value(q: _Asked, x: dict):
     if how in ("filled", "empty"):
         holds = filled == (how == "filled")
         said = "has to be filled in" if how == "filled" else "has to be empty"
+    elif how == "one":
+        holds, said = isinstance(v, list) and len(v) == 1, "has to hold exactly one"
+    elif how == "changed":
+        holds, said = v != _came_with(q, f), "has to be changed first: it is as it was when the record came here"
+    elif how == "matches":
+        holds, said = isinstance(v, str) and fits(want, v), f"has to look like {want}"
     else:   # a comparison with a field that is empty does not hold, whatever it is
-        op, words = {"equals": ("==", "has to be"), "not": ("!=", "may not be"), "at-least": (">=", "has to be at least"),
-                     "at-most": ("<=", "has to be at most")}[how]
+        op, words = _COMPARES[how]
         holds = (filled or how == "not") and expr.holds(f"has {op} wants", {"has": v, "wants": want})
         said = f"{words} {('yes' if want else 'no') if isinstance(want, bool) else want}"
     labels = q.named([x["field"]])
     return holds or labels and f"{labels[0]} {said}"
+
+
+def _came_with(q: _Asked, f: dict):
+    """What the field held as the record came to the state it is in: what the first of its versions in a row in that state says."""
+    rtype, rid = q.ref.split("/", 1)
+    path, now, held = q.rt.lifecycle["path"], q.rt.state_of(q.before), schema.first(q.before, f["path"])
+    for row in q.hub.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", DESC)], fields=["version", f"data.{path}", f"data.{f['path']}"]):
+        said = row.get("data") or {}
+        if q.rt.state_of(said) != now:
+            break
+        held = schema.first(said, f["path"])
+    return held
+
+
+def date_holds(day, how: str, other, days: int | None = None) -> bool:
+    """Whether the date ``day`` is ``before`` or ``after`` the date ``other`` (by at least ``days`` when given), or ``within`` that many
+    days of it. Times are read by their day. One that is not there holds for nothing."""
+    try:
+        gap = (date.fromisoformat(str(day)[:10]) - date.fromisoformat(str(other)[:10])).days
+    except ValueError:
+        return False
+    return abs(gap) <= (days or 0) if how == "within" else (gap if how == "after" else -gap) >= max(days or 0, 1)
+
+
+def _date_compared(q: _Asked, x: dict):
+    names, days = [x["field"], *([x["than"]] if x.get("than") else [])], x.get("days")
+    values = [schema.first(q.after, q.rt.field(n)["path"]) for n in names] + ([] if x.get("than") else [q.hub.engine.now().date().isoformat()])
+    if date_holds(values[0], x["is"], values[1], days):
+        return True
+    labels = q.named(names)
+    if labels is None:
+        return None
+    other, so_many = labels[1] if x.get("than") else "today", f"{days} day{'' if days == 1 else 's'}"
+    if x["is"] == "within":
+        return f"{labels[0]} has to be within {so_many} of {other}"
+    return f"{labels[0]} has to be {f'at least {so_many} ' if days else ''}{x['is']} {other}"
+
+
+def _place_in_state(q: _Asked, x: dict):
+    ref, up = q.hub.above(q.rt, q.after)
+    urt = q.hub.record_type(ref.split("/", 1)[0]) if up else None
+    if urt is not None and urt.lifecycle:
+        stop = q.hub.stops_of({"kind": "automation"}, [up]).get(ref)   # asked for Nova itself: only what this gate says is told
+        if {q.hub.type_for(urt, up).state_of(up), (stop or {}).get("at")} & set(x["states"]):
+            return True
+    label = q.hub.states_above(q.rt)
+    return f"what it is under has to be in {' or '.join(f'“{label.get(s, s)}”' for s in x['states'])}"
+
+
+def _signed(q: _Asked, x: dict):
+    groups, need = set(x.get("groups") or []), x["count"]
+    by = {s["by"] for s in q.hub._signatures_of(q.ref, q.before) if s["current"] and s["valid"] and x.get("meaning") in (None, "", s["meaning"])}
+    if len([m for m in by if not groups or groups & set(q.hub.roles_of(m))]) >= need:
+        return True
+    who = f"{need} {'person' if need == 1 else 'people'}" + (f" of the {q.hub.role_name(x['groups'])}" if groups else "")
+    return f"it has to be signed by {who}" + (f" as {x['meaning']!r}" if x.get("meaning") else "") + ", as it stands now"
 
 
 def _been_there(q: _Asked, x: dict):
@@ -598,8 +795,9 @@ def _under_finished(q: _Asked, x: dict):
     return f"{len(left)} record{' under it is' if len(left) == 1 else 's under it are'} still open"
 
 
-_ASKS = {"named-in": _named_in, "in-group": _in_group, "not-earlier": _not_earlier, "field-value": _has_value,
-         "been-in": _been_there, "under-finished": _under_finished}
+_ASKS = {"named-in": _named_in, "in-group": _in_group, "not-earlier": _not_earlier, "a-person": _a_person, "may": _may, ONLY_NOVA: _only_nova,
+         "field-value": _has_value, "date-compared": _date_compared, "been-in": _been_there, "under-finished": _under_finished,
+         "place-in-state": _place_in_state, "signed": _signed}
 
 
 # ------------------------------------------------------------------------------------------------ a run's way out
