@@ -246,4 +246,3 @@ def test_a_persons_page_leads_to_what_they_and_their_team_have(hub, jobs):
 def test_a_team_board_is_drawn(hub, jobs):
     page = html(hub, "bo", shown(hub, "bo", kind="board", type="Job", group_by="stage", lanes="assignee", where="record.assignee.manager == me"))
     assert page.index("Alan Boudreau") < page.index("Mel Tanner") and "Prop the keel" in page and "Splice the line" not in page
-
