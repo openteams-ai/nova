@@ -14,7 +14,7 @@ No type is named here: a package is called what its type is called, a move what 
 """
 from __future__ import annotations
 
-from . import schema
+from . import naming, schema
 from .journey import _Journey
 from .store import ASC
 
@@ -44,7 +44,7 @@ class PackageHistoryMixin:
     def may_know_of(self, member: dict, ref: str, reach=None) -> bool:
         """Whether what happened to the record ``ref`` may be said to the member on another record's page: they may read its type,
         and it is not out of their reach (a scope they are not in, a directive on whose file it is)."""
-        return bool(self.may_read(member, ref.split("/", 1)[0])) and not self.kept_from(member, ref, reach=reach)
+        return naming.may_be_told(self, member, ref, reach)
 
     def package_moves(self, viewer: dict, ref: str) -> list[dict]:
         """What the packages of the record ``ref`` did while it was below them, as the viewer may know it, oldest first::

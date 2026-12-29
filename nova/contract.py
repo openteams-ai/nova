@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.168"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.169"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -205,6 +205,7 @@ CORE_CONTRACT = "1.168"  # 1.1: a decimal field (exact text) and a table field (
 # 1.166: a way out's or a task's ``screen`` may be a list of ``{"when", "screen"}``, the first that holds of the record being asked (#592); the action ``screen.show`` asks someone to fill in a screen of a record after something happened: at once if they are there (``Engine.someone_there``), else in Your work, as a run of the hub's workflow ``show-screen`` (``nova/shown.py``), which holds nothing up.
 # 1.167: an agent fills in the screens its work asks (#592): the fields it may read, each ``record.<name>``, are among the step's for a model (an agent, or a chat acting for a person), a field left empty says why (``left_empty``), and work whose way out asks a screen and is signed is for people only; ``screen.show`` takes an agent (``to``) with its ``skill`` (``nova/agent_screens.py``).
 # 1.168: what a package did is on the History of what it holds (#89): ``Hub.package_moves(viewer, ref)`` gives each move the package made while the record was below it (``Hub.package_spans``: from when to when), and each signature over it that names the record. The journey has a line of the kind ``package``, the rows of a history one of the kind ``package`` with ``through`` (the package's ref, name and words). Nothing is stored. A reader who may not open the package is told nothing of it, and what its run wrote on the record is told as done by automation, naming no workflow and no person behind it: ``Hub.record_history`` gives such a version without its run too.
+# 1.169: a record says what made it, and who wrote it through another's work (#89): in the journey the first stage's ``entered`` has ``work`` and ``said``, the title of the work of another record that made this one and the ``summary`` its step answered (both None for a reader who may not open every record they name), and an ``edit`` line written by such work is ``by`` the member whose answer set the step going, an agent too. The ``created`` row of a history has the same sentence in ``ran``.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

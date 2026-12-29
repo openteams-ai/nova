@@ -7,13 +7,17 @@ import html
 import io
 import json
 import re
+from pathlib import Path
 
 import pytest
 
-from conftest import M, tree_org
-from dmstree import decide, doc, folder, link, package, pdf, read, ref, release, space, status, target
+import station
+from conftest import M, item_for, tree_org
+from dmstree import decide, doc, folder, link, package, pdf, proposal_template, read, ref, release, space, status, target, use
 from nova import export, mcp
+from nova.hub import Invalid
 from nova.web.server import App
+from station import firm  # noqa: F401 - the fixture
 from test_dms_packages import a_package, send
 from test_web import token
 
@@ -343,3 +347,96 @@ def test_the_work_that_started_a_record_is_not_said_to_who_may_not_open_what_tha
     may, kind = hub.may_read, result.split("/")[0]
     monkeypatch.setattr(hub, "may_read", lambda m, t: may(m, t) and not (t == kind and (m or {}).get("id") == "amara"))
     assert first()[:3] == ("created", None, None) and first()[3].startswith("created") and " from " not in first()[3]
+
+
+# ------------------------------------------------------------------ what made it, and who wrote it
+def start_of(h, who: str, r: str) -> tuple[dict, str, str]:
+    """How the record began, as ``who`` is told: the first stage's ``entered``, its words by stage, and its row in the list."""
+    how, = re.findall(r'<span class="jr-how[^>]*>(.*?)</span></summary>', panel(h, who, r, hv="stages"), re.S)[:1]
+    row = re.findall(r"<tr>.*?</tr>", panel(h, who, r, kind="created"), re.S)
+    return h.record_journey(M(h, who), r)["stages"][0]["entered"], text(how), text(row[-1]) if row else ""
+
+
+def test_a_document_made_from_a_template_says_first_which_one_and_its_revision(dms):
+    h = dms
+    t = proposal_template(h)
+    release(h, t["template"])
+    _, made = use(h, t["template"], "March pack")
+    deep = next(r for r, d in h.records.read_many(h.owned_below(made["package"])).items() if d["title"] == "Annex A")
+    began, how, row = start_of(h, "sam", deep)
+    assert began["said"] == made["summary"] and h.key_of(t["template"]) in began["said"] and "revision 1" in began["said"]
+    assert (began["by"]["id"], began["work"]) == ("sam", "Use this template")
+    assert how == f"created by Sam Comeau with “Use this template”: {made['summary']}"
+    assert made["summary"] in row and "Sam Comeau" in row
+    assert start_of(h, "sam", ref(doc(h, "sam", "By hand", space(h, "Plain"))))[1] == "created by Sam Comeau"   # no work made this one
+
+
+def test_who_may_not_open_the_package_is_not_told_what_made_the_document_with_it(dms):
+    h = dms
+    t = proposal_template(h)
+    release(h, t["template"])
+    board = h.create_record(M(h, "rana"), "DocumentSpace", {"name": "Board papers", "private": True, "people": ["rana", "amara"]})
+    _, made = use(h, t["template"], "Merger plans", where=board, keeper="rana", who="rana")
+    d = next(r for r, x in h.records.read_many(h.owned_below(made["package"])).items() if x["title"] == "Annex A")
+    send(h, made, "rana")
+    approve(h, made)
+    h.place(M(h, "rana"), d, ref(space(h, "Open plans")))
+    assert start_of(h, "rana", d)[0]["said"] == made["summary"]
+    assert h.may_know_of(M(h, "noor"), t["template"]) and not h.may_know_of(M(h, "noor"), made["package"])   # the template is no secret
+    began, how, row = start_of(h, "noor", d)
+    assert (began["said"], began["work"]) == (None, None) and how == "created"
+    whole = "".join([panel(h, "noor", d), panel(h, "noor", d, hv="stages"), export.history(h, M(h, "noor"), d, {}).body.decode("utf-8-sig")])
+    assert not [w for w in ("Merger", h.key_of(made["package"]), "Board papers", "Amara") if w in whole]
+
+
+def worked(h, monkeypatch) -> tuple[str, dict[str, str], dict[str, str]]:
+    """A pack whose workflow writes what its agent answers into its documents, and may ask the agent again. The agent looked for the
+    shoreline and answered the Technical volume's field, then was asked again, looked for the rates and answered the Cost volume's:
+    ``(the pack, its documents by title, the two documents the agent found)``."""
+    from test_dms_templates import docx, para, sdt
+    monkeypatch.setattr(h, "web_roles", frozenset)   # an agent with no internet: its answer may be written before a person has read it
+    wf = json.loads((Path(__file__).parent / "packs/station/workflows/station-pack.json").read_text())
+    next(e for e in wf["edge"] if e["id"] == "filled")["do"] = [
+        {"id": "write", "title": "Write it into the documents", "action": "dms.fill-package",
+         "params": {"values": {"objective": "{{fill.objective}}", "rate": "{{fill.rate}}"}}}]
+    next(w for st in wf["state"] for w in st["work"] if w["id"] == "fill")["fields"] += [
+        {"name": "objective", "label": "Objective", "type": "text"}, {"name": "rate", "label": "Rate", "type": "text"}]
+    wf["edge"].append({"id": "again", "label": "Ask the agent again", "from": "with-writer", "to": "filling"})
+    sophie, scout, ethan = h.member("sophie"), h.member(station.AGENT), h.member("ethan")
+    try:
+        new = h.propose_workflow(h.member("priya"), json.dumps(wf), "the documents are written")["version"]
+    except Invalid as exc:
+        raise AssertionError(exc.problems) from None
+    h.approve_workflow(sophie, "station-pack", new)
+    found = {"shoreline": station.write_doc(h, "priya", "Harbour notes", "The shoreline is mapped with lidar at low tide."),
+             "rates": station.write_doc(h, "priya", "Price list", "Our hourly rates for a surveyor and a boat.")}
+    for r in found.values():
+        station.release(h, r)
+    pack = station.pack(h)
+    doc(h, "priya", "Cost volume", pack, ("Cost volume.docx", docx(para("Rate: ", sdt(1, "rate", "Rate")))))
+    run = station.run_of(h, pack, "station-pack")
+    for query, answer in (("shoreline lidar", {"objective": "Map the shoreline"}), ("hourly rates", {"rate": "90 an hour"})):
+        item = item_for(h, run, "fill")
+        h.engine.claim(scout, item)
+        assert not h.engine.sources(scout, item, "sources_search", {"query": query})["error"]
+        h.engine.complete(scout, item, {"fields": [], **answer})
+        if query == "shoreline lidar":
+            finish = item_for(h, run, "finish")
+            h.engine.claim(ethan, finish)
+            h.engine.complete(ethan, finish, {"outcome": "again"})
+    return pack, {d["title"]: r for r, d in h.records.read_many(h.owned_below(pack)).items()}, found
+
+
+def edits(h, who: str, r: str) -> list[dict]:
+    return [ln for st in h.record_journey(M(h, who), r)["stages"] for ln in st["lines"] if ln["kind"] == "edit"]
+
+
+def test_what_an_agent_wrote_through_the_package_s_work_names_the_agent(firm, monkeypatch):
+    h = firm
+    _, docs, _ = worked(h, monkeypatch)
+    wrote, = edits(h, "priya", docs["Technical volume"])
+    assert (wrote["by"]["id"], wrote["by"]["kind"]) == (station.AGENT, "agent") and "Objective" in wrote["comment"]
+    assert "GIS scout agent" in text(panel(h, "priya", docs["Technical volume"], hv="stages"))
+    row, = [r for r in h.history_rows(M(h, "priya"), docs["Technical volume"]) if r["kind"] == "file" and r["before"] != "—"]
+    assert row["actor"]["via"]["id"] == station.AGENT                   # the list: the work, after the agent's answer
+    assert ["Rate" in ln["comment"] for ln in edits(h, "priya", docs["Cost volume"])] == [True]   # what it wrote there, and no more

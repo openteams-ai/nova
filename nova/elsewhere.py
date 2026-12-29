@@ -6,6 +6,9 @@ a reader may be allowed to open this record and not that one. Every such thing i
 open is said nothing of: no name, no work, no person, and not that something was left out."""
 from __future__ import annotations
 
+from . import keylinks, schema, visibility
+from .activity import said_of
+from .store import ASC
 
 class Elsewhere:
     """What one viewer may be told, on the page of the record ``ref``, of what happened to other records, whose work may have
@@ -73,3 +76,57 @@ class Elsewhere:
                      and isinstance(e.get("cause"), int) and e["cause"] < s and not self.member(e["actor"])}
             at.update(going)
         return {v: e if (e := events[s]) and self.member(e["actor"]) and self.event_known(e) else None for v, s in at.items()}
+
+    def making(self, run_id, seq: int) -> dict | None:
+        """What the work of another record says of this one, which it made (the write at ``seq``, by its run ``run_id``): ``{"by", "work",
+        "said"}``, the person the work was started for, its title, and the words of the step that made it (``activity.said_of``: "JOB-3
+        Harbour works made from TPL-2 Site pack revision 4"). None when no such work made it, and for a viewer who may not know of
+        what the work was about, or of every record the step made or names."""
+        run = self.run(run_id)
+        if run is None or run.get("record") == self.ref or not self.run_known(run_id):
+            return None
+        view = visibility.Viewer(self.hub, self.viewer)
+        wf = view.workflow_of_run(run_id)
+        if wf is None or view.run_withheld(run) or view.run_names_kept(run):
+            return None
+        ran = self.hub.db.events.find({"run_id": run_id, "action": "action.ran", "seq": {"$gt": seq}}, sort=[("seq", ASC)], limit=1,
+                                      fields=["data.step"])
+        sid = ran[0]["data"].get("step") if ran else None   # a step's event follows what it wrote
+        if not sid or not view.step_visible(wf, sid)[0]:
+            return None
+        output = view.step_output(wf, run, sid)
+        said = said_of(output)
+        if not all(self.known(r) for r in self.named(output, said or "")):
+            return None
+        by = self.member(run.get("started_by"))
+        return {"by": by and by["id"], "work": wf.title, "said": said}
+
+    def named(self, output, words: str) -> set[str]:
+        """The records a step's ``output`` names by reference, and those its ``words`` name by their keys."""
+        out, stack = set(), [output]
+        while stack:
+            v = stack.pop()
+            if isinstance(v, dict):
+                stack += v.values()
+            elif isinstance(v, (list, tuple)):
+                stack += v
+            elif isinstance(v, str) and schema.REF_TEXT.fullmatch(v) and self.hub.record_type_for_reading(v.partition("/")[0]):
+                out.add(v)
+        keyed = (self.hub.find_key(None, k) for k in set(keylinks.KEY.findall(words)))
+        return out | {k["ref"] for k in keyed if k and k.get("ref")}
+
+    def writers(self, changes: list[dict]) -> dict[int, str]:
+        """Who wrote what the work of another record saved here (a package's, filling what it holds), as ``{seq of the write: member}``:
+        the first its version names, else the member whose act set the step going, a person or an agent. As ``Owners.writers_of``
+        has it, a decision writes no one's words; and a time that came is no one's. ``changes``: the record's
+        (``Hub._record_changes``). Nothing for work on a record the viewer may not open."""
+        rows = [c for c in changes if c["kind"] in ("edit", "same") and c.get("by_run") and not self.member(c["actor"])
+                and (self.run(c["by_run"]) or {}).get("record") not in (None, self.ref) and self.run_known(c["by_run"])]
+        behind = self.acts_behind({c["via"] for c in rows if c.get("via") is not None and not c["authors"]})
+        out = {}
+        for c in rows:
+            act = behind.get(c.get("via")) if not c["authors"] else None
+            who = act["actor"] if act and act["action"] != "gate.decided" else next((a for a in c["authors"] if self.member(a)), None)
+            if who:
+                out[c["seq"]] = who
+        return out
