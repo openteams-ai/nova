@@ -391,7 +391,9 @@ Each score names the passages it rests on, copied from the documents. Nova looks
 
 ## What is still open
 
-Whoever opens a submission sees whether it will be ready in time and what is in the way, without opening each document (`modules/sbir/lib/screen.py`). The card "Ready in time?" on the submission's own page has six lines, and links to the page "What is still open in each submission" (`/pages/sbir/still-open`, linked from the plain list of submissions too). The page says the same six things of each submission the agency does not have yet, the nearest closing date first, then each document with something open and who must answer it. Adding `?of=SBIR-12` to its address shows that submission alone.
+Whoever opens a submission sees what is in the way, without opening each document (`modules/sbir/lib/screen.py`). The card "Ready in time?" on the submission's own page names only what is open or over: the fields still to fill and who must answer them, and the documents over their page limit, with the price where a workbook has one. It isn't there when it has nothing to say, or before the submission has documents. The closing date is among the submission's details, the signatures are on the strip of its workflow and the Signatures tab, and the score has a card of its own.
+
+The card links to the page "What is still open in each submission" (`/pages/sbir/still-open`, linked from the plain list of submissions too). The page says six things of each submission the agency does not have yet, the nearest closing date first, then each document with something open and who must answer it. Adding `?of=SBIR-12` to its address shows that submission alone.
 
 | Line | Where it is read from |
 |---|---|
@@ -404,7 +406,11 @@ Whoever opens a submission sees whether it will be ready in time and what is in 
 
 **To show the price**, name two cells in the cost workbook of the template (in Excel, Formulas, Define Name): `total_price` for the total, `price_cap` for the most the agency pays. Either may begin with `fill_`, when a person or the analyst fills it. Nova shows what the workbook worked out and adds nothing up. While a cell of the workbook is left empty for a person, the total leaves it out: the price is said to be so far, and that it may be short. A solicitation's profile has no field for the cap.
 
-What is not known is said in words, never as 0: no closing date, no approved profile, no page limit in it, no cell of that name, a name that points to no cell or to several, a total that shows an error. A document you may not open is left out without a word. The card is gone once the agency has the submission or it is withdrawn. Nothing here writes a record, and no model is asked; that a person saw the submission is written down as when they open it.
+What is not known is said in words, never as 0: no closing date, no approved profile, no page limit in it, no cell of that name, a name that points to no cell or to several, a total that shows an error. A document you may not open is left out without a word. On the card, what is not known is left out unless someone has to act on it. The card is gone once the agency has the submission or it is withdrawn. Nothing here writes a record, and no model is asked; that a person saw the submission is written down as when they open it.
+
+## A submission's details
+
+The submission's fields are on tabs of its page, each there once it has something to say: **Submission** (when it closes, its SME, why it was returned, what was left out), **Topic** (what the agency asked for, the batch it came from, the fit and why), **Agent review** (the deep research), **Agency** (what is typed into its portal, the confirmation, the answer, why it was withdrawn) and **More** (its owner, lead and manager, its template and limits). They are the `view` screen of `modules/sbir/types/SbirPackage.json`: a field an organization adds needs a place there.
 
 ## Every field of a submission
 

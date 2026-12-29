@@ -1192,8 +1192,10 @@ It names no record type. Each type that uses it says which of its names mean it,
 - An agent that is given work with a screen fills in the same screen, from the fields it may read, and says why it left one empty.
 - **The tabs of the `view` screen are tabs of the record's page**, beside Revisions, Signatures, History and Work. The first is the page's
   Details, under its own label; each of the others has an address of its own (`?tab=screen-dates`, from its label), which a link or a
-  reload keeps. A tab with nothing on it that its reader may read isn't there. A long text on a later tab is read on that tab, and
-  not above the tabs too. A file is listed once, above them. A view screen of one tab is Details, as before.
+  reload keeps. A tab with nothing on it that its reader may read isn't there, nor one with nothing to say yet, unless they can
+  fill in a field of it now (core 1.163). A long text on a later tab is read on that tab, and not above the tabs too. A file is listed
+  once, above them; one that is a link among the details is on the tab that has a place for it, else last on the first. A view screen
+  of one tab is Details, as before.
 - A screen that a type uses is not retired.
 
 **In files**, a screen is `screens/<id>.json` in an overlay, a module or a connector (whose screen ids start with its own id and a

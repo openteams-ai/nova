@@ -3895,20 +3895,25 @@ class RecordPages:
         lead = next((t for t, v in of_views.items() if v.lead), None)  # a view that leads: it is the page's content
         # the tabs of its view screen, those with something this person may read: the first is Details, the others beside it
         view = hub.screen_for(rt, "view", rec)
+        unseen = visibility.hidden_fields(hub, me, rt)  # a field of a class they may not read: no row at all
         on_screen = [] if gone_whole or req["query"].get("edit") else \
-            screensmod.page_tabs(view, {f["name"] for f in [*visibility.hidden_fields(hub, me, rt),   # (a file is the record's content, above)
-                                                             *(f for f in rt.fields if f["type"] == "attachment")]})
-        tab = req["query"].get("tab") or "details"
-        if tab == lead or tab not in ("details", "revisions", "signatures", "links", "history", "work", *of_views, *(t["id"] for t in on_screen[1:])):
-            tab = "details"  # the lead view is above the tabs already
+            screensmod.page_tabs(view, {f["name"] for f in [*unseen, *(f for f in rt.fields if f["type"] == "attachment"   # (a file is its content, above)
+                                                                        and not self._linked_file(rt, f))]})
         # a record being revised shows the version in force: its values, status and file are the face everyone reads; the
         # draft is beside it (``_draft_beside``). Editing it is of the draft itself.
         used = hub.in_use_version(me, ref) if lc and lc.get("in_use") and rt.layout != "page" \
             and not req["query"].get("edit") else None
         face = {**used["data"], "meta": rec.get("meta")} if used else rec
+        locked = bool(lc and st in lc.get("locked", []))
+        held = hub.package_lock(rec, rt)   # the package that locks it, while it holds what is below it (its record's own lock aside)
+        by_hand = [f["name"] for f in rt.fields if schema.filled_in_by_hand(rt, f) and visibility.may_field(hub, me, f, write=True)] \
+            if may_write and not locked and held is None and not (lc and rt.is_final(st)) else []
+        on_screen = [*on_screen[:1], *screensmod.saying(rt, on_screen[1:], face, by_hand)]
+        tab = req["query"].get("tab") or "details"
+        if tab == lead or tab not in ("details", "revisions", "signatures", "links", "history", "work", *of_views, *(t["id"] for t in on_screen[1:])):
+            tab = "details"  # the lead view is above the tabs already
 
         # the details: its fields, as a table (the Details tab, at the bottom of the page)
-        unseen = visibility.hidden_fields(hub, me, rt)  # a field of a class they may not read: no row at all
         prose = [f for f in rt.fields if f["type"] == "markdown" and f.get("show", True) is not False
                  and f not in unseen]
         apart = {n for t in on_screen[1:] for n in t["fields"]}   # what a tab of its own shows is read there
@@ -3943,13 +3948,13 @@ class RecordPages:
             fields = "".join((f"<tr><th colspan=2 scope=colgroup class='group'>{e(t['label'])}</th></tr>"
                               if t["label"] and len(view.tabs) > 1 else "") + "".join(row(rt.field(n)) for n in t["fields"])
                              for t in view.tabs)
-            placed = {n for t in view.tabs for n in t["fields"]}   # a file the page links and its screen has no place for is not lost
-            fields += "".join(row(f) for f in rt.fields if self._linked_file(rt, f) and f["name"] not in placed)
         else:
             fields = "".join(row(f) for f in rt.fields if f.get("show", True) is not False and not f.get("advanced")
                              and not (lc and f["path"] == lc["path"])
                              and not (f is self._flag_field(rt) and self._has_value(f, rec))  # beside the title
                              and not (f["type"] == "list" and any(g["path"] == f["path"] + ".*" for g in rt.fields)))
+        if view is not None:   # a file the page links and no tab of its screen has a place for is not lost: last here
+            fields += "".join(row(f) for f in rt.fields if self._linked_file(rt, f) and f["name"] not in view.fields)
         # all values: a raw field another field already shows in words (its parts) is left out, as is an empty one
         # (a list is not covered: a field on its first entry leaves the others unshown)
         covered = lambda f: (not any(isinstance(v, list) for v in schema.get(rec, f["path"]))
@@ -3971,11 +3976,9 @@ class RecordPages:
         details = (f"<table class='kv'>{fields}{self.facts_rows(me, rt, rec, ref)}</table>"
                    + (f"<details class='advanced'><summary>All values</summary><table class='kv'>{adv_rows}</table>"
                       f"</details>" if adv_rows else ""))
-        locked = bool(lc and st in lc.get("locked", []))
         # a part's actions are addressed under its owner, like its page
         url = e(self.record_href(ref)) if rt.part_of else f"/records/{e(rtype)}/{e(rid)}"
         ver = e(str((rec.get("meta") or {}).get("versionId", "")))
-        held = hub.package_lock(rec, rt)   # the package that locks it, while it holds what is below it (its record's own lock aside)
         editable = may_write and not locked and held is None and bool(self._editable(rt)) and not (gone and gone.get("whole"))
         # one place for a record: it is read, and an Edit button turns it into its form where it stood (?edit=1)
         editing = tab == "details" and editable and bool(req["query"].get("edit"))

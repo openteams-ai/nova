@@ -1,9 +1,11 @@
 """What is still open in a submission, for the person who opens it: a card on the submission's own page (``PANELS`` ``sbir.still-open``) and one
 page with the whole list (``PAGES`` ``sbir.still-open``, at ``/pages/sbir/still-open``).
 
-The card says six things, one line each: the days to the closing date, the fields still to fill and who must answer them, the price against the
-cap, the pages against their limit, the signatures still missing, and the score. The page says the same of each submission that is not yet with
-the agency, the nearest closing date first, and under it each document with something open, by who must answer. ``?of=SBIR-12`` shows that one alone.
+The page says six things of each submission that is not yet with the agency, the nearest closing date first, one line each: the days to the closing
+date, the fields still to fill and who must answer them, the price against the cap, the pages against their limit, the signatures still missing, and
+the score; and under it each document with something open, by who must answer. ``?of=SBIR-12`` shows that one alone. The card has only what is open or
+over, and the price: the rest is on the submission's page beside it (its details, the strip of its workflow, document control's score). With
+nothing to say, or before there are documents, there is no card.
 
 Nothing here is kept, and nothing is worked out a second way. Each figure is read when the page is drawn, from what the checks of the workflow read:
 
@@ -357,6 +359,10 @@ def _no_limit(hub, member, rec: dict) -> str:
     return "No page limit is named in the solicitation."
 
 
+def _over(d: dict) -> bool:
+    return bool(d["most"]) and d["pages"] is not None and d["pages"] > d["most"]
+
+
 def _page_limits(hub, member, rec: dict, got: dict, card: bool) -> dict:
     title = "Pages against the limit"
     if not got["limits"].get("pages"):
@@ -365,7 +371,7 @@ def _page_limits(hub, member, rec: dict, got: dict, card: bool) -> dict:
     if not asked:
         return _row(title, "Not known", "", "The solicitation's page limits name none of the documents you may open here.")
     known = [d for d in asked if d["pages"] is not None]
-    over, dark = [d for d in known if d["pages"] > d["most"]], [d for d in asked if d["pages"] is None]
+    over, dark = [d for d in known if _over(d)], [d for d in asked if d["pages"] is None]
     counted = over if card else over + [d for d in known if d not in over]   # the card names what is in the way, the page all of them
     said = [_and([f"{d['name']}: {d['pages']} of {d['most']}" for d in counted]) + "."] if counted else []
     for why in dict.fromkeys(d["why"] for d in dark):
@@ -381,13 +387,13 @@ def _page_limits(hub, member, rec: dict, got: dict, card: bool) -> dict:
     return _row(title, "Within it", "done", " ".join(said) or f"{_some(len(known), 'document')} {'has' if len(known) == 1 else 'have'} a limit.")
 
 
-def _signatures(hub, member, ref: str, got: dict, card: bool) -> dict:
+def _signatures(hub, member, ref: str, got: dict) -> dict:
     """The signatures its workflow asks for (each step a person signs) and which of them this pass of the work has: one given before it was sent back
     does not count, nor one whose record changed since."""
     title, at = "Signatures", got["at"]
     if not at:
         return _row(title, "Not known", "", "No work goes on for this submission that you may see.")
-    missing, said = [], []
+    missing, said = 0, []
     signed = hub.signatures(member, ref)   # the member's own read: the hub writes down that they saw the submission, once in a while, as its page does
     sees = visibility.Viewer(hub, member)
     for step in at["wf"].steps:
@@ -400,33 +406,33 @@ def _signatures(hub, member, ref: str, got: dict, card: bool) -> dict:
         item = at.get("item") or {}
         # who has the step now, who signed it in this pass, else its group: the person is picked anew each time it is sent on
         who = at["who"] if item.get("step_id") == step.id else mine["name"] if mine else _anyone(hub, step.role)
-        missing.append(who + (" (what was signed has changed since)" if mine else ""))
+        missing += 1
         said.append(f"{who[:1].upper()}{who[1:]} has to sign \u201c{step.meaning}\u201d" + (": what was signed has changed since." if mine else "."))
     if not said:
         return _row(title, "None asked for")
     if missing:
-        return _row(title, f"{len(missing)} missing", "waiting", f"From {', then '.join(missing)}." if card else " ".join(said))
-    return _row(title, "All given", "done", "" if card else " ".join(said))
+        return _row(title, f"{missing} missing", "waiting", " ".join(said))
+    return _row(title, "All given", "done", " ".join(said))
 
 
-def _score(hub, rec: dict, got: dict, card: bool) -> dict:
-    """The latest total. On the card without its reasons and its caution: document control's own card, beside it, has them."""
+def _score(hub, rec: dict, got: dict) -> dict:
+    """The latest total, and how many suggestions are open."""
     scores = _dms(hub).scores
     held = scores.assessment_of(rec)
     _, after = scores.compared(held)
     ideas = f"{_some(got['ideas'], 'suggestion')} open" + (f", {got['wrong']} about a statement that may be wrong" if got["wrong"] else "") + "." if got["ideas"] else ""
     if after is None:
-        now = "It is being scored." if scores.open_round(rec) else ("" if card else held["note"]) if held.get("note") else "No agent has scored it."
+        now = "It is being scored." if scores.open_round(rec) else held["note"] if held.get("note") else "No agent has scored it."
         return _row("Score", "Not scored", "", " ".join(x for x in (now, ideas) if x))
     value, scored = scores.total(after)
     part = f"{scored} of {len(after['criteria'])} criteria scored." if scored < len(after["criteria"]) else ""
-    return _row("Score", f"{value} of 5", "", " ".join(x for x in ("" if card else "An agent's estimate.", part, ideas or "No suggestion is open.") if x))
+    return _row("Score", f"{value} of 5", "", " ".join(x for x in ("An agent's estimate.", part, ideas or "No suggestion is open.") if x))
 
 
-def facts(hub, member, ref: str, rec: dict, got: dict, card: bool = False) -> list[dict]:
-    """The six rows, in the order they decide: the card's and the page's."""
-    return [_closing(hub, rec), _open(hub, rec, got), _price(hub, rec, got), _page_limits(hub, member, rec, got, card),
-            _signatures(hub, member, ref, got, card), _score(hub, rec, got, card)]
+def facts(hub, member, ref: str, rec: dict, got: dict) -> list[dict]:
+    """The page's six rows, in the order they decide."""
+    return [_closing(hub, rec), _open(hub, rec, got), _price(hub, rec, got), _page_limits(hub, member, rec, got, card=False),
+            _signatures(hub, member, ref, got), _score(hub, rec, got)]
 
 
 # ------------------------------------------------------------------------------------------------------------- the card
@@ -439,10 +445,19 @@ def with_us(rec: dict) -> bool:
 
 
 def panel(hub, member, ref: str, rec: dict) -> dict | None:
-    """The card of a submission's page. None once the agency has it, or it is withdrawn: nothing is open then, and its page says which."""
+    """The card of a submission's page: the fields still to fill, the price where a workbook has one, and the pages of a document over its limit.
+    None when there is none of these, before there are documents, and once the agency has it or it is withdrawn."""
     if not with_us(rec):
         return None
-    return {"title": "Ready in time?", "page": PAGE, "rows": facts(hub, member, ref, rec, look(hub, member, ref, rec), card=True), "note": ONLY}
+    got = look(hub, member, ref, rec)
+    docs, rows = got["documents"], []
+    if any(d["open"] or d["unread"] for d in docs):
+        rows.append(_open(hub, rec, got))
+    if any(PRICE in cells for _, cells in got["cells"]):
+        rows.append(_price(hub, rec, got))
+    if any(_over(d) for d in docs):
+        rows.append(_page_limits(hub, member, rec, got, card=True))
+    return {"title": "Ready in time?", "page": PAGE, "rows": rows, "note": ONLY} if rows else None
 
 
 # ------------------------------------------------------------------------------------------------------------- the page
@@ -455,7 +470,7 @@ def _document_rows(got: dict) -> list[dict]:
     rows = []
     for d in got["documents"]:
         n = sum(len(f) for f in d["open"].values())
-        over = d["pages"] is not None and d["pages"] > d["most"]
+        over = _over(d)
         tags = [t for t in ({"text": f"{n} open", "tone": "attention"} if n else None,
                             {"text": f"{d['pages']} pages, limit {d['most']}", "tone": "attention"} if over else None,
                             {"text": "Could not be read", "tone": "attention"} if d["unread"] else None,

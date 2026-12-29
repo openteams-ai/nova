@@ -70,6 +70,66 @@
       "code": "sbir.final-once-released"
     }
   ],
+  "screen": [
+    {
+      "remark": "the tabs of its page, in the order a person needs them; a tab is there once it has something to say. Every field the page shows has a place here",
+      "id": "view",
+      "tab": [
+        {
+          "label": "Submission",
+          "fields": ["title", "close_date", "sme", "returned_because", "gaps"]
+        },
+        {
+          "label": "Topic",
+          "fields": [
+            "topic_number",
+            "link",
+            "solicitation_number",
+            "agency",
+            "agency_record",
+            "branch",
+            "program",
+            "phase",
+            "batch",
+            "fit",
+            "reason"
+          ]
+        },
+        {
+          "label": "Agent review",
+          "fields": ["dossier", "dossier_note"]
+        },
+        {
+          "label": "Agency",
+          "fields": [
+            "portal_checklist",
+            "submitted_on",
+            "confirmation",
+            "result",
+            "result_on",
+            "result_note",
+            "withdrawn_reason"
+          ]
+        },
+        {
+          "label": "More",
+          "fields": [
+            "keeper",
+            "lead",
+            "manager",
+            "approver",
+            "owned_by",
+            "parent",
+            "made_from",
+            "made_from_revision",
+            "new_template",
+            "every_field_required",
+            "limits"
+          ]
+        }
+      ]
+    }
+  ],
   "field": [
     {
       "name": "batch",

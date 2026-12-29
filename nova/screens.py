@@ -107,6 +107,15 @@ def page_tabs(sc: Screen | None, hidden=()) -> list[dict]:
     return out
 
 
+def saying(rt, tabs: list[dict], rec: dict, by_hand=()) -> list[dict]:
+    """Those of a page's ``tabs`` (:func:`page_tabs`) that say something of the record ``rec``: with a field it shows that holds
+    something, that says what being empty means (``empty``), or that whoever reads it can fill in now (``by_hand``, by name)."""
+    def says(f) -> bool:
+        return schema.shows(rt, f, rec) and (bool(f.get("empty")) or f["name"] in by_hand or any(
+            v not in (None, "", [], {}) for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with")))))
+    return [t for t in tabs if any(says(rt.field(n)) for n in t["fields"])]
+
+
 def misfits(rt, name: str, sc: Screen) -> list[str]:
     """Why the type ``rt`` cannot show the screen under ``name``, each naming the type: a field it has not, a required one the
     create screen leaves out, and one only a move gives on a form that is not that move's."""

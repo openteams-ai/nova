@@ -83,6 +83,19 @@ def test_a_view_screen_that_has_no_place_for_the_linked_file_does_not_lose_it(fi
     assert details.count("<th>Background study</th>") == 1 and "Study.pdf" in details
 
 
+@pytest.mark.parametrize("place, on", [("", "details"), (', "study"', "screen-more")])
+def test_the_linked_file_is_on_the_tab_that_has_a_place_for_it_else_on_the_first(files, place, on):
+    """Undo: the line that adds a linked file no tab has a place for; and leave every file off the tabs (``not self._linked_file``)."""
+    h = files
+    tabs = '[[screen]]\nid = "view"\n[[screen.tab]]\nlabel = "What"\nfields = ["title"]\n[[screen.tab]]\nlabel = "More"\nfields = ["keeper"' + place + "]\n"
+    put_type(h, _with(BINDER, STUDY).replace("[lifecycle]\n", tabs + "[lifecycle]\n", 1), "Binder")
+    b = binder(h)
+    written(h, b, "study")
+    for tab in ("details", "screen-more"):
+        got = page(h, b, query=f"?tab={tab}").split('<div class="rec-tab"', 1)[1]
+        assert got.count("<th>Background study</th>") == (tab == on) and ("Study.pdf" in got) == (tab == on), tab
+
+
 def test_attach_is_offered_only_for_a_file_a_person_can_write_and_another_is_refused_before_it_is_kept(files):
     h = files
     b = binder(h)

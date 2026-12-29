@@ -1,5 +1,6 @@
 """The view screen's tabs are tabs of the record's page (issue #592, phase 3): each with an address, and none with nothing on it
 that its reader may read. Walked on the boatyard of ``gates_yard``, whose day rates only the yard lead reads."""
+import json
 import re
 import threading
 from http.server import ThreadingHTTPServer
@@ -9,7 +10,7 @@ import pytest
 from chrome_helper import chrome_tab
 from conftest import M
 from gates_yard import FIELDS, a_yard, job_type
-from nova import screens
+from nova import schema, screens
 from nova.schema import Screen
 from nova.web.server import App, make_handler
 from test_gates_asked import a_job
@@ -63,6 +64,20 @@ def test_a_view_screen_of_one_tab_is_the_details():
     assert screens.page_tabs(screen(("Job", ["what", "due"]))) == [] and screens.page_tabs(None) == []
 
 
+def test_a_tab_that_says_nothing_is_not_there_but_while_its_reader_can_fill_it_in():
+    """A tab says something with a value on it (0 is one), with what being empty means, or with a field its reader can fill in now;
+    a field the record does not show counts for nothing, filled in or not."""
+    boat = schema.parse(json.dumps({"id": "Boat", "scheme": "yardwork", "field": [
+        {"name": "due", "type": "date"}, {"name": "hours", "type": "number"}, {"name": "paint", "empty": "Left as it is"},
+        {"name": "why", "show": "record.due != null"}]}))
+    tabs = screens.page_tabs(screen(("When", ["due", "hours"]), ("Paint", ["paint"]), ("Why", ["why"])))
+
+    def said(rec, by_hand=()):
+        return [t["label"] for t in screens.saying(boat, tabs, rec, by_hand)]
+    assert said({}) == ["Paint"] and said({"hours": 0}) == ["When", "Paint"] == said({}, ["hours"])
+    assert said({"why": "It leaks."}, ["why"]) == ["Paint"] and said({"due": "2027-03-01"}, ["why"]) == ["When", "Paint", "Why"]
+
+
 # ---------------------------------------------------------------------------------------- on the page
 def test_the_address_keeps_the_tab(hub, server):  # noqa: F811
     ref = a_job(hub, due="2027-03-01", hours=3, keeper="bo", report="The hull is **sound**.", paint="red")
@@ -88,8 +103,15 @@ def test_a_tab_with_nothing_you_may_read_is_not_shown(hub, server):  # noqa: F81
     assert "Money" not in kept and "Day rate" not in kept and tabs(kept)[0][2]
 
 
-def test_a_tab_with_nothing_filled_in_says_so(hub, server):  # noqa: F811
-    assert "Nothing is filled in here yet" in panel(page(hub, server, a_job(hub), q="?tab=screen-when-how-long"))
+def test_a_tab_with_nothing_filled_in_says_so_to_whoever_can_fill_it_in_and_is_not_there_for_others(hub, server, monkeypatch):  # noqa: F811
+    """Undo: the line that keeps only the tabs that say something (``screensmod.saying``)."""
+    ref = a_job(hub)
+    assert "Nothing is filled in here yet" in panel(page(hub, server, ref, q="?tab=screen-when-how-long"))
+    monkeypatch.setattr(hub, "may_write", lambda member, rtype: False)   # one who only reads it
+    got = page(hub, server, ref, q="?tab=screen-when-how-long")
+    assert "screen-job" not in got and [t[0] for t in tabs(got)][:2] == ["details", "signatures"] and tabs(got)[0][2]
+    hub.records.update("Job", ref.split("/")[1], {**hub.records.read(*ref.split("/")), "hours": 3})
+    assert [t[0] for t in tabs(page(hub, server, ref))][:2] == ["details", "screen-when-how-long"]
 
 
 def test_by_keyboard_and_with_no_sideways_scroll_on_a_phone(hub):
