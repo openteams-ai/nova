@@ -419,6 +419,10 @@ class LimitsMixin:
                 ids |= {sub.removeprefix("member:") for (_, _, sub) in self.authz.read(obj=f"group:{g}", relation="member") if sub.startswith("member:")}
         return {m["id"] for m in self.db.members.find({"_id": {"$in": sorted(ids)}, "kind": "person", "status": "active"}, fields=["id"])} if ids else set()
 
+    def anyone_kept_out(self) -> bool:
+        """Whether there may be somebody who can't open a record they may read the type of: a type falls under a scope, or something is limited."""
+        return bool(self.scoped_types()) or in_use(self)
+
     # ------------------------------------------------------------------ showing one
     def limits_told(self, member: dict, ref: str, *, reach=None) -> Told:
         """What the page of ``ref`` shows ``member`` of its limits. Refused, for someone who may not open it, as opening it is."""

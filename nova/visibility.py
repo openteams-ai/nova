@@ -398,6 +398,15 @@ def scope_word(hub, member: dict | None, ref: str | None, reach=None) -> str:
         return ""
 
 
+def kept_words(hub, member: dict | None, ref: str | None, reach=None, *, you: bool = False) -> str:
+    """Why a record out of the member's reach is, as a sentence about them goes on: "is not a member of this space", or "may not open it"
+    where a limit keeps it from them. For whoever may open it, and gives them work about it; ``you``: said to them."""
+    reach = reach or hub.reach(member)
+    if reach.kept_by(ref) == "limit":
+        return "may not open what it is about" if you else "may not open it"
+    return f"{'are' if you else 'is'} not a member of this {scope_word(hub, member, ref, reach) or 'scope'}"
+
+
 def reach_note(hub, member: dict | None, ref: str | None) -> str:
     """The line shown in place of a record's content when it is out of the member's reach (no name of the scope)."""
     if (reach := hub.reach(member)).kept_by(ref) == "limit":
