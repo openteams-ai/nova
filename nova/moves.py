@@ -58,12 +58,45 @@ class MovesMixin:
         row = self.db.members.get(who) or {}
         return row.get("name") or "someone else"
 
-    def move_refusal(self, actor: dict, rt, ref: str, rec: dict, t: dict, opened=None, *, bare: bool = False) -> str | None:
+    def power_refusal(self, actor: dict, sig: dict | None, ref: str) -> str | None:
+        """Why ``actor`` may not give a signature that is a power's (a signature's ``power``: a policy owner's), in words, or None.
+        It puts the record into force as an approval does a definition, by the same rules: a policy owner, never whoever wrote or
+        changed what it says, nor anyone who could act as them (``approval_refusal``)."""
+        if not (sig or {}).get("power"):
+            return None
+        if not self.is_policy_owner(actor):
+            return f"it is signed by {self.policy_owners_words()}"
+        wrote = self.revision_authors(ref)
+        return ("whoever wrote or changed it does not also approve it" if actor["id"] in wrote else
+                next((w for w in (self.approval_refusal(actor, {"author": a}) for a in sorted(wrote)) if w), None))
+
+    def approve_record(self, actor: dict, ref: str, to: str, comment: str = "", seen: str | None = None, alone: str = "") -> dict:
+        """Make the move that a power signs (a signature's ``power``), which puts the record into force: an approval, as a
+        definition's is, and so the one move the organization's owner may make ``alone``, with a reason, where only the rule of
+        two people keeps it from them. ``seen``: the ``record_digest`` of what they read."""
+        from .hub import Invalid
+        rec = self.read_record(actor, ref, raw=True)
+        rt = self.type_for(self._type(ref.partition("/")[0]), rec)
+        t = next((t for t in self.power_moves(rt, rt.state_of(rec)) if t["to"] == to), None) if rt.lifecycle else None
+        if t is None:
+            raise Invalid(f"{schema.with_article(schema.mid_sentence(rt.label))} is not approved to {schema.mid_sentence(rt.state_label(to))} from where it is")
+        why = self.power_refusal(actor, rt.signature(t["sign"]), ref)
+        sole = self._alone_data(actor, alone, bool(why)) if self.is_policy_owner(actor) else {}
+        return self._move_record(actor, ref, to, None, {"meaning": t["sign"], "comment": comment, "seen": seen}, comment=comment if t["comment"] else None, _sole=sole)
+
+    def power_moves(self, rt, state: str | None) -> list[dict]:
+        """The moves out of ``state`` that a power signs: a record there waits for that approval."""
+        return [t for t in (rt.lifecycle or {}).get("transition", []) if t.get("sign") and (rt.signature(t["sign"]) or {}).get("power")
+                and schema.leaves(rt.lifecycle, t, state) and t["to"] != state] if any(g.get("power") for g in rt.signatures) else []
+
+    def move_refusal(self, actor: dict, rt, ref: str, rec: dict, t: dict, opened=None, *, bare: bool = False,
+                     _sole: bool = False) -> str | None:
         """Why ``actor`` may not make the move ``t`` of the record ``rec`` now, in words, or None. The transition's
         ``by``, a signature only a person gives, writing the record, the open step's role and its holder, and the
         workflow walking the record (``state_move_refusal``). ``bare``: a move's checks say only what does not hold,
         without the ``to move a job to done:`` that leads them (for a list that already names the move: the page's
-        what may not be done, its dialog and strip), so no refusal reads as a chain of colons."""
+        what may not be done, its dialog and strip), so no refusal reads as a chain of colons. ``_sole``: the organization's owner
+        approves it alone (``approve_record``), so the rule of two people does not stop them."""
         rt = self.type_for(rt, rec)  # the moves of the workflow this record follows
         label, to = schema.mid_sentence(rt.label), t["to"]
         where = schema.mid_sentence(rt.state_label(to))
@@ -87,7 +120,8 @@ class MovesMixin:
                         f"{schema.a_an(label)} carries: it cannot be signed")
             if kind and kind["roles"] and not set(kind["roles"]) & set(actor.get("roles") or []):
                 return f"signing {t['sign']!r} needs the {self.role_name(kind['roles'])}"
-            why = self.not_by_refusal(kind.get("not_by"), actor, ref, rec) if kind else None
+            why = ((None if _sole and kind.get("power") and self.is_policy_owner(actor) else self.power_refusal(actor, kind, ref))
+                   or self.not_by_refusal(kind.get("not_by"), actor, ref, rec)) if kind else None
             if why:
                 return f"signing {t['sign']!r}: {why}"
         elif to in ((rt.lifecycle or {}).get("gone") or ()):
@@ -371,13 +405,15 @@ class MovesMixin:
                 and fieldmod.asked(f, "")]
 
     def _move_record(self, actor: dict, ref: str, to: str, values: dict | None = None, signature=None, *,
-                     comment: str | None = None, expected_version: str | None = None, cause: int | None = None) -> dict:
+                     comment: str | None = None, expected_version: str | None = None, cause: int | None = None,
+                     _sole: dict | None = None) -> dict:
         """Move the record to ``to`` through its lifecycle transition, writing ``values`` (the fields the move asks
         for) and the state in one transaction; refused, in words, unless ``actor`` may make that move now
         (``move_refusal``) and what it requires is filled in. ``signature``: for a transition with ``sign``, the
         mover's signature: its meaning (a string) or ``{"meaning", "comment", "seen"}`` (``seen``: the
         ``record_digest`` the mover read). A move that is what the open step of the record's own workflow is for
-        (its ``state``) does that step, with the step's fields taken from the move's values."""
+        (its ``state``) does that step, with the step's fields taken from the move's values. ``_sole``: what an approval the
+        organization's owner makes alone carries (``approve_record``)."""
         from .hub import Denied, Invalid, NotFound
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
@@ -407,11 +443,12 @@ class MovesMixin:
             after = schema.put(after, rt.lifecycle["path"], to)
             for n, v in self.code_move_writes(rt, t, ref, after).items():  # what the move's code writes in its own write
                 after = schema.put(after, rt.field(n)["path"], v)
-            why = self.move_refusal(actor, rt, ref, after, t)
+            sig = signature if isinstance(signature, dict) else {"meaning": signature} if signature else None
+            power = (rt.signature(t["sign"]) or {}).get("power") if t.get("sign") else None
+            why = self.move_refusal(actor, rt, ref, after, t, _sole=bool(_sole))
             if why:
                 self.track.append(actor, "access.denied", ref, data={"what": f"move to {to}", "why": why})
                 raise Denied(why)
-            sig = signature if isinstance(signature, dict) else {"meaning": signature} if signature else None
             seq = at = None
             if t.get("sign"):
                 if not sig or (sig.get("meaning") or t["sign"]) != t["sign"]:
@@ -422,10 +459,12 @@ class MovesMixin:
                 self.refuse_pins_behind(rt, rec, actor)
                 at = self.engine.instant()  # the stamps the move writes are what the signature covers
                 signed_rec = self.stamped(rt, t, {k: v for k, v in after.items() if v is not None}, actor, at)
-                seq = self.track.append(actor, "record.signed", ref, data={"comment": sig.get("comment") or ""},
-                                        signed={"record": ref, "version": self.record_version(ref) + 1,
+                version = self.record_version(ref) + 1
+                seq = self.track.append(actor, "record.signed", ref, data={"comment": sig.get("comment") or "", **({"version": version, **_sole} if _sole else {})},
+                                        signed={"record": ref, "version": version,
                                                 "record_sha256": self._record_digest(signed_rec),
-                                                "meaning": t["sign"], **self._signed_extra(signed_rec)})
+                                                "meaning": self._alone_meaning(t["sign"]) if _sole else t["sign"], **({"power": power} if power else {}),
+                                                **self._signed_extra(signed_rec)})
             elif sig:
                 raise Invalid(f"moving it to {schema.mid_sentence(rt.state_label(to))} is not signed")
             return self.update_record(actor, ref, after, _signature=seq, comment=comment, cause=cause,
@@ -479,7 +518,7 @@ class MovesMixin:
             entry = {"to": t["to"], "label": t["label"], "state_label": rt.state_label(t["to"])}
             if why:
                 if not any(m["label"] == t["label"] and m["why"] == why for m in may_not):  # an action once
-                    may_not.append({**entry, "why": why})
+                    may_not.append({**entry, "why": why, **({"alone": True, "sign": t["sign"]} if self._signs_alone(actor, rt, ref, raw, t, opened) else {})})
                 continue
             asks, fields = [], self.move_fields(rt, t, raw)
             for n in fields:
@@ -495,6 +534,42 @@ class MovesMixin:
                         "sign": t.get("sign"), "comment": t.get("comment", False), "forward": t["to"] == forward,
                         **({"does": opened[2].title} if opened and self.step_makes_move(opened[2], t["to"]) else {})})
         return {"state": cur, "state_label": rt.state_label(cur), "may": may, "may_not": may_not}
+
+    def _signs_alone(self, actor: dict, rt, ref: str, raw: dict, t: dict, opened) -> bool:
+        """Whether the organization's owner may make a move refused to them by signing it alone, with a reason: the rule of two
+        people is all that stops them."""
+        sig = rt.signature(t["sign"]) if t.get("sign") else None
+        return bool((sig or {}).get("power") and self.may_approve_alone(actor, self.power_refusal(actor, sig, ref)) and not self.move_refusal(
+            actor, rt, ref, schema.put(dict(raw), rt.lifecycle["path"], t["to"]), t, opened, bare=True, _sole=True))
+
+    # ------------------------------------------------------------------ what waits for a power's signature
+    def _power_follows(self, member: dict, rt, ref: str, moved: tuple, rec: dict, cause: int) -> None:
+        """A record moved to where a power signs it on: those who may are told, on their work; moved on, that notice is answered."""
+        if self.power_moves(rt, moved[0]):
+            self._settle_approval(f"record:{ref}")
+        if self.power_moves(rt, moved[1]):
+            label = schema.mid_sentence(rt.label)
+            self._tell_approvers(member, cause, self.revision_authors(ref), f"{rt.label} to approve: {self.title(rec)}",
+                                 f"{member['name']} sent {schema.with_article(label)} for approval. Read it, then approve it or send it back.",
+                                 f"/records/{ref}", waits=f"record:{ref}")
+
+    def _records_waiting(self, actor: dict, skip) -> list[dict]:
+        """For ``waiting_approvals``: the records a policy owner's signature is waited for, as definitions are."""
+        out = []
+        for tid in self.record_types():
+            rt = self.record_type(tid)
+            if rt is None or rt.abstract or not rt.lifecycle or not any(g.get("power") for g in rt.signatures) or not self.may_read(actor, tid):
+                continue
+            path = f"data.{rt.lifecycle['path']}"
+            for row in self.db.records.find({"type": tid, path: {"$in": [s for s in rt.states() if self.power_moves(rt, s)]}}):
+                rec, ref = row["data"], f"{tid}/{row['data']['id']}"
+                t = next((t for t in self.power_moves(rt, rt.state_of(rec)) if not skip(bool(self.power_refusal(actor, rt.signature(t["sign"]), ref)))), None)
+                if t is None or self.deleted_mark(rec) or self.reach(actor).keeps_from(ref):
+                    continue
+                sent = self.db.events.find_one({"subject": {"$in": self.refs_of(ref)}, "action": "record.transitioned"}, sort=[("seq", -1)]) or {}
+                out.append({"what": f"The {schema.mid_sentence(rt.label)} {self.title(rec)}", "by": sent.get("actor"), "at": sent.get("at") or "",
+                            "href": f"/records/{ref}/move?to={t['to']}"})
+        return out
 
     def has_stops(self, rt) -> bool:
         """Whether one of the type's own workflows has a state that is not a state of the type (a stop only the run

@@ -803,6 +803,7 @@ RESERVED_SEGMENTS = frozenset({"new", "export", "edit", "move", "sign", "attach"
                                "reschedule", "everything", "link", "unlink", "links"})
 
 
+SIGNING_POWERS = ("policy_owner",)   # whose signature a type may ask for as a power of the organization's (a signature's ``power``)
 # Every key each table of a record type may hold: anything else is a typo, said so rather than quietly ignored.
 KEYS = {
     "": {"id", "label", "plural", "scheme", "subject", "strict", "object_references", "date", "flag", "flag_tones", "version", "alert", "active",
@@ -822,7 +823,7 @@ KEYS = {
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
                    "check", "stamp", "today", "writes", "only_by", "drop"},
     "check": {"when", "must", "message", "code"},
-    "signature": {"meaning", "roles", "states", "moves_to", "readers", "not_by", "drop"},
+    "signature": {"meaning", "roles", "power", "states", "moves_to", "readers", "not_by", "drop"},
     "link": {"rel", "label", "to", "many", "help", "back", "same_owner", "refuse_states"},
     "screen": {"id", "on", "tab", "fields", "label"},
     "tab": {"label", "fields"},
@@ -1759,7 +1760,13 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         for st in states:
             if lc is not None and st not in lc["states"]:
                 problems.append(f"signature {meaning!r}: {st!r} is not one of its states")
-        sigs.append({"meaning": meaning, "roles": list(roles), "states": list(states), "moves_to": g.get("moves_to"),
+        power = g.get("power")   # a power's instead of a group's: signed as a definition is approved (``Hub.power_refusal``)
+        if power is not None and power not in SIGNING_POWERS:
+            problems.append(f"signature {meaning!r}: power is {' or '.join(SIGNING_POWERS)}, not {power!r}")
+            power = None
+        if power and (roles or g.get("readers") or g.get("moves_to")):
+            problems.append(f"signature {meaning!r}: power says who signs it, by a move that names it: no roles, readers or moves_to beside it")
+        sigs.append({"meaning": meaning, "roles": list(roles), "power": power, "states": list(states), "moves_to": g.get("moves_to"),
                      "readers": g.get("readers") is True,  # readers: everyone who reads it is asked to sign it
                      "not_by": _signature_not_by(meaning, g.get("not_by"), fields, problems)})
         if "readers" in g and not isinstance(g["readers"], bool):
