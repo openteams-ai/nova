@@ -151,15 +151,18 @@ class _Counted:
         return got
 
 
-def _asked(hub, who: str, path: str) -> dict[str, int]:
-    """How often the database is asked for the panel of a page, by collection and way."""
-    app, me, said = App(hub, dev=False), M(hub, who), {}
+def _asked(hub, who: str, path: str, whole: bool = False) -> dict[str, int]:
+    """How often the database is asked for the panel of a page, or for the ``whole`` page, by collection and way."""
+    app, me, said, at = App(hub, dev=False), M(hub, who), {}, _at(hub, who)
     with pytest.MonkeyPatch.context() as mp:
         for name in hub.db.collections():
             mp.setattr(hub.db[name], "c", _Counted(hub.db[name].c, name, said))
-        with hub.definitions_read_once(), hub.db.reads_once():
-            hub.read_as(me)
-            html = app.panel_html({"path": path, "query": {}, "me": me}, me)
+        if whole:
+            html = app.handle("GET", path, at, b"")[2].decode()
+        else:
+            with hub.definitions_read_once(), hub.db.reads_once():
+                hub.read_as(me)
+                html = app.panel_html({"path": path, "query": {}, "me": me}, me)
     assert "Harbour project" in html
     return said
 
@@ -175,18 +178,18 @@ def _copies(hub, ref: str, n: int) -> None:
 @pytest.mark.parametrize("many", [
     lambda hub, y: _copies(hub, y["Empty shelf"], 500),
     lambda hub, y: _copies(hub, y["Notes"], 300)], ids=["spaces", "records"])
-@pytest.mark.parametrize("page", ["/", "/records/{Hire a boat}"])
-def test_a_page_asks_the_database_as_often_however_much_there_is(hub, y, monkeypatch, many, page):
+@pytest.mark.parametrize("page, whole", [("/", False), ("/records/{Hire a boat}", False), ("/records/{Hire a boat}", True), ("/records/{Contracts}", True)])
+def test_a_page_asks_the_database_as_often_however_much_there_is(hub, y, monkeypatch, many, page, whole):
     monkeypatch.setattr("nova.restrictions._TTL", 3600.0)   # (read again every other second, else)
     for n in ("Annex", "Boathouse"):
         py.space(hub, n)
     hub.panel_fold(M(hub, "una"), [y["Harbour project"]])
     path = page.format(**y)
-    _asked(hub, "una", path)
-    few = _asked(hub, "una", path)
+    _asked(hub, "una", path, whole)
+    few = _asked(hub, "una", path, whole)
     many(hub, y)
-    _asked(hub, "una", path)
-    assert _asked(hub, "una", path) == few
+    _asked(hub, "una", path, whole)
+    assert _asked(hub, "una", path, whole) == few
 
 
 # ------------------------------------------------------------------------------------------------ who sees what
