@@ -7831,7 +7831,7 @@ table.history-table .hist-diff .diff-text{padding:6px 8px;font-size:13px;line-he
 .hist-stages{margin:4px 0 0}.hist-stages summary{cursor:pointer}
 @media (max-width:640px){.hist-band .hist-svg{display:none}.hist-band .hist-strip{display:flex}}
 @media (max-width:640px){main table.history-table.stacked:not(.kv) td:empty{display:none}}
-table.history-table tbody.hist-now td{background:var(--sunken)}.hist-now .aw-mark{color:var(--brand);font-weight:600}
+table.history-table tbody.hist-now td{background:var(--sunken)}.hist-now .aw-mark{color:var(--link);font-weight:600;white-space:normal}
 table.history-table .hist-note{margin:2px 0 0}table.history-table .hist-ran{margin:2px 0 0;font-size:.9em}
 .filters.when{display:inline-flex;gap:4px;margin-left:8px}.filters.when .btn.selected{background:var(--selected-bg);color:var(--selected-fg)}
 .rw-activity{border-top:1px solid var(--line);padding-top:12px}
@@ -7912,7 +7912,7 @@ border:2px solid var(--line);border-top-color:var(--brand);border-radius:50%;ani
 @media (max-width:640px){.jr-at{margin-left:0;flex-basis:100%}}
 .jr-think{flex-basis:100%;margin:0 0 2px 32px;min-width:0}
 .jr-think>summary{cursor:pointer;color:var(--subtle);font-size:13px}
-.jr-think.going>summary{color:var(--brand);font-weight:600}.jr-think.looped>summary{color:var(--danger-fg)}
+.jr-think.going>summary{color:var(--link);font-weight:600}.jr-think.looped>summary{color:var(--danger-fg)}
 .jr-looked{flex-basis:100%;margin:0 0 2px 32px;min-width:0}
 .jr-looked>summary{cursor:pointer;color:var(--subtle);font-size:13px}
 .jr-looked-list{margin:4px 0 0;padding-left:18px;font-size:13px;overflow-wrap:anywhere;max-height:320px;overflow-y:auto;

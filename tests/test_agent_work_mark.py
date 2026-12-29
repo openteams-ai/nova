@@ -12,6 +12,7 @@ from nova.web import assets
 from nova.web.holder import agent_work_mark, live_attrs, work_words
 from nova.web.server import App
 from test_journey import _visit
+from test_web import _contrast, _theme_tokens
 
 SPIN = 'class="jr-spin"'
 STATES = {"queued": "Queued for the Parts agent", "running": "The Parts agent is working on it", "done": "Done by the Parts agent",
@@ -53,6 +54,13 @@ def test_a_part_of_a_page_asks_again_only_while_a_mark_in_it_may_change():
 
 def test_nothing_turns_for_a_reader_who_asked_for_less_motion():
     assert re.search(r"@media \(prefers-reduced-motion:reduce\)\{\.jr-spin\{animation:none\}\}", assets.CSS)
+
+
+def test_the_mark_in_history_reads_on_its_ground_in_both_themes_and_wraps_where_there_is_little_room():
+    rule = re.search(r"\.hist-now \.aw-mark\{([^}]*)\}", assets.CSS)[1]
+    colour, going = re.search(r"color:var\(--([\w-]+)\)", rule)[1], re.search(r"\.jr-think\.going>summary\{color:var\(--([\w-]+)\)", assets.CSS)[1]
+    assert "white-space:normal" in rule
+    assert all(_contrast(tokens, c, "sunken") >= 4.5 for tokens in _theme_tokens().values() for c in (colour, going))
 
 
 # ------------------------------------------------------------------------------------------------ the state
