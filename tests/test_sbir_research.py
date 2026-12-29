@@ -253,6 +253,7 @@ def test_no_way_of_reading_nova_gives_the_researcher_the_company_s_or_the_analys
                           "stype": "Space", "sid": space.partition("/")[2] if "<stype>" in text else "organization",   # a space that lists it (#510)
                           "key": team.key_of(r) or rid, "seq": seqs[-1], "name": "file", "field": "file", "version": "1", "vid": "sbir-batches",
                           "aid": "x", "tid": "x", "kinds": "types", "did": rtype, "mod": "dms", "rid": run["id"] if "/runs/" in text else rid,
+                          "lid": "find-your-way",   # a lesson (#601)
                           "run": picture or run["id"]}   # a picture somebody asked for in words (#511), by the run of the asking
                 # each file, and each dialog that hands a piece of work on (its ways are read from the route: a new one is tried too)
                 said_verbs = re.search(r"\(\?P<verb>([\w|-]+)\)", text)
