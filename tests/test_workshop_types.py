@@ -200,9 +200,10 @@ def test_no_one_finishes_a_visit_in_progress_by_hand(workshop):
     for who in ("noor", "amara"):
         with pytest.raises(Invalid, match="does not move from in progress to completed"):
             hub.update_record(hub.member(who), ref, {"status": "finished"})
-    hub.update_record(noor, ref, {"status": "onleave"})
-    with pytest.raises(Invalid, match="does not move from customer stepped out to completed"):
-        hub.update_record(noor, ref, {"status": "finished"})
+    hub.update_record(hub.member("amara"), ref, {"status": "onleave"})   # a technician's: the visit is theirs to end now
+    for who in ("noor", "amara"):
+        with pytest.raises(Invalid, match="does not move from customer stepped out to completed"):
+            hub.update_record(hub.member(who), ref, {"status": "finished"})
     assert hub.records.read("Visit", visit["id"])["status"] == "onleave"
 
 

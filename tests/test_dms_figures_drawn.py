@@ -16,8 +16,8 @@ def told(hub, who: str, ref_: str, workflow: str = "dms-document") -> list[str]:
     return hub.engine.warnings(M(hub, who), open_run(hub, workflow, ref_), hub.workflow(workflow)[0].step("approve"))
 
 
-def send(hub, ref_: str) -> str:
-    hub.update_record(M(hub, "sam"), ref_, {"status": "review"})
+def send(hub, ref_: str, who: str = "sam") -> str:
+    hub.update_record(M(hub, who), ref_, {"status": "review"})
     return ref_
 
 
@@ -60,7 +60,7 @@ def test_the_next_revision_says_only_the_figures_drawn_for_it_and_which_were_dra
     assert told(hub, "amara", ref_)[1:] == ["Figure 2. The schedule (a chart under Schedule)"]
     decide(hub, ref_, "return", "amara", "Draw it too.", workflow="dms-document")
     fill(hub, ref_, figures={"approach": svg_fig("two", "The new route")})
-    send(hub, ref_)
+    send(hub, ref_, "rana")   # returned, it is with whoever opened the revision
     assert told(hub, "amara", ref_)[1:] == ["Figure 1. The new route (a drawing under Approach, drawn again)",
                                             "Figure 2. The schedule (a chart under Schedule)"]
     approve(hub, ref_)

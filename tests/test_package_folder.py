@@ -552,10 +552,15 @@ def test_a_package_state_moves_only_by_its_own_workflow_never_by_hand_while_it_g
     h = yard
     b = binder(h)
     a = leaf(h, b)
-    with pytest.raises(Denied, match="that package's own workflow moves it, not a person"):
+    with pytest.raises(Denied, match="that package's own workflow moves it, not a person") as hand:
         move(h, a, "withdrawn")   # the screen says so before anyone tries
+    with pytest.raises(Denied) as plain:
+        edit(h, a, {"status": "withdrawn"})   # its state written without a move is refused in the same words
+    assert str(plain.value) == str(hand.value) == f"it is in {h.key_of(ref(b))}, which is drafting: that package's own workflow moves it, not a person"
+    other = start(h, "leaf-fill", a)
     with pytest.raises(Invalid, match="moved by that package's own workflow while it is drafting, not by hand"):
-        edit(h, a, {"status": "withdrawn"})
+        edit(h, a, {"status": "withdrawn"}, run_id=other["id"])   # nor does work that is not the package's
+    h.engine.stop(M(h, "una"), other["id"], "set aside", None)
     mine = start(h, "binder-flow", b)
     edit(h, a, {"status": "withdrawn"}, run_id=mine["id"])   # its run does
     assert state(h, a) == "withdrawn"
@@ -586,9 +591,15 @@ def test_who_may_not_open_the_package_is_told_a_package_it_is_in_and_no_more(yar
     low = make(h, "Section", {"title": "Loose", **under(old)})
     leaf(h, low, "Keel plan")
     release(h, old)   # let go: its leaf is walked by its own workflow again
+    filling = start(h, "leaf-fill", a)   # work on it that is not the package's
+    una, finn = M(h, "una"), M(h, "finn")   # a leaf is withdrawn from any state, so one could be made there but for the package
+    h.approve(finn, "type", "Leaf", h.propose("type", una, LEAF.replace('layout = "record"\n', 'layout = "record"\n' + OWN).replace(
+        'from = ["draft"]\nto = "withdrawn"', 'from = ["*"]\nto = "withdrawn"'), "from any state")["version"])
     acts = {"a package below it": lambda: make(h, "Crate", {"title": "Spares", **under(sec)}),
             "move it by hand": lambda: move(h, a, "withdrawn"),
             "write its state": lambda: edit(h, a, {"status": "withdrawn"}),
+            "other work writes its state": lambda: edit(h, a, {"status": "withdrawn"}, run_id=filling["id"]),
+            "make one in another state": lambda: make(h, "Leaf", {"title": "Mast plan", "status": "withdrawn", **under(sec)}),
             "one with work open": lambda: edit(h, out, under(sec)),
             "a folder with work open in it": lambda: edit(h, low, under(sec))}
 
@@ -608,10 +619,13 @@ def test_who_may_not_open_the_package_is_told_a_package_it_is_in_and_no_more(yar
     assert not [(n, x) for n, w in others.items() for x in (name, "Annual file", "BND", "Binder", "binder", "drafting") if x in w], others
     words = {"a package below it": "a crate is not made below a package it is in: a package holds records, never another package",
              "move it by hand": "it is moved by the workflow of a package it is in, not by a person",
-             "write its state": "It is moved by the workflow of a package it is in, not by hand",
+             "write its state": "it is moved by the workflow of a package it is in, not by a person",
+             "other work writes its state": "It is moved by the workflow of a package it is in, not by hand",
+             "make one in another state": "it is moved by the workflow of a package it is in, not by a person",
              "one with work open": "): it is moved there when that is done", "a folder with work open in it": "). It is moved there when that is done"}
     assert not {n: w for n, w in others.items() if words[n] not in w}
     monkeypatch.setattr(h, "may_read", may)
+    h.engine.stop(una, filling["id"], "set aside", None)
     release(h, b)
     monkeypatch.setattr(h, "may_read", shut)
     with pytest.raises(Invalid) as no:

@@ -153,7 +153,7 @@ def test_a_package_made_with_no_task_is_walked_from_the_day_it_is_sent_in_one_ru
     (walk,) = h.engine.runs(record=pkg, work=True)                                     # the one run
     assert walk["status"] == "running" and not (walk["ctx"].get("run") or {}).get("previous")
     assert status(h, pkg) == "review"
-    h.update_record(M(h, "sam"), pkg, {"status": "withdrawn", "withdrawn_because": "Wrong month"})
+    h.update_record(M(h, "amara"), pkg, {"status": "withdrawn", "withdrawn_because": "Wrong month"})   # in review, a controller's to withdraw
     assert status(h, pkg) == "withdrawn"
 
 

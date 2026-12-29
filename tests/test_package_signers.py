@@ -58,8 +58,11 @@ def test_whoever_starts_the_making_of_a_template_from_a_folder_does_not_release_
     _run, got = from_folder(h, ref(src), "Made by Amara", who="amara")
     tpl = got["template"]
     assert "amara" in h.package_writers(tpl) and "amara" in h.revision_authors(tpl)   # the run was hers
+    building = item_for(h, open_run(h, "dms-template", tpl), "revise")
+    h.engine.take_over(M(h, "rana"), building, "Rana sends it for review", to="rana")   # it was Amara's to build
     run = to_review(h, tpl, "rana")
     assert refused(h, run, "amara")
+    assert not refused(h, run, "liam")
 
 
 def test_a_hand_signature_by_a_writer_is_refused_and_does_not_restart_the_count(dms):

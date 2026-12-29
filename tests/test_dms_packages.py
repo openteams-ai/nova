@@ -380,7 +380,13 @@ def test_a_person_may_withdraw_a_package_in_review_with_a_reason(dms):
     p = a_package(h)
     send(h, p)
     walk = open_run(h, "dms-package", p["package"])
-    h.update_record(M(h, "sam"), p["package"], {"status": "withdrawn", "withdrawn_because": "Wrong month"})
+    why = {"withdrawn_because": "Wrong month"}
+    with pytest.raises(Denied, match="'Approve the documents for release' is for the Document controller group") as hand:
+        h.move_record(M(h, "sam"), p["package"], "withdrawn", why)   # in review it is with the controllers, not whoever sent it
+    with pytest.raises(Denied) as plain:
+        h.update_record(M(h, "sam"), p["package"], {"status": "withdrawn", **why})   # and its state written without a move is refused alike
+    assert str(plain.value) == str(hand.value) and status(h, p["package"]) == "review"
+    h.update_record(M(h, "amara"), p["package"], {"status": "withdrawn", **why})
     assert status(h, p["package"]) == "withdrawn" and h.engine.run(walk["id"])["status"] == "cancelled"
 
 

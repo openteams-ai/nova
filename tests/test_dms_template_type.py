@@ -65,12 +65,12 @@ def test_what_it_holds_is_locked_in_review_and_frozen_once_released_in_words(dms
     h.update_record(M(h, "sam"), t["template"], {"status": "review"})
     with pytest.raises(Invalid, match="is in review .locked.*not changed"):
         h.update_record(M(h, "sam"), t["vol1"], {"title": "Volume A"})
-    with pytest.raises(Invalid, match="is in review .locked.*not changed"):   # nor is a document in it revised now
+    with pytest.raises(Denied, match="which is in review: that package's own workflow moves it, not a person"):   # nor is a document in it revised now
         h.update_record(M(h, "sam"), t["cover"], {"status": "draft", "revision_reason": "A new title"})
     decide(h, t["template"], "approve")
     with pytest.raises(Invalid, match="is released .frozen.*not changed"):
         h.update_record(M(h, "sam"), t["vol1"], {"title": "Volume A"})
-    with pytest.raises(Invalid, match="is released .frozen.*not changed"):
+    with pytest.raises(Denied, match="which is released: that package's own workflow moves it, not a person"):
         h.update_record(M(h, "sam"), t["cover"], {"status": "draft", "revision_reason": "A new title"})
     with pytest.raises(Invalid, match="not added"):
         doc(h, "sam", "Late", t["vol1"])
