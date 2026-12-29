@@ -45,7 +45,6 @@ from . import gates
 from . import person_paths
 from . import hooks
 from . import limits
-from . import reach as reachmod
 from . import schema
 from . import agent_screens
 from . import screens as screensmod
@@ -157,15 +156,14 @@ def act_message_send(engine, run, step, params, actor):
 
 NEUTRAL_BODY = ("A message for you about someone whose file is restricted at their request. It is not sent here: "
                 "open it in Nova.")
-NEUTRAL_SCOPE_BODY = ("A message for you about a record you are not a member of the scope of. It is not sent here: "
-                      "open it in Nova.")
+NEUTRAL_SCOPE_BODY = "A message for you about a record you may not open. It is not sent here: open it in Nova."
 NEUTRAL_WORDS_BODY = "A message for you about a record in Nova. What it says is not sent here: open the record there."
 
 
 def _split_for_directive(hub, run, to: str):
     """For a message to ``role:<id>`` about a file that some of the role's holders are kept from, by a subject's
     directive or because the record is out of their reach: [(holder, kept)], one per person on duty who holds it, ``kept`` being None,
-    ``"directive"``, ``"reach"`` (a scope they are not a member of) or ``"limit"`` (a limit keeps them from the record, which for them is not
+    ``"directive"``, ``"reach"`` (its space does not let them read its type) or ``"limit"`` (a limit keeps them from the record, which for them is not
     there: they are sent nothing), or ``"words"`` (they may open it, and a limit keeps from them another record that the work names, which its
     words may quote). A message to one ``member:<id>`` is the same, for that one. None when nothing needs splitting."""
     if not to.startswith(("role:", "member:")) or not run.get("record"):
@@ -2755,20 +2753,16 @@ class Engine:
         return True
 
     def _why_failed(self, run: dict, exc: Exception, wf=None, step=None) -> str:
-        """``": <what went wrong>"`` for a notice of a failed step, or "" when the run names a record that falls under
-        a limited scope, or a limit, other than its own record's (its input or what its steps made): the notice goes to whoever is on
-        duty, who may not open that one, and an error quotes what it was working on. The run's page says
+        """``": <what went wrong>"`` for a notice of a failed step, or "" when the run names a record that is limited to some people otherwise
+        than its own record is (its input or what its steps made): the notice goes to whoever is on
+        duty, whom that limit may keep out, and an error quotes what it was working on. The run's page says
         it to who may read it. The error of an own action (``step`` of ``wf``) that was given a value kept in a scheme other
         than the record's, or of any step given an input kept so, may quote that value, so the notice says where the reason
         is instead."""
         db = self.hub.db.records
-        own = (db.get(run["record"]) or {}) if "/" in str(run.get("record") or "") else {}
+        own = (db.get(run["record"]) or {}).get("limit") if "/" in str(run.get("record") or "") else None
         for ref in visibility.refs_named(self.hub, [run.get("ctx"), run.get("input")]):
-            row = db.get(ref) or {}
-            if row.get("limit") and row["limit"] != own.get("limit"):  # limited, by itself or by what it is under: not for all
-                return ""
-            scope = row.get("scope")
-            if scope and scope != own.get("scope") and (db.get(scope) or {}).get("scope_closed"):  # a limited scope: nor this
+            if (db.get(ref) or {}).get("limit") not in (None, "", own):   # limited, by itself or by what it is under: not for all
                 return ""
         if step is not None and visibility.given_classes(wf, step, visibility.input_classes(self.hub, wf)):
             return f": the reason is on {self._shown_on(run)}"
@@ -3722,7 +3716,7 @@ class Engine:
     def may_be_given(self, member: dict, about: str | None) -> bool:
         """Whether work about the record ``about`` may be given to ``member``: they reach it (``kept_by_reach``) and,
         where the scope it falls under lists its people (a project's members), they are one of them
-        (``Reach.off_team``), whether or not that scope is limited for reading. The picker offers only such people,
+        (``Reach.off_team``), whether or not it is limited to them. The picker offers only such people,
         and one named by hand is refused."""
         if not about or not self.hub.anyone_kept_out():
             return True
@@ -4222,20 +4216,12 @@ class Engine:
         block.params = checked
         rt = hub.record_type(ref.split("/", 1)[0])
         block.read = {f["path"]: schema.first(rec, f["path"]) for n in a.set if rt and (f := rt.field(n))}
-        block.scope = self._limited_scope(ref)
         block.follows = hub.reach(None).follows(ref)
         block.limits, block.given = limits.holding(hub, ref), self._own_given(run, step, params)
         block.given_limits = limits.holding(hub, *block.given)
         given = actionsmod.sandbox_input(hub, a, ref, rec, checked, self.now().date().isoformat(), utcnow())
         return block, actionsmod.OwnEngine, given, {"run": run["id"], "step": step.id, "version": block.version,
                                                     "params": checked}
-
-    def _limited_scope(self, ref: str) -> str | None:
-        """The scope a record falls under, when only its members reach it (``nova/reach.py``); None when it falls under none,
-        or under one that is open."""
-        db = self.hub.db.records
-        scope = (db.get(ref) or {}).get("scope")
-        return scope if scope and (db.get(scope) or {}).get("scope_closed") else None
 
     def _own_given(self, run: dict, step, params: dict) -> list[str]:
         """The records, besides its own, whose words an own action's parameters may hold: those named in what the steps they quote gave or were
@@ -4268,11 +4254,10 @@ class Engine:
                              "on, which others may see: give it nothing from there, or have it make a record that is kept under the same limits")
 
     def _own_scope_kept(self, run: dict, block, creates: list[dict]) -> None:
-        """What an own action read in a limited scope stays in it: each record it makes falls under the scope its run's
-        record was in when the code was given it. And what it read where one permission specification holds stays under that one:
-        its approver was shown who reads each type, and a space with another says otherwise. What it read of records that are limited to some
-        people (its run's, and those its parameters quote: ``_own_given``) stays under each of those limits, the ones set while it ran too.
-        The automation reaches every scope and is on every list and every limit, so nothing else refuses this."""
+        """What an own action read where one permission specification holds stays under that one: its approver was shown who reads each
+        type, and a space with another says otherwise. What it read of records that are limited to some
+        people (its run's, a private space's too, and those its parameters quote: ``_own_given``) stays under each of those limits, the ones set
+        while it ran too. The automation reaches every space and is on every list and every limit, so nothing else refuses this."""
         hub = self.hub
         reach = hub.reach(None)
         for made in creates if block.follows else ():
@@ -4285,14 +4270,6 @@ class Engine:
             if limits.missing(hub, held, rec={**made["data"], "resourceType": made["type"]}):
                 raise ValueError(f"the action would make {schema.a_an(hub.record_type(made['type']).label)} that people could see who may not see what "
                                  f"it read, which is limited to some people: what it makes must be kept under the same limits")
-        if not block.scope:
-            return
-        label = reachmod.plan_of(hub).labels.get(str(run["record"]).split("/", 1)[0]) or "scope"
-        for made in creates:
-            if reachmod.scope_ref(hub, {**made["data"], "resourceType": made["type"]}) != block.scope:
-                what = hub.record_type(made["type"]).label
-                raise ValueError(f"the action would make {schema.a_an(what)} outside the {label} of the record it works on, "
-                                 f"which is limited to its members: what it makes must be in the same {label}")
 
     def _own_result(self, run: dict, step, block, res: dict, actor: dict, cause) -> tuple[dict, dict]:
         """What an own action answered: its writes are checked against what it declared (a refusal keeps nothing) and
@@ -6451,28 +6428,6 @@ class Engine:
                        about=about, owners_too=True)
         return self.hub.organization.get("escalation_role") or first, None  # no person anywhere: the organization's problem
 
-    def release_scope_work(self, mid: str, scope_ref: str, actor: dict, reason: str) -> list[str]:
-        """A member removed from the scope ``scope_ref``: the work they were doing, or was assigned to them, on that
-        scope's records (and on the scope record itself) goes back to its role with ``reason`` as its note, as
-        ``release_claims_of`` does for a member who is gone. Work on anything else is theirs still, and so is work
-        on a record they still reach (an override role keeps it). Done in the transaction of the member-list write
-        (``Hub._scope_members_changed``). The ids released."""
-        hub = self.hub
-        who = hub.db.members.find_one({"_id": mid}, fields=["name", "kind", "status"])
-        if not who:
-            return []
-        member = hub.member(mid)
-
-        def about(row: dict) -> bool:
-            ref = self.run(row["run_id"]).get("record")
-            if not ref or "/" not in str(ref):
-                return False
-            rec = hub.records.read(*str(ref).split("/", 1))
-            under = ref == scope_ref or (rec is not None and hub.reach(member).scope_of(rec) == scope_ref)
-            return under and kept_by_reach(hub, member, ref)
-
-        return self.release_claims_of(mid, actor, reason, only=about, notices=False)
-
     def work_of(self, mid: str) -> list[dict]:
         """The pieces of people's work a member holds now (claimed by them, or given to them and not yet taken), oldest
         first: what asking who takes it when they are switched off is about (``release_claims_of``)."""
@@ -6485,7 +6440,7 @@ class Engine:
         """Work a member was doing, or that was theirs alone, goes back to its role, and the role (or whoever covers
         for it) is told: work does not wait unseen on someone who is gone. Their notices are passed on the same way,
         and approvals of an agent's held work move to someone who may approve it. ``only``: a test of one row, for
-        the work to release (a member removed from a scope releases the work about its records). ``give``: a piece of
+        the work to release (somebody a limit keeps out now releases the work about what is under it). ``give``: a piece of
         work (its item id) to the named person who takes it (``Hub.switch_off_work``: checked), told and following the
         record; what it does not name goes back to its role. One person's own work, which no role takes, is named only as a
         seed's people are switched off (``nova/seed_owner.py``): ``switch_off_work`` offers it to nobody. ``off``: the member
@@ -6980,8 +6935,8 @@ class Engine:
                     hub.note_view(member, f"{r['resourceType']}/{r['id']}", how=f"work item {item['id']}")
                 if any(visibility.withheld(r) for r in recs):  # never silently incomplete, for a person or an agent
                     if all((visibility.withheld(r) or {}).get("scope") for r in recs if visibility.withheld(r)):
-                        data["withheld"] = ("Some records are in a scope you are not a member of: what you were "
-                                            "given is incomplete; say so in anything you write from it")
+                        data["withheld"] = ("There are records here that you may not open: what you were given is incomplete; say so in "
+                                            "anything you write from it")
                     else:
                         data["withheld"] = hub.restrictions.note(run["record"]) + (
                             ": what you were given of this file is incomplete; say so in anything you write from it")

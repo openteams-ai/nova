@@ -316,10 +316,14 @@ class TypeHandOverMixin:
         private = (then.get("members") or {}).get("restricted")
         if "members" not in now and private and private not in {f["name"] for f in remarks.loads(was).get("field") or []}:
             differ.remove("members")   # it only lets a record say from now on that it is private: none does yet
+        said = {now["members"][k] for k in ("field", "restricted", "roles") if now["members"].get(k)} if "members" in now and "members" not in then else set()
+        if said:
+            differ.remove("members")   # each record stays limited to those its fields said (``limits._limits_as_said``)
         if differ:
             out.append(f"{new} does not say the same as {old} about who sees its records ({', '.join(differ)}): others could see them")
         fields = {f["name"]: f.get("type", "string") for f in remarks.loads(text).get("field") or []}
-        lost = sorted(f["name"] for f in remarks.loads(was).get("field") or [] if fields.get(f["name"]) != f.get("type", "string"))
+        lost = sorted(f["name"] for f in remarks.loads(was).get("field") or []
+                      if fields.get(f["name"]) != f.get("type", "string") and not (f["name"] in said and f["name"] not in fields))
         if lost:
             out.append(f"{new} has not every field {old} has, of the same type ({', '.join(lost)})")
         return out

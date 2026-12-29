@@ -298,7 +298,8 @@ class HandOverMixin:
             if text is None:
                 continue
             now, then = who_sees(self._own_text(row["source"], "")), who_sees(text)
-            differ = sorted(k for k in {*now, *then} if now.get(k) != then.get(k) and not (k.startswith("the scheme of its field") and k not in now))
+            differ = sorted(k for k in {*now, *then} if now.get(k) != then.get(k) and not (k.startswith("the scheme of its field") and k not in now)
+                            and not (k == "members" and k not in then))   # (each record stays limited to those its fields said)
             if differ:
                 out.append(f"the {mid} module's type {did} does not say the same as the one in force here about who sees its records "
                            f"({', '.join(differ)}): others could see them. The module has to say the same first, or a newer version of it")

@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from conftest import TEST_URI, M
+from conftest import TEST_URI, M, private_to
 from nova import cli, query, remarks, schema, views
 from nova import pack as packmod
 from nova.hub import Denied, Hub, Invalid
@@ -391,6 +391,22 @@ def test_the_module_that_takes_it_over_gives_no_lists_of_its_own(tmp_path, mods)
     for hub in (h, Hub(tmp_path / "state")):
         assert may(hub, [now(r) for r in refs.values()]) == {(who, now(ref)): x for (who, ref), x in was.items()}
         assert not hub.access_local().get("schemes")
+
+
+def test_a_type_that_leaves_who_sees_a_record_to_its_limit_takes_the_private_ones_as_they_are(tmp_path, mods):
+    """The room has no fields that say it, as a space has none (#682): each den stays limited to the people and groups that its own said."""
+    h = organization(tmp_path)
+    refs = fill(h)
+    was, on = may(h, refs.values()), {name: private_to(h, refs[name]) for name in ("open", "closed", "ours")}
+    assert on == {"open": None, "closed": (["ann", "lee"], []), "ours": (["lee"], ["clerks"])}
+    to_two(mods)
+    room = place("Room", "Room", "RM", "rooms")
+    module(mods, "rooms", 1, schemes=[("rooms", ["Room"])], types=[{**{k: v for k, v in room.items() if k != "members"}, "field": room["field"][:1]}])
+    upgrade(h)
+    for hub in (h, Hub(tmp_path / "state")):
+        assert may(hub, [now(r) for r in refs.values()]) == {(who, now(ref)): x for (who, ref), x in was.items()}
+        assert {name: private_to(hub, now(refs[name])) for name in on} == on and hub.record_type("Room").members is None
+        assert hub.verify()["problems"] == [] and hub.db.records.get(now(refs["ours"]))["limits"]["see"]["why"] == "It was a private room."
 
 
 def test_what_the_other_module_brought_beside_it_takes_the_lists_too(tmp_path, mods):

@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from nova import acting, visibility
+from nova import acting, limits, visibility
 from nova.hub import Denied, Invalid, NotFound
 from nova.limits import SEE
 from nova.mentions import mentions_of
@@ -182,15 +182,14 @@ def test_work_about_a_record_out_of_reach_is_not_a_member_s_to_take_and_the_reas
     w = _world(hub)
     liam, kim, amara = M(hub, "liam"), M(hub, "kim"), M(hub, "amara")
     run, item = _item(hub, amara, w["b"])
-    assert hub.engine.eligibility(liam, item) == (False, "you are not a member of this team")
+    assert hub.engine.eligibility(liam, item) == (False, "you may not open what it is about")
     assert hub.engine.eligibility(kim, item) == (True, "")
     assert hub.engine.eligibility(amara, item) == (True, "")  # the override role
     assert item["id"] not in [i["id"] for i in hub.engine.inbox(liam)]
     # a list says nothing of what it hides: not even as work held off from them
     assert item["id"] not in [i["id"] for i in hub.engine.inbox(liam, include_ineligible=True)]
-    hub.db.items.set(item["id"], {"assignee": "liam"})  # but work that is theirs is listed, with the reason
-    held = [i for i in hub.engine.inbox(liam, include_ineligible=True) if i["id"] == item["id"]]
-    assert held and held[0]["reason"] == "you are not a member of this team" and not held[0]["eligible"]
+    hub.db.items.set(item["id"], {"assignee": "liam"})  # nor when it is theirs
+    assert item["id"] not in [i["id"] for i in hub.engine.inbox(liam, include_ineligible=True)]
     hub.db.items.set(item["id"], {"assignee": None})
     with pytest.raises(Denied, match="this item is not yours to open"):  # claim: the item page's words, no step or scope
         hub.engine.claim(liam, item["id"])
@@ -206,7 +205,7 @@ def test_there_is_no_exemption_for_whom_the_work_is_assigned_to(hub):
     run, item = _item(hub, amara, w["b"])
     hub.db.items.set(item["id"], {"assignee": "liam"})
     item = hub.engine.item(item["id"])
-    assert hub.engine.eligibility(liam, item) == (False, "you are not a member of this team")
+    assert hub.engine.eligibility(liam, item) == (False, "you may not open what it is about")
     assert not visibility.may_see_item(hub, liam, item, run)
     assert item["id"] not in [i["id"] for i in hub.engine.inbox(liam)]
     with pytest.raises(Denied, match="this item is not yours to open"):  # the item page's words, no step, no scope
@@ -242,7 +241,7 @@ def test_the_picker_offers_only_people_in_reach_and_a_typed_name_out_of_reach_is
     other, _ = _item(hub, amara, w["a"])
     n = hub.engine.assignable("job-flow", "Job", step, run=hub.engine.run(other["id"]))
     assert {m["id"] for m in n["people"]} == {"liam", "amara"}
-    with pytest.raises(Invalid, match="Liam Fraser is not a member of this team, so cannot be given this work"):
+    with pytest.raises(Invalid, match="Liam Fraser may not open it, so cannot be given this work"):
         hub.engine.complete(amara, item["id"], {"note": "x"}, assign={"job-flow/do": "liam"})
     hub.engine.complete(amara, item["id"], {"note": "x"}, assign={"job-flow/do": "kim"})
     nxt = hub.engine.item(item_for(hub, hub.engine.run(run["id"]), "do"))
@@ -339,12 +338,12 @@ def test_a_member_removed_from_a_scope_has_their_open_work_there_released_to_its
     for iid in (mine["id"], assigned["id"]):
         got = hub.engine.item(iid)
         assert got["status"] == "open" and got["claimed_by"] is None and got["assignee"] is None, got
-        assert got["note"] == "removed from the team"
+        assert got["note"] == "may not open it any more"
         assert got["role"] == "workshop-technician"
     assert hub.engine.item(kept["id"])["claimed_by"] == "liam"  # another scope: still theirs
     released = [e for e in hub.db.events.find({"action": "item.released"}) if e["data"].get("from") == "liam"]
     assert {e["subject"] for e in released} == {f"item:{mine['id']}", f"item:{assigned['id']}"}
-    assert hub.engine.eligibility(liam, hub.engine.item(mine["id"])) == (False, "you are not a member of this team")
+    assert hub.engine.eligibility(liam, hub.engine.item(mine["id"])) == (False, "you may not open what it is about")
 
 
 def test_a_member_who_holds_the_override_role_keeps_their_work_when_taken_off_the_list(hub):
@@ -376,7 +375,7 @@ def test_an_agent_not_in_the_scope_gets_a_stub_and_no_work_and_one_in_it_gets_th
     _, theirs = _item(hub, amara, w["b"], "job-sort", "sort")
     assert hub.engine.eligibility(agent, mine) == (True, "")
     ok, why = hub.engine.eligibility(agent, theirs)
-    assert not ok and why == "Service admin agent is not a member of this team"
+    assert not ok and why == "Service admin agent may not open it"
     assert theirs["id"] not in [i["id"] for i in hub.engine.inbox(agent)]
     # the override role, held by an agent, opens it like a person's
     hub.add_member(M(hub, "rana"), {"id": "sweeper", "kind": "agent", "name": "Sweeper", "sponsor": "noor",
@@ -401,9 +400,9 @@ def test_an_agent_is_handed_work_about_a_record_it_is_kept_from_by_a_person_inst
     assert not mine["persons_only"]
 
 
-def test_the_work_about_a_record_gives_an_agent_only_a_stub_of_the_records_it_is_kept_from(hub):
-    """What an agent reads for its work (``Engine.context``) goes through ``redact``: a record about the same subject
-    that is in a scope it is not in is a stub, with a line saying the context is incomplete."""
+def test_the_work_about_a_record_gives_an_agent_none_of_the_records_it_is_kept_from(hub):
+    """What an agent reads for its work (``Engine.context``): a record about the same subject that is in a private scope it is not in
+    is not there for it, and nothing says that there is one."""
     w = _world(hub)
     amara = M(hub, "amara")
     ellen = max((f"Customer/{p['id']}" for p in hub.records.search("Customer")),
@@ -418,11 +417,10 @@ def test_the_work_about_a_record_gives_an_agent_only_a_stub_of_the_records_it_is
     jobs = [r for r in ctx["context"]["record:workshop-service"] if r["resourceType"] == "Job"]
     shown = {r["id"]: r for r in jobs}
     assert shown[ja["id"]]["title"] == "Visit Ellen"
-    assert (visibility.withheld(shown[jb["id"]]) or {}).get("scope") and "title" not in shown[jb["id"]]
-    assert "not a member" in ctx["context"]["withheld"]
+    assert jb["id"] not in str(ctx["context"]) and "withheld" not in ctx["context"]
 
 
-def test_the_work_about_a_record_says_nothing_to_an_agent_of_one_that_a_limit_keeps_from_it(hub):
+def test_the_work_about_a_record_says_nothing_to_an_agent_of_one_that_a_limit_keeps_from_it(hub, at_a_page):
     """A record about the same subject that is limited to others is not among what the agent is given, nor is the rest said to be incomplete (#682)."""
     w = _world(hub)
     amara, agent = M(hub, "amara"), M(hub, "service-admin-agent")
@@ -477,7 +475,7 @@ def test_a_directive_and_reach_both_apply_and_neither_opens_the_other(hub):
     assert hub.engine.eligibility(liam, item) == (True, "")
     assert "withheld from you at the customer's request" in hub.engine.eligibility(kim, item)[1]
     _, other = _item(hub, amara, away)
-    assert hub.engine.eligibility(liam, hub.engine.item(other["id"])) == (False, "you are not a member of this team")
+    assert hub.engine.eligibility(liam, hub.engine.item(other["id"])) == (False, "you may not open what it is about")
 
 
 def test_the_mention_picker_offers_only_people_in_reach(hub):
@@ -516,12 +514,12 @@ def test_a_message_about_a_record_out_of_reach_is_withheld_whoever_it_is_address
     assert hub.message_restricted(liam, row) and not hub.message_restricted(kim, row)
     assert "Paint the shed" not in hub.message_kept_note(row, liam) and "Beta" not in hub.message_kept_note(row, liam)
     marks = _split_for_directive(hub, hub.engine.run(run["id"]), "role:workshop-technician")
-    assert {m["id"]: k for m, k in marks} == {"amara": None, "liam": "reach", "kim": None}
+    assert {m["id"]: k for m, k in marks} == {"amara": None, "liam": "limit", "kim": None}
 
 
 def test_a_message_to_a_customer_is_withheld_with_the_record_its_work_is_about(hub):
     """What is written to a customer quotes the record the work is about too: whoever that record is kept from reads the message nowhere, though
-    they may open the customer's own. The outbox says why, by the record that keeps it, and names neither the record nor its team."""
+    they may open the customer's own. In the outbox it isn't there for them."""
     from test_access_page import _get
     w = _world(hub)
     amara, liam, kim = M(hub, "amara"), M(hub, "liam"), M(hub, "kim")
@@ -530,10 +528,11 @@ def test_a_message_to_a_customer_is_withheld_with_the_record_its_work_is_about(h
     assert hub.message_about(of_beta) == customer and not hub.kept_from(liam, customer)
     assert [hub.may_read_message(m, of_beta) for m in (kim, amara, liam)] == [True, True, False]
     assert all(hub.may_read_message(m, of_none) for m in (kim, amara, liam))   # of no other work: whoever reads the customer's reads it
-    assert hub.message_kept_note(of_beta, liam) == "You are not a member of this team" and not hub.may_deliver_by_hand(liam, of_beta)
-    row = lambda who: _get(hub, who, "/outbox")[2].decode().split(f'id="msg-{of_beta["id"]}"', 1)[1].split("</tr>", 1)[0]   # noqa: E731
-    assert "Paint the shed" in row("kim") and "You are not a member of this team" in row("liam")
-    assert not [x for x in ("Paint the shed", "Beta", w["b"]) if x in row("liam")]
+    assert hub.message_kept_note(of_beta, liam) == "You may not open the record this is about" and not hub.may_deliver_by_hand(liam, of_beta)
+    outbox = {who: _get(hub, who, "/outbox")[2].decode() for who in ("kim", "liam")}
+    assert "Paint the shed" in outbox["kim"].split(f'id="msg-{of_beta["id"]}"', 1)[1].split("</tr>", 1)[0]
+    assert f'id="msg-{of_none["id"]}"' in outbox["liam"] and f'id="msg-{of_beta["id"]}"' not in outbox["liam"]
+    assert not [x for x in ("Beta", w["b"]) if x in outbox["liam"]]
     service = next(m for m in hub.members() if m["kind"] == "service" and m["status"] == "active")
     hub.grant_channel(M(hub, "rana"), service["id"], "message")
     assert not hub.message_restricted(M(hub, service["id"]), of_beta)   # who carries it on its channel still can
@@ -559,9 +558,9 @@ def test_a_live_session_and_its_comments_ask_for_reach_on_every_operation(hub):
     live = Live(hub)
     liam, kim = M(hub, "liam"), M(hub, "kim")
     assert live.comments(kim, w["b"]) == []
-    with pytest.raises(Denied, match="You are not a member of this team, so you may not read its comments"):
+    with pytest.raises(Denied, match="You may not read its comments: it is limited to other people"):
         live.comments(liam, w["b"])
-    with pytest.raises(Denied, match="you may not comment on it"):
+    with pytest.raises(Denied, match="You may not comment on it"):
         live.comment(liam, w["b"], "hello")
     assert live.comment(kim, w["b"], "hello")["body"] == "hello"
     denied = hub.db.events.find_one({"action": "access.denied", "actor": "liam", "subject": w["b"]})
@@ -578,9 +577,9 @@ def test_work_handed_from_an_agent_to_people_goes_only_to_people_in_reach(hub):
     assert not hub.engine.eligibility(M(hub, "rana"), {**theirs, "role": "workshop-manager"})[0]
 
 
-def test_a_list_of_work_reads_each_scope_once_not_once_per_item(hub, monkeypatch):
-    """One Reach serves a whole inbox, queue or eligibility pass: the scope records it reads are read once each, so the
-    reads are bounded by the scopes the list touches, not by its items (a fresh Reach per item read one per item)."""
+def test_a_list_of_work_reads_the_limits_once_not_once_per_item(hub, monkeypatch):
+    """One Reach serves a whole inbox, queue or eligibility pass: what it asks the database about the limits there are does not grow with the items of
+    the list (a fresh Reach for each asks again for each)."""
     w = _world(hub)
     amara, liam, kim = M(hub, "amara"), M(hub, "liam"), M(hub, "kim")
     gamma = hub.create_record(amara, "Team", {"name": "Gamma", "private": True, "members": ["kim"]})
@@ -589,18 +588,13 @@ def test_a_list_of_work_reads_each_scope_once_not_once_per_item(hub, monkeypatch
     for n, team in enumerate(teams * 5):  # fifteen jobs, five under each of three teams
         job = hub.create_record(amara, "Job", {"title": f"Job {n}", "team": {"reference": team}})
         items.append(_item(hub, amara, f"Job/{job['id']}")[1])
-    reads: list[str] = []
-    real = hub.db.records.get
-
-    def counted(_id):
-        if str(_id).startswith("Team/"):
-            reads.append(str(_id))
-        return real(_id)
-    monkeypatch.setattr(hub.db.records, "get", counted)
+    reads: list[tuple] = []
+    for name in ("open_to", "stood_for"):   # the two that read who is on a limit
+        monkeypatch.setattr(limits, name, lambda h, *a, real=getattr(limits, name), name=name: reads.append((name, *a)) or real(h, *a))
 
     mine = hub.engine.inbox(liam, include_ineligible=True)
     assert len([i for i in mine if i["record"] and i["id"] in {x["id"] for x in items}]) == 5  # only Alpha's five
-    assert len(reads) <= len(teams) and set(reads) <= set(teams), reads
+    assert 0 < len(reads) <= len(teams), reads
     reads.clear()
     board = hub.engine.queue(liam)
     assert {i["id"] for i in board} >= {x["id"] for x in items if x["run_id"] in {m["run_id"] for m in mine}}
@@ -608,8 +602,8 @@ def test_a_list_of_work_reads_each_scope_once_not_once_per_item(hub, monkeypatch
     reads.clear()
     reach = hub.reach(liam)
     assert [hub.engine.eligibility(liam, i, reach)[0] for i in items].count(True) == 5
-    assert len(reads) <= len(teams), reads
-    reads.clear()  # a Reach for each item (what every list did) reads the scope again for each
+    assert 0 < len(reads) <= len(teams), reads
+    reads.clear()  # a Reach for each item reads them again for each
     for i in items:
         hub.engine.eligibility(liam, i)
     assert len(reads) >= len(items), reads
@@ -671,7 +665,7 @@ def test_starting_a_run_on_a_record_out_of_reach_is_refused_as_a_read_is_and_a_m
         hub.engine.start(liam, "job-flow", record=w["b"])
     with pytest.raises(Denied) as gone:
         hub.engine.start(liam, "job-flow", record=GONE)
-    assert "not a member of this team" in str(out.value)
+    assert "it is limited to other people" in str(out.value)
     assert str(out.value).replace("start work on", "open") == str(read.value)
     assert str(gone.value).replace(GONE, "X") == str(out.value) and "no Job" not in str(gone.value)
     assert (hub.db.runs.count({}), hub.db.items.count({})) == (runs, items)  # no run, no work item
@@ -738,7 +732,7 @@ def test_link_and_unlink_need_reach_to_both_ends_and_a_missing_end_is_refused_th
         with pytest.raises(Denied) as exc:
             call_()
         said.append(str(exc.value))
-    assert all("not a member of this team" in s and "linked" not in s.replace("link ", "") for s in said), said
+    assert all("it is limited to other people" in s and "linked" not in s.replace("link ", "") for s in said), said
     assert hub.db.links.find_one({"_id": f"{w['b']}|relates|{w['a']}"})  # nothing was unlinked
     assert not hub.db.links.find_one({"_id": f"{w['c']}|relates|{w['b']}"})  # nothing was linked
     # in reach, both ways, as before

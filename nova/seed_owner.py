@@ -25,7 +25,8 @@ their Tapas name, their groups, their agents, their work and their records.
 - *the records they keep*: a member field that gives whoever it names a right, or work, on the record (``fields_of``). It is
   found by what the types and the workflows in force say of it, or by the core's own words for who answers for a record
   (``KEPT_BY``), never by a module's name for it;
-- *a scope's list of members* (a private space), or nobody could open what is in it again;
+- *a scope's list of members* (a project's), or nobody could open what is in it again;
+- *a limit that names them* (``nova/limits.py``; a private space has one), for the same reason;
 - *a setting that names a person* (``kind = "person"``).
 
 What stays as it was, on purpose:
@@ -45,7 +46,7 @@ from __future__ import annotations
 
 import re
 
-from . import reach, schema
+from . import limits, reach, schema
 from .engine import OPEN_WORK
 from .hub import Invalid
 from .integrations import tapas
@@ -250,11 +251,26 @@ def _hand_records(hub, mid: str, people: set[str], cause: int) -> dict:
             with hub.db:
                 hub._check_period(own, rec, new)
                 new = hub.records.update(rt.id, rec["id"], new)
-                hub._write_version(own, new, INSTALLER, None, comment=NOTE)
+                hub._write_version(own, new, INSTALLER, None, comment=NOTE, limits=False)
+                hub.limit_as_said(INSTALLER, new, cause=cause, back=False)   # (their open work is handed over next)
                 hub.track.append(INSTALLER, "record.updated", ref, cause=cause, data={
                     "changed": sorted(k for k in new if k != "meta" and new.get(k) != rec.get(k)), "comment": NOTE})
             out["changed_after_signing" if ref in signed else "changed"].append(ref)
     return out
+
+
+def _hand_limits(hub, mid: str, people: set[str], cause: int) -> int:
+    """The owner takes the place of ``people`` on each limit that names them, of either kind (``nova/limits.py``), or nobody could open or change
+    what it is on again. One that a record's own fields say went with these. How many."""
+    n = 0
+    for kind in limits.KINDS:
+        for row in hub.db.records.find({f"limits.{kind}.people": {"$in": sorted(people)}}, fields=["limits"], sort="_id"):
+            on = row["limits"][kind]
+            if kind == limits.SEE and hub.fields_say_who(row["_id"]):
+                continue
+            hub.write_limit(INSTALLER, row["_id"], kind, _with_owner(on["people"], people, mid), on["groups"], on["why"], cause=cause, back=False)
+            n += 1
+    return n
 
 
 def _hand_assigned(hub, mid: str, people: set[str]) -> int:
@@ -360,6 +376,7 @@ def make_owner(hub, tapas_name: str, end_carried) -> str:
     with hub.db:
         carried = end_carried(hub)   # before anyone is switched off, which ends their own: the event counts them all
     records = _hand_records(hub, mid, people, cause)
+    limited = _hand_limits(hub, mid, people, cause)
     had = _hand_assigned(hub, mid, people)
     settings = _hand_settings(hub, mid, people, cause)
     agents, stopped = _hand_agents(hub, mid, people)
@@ -376,7 +393,7 @@ def make_owner(hub, tapas_name: str, end_carried) -> str:
         off = [m["id"] for m in seeds if m["status"] == "active"]
         hub.track.append(INSTALLER, EVENT, f"member:{mid}", cause=cause, data={
             "tapas_id": tapas_name, **said, "switched_off": off, "stayed": sorted(here), "agents": agents,
-            "agents_switched_off": stopped, "records": records, "assigned": had, "settings": settings,
+            "agents_switched_off": stopped, "records": records, "limits": limited, "assigned": had, "settings": settings,
             "work": {"given": work, "ended": over}, "notices_closed": told, "ended": carried})
     name = hub.member(mid)["name"]
     changed = len(records["changed"]) + len(records["changed_after_signing"])
@@ -385,8 +402,8 @@ def make_owner(hub, tapas_name: str, end_carried) -> str:
         f"and their first visit gives their own name",
         f"switched off the seed's people ({len(off)}): what they did and signed keeps their names",
         *([f"left as they were: {len(here)} person(s) who came in by themselves"] if here else []),
-        f"handed to the owner: {changed} record(s), {len(work)} piece(s) of open work, {len(settings)} setting(s) and "
-        f"{len(agents)} agent(s) and service(s)",
+        f"handed to the owner: {changed} record(s), {limited} limit(s) on who may see or change one, {len(work)} piece(s) of open work, "
+        f"{len(settings)} setting(s) and {len(agents)} agent(s) and service(s)",
         *([f"{len(records['kept_as_signed'])} record(s) keep who they named, because they are signed as they are"]
           if records["kept_as_signed"] else []),
         *([f"{len(over)} piece(s) of work only the person they were about could do were ended"] if over else []),

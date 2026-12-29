@@ -816,7 +816,8 @@ link to a workflow, view or skill under its old id still opens it.
 access list waits for approval (decide it first), when the module already uses an id for something else, when a workflow
 under way names something the module does not have, when the organization itself changed a replaced definition that is
 to be given back, and when the module's text of a type says something else about who sees its records (its `scheme`,
-`members` or `access`, or a field's `scheme`): the hand-over never opens a record to somebody who could not see it.
+`members` or `access`, or a field's `scheme`): the hand-over never opens a record to somebody who could not see it. A module's text that has no
+`members`, where yours has some, is no reason: each record stays limited to the people and groups its fields named.
 
 **Order of work.** The module's code is reviewed by a policy owner like any module's (`nova module review matters`). A server
 that is running takes the new names and code up at its next request. Keep an
@@ -960,7 +961,7 @@ connect to it and with the tokens they have; a call by a tool's old name (`searc
 
 **It is refused, before anything is written**, while a change to one of these definitions or lists waits for approval; when the
 receiving scheme has other lists of its own already; when the new type says something else about who sees its records (that one
-may be marked private from now on is no such thing), or lacks a field the old one has; when it took over another type before; and when the code of an installed module names the old type and there
+may be marked private from now on is no such thing, nor that it has no `members` any more: each record stays limited to whom its fields named), or lacks a field the old one has; when it took over another type before; and when the code of an installed module names the old type and there
 is no newer version of it. The organization's own code that names it (an overlay script, a block, an action) goes on running and
 still finds the records by the old name; the plan lists it, so that a person changes it.
 
@@ -1931,8 +1932,8 @@ workflow are two fields of one record, and a record moved to another client take
 
 ### Access scoped to a record's members
 
-(A single record is limited to some people without any of this: see *Who may see or change one record: a limit* in
-[customizing.md](customizing.md). A record has to pass both.)
+(A single record, or a space with all that is in it, is limited to some people without any of this: see *Who may see or change one record: a
+limit* in [customizing.md](customizing.md). This is for a type whose records say in fields of their own who is in each.)
 
 Reading a type is all-or-nothing by its scheme's View list. A second question is often "is this *your* client?". A type that lists
 its **members** is a **scope**; a type under it (and its parts) is seen only by those members. It is the inverse of a
@@ -1964,25 +1965,29 @@ View list, and membership grants nothing by itself.
 The scope's `field` is a member field (`list`: true), `override` names the groups that reach every record of this type,
 and `restricted` is an optional boolean field: only a record with it true is limited. `roles` (core 1.30) is an optional
 field (a list of words, `"people": true`) of each scope record that lists groups reaching that record alone: the
-override of one record, where `override` is the override of every record of the type. A private document
-space (dms 88) that lists a group is reached by it, and one that lists none stays private to the people it lists. The access
+override of one record, where `override` is the override of every record of the type. The access
 `scope` is a required reference to one scope record.
 
-- **Who sees what.** A record under a scope is seen by the members its scope record lists (people and agents, one
+What these fields come to is the record's **limit** on who may see it (core contract 1.238), one like any other: the people of `field`, with the
+groups of `roles` and `override`. It is written in the transaction of every write of the record, whoever makes it, and in no other way:
+`Hub.set_limit` and `lift_limit` refuse with "Its own fields say who may see it: change them there." A limit on who may *change* the record is set
+as on any other. When a version of the type says nothing of it any more, each record stays limited to the people and groups it was limited to, and that is from then on
+changed on its page; a version that begins to say so is refused while a record is limited to others than its fields would say.
+
+- **Who sees what.** The limit covers everything under the record. A record under a scope is seen by the members its scope record lists (people and agents, one
   list) and by whoever is in one of the scope type's `override` groups, or one of the groups the scope record itself lists
   (`roles`), a person or an agent: a group is a group. The scope
   record itself is seen by the same. A record with an `owner` (a part, or a record listed in its own right, as a document is under its folder and its space) takes its owner's scope with no `access` of its own, to any depth; the owner records are followed when it moves.
   A type under a scope type is a scope too (`members` is its parent's, as `access` is); a record of a scoped type
-  that names no scope (made before the field was required) is open to its readers.
+  that names no scope (made before the field was required) is open to its readers. Where a scope record is itself kept in a
+  space or under a record that is limited, that limit holds too: a person has to be on both.
 - **Nothing hides on upgrade.** With a `restricted` field only a scope that has it true is limited, the others stay open
   to every reader of the scheme; make them limited one by one, or by an import, under the track. With none, every
   scope is limited and an empty list means only the override groups (a type is not accepted while a record lists nobody).
   A type's change reports in its impact who would lose sight, and gives every record its scope column in the approval.
-- **What a person who is out of reach gets.** By address (a link, the API) a refusal in words: "You are not a member of
-  this client, so you may not open this audit. Ask someone on the client to add you." (the scope's name is never given),
-  recorded as `access.denied` with the record and the scope's **type**. Everywhere else the record is a stub
-  (`meta.withheld = {whole, scope}`: type and id only, no key, no title fields, no scope), named "Audit in a client you
-  are not in"; a list, a search and a count leave it out.
+- **What a person who is out of reach gets.** What anyone gets whom a limit keeps out: by address (a link, the API) a refusal in words: "You may not
+  open this audit: it is limited to other people. Ask someone who can open it.", recorded as `access.denied` with the record and the scope's
+  **type**. Everywhere else it isn't there: a list, a search and a count leave it out, and nothing that refers to it says that there is one.
   A title that names another record by a reference (`"title": "Visit about {plan}"`) says that record's own title only to a
   reader who may read it (the scheme's View list, their reach and its subject's directive): to anyone else it says "a record you
   may not read". A page, an API call and an MCP call are each made for the member that asked; work that no request is
@@ -1996,10 +2001,8 @@ space (dms 88) that lists a group is reached by it, and one that lists none stay
   for others, whoever's move ran them (a comment, a note, a summary, a notice's words meant for many), so they name only
   what is open to every reader; a notice made for one person (a mention) is worded for them. A guard on a workflow's own
   answer is given the step's view built the same way, since a guard compares values and never a title.
-- **Writing.** A person changes only a record they reach ("<Name> may not change this audit: not a member of the
-  client."), adds to a scope they are in ("...may not add an audit to a client they are not a member of."), and moves a
-  record to another scope only with reach to both ("...may not move this audit to another client: not a member of
-  it."). The hub's own automation (a workflow step, an import, an overlay or module upgrade) is not limited. A member field on a
+- **Writing.** A person changes only a record they reach, adds to a scope they are in, and moves a
+  record to another scope only with reach to both; each is refused in the words above. The hub's own automation (a workflow step, an import, an overlay or module upgrade) is not limited. A member field on a
   record whose scope lists its members, limited or open (a reviewer, a task's assignee), offers and names only those
   members and the override groups: a form's picker leaves the others out, and a save that adds anyone else, by
   hand or over the API, is refused ("Reviewer: Dr. Liam Fraser is not a member of this client, so cannot be picked");
@@ -2008,11 +2011,12 @@ space (dms 88) that lists a group is reached by it, and one that lists none stay
   but under a scope that limits who may read it still offers and accepts only people who can read the scope. Taking the last member
   off a limited scope is refused ("a client needs at least one member") unless the writer is in an override group.
 - **Kept in the database.** Each record of a scoped type has `scope` (its scope record; a part: its owner's, which
-  follows the owner when it moves, in the same write; a scope record: itself) and a scope record has `scope_members`,
-  `scope_roles` (when its type says `roles`) and `scope_closed`, written with it: a change of members is one write and no record under it is touched. `Hub.reach(member)`
+  follows the owner when it moves, in the same write; a scope record: itself), which closes nothing by itself. The people and groups are in the
+  scope record's `limits.see`, and every record under it is marked with it (`limit`), so a change of members is one write and no record under
+  it is touched. `Hub.reach(member)`
   is built for one request (nothing is kept between requests, so a removal takes effect on the next one), and
-  `.filter()` is the database condition for a query. `verify` fails if a column disagrees with its record
-  (`LocalRecordStore.give_scopes` writes them anew).
+  `.filter()` is the database condition for a query. `verify` fails if a column or a mark disagrees with its record, or a limit with the fields
+  that say it (`LocalRecordStore.give_scopes` and `limits.give` write them anew).
 - **Refused in words.** Both only in Nova's own store (a store of another kind cannot be filtered in the query); `field` is a
   member field that holds a list; `override` names real groups; `access.scope` is a required reference of one value that
   points at scope types and nothing else; one hop only (a scope is never under a scope, an owned record has no `access`); and no

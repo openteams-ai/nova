@@ -33,14 +33,14 @@ def test_a_chart_holds_only_the_records_in_reach_and_counts_none_of_the_others(h
     ch = hub.file_of(liam, pat)
     jobs = [r for rs in ch["classes"].values() for r in rs if r["resourceType"] == "Job"]
     assert [r["id"] for r in jobs] == [mine["id"]] and ch["withheld"] == 0
-    assert theirs["id"] not in json.dumps(ch, default=str) and "you are not in" not in json.dumps(ch, default=str)
+    assert theirs["id"] not in json.dumps(ch, default=str) and "may not open" not in json.dumps(ch, default=str)
     assert "withheld_note" not in ch
     # the override role (and a member of the team) reaches it; the same chart lists both
     both = [r["id"] for rs in hub.file_of(amara, pat)["classes"].values() for r in rs if r["resourceType"] == "Job"]
     assert sorted(both) == sorted([mine["id"], theirs["id"]])
     # over the API: the same
     code, body = call(server, "GET", f"/api/file/{pat}", token(hub, "liam"))
-    assert code == 200 and theirs["id"] not in body and "you are not in" not in body
+    assert code == 200 and theirs["id"] not in body and "may not open" not in body
     assert json.loads(body)["withheld"] == 0
 
 
@@ -131,27 +131,26 @@ def test_the_duplicate_check_of_a_register_form_looks_only_among_what_the_member
 
 
 # ------------------------------------------------------------------------------------------------- direct messages
-def test_a_message_to_one_member_about_a_record_out_of_their_reach_goes_out_neutral(hub):
-    """``message.send`` to ``member:<id>``: the connector service sends the body, so a message about a record the
-    member is not in the scope of is queued as the neutral notice, as a role's is for those out of reach."""
+def test_a_message_to_one_member_about_a_record_that_a_limit_keeps_from_them_is_not_sent(hub):
+    """``message.send`` to ``member:<id>``: the connector service sends the body, so a message about a record that a limit keeps from the member is not
+    queued at all. The step says why, to those who may read the run."""
     w = _world(hub)
     amara, liam, kim = M(hub, "amara"), M(hub, "liam"), M(hub, "kim")
     run, _ = _item(hub, amara, w["b"])
     run = hub.engine.run(run["id"])
-    assert _split_for_directive(hub, run, "member:liam") == [(liam, "reach")]
+    assert _split_for_directive(hub, run, "member:liam") == [(liam, "limit")]
     assert _split_for_directive(hub, run, "member:kim") is None  # in reach: queued whole
     assert _split_for_directive(hub, run, "member:nobody-here") is None
-    from nova.engine import NEUTRAL_SCOPE_BODY, act_message_send
+    from nova.engine import act_message_send
     from nova.workflows import Step
     step = Step(id="tell", title="Tell them", kind="automation", action="message.send", params={"subject": "Paint"})
-    for to, whole in (("member:liam", False), ("member:kim", True)):
-        out = act_message_send(hub.engine, run, step, {"to": to, "subject": "Paint", "body": "Paint the shed, Beta"},
-                               amara)
-        row = hub.db.outbox.find_one({"id": out["message_id"]})
-        assert row["recipient"] == to
-        assert (row["body"] == "Paint the shed, Beta") == whole, to
-        assert whole or (row["body"] == NEUTRAL_SCOPE_BODY and "Paint the shed" not in json.dumps(row, default=str)
-                         or "Paint the shed" not in row["body"])
+    send = lambda to: act_message_send(hub.engine, run, step, {"to": to, "subject": "Paint", "body": "Paint the shed, Beta"}, amara)   # noqa: E731
+    before = hub.db.outbox.count({})
+    with pytest.raises(ValueError, match=f"^{liam['name']} may not open the record it is about$"):
+        send("member:liam")
+    assert hub.db.outbox.count({}) == before
+    row = hub.db.outbox.find_one({"id": send("member:kim")["message_id"]})
+    assert row["recipient"] == "member:kim" and row["body"] == "Paint the shed, Beta"
 
 
 # ---------------------------------------------------------------------------------------------------- the calendar

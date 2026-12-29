@@ -1593,9 +1593,8 @@ class RecordPages:
         spec = {**f, "name": name}
         if f["type"] == "member" and rec and rec.get("resourceType") and (
                 rt := self.hub.record_type(rec["resourceType"])) is not None:
-            if team := self.hub.scope_to_name_in(rt, rec):  # the people its scope lists are those it may name
-                # a stamp field (who raised it) is not given work, so no team limits it: only who reaches the scope
-                spec["_reach_of" if f.get("form_default") == "me" else "_team_of"] = team
+            if f.get("form_default") != "me" and (team := self.hub.scope_to_name_in(rt, rec)):  # the people its scope lists are those it may name
+                spec["_team_of"] = team   # (a stamp field, who raised it, is not given work, so no team limits it)
             if limits.in_use(self.hub):
                 spec["_opens"] = rec
         if f["type"] == "table":
@@ -2559,7 +2558,7 @@ class RecordPages:
             raise Denied(f"{one[0].upper()}{one[1:]} is made by a workflow, not by hand: {why}")
         under = q.get("parent", "") or (kept or {}).get("_parent", "")
         picked = q.get("from") == "start" or bool((kept or {}).get("_from"))  # opened from the Create list: it has a way back
-        seed = {k: v for k, v in (kept or {}).items() if k not in ("_parent", "_owner", "_files", "_from", "_in")} or None
+        seed = {k: v for k, v in (kept or {}).items() if k not in ("_parent", "_owner", "_files", "_from", "_in", "_limit")} or None
         if rt.parent and under.split("/", 1)[0] in hub.concrete(rt.field(rt.parent)["target"]):
             seed = {"resourceType": rtype, **(seed or {}), **schema.put({}, rt.parent, {"reference": under})}
         for f in rt.fields:  # a link named in the address (New visit, from a client's page): filled in
@@ -2608,7 +2607,7 @@ class RecordPages:
         verb = "Add" if rt.part_of else "Create"
         body = (f'<div data-modal-body>{err}<form method="post" action="/records/{e(rtype)}"{enc} class="card stack" '
                 f'id="new">{own}<p class="muted">{e(rt.summary)}{start}</p>'
-                f'{self._req_note(inputs)}{inputs}'
+                f'{self._req_note(inputs)}{inputs}{self.limit_at_start(me, rt, (kept or {}).get("_limit"))}'
                 f'<div class="filters"><button class="primary">{verb}</button>'
                 f'<a class="btn secondary" href="{cancel}" data-modal-close>Cancel</a>{back}</div></form></div>')
         return self.layout(req, f"{verb} {a_an(self._lower(rt.label))}", body, crumbs=crumbs)
@@ -2994,7 +2993,8 @@ class RecordPages:
                 elif sent:
                     att = self.hub.add_file(me, rtype, got[2], got[0], got[1])
                     data[key] = [att] if fld["path"].endswith(".*") else att
-            rec = self.hub.create_record(me, rtype, data)
+            limited = self.limit_asked(f)
+            rec = self.hub.create_record(me, rtype, data, **({"limit": sorted(limited["on"])} if limited["some"] else {}))
         except Invalid as exc:
             from .server import Rendered
             kept = self._typed(rt, f, op="create")
@@ -3008,7 +3008,7 @@ class RecordPages:
                 kept["_in"] = f["_in"]
             if any(isinstance(v, tuple) and v[2] for v in f.values()):
                 kept["_files"] = True
-            kept["_blank"] = chosen
+            kept["_blank"], kept["_limit"] = chosen, self.limit_asked(f)
             raise Rendered(409 if isinstance(exc, Conflict) else 422,
                            self.page_record_new({**req, "query": {}}, rtype, kept=kept, error=exc)) from None
         if self._unseen_by_maker(me, f"{rtype}/{rec['id']}"):

@@ -16,7 +16,6 @@ from ..access_edit import EVERYONE
 from ..hub import _and
 from ..limits import Told
 from ..permissions import CHANGE_LIMIT, KEPT, KEY, LIMIT, LIST, MADE_BY_HAND, OWN_RULE, REACH, Answer, Step
-from ..reach import plan_of
 from ..why import BY_FIELD
 
 e = html.escape
@@ -125,7 +124,6 @@ class WhyPages:
         said = [self._why_view(q, act, True)[0] if first.rule == OWN_RULE else self.holds_the_key(q.me, q.who) + ", so no list keeps "
                 f"{'you' if q.me['id'] == q.who['id'] else 'them'} from it." if first.rule == KEY else self._why_list(q, act, first)]
         if act == "view":
-            said += [self._why_private(q, True)[0]] if self._why_scope(q)[1] else []
             said += [self._why_limit(q, s)[0] for s in answer.steps if s.rule == LIMIT]
         said += [self._why_limit(q, s)[0] for s in answer.steps if s.rule == CHANGE_LIMIT]
         return " ".join(said)
@@ -148,7 +146,7 @@ class WhyPages:
         if step.rule == OWN_RULE:
             return self._why_view(q, "edit" if act == "limit" else act, False)
         if step.rule == REACH:
-            return self._why_view(q, "view", False) if step.why in ("view", "unlisted") else self._why_private(q, False)
+            return self._why_view(q, "view", False)
         if step.rule in (LIMIT, CHANGE_LIMIT):
             return self._why_limit(q, step)
         rt = hub.record_type_for_reading(q.ref.partition("/")[0])
@@ -231,23 +229,7 @@ class WhyPages:
     def _why_page(self, q: _Asked) -> str:
         return f'<a href="{e(self.member_href(q.who["id"]))}">the page of {q.name}</a>'
 
-    # ------------------------------------------------------------------------------------------ private spaces, views and limits
-    def _why_scope(self, q: _Asked) -> tuple[str, bool]:
-        """What the record falls under that says who is in it (a space, a project), and whether it is closed to everybody else."""
-        scope = self.reach_of(q.me).scope_of(self.hub.records.read(*q.ref.split("/", 1)))
-        return scope or "", bool(scope and (self.hub.row_of(scope) or {}).get("scope_closed"))
-
-    def _why_private(self, q: _Asked, ok: bool) -> tuple[str, list[str]]:
-        scope, label = self._why_scope(q)[0], e(plan_of(self.hub).labels.get(q.ref.partition("/")[0]) or "space")
-        lets = "is one of those it lets in" if ok else "is not one of its members"
-        if scope == q.ref:
-            return f"This {label} is private, and {q.name} {lets}.", [] if ok else [f"Whoever may edit this {label} can put {q.name} in it."]
-        if self._record_closed(q.me, scope):
-            return (f"It is kept in a private {label}, which you may not open, and {q.name} {lets}.",
-                    [] if ok else [f"Whoever may edit that {label} can put {q.name} in it."])
-        return (f"The {label} {self.record_link(scope)} is private, and {q.name} {lets}.",
-                [] if ok else [f"Whoever may edit the {label} {self.record_link(scope)} can put {q.name} in it."])
-
+    # ------------------------------------------------------------------------------------------ views and limits
     def _why_view(self, q: _Asked, act: str, ok: bool) -> tuple[str, list[str]]:
         """A saved view goes by the space it is of: who may open the space opens it, and who may edit the space changes it. One of the
         whole organization goes by its type's lists, and by the policy owners while a list names nobody."""

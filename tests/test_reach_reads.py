@@ -473,25 +473,23 @@ def test_a_history_chart_counts_the_changes_it_reads_of_what_the_member_reaches_
 
 # ---------------------------------------------------------------------------------------- the plan of a query
 @pytest.mark.integration   # MongoDB's own plan for a query
-def test_a_list_of_a_member_is_read_by_the_index_on_scope_and_time(hub):
-    """Plan rule 15: the query a list is made of is answered by the index on (scope, updated_at): one read of each scope
+def test_a_list_of_a_member_is_read_by_the_index_on_limit_and_time(hub):
+    """Plan rule 15: the query a list is made of is answered by the index on (limit, updated_at): one read of each limited client
     the member is in, merged in the order of time, and not a walk down every record of the type and a filter. Shown
-    on twelve thousand records in two hundred scopes, a member of fifty, a page of fifty-one: the keys looked at stay
+    on twelve thousand records in two hundred clients, a member of fifty, a page of fifty-one: the keys looked at stay
     about the page."""
     from collections.abc import Mapping
     _set_up(hub, mine=3, theirs=4)
     amara = M(hub, "amara")
     base = hub.db.records.find_one({"type": "Matter"})
     hub.db.records.c.insert_many([{**{k: v for k, v in base.items() if k != "_id"}, "_id": f"Matter/x{i}", "id": f"x{i}",
-                                   "key": None, "scope": f"Client/s{i % 200}",
+                                   "key": None, "scope": f"Client/s{i % 200}", "limit": f"Client/s{i % 200}",
                                    "updated_at": f"2031-01-01T00:00:00.{i:06d}Z"} for i in range(12000)])
     mine = [f"Client/s{i}" for i in range(0, 200, 4)]
-    hub.db.records.c.update_one({"_id": f"Client/s0"}, {"$set": {"type": "Client", "scope_members": ["amara"],
-                                                                "scope_closed": True, "data": {}}}, upsert=True)
     frag = hub.reach_filter(amara, hub.family("Matter"))
-    assert frag and "scope" in json.dumps(frag)
-    # the member's own scopes are three of the fifty: put them into the fragment as a member of fifty has it
-    found = {"scope": {"$in": [None, *mine]}} if "$in" in json.dumps(frag) else frag
+    # the limits that let the member in are three of the fifty: put them into the fragment as a member of fifty has it
+    assert set(frag) == {"limit"} and len(frag["limit"]["$in"]) > 1
+    found = {"limit": {"$in": [None, *mine]}}
     flt = {"$and": [{"type": "Matter"}, found]}
     out = hub.db.records.c.database.command({"explain": {"find": hub.db.records.c.name, "filter": flt,
                                                         "sort": {"updated_at": -1}, "limit": 51},
@@ -508,7 +506,5 @@ def test_a_list_of_a_member_is_read_by_the_index_on_scope_and_time(hub):
                 walk(v, out)
         return out
     stages = walk(out["queryPlanner"]["winningPlan"], [])
-    assert ("IXSCAN", "scope_1_updated_at_1") in stages and not any(s == "COLLSCAN" for s, _ in stages), stages
+    assert ("IXSCAN", "limit_1_updated_at_1") in stages and not any(s == "COLLSCAN" for s, _ in stages), stages
     assert out["executionStats"]["totalKeysExamined"] < 400, out["executionStats"]["totalKeysExamined"]
-    # and the fragment the hub really makes for a member is of that form: one condition on the scope, no `or` over types
-    assert set(frag) == {"scope"} or "$or" in frag and not any("type" in b for b in frag["$or"]), frag

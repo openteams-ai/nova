@@ -269,7 +269,7 @@ def test_a_field_that_stamps_who_raised_a_record_offers_who_reaches_its_team_and
     page = call(server, "GET", f"/records/Chore/new?team={ref}", token(hub, "amara"))[1]
     assert set(_options(page, "doer")) == {"amara", "liam"}
     assert set(_options(page, "raised_by")) == {m["id"] for m in hub.members("person")
-                                                if m["status"] == "active" and hub.reach(m).reaches(ref)}
+                                                if m["status"] == "active" and not hub.reach(m).keeps_from(ref)}
     assert "jo" not in _options(page, "raised_by")
 
 

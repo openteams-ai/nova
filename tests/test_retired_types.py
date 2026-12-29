@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from conftest import M, tree_org
+from conftest import M, private, tree_org
 from dmstree import in_force, link, ref, space
 from nova import agent_screens, visibility
 from nova.hub import Denied, NotFound
@@ -96,7 +96,7 @@ def kept(hub, frozen_clock):
     hub.move_record(rana, made["job"], "filed")
     make("entry", "Entry", on="2026-03-10")
     hub.move_record(rana, make("month", "MonthEnd", through="2026-03-31"), "closed")
-    hub.update_record(rana, made["yard"], {"private": True, "people": ["rana"]})   # (who is in the space: Rana alone)
+    private(hub, made["yard"], ["rana"])   # (who is in the space: Rana alone)
     return hub, made
 
 

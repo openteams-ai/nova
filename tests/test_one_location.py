@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from conftest import M, tree_org
+from conftest import M, private, tree_org
 from dmstree import ERRAND, errand, in_force, link, read, ref, space, target
 from test_dms_place import options
 from test_web import call, server, token  # noqa: F401 - server is a fixture
@@ -121,7 +121,7 @@ def test_a_place_typed_by_its_path_is_found_when_there_are_too_many_to_list(tree
 
 def test_a_place_the_person_may_not_read_is_neither_offered_nor_named(tree, server):
     h, at = tree
-    shut = ref(h.create_record(M(h, "rana"), "Space", {**h.space_defaults("Space"), "name": "Vault", "private": True, "people": ["rana"]}))
+    shut = ref(private(h, h.create_record(M(h, "rana"), "Space", {**h.space_defaults("Space"), "name": "Vault"}), ["rana"]))
     inside = ref(errand(h, "Count the silver", shut))
     page = form(server, h, "/records/Errand/new", "sam")
     got = options(page, "owned_by")

@@ -447,8 +447,8 @@ def withheld(rec: dict | None) -> dict | None:
 
 
 def kept_by_reach(hub, member: dict | None, ref: str | None, reach=None) -> bool:
-    """Whether the record ``ref`` is out of the member's reach: it falls under a scope whose members do not include
-    them (``nova/reach.py``). Apart from a subject's directive, which ``Hub.kept_from`` asks of together with this.
+    """Whether the record ``ref`` is out of the member's reach: its space does not let them read its type, or a limit keeps them out
+    (``nova/reach.py``). Apart from a subject's directive, which ``Hub.kept_from`` asks of together with this.
     ``reach``: the member's :class:`Reach` already built, for a caller that asks of many records in one pass (one
     Reach, and what it has read of the scopes, serves them all); it is for that member and that call only."""
     return bool(ref) and "/" in str(ref) and bool((reach or hub.reach(member)).keeps_from(ref))
@@ -555,9 +555,8 @@ def without_kept(hub, member: dict | None, value, reach=None):
 
 
 def scope_word(hub, member: dict | None, ref: str | None, reach=None) -> str:
-    """What the scope type of the record ``ref`` is called, in lower case (``team``), for a sentence said to a
-    member who is not in it; "" when the record, or its scope, cannot be found. Only for words that go to someone
-    already refused: it never names the scope itself."""
+    """What the scope type of the record ``ref`` is called, in lower case (``team``), for a sentence about a
+    member who is not in it; "" when the record, or its scope, cannot be found. It never names the scope itself."""
     try:
         rtype, _, rid = str(ref or "").partition("/")
         rec = hub.records.read(rtype, rid) if rid else None
@@ -569,20 +568,17 @@ def scope_word(hub, member: dict | None, ref: str | None, reach=None) -> str:
 
 
 def kept_words(hub, member: dict | None, ref: str | None, reach=None, *, you: bool = False) -> str:
-    """Why a record out of the member's reach is, as a sentence about them goes on: "is not a member of this space", or "may not open it"
-    where a limit keeps it from them. For whoever may open it, and gives them work about it; ``you``: said to them."""
+    """Why work about a record is not for the member, as a sentence about them goes on: "may not open it", or "is not a member of this project"
+    where it is kept in one that lists who works in it. For whoever may open it, and gives them work about it; ``you``: said to them."""
     reach = reach or hub.reach(member)
-    if reach.kept_by(ref) == "limit":
+    if reach.kept_by(ref):
         return "may not open what it is about" if you else "may not open it"
     return f"{'are' if you else 'is'} not a member of this {scope_word(hub, member, ref, reach) or 'scope'}"
 
 
 def reach_note(hub, member: dict | None, ref: str | None) -> str:
-    """The line shown in place of a record's content when it is out of the member's reach (no name of the scope)."""
-    if (reach := hub.reach(member)).kept_by(ref) == "limit":
-        return "You may not open the record this is about"
-    word = scope_word(hub, member, ref, reach)
-    return f"You are not a member of this {word}" if word else "You are not a member of the scope this is in"
+    """The line shown in place of a record's content when it is out of the member's reach, whatever keeps it from them."""
+    return "You may not open the record this is about"
 
 
 def shown(hub, member: dict | None, rt, fields: list[dict]) -> list[dict]:

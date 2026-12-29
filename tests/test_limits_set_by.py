@@ -436,18 +436,26 @@ def test_an_organization_that_is_saved_and_loaded_again_has_the_limits_it_had(se
 
 
 # ------------------------------------------------------------------------------------------------ what writes one and asks nobody
-# who calls ``Hub.write_limit``, which asks nobody, and why it may. Everything else sets a limit by ``Hub.set_limit``
+# who calls ``Hub.write_limit`` or ``Hub.take_limit_off``, which ask nobody, and why it may. Everything else sets a limit by ``Hub.set_limit``
 MAY_WRITE = {
     ("nova/limits.py", "LimitsMixin.set_limit"): "it has asked",
     ("nova/limits.py", "LimitsMixin.lift_limit"): "it has asked",
     ("nova/view_records.py", "ViewRecordsMixin._limit_as_shipped"): "whom a module's view is for is in the module's file, until a person sets another limit here",
     ("nova/view_records.py", "ViewRecordsMixin._rename_views"): "an upgrade's: a view under another id keeps the limit it had",
     ("nova/view_records.py", "ViewRecordsMixin._view_goes_by_limit"): "an upgrade's: the groups that a view's record named are its limit",
+    ("nova/hub.py", "Hub.create_record"): "a space that a person at a page makes private: asked before it is made (_limit_as_made)",
+    ("nova/limits.py", "LimitsMixin.limit_as_said"): "the record's type says that its own fields name who may see it, so whoever may write these says it, a workflow and an agent "
+                                                     "as well: the limit is what they come to, and nobody sets another one there (OWN_FIELDS)",
+    ("nova/seed_owner.py", "_hand_limits"): "a seed is loaded, before anybody can sign in: its new owner takes the place of people who are switched off",
+    ("modules/sbir/lib/pages.py", "ensure_space"): "SBIR work is private: the module makes its own new space so, and never limits one that is there",
+    ("modules/sbir/lib/upgrades.py", "_reach"): "an upgrade's: a group more on the limit of the module's own space",
 }
 # what writes ``limits`` beside a record itself. Anything else goes through ``write_limit`` or ``lift_limit``
 KEEPS = {
     ("nova/limits.py", "LimitsMixin.write_limit"): "the one place that sets one",
-    ("nova/limits.py", "LimitsMixin.take_limit_off"): "the one place that takes one off",
+    ("nova/limits.py", "LimitsMixin.take_limit_off"): "the one place that takes one off: lift_limit has asked, and limit_as_said goes by the record's own fields",
+    ("nova/limits.py", "LimitsMixin._limit_all_as_said"): "the type says from now on that its records' own fields name who may see each: what they come to",
+    ("nova/limits.py", "LimitsMixin._limits_of_their_own"): "the type says it no more: the same people and groups stay on each, and the reason is said",
     ("nova/limits.py", "LimitsMixin.open_limit"): "the organization's owner puts one person on a limit that nobody can open any more: it has asked",
     ("nova/limits.py", "LimitsMixin._limits_carried"): "a record that became another one keeps those it had",
 }

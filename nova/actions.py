@@ -348,13 +348,12 @@ def _out_of_scope(hub, a: Action, rt) -> list[str]:
     if not a.create:
         return []
     plan = reach.plan_of(hub)
-    open_ones = [t for t in hub.family(rt.id) if t in plan.scoped
-                 and any(plan.scopes[s].restricted for s in plan.falls[t])]
-    if not open_ones:
+    kept = [t for t in hub.family(rt.id) if t in plan.scoped]
+    if not kept:
         return []
-    label = plan.labels[open_ones[0]]
+    label = plan.labels[kept[0]]
     return [f"it may make {schema.a_an(ct.label)} outside the {label} of the record it works on (not where that {label} is "
-            f"limited to its members)" for t in a.create if (ct := hub.record_type(t)) is not None]
+            f"limited to some people)" for t in a.create if (ct := hub.record_type(t)) is not None]
 
 
 def param_flows(hub, a: Action, wf, step, rt) -> list[str]:
@@ -421,7 +420,6 @@ class OwnBlock:
 
     def __init__(self, action: Action, version: int):
         self.action, self.version, self.params = action, version, {}
-        self.scope: str | None = None  # the limited scope its run's record was in when the code was given it
         self.follows: str | None = None  # the permission specification that held for that record then
         self.limits: set[str] = set()  # the records whose limits on seeing held for it then
         self.given: list[str] = []  # the other records whose words its parameters may hold, and the limits that held for them then

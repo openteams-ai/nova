@@ -23,7 +23,7 @@ from . import acting
 from . import agent_screens
 from . import any_record
 from . import definitions, drawings, gates, hooks, ids, pictures, remarks
-from . import defaults, expr, finished, person_paths, places, schema
+from . import defaults, expr, finished, limits, person_paths, places, schema
 from . import reach as reachmod
 from . import screens as screensmod
 from . import shown as shownmod
@@ -1192,18 +1192,13 @@ class CatalogMixin:
         return bool(rt and base in self.type_renames() and rt.is_a(self.type_renames()[base]))
 
     def scoped_types(self) -> dict[str, str]:
-        """The types whose records are seen only by the members of a scope (``nova/reach.py``), each with the field
-        that puts it there: the scope types themselves (their ``[members]`` field), the types under a scope
+        """The types whose records are kept in a scope, a space or a project (``nova/reach.py``), each with the field
+        that puts it there: the scope types themselves (their ``[members]`` field, or ``id``), the types under a scope
         (``[access] scope``) and their parts (the field that names the owner). Families are resolved: a type under
         one of them is in it. Empty when the hub has no scopes. The views aside: one of a space is where the space is (``Plan.views``)."""
         from . import reach
         p = reach.plan_of(self)
         return {t: f for t, f in p.scoped.items() if t != p.views}
-
-    def scope_types(self) -> dict[str, str]:
-        """The scope types (those with ``[members]``, a type under one too), each with its member field."""
-        from . import reach
-        return {t: m.field for t, m in reach.plan_of(self).scopes.items()}
 
     def family(self, tid: str) -> list[str]:
         """A type and every type under it, abstract ones too: what naming the type takes in (by the id it had before a
@@ -1757,8 +1752,9 @@ class CatalogMixin:
     def _reach_problems(self, rt: schema.RecordType) -> list[str]:
         """What is wrong with a type's ``[members]`` and ``[access]`` in this organization: they work in Nova's own store
         only (a store of another kind cannot be filtered in the query); an override role is a role there is; a scope field
-        points at scope types (types with ``[members]``) and at nothing else, none of them under a scope itself (one
-        hop only); and no portal kind is about a record in a scope (a person on the portal is no member)."""
+        points at scope types (a space, or one with ``[members]``) and at nothing else, none of them under a scope itself (one
+        hop only); no portal kind is about a record in a scope (a person on the portal is no member); and no record of a type that begins to
+        say who may see its records is limited to others than its fields say."""
         out = []
         if (rt.members or rt.access) and not hasattr(self.records, "give_scopes"):
             out.append("a scope ([members], [access]): this organization keeps its records in a store of their own, "
@@ -1767,19 +1763,17 @@ class CatalogMixin:
             roles = self.role_ids()
             out += [f"members.override: there is no group {r!r}" for r in rt.members.override if r not in roles]
             out += self._members_data_problems(rt)
-        elif permission_lines.TYPE in specifications.fields_of(rt) and not rt.abstract:
-            out.append("a type of space that names a permission specification says who is in a space (members): what is kept in one is found by it")
         f = rt.field(rt.access) if rt.access else None
         for t in (f["target"] if f else []):
             if t in ("*", schema.ROOT) or t in schema.bases():
-                out.append(f"access.scope: {f['name']} may refer to any record; it names a scope: a type with [members]")
+                out.append(f"access.scope: {f['name']} may refer to any record; it names a scope: a space, or a type with [members]")
                 continue
             tt = self.record_type(t) if t != rt.id else rt
             if tt is None:
                 continue  # there is no such type: said where the reference's targets are checked
-            if not tt.members:
-                out.append(f"access.scope: {f['name']} refers to {tt.label} ({t}), which is not a scope: it has no "
-                           f"[members], so it lists nobody its records could be limited to")
+            if not (tt.members or tt.space):
+                out.append(f"access.scope: {f['name']} refers to {tt.label} ({t}), which is not a scope: it is no space (space: true), and has "
+                           f"no [members], so it lists nobody who is in one")
             elif tt.access:
                 out.append(f"access.scope: {tt.label} is itself under a scope: one hop only, no chains of scopes")
         if rt.access or rt.members:
@@ -1804,11 +1798,15 @@ class CatalogMixin:
     def _members_data_problems(self, rt: schema.RecordType) -> list[str]:
         """A scope type with no ``restricted`` field limits every record: when that is new (the type had no ``[members]``
         or had a ``restricted`` field), no record of it may list no member, or it would be seen only by who holds an
-        override role."""
-        if rt.members.restricted:
-            return []
+        override role. And where the type had no ``[members]``, no record may have a limit on seeing that is not what its fields say: these
+        would be its limit from then on, and let in or keep out others than somebody decided."""
         before = getattr(self.__dict__.get("_trial"), "before", None) or {}  # tried as in force: ``rt`` is itself in the table
         was = before[rt.id] if rt.id in before else self.record_type(rt.id)
+        if was is not None and not was.members and (others := limits.not_as_fields_say(self, rt)):
+            return [f"members: {len(others)} of its records {'is' if len(others) == 1 else 'are'} limited to others than {'its' if len(others) == 1 else 'their'} "
+                    f"fields would say ({', '.join(others[:3])}{', …' if len(others) > 3 else ''}): lift these limits first"]
+        if rt.members.restricted:
+            return []
         if was is not None and was.members and not was.members.restricted:
             return []
         empty = [r["_id"] for r in self.db.records.find({"type": rt.id}, fields=["data"])
@@ -2861,15 +2859,16 @@ class CatalogMixin:
             specifications.give(self, t)
 
     def _scopes_given(self, before, did: str) -> None:
-        """A type that is, or was, a scope (``[members]``) or under one (``[access]``) has changed, or the owner a part
-        type names did: the records get their scope columns, in the approval's transaction (``give_scopes``: the
-        scope records' members, what falls under them and their parts; a record that no longer falls under a scope
-        loses its column). A type's records are given them once, in chunks, whatever their number."""
+        """A type that is, or was, a scope or under one (``[access]``) has changed, or the owner a part
+        type names did: the records get their ``scope`` column, in the approval's transaction (``give_scopes``: a record that no longer falls
+        under a scope loses it), and the limits that their own fields say (``limits._limits_as_said``).
+        A type's records are given them once, in chunks, whatever their number."""
         if not hasattr(self.records, "give_scopes"):
             return
         now = self.record_type(did)
         kinds = [x for x in (now, before) if x is not None]
-        if any(x.members or x.access for x in kinds):
+        self._limits_as_said()
+        if any(x.members or x.space or x.access for x in kinds):
             self.records.give_scopes()
             self.db.set_setting("records_scoped", reachmod.plan_stamp(self))
         elif any(x.part_of for x in kinds):
@@ -2998,9 +2997,10 @@ class CatalogMixin:
             n = self.db.records.count({"type": {"$in": self.family(new.id)}})
             loose = sum(1 for r in self.db.records.find({"type": {"$in": self.family(new.id)}}, fields=["data"])
                         if not schema.ref_of(schema.first(r["data"], new.field(new.access)["path"])))
-            notes.append(f"Its {n} records fall under a scope: each is seen only by the members of the {new.field(new.access)['label'].lower()} "
-                         f"it names (and who holds one of that type's override groups), and by no one else who may read "
-                         f"{new.data_class}" + (f"; {loose} name none and stay open to every reader: file them" if loose else "") + ".")
+            one = new.field(new.access)["label"].lower()
+            notes.append(f"Its {n} records fall under the {one} each of them names: one in a {one} that is limited to some people is seen "
+                         f"only by them, and by no one else who may read {new.data_class}"
+                         + (f"; {loose} name none and stay open to every reader: file them" if loose else "") + ".")
         if new.members and not (old and old.members):
             rows = self.db.records.find({"type": {"$in": self.family(new.id)}}, fields=["data"])
             empty = sum(1 for r in rows if not [x for v in schema.get(r["data"], new.members.path)

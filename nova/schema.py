@@ -65,7 +65,9 @@ answer that becomes a record, an engine calling the API.
     own_workflows = ["drafting"]
     signed = "approved"
     sign_before = ["released"]
-    [members]                     # optional: it is a scope: each of its records lists its members (people and agents) in
+    [members]                     # optional: its records say in fields of their own who is in each, and what these come to is
+                                  #   the record's limit on seeing (nova/limits.py), which is set in no other way. Each lists its
+                                  #   members (people and agents) in
     field = "members"             #   this member field (a list), and the records of the types that name it in [access] (and
                                   #   their parts) are seen only by those members and by who holds an override role. Reading
                                   #   still needs the data class: membership only narrows. ``override``: roles that reach every
@@ -2516,8 +2518,8 @@ def _check_unique(rt: RecordType, raw) -> list[str]:
 
 
 def _check_members(rt: RecordType, raw) -> list[str]:
-    """``[members]``: the type is a scope. Its records list who is in them in ``field`` (a member field that holds a
-    list); ``override`` names roles that reach every record of the type (the catalog checks they exist);
+    """``[members]``: the type is a scope whose records' own fields say who may see each (``limits.said``). They list who is in them in
+    ``field`` (a member field that holds a list); ``override`` names roles that reach every record of the type (the catalog checks they exist);
     ``restricted`` names a boolean field: only a record with it true is limited; ``roles`` names a field listing
     the roles that reach that record alone. Sets ``rt.members`` when sound."""
     if not isinstance(raw, dict):

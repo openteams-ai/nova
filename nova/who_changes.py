@@ -30,7 +30,8 @@ def of_records(old, new, groups, types) -> list[str]:
     everyone = f"everyone who may read {new.data_class} sees them" + (
         ", as far as what they are under allows" if new.access or new.owner else "")
     if a and not b:
-        out.append(f"Its records are no longer limited to the people in {label(old, a.field)}: {everyone}.")
+        out.append(f"{label(old, a.field)} no longer says who sees a record: each stays limited to those it is limited to now, until somebody "
+                   f"changes that on its page.")
     if a and b:
         if a.field != b.field:
             out.append(f"The people a record is limited to are those in {label(new, b.field)} instead of {label(old, a.field)}.")

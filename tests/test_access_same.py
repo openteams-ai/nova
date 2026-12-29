@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 import access_records
-from conftest import M, dms_org
+from conftest import M, dms_org, private
 from dmstree import doc, folder, link, ref, template
 from nova import permission_lines
 
@@ -28,8 +28,10 @@ def world(hub) -> tuple[dict, dict]:
         if rtype not in (*first, permission_lines.TYPE) and hub.record_type(rtype) is not None and hub.records.read(rtype, rid) is not None:
             first[rtype] = event["subject"]
     records, places = dict(first), {}
-    for name, more in (("open", {}), ("private", {"private": True, "people": ["rana", "sam"], "reach_roles": ["workshop-manager"]})):
-        space = hub.create_record(rana, "Space", {"name": f"The {name} one", **more, **hub.space_defaults("Space")})
+    for name in ("open", "private"):
+        space = hub.create_record(rana, "Space", {"name": f"The {name} one", **hub.space_defaults("Space")})
+        if name == "private":
+            private(hub, space, ["rana", "sam"], ["workshop-manager"])
         inside = folder(hub, "rana", f"Plans, {name}", space)
         records |= {f"{name} space": ref(space), f"{name} folder": ref(inside),
                     f"{name} document": ref(doc(hub, "sam", f"Site plan, {name}", space)),

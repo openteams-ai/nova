@@ -62,7 +62,7 @@ class OrgKeyMixin:
 
     def shut_groups(self, member: dict) -> set[str]:
         """The groups that would let ``member`` into what somebody else limited or made private: the key does not put them in one."""
-        return set().union(*self.scope_override_roles(member).values(), self.limited_groups_beyond(member))
+        return self.limited_groups_beyond(member)
 
     # ------------------------------------------------------------------ on the track
     def done_with_key(self, actor: dict, action: str, subject: str) -> bool:

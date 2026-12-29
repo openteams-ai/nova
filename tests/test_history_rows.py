@@ -344,7 +344,7 @@ def test_a_record_a_subjects_directive_withholds_whole_tells_a_row_for_each_writ
 
 
 # ------------------------------------------------------------------------------------------------ reach under scopes
-def test_a_reference_to_a_record_in_a_scope_the_reader_is_not_in_shows_no_ref_and_no_link(hub):
+def test_a_reference_to_a_record_that_a_limit_keeps_from_the_reader_reads_as_none(hub):
     from test_reach_core import _in_force, _world
     refs = _world(hub)
     _in_force(hub, 'id = "Memo2"\nlabel = "Note"\nscheme = "workshop-service"\ntitle = "{title}"\n[[field]]\nname = "title"\n'
@@ -353,13 +353,12 @@ def test_a_reference_to_a_record_in_a_scope_the_reader_is_not_in_shows_no_ref_an
     note = f"Memo2/{hub.create_record(amara, 'Memo2', {'title': 'Seen'})['id']}"
     hub.update_record(amara, note, {"about": {"reference": refs["acme"]}})   # Acme is closed: Liam is in Bolt only
     hub.update_record(amara, note, {"about": {"reference": refs["cove"]}})   # Cove is open to every reader
-    got = {r["after"]: r for r in hub.history_rows(liam, note) if r["field"] == "about"}
-    blind = got["a record you may not read"]
-    assert blind["links"] == [] and "Acme" not in str(blind) and refs["acme"] not in str(blind)
-    open_ = next(r for r in got.values() if r["after"] != "a record you may not read")
-    assert "Cove" in open_["after"] and open_["before"] == "a record you may not read"   # the one that was Acme, still unnamed
-    assert open_["links"] == [{"ref": refs["cove"]}]
-    assert [r["after"] for r in hub.history_rows(amara, note) if r["field"] == "about"][0].endswith("Acme")
+    rows = hub.history_rows(liam, note)
+    assert not [x for x in ("Acme", refs["acme"], "you may not read") if x in str(rows)]   # nor that there was one
+    open_, = [r for r in rows if r["field"] == "about" and r["after"]]
+    assert "Cove" in open_["after"] and open_["before"] == "—" and open_["links"] == [{"ref": refs["cove"]}]
+    told = [(r["before"], r["after"]) for r in hub.history_rows(amara, note) if r["field"] == "about"]
+    assert any(b.endswith("Acme") for b, _ in told) and any(a.endswith("Acme") for _, a in told)
     with pytest.raises(Denied):
         hub.history_rows(liam, refs["audit_acme"])     # a record in a scope they are not in is refused as it is opened
 

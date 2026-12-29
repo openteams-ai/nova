@@ -659,6 +659,15 @@ class Store:
             if models:  # one createIndexes command per collection: one round trip, not one per index
                 self.db[coll].create_indexes(models)
 
+    def drop_indexes(self, coll: str, *fields: str) -> None:
+        """Drop these indexes of one field each, which nothing asks for any more, where they are there."""
+        for f in fields:
+            try:
+                self.db[coll].drop_index(f"{f}_1")
+            except pymongo.errors.OperationFailure as exc:
+                if exc.code not in (26, 27):   # (no such collection, no such index)
+                    raise
+
     def drop_database(self) -> None:
         self.client.drop_database(self.name)
         self.forget_cache()

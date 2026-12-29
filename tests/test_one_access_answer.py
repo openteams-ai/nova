@@ -158,9 +158,9 @@ def groups(d) -> dict:
 
 
 @pytest.mark.parametrize("field", list(CLOSED))
-def test_every_reference_to_a_record_out_of_reach_is_one_group_not_shown(quays, field):
-    """In a cell, a group, a lane, a section, a series and a band, the records the viewer can't open are "Not shown", together,
-    whether their kind isn't the viewer's to read or they are under a crew the viewer isn't in. Una sees each by name."""
+def test_every_reference_to_a_record_out_of_reach_is_one_group_not_shown_or_as_if_there_were_none(quays, field):
+    """In a cell, a group, a lane, a section, a series and a band, the records whose kind isn't the viewer's to read are "Not shown", together.
+    One that is limited to a crew the viewer isn't in is told to nobody else: the row is with those that name none. Una sees each by name."""
     hub, ids = quays
     drawn = {"board": {"group_by": field}, "lanes": {"kind": "board", "group_by": "status", "lanes": field},
              "chart": {"group_by": field}, "measured": {"kind": "chart", "group_by": field, "measure": "sum(hours)"},
@@ -177,13 +177,16 @@ def test_every_reference_to_a_record_out_of_reach_is_one_group_not_shown(quays, 
             if who == "una":
                 assert "Not shown" not in got and len(got) == 3, (name, got)
                 continue
-            assert got.pop("Not shown", None) == (3 if name == "measured" else 2), (name, got)
+            if field == "crew":
+                assert "Not shown" not in got and "Not shown" not in page, (name, got)
+            apart = "Not shown" if field == "sponsor" else "" if d["kind"] == "timeline" else "none"
+            assert got.pop(apart, None) == (3 if name == "measured" else 2), (name, got)
             assert len([k for k in got if k not in ("none", "")]) == rest, (name, got)
-            assert not tells and "Not shown" in page, (name, tells)
+            assert not tells and ("Not shown" in page) == (field == "sponsor"), (name, tells)
     for kind in ("table", "list", "tree", "board"):
         d = shown(hub, "kit", kind, where=where, columns=["what", field])
         cells = [d["value"](r, field) for r in d.get("rows") or [r for g in d["groups"].values() for r in g]]
-        assert cells.count("Not shown") == 2 and not any(ids[x] in str(c) for x in CLOSED[field] for c in cells), (kind, cells)
+        assert cells.count("Not shown") == (2 if field == "sponsor" else 0) and not any(ids[x] in str(c) for x in CLOSED[field] for c in cells), (kind, cells)
     rows = [shown(hub, "una", "table", where=where, sort="on")["value"](hub.records.read(*ids[t].split("/")), field)
             for t in ("Fix the ladder", "Paint the bollards")]
     assert rows == [hub.labelled(hub.records.read(*ids[x].split("/")), short=True) for x in CLOSED[field]]
@@ -267,8 +270,8 @@ def test_how_far_along_a_bar_is_is_said_only_to_who_may_read_what_it_counts_by(q
 
 
 def test_a_list_exported_with_records_out_of_reach_imports_back_as_it_was(quays):
-    """A cell of several records says "Not shown" once, whoever else it names; an import leaves the field whose cell says so
-    as it is, and writes the others."""
+    """A cell names the records of it that the viewer may open and none of the others; an import leaves what was not shown in the field as it is, and
+    writes the others."""
     hub, ids = quays
     una, kit, rt = hub.member("una"), hub.member("kit"), hub.record_type("DockTask")
     ref = ids["Fix the ladder"]
@@ -276,10 +279,11 @@ def test_a_list_exported_with_records_out_of_reach_imports_back_as_it_was(quays)
     before = hub.records.read(*ref.split("/"))
     header, rows = ["id", "what", "crew", "helpers"], [[before["id"], "Mend the ladder", *(
         export.value_words(hub, kit, rt.field(n), before) for n in ("crew", "helpers"))]]
-    assert rows[0][2:] == ["Not shown", f"Not shown; Open crew ({ids['ours']})"]
+    assert rows[0][3].endswith(f"Open crew ({ids['ours']})")
+    assert not [x for x in ("Hull gang", "Night watch", ids["gang"], ids["watch"]) if x in str(rows[0][2:])]
     got = shown(hub, "kit", "table", columns=["what", "helpers"], sort="on")
     cell = [got["value"](r, "helpers") for r in got["rows"]][0]
-    assert cell.startswith("Not shown, ") and cell.endswith("Open crew") and cell.count("Not shown") == 1
+    assert cell.endswith(" Open crew") and "Not shown" not in cell and "," not in cell
     done = importer.run(hub, kit, {"type": "DockTask", "match": ["id"], "on_match": "update", "columns": {h: h for h in header}},
                         export.csv_bytes(header, rows))
     after = hub.records.read(*ref.split("/"))

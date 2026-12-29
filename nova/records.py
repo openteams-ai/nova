@@ -126,7 +126,7 @@ class RecordStore(Protocol):
 
 
 _AS_IT_IS = object()   # an argument not given, where None says something
-_SCOPE_COLUMNS = ("scope", "scope_members", "scope_roles", "scope_closed", "view_in")   # what ``scope_fn`` gives
+_SCOPE_COLUMNS = ("scope", "view_in")   # what ``scope_fn`` gives
 
 
 class LocalRecordStore:
@@ -326,9 +326,8 @@ class LocalRecordStore:
         return n
 
     def give_scopes(self, chunk: int = 500, types=None) -> int:
-        """Give every record of a scoped type (``types``: of these types only) its scope columns (``scope``, and a scope record's ``scope_members`` and
-        ``scope_closed``), in chunks, and take them off a record of a type that no longer has them. Scope records come
-        before what falls under them, and a part after its owner. Returns how many rows were written."""
+        """Give every record of a scoped type (``types``: of these types only) its ``scope`` column, in chunks, and take it off a record of a type
+        that no longer has one. Returns how many rows were written."""
         n = 0
 
         def put(row):

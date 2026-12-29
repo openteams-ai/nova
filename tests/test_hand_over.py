@@ -11,7 +11,7 @@ import secrets
 import pytest
 
 import defs
-from conftest import TEST_URI, M, set_access
+from conftest import TEST_URI, M, private_to, set_access
 from nova import cli, module_store, remarks
 from nova import pack as packmod
 from nova.handover import text_swap, value_swap
@@ -535,6 +535,7 @@ PRIVATE = {**ROOM, "members": {"field": "people", "restricted": "private"}, "fie
 
 @pytest.mark.parametrize("same", [False, True])
 def test_a_private_record_is_never_opened_by_giving_its_type_back(tmp_path, modules_dir, same):
+    """Whether the module's type says in its fields who sees a record too, or (as one does now, #682) leaves that to the record's limit."""
     if same:   # the module has private rooms too
         put(modules_dir / "rooms", "types", PRIVATE, NEW)
     h = started(tmp_path, {**PRIVATE, "summary": "A room of ours."})
@@ -543,18 +544,16 @@ def test_a_private_record_is_never_opened_by_giving_its_type_back(tmp_path, modu
     with pytest.raises((Denied, NotFound)):
         h.read_record(M(h, "kai"), ref)
     before = h.db.records.get(ref)
+    h, _ = hand_over(tmp_path, modules_dir, tmp_path / "own")
+    assert h.overlay_overrides() == [] and h.verify()["problems"] == []
+    now = h.db.records.get(ref)
+    assert private_to(h, ref) == (["lee"], []) and before["limit"] == now["limit"]
+    assert now["limits"]["see"]["why"] == (before["limits"]["see"]["why"] if same else "It was a private room.")
     if same:
-        h, _ = hand_over(tmp_path, modules_dir, tmp_path / "own")
-        assert h.overlay_overrides() == []
-    else:
-        with pytest.raises(Invalid) as exc:
-            hand_over(tmp_path, modules_dir, tmp_path / "own")
-        assert ["the rooms module's type Room does not say the same as the one in force here about who sees its records (members)" in p
-                for p in exc.value.problems] == [True]
-        h = Hub(tmp_path / "own")
-    assert h.db.records.get(ref) == before
+        assert now == before
     with pytest.raises((Denied, NotFound)):
         h.read_record(M(h, "kai"), ref)
+    assert h.read_record(M(h, "lee"), ref)["name"] == "Blue"
 
 
 def test_a_type_the_module_keeps_under_another_scheme_is_not_handed_over(tmp_path, modules_dir, state):

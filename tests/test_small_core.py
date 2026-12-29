@@ -182,7 +182,7 @@ def test_a_title_names_a_record_it_refers_to_only_to_a_reader_who_may_read_that_
     page = lambda who: app.handle("GET", app.record_href(f"Visit/{visit['id']}"),  # noqa: E731
                                   {"cookie": f"nova_as={who}", "sec-fetch-site": "same-origin"}, b"")[2].decode()
     assert SECRET in page("una")
-    assert SECRET not in page("bo") and "Visit about a record you may not read" in page("bo")
+    assert "Visit" in page("bo") and SECRET not in page("bo") and plan["id"] not in page("bo") and "you may not read" not in page("bo")   # nor that there is one
 
 
 def test_a_page_reads_each_record_its_titles_name_once(yard, monkeypatch):  # noqa: F811

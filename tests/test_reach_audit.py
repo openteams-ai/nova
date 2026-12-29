@@ -85,6 +85,7 @@ FUNCTIONS = {
                                                    "holding for them; nothing is returned",
     ("nova/seed_owner.py", "_hand_records"): "part of a seed's load, by the installer, before anyone can sign in: puts the new owner where a "
                                              "switched-off person was named; only the refs of what it changed come back",
+    ("nova/seed_owner.py", "_hand_limits"): "part of the same load: puts the new owner on each limit that named a switched-off person; only how many",
     ("nova/seed_owner.py", "_hand_assigned"): "part of the same load: the records of a switched-off person are the new owner's; only how many",
     ("nova/seed_owner.py", "_signed"): "part of the same load: which records a signature covers as they stand, for it to leave alone; only refs",
     ("nova/handover.py", "_rename_in_work"): "an overlay upgrade renames a workflow it hands over: it reads which workflow each "

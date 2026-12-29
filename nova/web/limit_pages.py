@@ -15,11 +15,12 @@ from .. import permission_lines, portal, schema, specifications
 from ..access_edit import EVERYONE
 from ..authz import IMPLIED
 from ..hub import Conflict, Denied, Invalid, NotFound, _and
-from ..limits import CHANGE, KINDS, SEE, Limit, Told
+from ..limits import CHANGE, KINDS, OWN_FIELDS, SEE, Limit, Told
 from ..permissions import LIST
 from .assets import ICONS
 
 e = html.escape
+AT_START = "_see"   # what the form of a new space calls who may see it
 SHOWN = 12   # how many names a sentence has before the rest are folded
 
 TITLE = "Who may see this"
@@ -56,7 +57,7 @@ class LimitPages:
         names = {r["id"]: r["name"] for r in self.hub.roles()}
         groups = sorted(((names.get(g, g), f"/records/UserGroup/{g}") for g in x.groups), key=lambda n: n[0].casefold())
         people = sorted(((self.member_name(m), self.member_href(m)) for m in x.people), key=lambda n: n[0].casefold())
-        return _and([f'<a href="{e(href)}">{e(name)}</a>' if links else name for name, href in (*groups, *people)])
+        return _and([f'<a href="{e(href)}">{e(name)}</a>' if links else name for name, href in (*groups, *people)]) or "nobody"
 
     def limit_on(self, x: Limit) -> str:
         """What a limit is on, as HTML: "the folder Contracts", its name a link; only what kind it is to a reader who may not open it."""
@@ -190,10 +191,9 @@ class LimitPages:
         return sorted({g for r in (rel, *IMPLIED.get(("scheme", rel), ())) for g in hub._groups_on(lists, r) if g not in gone})
 
     def _limit_groups(self, rt, rec: dict, act: str) -> list[str] | None:
-        """The groups that the permission specification lets do ``act`` here; None where more is asked than its lists (a view goes by its space, a
-        private space by its people)."""
+        """The groups that the permission specification lets do ``act`` here; None where more is asked than its lists (a view goes by its space)."""
         hub, reach = self.hub, self.reach_of(self.reader())
-        if rt.id == hub.view_type() or (hub.row_of(reach.scope_of(rec) or "") or {}).get("scope_closed"):
+        if rt.id == hub.view_type():
             return None
         return self.list_groups(act, hub.lists_for(rt.id, rec, reach), rt.id)
 
@@ -221,7 +221,8 @@ class LimitPages:
 
     def _limits_read(self, me: dict, rt, rec: dict, ref: str, told: Told) -> str:
         """The panel of someone who may not change the limits: who may, and why they may not say so."""
-        rows = "".join(f"<tr><th>{LEGEND[k]}</th><td><p>{self.limit_who(x, links=True) if x else e(self._limit_everyone(rt, rec, k, told))}</p>{self._limit_by(x)}</td></tr>"
+        rows = "".join(f"<tr><th>{LEGEND[k]}</th><td><p>{self.limit_who(x, links=True) if x else e(self._limit_everyone(rt, rec, k, told))}</p>"
+                       f'{f'<p class="muted">{e(OWN_FIELDS)}</p>' if k == SEE and told.by_fields else self._limit_by(x)}</td></tr>'
                        for k, x in ((SEE, told.see), (CHANGE, told.change)))
         return (f'<table class="kv">{rows}</table><p class="muted">{self._limit_not_yours(me, rt, rec, ref)}</p>{self._limit_under(me, rec)}'
                 f'<div class="filters"><a class="btn secondary" href="{e(self.record_href(ref))}" data-modal-close>Close</a></div>')
@@ -238,16 +239,18 @@ class LimitPages:
         return f"Nobody may limit {what} yet: {self._limit_spec(me, rec)} has no group on that list." if groups == [] else f"You can’t change this: you may not limit {what}."
 
     # ------------------------------------------------------------------------------------------ the form
-    @staticmethod
-    def _limits_asked(f: dict) -> dict:
+    def _limits_asked(self, f: dict, told: Told) -> dict:
         """What the form says: for each kind the people and groups it is to be limited to, or None for everyone; the limits it was filled in
-        over (``seen``); the reason."""
+        over (``seen``); the reason. Who may see a record whose own fields say it is not asked, so it stays as it is."""
         def listed(name: str) -> list[str]:
             v = f.get(name) or []
             return list(dict.fromkeys(str(x) for x in (v if isinstance(v, list) else [v])))
         who = {k: None if f.get(f"{k}_who") != "some" else
                (tuple(x[7:] for x in listed(k) if x.startswith("member:")), tuple(x[6:] for x in listed(k) if x.startswith("group:"))) for k in KINDS}
-        return {"who": who, "picked": {k: set(listed(k)) for k in KINDS}, "seen": {k: str(f.get(f"{k}_seen") or "") for k in KINDS},
+        seen = {k: str(f.get(f"{k}_seen") or "") for k in KINDS}
+        if told.by_fields:
+            who[SEE], seen[SEE] = self._limits_now(told)[SEE], told.see.at if told.see else ""
+        return {"who": who, "picked": {k: set(listed(k)) for k in KINDS}, "seen": seen,
                 "why": " ".join(str(f.get("why") or "").split()), "told": str(f.get("told") or "")}
 
     @staticmethod
@@ -325,31 +328,54 @@ class LimitPages:
                 out.append(m["name"])
         return sorted(out, key=str.casefold)
 
-    def _limit_form(self, me: dict, rt, rec: dict, ref: str, told: Told, asked: dict | None, error: Exception | None, look: bool, back: str) -> str:
-        hub, now = self.hub, self._limits_now(told)
-        who = asked["who"] if asked else now
-        parts, fine = self._limit_told(rec, me, ref, told, who)
+    def _limit_choice(self, name: str, everyone: str, some: bool, on: set[str]) -> str:
+        """Everyone, or only the people and groups that are ticked (``on``: ``member:<id>`` and ``group:<id>``), as the fields ``<name>_who`` and ``<name>``."""
+        hub = self.hub
         people = [m for m in hub.members("person") if m["status"] == "active"]
         here = {m["id"] for m in people}
         groups = sorted((g for g in hub.roles() if g["id"] != EVERYONE), key=lambda r: r["name"].casefold())
+        off = sorted(x for x in on if x.startswith("member:") and x[7:] not in here)   # (switched off, and still on it)
 
-        def row(k: str, value: str, name: str, about: str, on: set) -> str:
-            return (f'<label class="radio multi" data-pick-row="{e(name)}" data-pick-about="{about}"><input type="checkbox" name="{k}" '
-                    f'value="{e(value)}"{" checked" if value in on else ""}>{e(name)}{f" <small>{about}</small>" if about else ""}</label>')
+        def row(value: str, words: str, about: str = "") -> str:
+            return (f'<label class="radio multi" data-pick-row="{e(words)}" data-pick-about="{about}"><input type="checkbox" name="{name}" '
+                    f'value="{e(value)}"{" checked" if value in on else ""}>{e(words)}{f" <small>{about}</small>" if about else ""}</label>')
 
-        def radio(k: str, value: str, words: str, yes: bool) -> str:
-            return f'<label class="radio"><input type="radio" name="{k}_who" value="{value}"{" checked" if yes else ""}>{e(words)}</label>'
+        def radio(value: str, words: str, yes: bool) -> str:
+            return f'<label class="radio"><input type="radio" name="{name}_who" value="{value}"{" checked" if yes else ""}>{e(words)}</label>'
+        rows = "".join([*(row(f"group:{g['id']}", g["name"], "group") for g in groups), *(row(f"member:{m['id']}", m["name"]) for m in people),
+                        *(row(x, self.member_name(x[7:]), "switched off") for x in off)])
+        return (f'{radio("everyone", everyone, not some)}{radio("some", "Only these people and groups", some)}'
+                f'<div class="limit-who"><div class="pick-from" data-pick-list="People and groups" data-pick-hint="Search by name">{rows}</div></div>')
+
+    # ------------------------------------------------------------------------------------------ a space that is made private
+    def limit_at_start(self, me: dict, rt, asked: dict | None) -> str:
+        """In the form of a new space: who may see it, everyone or only some, which is its limit from the moment it is made. ``asked``: what a
+        refused form said (``limit_asked``). Nothing where the type's own fields say it, or for a type that is no space."""
+        if not self.hub.limited_as_made(rt):
+            return ""
+        some, on = (asked["some"], asked["on"]) if asked else (False, {f"member:{me['id']}"})   # (whoever makes it has to be on it)
+        return (f'<div class="limits"><fieldset class="choices limit-kind"><legend>{LEGEND[SEE]}</legend>'
+                f'{self._limit_choice(AT_START, f"Everyone who may see {self._lower(rt.plural)}", some, on)}<small>{COVERS[SEE]}</small></fieldset></div>')
+
+    @staticmethod
+    def limit_asked(f: dict) -> dict:
+        """What the form of a new space says of who may see it."""
+        v = f.get(AT_START) or []
+        return {"some": f.get(f"{AT_START}_who") == "some", "on": {str(x) for x in (v if isinstance(v, list) else [v])}}
+
+    def _limit_form(self, me: dict, rt, rec: dict, ref: str, told: Told, asked: dict | None, error: Exception | None, look: bool, back: str) -> str:
+        now = self._limits_now(told)
+        who = asked["who"] if asked else now
+        parts, fine = self._limit_told(rec, me, ref, told, who)
 
         def question(k: str) -> str:
             limit, some = getattr(told, k), who[k] is not None
+            if k == SEE and told.by_fields:
+                return (f'<fieldset class="limit-kind"><legend>{LEGEND[k]}</legend><p>{self.limit_who(limit, links=True) if limit else e(self._limit_everyone(rt, rec, k, told))}</p>'
+                        f'<p class="muted">{e(OWN_FIELDS)}</p></fieldset>')
             on = asked["picked"][k] if asked else {f"member:{me['id']}"} if limit is None else \
                 {*(f"member:{m}" for m in limit.people), *(f"group:{g}" for g in limit.groups)}   # (whoever limits it has to be on it)
-            off = sorted(x for x in on if x.startswith("member:") and x[7:] not in here)   # (switched off, and still on it)
-            rows = "".join([*(row(k, f"group:{g['id']}", g["name"], "group", on) for g in groups), *(row(k, f"member:{m['id']}", m["name"], "", on) for m in people),
-                            *(row(k, x, self.member_name(x[7:]), "switched off", on) for x in off)])
-            return (f'<fieldset class="choices limit-kind"><legend>{LEGEND[k]}</legend>'
-                    f'{radio(k, "everyone", self._limit_everyone(rt, rec, k, told), not some)}{radio(k, "some", "Only these people and groups", some)}'
-                    f'<div class="limit-who"><div class="pick-from" data-pick-list="People and groups" data-pick-hint="Search by name">{rows}</div></div>'
+            return (f'<fieldset class="choices limit-kind"><legend>{LEGEND[k]}</legend>{self._limit_choice(k, self._limit_everyone(rt, rec, k, told), some, on)}'
                     f'<input type="hidden" name="{k}_seen" value="{e(limit.at if limit else "")}">'
                     f'<div data-told-part="{k}">{parts[k]}</div><small>{COVERS[k]}</small>{self._limit_by(limit)}</fieldset>')
         err = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if error is not None else (
@@ -372,7 +398,7 @@ class LimitPages:
         told = hub.limits_told(me, ref, reach=self.reach_of(me))
         if not told.may:
             raise Denied("you may not limit this record")
-        parts, _ = self._limit_told(rec, me, ref, told, self._limits_asked(self.form(req))["who"])
+        parts, _ = self._limit_told(rec, me, ref, told, self._limits_asked(self.form(req), told)["who"])
         return "".join(f'<div data-told-part="{k}">{v}</div>' for k, v in parts.items())
 
     def post_limits(self, req, rtype, rid):
@@ -383,7 +409,8 @@ class LimitPages:
         ref = hub.resolve_ref(f"{rtype}/{rid}") or f"{rtype}/{rid}"
         back = self.safe_back(f.get("_back"))
         req = {**req, "query": {**req["query"], "_back": back}}
-        asked, told = self._limits_asked(f), hub.limits_told(me, ref, reach=self.reach_of(me))
+        told = hub.limits_told(me, ref, reach=self.reach_of(me))
+        asked = self._limits_asked(f, told)
         again = lambda code, **k: Rendered(code, self.page_limits(req, rtype, rid, asked=asked, **k))   # noqa: E731
         if any(asked["seen"][k] != (x.at if (x := getattr(told, k)) else "") for k in KINDS):
             raise again(409, error=Conflict(self._limits_since(told, asked["seen"])))

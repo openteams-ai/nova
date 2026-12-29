@@ -28,7 +28,7 @@ HERE = Path(__file__).parent / "packs"
 OPEN = {"id": "Crew", "key": "CRW", "label": "Crew", "plural": "Crews", "scheme": "crews", "title": "{name}",
         "field": [{"name": "name", "required": True}, {"name": "people", "type": "member", "list": True}]}
 MEMBERS = {**OPEN, "members": {"field": "people"}}
-AT_FIRST = {"Space": "people", "SpacePicture": "owned_by"}   # the types under a scope that every organization has
+AT_FIRST = {"Space": "id", "SpacePicture": "owned_by"}   # the types under a scope that every organization has
 SHIFT = {"id": "Shift", "key": "SHF", "label": "Shift", "plural": "Shifts", "scheme": "crews", "title": "{name}",
          "field": [{"name": "name", "required": True}]}
 SCHEME = {"schemes": [{"id": "crews", "name": "Crews", "record_types": []}]}

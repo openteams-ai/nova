@@ -178,8 +178,8 @@ SHAPES = {
     # other parts, {part: {field: [...]}}; aside: why it was put aside with its module; before: {version, of, wrote}, what an
     # upgrade to version ``of`` wrote and the version before; waiting: why it could not be written yet
     "shipped_records": ('"Type/id"', "module version text took content added aside before waiting limited at"),
-    "records": ('"Type/id"', "type id key kn workflow assignee reporter number number_of subject scope scope_members scope_roles scope_closed view_in data "
-                             # limits: who may see and who may change it, {see|change: {people groups by at why}}; limit: the nearest limit on
+    "records": ('"Type/id"', "type id key kn workflow assignee reporter number number_of subject scope view_in data "
+                             # limits: who may see and who may change it, {see|change: {people groups by at why opened}}; limit: the nearest limit on
                              # seeing at or above it; limit_above: of a limited one, those above it (nova/limits.py)
                              "limits limit limit_above "
                              "version updated_at words search_parts ix by_model links_kept"),   # links_kept: a deleted one's links made by hand
@@ -267,9 +267,7 @@ INDEXES = {
     "tuples": ["subject", "object"],
     "records": [("type", "updated_at"), ("subject", "updated_at"), "updated_at", ("type", "ix"),
                 ("scope", "updated_at"),   # what falls under a scope record (nova/reach.py): a list a member reaches
-                "scope_members",           # the scope records a member is in: one indexed read per scope type
                 {"fields": ["view_in"], "partial": {"view_in": {"$exists": True}}},   # a view's space, "-" for none (nova/view_records.py): only views have it
-                "scope_roles",             # the scope records that list a role of the member's
                 ("limit", "updated_at"),   # the nearest limit on seeing at or above it (nova/limits.py): a list a member reaches
                 *({"fields": [f"limits.{x}"], "partial": {f"limits.{x}": {"$exists": True}}}   # who is on one, and whether there is any
                   for x in ("see.people", "see.groups", "see.at", "change.at")),

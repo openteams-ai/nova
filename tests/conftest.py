@@ -1107,6 +1107,20 @@ def at_a_page(monkeypatch):
     monkeypatch.setattr(acting._HERE, "ids", _Whoever(), raising=False)
 
 
+def private(hub, space, people=(), groups=()):
+    """A space (its record, or its reference) that only these people (member ids) and groups may see, with what is kept in it: a limit on
+    who may see it (``nova/limits.py``), as whoever edits the space sets on its page. Returns the space as it was given."""
+    where = space if isinstance(space, str) else f"{space['resourceType']}/{space['id']}"
+    hub.write_limit({"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}, where, "see", people, groups)
+    return space
+
+
+def private_to(hub, space) -> tuple[list[str], list[str]] | None:
+    """The people and the groups who alone may see a space (its record, or its reference); None: whoever may see spaces."""
+    on = (hub.db.records.get(space if isinstance(space, str) else f"{space['resourceType']}/{space['id']}").get("limits") or {}).get("see")
+    return on and (sorted(on["people"]), sorted(on["groups"]))
+
+
 def set_access(hub, wid, *, start=None, exits=None, by="rana", approved_by="amara"):
     """Say who may start workflow ``wid`` (``start``: a list of group ids) and who takes each exit (``exits``: an edge id to
     its list of group ids), as the organization does: ``by`` proposes the lists, another policy owner approves them. For a
@@ -1150,7 +1164,7 @@ def remove_module(hub, actor, name, reason=""):
 def a_document_space(hub) -> str:
     """The reference (``Space/<id>``) of a space for a controlled document to be kept in: the first open one
     there is (a private space, such as a team's records, is not everyone's), or one made."""
-    found = [sp for sp in hub.records.search("Space", limit=None) if not sp.get("private")][:1]
+    found = [sp for sp in hub.records.search("Space", limit=None) if not hub.db.records.get(f"Space/{sp['id']}").get("limit")][:1]
     if found:
         return f"Space/{found[0]['id']}"
     made = hub.create_record({"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}, "Space",

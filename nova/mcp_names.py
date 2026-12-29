@@ -161,7 +161,7 @@ class Names:
             raise NotFound(f"there is no {scope}")
 
         def bound(f):
-            return {**f, **({"_reach_of" if f.get("form_default") == "me" else "_team_of": scope} if scope else {}),
+            return {**f, **({"_team_of": scope} if scope and f.get("form_default") != "me" else {}),   # (who raised it is given no work)
                     **({"_opens": {**rec, "resourceType": rt.id}} if limits.in_use(self.hub) else {})}
         for f in people:
             now = [x for v in schema.get(before or {}, f["path"]) for x in (v if isinstance(v, list) else [v])]

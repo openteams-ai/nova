@@ -18,6 +18,11 @@ those above it too, so a list, a number and a search ask the database once (``no
 setting or lifting one, and moving a record, marks what is under it anew in the same transaction (:func:`mark`), what was deleted too.
 What it is kept under (:func:`kept_under`) is what owns it and what it sits under in its tree, both where they are two.
 
+**A type whose own fields say it** (``[members]``: which field lists the people in a record, which lists groups, which says that it is closed to the
+others) goes on saying it there. The limit on seeing of such a record is what its fields come to (:func:`said`): written with every version of the record
+(:meth:`LimitsMixin.limit_as_said`), and never set, changed or lifted otherwise. When the type no longer says so, the limits stay as they are and are
+the records' own from then on (:meth:`LimitsMixin._limits_as_said`): so a private space became a space with a limit.
+
 **Who.** ``Hub.may(member, "limit", record)`` says who may: someone on the Limit list that holds for the record, who may also open and change
 it. Only a person: no agent, no chat and no automation. No second person is asked. And they do it themselves, signed in on a page of Nova's
 (``acting.is_at_a_page``): not a token of theirs, no tool, no own action, no workflow and no import does it in their name.
@@ -41,8 +46,11 @@ NEVER = "Nova keeps this record itself, or it is part of Setup, which everybody 
 COLUMNS = ["type", "limit", "limit_above", "limits"]   # what a record's row says of limits
 OWN_KEYS = frozenset(COLUMNS) - {"type"}
 AT_A_PAGE = "A limit is set, changed and lifted by a person who is signed in on a page of Nova's: not with a token, by a tool, an import or an automation."
+OWN_FIELDS = "Its own fields say who may see it: change them there."
+SAID = "limits_said"   # setting: the types whose records say in their fields who may see them, and in which, as it was last made limits of
 EVENTS = ("limit.set", "limit.changed", "limit.lifted", "limit.opened")
 EVER = "limits_ever_set"   # the setting that says whether anybody has set a limit here (:func:`ever`); absent, it is not known
+NOVA = {"id": "hub", "kind": "automation", "name": "Nova"}
 SEVERAL = "+"   # what a mark of more than one limit begins with: no type's id does, so they are next to each other in the index
 
 
@@ -67,13 +75,15 @@ class Told:
     on something the reader may open. ``above_unnamed``: how many more there are, on something they may not open (its type is closed to
     them): say that there is one, never on what. ``people``: the ids of the people who can see the record now, by the specification
     and by every limit on it: for "Limited to 4 people"; None when no limit holds for it, so everyone the specification lets in.
-    ``may``: whether the reader may set, change and lift its limits, so the panel is theirs to change."""
+    ``may``: whether the reader may set, change and lift its limits, so the panel is theirs to change. ``by_fields``: the record's own fields say
+    who may see it (:data:`OWN_FIELDS`), so the limit on seeing is not theirs to change there."""
     see: Limit | None = None
     change: Limit | None = None
     above: tuple[Limit, ...] = ()
     above_unnamed: int = 0
     people: frozenset[str] | None = None
     may: bool = False
+    by_fields: bool = False
 
     @property
     def limited(self) -> bool:
@@ -165,6 +175,30 @@ def mark_for(over: tuple[str, ...], of: Callable[[str], tuple[str, ...]]) -> str
     return nearest or SEVERAL + " ".join(sorted(r for r in over if not any(o != r and r in of(o) for o in over)))
 
 
+def said(hub, rec: dict) -> dict[str, list[str]] | None:
+    """Who may see a record by its own fields, where its type says that they say it (``[members]``): ``{"people", "groups"}``, the groups that are in
+    every record of the type among them. None: it is open, or its type says nothing of it."""
+    from .reach import plan_of
+    return _said_by(plan_of(hub).scopes.get(rec.get("resourceType") or ""), rec)
+
+
+def _said_by(m, rec: dict) -> dict[str, list[str]] | None:
+    from .reach import _ids, _words
+    if m is None or m.restricted_path and schema.first(rec, m.restricted_path) is not True:
+        return None
+    return {"people": _ids(rec, m.path), "groups": list(dict.fromkeys([*_words(rec, m.roles_path), *m.override]))}
+
+
+def not_as_fields_say(hub, rt) -> list[str]:
+    """The records of a type, as this version of it reads them, that are limited to others than their own fields say (``rt.members``)."""
+    m, out = rt.members, []
+    for row in hub.db.records.find({"type": rt.id, f"limits.{SEE}.at": {"$exists": True}}, sort=[("_id", 1)], fields=["data", "limits"]):
+        now, want = row["limits"][SEE], _said_by(m, row["data"])
+        if want is None or any(set(now[k]) != set(want[k]) for k in ("people", "groups")):
+            out.append(row["_id"])
+    return out
+
+
 def above(hub, marks: Iterable[str], own: str) -> list[tuple[str, dict]]:
     """The limits on seeing that these marks stand for, each with the record it is on: the one on ``own`` first, then the nearest first."""
     rows: dict[str, dict] = {}
@@ -175,13 +209,13 @@ def above(hub, marks: Iterable[str], own: str) -> list[tuple[str, dict]]:
 
 
 def _paths(hub) -> dict[str, tuple[str, ...]]:
-    """Of each type, where its records say what they are kept under: what owns it, what it sits under in its tree, and the scope it names."""
-    from .reach import plan_of
-
+    """Of each type, where its records say what they are kept under: what owns it, what it sits under in its tree, and the record whose
+    access it says it shares (``[access]``), also where that one's type says nothing of who is in it."""
     def work():
-        plan, out = plan_of(hub), {}
+        out = {}
         for t, rt in hub.record_types_for_reading().items():
-            said = ("space",) if rt.is_a(schema.VIEW_BASE) else ((rt.owner or {}).get("path"), rt.parent, (plan.access.get(t) or {}).get("path"))
+            shares = rt.field(rt.access) if rt.access else None
+            said = ("space",) if rt.is_a(schema.VIEW_BASE) else ((rt.owner or {}).get("path"), rt.parent, (shares or {}).get("path"))
             if paths := tuple(dict.fromkeys(p for p in said if p)):
                 out[t] = paths
         return out
@@ -425,9 +459,11 @@ class LimitsMixin:
           "You may not change this record, so you may not limit it";
         * what it is on: :data:`NEVER`;
         * who is on it: "Name at least one person or group", "There is nobody here by the id ...", "There is no group ...",
-          "Nobody on it can sign in", "You are not on it yourself: you would no longer open it" (for :data:`CHANGE`: "... no longer change it")."""
+          "Nobody on it can sign in", "You are not on it yourself: you would no longer open it" (for :data:`CHANGE`: "... no longer change it").
+
+        Before these, for a limit on seeing of a record whose own fields say it: :data:`OWN_FIELDS`."""
         ref, rec = self._limited_record(member, ref)
-        why = self._may_not_limit(member, ref, rec)
+        why = self._may_not_limit(member, ref, rec) or (OWN_FIELDS if kind == SEE and self.fields_say_who(ref) else None)
         return [why] if why else self._limit_problems(member, kind, *_cleaned(people, groups))
 
     def set_limit(self, member: dict, ref: str, kind: str, people=(), groups=(), why: str = "", *, seen: str | None = None) -> Limit:
@@ -469,10 +505,12 @@ class LimitsMixin:
                 self._view_column(ref)
             self.track.append(actor, "limit.lifted", ref, cause=cause, data={"kind": kind, "people": [], "groups": [], "was": _who(now), "why": _why(why)})
 
-    def write_limit(self, actor: dict, ref: str, kind: str, people, groups, why: str = "", *, cause: int | None = None) -> Limit:
+    def write_limit(self, actor: dict, ref: str, kind: str, people, groups, why: str = "", *, cause: int | None = None, opened: Iterable[str] = (),
+                    back: bool = True) -> Limit:
         """Write a limit on ``ref`` with its marks and its event, and ask nobody: for :meth:`set_limit`, which has, and for what decides by
-        itself who may (an update that makes one of what said it before, a space that is made limited). Never on what :meth:`never_limited`
-        names, whoever asks."""
+        itself who may (what a record's own fields say, a space that is made limited). Never on what :meth:`never_limited`
+        names, whoever asks. ``opened``: those of the people whom the organization's owner put on it (:meth:`open_limit`). ``back``: the open work of
+        whoever is kept out goes back to its group; False where the caller gives it to somebody itself (``nova/seed_owner.py``)."""
         from .hub import Invalid, NotFound
         assert kind in KINDS, kind
         if self.never_limited(self.record_type_for_reading(ref.partition("/")[0])):
@@ -483,7 +521,7 @@ class LimitsMixin:
             if row is None:
                 raise NotFound(f"there is no {ref}")
             was = (row.get("limits") or {}).get(kind)
-            now = {"people": people, "groups": groups, "by": actor["id"], "at": stamped(), "why": _why(why)}
+            now = {"people": people, "groups": groups, "by": actor["id"], "at": stamped(), "why": _why(why), **({"opened": list(opened)} if opened else {})}
             lost = self._ids_on(was) - self._ids_on(now) if was else None   # (None: anybody who was let in till now)
             _first_one(self)
             self.db.records.update({"_id": ref}, {"$set": {f"limits.{kind}": now}})
@@ -492,9 +530,27 @@ class LimitsMixin:
                 self._view_column(ref)
             seq = self.track.append(actor, "limit.changed" if was else "limit.set", ref, cause=cause, data={
                 "kind": kind, **_who(now), **({"was": _who(was)} if was else {}), "why": now["why"]})
-            if lost is None or lost:
+            if back and (lost is None or lost):
                 self.work_goes_back(actor, covered(self, [ref]) if kind == SEE else {ref}, kind=kind, only=lost, cause=seq)
         return _limit(ref, kind, now)
+
+    def limited_as_made(self, rt) -> bool:
+        """Whether a record of the type may be limited as it is made: a space, which holds nothing yet that somebody could be kept from."""
+        return bool(rt.space) and not self.fields_say_who(rt.id) and not self.never_limited(rt)
+
+    def _limit_as_made(self, member: dict, rt, on: list[str]) -> tuple[list[str], list[str]]:
+        """The people and groups that a space which a person makes is limited to from the start, or refused as :meth:`set_limit` refuses them, and by them alone
+        and on a page, as there. It asks for no more than to make one: who may see it is part of what they say of it."""
+        from .hub import Denied, Invalid
+        if not self.limited_as_made(rt):
+            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} is limited on its page, once it is made")
+        if member.get("kind") != "person" or acting.is_model(member):
+            raise Denied("Only a person limits a record: no agent, no chat and no automation does.")
+        self._at_a_page_only(member, rt.id)
+        people, groups = _cleaned(*([x.partition(":")[2] for x in on if x.startswith(f"{k}:")] for k in ("member", "group")))
+        if problems := self._limit_problems(member, SEE, people, groups):
+            raise Invalid("the limit has problems: " + "; ".join(problems), problems)
+        return people, groups
 
     def never_limited(self, rt) -> bool:
         """Whether records of the type have no limit, whoever asks: those Nova keeps itself (the members', the definitions'), the space Setup and
@@ -522,6 +578,8 @@ class LimitsMixin:
         if why := self._may_not_limit(member, ref, rec):
             self.db.surviving(lambda: self.track.append(member, "access.denied", ref, data={"relation": "limiter", "what": "limit this record"}))
             raise Denied(why)
+        if kind == SEE and self.fields_say_who(ref):
+            raise Invalid(OWN_FIELDS)
         if writes:
             self._at_a_page_only(member, ref)
         now = ((self.db.records.get(ref) or {}).get("limits") or {}).get(kind)
@@ -590,17 +648,17 @@ class LimitsMixin:
         """Whether there may be somebody who can't open a record they may read the type of: a type falls under a scope, or something is limited."""
         return bool(self.scoped_types()) or in_use(self)
 
-    def limited_groups_beyond(self, actor: dict) -> set[str]:
+    def limited_groups_beyond(self, actor: dict | None) -> set[str]:
         """The groups that a limit of either kind names on a record ``actor`` may not open, or, for one on changing it, may not change by
-        that limit: whoever is given one of them can do there what ``actor`` can't (``Hub.beyond_roles``)."""
-        out = set()
+        that limit: whoever is given one of them can do there what ``actor`` can't (``Hub.beyond_roles``). None: those that any limit names."""
+        out: set[str] = set()
         if not ever(self):
             return out
         reach = self.reach(actor)
         for kind in KINDS:
             for row in self.db.records.find({f"limits.{kind}.at": {"$exists": True}}, fields=["limits"]):
                 named = set(row["limits"][kind]["groups"])
-                if named - out and (reach.keeps_from(row["_id"]) or not reach.is_on(row["limits"][kind])):
+                if named - out and (not reach.is_on(row["limits"][kind]) or reach.keeps_from(row["_id"])):
                     out |= named
         return out
 
@@ -629,7 +687,8 @@ class LimitsMixin:
         told = [(on, x) for on, x in over if self.may(member, "view", on, reach=reach) and not self.kept_from(member, on, reach=reach)]
         return Told(see=_limit(ref, SEE, own[SEE]) if own.get(SEE) else None, change=_limit(ref, CHANGE, own[CHANGE]) if own.get(CHANGE) else None,
                     above=tuple(_limit(on, SEE, x) for on, x in told), above_unnamed=len(over) - len(told),
-                    people=self._who_sees(rec, [x for _, x in every]) if every else None, may=self._may_not_limit(member, ref, rec) is None)
+                    people=self._who_sees(rec, [x for _, x in every]) if every else None, may=self._may_not_limit(member, ref, rec) is None,
+                    by_fields=self.fields_say_who(ref))
 
     def _who_sees(self, rec: dict, limits: list[dict]) -> frozenset[str]:
         """The people who can see a record that these limits hold for: on each of them, and let in by everything else that is asked."""
@@ -683,7 +742,8 @@ class LimitsMixin:
     def open_limit(self, member: dict, ref: str, kind: str, person: str, why: str) -> Limit:
         """The owner puts one ``person`` who can sign in (themselves, or anyone) on a limit in :meth:`stuck_limits`, beside those on it.
         ``Denied`` for anyone but the owner at a page, and as long as somebody on it can sign in; ``Invalid`` without a reason. It is in the
-        record's History, and the policy owners get a notice, which names the type and the key, not the record."""
+        record's History, and the policy owners get a notice, which names the type and the key, not the record. Where the record's own fields say who
+        may see it, they are on it until these name somebody who can sign in (:meth:`_as_fields_say`)."""
         from .hub import Denied, Invalid
         if not self._may_open_limits(member):
             self.db.surviving(lambda: self.track.append(member, "access.denied", ref, data={"what": "put somebody on a limit"}))
@@ -699,7 +759,8 @@ class LimitsMixin:
             who = self.db.members.get(person)
             if who is None or who.get("kind", "person") != "person" or who.get("status") != "active":
                 raise Invalid("Name one person who can sign in.")
-            new = {**now, "people": [*now["people"], *([person] if person not in now["people"] else [])], "by": member["id"], "at": stamped(), "why": _why(why)}
+            new = {**now, "people": [*now["people"], *([person] if person not in now["people"] else [])], "by": member["id"], "at": stamped(), "why": _why(why),
+                   **({"opened": [*now.get("opened", ()), person]} if kind == SEE and self.fields_say_who(row["_id"]) else {})}
             self.db.records.update({"_id": row["_id"]}, {"$set": {f"limits.{kind}": new}})
             seq = self.track.append(member, "limit.opened", row["_id"], data={"kind": kind, "person": person, "why": new["why"]})
             what = f"{self._label_of(row['type'])}{' ' + row['key'] if row.get('key') else ''}"
@@ -713,6 +774,101 @@ class LimitsMixin:
     def _names_on(self, limit: dict) -> tuple[str, ...]:
         ids = {*limit["people"], *(sub.removeprefix("member:") for g in limit["groups"] for (_, _, sub) in self.authz.read(obj=f"group:{g}", relation="member"))}
         return tuple(sorted(m.get("name") or m["_id"] for m in self.db.members.find({"_id": {"$in": sorted(ids)}}, fields=["name"])))
+
+    # ------------------------------------------------------------------ what a record's own fields say
+    def fields_say_who(self, ref: str) -> bool:
+        """Whether the fields of a record of this type (a ``Type/id``, or a type) say who may see it (``[members]``)."""
+        from .reach import plan_of
+        return bool(plan_of(self).scopes.get(ref.partition("/")[0]))
+
+    def _as_fields_say(self, row: dict) -> dict | None:
+        """The limit on seeing that a record is to have by its own fields: ``{"people", "groups"}``, or None. Whoever the organization's owner put on it
+        is on it (``opened``) until the fields name somebody who can sign in. One that was set on its page before it could only be set by the fields
+        (``until``: what they said then) stays as it is until they say something else."""
+        want, now = said(self, row["data"]), (row.get("limits") or {}).get(SEE) or {}
+        if "until" in now and _alike(now["until"], want):
+            return now
+        opened = now.get("opened")
+        if want is None or not opened or self._can_sign_in(want):
+            return want
+        return {**want, "people": list(dict.fromkeys([*want["people"], *opened])), "opened": opened}
+
+    def limit_as_said(self, actor: dict, rec: dict, *, cause: int | None = None, back: bool = True) -> None:
+        """A version of a record was written whose own fields say who may see it: its limit on seeing is what they come to now. In the transaction of
+        the write, by whoever wrote it. Nothing for a record of any other type. ``back``: as :meth:`write_limit` has it."""
+        if not self.fields_say_who(rec["resourceType"]):
+            return
+        ref = f"{rec['resourceType']}/{rec['id']}"
+        row = self.db.records.get(ref)
+        want, now = self._as_fields_say(row), (row.get("limits") or {}).get(SEE)
+        if want is None:
+            self.take_limit_off(actor, ref, SEE, cause=cause)
+        elif not _alike(now, want):
+            self.write_limit(actor, ref, SEE, want["people"], want["groups"], cause=cause, opened=want.get("opened", ()), back=back)
+
+    def _limits_as_said(self) -> None:
+        """The limits that records have by their own fields are what the types in force make of these, whatever the types said before. A type that
+        names such fields: its records are limited to who is in them, in every state and also when they were deleted. One that no longer does: its
+        records stay limited to the same people and groups, and that is a limit of theirs like any other. Who may see what is as it was either way.
+
+        In the transaction that puts the types in force, or as Nova opens. The first time, Nova itself went by the fields before: nobody is newly kept
+        out, so no work goes back to anybody."""
+        from .reach import plan_of
+        now = {t: [m.path, m.restricted_path, m.roles_path, sorted(m.override)] for t, m in sorted(plan_of(self).scopes.items()) if m}
+        was, names, here = self.db.get_setting(SAID), self.type_renames(), self.record_types()
+        before = {names.get(t, t): v for t, v in (was or {}).items()}
+        now.update({t: v for t, v in before.items() if t not in here})   # (one that is not in force now says nothing else)
+        if was == now:
+            return
+        with self.db:
+            for t in sorted(before.keys() - now.keys()):
+                self._limits_of_their_own(t)
+            changed = [ref for t in now if before.get(t) != now[t] for ref in self._limit_all_as_said(t, first=was is None)]
+            if changed:
+                mark(self, changed)
+            self.db.set_setting(SAID, now)
+            if changed and was is not None:
+                self.work_goes_back(NOVA, covered(self, changed))
+
+    def _limit_all_as_said(self, t: str, first: bool = False) -> list[str]:
+        """Give every record of the type the limit on seeing that its fields say, or none, without the marks. Returns those that had another. ``first``:
+        till now somebody had to be let in by the fields and by the limit that was set beside them, so only who is on both is on the one there is now."""
+        out = []
+        for row in self.db.records.find({"type": t}, sort=[("_id", 1)], fields=["data", "limits"]):
+            want, now = self._as_fields_say(row), (row.get("limits") or {}).get(SEE)
+            if want is None and not now or want is not None and _alike(now, want):
+                continue
+            if not out:
+                _first_one(self)
+            out.append(row["_id"])
+            put = want and {**want, "by": NOVA["id"], "at": stamped(), "why": ""}
+            if first and now:
+                put = {**now, "until": want} if want is None else {**self._on_both(want, now), "by": NOVA["id"], "at": stamped(), "why": now["why"], "until": want}
+            self.db.records.update({"_id": row["_id"]}, {"$set": {f"limits.{SEE}": put}} if put else {"$unset": {f"limits.{SEE}": ""}})
+            if not (put and now and _alike(put, now)):
+                self.track.append(NOVA, "limit.changed" if put and now else "limit.set" if put else "limit.lifted", row["_id"], data={
+                    "kind": SEE, **_who(put or {"people": [], "groups": []}), **({"was": _who(now)} if now else {}), "why": (put or {}).get("why", "")})
+        return out
+
+    def _on_both(self, a: dict, b: dict) -> dict:
+        """The people and groups of one limit that lets in who is on both of these: each group that is on both, and by name whoever else is on each of them,
+        by name or by a group, as the groups are now."""
+        groups = [g for g in a["groups"] if g in b["groups"]]
+        both, by_group = self._ids_on(a) & self._ids_on(b), self._ids_on({"people": [], "groups": groups})
+        return {"people": sorted(both - by_group | set(a["people"]) & set(b["people"])), "groups": groups}
+
+    def _limits_of_their_own(self, t: str) -> None:
+        """The type no longer says that its records' fields say who may see them: each limit there is stays, as one that is set on the record's page."""
+        rt = self.record_type_for_reading(t)
+        why, at = f"It was a private {schema.mid_sentence(rt.label if rt is not None else t)}.", stamped()
+        flt = {"type": t, f"limits.{SEE}.at": {"$exists": True}}
+        rows = self.db.records.find(flt, sort=[("_id", 1)], fields=["limits"])
+        if rows:
+            self.db.records.update(flt, {"$set": {f"limits.{SEE}.{k}": v for k, v in (("by", NOVA["id"]), ("at", at), ("why", why))},
+                                         "$unset": {f"limits.{SEE}.opened": "", f"limits.{SEE}.until": ""}}, many=True)
+        for row in rows:
+            who = _who(row["limits"][SEE])
+            self.track.append(NOVA, "limit.changed", row["_id"], data={"kind": SEE, **who, "was": who, "why": why})
 
     # ------------------------------------------------------------------ kept as the records are
     def _limits_follow(self, ref: str, before: dict, rec: dict) -> set[str]:
@@ -751,43 +907,52 @@ class LimitsMixin:
             self.db.set_setting("records_limited", now)
 
     def limit_marks_problems(self) -> list[str]:
-        """What ``verify`` finds wrong with limits: a mark that is not what the records say, which would show or hide the wrong ones, and a limit
-        that is not as the track has it."""
+        """What ``verify`` finds wrong with limits: a mark that is not what the records say, which would show or hide the wrong ones, a limit
+        that is not as the track has it, and one that is not what the record's own fields say, where these say it."""
         over, bad, limited = _Over(self), [], {}
         if in_use(self) or self.db.records.find_one({"limit": {"$gt": ""}}, fields=["_id"]):
             for rows in _every_row(self):
                 bad += [r["_id"] for r in rows if over.columns(r) != {k: r[k] for k in ("limit", "limit_above") if r.get(k)}]
         for row in self.db.records.find({"$or": [{f"limits.{k}.at": {"$exists": True}} for k in KINDS]}, fields=["limits"]):
             limited.update({(row["_id"], k): (set(v["people"]), set(v["groups"])) for k, v in row["limits"].items()})
-        said: dict[tuple[str, str], tuple[set, set]] = {}
+        had: dict[tuple[str, str], tuple[set, set]] = {}
         named = lambda ref: now["_id"] if (now := self.row_of(ref)) else ref   # noqa: E731
         told = self.db.events.find_one({"action": {"$in": list(EVENTS)}}, fields=["_id"]) is not None
         for e in self.db.events.find({"action": {"$in": [*EVENTS, "record.converted"]}}, sort=[("seq", 1)], fields=["subject", "action", "data"]) if told else ():
             d = e["data"]
             if e["action"] == "record.converted":   # it took its limits with it, where it had none of the kind
                 for k in KINDS:
-                    was = said.pop((named(d["from"]), k), None)
+                    was = had.pop((named(d["from"]), k), None)
                     if was:
-                        said.setdefault((named(e["subject"]), k), was)
+                        had.setdefault((named(e["subject"]), k), was)
                 continue
             key = (named(e["subject"]), d["kind"])
             if e["action"] == "limit.lifted":
-                said.pop(key, None)
+                had.pop(key, None)
             elif e["action"] == "limit.opened":
-                said[key] = (said.get(key, (set(), set()))[0] | {d["person"]}, said.get(key, (set(), set()))[1])
+                had[key] = (had.get(key, (set(), set()))[0] | {d["person"]}, had.get(key, (set(), set()))[1])
             else:
-                said[key] = (set(d["people"]), set(d["groups"]))
-        odd = sorted({ref for ref, k in said.keys() | limited.keys() if said.get((ref, k)) != limited.get((ref, k)) and self.db.records.exists({"_id": ref})})
+                had[key] = (set(d["people"]), set(d["groups"]))
+        odd = sorted({ref for ref, k in had.keys() | limited.keys() if had.get((ref, k)) != limited.get((ref, k)) and self.db.records.exists({"_id": ref})})
+        from .reach import plan_of
+        own = [r["_id"] for r in self.db.records.find({"type": {"$in": sorted(t for t, m in plan_of(self).scopes.items() if m)}}, fields=["data", "limits"])
+               if not _alike((r.get("limits") or {}).get(SEE), self._as_fields_say(r))]
         names = lambda refs: f"{', '.join(refs[:3])}{'...' if len(refs) > 3 else ''}"   # noqa: E731
         return [*(["records: some are limited, and the setting that says whether any ever was says no, so none of these limits holds"]
                   if limited and not ever(self) else []),
                 *([f"records: {len(bad)} say otherwise than what they are kept under which limits hold for them ({names(bad)})"] if bad else []),
-                *([f"records: the limits of {len(odd)} are not the ones the track has ({names(odd)})"] if odd else [])]
+                *([f"records: the limits of {len(odd)} are not the ones the track has ({names(odd)})"] if odd else []),
+                *([f"records: {len(own)} are limited to others than their own fields say ({names(own)})"] if own else [])]
 
 
 def _cleaned(people, groups) -> tuple[list[str], list[str]]:
     ids = lambda xs, prefix: list(dict.fromkeys(str(x).removeprefix(prefix) for x in xs or () if x))   # noqa: E731
     return ids(people, "member:"), ids(groups, "group:")
+
+
+def _alike(a: dict | None, b: dict | None) -> bool:
+    """Whether two limits, or none, have the same people and groups on them."""
+    return (a is None) == (b is None) and (a is None or all(set(a[k]) == set(b[k]) for k in ("people", "groups")) and a.get("opened") == b.get("opened"))
 
 
 def _who(limit: dict) -> dict:

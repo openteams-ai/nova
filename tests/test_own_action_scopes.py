@@ -55,9 +55,9 @@ def test_what_an_action_makes_from_a_record_in_a_limited_scope_is_in_that_scope(
     away = [("Audit", refs["cove"]), ("Audit", refs["bolt"]), ("Memo", refs["audit_cove"]), ("Plain", ""), ("Client", "")]
     for i, (kind, to) in enumerate(away):  # an open client, another limited one, a part there, no client at all, a new one
         st = ran(hub, f"away-{i}", refs["audit_acme"], kind=kind, to=to)
-        assert st["state"] == "failed" and st["error"].endswith(
-            f"{'an' if kind == 'Audit' else 'a'} {kind} outside the client of the record it works on, which is limited to its "
-            f"members: what it makes must be in the same client"), (kind, st)
+        assert st["state"] == "failed" and st["error"] == (
+            f"the action would make {'an' if kind == 'Audit' else 'a'} {kind} that people could see who may not see what it read, which is limited to "
+            f"some people: what it makes must be kept under the same limits"), (kind, st)
         assert refs["bolt"] not in st["error"] and "Acme" not in st["error"]
     assert held(hub) == before                                                                 # and nothing is kept
     assert hub.records.read(*refs["audit_acme"].split("/", 1)).get("notes") == notes
@@ -88,7 +88,7 @@ def test_a_record_moved_while_the_action_ran_keeps_what_was_read_where_it_was(hu
     before = held(hub)
     hub.engine.job_finish(job, *call)
     st = hub.engine.run(run)["steps"]["tidy"]
-    assert st["state"] == "failed" and "limited to its members" in st["error"], st
+    assert st["state"] == "failed" and "limited to some people" in st["error"], st
     assert held(hub) == before
 
 
@@ -115,7 +115,7 @@ def test_an_action_does_not_set_what_decides_who_reads_a_record(hub, monkeypatch
 
 def test_the_approver_reads_and_signs_that_records_may_be_made_in_another_scope(hub):
     _world(hub)
-    said = "it may make a Memo outside the client of the record it works on (not where that client is limited to its members)"
+    said = "it may make a Memo outside the client of the record it works on (not where that client is limited to some people)"
     quiet = {"params": [], "code": "def run(input):\n    return {}\n"}
     src = copying(**quiet, writes={"create": ["Memo"]})
     assert actions.class_flows(hub, hub.check_action(src)) == {"refused": [], "listed": [said]}

@@ -4,7 +4,7 @@ import json
 import pytest
 
 import access_records
-from conftest import M
+from conftest import M, private
 from nova import acting, permissions
 from test_access_same import BEFORE, world
 
@@ -41,8 +41,8 @@ def test_a_record_out_of_reach_is_a_no_and_its_type_is_not(org):
     hub, records = org
     liam, sam, shut, seen = M(hub, "liam"), M(hub, "sam"), records["private document"], records["open document"]
     assert hub.may(liam, "view", "Document") and hub.may(liam, "view", seen) and not hub.may(liam, "view", shut)
-    assert rules(hub.may(liam, "view", shut)) == [(permissions.LIST, True), (permissions.REACH, False)]
-    assert hub.may(liam, "view", shut).stopped.of == "space"   # what it is in, never which one
+    assert rules(hub.may(liam, "view", shut)) == [(permissions.LIST, True), (permissions.REACH, True), (permissions.LIMIT, False)]
+    assert hub.may(liam, "view", shut).stopped.of == records["private space"]   # (told to who asks why alone, and named to nobody who may not open it)
     assert hub.may(sam, "edit", shut) and hub.may(sam, "edit", shut).stopped is None
     # the record itself says the same as its reference, and a new one is asked of by where it would be kept
     assert not hub.may(liam, "view", hub.records.read(*shut.split("/", 1)))
@@ -59,7 +59,7 @@ def test_it_stops_at_the_first_no_unless_every_step_is_asked_for(org):
     jo, shut = M(hub, "jo"), records["private document"]
     assert rules(hub.may(jo, "delete", shut)) == [(permissions.LIST, False)]
     assert rules(hub.may(jo, "delete", shut, every=True)) == [
-        (permissions.LIST, False), (permissions.BY_HAND, True), (permissions.KEPT, True), (permissions.REACH, False)]
+        (permissions.LIST, False), (permissions.BY_HAND, True), (permissions.KEPT, True), (permissions.REACH, True), (permissions.LIMIT, False)]
     with pytest.raises(ValueError, match="not an action on records"):
         hub.may(jo, "erase", shut)
 
@@ -98,19 +98,19 @@ def test_what_a_request_keeps_of_its_readers_reach_ends_when_a_record_is_written
         hub.read_as(sam)
         assert hub.may(sam, "view", shut) and hub._reach_now(sam) is hub._reach_now(sam)
         assert hub._reach_now(rana) is not hub._reach_now(rana)   # kept for the reader alone
-        hub.update_record(rana, space, {"people": ["rana"]})
+        private(hub, space, ["rana"], ["workshop-manager"])
         assert not hub.may(sam, "view", shut)
 
 
 def test_what_a_request_keeps_ends_when_who_is_in_a_group_is_written_too(org):
     hub, records = org
     noor, shut = M(hub, "noor"), records["private document"]
-    hub.update_record(M(hub, "rana"), records["private space"], {"reach_roles": ["document-author"]})
+    private(hub, records["private space"], ["rana", "sam"], ["document-author"])
     with hub.definitions_read_once():
         hub.read_as(noor)
-        assert not hub._reach_now(noor).reaches(records["private space"])
+        assert hub._reach_now(noor).keeps_from(records["private space"])
         hub.authz.write([("group:document-author", "member", "member:noor")])
-        assert hub._reach_now(noor).reaches(records["private space"]) and hub.may(M(hub, "noor"), "view", shut)
+        assert not hub._reach_now(noor).keeps_from(records["private space"]) and hub.may(M(hub, "noor"), "view", shut)
 
 
 def test_a_write_made_while_reading_as_someone_else_ends_what_was_kept_for_the_reader(org):
@@ -125,12 +125,12 @@ def test_a_write_made_while_reading_as_someone_else_ends_what_was_kept_for_the_r
             hub._reach_now(rana)
         assert hub._reach_now(sam) is kept   # nothing was written: it is given back
         with hub.reading_as(rana):
-            hub.update_record(rana, space, {"people": ["rana"]})
+            private(hub, space, ["rana"], ["workshop-manager"])
         assert not hub.may(sam, "view", shut)
-        hub.update_record(rana, space, {"people": ["rana", "sam"]})
+        private(hub, space, ["rana", "sam"], ["workshop-manager"])
         assert hub.may(sam, "view", shut)
         with acting.acting_for(hub, rana, "a-chat") as held:
-            hub.update_record(held, space, {"people": ["rana"]})
+            hub.write_limit(held, space, "see", ["rana"], ["workshop-manager"])
         assert not hub.may(sam, "view", shut)
 
 
@@ -139,7 +139,7 @@ def test_who_wrote_something_is_named_by_the_lists_also_once_they_are_out_of_the
     two-person rule goes on counting them."""
     hub, records = org
     rana, space, shut = M(hub, "rana"), records["private space"], records["private document"]
-    hub.update_record(rana, space, {"people": ["rana"]})
+    private(hub, space, ["rana"], ["workshop-manager"])
     sam = M(hub, "sam")
     assert hub.listed(sam, "edit", shut) and not hub.may(sam, "edit", shut) and not hub.listed(M(hub, "liam"), "edit", shut)
     hub.update_record(rana, shut, {"title": "Site plan, as Sam left it"}, authors=["sam", "rana"])
@@ -151,7 +151,7 @@ def test_a_move_out_of_reach_is_not_refused_as_a_list_they_are_on(org):
     hub, records = org
     rana, shut = M(hub, "rana"), records["private document"]
     rec = hub.records.read(*shut.split("/", 1))
-    hub.update_record(rana, records["private space"], {"people": ["sam"], "reach_roles": []})
+    private(hub, records["private space"], ["sam"])
     rt = hub.type_for(hub.record_type("Document"), rec)
     assert not hub.may(M(hub, "rana"), "move", shut) and hub.listed(M(hub, "rana"), "move", shut)
     whys = [hub.move_refusal(M(hub, "rana"), rt, shut, rec, t, bare=True) or "" for t in rt.lifecycle["transition"] if t["by"] != "workflow"]

@@ -115,7 +115,7 @@ the approval of the one that waits; the strip above says for whom it waits. Belo
 
 **Where it is used.** A definition's page lists the definitions that name it (the workflows that use a skill, the types on a screen, the
 specifications that give a workflow) and the spaces it counts in: where a record it holds for is kept, or where a new one would follow it. A space
-the reader may not open is counted, not named. Policy owners are told how many records it holds for too, and whoever approves a change is told both
+whose lists keep the reader out is counted, not named, and of a private one nothing is said. Policy owners are told how many records it holds for too, and whoever approves a change is told both
 before they sign: of several changes approved as one, what they reach together.
 
 **Back to the default.** A definition that came with a module, the overlay or Nova, and says something else now, has **Back to the default** on
@@ -802,7 +802,9 @@ the type says `"layout": "record"`.
 
 ### Who may see a record: the members of its client
 
-A type that lists its people is a **scope**, and a type under it is seen only by them (and by a group you name). In the
+Any record can be [limited to some people](#who-may-see-or-change-one-record-a-limit) on its page, a space too, and most organizations need no
+more. A type can also say in fields of its own who is in each of its records. It is then a **scope**: each has the limit its fields come to,
+written with every change of them, and what is under it is seen only by the people in it (and by a group you name). In the
 browser it is **Record types**, then the type; as files:
 
 ```json
@@ -830,8 +832,9 @@ every client and all that is under them; `restricted` is a yes-or-no field: only
 `scope` is a required reference to one client.
 
 A person must still be allowed to view the scheme; being a member only narrows. A person who is not a member is
-told so if they open a record by its address, and finds nothing of it in lists, searches or counts. Without
-`restricted`, every client is limited to its people. See *Access scoped to a record's members* in `docs/overlays.md`.
+told that they may not open it if they go to a record by its address, and finds nothing of it in lists, searches or counts. Without
+`restricted`, every client is limited to its people. The page **Who may see this…** of a client shows its limit and says that its own
+fields decide; who may *change* the client can be limited there as for any record. See *Access scoped to a record's members* in `docs/overlays.md`.
 
 ### Who may see or change one record: a limit
 
@@ -865,11 +868,13 @@ always whole.
 Words that were written before the limit was set stay as they were: a key in a comment, in History or in the text of a document.
 
 Who may limit records of a type is on the **Limit** list of its access. It starts empty, for everything but spaces and views: whoever
-may edit one may limit it. A policy owner fills it in on the type's Access tab, and another policy owner approves that, as for the other lists; a permission
-specification says it in its Limit column, for the spaces that follow it. A person on the list also has to be able to open and change the record. Only a
-person sets, changes or lifts a limit, and they do it themselves, signed in on a page of Nova's: no agent, chat, tool, own action, workflow or import does,
-and no API token, also not their own. A limit has to name somebody who can sign in, and whoever sets it stays on it. Nothing in Setup can be limited, nor
-what Nova keeps itself.
+may edit one may limit it, and whoever makes a space may make it private at once ([Private spaces](spaces.md#private-spaces)). A policy owner
+fills the list in on the type's Access tab, and another policy owner approves that, as for the other lists; a permission specification says
+it in its Limit column, for the spaces that follow it. A person on the list also has to be able to open and change the record. Only a person
+sets, changes or lifts a limit, and they do it themselves, signed in on a page of Nova's: no agent, chat, tool, own action, workflow or
+import does, and no API token, also not their own. (Only where a type's own fields say who is in each of its records, as above, does whoever
+writes these write the limit.) A limit has to name somebody who can sign in, and whoever sets it stays on it. Nothing in Setup can be
+limited, nor what Nova keeps itself.
 
 What is written into a record is never a limit. In the data of a new record, a change or an import, `limits`, `limit` and `limit_above` are
 refused as what they are there, no fields of the type; a type that takes other keys too (`"strict": false`) leaves them out. A field that a
@@ -879,7 +884,8 @@ An action of your own that is given something from a limited record may write it
 fails and says so. That counts for the record it works on, and for others that an earlier step told it of.
 
 Setting a limit makes no new version, and a signature on the record still holds. The record's History says who set it, for whom and why. A
-record that is moved keeps its own limit, leaves the ones above its old place and comes under those above the new one. When nobody left
+record that is moved keeps its own limit, leaves the ones above its old place and comes under those above the new one. What was written in
+the old place stays closed to whoever may not open that place: the record's History says when and by whom, and no more. When nobody left
 on a limit can sign in, the organization's owner can put a person on it, with a reason, and the policy owners are told: **Settings >
 Limits nobody can open** lists them for the owner, by the kind of record and its key and never by its title.
 
