@@ -127,3 +127,11 @@ def test_work_that_waits_for_a_person_has_no_mark(hub):
     assert hub.agent_work_state(item) is None and App(hub).work_mark(item) == ""
     hub.engine.claim(M(hub, "noor"), item["id"])
     assert hub.agent_work_state(hub.db.items.get(item["id"])) is None
+
+
+@pytest.mark.parametrize("name, said", [("Helper agents", "the Helper agents"), ("Review agent", "the Review agent"), ("Reviewers", "the Reviewers agent")])
+def test_a_wait_for_a_group_of_agents_says_agent_once(hub, monkeypatch, name, said):
+    app = App(hub)
+    monkeypatch.setattr(app, "_agent_holders", lambda role: [{"kind": "agent"}])
+    monkeypatch.setattr(app, "_holder_role", lambda role: name)
+    assert app._agent_of_role("helper-agent") == said

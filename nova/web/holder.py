@@ -116,7 +116,7 @@ class HolderWords:
         if not self._agent_holders(role):
             return ""
         name = self._holder_role(role)
-        return f"the {name}" if name.lower().endswith("agent") else f"the {name} agent"
+        return f"the {name}" if name.lower().endswith(("agent", "agents")) else f"the {name} agent"
 
     def given_work(self, me: dict, inbox: list[dict]) -> list[dict]:
         """The open records ``me`` is the assignee of and that no work in ``inbox`` (theirs) is about,
