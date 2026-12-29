@@ -176,16 +176,15 @@ def test_a_type_under_another_sends_back_only_its_own_part(hub, server):
 
 def test_a_narrowed_field_reads_as_the_field_it_narrows_and_saves_without_a_type_of_its_own(hub, server):
     """Memo narrows Document's link to its folder (required, one target) and says no type. Its line reads the inherited kind
-    (a link, not "Short text"), plainly says whose field it narrows, and names the target by its label; the kind picker shows
-    the link, and saving the form unchanged writes no type into the narrowing."""
+    (a link, not "Short text"), plainly says whose field it narrows, and names the target by its label; its kind is
+    Document's to say, so it is not asked, and saving the form unchanged writes no type into the narrowing."""
     rana = _modules(hub, server)
     _in_force(hub, {"id": "Memo", "extends": "Document", "label": "Memo", "plural": "Memos", "key": "MEMO",
                     "field": [{"name": "parent", "required": True, "target": ["DocumentFolder"]}]})
     page = call(server, "GET", "/define/types/Memo/edit", rana)[1]
-    line = html.unescape(re.search(r"<b>1\. Parent</b>.*?<span class=\"muted\">(.*?)</span></summary>", page, re.S).group(1))
+    line = html.unescape(re.search(r"<b>1\. Folder</b>.*?<span class=\"muted\">(.*?)</span></summary>", page, re.S).group(1))
     assert line == "A link to a record · required · narrows the field from controlled document · → Document folder", line
-    assert re.search(r'<option value="reference" selected', page.split('name="f.0.type"')[1].split("</select>")[0])
-    assert 'name="f.0.type_inherited" value="reference"' in page
+    assert 'name="f.0.type"' not in page and 'name="f.0.type_inherited" value="reference"' in page
     out = _own(call(server, "POST", "/define/types/build", rana,
                     form=[(k, v) for k, v in _BuilderForm(page).pairs] + [("op", "json")])[1])
     assert out["field"] == [{"name": "parent", "required": True, "target": ["DocumentFolder"]}], out["field"]
@@ -284,10 +283,12 @@ def _shown(server, who, doc) -> str:
 
 
 def _from(page) -> list[tuple[str, str, str]]:
-    """The read-only list of inherited fields: each one's label, name, and what is said of it."""
+    """The list of inherited fields: each one's label, name, and what is said of it, beside the button that changes it here."""
     part = html.unescape(re.search(r'<details class="fb-inherited".*?</details>', page, re.S).group(0))
     assert "<input" not in part and "<select" not in part
-    return re.findall(r'<li><b>(.*?)</b> <code>(.*?)</code> <span class="muted">(.*?)</span></li>', part)
+    rows = re.findall(r'<li><b>(.*?)</b> <code>(.*?)</code> <span class="muted">(.*?)</span> <button[^>]* name="op" value="change-field:(.*?)"', part)
+    assert all(name == at for _, name, _, at in rows) and len(rows) == part.count("<li>")
+    return [row[:3] for row in rows]
 
 
 def test_a_kind_of_page_gets_a_create_screen_in_the_form_alone(hub, server):
@@ -336,12 +337,12 @@ def test_a_required_field_left_off_a_screen_has_its_tick_wherever_it_comes_from(
     assert "Nova accepts this" in _build(server, rana, _BuilderForm(page).pairs, "check")
 
 
-def test_a_kind_of_page_lists_page_s_fields_read_only(hub, server):
+def test_a_kind_of_page_lists_page_s_fields_apart_from_its_own(hub, server):
     page = _shown(server, token(hub, "rana"), ENTRY)
     assert _from(page) == [
         ("Title", "title", "Short text, required · from Page"), ("Page", "body", "Formatted text · from Page"),
         ("Under", "parent", "A link to a record · from Page"), ("Owner", "keeper", "A person · from Page")]
-    assert "<b>Fields from Page</b> <span class=\"muted\">4, read only: Page comes with Nova</span>" in page
+    assert "<b>Fields from Page</b> <span class=\"muted\">4: Page comes with Nova</span>" in page
     assert "/define/types/Page" not in page, "a core base type has no page"
     assert [v for k, v in _BuilderForm(page).pairs if re.fullmatch(r"f\.\d+\.name", k)] == ["due"]
 

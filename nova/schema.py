@@ -3572,13 +3572,8 @@ def repeated_base_field(doc: dict, name) -> dict | None:
     return next((x for x in base.doc.get("field") or [] if x["name"] == name), None)
 
 
-def fields_above(doc: dict, parent: RecordType | None = None) -> list[tuple[dict, str]]:
-    """The fields a type has without writing them, each with the id of the type it comes from, in the order they are read:
-    those of ``parent``, the record type it is under, else those of the core base it extends that it keeps under their own name
-    (``repeated_base_field``). The reference to its owner, when it says one, comes from the type itself: its id is empty.
-    ``doc`` may be a text still being written: what is badly shaped in it gives no field, never an error."""
-    said = doc.get("field") if isinstance(doc.get("field"), list) else []
-    written = [x.get("name") for x in said if isinstance(x, dict)]
+def _given(doc: dict, parent: RecordType | None) -> list[tuple[dict, str]]:
+    """The fields a type is given, whether it writes something of them or not (``fields_above``, ``field_under``)."""
     base = bases().get(doc["extends"]) if isinstance(doc.get("extends"), str) else None
     if parent is not None:
         theirs = [(f, parent.id) for f in parent.fields]
@@ -3587,7 +3582,26 @@ def fields_above(doc: dict, parent: RecordType | None = None) -> list[tuple[dict
     owners = _owner_decl(doc, [])
     if owners and not any(f["name"] == OWNER_FIELD for f, _ in theirs):
         theirs.insert(0, (_spec(_owner_field_raw({}, owners, []), 0)[0], ""))
-    return [(f, of) for f, of in theirs if f["name"] not in written]
+    return theirs
+
+
+def fields_above(doc: dict, parent: RecordType | None = None) -> list[tuple[dict, str]]:
+    """The fields a type has without writing them, each with the id of the type it comes from, in the order they are read:
+    those of ``parent``, the record type it is under, else those of the core base it extends that it keeps under their own name
+    (``repeated_base_field``). The reference to its owner, when it says one, comes from the type itself: its id is empty.
+    ``doc`` may be a text still being written: what is badly shaped in it gives no field, never an error."""
+    said = doc.get("field") if isinstance(doc.get("field"), list) else []
+    written = [x.get("name") for x in said if isinstance(x, dict)]
+    return [(f, of) for f, of in _given(doc, parent) if f["name"] not in written]
+
+
+def field_under(doc: dict, fd: dict, parent: RecordType | None = None) -> tuple[dict, str] | None:
+    """The field that ``fd``, one the type writes, only changes, with the id of the type it comes from (as ``fields_above``
+    says it); None for a field of the type's own, such as one of the core base's that it writes out whole."""
+    name = fd.get("name")
+    if parent is None and "type" in fd and name != OWNER_FIELD:
+        return None
+    return next(((f, of) for f, of in _given(doc, parent) if f["name"] == name), None)
 
 
 def _with_base_fields(doc: dict) -> dict:

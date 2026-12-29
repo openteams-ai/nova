@@ -804,10 +804,15 @@ its `email` field is narrowed here: write only what changes):
 - In the builder (Record types, then New or Propose a change) the same is **A kind of** and **Only its kinds have
   records**. The picker names types by their labels. On a kind, the form sends back only the kind's own part: its own
   fields (a field it narrows says "narrows" and gives only what it changes), the moves of its parent's lifecycle it
-  narrows or leaves to its workflow, and its own checks. The parent's fields show read only, marked "from" the parent;
+  narrows or leaves to its workflow, and its own checks. The parent's fields are listed apart, marked "from" the parent;
   its lifecycle's states and moves are the parent's, and a move its own workflow makes with a check
   (`"by": "workflow"`) is kept as written.
-- The fields of a core base type (`Page`'s title) show the same way. A screen, a unique key or a move can name any field
+- **Change it here**, beside a listed field, changes it for this type only: a label or help of its own, required, fewer of its
+  choices, a link to fewer types (this type itself among them), what a new record starts with. The row asks only for what may
+  change, says what holds where a box is left blank, and what the parent requires stays on. **Leave it as ... has it** takes the
+  change back. Under a core base (`Page`) a changed field stands where you put it, so title can come first; under another
+  record type it stays in that type's order, and a screen gives another.
+- The fields of a core base type (`Page`'s title) are listed the same way. A screen, a unique key or a move can name any field
   the type has, inherited ones and the `owned_by` of a type with an `owner` included, and **Add screen** starts the create
   screen with every field a record must have.
 - A screen drawn in the builder is that type's own. One that several types use is a definition of its own, under **Screens**:
