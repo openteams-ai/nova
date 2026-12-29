@@ -100,6 +100,7 @@ class DefinitionPages(DraftPages):
         R("POST", r"/define/(?P<kinds>types|screens|views|skills|gates|workflows|blocks|actions)/(?P<did>[\w-]+)/"
                   r"(?P<verb>retire|approve-retire|withdraw-retire)",
           self.post_definition_retire)
+        R("POST", r"/define/default/(?P<what>[A-Za-z]+)/(?P<did>[\w-]+)", self.post_default)
         R("POST", r"/define/not-used/(?P<kind>workflow|type|view)/(?P<did>[\w-]+)/(?P<verb>propose|approve|withdraw)",
           self.post_not_used)
 
@@ -183,7 +184,8 @@ class DefinitionPages(DraftPages):
 
     def _what_it_says(self, req, kind: str, did: str) -> Says:
         own = {"workflow": self._workflow_says, "block": self._block_says, "action": self._action_says}
-        return own[kind](req, did) if kind in own else self._definition_says(req, self.hub.PAGES[kind][0], did)
+        says = own[kind](req, did) if kind in own else self._definition_says(req, self.hub.PAGES[kind][0], did)
+        return says._replace(body=says.body + self.default_section(req["me"], kind, did))
 
     def definition_said(self, req, ref: str) -> Says | None:
         """What the definition a record is of says, for the record's page. None for any other record, and for one that is left of a
@@ -1079,6 +1081,24 @@ class DefinitionPages(DraftPages):
             out = self.hub.roll_back(me, kind, did, int(ver))
             raise self._redirect(f"/define/{kinds}/{did}#v{out['version']}")
         raise self._redirect(f"/define/{kinds}/{did}")
+
+    def default_section(self, me: dict, what: str, did: str) -> str:
+        """Of a definition, or a specification (``what``: its kind, or its type), that says something else than what it came with: going
+        back to that, for whoever may propose it. Empty of any other, and while a proposal to go back waits."""
+        may = me["kind"] == "person" and (self.hub.may_write(me, what) if what in specifications.KINDS else self.hub.is_policy_owner(me))
+        by = self.hub.default_differs(what, did) if may else None
+        if by is None:
+            return ""
+        return (f'<div class="section" id="default"><h2>Back to the default</h2><p class="muted">What is in force is not what came with {e(by)}. '
+                f'Going back is a new version: a second policy owner approves it before it counts.</p>'
+                f'<form method="post" action="/define/default/{e(what)}/{e(did)}"><button class="secondary">Propose the default</button></form></div>')
+
+    def post_default(self, req, what, did):
+        from ..hub import NotFound
+        if what not in (*self.hub.KINDS, *specifications.KINDS):
+            raise NotFound(f"there is no kind of definition {what!r}")
+        self.hub.propose_default(req["me"], what, did)
+        raise self._redirect(f"/records/{what}/{did}" if what in specifications.KINDS else self._page_of(what, did))
 
     def post_definition_retire(self, req, kinds, did, verb="retire"):
         """Propose retiring a definition; a second policy owner approves (or anyone of them withdraws) it."""

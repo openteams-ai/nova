@@ -109,6 +109,12 @@ A definition and its record have one page. What the definition says is its conte
 the approval of the one that waits; the strip above says for whom it waits. Below it are its comments, links and history, as on any record. Its earlier address
 (`/workflows/<id>`, `/define/types/<id>`) shows the same page, so a link to it still works. A view has no record, and its page is as it was.
 
+**Back to the default.** A definition that came with a module, the overlay or Nova, and says something else now, has **Back to the default** on
+its page, for a policy owner. It proposes the text it came with, as it is installed now, as a new version; a second policy owner approves it
+like any change, and a module's definition is then kept in step with its module again. What other modules added to it stays. A definition the organization
+wrote itself has nothing to go back to. The **Standard** specifications have it too ([Spaces](spaces.md#how-a-space-works-its-specifications)): it
+sends what Nova brought for review.
+
 **What still needs a file or the command line.**
 
 - **The overlay itself.** Its `pack.json` (the base it names, the modules it requires, its groups, schemes and their lists (`access`), its people and agents at first

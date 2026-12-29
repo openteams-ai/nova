@@ -411,6 +411,11 @@ def names_given(hub, tid: str) -> dict[str, dict[str, str]]:
     return out
 
 
+def lists(kind: str, says: dict | None) -> dict:
+    """What a specification that says ``says`` sets, each of its kind's own fields: neither its name nor what it is for."""
+    return {f["name"]: (says or {}).get(f["name"]) or None for f in KINDS[kind].fields}
+
+
 def called(hub, ref: str, member: dict | None = None) -> str:
     """A specification as a sentence names it to ``member``: "the workflow specification Yard work", by the name it was last approved with.
     "a workflow specification" to who may not open it, and where nobody in particular is told."""

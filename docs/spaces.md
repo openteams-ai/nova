@@ -65,7 +65,8 @@ What follows from them:
 
 - **Standard** is the specification of each kind that Nova brings: every type a space may hold, each on its usual workflow and screens. It names no
   types, so those of a module installed later are in it already. The form for a new space starts with it. A space made before there were
-  specifications was given it, so it works as it did.
+  specifications was given it, so it works as it did. The organization may change it like any other; **Back to the default**, on its page, sends
+  what Nova brought for review again.
 - **To make one**, open **Record specifications**, **Workflow specifications** or **Screen specifications** in Settings, and choose **New**. Types,
   workflows and shared screens (`docs/overlays.md`) are picked from what the organization has. It is checked each time it is saved: a type is one a space may hold and is listed once; a type kept only in
   records of another type (a comment on a boat) is listed with one that holds it; a workflow is in force, about that type, and fits its states; a screen names only

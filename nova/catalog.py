@@ -3557,11 +3557,13 @@ class CatalogMixin:
         row = self.db[table].find_one({col: did, "version": version})
         if not row:
             raise NotFound(f"there is no {kind} {did!r} version {version}")
-        note = note or f"Back to version {version}"
+        return self._propose_again(actor, kind, row["source"], note or f"Back to version {version}")
+
+    def _propose_again(self, actor: dict, kind: str, source: str, note: str) -> dict:
         if kind == "workflow":
-            return self.propose_workflow(actor, row["source"], note)
+            return self.propose_workflow(actor, source, note)
         if kind == "block":
-            return self.propose_block(actor, row["source"], note)
+            return self.propose_block(actor, source, note)
         if kind == "action":  # code: a person proposes it, on the way back too
-            return self.propose_action(actor, row["source"], note)
-        return self.propose(kind, actor, row["source"], note)
+            return self.propose_action(actor, source, note)
+        return self.propose(kind, actor, source, note)

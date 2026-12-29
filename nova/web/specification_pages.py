@@ -14,7 +14,7 @@ class SpecificationPages:
     def specification_section(self, me: dict, rt, ref: str, rec: dict) -> str:
         """The section that a space's page and a specification's page have for it. Empty for any other record."""
         if rt.id in specifications.KINDS:
-            return self._spaces_set_up(me, ref)
+            return self._spaces_set_up(me, ref) + self.default_section(me, rt.id, rec["id"])
         rows = "".join(f'<li data-kind="{e(kind)}"><b>{e(f["label"])}:</b> {self._specification(me, specifications.followed(self.hub, kind, rec))}</li>'
                        for kind, f in specifications.fields_of(rt).items())
         return (f'<section class="children specifications" aria-labelledby="specs-h"><h2 id="specs-h">How it works</h2>'

@@ -247,6 +247,8 @@ FUNCTIONS = {
                                                       "asks for the member",
     ("nova/definition_records.py", "_definitions_behind"): "Nova's own bookkeeping, as the hub: reads the definitions' records only to put them in "
                                                            "step with their versions (or to say in ``verify`` which one is not); nothing is shown",
+    ("nova/back_to_default.py", "default_differs"): "whether one of Nova's own specifications says something else than Nova brought it with, for "
+                                                    "whoever may write specifications; only yes or no comes back",
     ("nova/setup_space.py", "_setup_space_ready"): "Nova's own bookkeeping, as the hub: reads the space Setup only to make it, or to put it right",
     ("nova/setup_space.py", "setup_space_problems"): "whether the space Setup says what Nova wrote; only that it doesn't is told",
     ("nova/setup_space.py", "setup_counts"): "how many definitions are in each state, counted with the condition a list of them is read by for the "

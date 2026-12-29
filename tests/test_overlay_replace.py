@@ -125,6 +125,12 @@ def test_the_overlay_s_definition_wins_over_the_module_s_for_each_kind(hub):
         assert installed(hub, f"{kind}.overridden")
 
 
+def test_what_the_overlay_s_definition_goes_back_to_is_the_overlay_s(hub):
+    """Back to the default (nova/back_to_default.py), of a definition that the module has a text for too."""
+    text, by = hub.default_text("workflow", "alpha-flow")
+    assert "The overlay's" in text and by == "the organization's overlay" and hub.default_differs("workflow", "alpha-flow") is None
+
+
 def test_what_the_overlay_replaced_is_recorded_and_is_not_newer_yet(hub):
     got = {(o["kind"], o["id"]): o for o in hub.overlay_overrides()}
     assert set(got) == {("type", "Alpha"), ("workflow", "alpha-flow"), ("view", "alpha-board"), ("skill", "alpha-read")}
