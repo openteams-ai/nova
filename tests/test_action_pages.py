@@ -126,11 +126,12 @@ def test_a_refused_proposal_shows_the_problems_in_the_editor_with_the_code_kept(
     assert code == 200 and "nope" in page and "return {&#x27;x&#x27;: 1}" in page and "ac-code" in page
 
 
-def test_only_the_action_pages_load_the_editor_script(hub, app):
+def test_only_a_page_that_edits_code_loads_the_editor_script(hub, app):
+    assert "/static/vendor/codemirror.js" in get(app, hub, "amara", "/blocks/new")[1]
     assert "/static/vendor/codemirror.js" in get(app, hub, "amara", "/actions/new?id=a-b&title=x&record=Task")[1]
     post(app, hub, "amara", "/actions/propose", {**FIELDS, "code": "def run(input):\n    return {'set': {}}\n"})
     assert "/static/vendor/codemirror.js" in get(app, hub, "amara", "/actions/tidy-note/edit")[1]
-    for path in ("/actions", "/actions/new", "/actions/tidy-note", "/board", "/blocks", "/blocks/new", "/team", "/workflows"):
+    for path in ("/actions", "/actions/new", "/actions/tidy-note", "/board", "/blocks", "/blocks/new?runtime=prompt", "/team", "/workflows"):
         code, page = get(app, hub, "jo", path)
         assert code == 200 and "/static/vendor/" not in page, path
 

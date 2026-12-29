@@ -1,6 +1,7 @@
 """What a record must have for a block to be used on it (``nova/protocols.py``, #597): read from the code's text, one answer to
 "does this type fit", and the few values the code is given. No hub and no database; the sandbox is the real one."""
 import json
+import re
 
 import pytest
 
@@ -193,3 +194,31 @@ def test_an_engine_underneath_is_sent_the_named_fields_beside_the_inputs():
     from nova import backends
     assert backends.with_record({"n": 1}, {"record": {"title": "Hull"}}) == {"n": 1, "record": {"title": "Hull"}}
     assert backends.with_record({"n": 1}, {"run": "r"}) == {"n": 1}
+
+
+# ------------------------------------------------------------------------------------------------ written into the class
+def test_a_picked_field_is_written_as_the_type_has_it_and_the_type_then_fits():
+    rt = rtype(f("title", required=True), f("due", "date"), f("n", "number"), f("price", "decimal", scale=2, required=True), f("done", "boolean"),
+               f("level", "choice", choices=["low", "high"], required=True), f("tags", "list"), f("who", "member"), f("class"),
+               f("about", "reference", target=["Task"]), f("scan", "attachment"))
+    lines = {x["name"]: w.written for x in rt.fields if (w := protocols.offered(x))}
+    assert lines == {"title": "title: str", "due": "due: date | None", "n": "n: float | None", "price": "price: Decimal", "done": "done: bool",
+                     "level": "level: Literal['low', 'high']", "tags": "tags: list[str]", "who": "who: str | None"}
+    code = "import json\r\n\r\ndef run(input):  # é\r\n    return {}\r\n"
+    for x in rt.fields:
+        if w := protocols.offered(x):
+            code, line = protocols.with_field(code, w)
+            assert code.split("\n")[line - 1] == "    " + w.written
+    assert code.startswith("import json\n\nclass Record(Protocol):\n    title: str\n    due: date | None\n")
+    assert code.endswith("    who: str | None\n\n\ndef run(record: Record, input):  # é\n    return {}\n")
+    got, said = protocols.read(code)
+    assert said == [] and got.names == list(lines) and protocols.lacks(got, rt) == []
+
+
+@pytest.mark.parametrize("code, said", [
+    ("def run(input:\n", "the code does not parse"), ("x = 1\n", "no `def run(input):` yet"), (HEAD + "    return {}\n", "names 'due' already, on line 3"),
+    ("def run(input):\n    record = 1\n    return {}\n", "write the class yourself"), ("def run():\n    return {}\n", "write the class yourself"),
+    ("class Record(Protocol): x: str\ndef run(record: Record, input):\n    return {}\n", "a line for each field")])
+def test_code_a_field_can_not_be_written_into_is_left_alone_and_says_why(code, said):
+    with pytest.raises(ValueError, match=re.escape(said)):
+        protocols.with_field(code, protocols.Want("due", "date"))

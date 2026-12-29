@@ -22,6 +22,8 @@ given is only the fields it names (:func:`values`).
 from __future__ import annotations
 
 import ast
+import keyword
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
@@ -62,6 +64,11 @@ class Want:
     def said(self) -> str:
         one = f"one of {', '.join(self.choices)}" if self.kind == "Literal" else SAID[self.kind]
         return f"a list, each {one}" if self.many else one
+
+    @property
+    def written(self) -> str:
+        """Its line in a class."""
+        return f"{self.name}: {_written(self)}" + (" | None" if self.optional else "")
 
 
 @dataclass(frozen=True)
@@ -214,6 +221,53 @@ def listed(specs) -> tuple[Protocol | None, list[str]]:
             kind, takes = _LISTED.get(typ, ("str", TAKES["str"]))
             wants.append(Want(name, kind, not s.get("required"), typ == "list", tuple(map(str, s.get("choices") or ())), takes))
     return (None, problems) if problems else (Protocol("", tuple(wants)), [])
+
+
+# ------------------------------------------------------------------------------------------------ written into the code
+def offered(f: dict) -> Want | None:
+    """What a class would ask to take the field ``f`` of a record type, as the type has it; None for one no class may name (a
+    reference, a file, a table, a name Python has a use for)."""
+    name, typ, many = f["name"], f["type"], bool(f.get("list")) or "*" in f["path"] or f["type"] == "list"
+    kind = "str" if typ == "list" else next((k for k in ("float", "Literal", *TAKES) if typ in TAKES[k]), None)
+    if kind is None or not name.isidentifier() or keyword.iskeyword(name) or name.startswith("__"):
+        return None
+    choices = tuple(str(c) for c in f.get("choices") or ()) if kind == "Literal" else ()
+    if kind == "Literal" and (many or not choices or len("".join(choices)) > 60):   # (a long list says nothing on its line)
+        kind, choices = "str", ()
+    return Want(name, kind, not f.get("required") and not many and kind != "bool", many, choices, TAKES[kind])
+
+
+def with_field(code: str, want: Want) -> tuple[str, int]:
+    """The code with ``want``'s line in the class its ``run`` takes, and which line that is. Code that takes no record is given
+    the class, and ``run`` takes it first. The rest of the text stays as it is. ValueError, in words, where that can't be."""
+    code = re.sub(r"\r\n?", "\n", code)
+    if (tree := _tree(code)) is None:
+        raise ValueError("the code does not parse: Check says where")
+    run = next((n for n in reversed(tree.body) if isinstance(n, ast.FunctionDef) and n.name == "run"), None)
+    if run is None:
+        raise ValueError("the code has no `def run(input):` yet")
+    args = [*run.args.posonlyargs, *run.args.args]
+    classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef) and _is_protocol(n)}
+    lines, own = code.split("\n"), bound(tree)
+    cls = next((classes[a.annotation.id] for a in args if isinstance(a.annotation, ast.Name) and a.annotation.id in classes), None)
+    if cls is None:
+        if len(args) != 1 or {"Record", "record", "Protocol"} & own:
+            raise ValueError("write the class yourself: `run` takes the input alone where Nova writes it, and nothing else is "
+                             "called Record, record or Protocol")
+        at = args[0].lineno - 1
+        head = lines[at].encode()
+        lines[at] = (head[:args[0].col_offset] + b"record: Record, " + head[args[0].col_offset:]).decode()
+        first = min([run.lineno, *(d.lineno for d in run.decorator_list)]) - 1
+        lines[first:first] = ["class Record(Protocol):", f"    {want.written}", "", ""]
+        return "\n".join(lines), first + 2
+    for n in cls.body:
+        if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) and n.target.id == want.name:
+            raise ValueError(f"{cls.name} names {want.name!r} already, on line {n.lineno}")
+    if cls.body[0].lineno == cls.lineno:
+        raise ValueError(f"write {cls.name} with a line for each field, so that one can be added")
+    last = cls.body[-1].end_lineno
+    lines[last:last] = [" " * cls.body[0].col_offset + want.written]
+    return "\n".join(lines), last + 1
 
 
 # ------------------------------------------------------------------------------------------------ does a type fit

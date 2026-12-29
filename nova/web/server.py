@@ -132,6 +132,7 @@ from .in_place import InPlace
 from .live_pages import LivePages
 from .action_pages import ActionPages
 from .drawing_pages import DrawingPages
+from .block_editor import BlockEditor
 from .model_picks import model_options
 from .picture_pages import PicturePages
 from .module_pages import ModulePages
@@ -184,7 +185,7 @@ def _json(obj) -> bytes:
 
 # ================================================================================================== the app
 class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
-          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, DrawingPages, PicturePages, FlowDetails,
+          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
@@ -354,6 +355,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         self.bpmn_routes(R)
         self.pack_page_routes(R)
         self.action_page_routes(R)
+        self.block_editor_routes(R)
         R("GET", rf"/api/keys/(?P<key>{KEY_PATH})", self.api_key)
         R("GET", rf"/(?P<key>{KEY_PATH})", self.page_key)  # last: every page with a name of its own first
 
@@ -1020,15 +1022,6 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
     def api_propose_block(self, req):
         b = self.body_json(req)
         return self.hub.propose_block(req["me"], b.get("source", ""), b.get("note", ""))
-
-    def api_check_block(self, req):
-        try:
-            source = str(self.body_json(req).get("source", ""))
-            wfmod.no_comments(source)
-            found = blockmod.types(blockmod.parse(source, self.hub.pack))
-            return {"ok": not found.problems, "problems": found.said, "note": found.unchecked}
-        except wfmod.DefinitionError as exc:
-            return {"ok": False, "problems": exc.problems}
 
     def api_approve_block(self, req, bid, ver):
         b = self.body_json(req)
@@ -6140,24 +6133,28 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         runtime = req["query"].get("runtime", "python")
         return self.page_block_edit(req, None, source=NEW_BLOCKS.get(runtime, NEW_BLOCKS["python"]))
 
-    def page_block_edit(self, req, bid, *, source=None, note="", problems=None):
-        if source is None:
+    def page_block_edit(self, req, bid, *, source=None, note="", problems=None, values=None):
+        """The editor: a Python block's code in the code editor with its fields beside it (``_block_editor``), any other block as
+        JSON. ``values``: what a refused form held."""
+        base = ""
+        if source is None and values is None:
             versions = self.hub.block_versions(bid)
             if not versions:
                 raise NotFound(f"there is no block {bid!r}")
             try:
-                source = self.hub.block(bid)[1]["source"]
+                row = self.hub.block(bid)[1]
             except NotFound:
-                source = versions[0]["source"]
+                row = versions[0]
+            source, base = row["source"], row["version"]
         me = req["me"]
         probs = ("<div class='error'><ul>" + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         agent_note = ("<div class='warn'>As an agent you may propose prompt blocks only. Python and engine blocks are "
                       "written by people.</div>") if me["kind"] != "person" else ""
         help_ = (
             '<details class="card"><summary>How to write a block</summary><ul>'
-            '<li><code>[[input]]</code> fields are the parameters a workflow fills with <code>params</code>; '
-            '<code>[[output]]</code> fields are what the block returns, checked like any answer. Write top-level keys '
-            '(<code>code</code>, <code>prompt</code>, <code>engine</code>) before the first <code>[[input]]</code>.</li>'
+            '<li><code>input</code> lists the parameters a workflow fills with <code>params</code>; '
+            '<code>output</code> lists what the block returns, checked like any answer. Each is a name, a type, and '
+            '<code>"required": true</code> when it is always there.</li>'
             f'<li><b>Python</b>: <code>def run(input):</code> returns a dict. Imports allowed: '
             f'{e(", ".join(ALLOWED_IMPORTS))}. No files, network, processes, <code>open</code>, <code>eval</code> or '
             f'dunder attributes. <code>type</code> is only for asking the class of one value, as <code>type(x)</code>. '
@@ -6166,14 +6163,22 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
             f'{SANDBOX_TIMEOUT:g}s to finish.</li>'
             '<li><b>Prompt</b>: what an agent should do; <code>{{input.name}}</code> fills in an input. Values a '
             'workflow reads from the run stay data: the prompt points at them instead of quoting them. Give it '
-            '<code>[[output]]</code> fields or <code>extends</code> an existing skill.</li>'
-            '<li><b>Engine</b>: <code>engine = "webhook"</code> or <code>"kestra"</code> and a <code>target</code> '
-            '(for Kestra, <code>namespace/flow-id</code>). The engine receives the inputs only.</li>'
+            '<code>output</code> fields or <code>extends</code> an existing skill.</li>'
+            '<li><b>Engine</b>: <code>"engine": "webhook"</code> or <code>"kestra"</code> and a <code>target</code> '
+            '(for Kestra, <code>namespace/flow-id</code>). The engine receives the inputs, and what it takes of the record.</li>'
+            '<li><b>The record</b>: a block may take the record a workflow is about, by the fields it must have. In Python '
+            'write them as a class, <code>class Record(Protocol):</code> with a line for each, as in <code>due: date | None</code>, and '
+            '<code>def run(record: Record, input):</code>. In the other two list them as <code>record</code>, as '
+            '<code>input</code> is; a prompt points at one with <code>{{record.name}}</code>.</li>'
             + HELP_REMARK + '</ul></details>')
         title = f"Edit block: {bid}" if bid else "Create block"
         crumbs = [("/blocks", "Blocks")] + ([(f"/blocks/{bid}", bid)] if bid else [])
-        body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
-                f'before any workflow uses it.</p>{agent_note}{probs}{help_}'
+        head = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
+                f'before any workflow uses it.</p>{agent_note}{probs}{help_}')
+        if (v := values or self._block_values(source, base)) is not None:
+            return self.layout(req, title, self._block_editor(req, v, new=not bid, head=head, note=note), crumbs=crumbs,
+                               scripts=("codemirror.js",))
+        body = (f'{head}'
                 f'<form method="post" action="/blocks/propose" class="card" id="bk-form"><label>Block (JSON)'
                 f'<textarea name="source" id="bk-source" rows="30" class="code" spellcheck="false">{e(source)}</textarea>'
                 f'</label><div class="status" id="bk-status"></div>'
@@ -6192,6 +6197,13 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
 
     def post_block_propose(self, req):
         f = self.form(req)
+        if "code" in f and "source" not in f:   # the code editor's fields
+            try:
+                out = self.hub.propose_block(req["me"], self._block_source(f), f.get("note", ""))
+            except Invalid as exc:
+                bid = f.get("id", "") if self.hub.block_versions(f.get("id", "")) else None
+                return self.page_block_edit(req, bid, values=f, note=f.get("note", ""), problems=exc.problems)
+            raise Redirect(f"/blocks/{out['block_id']}#v{out['version']}")
         try:
             out = self.hub.propose_block(req["me"], f.get("source", ""), f.get("note", ""))
         except Invalid as exc:
@@ -6204,8 +6216,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                                         problems=exc.problems)
         raise Redirect(f"/blocks/{out['block_id']}#v{out['version']}")
 
-    def _block_body(self, blk) -> str:
-        io = (f'<div class="section"><h2>Inputs</h2>{self._fields_table(blk.inputs)}</div>'
+    def _block_body(self, blk, me) -> str:
+        io = self._record_of(me, blk) + (f'<div class="section"><h2>Inputs</h2>{self._fields_table(blk.inputs)}</div>'
               f'<div class="section"><h2>Outputs</h2>{self._fields_table(blk.outputs) if blk.outputs else "<p class=muted>The outputs of the skill " + e(blk.extends or "") + ".</p>"}</div>')
         if blk.runtime == "python":
             what = (f'<h2>Code</h2><pre class="code">{e(blk.code.strip())}</pre><p class="muted">SHA-256 {e(blk.code_sha256)}</p>'
@@ -6249,7 +6261,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
             blk, active = None, None
         main, dl = [], []
         if blk:
-            main.append(f'<p>{e(blk.summary)}</p>{self._block_body(blk)}')
+            main.append(f'<p>{e(blk.summary)}</p>{self._block_body(blk, me)}')
             where = {"python": "the built-in sandbox", "prompt": "an agent (a task step)",
                      "external": f"{blk.engine}"}[blk.runtime]
             dl = [("Active", f"v{active['version']}"), ("Runs as", self._rt(blk.runtime)), ("Runs on", e(where))]
@@ -6285,7 +6297,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                                 f'<label>Why <input name="reason"></label> <button class="secondary">'
                                 f'{"Withdraw" if v["author"] == me["id"] else "Decline"}</button></form>')
                 extra = (f'<div class="card"><h3>Before you approve</h3>{warn}'
-                         f'{self._block_body(pblk) if pblk and not blk else ""}<details{" open" if blk else ""}><summary>'
+                         f'{self._block_body(pblk, me) if pblk and not blk else ""}<details{" open" if blk else ""}><summary>'
                          f'Changes to the text</summary><pre class="diff">{self._diff(diff)}</pre></details>'
                          f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div></div>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'

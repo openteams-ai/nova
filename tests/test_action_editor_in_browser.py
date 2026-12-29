@@ -14,7 +14,7 @@ window.addEventListener("load", async () => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const until = async (f) => { for (let i = 0; i < 200; i++) { const v = f(); if (v) return v; await wait(50); } return null; };
   try {
-    const ed = await until(() => window.NovaActionEditor);
+    const ed = await until(() => window.NovaCodeEditor);
     if (!ed) throw new Error("the editor never started");
     await wait(300);   // the words arrive
     ed.set("def run(input):\\n    return {}\\n# ");
