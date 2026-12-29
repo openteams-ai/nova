@@ -1,7 +1,9 @@
 """The base organization's generated defaults (``nova/defaults.py``): a list view for every concrete type, an outline
-for a type with a tree, one outline across every kind of page, the records an owner owns as a tab on its page, and a
-screen built from the fields; all computed from the types present, replaced by a definition of the same id or by a
+for a type with a tree, one outline across every kind of page, a view of the records an owner owns, and a screen built
+from the fields; all computed from the types present, replaced by a definition of the same id or by a
 view that says it is the default."""
+
+import re
 
 import pytest
 
@@ -107,7 +109,7 @@ def test_a_view_that_declares_itself_the_default_replaces_the_generated_ones(yar
         __import__("nova.views", fromlist=["parse"]).parse(bad)
 
 
-def test_an_owned_type_gets_the_records_its_owner_owns_as_a_tab_on_the_owner(yard):  # noqa: F811
+def test_an_owned_type_gets_a_view_of_what_its_owner_owns_which_the_owner_s_page_lists_without_a_tab(yard):  # noqa: F811
     hub, ids = yard
     made = defaults.generate(hub)
     v = made["base-survey-in-vessel"]       # a survey is part of a vessel
@@ -116,7 +118,10 @@ def test_an_owned_type_gets_the_records_its_owner_owns_as_a_tab_on_the_owner(yar
     assert [x.id for x in hub.record_views(hub.member("mel"), "Vessel")] == ["base-survey-in-vessel"]
     app = _app(hub)
     code, page = _get(app, f"/vessels/{ids['Vessel']}")
-    assert code == 200 and "?view=base-survey-in-vessel" in page
+    # they are a list of the page itself (#610), so the view is no tab of it; its address still opens
+    assert code == 200 and "?view=base-survey-in-vessel" not in page
+    listed = [s for s in re.findall(r'<section class="[^"]*held".*?</section>', page, re.S) if "Rudder bearing worn" in s]
+    assert len(listed) == 1 and ">Surveys <" in listed[0]
     code, page = _get(app, f"/vessels/{ids['Vessel']}?view=base-survey-in-vessel")
     assert code == 200 and "Rudder bearing worn" in page
     code, page = _get(app, f"/views/base-survey-in-vessel?of=Vessel/{ids['Vessel']}")
