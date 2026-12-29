@@ -10,9 +10,11 @@ a directory every worktree of this computer shares; the parts of one run may com
 **Choosing.** A file's functions are compared with those of the commit the branch left main at (or, in a copy without git's
 history, with those the record was made from), by what they say and not how they are laid out. A test is chosen when
 
-- it ran a function that changed or is gone, or one whose name a changed constant, class or import is used by;
+- it ran a function that changed or is gone, or one that uses a changed constant, class or import;
+- it ran a function that a new one may now be run in place of, or one that looked for a name that is there now;
 - it read a file that changed (a definition, a style sheet, a page of the docs), or listed the directory a new one is in;
-- its own file is new or changed, or the record does not know it.
+- its own file is new or changed, or the record does not know it;
+- it started a process that may run this repository's code, and code of Nova changed.
 
 A changed file no test read is said by name to some tests: those run. One that nobody reads or names runs every test, unless it is
 only words or pictures (``QUIET``). It can miss something (what a process of its own did, what a cache outside a test kept), so it
@@ -25,9 +27,11 @@ import contextlib
 import functools
 import gzip
 import hashlib
+import itertools
 import json
 import os
 import subprocess
+import symtable
 import sys
 import threading
 from pathlib import Path
@@ -40,6 +44,7 @@ KEEP = 3            # full runs kept
 ME = "tests/uses.py"
 ALWAYS = "*"        # what ran outside every test
 PROCESS = "a process"   # a test that started one: what that process ran is not seen here, so it may be any of Nova's code
+GROWS = ("nova/contract.py::=CORE_CONTRACT",)   # a number that only goes up: whatever needs the higher one changed too, and says so
 KEPT = (("nova.web_access", "_CHECKED"), ("nova.schema", "_BASES"), ("nova.web.assets", "_VENDOR"),   # what a module keeps for the
         ("conftest", "_WORKSHOP"))                                                                    # whole process: not while recording
 
@@ -68,6 +73,17 @@ def _known(name: str) -> str | None:
         if parts[i] in ("workshop", "neutral") and (ROOT / rel).exists():
             return rel
     return None
+
+
+def _may_run_nova(program, argv) -> bool:
+    """Whether a program that is started may run the repository's code. Python told to find no module but its own (``-I -S``) and
+    given its code as a text may not: Nova's sandbox, whose code is seen where Nova names it."""
+    argv = [str(a) for a in argv]
+    runs = [i for i, a in enumerate(argv) if os.path.basename(a).startswith(("python", "nova"))]
+    if not runs:
+        return os.path.basename(str(program)).startswith(("python", "nova"))
+    flags = list(itertools.takewhile(lambda a: a.startswith("-"), argv[runs[0] + 1:]))
+    return not ({"-I", "-S"} <= {*flags} and flags[-1] == "-c")
 
 
 def _asker() -> str:
@@ -134,8 +150,7 @@ class Recorder:
                 asks = _asker()
                 if not (rel.endswith(".py") and (asks.startswith("<frozen importlib") or asks.endswith("/assertion/rewrite.py"))):
                     self._add(rel)   # (to import a file is not to read it)
-        elif event == "os.fork" or (event == "subprocess.Popen" and any(
-                os.path.basename(str(a)).startswith(("python", "nova")) for a in (args[0], *args[1]))):
+        elif event == "os.fork" or event == "subprocess.Popen" and _may_run_nova(args[0], args[1]):
             self._add(PROCESS)
         elif event in ("os.listdir", "os.scandir") and isinstance(args[0], (str, os.PathLike)):
             name = os.fspath(args[0])
@@ -284,7 +299,7 @@ def _binds(node) -> list[str]:
 
 def units(source: str) -> dict[str, str]:
     """What a Python file is made of: ``{"f" or "C.f": the function's hash, "=NAME" or "C=NAME": what gives the name its value,
-    "C:": the class's bases, "!n": a statement that names nothing}``."""
+    "C:": the class's decorators and options, then the names of its bases, "!n": a statement that names nothing}``."""
     out: dict[str, str] = {}
 
     def put(k, h):
@@ -295,10 +310,16 @@ def units(source: str) -> dict[str, str]:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 put(f"{of}{node.name}", _says(node))
             elif isinstance(node, ast.ClassDef):
-                put(f"{of}{node.name}:", _says(ast.Tuple([*node.bases, *[k.value for k in node.keywords], *node.decorator_list])))
+                plain = all(isinstance(b, ast.Name) for b in node.bases)
+                put(f"{of}{node.name}:", " ".join([_says(ast.Tuple([*([] if plain else node.bases), *[k.value for k in node.keywords],
+                                                                    *node.decorator_list])), *[b.id for b in node.bases if plain]]))
                 read(node.body, f"{of}{node.name}.")
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
                 continue   # a docstring
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                for a in node.names:   # each name by itself: another one taken from the same place changes nothing for it
+                    put(f"{of}={(a.asname or a.name).split('.')[0]}",
+                        _says(ast.Import([a]) if isinstance(node, ast.Import) else ast.ImportFrom(node.module, [a], node.level)))
             else:
                 named = _binds(node)
                 for n in named or [f"!{hashlib.sha256(ast.dump(node).encode()).hexdigest()[:6]}"]:
@@ -325,27 +346,91 @@ def all_units() -> dict:
     return out
 
 
+def _outer_names(table) -> dict:
+    """For each function of a file, by its name and line, the names it says that are not its own variables: the module's and Python's."""
+    out: dict[tuple, set] = {}
+
+    def said(t) -> set:
+        names = {x.get_name() for x in t.get_symbols() if x.is_global()}
+        for c in t.get_children():
+            names |= said(c)
+        if t.get_type() == "function":
+            out[t.get_name(), t.get_lineno()] = names
+        return names
+    said(table)
+    return out
+
+
+def _modules(body: list, path: str) -> dict[str, str]:
+    """The names a file imports modules under, each with the module's file; "" for what comes from outside the repository."""
+    out, others = {}, set()
+    for node in body:
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.asname or "." not in a.name:
+                    out[a.asname or a.name] = _file_of(a.name)
+        elif isinstance(node, ast.ImportFrom):
+            at = path.split("/")[:-node.level] if node.level else []
+            for a in node.names:
+                name = ".".join([*at, *filter(None, [node.module]), a.name])
+                if (f := _file_of(name)) or not _file_of(name.rpartition(".")[0]):
+                    out[a.asname or a.name] = f
+        else:
+            others |= {*_binds(node)}
+    return {k: v for k, v in out.items() if k not in others}
+
+
+@functools.cache
+def _file_of(name: str) -> str:
+    """The file of the module ``name``, or "" when it is none of the repository's."""
+    at = name.replace(".", "/")
+    return next((f for f in (f"{at}.py", f"{at}/__init__.py", f"tests/{at}.py", f"tests/{at}/__init__.py", f"scripts/{at}.py")
+                 if at and (ROOT / f).is_file()), "")
+
+
 class Says:
     """Who says which name, over the repository's Python as it is now: a function as ``path::f``, a constant as ``path::=NAME``."""
 
     def __init__(self):
         self.names: dict[tuple, set] = {}     # (path, name) -> said there as a plain name
-        self.attrs: dict[str, set] = {}       # name -> said as an attribute (module.NAME, self.NAME)
+        self.attrs: dict[str, set] = {}       # name -> said as an attribute (self.NAME, x.NAME)
+        self.through: dict[tuple, set] = {}   # (path, name) -> said as an attribute of that module (schema.NAME); "": of one from elsewhere
         self.texts: dict[str, set] = {}       # name -> said as a text (getattr, a table of handlers)
+        self.guards: dict[str, set] = {}      # name -> who asks by it (``getattr(x, "name", None)``)
+        self.asks: set = set()                # who asks by names it has from somewhere (``getattr(x, name)``), and the files where that is done
         self.imports: dict[str, set] = {}     # name -> the files that import it by name
         self.bases: dict[str, set] = {}       # class -> the names of its bases
-        self.has: dict[tuple, set] = {}       # (class, function) -> the files where it is
+        self.sets: dict[str, set] = {}        # class -> the names it gives a value to
+        self.methods: dict[str, set] = {}     # function's name -> (its class, ``path::Class.function``) of each there is
         for f in _tracked():
             if f.endswith(".py") and f.split("/", 1)[0] in CODE:
                 with contextlib.suppress(SyntaxError, UnicodeDecodeError):
-                    self._read(ast.parse((ROOT / f).read_text()).body, f, "")
+                    text = (ROOT / f).read_text()
+                    self._outer, tree = _outer_names(symtable.symtable(text, f, "exec")), ast.parse(text)
+                    self._modules = _modules(tree.body, f)
+                    self._read(tree.body, f, "")
 
     def _note(self, tree, path: str, unit: str) -> None:
+        inner = self._outer.get((getattr(tree, "name", ""), getattr(tree, "lineno", 0)))   # (for a function: not its own variables,
+        if inner is not None:                                                              #  but what its decorators and defaults say)
+            before = [*tree.decorator_list, *tree.args.defaults, *filter(None, tree.args.kw_defaults)]
+            inner = inner | {n.id for d in before for n in ast.walk(d) if isinstance(n, ast.Name)}
         for n in ast.walk(tree):
             if isinstance(n, ast.Name):
+                if inner is not None and n.id not in inner:
+                    continue
                 self.names.setdefault((path, n.id), set()).add(unit)
+            elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("getattr", "hasattr", "vars", "globals", "dir"):
+                if len(n.args) > 1 and isinstance(n.args[1], ast.Constant):
+                    self.guards.setdefault(str(n.args[1].value), set()).add(unit)
+                else:
+                    self.asks |= {unit, path}
             elif isinstance(n, ast.Attribute):
-                self.attrs.setdefault(n.attr, set()).add(unit)
+                of = n.value.id if isinstance(n.value, ast.Name) else None
+                if of in self._modules and (inner is None or of in inner):   # (not a variable of that name)
+                    self.through.setdefault((self._modules[of], n.attr), set()).add(unit)
+                else:
+                    self.attrs.setdefault(n.attr, set()).add(unit)
             elif isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.isidentifier():
                 self.texts.setdefault(n.value, set()).add(unit)
             elif isinstance(n, ast.ImportFrom):
@@ -356,7 +441,8 @@ class Says:
         for node in body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 self._note(node, path, f"{path}::{of}{node.name}")
-                self.has.setdefault((of.rstrip(".").rpartition(".")[2], node.name), set()).add(path)
+                cls = of.rstrip(".").rpartition(".")[2]
+                self.methods.setdefault(node.name, set()).add((cls, f"{path}::{of}{node.name}"))
             elif isinstance(node, ast.ClassDef):
                 for b in node.bases:
                     self._note(b, path, f"{path}::{of}{node.name}:")
@@ -366,24 +452,49 @@ class Says:
             else:
                 for n in _binds(node) or ["!"]:
                     self._note(node, path, f"{path}::{of}={n}")
+                    self.sets.setdefault(of.rstrip(".").rpartition(".")[2], set()).add(n)
 
     def who(self, path: str, name: str) -> set:
         """Everything that says ``name`` of the file ``path``: there, where it is imported by name, and as an attribute."""
-        out = set(self.attrs.get(name, ())) | self.names.get((path, name), set())
-        for f in self.imports.get(name, ()):
-            out |= self.names.get((f, name), set())
+        out = set(self.attrs.get(name, ())) | self.names.get((path, name), set()) | self.through.get((path, name), set())
+        for f in self.imports.get(name, ()):   # (another module may hand it on)
+            out |= self.names.get((f, name), set()) | self.through.get((f, name), set())
         return out
 
-    def inherited(self, cls: str, name: str) -> list[str]:
-        """The functions ``name`` of the classes ``cls`` is made from: a new one of its own is run in their place."""
-        out, todo, seen = [], [cls], set()
+    def asked(self, name: str) -> set:
+        """Who may have asked for ``name`` before it was there, by its name as a text: in a ``getattr``, or in a list of names near one."""
+        return self.guards.get(name, set()) | {k for k in self.texts.get(name, ()) if k in self.asks or "=" in k.partition("::")[2] and k.partition("::")[0] in self.asks}
+
+    def kin(self, cls: str) -> set:
+        """The classes whose functions one named like theirs in ``cls`` may be run in place of: all that some class is made from
+        together with ``cls``."""
+        def up(todo):
+            seen = set()
+            while todo:
+                if (c := todo.pop()) not in seen:
+                    seen.add(c)
+                    todo += self.bases.get(c, ())
+            return seen
+        return set().union(*(all_ for c in {cls, *self.bases} if cls in (all_ := up([c]))))
+
+    def brought(self, cls: str) -> tuple[set, set] | None:
+        """The functions, and the names given a value, that the class ``cls`` brings to a class made from it. None: not known."""
+        functions, names, todo, seen = set(), set(), [cls], set()
         while todo:
-            c = todo.pop()
-            if c not in seen:
-                seen.add(c)
-                todo += self.bases.get(c, ())
-                out += [f"{f}::{c}.{name}" for f in self.has.get((c, name), ()) if c != cls]
-        return out
+            if (c := todo.pop()) in seen or c == "object":
+                continue
+            if c not in self.bases:   # a class of somewhere else
+                return None
+            seen.add(c)
+            todo += self.bases[c]
+            functions |= {n for n, of in self.methods.items() if any(cls == c for cls, _ in of)}
+            names |= self.sets.get(c, set())
+        return (functions, names) if not any(n.startswith("__") or n == "!" for n in functions | names) else None
+
+    def alike(self, cls: str, name: str) -> list[str]:
+        """The functions ``name`` that a new one of the class ``cls`` may be run in place of."""
+        kin = self.kin(cls)
+        return [unit for c, unit in self.methods.get(name, ()) if c in kin]
 
 
 # ------------------------------------------------------------------------------------------------------------ what changed
@@ -527,10 +638,19 @@ class Choice:
         todo, seen = [], set()             # (file, name): what a name stands for is another
         for u in {u for u in {*was, *now} if was.get(u) != now.get(u)}:
             of, _, last = u.rpartition(".")
-            if "=" in last:
+            if f"{f}::{u}" in GROWS and u in was and u in now:
+                bits |= functools.reduce(int.__or__, (record.users(k) for k in says.who(f, last[1:]) if k.startswith("tests/")), 0)
+            elif last.startswith("=") and not of and u not in was:   # a new name of a module: before it, nobody could ask the module for it
+                name = last[1:]
+                for k in says.names.get((f, name), set()) | says.asked(name):
+                    bits |= record.users(k)
+                    todo += [(f, k.rpartition("=")[2])] if k.startswith(f"{f}::=") else []
+            elif "=" in last:
                 todo.append((f, last[last.index("=") + 1:]))
             elif last.startswith("!"):     # a statement with no name of its own: whatever it did, it did to this file
                 bits |= record.of_file(f)
+            elif last.endswith(":") and (more := self._more_bases(f, u[:-1], was.get(u), now.get(u))) is not None:
+                bits |= more
             elif last.endswith(":"):       # a class made from others
                 todo.append((f, last[:-1]))
                 for k in {*was, *now}:
@@ -540,9 +660,7 @@ class Choice:
                 bits |= record.users(f"{f}::{u}")
                 todo += self._stands_for(f, last)
             else:                          # a new function: run in place of an inherited one, or found by its name
-                for k in says.inherited(of.rpartition(".")[2], last) if of else ():
-                    bits |= record.users(k)
-                for k in says.texts.get(last, ()):
+                for k in {*says.asked(last), *(says.alike(of.rpartition(".")[2], last) if of else says.names.get((f, last), ()))}:
                     bits |= record.users(k)
         while todo:
             at = todo.pop()
@@ -558,6 +676,21 @@ class Choice:
                     todo.append((path, last[:-1]))
                 else:
                     bits |= record.users(k)
+        return bits
+
+    def _more_bases(self, f: str, name: str, was: str | None, now: str | None) -> int | None:
+        """The tests for a class that is made from more classes than before: those that use what the new ones bring under a name
+        that was somewhere already. None: it changed in another way."""
+        (rest, *old), (rest_now, *new) = (was or "- -").split(" "), (now or "").split(" ")
+        added = [b for b in new if b not in old]
+        if rest != rest_now or [b for b in new if b in old] != old or None in (brought := [self.says.brought(b) for b in added]):
+            return None
+        record, says, bits = self.record, self.says, 0
+        cls = name.rpartition(".")[2]
+        for base, (functions, names) in zip(added, brought):
+            for k in {*says.who(f, base), *(k for n in functions for k in says.alike(cls, n)), *(k for n in functions | names for k in says.asked(n)),
+                      *(k for n in names for k in says.attrs.get(n, ()))}:   # (who says the base's name: isinstance)
+                bits |= record.users(k)
         return bits
 
     def _stands_for(self, f: str, name: str) -> list:

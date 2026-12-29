@@ -2,13 +2,17 @@
 import os
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import pytest
 
+import uses
+
 HERE = Path(__file__).resolve().parent
 LIB = '''
 import functools, json, pathlib
+from collections import Counter, OrderedDict
 HERE = pathlib.Path(__file__).parent
 LIMIT = 3
 TWICE = LIMIT * 2
@@ -28,6 +32,19 @@ def twice(): return TWICE
 def table(): return json.loads((HERE / "table.json").read_text())["a"]
 def names(): return sorted(p.name for p in (HERE / "many").iterdir())
 def word(): return "word"
+class Side:
+    def beside(self): return "beside"
+class Named:
+    def other(self): return "named"
+class Both(Side, Thing): pass
+def counted(): return len(Counter("ab"))
+def ordered(): return len(OrderedDict(a=1))
+def guarded(): return getattr(pathlib, "nothing", None)
+def listed(): return globals().get("later")
+def own(): later = 1; return later
+WORDS = json.dumps([1])
+def dumps(): return "mine"
+def words(): return WORDS
 '''
 TESTS = {
     "tests/test_a.py": '''
@@ -48,8 +65,17 @@ def test_kept_2(): assert shared()
 def whole(): return lib.two()
 def test_whole_1(whole): assert whole
 def test_whole_2(whole): assert whole
+def test_beside(): assert lib.Both().beside()
+def test_other(): assert lib.Both().other()
+def test_counted(): assert lib.counted()
+def test_ordered(): assert lib.ordered()
+def test_guarded(): lib.guarded()
+def test_listed(): lib.listed()
+def test_own(): assert lib.own()
+def test_words(): assert lib.words()
+def test_limits(): assert aid.limits()
 ''',
-    "tests/aid.py": "import lib\nWORD = lib.word()\ndef aid(): return WORD\n",
+    "tests/aid.py": "import lib\nWORD = lib.word()\ndef aid(): return WORD\nLIMITS = [lib.LIMIT]\ndef limits(): return LIMITS\n",
     "tests/test_b.py": "def test_named(): assert 'notes.css'\ndef test_alone(): pass\n",
 }
 CONFTEST = f'''
@@ -117,7 +143,7 @@ class Repo:
 def recorded(tmp_path_factory):
     repo = Repo(tmp_path_factory.mktemp("changed") / "repo")
     r = repo.pytest("--record")
-    assert r.returncode == 0 and "14 passed" in r.stdout, r.stdout + r.stderr
+    assert r.returncode == 0 and "23 passed" in r.stdout, r.stdout + r.stderr
     return repo
 
 
@@ -130,17 +156,30 @@ def repo(recorded):
 
 
 IN_A = {"test_one", "test_aided", "test_two", "test_twice", "test_thing", "test_table_1", "test_table_2", "test_names", "test_kept_1",
-        "test_kept_2", "test_whole_1", "test_whole_2"}
+        "test_kept_2", "test_whole_1", "test_whole_2", "test_beside", "test_other", "test_counted", "test_ordered", "test_guarded",
+        "test_listed", "test_own", "test_words", "test_limits"}
 ALL = {*IN_A, "test_named", "test_alone"}
 
 
 @pytest.mark.parametrize("file, old, new, picks", [
     pytest.param("scripts/lib.py", "return 2", "return 3", {"test_two", "test_whole_1", "test_whole_2"}, id="a function, also through a fixture of the whole file"),
     pytest.param("scripts/lib.py", "def helper(): return 1", "def helper(): return 5", {"test_kept_1", "test_kept_2"}, id="what made the organization a test starts from"),
-    pytest.param("scripts/lib.py", "LIMIT = 3", "LIMIT = 4", {"test_twice"}, id="a constant, through another made from it"),
+    pytest.param("scripts/lib.py", "LIMIT = 3", "LIMIT = 4", {"test_twice", "test_limits"}, id="a constant, through others made from it, one in another file"),
+    pytest.param("scripts/lib.py", 'return "mine"', 'return "other"', set(), id="a function that has the name of another module's"),
     pytest.param("scripts/lib.py", "def size(self): return 1", "def size(self): return 1\n    def name(self): return 'thing'", {"test_thing"},
                  id="a new function in place of an inherited one"),
-    pytest.param("scripts/lib.py", "class Thing(Base)", "class Thing(Base, dict)", {"test_thing"}, id="what a class is made from"),
+    pytest.param("scripts/lib.py", 'return "beside"', 'return "beside"\n    def name(self): return "side"', {"test_thing"},
+                 id="a new function in place of one of another class that some class is also made from"),
+    pytest.param("scripts/lib.py", "class Both(Side, Thing)", "class Both(Named, Side, Thing)", {"test_other"},
+                 id="a class made from one more, which brings a function there was already"),
+    pytest.param("scripts/lib.py", "class Both(Side, Thing)", "class Both(Thing, Side)", {"test_beside", "test_other"}, id="the order of what a class is made from"),
+    pytest.param("scripts/lib.py", "import Counter, OrderedDict", "import Counter, deque, OrderedDict", set(), id="one more name taken from the same place"),
+    pytest.param("scripts/lib.py", "import Counter, OrderedDict", "import Counter, UserDict as OrderedDict", {"test_ordered"}, id="another thing under a name"),
+    pytest.param("scripts/lib.py", "LIMIT = 3", "LIMIT = 3\nlater = 0", {"test_listed"},
+                 id="a new name of a module, looked for in a list by who found none, and no function's own variable"),
+    pytest.param("scripts/lib.py", "LIMIT = 3", "LIMIT = 3\ndef nothing(): return 0", {"test_guarded"}, id="a new function, asked for by who found none"),
+    pytest.param("scripts/lib.py", "LIMIT = 3", "LIMIT = 3\ndef len(x): return 0", {"test_counted", "test_ordered"}, id="a new function in place of Python's own"),
+    pytest.param("scripts/lib.py", "class Thing(Base)", "class Thing(Base, dict)", {"test_thing", "test_beside", "test_other"}, id="what a class is made from"),
     pytest.param("scripts/lib.py", 'return "word"', 'return "other"', IN_A, id="what a helper ran when the first test file imported it"),
     pytest.param("scripts/table.json", "1", "2", {"test_table_1", "test_table_2"}, id="a definition, also one kept for the whole process"),
     pytest.param("notes.css", "a", "b", {"test_named", "test_alone"}, id="a file no test read, named by one"),
@@ -152,6 +191,24 @@ ALL = {*IN_A, "test_named", "test_alone"}
 def test_a_change_runs_the_tests_that_use_it(repo, file, old, new, picks):
     repo.change(file, old, new)
     assert repo.picks() == picks
+
+
+@pytest.mark.parametrize("argv, may", [
+    (["python3", "-I", "-S", "-B", "-c", "import nova"], False), (["/usr/bin/unshare", "--net", "/x/python3.14", "-I", "-S", "-c", "1"], False),
+    (["python3", "-I", "-c", "1"], True), (["python3", "-S", "-c", "1"], True), (["python3", "-I", "-S", "job.py"], True),
+    (["python3", "-m", "nova", "-I", "-S", "-c"], True), (["/x/bin/nova", "serve"], True), (["git", "log"], False)])
+def test_a_process_may_run_the_repository_s_code_unless_it_can_import_none(argv, may):
+    assert uses._may_run_nova(argv[0], argv) is may
+
+
+def test_the_core_s_contract_number_is_asked_for_by_the_tests_that_name_it():
+    """It goes up with every kind of change, and nothing that loaded with the lower number fails with the higher one."""
+    asked = []
+    record = types.SimpleNamespace(users=lambda used: asked.append(used) or 0, tests=(), of_file=lambda f: 0)
+    f = "nova/contract.py"
+    now = uses.all_units()[f]
+    uses.Choice(record, {f: ({**now, "=CORE_CONTRACT": "lower"}, now)})
+    assert {u for u in asked if "::" in u} == {k for k in uses.Says().who(f, "CORE_CONTRACT") if k.startswith("tests/")} != set()
 
 
 def test_nothing_changed_runs_nothing_and_a_new_test_runs(repo):
@@ -177,7 +234,7 @@ def test_a_branch_is_compared_with_where_it_left_main(repo):
     repo.commit()
     repo.git("checkout", "-q", "mine")
     assert repo.picks() == {"test_two", "test_whole_1", "test_whole_2"}       # not what main changed since
-    assert repo.picks("--changed", "--since", "main") == {"test_two", "test_whole_1", "test_whole_2", "test_twice"}
+    assert repo.picks("--changed", "--since", "main") == {"test_two", "test_whole_1", "test_whole_2", "test_twice", "test_limits"}
     assert "there is no such commit here" in repo.pytest("--changed", "--since", "nowhere").stderr
 
 
