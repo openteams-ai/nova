@@ -78,7 +78,7 @@ def test_by_stage_has_the_icon_for_work_in_an_agents_queue_as_for_work_an_agent_
     assert SPIN in queued and "in the queue, for Scheduling agent" in words(queued)
     hub.engine.claim(M(hub, "scheduling-agent"), item)
     taken = line(server, hub, ref, TITLE)
-    assert SPIN in taken and "being worked on" in taken and "in the queue" not in taken
+    assert SPIN in taken and "aw-running" in taken and "being worked on" in taken and "in the queue" not in taken
 
 
 def test_work_an_agent_has_taken_says_it_is_working_on_it(asked, server):  # noqa: F811

@@ -326,7 +326,7 @@ class JourneyPages:
             elif going["state"]:
                 said = f'to do, for {e(self._names(going["by"]))}'
         elif status == "taken":
-            said = "to do, taken" if cls != "agent" else self.SPIN + "being worked on" if going["state"] != "no-worker" else "taken"
+            said = "to do, taken" if cls != "agent" else agent_work_mark("running", words="being worked on") if going["state"] != "no-worker" else "taken"
             if ln.get("people") or ln.get("unseen"):
                 said = spin + f'to do, taken by {self._people_said(ln)}'
         elif status == "held":
