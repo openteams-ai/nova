@@ -5042,6 +5042,16 @@ def in_place(rt: RecordType, path: str, screen=None) -> dict | None:
     return next((g for g in in_place_fields(rt, screen) if g is f), None)
 
 
+def typed_title(rt: RecordType) -> dict | None:
+    """The field typed when a record is added where a list shows its like: the one line of text its title is wholly made of
+    (``title = "{name}"``, its own or its base type's), where a person fills it in on the create form. None: the title is made of
+    several values, or of one that is picked or worked out, so a new record needs its form."""
+    base = bases().get(rt.base or "")
+    own, theirs = (re.fullmatch(r"\{(\w+)\}", (t or "").strip()) for t in (rt.title, base.title if base is not None else ""))
+    f = rt.field(own.group(1)) if own else rt.base_field(theirs.group(1)) if theirs and not rt.title else None
+    return next((g for g in form_fields(rt) if g is f and f["type"] == "string" and not f.get("list") and "*" not in f["path"]), None)
+
+
 def list_columns(rt: RecordType) -> list[dict]:
     """The fields a list of a type's records shows beside its title and status: for a part, its owner first; else the
     one subject it is about (a visit's client: whose it is), else the record a type is keyed from (its keys'

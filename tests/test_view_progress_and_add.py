@@ -118,16 +118,16 @@ def test_a_progress_condition_is_read_as_any_condition_is_and_a_progress_is_only
     assert wrong == ["widget 1: progress is for a timeline: how much of what is under each bar is done"]
 
 
-def test_add_and_empty_are_words_a_widget_says_and_add_needs_the_field_that_names_the_viewed_record():
+def test_add_and_empty_are_words_a_widget_says_and_add_is_for_a_widget_that_lists_records():
     base = dict(kind="table", type="Chore", via="plan")
     one, wrong = _widget(**base, add="Chore", empty=" Nothing yet. ")
     assert wrong == [] and one["add"] == "Chore" and one["empty"] == " Nothing yet. "
     assert _widget(**base)[0]["add"] is None and _widget(**base)[0]["empty"] is None
     _, wrong = _widget(**base, add=3)
     assert wrong == ["widget 1: add is the record type it offers to add (\"add\": \"Task\")"]
-    _, wrong = _widget(kind="table", type="Chore", add="Chore")
-    assert wrong == ["widget 1: add is for a widget of records with via: the new record's via field names the record "
-                     "the view is of"]
+    assert _widget(kind="table", type="Chore", add="Chore")[1] == []   # no via: it is kept in the record the view is of
+    _, wrong = _widget(kind="count", type="Chore", via="plan", add="Chore")
+    assert wrong == ["widget 1: add is for a table, a list, a board or a tree of records"]
     _, wrong = _widget(**base, empty="  ")
     assert wrong == ["widget 1: empty is the words it says when it has nothing to show"]
     _, wrong = _widget(kind="links", links=[{"label": "Home", "href": "/"}], empty="Nothing")
@@ -156,8 +156,8 @@ def test_a_view_refuses_an_add_for_a_type_that_is_not_one_or_a_family_or_not_poi
     assert _problems(hub, "Plan", **table, add="Chorez") == ["widget 1: add: there is no record type 'Chorez'"]
     (said,) = _problems(hub, "Plan", **table, add="Chores")
     assert said == "widget 1: add: Chores is a family of types, and a record is one of them"
-    (said,) = _problems(hub, "Plan", **dict(table, type="Plan", via=None), add="Chore") or [""]
-    assert said == "widget 1: add is for a widget of records with via: the new record's via field names the record the view is of"
+    assert "widget 1: add: a chore is not kept in a plan: say with via which of its fields names it" in \
+        _problems(hub, "Plan", **dict(table, type="Plan", via=None), add="Chore")
     # the field the new record's via names must point at the type the view is of
     view = viewmod.View(id="t", title="T", widgets=[_widget(**table, add="Plan")[0]], of="Plan")
     (said,) = hub.check_view(view)

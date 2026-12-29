@@ -2520,7 +2520,7 @@ every kind of widget says the same of it, so a list, its number and its chart ag
 | `column` | a board's own columns, a `column` list of objects with `label`, `states` (a list) and `wip` (see below); on a stacked bar chart, its parts (`label` and `states`, no `wip`) |
 | `quick` | `quick`, a list of objects, each a `label` and a `where`: a board's quick filters (see below) |
 | `stack` | on a `chart`: `"stack": true` draws one bar split into its groups, each as wide as its share, with each group's words and number under it (see below) |
-| `add` | a record type: a widget of records with `via` offers "Add a …" (that type's create screen, its `via` field naming the viewed record; the person makes it, as any create), to whoever may create one |
+| `add` | a record type: a table, list, board or tree of records ends in a box that takes a title and Enter, for whoever may create one (see Add in place, below) |
 | `empty` | what the widget says when it has nothing to show (left out: "Nothing yet.") |
 | `progress` | on a timeline: `{"type": ..., "via": ..., "done": ..., "where": ...}`, how much of what is under each bar is done (see below) |
 
@@ -2619,6 +2619,26 @@ The fields are those that hold one plain value: `string`, `text`, `number`, `dec
 kept (its owner, its parent, what it is part of), and only the fields on the type's own edit screen where it has one. The
 others are changed on the record's page. A view that says `edit` with no such column is refused, naming the fields it could
 show.
+
+**Add in place.** A table, list, board or tree of records with `"add": "<Type>"` ends in a box, "+ Add a chore": a person
+types a title and presses Enter, and the next one while the first is being made. The box is at the end of the list, of each
+section it offers and of each board column a new record can be in, and what it is at the end of is what the record is given:
+
+| Where it is typed | What the new record is given |
+|---|---|
+| in a view `of` a record | that record in the widget's `via` field; with no `via`, the record is kept in it (the type's owner field, else its `parent`), and a view whose record cannot hold one is refused |
+| in a section | the record the section is of |
+| in a column or a lane of a `choice`, a `member` or a `reference` | that value; "none" gives nothing |
+| in a column of states | nothing: a record starts in its first state, so only that column has a box |
+
+Everything else starts as the type's create form would start it, and it is the same create: the same checks, one version,
+one event on the track. When the type needs more than a title, a small form asks for the title and what is still missing,
+nothing else. A title that is refused is put back in the box with the reason under it, and a record its list does not show
+(it does not hold the list's condition, say) is said there with a link to it. Without the page's script the box is a form
+that comes back to the list.
+
+The title has to be one line of text that a person fills in (`"title": "{name}"`, the type's own or its base's). A type
+titled by two values, a date or a workflow keeps the button "Add a …", which opens its create form.
 
 A path is a field's name or path. A computed widget may follow one reference to a field of the record it names
 (`customer.owner`, when `customer` is one reference to one type), and may group a date by `:day`, `:week` (from its

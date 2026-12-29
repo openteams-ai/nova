@@ -47,8 +47,13 @@ IN_PLACE_JS = r"""
     const fresh = res.ok ? new DOMParser().parseFromString(await res.text(), "text/html").querySelectorAll("[data-ip-area]") : [];
     const mine = document.querySelectorAll("[data-ip-area]");
     if (fresh.length !== mine.length) { location.reload(); return; }
+    const typed = window.PH.keepTyped(), at = [...document.querySelectorAll("[data-ip-area] :is(.board, .tablewrap)")].map((b) => b.scrollLeft);
     mine.forEach((m, i) => { const f = document.adoptNode(fresh[i]); m.replaceWith(f); window.PH.wire(f); });
+    document.querySelectorAll("[data-ip-area] :is(.board, .tablewrap)").forEach((b, i) => { b.scrollLeft = at[i] || 0; });
+    typed();
   }
+  // for what else changes a list where it is (add_here_assets.py): draw them again, unless a value is open in one
+  window.PH.lists = { redraw, open: () => !!(now && now.box.isConnected), say };
   async function cancel() {
     const was = shut();
     if (was.stale) await redraw();   // someone else changed the record: what the list shows is not what it is now

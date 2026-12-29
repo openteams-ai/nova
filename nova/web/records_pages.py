@@ -17,7 +17,7 @@ from .. import hooks, markup
 from .. import pack as packmod
 from .. import module_package
 from .. import export as exportmod
-from .. import defaults, keep, keylinks, listing, pictures, schema, visibility
+from .. import defaults, keep, keylinks, listing, pictures, places, schema, visibility
 from .. import query as querymod, query_help
 from .. import naming
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
@@ -5075,8 +5075,8 @@ class RecordPages:
         from .. import views_calendar
         computed = viewmod.compute(self.hub, me, v, ctx, viewmod.quick_chosen(req["query"], v) if live else None,
                                    views_calendar.chosen(req["query"], v) if live else None)
-        # with values changed in place, all of it is drawn again after a save: its counts, order and sums follow the value
-        area = '<div data-ip-area>{}</div>' if live and any(w.get("edit") for w in computed) else "{}"
+        # with values changed or records added in place, all of it is drawn again after: its counts, order and sums follow
+        area = '<div data-ip-area>{}</div>' if live and any(w.get("edit") or w.get("add") for w in computed) else "{}"
         if not any(w.get("grid") for w in computed):
             return area.format("".join(self.view_widget(req, me, w, v.title, live=live) for w in computed))
         cells, spots = [], viewmod.placed(computed)
@@ -5122,7 +5122,7 @@ class RecordPages:
             if cols:  # its box: how wide it is, not the window, says whether the columns fit beside the names
                 shown = f"<div class='tablewrap tree-wrap'>{shown}</div>"
             return f"<div class='section'>{head}{self._view_add(me, w)}" + (shown if items else self._view_empty(w)) \
-                + said + "</div>"
+                + said + self._widget_box(req, me, w, live) + "</div>"
         if w["kind"] == "timeline":
             from .timeline import draw
             return (f"<div class='section'>{head}" + draw(
@@ -5173,7 +5173,7 @@ class RecordPages:
             groups, counts = w["groups"], w["counts"]
             back = self.here(req)
             if w.get("mixed"):  # records of several types: how far each is, and each card makes its own type's moves (``_card_type``)
-                cols = "".join(self._board_column(c, schema.PROGRESS.get, w, live, back, me) for c in viewmod.board_columns([], groups, counts))
+                cols = "".join(self._board_column(c, schema.PROGRESS.get, w, live, back, me, req=req) for c in viewmod.board_columns([], groups, counts))
                 return f"<div class='section'>{head}{self._quick_chips(req, w)}<div class='board'>{cols}</div></div>"
             moving = self._board_moves(me, w) if live else None
             srt = hub.record_type(w["type"]) if w["source"] == "records" and w.get("type") else None
@@ -5183,7 +5183,7 @@ class RecordPages:
             named = ((lambda k: (w.get("stage_words") or {}).get(k) or self._state_words(srt, k)) if lifecycle
                      else (lambda k: self._group_words(srt, w, k)))
             placing = bool(live and w.get("rank") and srt and self._may_write(me, srt.id))  # in manual order
-            cols = "".join(self._board_column(c, named, w, moving, back, me, placing)
+            cols = "".join(self._board_column(c, named, w, moving, back, me, placing, req=req if live else None)
                            for c in viewmod.board_columns(w.get("board_columns") or [], groups, counts,
                                                           w.get("reach")))
             ranked = (" data-ranked='" + e(json.dumps({"kind": "board", "rank": w["rank"]})) + "'") if placing else ""
@@ -5193,11 +5193,11 @@ class RecordPages:
         cols = shown_columns(w)  # its own, else what names each row (work: the step, its record, who holds it)
         change = self.cell_changer(req, me, w) if live and w.get("edit") else None  # what may be changed where it is read
         if w["kind"] == "list" and w.get("rank"):
-            return self._ranked_list(me, w, head, cols, live, change)
+            return self._ranked_list(req, me, w, head, cols, live, change)
         if w["kind"] == "list":
             items = "".join(f"<li>{self._list_row(w, r, cols, change)}</li>" for r in w["rows"])
             return f"<div class='section'>{head}{self._view_add(me, w)}" + (
-                f"<ul class='dash-list'>{items}</ul>" if items else self._view_empty(w)) + "</div>"
+                f"<ul class='dash-list'>{items}</ul>" if items else self._view_empty(w)) + self._widget_box(req, me, w, live) + "</div>"
         keyed = w["source"] == "records" and any(hub.key_shown(r) for r in w["rows"])  # a Key column, as a list has
         heads = ("<th scope='col'>Key</th>" if keyed else "") + "".join(
             f"<th scope='col'>{e(c['label'])}</th>" for c in cols)
@@ -5206,7 +5206,7 @@ class RecordPages:
             for r in w["rows"])
         return f"<div class='section'>{head}{self._view_add(me, w)}" + (
             f"<div class='tablewrap'><table><thead><tr>{heads}</tr></thead><tbody>{body}</tbody></table></div>"
-            if w["rows"] else self._view_empty(w)) + "</div>"
+            if w["rows"] else self._view_empty(w)) + self._widget_box(req, me, w, live) + "</div>"
 
     @staticmethod
     def _view_empty(w) -> str:
@@ -5214,13 +5214,17 @@ class RecordPages:
         return f"<p class='muted dash-empty'>{e(w.get('empty') or 'Nothing yet.')}</p>"
 
     def _view_add(self, me, w) -> str:
-        """A widget's ``add``: a link to the create screen of that type with its ``via`` field naming the record the
-        view is of (the person makes it, as any create); only for a member who may create one."""
-        if not (w.get("add") and w.get("add_of") and self._may_create(me, w["add"])):
+        """A widget's ``add`` of a type whose records are not made by their title alone (``AddHere``: the box at the end of the list
+        is theirs): a link to its create screen, filled in with the record the view is of, by the ``via`` field or as the place it is
+        kept in; only for a member who may create one."""
+        at = self.hub.record_type(w["add"]) if w.get("add") else None
+        if at is None or schema.typed_title(at) is not None or not self._may_create(me, at.id) or (w.get("via") and not w.get("add_of")):
             return ""
-        at = self.hub.record_type(w["add"])
-        q = urllib.parse.urlencode({w["via"]: w["add_of"]})
-        return (f'<div class="filters child-add"><a class="btn secondary" href="/records/{e(w["add"])}/new?{e(q)}" '
+        of = w.get("add_of")
+        host = self.hub.record_type(of.split("/", 1)[0]) if of else None
+        name = w.get("via") or ((places.home_field(at, host) or {}).get("name") if host is not None else None)
+        q = f"?{urllib.parse.urlencode({name: of})}" if name and of else ""
+        return (f'<div class="filters child-add"><a class="btn secondary" href="/records/{e(at.id)}/new{e(q)}" '
                 f'data-modal>Add {e(a_an(self._lower(at.label)))}</a></div>')
 
     def _tree_columns(self, w) -> list[dict]:
@@ -5291,12 +5295,13 @@ class RecordPages:
         groups = {k: groups.get(k, []) for k in order + [k for k in groups if k not in order]}
         return groups, {k: counts.get(k, 0) for k in groups}
 
-    def _board_column(self, c, named, w, moving, back, me, placing: bool = False, head: bool = False) -> str:
+    def _board_column(self, c, named, w, moving, back, me, placing: bool = False, head: bool = False, req=None) -> str:
         """One column of a board (``views.board_columns``): its name, its count (with a limit: "4 of 3", and said to be
         over it, never held to it: a card is still dragged in), its cards. A column holding several states is dropped
         on as its first state the card may move to (``data-states``); "Other" is no place to drop. In manual order
         (``placing``) the column is a place cards are dropped in, and its cards are in that order, whatever states
-        they are in. ``head``: it is only the head over the lanes, whose cards are theirs."""
+        they are in. ``head``: it is only the head over the lanes, whose cards are theirs. ``req``: the page it is on, when a
+        record may be added at its end (``AddHere._column_box``)."""
         label = c["label"] or " / ".join(named(k) for k in c["states"])
         wip, over = c["wip"], bool(c["wip"]) and c["n"] > c["wip"]
         attrs = "" if c["other"] else f' data-col="{e(c["states"][0])}"'
@@ -5317,7 +5322,8 @@ class RecordPages:
                 f'<span class="col-name">{e(label)}</span>{n}</header>'
                 + "".join(self._placeable(self._view_tile(w, r, moving, back, me), w, r) if placing
                           else self._view_tile(w, r, moving, back, me) for r in rows)
-                + ("" if head else self._column_rest(c, label, w)) + "</section>")
+                + ("" if head else self._column_rest(c, label, w))
+                + (self._column_box(req, me, w, True, c, label) if req is not None else "") + "</section>")
 
     @staticmethod
     def _column_rest(c, label: str, w) -> str:
@@ -5371,7 +5377,7 @@ class RecordPages:
         return re.sub(r"^<(a|div|li) ", lambda m: f'<{m.group(1)} data-place="{e(ref)}" data-version="{e(ver)}" '
                                                   f'draggable="true" ', html_, count=1)
 
-    def _ranked_list(self, me, w, head: str, cols: list, live: bool, change=None) -> str:
+    def _ranked_list(self, req, me, w, head: str, cols: list, live: bool, change=None) -> str:
         """A list in manual order (``order = "rank"``), as it is split into sections when it says (``sections``): a
         section for each record the field may point at, then one for the rows that point at none. Whoever may edit
         the type drags a row to a place, and to another section, which sets the field with its place."""
@@ -5385,14 +5391,15 @@ class RecordPages:
         if split is None:
             items = "".join(row(r) for r in w["rows"])
             body = (f'<section class="rank-sec" data-slot><ul class="dash-list rank-items" data-items>{items}</ul>'
-                    f'</section>' if (items or may) else "<p class='muted'>Nothing yet.</p>")
+                    f'</section>' if (items or may) else "<p class='muted'>Nothing yet.</p>") + self._widget_box(req, me, w, live)
         else:
             def sec(ref, title: str, rows: list, offered: bool = True) -> str:
                 label = f'<a href="{e(self.record_href(ref))}">{e(title)}</a>' if ref else e(title)
                 slot = " data-slot" if offered else ""  # a section the list does not offer takes no drop
                 return (f'<section class="rank-sec"{slot} data-section="{e(ref or "")}" aria-label="{e(title)}">'
                         f'<h3 class="rank-h">{label} <span class="badge">{len(rows)}</span></h3>'
-                        f'<ul class="dash-list rank-items" data-items>{"".join(row(r) for r in rows)}</ul></section>')
+                        f'<ul class="dash-list rank-items" data-items>{"".join(row(r) for r in rows)}</ul>'
+                        + (self._widget_box(req, me, w, live, {split["field"]: ref} if ref else None, title) if offered else "") + "</section>")
             body = "".join(sec(x["ref"], x["title"], x["rows"], x.get("offered", True)) for x in split["sections"]) \
                 + sec(None, split["label"], split["unsectioned"])
         cfg = {"kind": "list", "rank": w["rank"], **({"sections": split["field"]} if split else {}),
