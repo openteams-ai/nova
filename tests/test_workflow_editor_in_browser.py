@@ -547,9 +547,11 @@ def test_the_keyboard_alone_builds_from_an_empty_workflow_a_proposal_the_server_
         tab_to(page, '[data-pick="work:state-1:work-1"]')                                 # a stage's work is a stop too
         page.key("Enter")
         assert page.run("document.querySelector('#wf-panel h2').textContent").startswith('TWork in "Inbox"')
-        tab_to(page, '[data-pick="state:state-3"]')                                       # the stage it no longer needs
+        tab_to(page, '[data-pick="state:state-3"]')                                       # the stage its work ends in
         page.key("Enter")
-        tab_to(page, '[data-pick="state:state-2"]')
+        tab_to(page, "#wf-panel [data-k=terminal] input")
+        page.key(" ")
+        tab_to(page, '[data-pick="state:state-2"]')                                       # the stage it no longer needs
         page.key("Delete")
         confirm(page)
         page.until(READY)
@@ -560,7 +562,7 @@ def test_the_keyboard_alone_builds_from_an_empty_workflow_a_proposal_the_server_
         assert page.run("location.pathname") == "/workflows/my-workflow", page.run("document.body.innerText.slice(0, 1500)")
     proposed = hub.versions("my-workflow")[0]
     doc = remarks.raw(proposed["source"])
-    assert proposed["status"] == "proposed" and [s["label"] for s in doc["state"]] == ["Inbox", "New state"]
+    assert proposed["status"] == "proposed" and [(s["label"], s.get("terminal")) for s in doc["state"]] == [("Inbox", None), ("New state", True)]
 
 
 def test_typing_keeps_the_focus_the_view_and_what_was_dragged_under_the_editor_s_own_key(hub):

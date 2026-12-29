@@ -2900,7 +2900,7 @@ function editor(root, boot) {
   }
   function bool(label, obj, k, o) {
     return el("label", { class: "radio", "data-k": k }, el("input", { type: "checkbox", checked: !!obj[k],
-      onchange: (ev) => { obj[k] = ev.target.checked; changed(!!(o && o.rebuild)); } }), label);
+      onchange: (ev) => { obj[k] = ev.target.checked; changed(!!(o && o.rebuild)); } }), label, o && o.help ? el("small", {}, o.help) : null);
   }
   const TYPES = ["string", "text", "number", "decimal", "boolean", "choice", "list", "date", "datetime", "member"];
   function fieldsEditor(obj, k, title, help, gone) {  // gone: told the name of a field that is removed
@@ -3330,6 +3330,8 @@ function editor(root, boot) {
         { blank: "plain", help: "how the state reads at a glance" }),
       text("Phase", s, "phase", { help: "the stage the record page shows it in, the same words on each state of it; empty: the state is a stage by itself" }),
       text("Help", s, "help", { area: true, rows: 2, help: "shown on the record page" }),
+      bool("The work is finished here", s, "terminal", { help: "what waits for the record goes on, and lists count it as done. The state holds no "
+        + "work for anyone. A way out of it takes the record up again" }),
       el("p", { class: "muted" }, automated(s) ? "Its work is automated, so the record leaves by the first way out whose condition holds."
         : "Its work is a person's (an agent may do a task). A state is worked by people or automated, never both."),
       el("p", {}, el("button", { type: "button", class: "secondary", onclick: () => addWork(s) }, "+ Work"), " ",
