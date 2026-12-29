@@ -7,8 +7,11 @@ about the record, or someone has said here why a type is what it is about:
 * a question about reading, asked of a type, is on the list too, unless the function goes on to ask about the records themselves
   (reach, redaction, the hub's own reading calls: ``GUARDS``).
 
-An entry that no longer matches code fails too, so the list stays the list of what is left."""
+An entry that no longer matches code fails too, so the list stays the list of what is left. A module whose tests are its own has its
+entries in a file of its own, ``tests/test_<module>_permissions_audit.py``, held to the same."""
 import ast
+import importlib
+from pathlib import Path
 
 from test_reach_audit import GUARDS as REACH_GUARDS
 from test_reach_audit import ROOT, _names
@@ -30,8 +33,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/hub.py", "navigator"), ("nova/views_access.py", "seen_by"), ("nova/view_records.py", "spaces_to_edit"),
         ("nova/views_access.py", "kind"), ("nova/views_access.py", "reads"), ("nova/web/records_pages.py", "page_saved_filters"),
         ("nova/web/records_pages.py", "shortcuts"), ("nova/web/records_pages.py", "_place_options"), ("nova/web/records_pages.py", "_made_unseen"),
-        ("nova/web/search_pages.py", "_query_help"), ("nova/web/source_words.py", "offered"), ("modules/sbir/lib/month.py", "may"),
-        ("modules/sbir/lib/screen.py", "may"), ("modules/sbir/lib/screen.py", "_no_limit")],
+        ("nova/web/search_pages.py", "_query_help"), ("nova/web/source_words.py", "offered")],
     "which types someone can name while they write an action, a workflow or a group: definitions, and no record of them": [
         ("nova/web/action_pages.py", "_action_new_form"), ("nova/web/action_pages.py", "_type_for"),
         ("nova/web/server.py", "_workflow_types"), ("nova/web/server.py", "_places"), ("nova/web/settings_pages.py", "_held_team"),
@@ -78,6 +80,12 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
     "the page's own name for the hub's question, which its callers are asked about": [
         ("nova/web/server.py", "_may_read")],
 }
+
+OF_MODULES = {f.stem[5:-len("_permissions_audit")]: importlib.import_module(f.stem).AT_LARGE
+              for f in sorted(Path(__file__).parent.glob("test_*_permissions_audit.py"))}   # module -> its own entries
+for _own in OF_MODULES.values():
+    for _why, _keys in _own.items():
+        AT_LARGE[_why] = [*AT_LARGE.get(_why, []), *_keys]
 
 
 def _is_a_type(node) -> bool:
@@ -149,6 +157,8 @@ def test_every_entry_still_matches_code_and_says_why():
     assert all(len(why) > 30 for why in AT_LARGE)
     keys = [key for keys in AT_LARGE.values() for key in keys]
     assert len(keys) == len(set(keys)), "listed twice"
+    of_others = [key for mod, own in OF_MODULES.items() for keys in own.values() for key in keys if not key[0].startswith(f"modules/{mod}/")]
+    assert of_others == [], "a module's own file speaks of its own code only"
 
 
 def test_nothing_goes_by_the_scheme_a_type_names():
