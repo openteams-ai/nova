@@ -8584,7 +8584,7 @@ def test_a_value_reads_as_a_person_writes_it_while_what_leaves_the_hub_stays_exa
     at = "2026-11-30T02:00:29Z"
     assert app._cell_words(at) == clock.shown(at, hub.engine.zone()) == "2026-11-29 22:00"  # Halifax, in November
     assert app._day(at) == "2026-11-29 22:00" and app._day("2026-11-29") == "2026-11-29"
-    rows = app._part_rows(M(hub, "amara"), hub.record_type("Account"), [hub.records.read("Account", acc["id"])])
+    rows = app._part_rows(M(hub, "amara"), hub.record_type("Account"), [hub.records.read("Account", acc["id"])], {}, "")
     assert acc["meta"]["lastUpdated"][:10] not in rows  # an account has no date of its own: none is shown
     app._local.me = M(hub, "amara")  # who reads, as the server sets it per request
     peek = app.record_words_html(hub.records.read("Sale", sale.split("/")[1]))
