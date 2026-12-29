@@ -17,6 +17,7 @@ from .data_request import Answer, Request, RequestError
 PICTURE = "Visualization"
 CHARTS = ("bars", "lines")
 DRAWN_FROM = ("data", "chart", "drawing")   # the fields that decide what is drawn
+NOT_OPEN = "a picture that is not open to you"
 
 
 @dataclass
@@ -68,6 +69,46 @@ def _version(hub, member: dict, ref: str, version: int | None, space: str | None
 def is_there(hub, member: dict, ref: str, version: int | None, space: str | None = None) -> bool:
     """Whether :func:`at_version` has something for ``member``."""
     return _version(hub, member, ref, version, space) is not None
+
+
+def told(hub, member: dict | None, vid: str, widgets) -> list:
+    """The widgets of the view ``vid``, as the view's text and its record tell them to ``member``: one of a picture they may not open says that
+    it is there and where it stands, and neither which picture it is nor which version. ``closed`` is a mark that tells nothing, by which the view
+    is saved with the picture still on it (:func:`put_back`)."""
+    if visibility._sees_all(member) or not isinstance(widgets, list):
+        return widgets
+    return [{"kind": "picture", "title": NOT_OPEN, "closed": _mark(hub, vid, w), **({"grid": w["grid"]} if w.get("grid") else {})}
+            if _keeps(w) and (member is None or not is_there(hub, member, w["picture"], w.get("version"))) else w for w in widgets]
+
+
+def put_back(hub, vid: str, stored, sent) -> list:
+    """The widgets ``sent`` for the view ``vid`` by somebody who was told them so (:func:`told`), with each of its ``stored`` pictures in the
+    place of its mark. Where it stands is theirs to change; one with anything else changed, or not on the view, is left as it was sent."""
+    if not isinstance(sent, list) or not any(isinstance(w, dict) and w.get("closed") for w in sent):
+        return sent
+    held: dict[str, list[dict]] = {}
+    for w in stored if isinstance(stored, list) else []:
+        if _keeps(w):
+            held.setdefault(_mark(hub, vid, w), []).append(w)
+    for w in sent:
+        if _keeps(w) and held.get(mark := _mark(hub, vid, w)):   # there already
+            held[mark].pop()
+
+    def back(w):
+        if not isinstance(w, dict) or not isinstance(w.get("closed"), str) or not held.get(w["closed"]) or \
+                {k: v for k, v in w.items() if k != "grid"} != {"kind": "picture", "title": NOT_OPEN, "closed": w["closed"]}:
+            return w
+        was = held[w["closed"]].pop(0)
+        return {**{k: v for k, v in was.items() if k != "grid"}, **({"grid": w["grid"]} if w.get("grid") else {})}
+    return [back(w) for w in sent]
+
+
+def _keeps(w) -> bool:
+    return isinstance(w, dict) and w.get("kind") == "picture" and isinstance(w.get("picture"), str)
+
+
+def _mark(hub, vid: str, w: dict) -> str:
+    return hub.track.seal(f"picture:{vid}:{w['picture']}@{w.get('version') or ''}")[:16]
 
 
 def at_version(hub, member: dict, ref: str, version: int | None, space: str | None = None) -> dict | None:

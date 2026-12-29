@@ -18,7 +18,7 @@ import copy
 import re
 from types import SimpleNamespace
 
-from . import defaults, definitions, remarks, schema, type_changes, views_access, who_changes
+from . import defaults, definitions, pictures, remarks, schema, type_changes, views_access, who_changes
 from . import views as viewmod
 from .authz import SCHEME_RELATIONS
 from .db import utcnow
@@ -269,6 +269,16 @@ class ViewRecordsMixin:
         with self._as_if_in_force([("type", tid, source)]):
             return self.fields_gone(before)
 
+    def view_told(self, member: dict | None, vid: str, source: str) -> str:
+        """A view's text, of any version, as the member is told it: a picture they may not open is there as one that is not open to them, with
+        neither its address nor its version (``pictures.told``)."""
+        try:
+            doc = remarks.raw(source)
+        except remarks.TextError:
+            return source if "picture" not in source else ""
+        shown = pictures.told(self, member, vid, doc.get("widget"))
+        return source if shown == doc.get("widget") else remarks.dumps({**doc, "widget": shown})
+
     def views_that_read(self, member: dict, gone: dict[str, list[dict]]) -> list[tuple[viewmod.View, list[str]]]:
         """The views the member may open that read one of these fields (``fields_gone``), by title, each with the labels of those it reads.
         Of any other view nothing is said, not even that there are some."""
@@ -431,7 +441,12 @@ class ViewRecordsMixin:
         if not space:   # (whoever changes a space's views changes its pictures: a tab there may follow one)
             out += [f"widget {w.get('title') or i}: say which version of the picture it shows: on a view of the whole organization a later one is not shown by itself"
                     for i, w in enumerate(rec["widgets"] if isinstance(rec.get("widgets"), list) else [], 1)
-                    if isinstance(w, dict) and w.get("kind") == "picture" and w.get("version") is None]
+                    if isinstance(w, dict) and w.get("kind") == "picture" and w.get("version") is None and not w.get("closed")]
+        if isinstance(rec.get("widgets"), list) and any(isinstance(w, dict) and w.get("closed") for w in rec["widgets"]):
+            now = self.records.read(self.view_type(), str(rec.get("id"))) or {}
+            out += [f"widget {i}: {pictures.NOT_OPEN} stays on its view as it is: put it elsewhere on the page or take it off, and change nothing else of it"
+                    for i, w in enumerate(pictures.put_back(self, str(rec.get("id")), now.get("widgets"), rec["widgets"]), 1)
+                    if isinstance(w, dict) and w.get("closed")]
         text = text_of(str(rec.get("id") or "a-new-view"), rec)
         try:
             if space and not out:   # as it is written first, so that what is wrong is said of that
@@ -488,11 +503,10 @@ class ViewRecordsMixin:
     def _pictures_kept_there(self, member: dict, v: viewmod.View, before: dict | None, space: str | None) -> None:
         """A view of a space shows the space's own pictures: one put on it now is there for who puts it. One that was on it already
         is left alone, moved or closed to them since."""
-        from . import pictures
         from .hub import Invalid
         had = {w.get("picture") for w in (before or {}).get("widgets") or []}
-        if space and (bad := [f"widget {w['title'] or i}: no such picture is kept in this space, or it is not one that you may open"
-                              for i, w in enumerate(v.widgets, 1) if w["kind"] == "picture" and w["picture"] not in had
+        if space and (bad := [f"widget {i}: no such picture is kept in this space, or it is not one that you may open"
+                              for i, w in enumerate(v.widgets, 1) if w["kind"] == "picture" and not w["closed"] and w["picture"] not in had
                               and not pictures.is_there(self, member, w["picture"], w["version"], space)]):
             raise Invalid("the view has problems", bad)
 

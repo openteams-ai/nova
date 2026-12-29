@@ -7,7 +7,7 @@ import re
 import pytest
 
 from conftest import M, dms_org, make_doc
-from nova import drawings
+from nova import drawings, mcp_setup
 from nova.hub import Invalid, member_ref
 from nova.web.server import App
 from test_pictures import CODE
@@ -151,3 +151,126 @@ def test_the_editor_of_a_space_s_view_offers_the_pictures_kept_there(tabs):
     here, other = tabs.picture(), tabs.picture(tabs.fair)
     offered = lambda **space: {p["ref"] for p in tabs.app._dashboard_catalog(M(tabs.hub, "amara"), **space)["pictures"]}  # noqa: E731
     assert offered(space=tabs.website) == {here, deep} and offered() == {here, deep, other}
+
+
+# ------------------------------------------------------------------ what a view's text tells of a picture that its reader may not open
+SAID = "a picture that is not open to you"
+
+
+@pytest.fixture
+def shut(tabs):
+    """A tab of the Website with a Sketch, which Rana, who may edit the space, may not open, between two texts of her own; and the same picture
+    on a view of the whole organization, which every reader may open. ``tabs.ref``: the picture."""
+    tabs.ref = tabs.picture(kind="Sketch")
+    for n in range(6):
+        tabs.hub.update_record(M(tabs.hub, "amara"), tabs.ref, {"title": f"What is written, {n}"})
+    links = [{"kind": "links", "title": t, "links": [{"label": t, "href": "/"}]} for t in ("Before", "After")]
+    shown = {"kind": "picture", "title": "Our secret plan", "picture": tabs.ref, "version": 7}
+    for vid, space in (("mixed", tabs.website), ("whole", None)):
+        tabs.hub.save_view(M(tabs.hub, "amara"), json.dumps({"id": vid, "title": "Mixed", "widget": [links[0], shown, links[1]]}), space=space)
+    tabs.shown = shown
+    return tabs
+
+
+def tells(text: str, tabs) -> list[str]:
+    """What a text gives away of the picture."""
+    rid = tabs.ref.partition("/")[2]
+    return [x for x in (tabs.ref, rid, "Our secret plan") if x in text] + re.findall(r'(?:"|&quot;)version(?:"|&quot;): ?7\b', text)
+
+
+def held(tabs, vid="mixed") -> list[dict]:
+    return tabs.hub.records.read("View", vid)["widgets"]
+
+
+def test_every_way_to_a_view_s_text_leaves_out_which_picture_it_is(shut):
+    hub, tid = shut.hub, shut.hub.view_type()
+    hub.save_view(M(hub, "amara"), json.dumps({"id": "whole", "title": "Whole", "widget": [shut.shown]}))   # a second version, and the first in its history
+    ways = {
+        "its text": lambda who: page(shut.app, "/define/views/whole", who),
+        "its record": lambda who: page(shut.app, "/records/View/mixed", who),
+        "its history": lambda who: page(shut.app, "/records/View/mixed?tab=history", who) + page(shut.app, "/records/View/whole?tab=history", who),
+        "a version of it": lambda who: get(shut.app, "/records/View/whole/revisions/1", who)[1],
+        "as it was handed out": lambda who: json.dumps([hub.read_record(M(hub, who), f"{tid}/{v}") for v in ("mixed", "whole")]),
+        "its versions": lambda who: json.dumps(hub.record_history(M(hub, who), f"{tid}/whole"), default=str),
+        "the chat's": lambda who: json.dumps([mcp_setup.run(hub, M(hub, who), "setup_read", {"kind": "view", "id": "whole", **v}) for v in ({}, {"version": 1})]),
+        "the editor's": lambda who: "".join(page(shut.app, f"/define/views/mixed/edit{q}", who) for q in ("", "?as=json"))}
+    for way, read in ways.items():
+        assert tells(read("rana"), shut) == [], way
+    for way in ("its text", "as it was handed out", "its versions", "the chat's", "the editor's"):
+        assert SAID in ways[way]("rana"), way
+        assert shut.ref in ways[way]("amara") and SAID not in ways[way]("amara"), way
+    with pytest.raises(Invalid) as no:
+        hub.view_file(M(hub, "rana"), "mixed")
+    assert no.value.problems == [f"widget 2: it shows {SAID}, which is one record here"]
+    with pytest.raises(Invalid) as no:
+        hub.view_file(M(hub, "amara"), "mixed")
+    assert shut.ref in no.value.problems[0]
+
+
+def test_no_address_of_its_record_tells_it_either(shut):
+    """Every way the site hands a record out: to whoever may open the picture some of them say which it is, to Rana none."""
+    ends = ("", "/history.csv", "/history", "/activity", "/changes", "/journey", "/revisions/1", "/links", "/trace", "/signatures", "/$everything",
+            "/export?format=json", "/export?format=csv")
+    ways = [f"{api}/records/View/{vid}{end}" for api in ("", "/api") for vid in ("mixed", "whole") for end in ends] \
+        + ["/records/View", "/records/View/export?format=csv", "/api/records/View/$export?format=csv", "/api/records/View/$export?format=ods"]
+
+    def out(who: str, way: str) -> tuple[int, str]:
+        code, _, body = shut.app.handle("GET", way, {"cookie": f"nova_as={who}", "sec-fetch-site": "same-origin"}, b"")
+        return code, body.decode("utf-8", "replace") if isinstance(body, bytes) else json.dumps(body, default=str)
+    hers = {way: out("rana", way) for way in ways}
+    assert {way: said for way, (_, body) in hers.items() if (said := tells(body, shut))} == {}
+    assert sum(code == 200 for code, _ in hers.values()) > 10 and any(shut.ref in out("amara", way)[1] for way in ways)
+
+
+def test_a_picture_stays_on_a_view_that_somebody_changes_who_may_not_open_it(shut):
+    hub, rana = shut.hub, M(shut.hub, "rana")
+    text = json.loads(hub.view_told(rana, "mixed", hub.view("mixed").source))
+    first, closed, last = text["widget"]
+    assert closed == {"kind": "picture", "title": SAID, "closed": closed["closed"]} and re.fullmatch("[0-9a-f]{16}", closed["closed"])
+    moved = {**closed, "grid": {"x": 6, "y": 0, "w": 6, "h": 5}}
+    hub.save_view(rana, json.dumps({**text, "widget": [last, first, moved]}))   # by its text, in another place
+    assert held(shut) == [last, first, {**shut.shown, "grid": moved["grid"]}]
+    told = hub.read_record(rana, "View/mixed")
+    hub.update_record(rana, "View/mixed", {"widgets": [*told["widgets"][2:], first]}, expected_version=told["meta"]["versionId"])   # by its record
+    assert held(shut) == [{**shut.shown, "grid": moved["grid"]}, first]
+    hub.update_record(rana, "View/mixed", {"widgets": [first]})   # and it is theirs to take off
+    assert held(shut) == [first]
+
+
+def test_the_mark_of_a_picture_opens_nothing_elsewhere_and_nothing_else_of_it_is_changed(shut):
+    hub, rana = shut.hub, M(shut.hub, "rana")
+    text = json.loads(hub.view_told(rana, "mixed", hub.view("mixed").source))
+    closed, before = text["widget"][1], held(shut)
+    wrong = [("mixed", {**closed, "title": "Mine"}), ("mixed", {**closed, "version": 2}), ("mixed", {**closed, "closed": "0" * 16}), ("mine", closed), ("mixed", closed, closed)]
+    for vid, *widgets in wrong:
+        with pytest.raises(Invalid) as no:
+            hub.save_view(rana, json.dumps({"id": vid, "title": "Mine", "widget": widgets}), space=None if vid == "mixed" else shut.website)
+        assert any(SAID in p for p in no.value.problems), widgets
+    assert held(shut) == before and hub.records.read("View", "mine") is None
+    with pytest.raises(Invalid) as no:
+        hub.copy_view(rana, "mixed", shut.fair)
+    assert not tells(" ".join([str(no.value), *no.value.problems]), shut)
+
+
+def test_the_editor_draws_a_picture_that_is_not_open_as_one_that_stays_and_saves_it_so(shut):
+    hub, rana = shut.hub, M(shut.hub, "rana")
+    source = hub.view_told(rana, "mixed", hub.view("mixed").source)
+
+    def draft(**body) -> dict:
+        code, _, got = shut.app.handle("POST", "/api/views/draft", {"cookie": "nova_as=rana", "sec-fetch-site": "same-origin", "content-type": "application/json"},
+                                       json.dumps({**body, "space": shut.website}).encode())
+        assert code == 200, got
+        return json.loads(got)
+    got = draft(source=source)
+    assert got["problems"] == [] and "It stays as it is." in got["widgets"][1]["html"]
+    drawn = draft(doc=got["doc"])   # what the canvas sends: each widget with its place
+    assert drawn["problems"] == [] and not tells(json.dumps([got, drawn]), shut)
+    code, _ = post(shut.app, "/define/views/design", "rana", source=drawn["source"], did="mixed", _version=str(hub.view("mixed").version), note="")
+    assert code == 303 and [{k: v for k, v in w.items() if k != "grid"} for w in held(shut)][1] == shut.shown and "grid" in held(shut)[1]
+    said = mcp_setup.run(hub, rana, "setup_check", {"kind": "view", "id": "mixed", "text": source.replace("Before", "Earlier")})
+    assert not said.get("problems") and not tells(json.dumps(said), shut)
+
+
+def test_a_search_does_not_find_a_view_by_what_is_not_told_of_its_picture(shut):
+    found = lambda who: {r["id"] for r in shut.hub.search_records(M(shut.hub, who), "View", text="secret")}  # noqa: E731
+    assert found("rana") == set() and found("amara") == {"mixed", "whole"}

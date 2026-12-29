@@ -429,7 +429,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
     kind = w.get("kind", "table")
     src = None if kind in UNSOURCED else w.get("source", "records")
     for k in w:
-        if k not in WIDGET_KEYS:
+        if k not in WIDGET_KEYS and not (k == "closed" and kind == "picture"):   # (a text as told to who may not open the picture: ``pictures.told``)
             import difflib
             near = difflib.get_close_matches(str(k), WIDGET_KEYS, n=1)
             problems.append(f"{where}: a widget has no key {k!r}" + (f" (did you mean {near[0]!r}?)" if near else
@@ -512,7 +512,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
     if kind == "links" and not links:
         problems.append(f"{where}: a links widget needs at least one link")
     if kind == "picture":
-        if not schema.REF_TEXT.fullmatch(str(w.get("picture") or "")):
+        if not w.get("closed") and not schema.REF_TEXT.fullmatch(str(w.get("picture") or "")):
             problems.append(f"{where}: say which picture it shows, by its address (Type/id)")
         if w.get("version") is not None and (not isinstance(w["version"], int) or isinstance(w["version"], bool) or w["version"] < 1):
             problems.append(f"{where}: version is which version of the picture it keeps, a whole number")
@@ -565,7 +565,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
              "sections_where": sections_where, "unsectioned": unsectioned, "quick": quick, "days": w.get("days"), "window": w.get("window"),
              "stack": bool(w.get("stack")), "guide": bool(w.get("guide")), "kept": w.get("kept"),
              "start": w.get("start"), "end": w.get("end"), "date": w.get("date"),
-             "picture": w.get("picture"), "version": w.get("version"), "add": add, "empty": empty, "progress": progress,
+             "picture": w.get("picture"), "version": w.get("version"), "closed": bool(w.get("closed")), "add": add, "empty": empty, "progress": progress,
              "every_kind": every, "edit": edit, "query": asked}, problems)
 
 
@@ -2172,7 +2172,7 @@ def _picture(hub, member: dict, w: dict, space: str | None) -> dict:
     """A picture on a view: the record as it was at the widget's version (``rec``), its data to be answered for the viewer by whoever shows it.
     ``absent``: they may not open it, or it is not kept in ``space``, whose view this is; then nothing is shown in its place, not even that there is something."""
     from . import pictures
-    rec = pictures.at_version(hub, member, w["picture"], w["version"], space)
+    rec = None if w["closed"] else pictures.at_version(hub, member, w["picture"], w["version"], space)
     return {**w, "title": w["title"] or (hub.title(rec) if rec else ""), "note": None, "total": 0, "rows": [], "value": _value, "rec": rec,
             "absent": rec is None}
 

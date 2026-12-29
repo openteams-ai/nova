@@ -1266,6 +1266,9 @@ network, no page, no storage. No library's styles, pictures or pointer events wo
   tab a name. The tab is a [view of the space](#a-view) that shows the picture and nothing else, and it changes when the picture does.
   Whoever may not open the picture has no such tab, but a search may still find its name, so don't put in the name what they may not
   know. A deleted picture has no tab, and the tab is back when the picture is.
+- **In a view's text.** Whoever may read a view and not open a picture on it reads *a picture that is not open to you* in its place, with
+  neither its address nor its version, in the view's text, its history and its editor. Whoever may change the view may put the picture elsewhere on
+  it or take it off, and a view that is saved keeps it otherwise.
 
 #### Asking for a picture in words
 

@@ -162,7 +162,7 @@ def redact(hub, member: dict | None, rec: dict | None, *, reach=None, hidden: li
     out = hub.restrictions.apply(member, out) if hasattr(hub, "restrictions") else out
     reach = reach or hub.reach(member)
     # asked of the record whole: the field that names its scope may be one the member's data class hides
-    return reach.stub(rec) if reach.keeps_from(rec) else _open_rows(hub, member, rt, out, reach)
+    return reach.stub(rec) if reach.keeps_from(rec) else _pictures_told(hub, member, rt, _open_rows(hub, member, rt, out, reach))
 
 
 # ---------------------------------------------------------------- the rows of a table about a record the member may not open
@@ -249,25 +249,44 @@ def _open_rows(hub, member: dict | None, rt, rec: dict, reach) -> dict:
     return {**rec, "meta": {**(rec.get("meta") or {}), "rows_left_out": {**schema.rows_left_out(rec), **left}}} if left else rec
 
 
-def rows_where(types: dict) -> dict | None:
-    """The database condition of the records of ``types`` (id to type) that hold rows one of their readers may be handed them without; None
-    when no type has such a field."""
-    some = [{"type": t, "$or": [{f"data.{f['path']}": {"$nin": [None, [], {}]}} for f in fs]} for t, rt in types.items() if (fs := _noted(rt))]
+def _is_view(rt) -> bool:
+    return rt is not None and rt.is_a(schema.VIEW_BASE)
+
+
+def _pictures_told(hub, member: dict | None, rt, rec: dict) -> dict:
+    """A view's record, with each picture the member may not open as one that is not open to them (``pictures.told``)."""
+    if not _is_view(rt) or not rec.get("widgets"):
+        return rec
+    from . import pictures
+    return {**rec, "widgets": pictures.told(hub, member, rec["id"], rec["widgets"])}
+
+
+def rows_where(hub, types: dict) -> dict | None:
+    """The database condition of the records of ``types`` (id to type) that hold rows one of their readers may be handed them without, or
+    pictures on a view; None when no type has such a field and the organization keeps no pictures."""
+    from .pictures import PICTURE
+    some = [{"type": t, "$or": [{f"data.{f['path']}": {"$nin": [None, [], {}]}} for f in fs]} for t, rt in types.items() if (fs := _noted(rt))] \
+        + [{"type": t, "data.widgets.kind": "picture"} for t, rt in types.items() if _is_view(rt) and hub.concrete([PICTURE])]
     return {"$or": some} if some else None
 
 
 def rows_whole(rt, rec: dict, shown: dict) -> bool:
-    """Whether ``shown``, the stored ``rec`` as somebody is handed it, holds all that ``rec`` does in what only a workflow writes."""
-    return all(schema.first(rec, f["path"]) == schema.first(shown, f["path"]) for f in _noted(rt))
+    """Whether ``shown``, the stored ``rec`` as somebody is handed it, holds all that ``rec`` does in what only a workflow writes, and every
+    picture a view does."""
+    return all(schema.first(rec, f["path"]) == schema.first(shown, f["path"]) for f in _noted(rt)) and (
+        not _is_view(rt) or rec.get("widgets") == shown.get("widgets"))
 
 
 def rows_put_back(hub, member: dict | None, rt, before: dict, after: dict) -> dict:
     """``after`` as a member sends it who was handed the record without some rows (:func:`_open_rows`): a field that is as they were
-    given it is as it was stored."""
+    given it is as it was stored. A picture on a view that was not open to them is there as it was."""
     for f in [] if _sees_all(member) else _noted(rt):
         was, sent = schema.first(before, f["path"]), schema.first(after, f["path"])
         if was and sent != was and (sent or None) == (without_closed(hub, member, f, was, None)[0] or None):
             after = schema.put(after, f["path"], was)
+    if _is_view(rt):
+        from . import pictures
+        after = {**after, "widgets": pictures.put_back(hub, before["id"], before.get("widgets"), after.get("widgets"))} if after.get("widgets") else after
     return after
 
 

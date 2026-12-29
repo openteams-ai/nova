@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from . import defaults, definitions, expr, person_paths, query, remarks, schema
+from . import defaults, definitions, expr, person_paths, pictures, query, remarks, schema
 from .workflows import DefinitionError
 
 MAX_BYTES = 256 * 1024
@@ -22,7 +22,7 @@ def named(hub, source: str) -> list[str]:
     doc, out = definitions.with_marked(source), []
     for i, w in enumerate(doc.get("widget") or [], 1):
         if isinstance(w, dict):
-            _inside(hub, w, w.get("type"), f"widget {w.get('title') or i}", out)
+            _inside(hub, w, w.get("type"), f"widget {i if w.get('closed') else w.get('title') or i}", out)
     return list(dict.fromkeys(out))
 
 
@@ -30,6 +30,8 @@ def _inside(hub, part, rtype, at: str, out: list[str], key: str = "") -> None:
     if isinstance(part, list):
         for x in part:
             _inside(hub, x, rtype, at, out, key)
+    elif isinstance(part, dict) and part.get("closed"):   # (``pictures.told``)
+        out.append(f"{at}: it shows {pictures.NOT_OPEN}, which is one record here")
     elif isinstance(part, dict):
         for k, v in part.items():
             _inside(hub, v, part.get("type") or rtype, at, out, k)
@@ -104,7 +106,7 @@ class ViewFilesMixin:
             raise NotFound(f"there is no view {vid}")
         if why := self.view_refusal(member, v):
             raise Denied(why)
-        doc = definitions.own_data(v.source)
+        doc = definitions.own_data(self.view_told(member, vid, v.source))
         if at := defaults.layout_of(vid):   # one of the tabs a space has from the start: its id is of that space alone
             doc["id"] = at[0]
         text = remarks.dumps(doc)

@@ -288,6 +288,8 @@ class DashboardPages:
             w = viewmod.compute(hub, me, view)[0]
         except Exception as exc:  # noqa: BLE001 - a draft that cannot be shown says why
             return {"problems": [f"cannot be shown yet: {getattr(exc, 'problems', None) or exc}"]}
+        if w.get("closed"):
+            return {"total": 0, "note": None, "where": None, "html": f'<p class="muted">{pictures.NOT_OPEN.capitalize()}. It stays as it is.</p>'}
         if w.get("absent"):
             return {"problems": ["there is no such picture that you may open, or no such version of it"], "where": where}
         return {"total": w["total"], "note": w["note"], "where": where,

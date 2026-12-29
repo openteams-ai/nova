@@ -2386,6 +2386,8 @@ class CatalogMixin:
         for i, w in enumerate(v.widgets):
             where = f"widget {w['title'] or i + 1}"
             if w["kind"] == "picture":
+                if w["closed"]:   # one the writer may not open, by its mark: put back as it was when the view is saved
+                    continue
                 kind = self.record_type(w["picture"].partition("/")[0])
                 if kind is None or not kind.is_a(pictures.PICTURE):
                     problems.append(f"{where}: {w['picture'].partition('/')[0]!r} is not a type of picture")

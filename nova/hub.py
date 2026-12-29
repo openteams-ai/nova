@@ -7716,7 +7716,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if visibility._sees_all(member) or not hasattr(self.records, "reindex"):
             return set()
         types = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types()
-        where = visibility.rows_where(types)
+        where = visibility.rows_where(self, types)
         if where is None:
             return set()
         from .records import has_words

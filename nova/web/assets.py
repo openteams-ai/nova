@@ -7150,7 +7150,12 @@ function dashEditor(root) {
       el("button", { type: "button", class: "subtle", onclick: () => select(null) }, "The view"),
       el("button", { type: "button", class: "subtle", onclick: () => duplicate(w) }, "Duplicate"),
       el("button", { type: "button", class: "danger-subtle", onclick: () => remove(w) }, "Remove"));
-    panel.append(head, field("Title", input(w.title, (v) => set(w, "title", v), { id: "dz-w-title" })));
+    panel.append(head);
+    if (w.closed) {  // a picture that this person may not open: theirs to place or to take off
+      panel.append(el("p", { class: "muted" }, "This picture is not open to you. It stays on the view as it is, and you may put it elsewhere or remove it."));
+      return placePanel(w);
+    }
+    panel.append(field("Title", input(w.title, (v) => set(w, "title", v), { id: "dz-w-title" })));
     panel.append(field("Kind", select_(Object.entries(spec.kinds).map(([k, x]) => [k, x.label]), w.kind, (v) => {
       w.kind = v;
       const allowed = spec.kinds[v].sources;

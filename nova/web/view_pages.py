@@ -4,6 +4,7 @@ that waited for an approval when they became records, and what its module offers
 Saving is ``Hub.save_view``: in force at once, by whoever may change the view (``Hub.view_change_refusal``)."""
 from __future__ import annotations
 
+import copy
 import difflib
 import html
 import urllib.parse
@@ -37,6 +38,9 @@ class ViewPages:
         v = self._view_seen(me, vid, self.hub.view_as_written(vid) or self.hub.view(vid)) if vid else None
         if why := self.hub.view_change_refusal(me, v.space if v else space, "edit" if v and not v.generated else "create"):
             raise Denied(why)
+        if v is not None:
+            v = copy.copy(v)   # (kept for everyone: only this one's text is as its reader is told it)
+            v.source = self.hub.view_told(me, vid, v.source)
         return v
 
     def _view_seen(self, me, vid: str, v):
@@ -241,8 +245,8 @@ class ViewPages:
             return ""
         said = "".join(f'<tr><td>v{r["version"]}</td><td>{self.who(r["author"])}</td><td>{self.who(r["approved_by"]) if r.get("approved_by") else ""}</td>'
                        f'<td>{e(r.get("note") or "")}</td><td class="muted">{self._at(r["created_at"])}</td></tr>'
-                       f'<tr><td colspan="5"><details><summary>What version {r["version"]} said</summary><pre class="code">{e(r["source"])}</pre></details></td></tr>'
-                       for r in rows)
+                       f'<tr><td colspan="5"><details><summary>What version {r["version"]} said</summary><pre class="code">'
+                       f'{e(self.hub.view_told(self.reader(), ref.split("/", 1)[1], r["source"]))}</pre></details></td></tr>' for r in rows)
         return ('<h3 id="older">Before views were records</h3><p class="muted">Each of these was approved by a policy owner. They are kept as they were.</p>'
                 '<div class="tablewrap"><table><tr><th scope="col">Version</th><th scope="col">Author</th><th scope="col">Approved by</th>'
                 f'<th scope="col">Note</th><th scope="col">When</th></tr>{said}</table></div>')
@@ -253,14 +257,15 @@ class ViewPages:
         now = hub.view(vid)
         if now is not None and not now.generated:
             now = self._view_here(me, vid)
-        versions = [] if now is not None and now.space else hub.definition_versions("view", vid)
+        told = lambda rows: [{**r, "source": hub.view_told(me, vid, r["source"])} for r in rows]  # noqa: E731
+        versions = [] if now is not None and now.space else told(hub.definition_versions("view", vid))
         if now is not None and now.space:
             raise self._redirect(self.record_href(now.ref))
         if not versions:
             raise NotFound(f"there is no view {vid}")
         may = hub.view_change_refusal(me, None, "edit" if now else "create") is None
         ref, active = now.ref if now else "", next((v for v in versions if v["status"] == "active"), None)
-        waiting = hub.waiting_view_changes(vid)
+        waiting = told(hub.waiting_view_changes(vid))
         out = [self.offered_note(ref) if ref and may else ""]
         out += [self._waiting_change(me, vid, w, active, may) for w in waiting]
         if active:

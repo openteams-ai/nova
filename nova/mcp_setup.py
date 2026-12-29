@@ -136,7 +136,8 @@ def _row(hub, member: dict, kind: str, did: str, version: int | None = None) -> 
         now = hub.view(did)
         if now is not None and hub.view_out_of_sight(member, now):
             return None
-        return hub._view_row(did, version)
+        row = hub._view_row(did, version)
+        return row and {**row, "source": hub.view_told(member, did, row["source"])}
     table, col = hub.KINDS[kind]
     return hub._active_row(kind, did) if version is None else hub.db[table].find_one({col: did, "version": version})
 
@@ -310,7 +311,7 @@ def _prepare(hub, member: dict, a: dict) -> dict:
             got["impact"] = hub.agent_impact_of(before, parsed)
         else:
             # (a view of a space the person may not open is, to them, not there)
-            now = hub._def_get(kind, did) if kind != "view" or got["active"] else None
+            now = hub._def_get(kind, did) if kind != "view" else hub._def_parse(kind, got["active"]["source"]) if got["active"] else None
             got["impact"] = hub.impact_of(kind, did, now, hub._def_parse(kind, written)) if now or not got.get("space") else \
                 [f"A new tab on the page of {hub.title(hub.records.read(*got['space'].split('/', 1)))}, for whoever may open it."]
         got["refused_at_approval"] = hub.broken_by_text(kind, did, written)
