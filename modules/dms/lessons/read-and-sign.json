@@ -1,0 +1,88 @@
+{
+  "title": "Read a document and sign it",
+  "summary": "Read a document that is in force, and sign that you understood it.",
+  "minutes": 3,
+  "order": 30,
+  "for": {
+    "exit": "dms-training/read"
+  },
+  "as": "emily",
+  "step": [
+    {
+      "say": "You are Emily Clark, who works at an invented community centre. A document came into force, and you are asked to read it.",
+      "do": "read",
+      "at": {
+        "part": "main table"
+      }
+    },
+    {
+      "say": "Open what you are asked.",
+      "do": "press",
+      "at": {
+        "link": "Read the document and sign",
+        "in": "main"
+      }
+    },
+    {
+      "say": "This is your training record: which document, which revision of it, and by when. It is yours alone to sign.",
+      "do": "read"
+    },
+    {
+      "say": "Open the document.",
+      "do": "press",
+      "at": {
+        "link": "SOP-002 Closing up at night",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Read it in full: its file is here. If something in it is not clear, ask its owner in a comment before you sign.",
+      "do": "read",
+      "at": {
+        "part": "main .rec-file-box"
+      }
+    },
+    {
+      "say": "Go back to your training record.",
+      "do": "press",
+      "at": {
+        "link": "SOP-002 Closing up at night, revision 1: Emily Clark",
+        "in": "main"
+      }
+    },
+    {
+      "say": "You read it. Press Read and understood.",
+      "do": "press",
+      "at": {
+        "link": "Read and understood",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Tick the line that says what you sign.",
+      "do": "press",
+      "at": {
+        "choice": "I have read it"
+      }
+    },
+    {
+      "say": "Your passphrase makes it your signature. In this lesson it is \"maple street hall\": write that, and never your own.",
+      "do": "type",
+      "at": {
+        "field": "Your passphrase"
+      },
+      "text": "maple street hall"
+    },
+    {
+      "say": "Press Read and understood.",
+      "do": "press",
+      "at": {
+        "button": "Read and understood"
+      }
+    },
+    {
+      "say": "It is signed, with your name and the day, and nothing waits for you any more. A new revision will ask you again.",
+      "do": "read"
+    }
+  ]
+}

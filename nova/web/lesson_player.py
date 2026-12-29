@@ -53,7 +53,9 @@ var NovaHands = (function () {
     }
     return words(el.textContent || el.getAttribute("placeholder") || el.value);
   }
-  function shown(el) { return el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden"; }
+  function shown(el) {  // (what is in a closed fold has a place, and is not seen)
+    return el.getClientRects().length > 0 && (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true }) : getComputedStyle(el).visibility !== "hidden");
+  }
   // what ``at`` names, or null while it is not there: only in the dialog that is open, as nothing else can be pressed then
   function find(at) {
     var sort = Object.keys(SORTS).filter(function (k) { return at[k]; })[0];
@@ -65,7 +67,7 @@ var NovaHands = (function () {
     return all.filter(function (el) { return name(el) === at[sort]; })[0]
       || all.filter(function (el) { return name(el).indexOf(at[sort]) === 0; })[0] || null;
   }
-  function held(el) { return el.isContentEditable ? el.textContent : el.value; }
+  function held(el) { return el.isContentEditable ? el.textContent : el.tagName === "SELECT" ? words((el.selectedOptions[0] || {}).text) : el.value; }
   function put(el, text) {
     if (el.isContentEditable) el.textContent = text;
     else {
@@ -84,6 +86,16 @@ var NovaHands = (function () {
     } else if (step["do"] === "send") {
       var form = el.form, button = form.querySelector("button:not([type=button]), input[type=submit]");
       if (button) button.click(); else form.requestSubmit();
+    } else if (step["do"] === "choose") {
+      el.value = [].filter.call(el.options, function (o) { return words(o.text) === step.text; })[0].value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    } else if (step["do"] === "file") {
+      var box = new DataTransfer();   // ``bytes``: what the recorder sends to Nova; in a lesson the file is a name alone
+      box.items.add(new File([Uint8Array.from(atob(step.bytes || ""), function (c) { return c.charCodeAt(0); })], step.text));
+      el.files = box.files;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
     } else if (step["do"] === "type") {
       var before = held(el), n = slowly ? 0 : step.text.length;
       el.focus();
@@ -101,8 +113,9 @@ var NovaHands = (function () {
 """
 
 FRAME_CSS = """
-[data-lesson-here]{outline:3px solid var(--warning)!important;outline-offset:3px;border-radius:var(--radius-sm);
+[data-lesson-here]{outline:3px solid var(--warning)!important;outline-offset:3px;scroll-margin:16px;border-radius:var(--radius-sm);
 animation:lesson-here 1.6s ease-in-out infinite}
+[role=option][data-lesson-here]{outline-offset:-3px}
 [data-lesson-here=again]{animation:lesson-again .3s linear 3}
 @keyframes lesson-here{50%{box-shadow:0 0 0 9px color-mix(in srgb,var(--warning) 35%,transparent)}}
 @keyframes lesson-again{50%{outline-color:var(--danger)}}
@@ -117,6 +130,7 @@ FRAME_JS = r"""
   var open = false;      // the step is done and the page is doing what it does on it: its own forms go through
   var acting = false;    // "Show me", or a step done before: what is pressed now is pressed by the hands
   var gone = false;      // the page went to another
+  var began = null;      // the number of the step at which the mouse (or a finger) went down last
   function say(what, more) { player.postMessage(Object.assign({ nova: "lesson", say: what }, more), "*"); }
   function soon(ms) { return new Promise(function (go) { setTimeout(go, ms); }); }
 
@@ -194,10 +208,7 @@ FRAME_JS = r"""
     if (by) lit.setAttribute("aria-describedby", by); else lit.removeAttribute("aria-describedby");
     lit = null;
   }
-  function inSight(el) {
-    var box = el.getBoundingClientRect();
-    if (box.top < 64 || box.bottom > window.innerHeight - 8) el.scrollIntoView({ block: "center" });
-  }
+  function inSight(el) { el.scrollIntoView({ block: "nearest", inline: "nearest" }); }  // (with room around it: ``FRAME_CSS``)
   function wait(at, until) {  // what ``at`` names, once it is there; null when it never is
     var el = hands.find(at);
     return el || Date.now() > until ? Promise.resolve(el) : soon(50).then(function () { return wait(at, until); });
@@ -212,8 +223,8 @@ FRAME_JS = r"""
       if (turn !== looking) return;
       if (!el) { say("lost", { step: step.n }); return; }
       light(el);
-      inSight(el);
       if (step["do"] !== "read" && el.getAttribute("role") !== "option") el.focus({ preventScroll: true });
+      inSight(el);   // (once it has the focus: a box may open for that, and be larger)
       say("lit", { step: step.n });
       stay(turn);
     });
@@ -261,9 +272,17 @@ FRAME_JS = r"""
   }
   function onlyLit(ev) {
     if (!ev.isTrusted || acting) return;
-    var press = step && step["do"] === "press";
+    var press = step && step["do"] === "press", at = step && step.n;
+    if (ev.type === "mousedown") began = at;
+    else if (ev.detail > 0 && began !== null && began !== at) { ev.preventDefault(); ev.stopImmediatePropagation(); return; }   // it did the step before
     if (open && ev.target.form && ev.detail === 0) return;   // the browser's own press of a form's button, for Enter in a field
     if (open || !within(ev.target)) { if (ev.type === "click") elsewhere(ev); else { ev.preventDefault(); ev.stopImmediatePropagation(); } return; }
+    if (step["do"] === "file" && ev.type === "click") {   // the browser does not ask for a file of theirs
+      ev.preventDefault();
+      acting = true;
+      hands.act(step, lit).then(function () { did(); acting = false; });
+      return;
+    }
     if (press && (ev.type === "click" || lit.getAttribute("role") === "option")) setTimeout(did, 0);
   }
   window.addEventListener("click", onlyLit, true);
@@ -288,7 +307,7 @@ FRAME_JS = r"""
   }, true);
   window.addEventListener("submit", function (ev) { if (!open && !acting && !(step && step["do"] === "press" && within(ev.submitter))) elsewhere(ev); }, true);
   window.addEventListener("input", function (ev) {
-    if (!acting && step && step["do"] === "type" && within(ev.target) && hands.typed(lit, step.text)) setTimeout(did, 0);
+    if (!acting && step && (step["do"] === "type" || step["do"] === "choose") && within(ev.target) && hands.typed(lit, step.text)) setTimeout(did, 0);
   }, true);
   // where the page would go by itself, after its own script had its say
   window.addEventListener("click", function (ev) {

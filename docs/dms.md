@@ -785,6 +785,19 @@ The code is in `lib/`: `editor.py` registers it (`ROUTES`, `VIEWERS`, `EDITING`,
 agent's seat in an open file, `office_pages.py` the pages, `coolpass.py` the way through to a Collabora in Nova's own pod,
 `collabora.py` what Collabora can do, `filecomments.py` the comments in a file, `pptx_blank.py` an empty presentation.
 
+## Lessons for new people (version 111)
+
+**Learn Nova**, in everyone's own menu, has three lessons about document control where the module is installed: write a document and
+send it for review, approve a document or return it, and read a document and sign it. Each shows Nova's own pages with invented
+people and documents in them, lights up what to press, and waits for the person to do it. It all happens in their browser: no
+document, signature, notice or history is made in the organization. Whoever may create a document, approve one or sign their
+reading has that lesson near the top; the others are under **More**. An organization that leaves `dms-training` out has no lesson
+about it.
+
+The lessons are `modules/dms/lessons/*.json`, and the pages they show are recorded from Nova by `scripts/lessons/record.py`, in the
+invented organization of `scripts/lessons/dms.py`. They are recorded without the office editor, so a document's page in a lesson says
+that the live view comes with Collabora.
+
 ## How a drawn figure looks
 
 `lib/figures.py` draws a figure from a source (`dot`, a JSON `chart` spec, or `svg`). `GUIDE`, a constant there, is the plain

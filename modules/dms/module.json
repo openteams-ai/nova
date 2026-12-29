@@ -128,10 +128,10 @@
       "32: the fill-in form is in words (a field's title, never its tag; what it holds or the template shows; where a value Nova filled",
       " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes."
     ],
-    "requires_core": "1.186",
+    "requires_core": "1.193",
     "id": "dms",
     "name": "Document control",
-    "version": "109",
+    "version": "111",
     "requires": ["spaces"],
     "hand_over": [
       {
@@ -146,6 +146,7 @@
     ],
     "replaces": ["dms-review"],
     "changes": [
+      "111: three lessons for new people (#601), on Learn Nova: write a document and send it for review, approve or return one, and read and sign. They show Nova's own pages with invented work in them, and nothing done in one is kept. No stored data changes.",
       "109: a document has one way into its file, at the top of its page, named for what the reader may do there (#407): Edit document, Comment in the document (its approver, while it is in review) or Read full screen. It takes the place of Open and Edit together beside the file; Full screen and Download are still there. The step's words say so. No stored data changes. Needs core 1.174.",
       "108: each document in a template or a document package is reviewed, approved and signed by itself (#76). While a template is a draft, or a package drafting, a document in it follows its own workflow: its owner sends it for review, and a document controller who did not write it releases it. A template is released, and a package approved, only once every document in it is released, superseded or discarded; the refusal says how many are left. An organization that does not want that takes the gate under-finished off that way out in its own version. In review the documents are locked and their own work waits; a template writes nothing into its documents, so revising or withdrawing it leaves them as they are, and what is made from it is new drafts as before. Nobody is asked to read a template's document, told of it or asked to review it each year, and its words are never read as the organization's facts. A document with no file cannot be sent for review, so one in a template is given its file or discarded. A kind of package whose own workflow releases its documents together says so with an empty package.own_workflows. New: the action dms.publish, which writes the release of a document. No upgrade touches the documents of templates released before; when one is revised, its documents are released one by one before it is. Needs core 1.186.",
       "107: two spaces may treat documents differently (#577): a space's workflow specification may give its documents, templates or packages another workflow than document control's own, and its screen specification other screens. The page Documents lists the reviews waiting on whichever workflow each document follows. A document made before keeps its workflow, and nothing changes in a space on the standard specifications. No stored data changes. Needs core 1.179.",

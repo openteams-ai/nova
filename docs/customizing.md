@@ -1333,6 +1333,7 @@ modules/visitors/
   blocks/*.json      blocks
   prompts/*.json     ready-made prompts for a person's chat (below)
   records/<Type>/*.json  records it brings with it (below)
+  lessons/*.json     lessons a new person presses through, in practice pages (nova/learn.py)
   pack.py            optional Python: actions, guards, stand-in answers
 ```
 

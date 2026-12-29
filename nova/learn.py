@@ -17,11 +17,17 @@ A step says ``say`` (the words), ``do`` and, but for ``read``, ``at``:
 * ``read``: read the words, then press Next (``at`` may name what they are about);
 * ``press``: press it;
 * ``type``: write ``text`` in it, after what is there;
-* ``send``: press Enter in it.
+* ``choose``: choose ``text`` in it, a list of choices;
+* ``send``: press Enter in it;
+* ``file``: press it, a field for a file: an invented file named ``text`` is put in it, and nothing of the person's own is asked for.
 
 ``at`` names one thing as a person sees it: ``{"link": "Jobs"}``, ``button``, ``field`` or ``choice`` by its words, or ``part``, a
 CSS selector; ``in``, a selector, narrows where it is looked for. ``if_shown``: a step only for a window that shows it (the
 menu button of a phone).
+
+``for`` says whose lesson it is, by what it shows how to do: ``{"create": "<record type>"}`` or ``{"exit": "<workflow>/<exit>"}``. Whoever may do
+that is offered it first, and everyone else finds it further down; an organization that does not have the type or the workflow does
+not have the lesson. A lesson without it is for everyone.
 """
 from __future__ import annotations
 
@@ -35,13 +41,14 @@ from pathlib import Path
 from . import pack as packmod
 from . import remarks
 from .db import utcnow
+from .hub import NotFound
 
 HERE = Path(__file__).with_name("lessons")
 FOLDER, PAGES = "lessons", "pages"
 NAME = re.compile(r"[a-z][a-z0-9-]{0,60}")
 SORTS = ("link", "button", "field", "choice", "part")
-DOES = ("read", "press", "type", "send")
-KEYS = {"title", "summary", "minutes", "order", "as", "step"}
+DOES = ("read", "press", "type", "choose", "send", "file")
+KEYS = {"title", "summary", "minutes", "order", "for", "as", "step"}
 OFFER = ""   # stands for the offer of a lesson where a lesson's id does (``put_offer_away``)
 STEP_KEYS = {"say", "do", "at", "text", "if_shown"}
 
@@ -54,6 +61,7 @@ class Lesson:
     summary: str            # one line: what it shows
     minutes: int
     order: int              # its place among the lessons of the core, or of its module
+    needs: tuple            # ("create", type) or ("exit", workflow, exit): what a person may do whose lesson it is; () everyone's
     who: str                # the invented person whose pages it shows
     steps: tuple            # as written (the module's docstring)
     file: Path              # where it was read from
@@ -77,7 +85,10 @@ def problems(data) -> list[str]:
     if not isinstance(data, dict):
         return ["a lesson is an object"]
     out = [f"{k} is no part of a lesson" for k in sorted(set(data) - KEYS)]
-    out += [f"it says no {k}" for k in sorted(KEYS - {"order"} - set(data))]
+    out += [f"it says no {k}" for k in sorted(KEYS - {"order", "for"} - set(data))]
+    whose = data.get("for", {"create": "x"})
+    if not isinstance(whose, dict) or set(whose) not in ({"create"}, {"exit"}) or "exit" in whose and whose["exit"].count("/") != 1:
+        out.append('for is {"create": "<record type>"} or {"exit": "<workflow>/<exit>"}')
     steps = data.get("step") or []
     for n, step in enumerate(steps, 1):
         at, do = step.get("at"), step.get("do")
@@ -90,8 +101,8 @@ def problems(data) -> list[str]:
             out.append(f"step {n} does not say where (at)")
         if at is not None and (not isinstance(at, dict) or set(at) - {"in", *SORTS} or len(set(at) & set(SORTS)) != 1):
             out.append(f"step {n}: at names one {', '.join(SORTS[:-1])} or {SORTS[-1]}, and may say where it is (in)")
-        if (do == "type") != bool(step.get("text")):
-            out.append(f"step {n}: text goes with type, and type with text")
+        if (do in ("type", "choose", "file")) != bool(step.get("text")):
+            out.append(f"step {n}: text goes with type, choose and file, and they with text")
     if not steps or steps[-1].get("do") != "read":
         out.append("the last step is one to read, so that its page is kept")
     return out
@@ -103,7 +114,8 @@ def _read(file: Path, module: str, _stamp: int) -> Lesson:
     if wrong := problems(data):
         raise ValueError(f"the lesson {file} does not read: " + "; ".join(wrong))
     return Lesson(id=f"{module}.{file.stem}" if module else file.stem, module=module, title=data["title"], summary=data["summary"],
-                  minutes=data["minutes"], order=data.get("order", 100), who=data["as"], steps=tuple(data["step"]), file=file)
+                  minutes=data["minutes"], order=data.get("order", 100),
+                  needs=tuple(x for k, v in data.get("for", {}).items() for x in (k, *v.split("/"))), who=data["as"], steps=tuple(data["step"]), file=file)
 
 
 def in_folder(folder: Path, module: str = "") -> list[Lesson]:
@@ -116,11 +128,27 @@ def in_folder(folder: Path, module: str = "") -> list[Lesson]:
 
 
 def lessons(hub) -> list[Lesson]:
-    """Every lesson there is here: the core's, then those of each installed module."""
+    """Every lesson there is here: the core's, then those of each installed module that are about what the organization has of it."""
     out = in_folder(HERE)
     for mid in sorted(hub.installed_modules()):
         out += in_folder(packmod.MODULES_DIR / mid / FOLDER, mid)
-    return out
+    return [x for x in out if _has(hub, x.needs)]
+
+
+def _has(hub, needs: tuple) -> bool:
+    if needs[:1] == ("exit",):
+        try:
+            return any(x["id"] == needs[2] for x in hub.workflow(needs[1])[0].shape.get("edges", []))
+        except NotFound:
+            return False
+    return not needs or bool(hub.record_type(needs[1]))
+
+
+def may(hub, member: dict, it: Lesson) -> bool:
+    """Whether ``member`` may do, in the organization, what the lesson shows."""
+    if it.needs[:1] == ("exit",):
+        return hub.may_take_exit(member, *it.needs[1:])
+    return not it.needs or hub.may_create(member, it.needs[1])
 
 
 def lesson(hub, lid: str) -> Lesson | None:
@@ -134,7 +162,7 @@ def to_play(it: Lesson) -> dict:
     pages, on = [], [0] * len(it.steps)
     for got in it.kept()["asked"]:
         if got.get("page"):
-            pages.append({"at": got["at"], "html": "".join(got["lines"]), "answers": []})
+            pages.append({"at": got["path"], "html": "".join(got["lines"]), "answers": []})
             on[got["step"] + 1:] = [len(pages) - 1] * (len(on) - got["step"] - 1)   # the step that asked for it was on the page before
         elif not got.get("sent"):
             pages[-1]["answers"].append({"method": got["method"], "path": got["path"], "dialog": bool(got.get("dialog")),
@@ -162,8 +190,8 @@ def put_offer_away(hub, member: dict) -> None:
 
 
 def offered(hub, member: dict) -> Lesson | None:
-    """The lesson to offer a person who has nothing to do: the first they have not finished, unless they put the offer away."""
+    """The lesson to offer a person who has nothing to do: the first of theirs they have not finished, unless they put the offer away."""
     if member["kind"] != "person" or hub.db.lessons_done.find_one({"_id": f"{member['id']}|{OFFER}"}):
         return None
     done = finished(hub, member)
-    return next((x for x in lessons(hub) if x.id not in done), None)
+    return next((x for x in lessons(hub) if x.id not in done and may(hub, member, x)), None)

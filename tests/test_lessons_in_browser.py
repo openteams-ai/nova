@@ -5,6 +5,8 @@ import time
 
 import conftest
 import pytest
+import test_lessons   # noqa: F401  (it puts the recorder's folder on the path)
+import record
 from lesson_play import PHONE, WIDE, taking
 
 from nova import learn
@@ -14,7 +16,18 @@ pytestmark = pytest.mark.integration
 
 # what a lesson asks Nova for besides its own page: the files every page has, and one word at the end
 FILES = ("/static/",)
-every_lesson = pytest.mark.parametrize("lid", [x.id for x in learn.in_folder(learn.HERE)])
+# what is lit is in the window whole, or from its top on when it is larger than that
+IN_SIGHT = ("((r) => !r || r.top >= -1 && r.top < innerHeight && (r.bottom <= innerHeight + 1 || r.height > innerHeight / 2))"
+            "(document.querySelector('[data-lesson-here]')?.getBoundingClientRect())")
+every_lesson = pytest.mark.parametrize("lid", [x.id for x in record.every()])
+
+
+@pytest.fixture
+def place(hub, request):
+    """The organization the lesson is taken in: with document control when the lesson is about that."""
+    if "." in request.getfixturevalue("lid"):
+        conftest.dms_org(hub)
+    return hub
 
 
 def held(hub) -> dict:
@@ -25,13 +38,15 @@ def held(hub) -> dict:
 
 @every_lesson
 @pytest.mark.parametrize("window", [WIDE, PHONE], ids=["computer", "phone"])
-def test_a_person_takes_the_lesson_and_the_organization_is_as_it_was(hub, lid, window):
+def test_a_person_takes_the_lesson_and_the_organization_is_as_it_was(place, lid, window):
+    hub = place
     it = learn.lesson(hub, lid)
     before = held(hub)
     with taking(hub, lid, "amara", window) as person:
         at, seen = None, []
         while (at := person.step(at)) != "over":
             seen.append(int(at))
+            assert person.inside(IN_SIGHT), f"step {at}: what is lit is not in sight"
             person.do(it.steps[int(at)])
         person.run("new Promise((go) => { const look = () => performance.getEntriesByType('resource').some((r) => r.name.endsWith('/finished'))"
                    " ? go(1) : setTimeout(look, 20); look(); })")
@@ -43,7 +58,8 @@ def test_a_person_takes_the_lesson_and_the_organization_is_as_it_was(hub, lid, w
 
 
 @every_lesson
-def test_a_lesson_is_finished_with_the_keyboard_alone(hub, lid):
+def test_a_lesson_is_finished_with_the_keyboard_alone(place, lid):
+    hub = place
     it = learn.lesson(hub, lid)
     with taking(hub, lid, "amara") as person:
         at = None
@@ -92,6 +108,23 @@ def test_nothing_moves_for_a_person_who_asked_for_that(hub):
         person.inside("window.typed = 0, document.querySelector('[data-lesson-here]').addEventListener('input', () => { window.typed++; })")
         person.run("document.getElementById('lesson-show').click()")
         assert person.step("1") == "2" and person.inside("window.typed") == 1   # written at once, not letter by letter
+
+
+def test_a_press_that_does_its_step_before_it_is_let_go_is_no_press_elsewhere(hub):
+    """A name is picked from a list as the mouse goes down on it; a person lets go when the next step is lit already."""
+    it = learn.lesson(hub, "comment-and-mention")
+    pick = next(n for n, s in enumerate(it.steps) if "choice" in s.get("at", {}))
+    with taking(hub, it.id, "amara", PHONE) as person:
+        at = person.step()
+        while int(at) != pick:
+            person.do(it.steps[int(at)])
+            at = person.step(at)
+        x, y = person.press_in_frame("[data-lesson-here]", let_go=False)
+        after = person.step(at)
+        person.inside("(window.heard = new Promise((go) => window.addEventListener('mouseup', () => setTimeout(go, 0), {once: true}))) && 1")
+        person.press(x, y, ("mouseReleased",))
+        person.inside("window.heard.then(() => 1)")
+        assert person.run("document.getElementById('lesson-aside').textContent") == "" and person.step() == after
 
 
 def test_a_press_beside_the_lit_part_does_nothing_and_says_where(hub):

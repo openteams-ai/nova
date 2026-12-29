@@ -1,0 +1,117 @@
+{
+  "title": "Write a document and send it for review",
+  "summary": "Make a document in the space it belongs to, give it its file, and send it to be approved.",
+  "minutes": 4,
+  "order": 10,
+  "for": {
+    "create": "Document"
+  },
+  "as": "sarah",
+  "step": [
+    {
+      "say": "You are Sarah Martin, who writes documents at an invented community centre. In this lesson you make a new one and send it for review.",
+      "do": "read"
+    },
+    {
+      "say": "On a small window the rest of Nova is behind the menu button. Press it.",
+      "do": "press",
+      "at": {
+        "button": "Menu"
+      },
+      "if_shown": true
+    },
+    {
+      "say": "Documents are kept in spaces. Press Spaces.",
+      "do": "press",
+      "at": {
+        "link": "Spaces",
+        "in": "#side"
+      }
+    },
+    {
+      "say": "The tree of spaces is folded away in this window. Open it.",
+      "do": "press",
+      "at": {
+        "button": "Show the navigator"
+      },
+      "if_shown": true
+    },
+    {
+      "say": "The new document is a procedure, so it goes in Centre procedures. Press the plus beside it.",
+      "do": "press",
+      "at": {
+        "button": "Add to Centre procedures",
+        "in": "#subnav"
+      }
+    },
+    {
+      "say": "Choose New controlled document.",
+      "do": "press",
+      "at": {
+        "link": "New controlled document",
+        "in": "#subnav"
+      }
+    },
+    {
+      "say": "Give it a title: write \"Opening up in the morning\".",
+      "do": "type",
+      "at": {
+        "field": "Title"
+      },
+      "text": "Opening up in the morning"
+    },
+    {
+      "say": "The words of the document are in a file. Press File to choose it. In this lesson a Word file is picked for you.",
+      "do": "file",
+      "at": {
+        "field": "File"
+      },
+      "text": "Opening up in the morning.docx"
+    },
+    {
+      "say": "There is a second page of questions. Press Next: More.",
+      "do": "press",
+      "at": {
+        "button": "Next: More"
+      }
+    },
+    {
+      "say": "Here you may say who must read the document once it is in force. All of it can be left for later. Press Create.",
+      "do": "press",
+      "at": {
+        "button": "Create"
+      }
+    },
+    {
+      "say": "This is the document's page. It is a draft, and you are its owner: at the top is where it is on its way, and what you can do next.",
+      "do": "read"
+    },
+    {
+      "say": "It is ready for someone else to read. Press Send for review.",
+      "do": "press",
+      "at": {
+        "link": "Send for review",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Say who approves it: choose David Wilson. It cannot be you, since you wrote it.",
+      "do": "choose",
+      "at": {
+        "field": "Who does"
+      },
+      "text": "David Wilson"
+    },
+    {
+      "say": "Press Send for review.",
+      "do": "press",
+      "at": {
+        "button": "Send for review"
+      }
+    },
+    {
+      "say": "It is in review, and David Wilson has it in their work. Approved, it is in force. Returned, it is a draft again, and says why.",
+      "do": "read"
+    }
+  ]
+}

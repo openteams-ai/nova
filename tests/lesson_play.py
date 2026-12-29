@@ -55,22 +55,35 @@ class Person:
             self.chrome.call("Input.dispatchKeyEvent", {"type": kind, "key": key, "windowsVirtualKeyCode": code,
                                                         **({"text": text} if text and kind == "keyDown" else {})}, self.tab)
 
-    def press(self, x: float, y: float) -> None:
-        for kind in ("mousePressed", "mouseReleased"):
+    def press(self, x: float, y: float, kinds=("mousePressed", "mouseReleased")) -> None:
+        for kind in kinds:
             self.chrome.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1}, self.tab)
 
-    def press_in_frame(self, selector: str) -> None:
+    def press_in_frame(self, selector: str, let_go: bool = True) -> tuple[float, float]:
+        """The middle of ``selector`` pressed, and let go; else ``press`` does that, at the point returned."""
         x, y = self.inside(f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getClientRects()[0];"
                            " return [r.x + r.width / 2, r.y + r.height / 2]; })()")
         top = self.run("document.querySelector('#lesson-stage iframe.on').getBoundingClientRect().top")
-        self.press(x, top + y)
+        self.press(x, top + y, ("mousePressed", "mouseReleased") if let_go else ("mousePressed",))
+        return x, top + y
+
+    def choose(self, text: str) -> None:
+        """``text`` chosen in the lit list by its first letters, no more of them than it takes: the next would go to the next step."""
+        self.inside("(window.list = document.querySelector('[data-lesson-here]')) && 1")
+        for letter in text:
+            self.key(letter)
+            if self.inside("window.list.selectedOptions[0]?.text.trim()") == text:
+                return
+        raise AssertionError(f"not in the list: {text}")
 
     def do(self, step: dict) -> None:
         """A step, as its words ask for it, with the mouse where it is a press."""
         if step["do"] == "read":
             self.run("document.getElementById('lesson-next').click()")
-        elif step["do"] == "press":
+        elif step["do"] in ("press", "file"):
             self.press_in_frame("[data-lesson-here]")
+        elif step["do"] == "choose":   # (the list the browser opens for a press is its own window: chosen by its first letters)
+            self.choose(step["text"])
         elif step["do"] == "send":
             self.key("Enter")
         else:
@@ -83,10 +96,13 @@ class Person:
         if step["do"] == "read":
             assert self.run("document.activeElement.id") == "lesson-next"
             self.key("Enter")
-        elif step["do"] == "type":
+        elif step["do"] in ("type", "choose"):
             assert self.inside(ON_IT), f"the focus is not in the field: {step}"
-            for letter in step["text"]:
-                self.key(letter)
+            if step["do"] == "choose":
+                self.choose(step["text"])
+            else:
+                for letter in step["text"]:
+                    self.key(letter)
         elif self.inside("document.querySelector('[data-lesson-here]').getAttribute('role') === 'option'"):   # a list, from its field
             for _ in range(20):
                 if self.inside("document.activeElement.getAttribute('aria-activedescendant') === document.querySelector('[data-lesson-here]').id"):
@@ -95,7 +111,7 @@ class Person:
             self.key("Enter")
         else:
             assert self.inside(ON_IT), f"the focus is not on it: {step}"
-            self.key("Enter")
+            self.key(" " if self.inside("document.activeElement.type === 'checkbox'") else "Enter")
 
 
 @contextmanager

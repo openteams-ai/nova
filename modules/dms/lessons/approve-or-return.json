@@ -1,0 +1,69 @@
+{
+  "title": "Approve a document, or return it",
+  "summary": "Read what was sent for review, and sign that it is right, or send it back.",
+  "minutes": 3,
+  "order": 20,
+  "for": {
+    "exit": "dms-document/approve"
+  },
+  "as": "david",
+  "step": [
+    {
+      "say": "You are David Wilson, who approves the documents of an invented community centre. A document was sent for review, and it waits for you.",
+      "do": "read",
+      "at": {
+        "part": "main table"
+      }
+    },
+    {
+      "say": "Open it.",
+      "do": "press",
+      "at": {
+        "link": "Approve the document for use",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Read the document first: its file is here. What you sign is the document as it is on this page.",
+      "do": "read",
+      "at": {
+        "part": "main .rec-file-box"
+      }
+    },
+    {
+      "say": "Something to change? Return to the author sends it back as a draft, with your comment that says what. Nothing is signed then.",
+      "do": "read",
+      "at": {
+        "link": "Return to the author",
+        "in": "main"
+      }
+    },
+    {
+      "say": "This one is right. Press Approve.",
+      "do": "press",
+      "at": {
+        "link": "Approve",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Approving is a signature, so Nova asks for your passphrase. In this lesson it is \"maple street hall\": write that, and never your own.",
+      "do": "type",
+      "at": {
+        "field": "Your passphrase"
+      },
+      "text": "maple street hall"
+    },
+    {
+      "say": "Press Approve: sign and decide.",
+      "do": "press",
+      "at": {
+        "button": "Approve: sign and decide"
+      }
+    },
+    {
+      "say": "The document is released and in force from today. Your signature is under Signatures, and whoever must read the document is asked to.",
+      "do": "read"
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "remark": [
+    "The invented organization the lessons of document control are drawn in (scripts/lessons/record.py), and nothing else: it is in",
+    "no image and no installer offers it. Every name in it is invented."
+  ],
+  "version": "1",
+  "base": "base",
+  "requires": ["dms"],
+  "organization": {
+    "requires_core": "1",
+    "id": "maple-street",
+    "kind": "community-centre",
+    "name": "Maple Street Community Centre",
+    "jurisdiction": "",
+    "data_residency": "",
+    "timezone": "America/Toronto",
+    "escalation_role": "document-controller"
+  },
+  "groups": [
+    {
+      "id": "document-controller",
+      "name": "Document controllers",
+      "description": "Approves the centre's documents, or returns them with the reason."
+    },
+    {
+      "id": "document-author",
+      "name": "Document authors",
+      "description": "Writes the centre's documents."
+    },
+    {
+      "id": "staff",
+      "name": "Staff",
+      "description": "Works at the centre and reads what is in force."
+    }
+  ],
+  "access": {
+    "schemes": {
+      "spaces": {
+        "view": ["everyone"],
+        "create": ["document-controller"],
+        "edit": ["document-controller"],
+        "delete": ["document-controller"],
+        "move": ["document-controller"]
+      },
+      "documents": {
+        "view": ["everyone"],
+        "create": ["document-controller", "document-author"],
+        "edit": ["document-controller", "document-author"],
+        "delete": ["document-controller"],
+        "move": ["document-controller", "document-author"]
+      }
+    },
+    "workflows": {
+      "dms-document": {
+        "exits": {
+          "send": ["document-author"],
+          "approve": ["document-controller"],
+          "return": ["document-controller"],
+          "supersede": ["document-controller"],
+          "keep": ["document-controller"]
+        }
+      },
+      "dms-training": {
+        "exits": {
+          "read": ["document-author", "document-controller", "staff"]
+        }
+      }
+    },
+    "organization": {
+      "policy_owner": ["document-controller"],
+      "member_admin": ["document-controller"]
+    }
+  }
+}

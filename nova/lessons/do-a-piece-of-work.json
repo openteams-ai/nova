@@ -1,0 +1,74 @@
+{
+  "title": "Do a piece of work",
+  "summary": "Open what waits for you, make it yours, and say it is done.",
+  "minutes": 3,
+  "order": 20,
+  "as": "sarah",
+  "step": [
+    {
+      "say": "Three jobs wait for Staff, a group you are in: whoever gets to one first does it. You are Sarah Martin here.",
+      "do": "read",
+      "at": {
+        "part": "main table"
+      }
+    },
+    {
+      "say": "Open the first one.",
+      "do": "press",
+      "at": {
+        "link": "Do the job",
+        "in": "main"
+      }
+    },
+    {
+      "say": "The job is on its own page. At the top is where it is on its way: it is To do now, and To check comes after.",
+      "do": "read"
+    },
+    {
+      "say": "Press Assign to me, so nobody else starts it.",
+      "do": "press",
+      "at": {
+        "button": "Assign to me"
+      }
+    },
+    {
+      "say": "The work is yours now, and it is on Your work under In progress with you.",
+      "do": "read"
+    },
+    {
+      "say": "The chairs are out. Press Done.",
+      "do": "press",
+      "at": {
+        "link": "Done",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Say how it went: write \"All forty are out\".",
+      "do": "type",
+      "at": {
+        "field": "How did it go?"
+      },
+      "text": "All forty are out"
+    },
+    {
+      "say": "Someone else checks it. Choose David Wilson.",
+      "do": "choose",
+      "at": {
+        "field": "Who does"
+      },
+      "text": "David Wilson"
+    },
+    {
+      "say": "Press Done.",
+      "do": "press",
+      "at": {
+        "button": "Done"
+      }
+    },
+    {
+      "say": "The job is To check now, and it waits for David Wilson, who is told. What you wrote stays with it, under Work and History.",
+      "do": "read"
+    }
+  ]
+}

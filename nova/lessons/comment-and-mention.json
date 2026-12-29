@@ -1,0 +1,51 @@
+{
+  "title": "Comment and mention someone",
+  "summary": "Write under a record, and tell the person you need.",
+  "minutes": 2,
+  "order": 30,
+  "as": "sarah",
+  "step": [
+    {
+      "say": "You are Sarah Martin, and you have a question about a job for David Wilson, who runs the centre.",
+      "do": "read"
+    },
+    {
+      "say": "Open the job.",
+      "do": "press",
+      "at": {
+        "link": "Job: Set out the chairs for the open day",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Every record has comments below what it says. Write \"Which door is open? @dav\" there.",
+      "do": "type",
+      "at": {
+        "field": "Comment"
+      },
+      "text": "Which door is open? @dav"
+    },
+    {
+      "say": "Nova lists who you may mean. Pick David Wilson.",
+      "do": "press",
+      "at": {
+        "choice": "David Wilson"
+      }
+    },
+    {
+      "say": "Press Comment.",
+      "do": "press",
+      "at": {
+        "button": "Comment",
+        "in": ".page-comments"
+      }
+    },
+    {
+      "say": "Your comment is under the job for whoever may read it, and David Wilson has a notice that you asked. Their answer comes back to you the same way.",
+      "do": "read",
+      "at": {
+        "part": ".page-comments .thread, .page-comments li"
+      }
+    }
+  ]
+}

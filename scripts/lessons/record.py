@@ -13,6 +13,7 @@ or the tests' own MongoDB), which is dropped after; its clock stands still, and 
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import hashlib
 import importlib
@@ -24,6 +25,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts" / "lessons")]
@@ -31,6 +33,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts" / "lessons")]
 from nova import clock, ids, learn, remarks  # noqa: E402
 from nova.hub import Hub  # noqa: E402
 from nova.pack import MODULES_DIR  # noqa: E402
+from nova.web import records_pages  # noqa: E402
 from nova.web.lesson_player import HANDS_JS  # noqa: E402
 from nova.web.server import App, make_handler  # noqa: E402
 
@@ -55,18 +58,21 @@ def every() -> list[learn.Lesson]:
 # ------------------------------------------------------------------------------------------------ the invented organization
 @contextlib.contextmanager
 def standing_still():
-    """The clock at ``NOW``, and ids that are the same each time."""
-    real, new, count = clock.real, ids.new, itertools.count(1)
-    clock.real, ids.new = lambda: NOW, lambda prefix="": f"{prefix}{next(count):020x}"
-    try:
+    """The clock at ``NOW``, and ids that are the same each time: of what is made, and of the fields of a form."""
+    count = itertools.count(1)
+    with mock.patch.object(clock, "real", lambda: NOW), mock.patch.object(records_pages, "_IDS", itertools.count(1)), \
+            mock.patch.object(ids, "new", lambda prefix="": f"{prefix}{next(count):020x}"):
         yield
-    finally:
-        clock.real, ids.new = real, new
+
+
+def world_of(it: learn.Lesson):
+    """The file that makes the lesson's organization: ``core.py``, or a module's own beside it."""
+    return importlib.import_module(it.module or "core")
 
 
 def organization(it: learn.Lesson) -> tuple[Hub, dict]:
-    """A new organization as the lesson starts (``core.py``, or the module's own file beside it), and its records by name."""
-    world = importlib.import_module(it.module or "core")
+    """A new organization as the lesson starts, and its records by name."""
+    world = world_of(it)
     hub = Hub(None, pack=str(world.PACK))
     return hub, world.build(hub, it.id.rpartition(".")[2])
 
@@ -97,32 +103,52 @@ def without_scripts(page: str) -> str:
     return re.sub(r"<(?:link|meta)\b[^>]*>", "", page, flags=re.I)
 
 
-def ask(app: App, it: learn.Lesson, names: Names, step: int, method: str, path: str, dialog: bool, body: str, page: bool) -> list[dict]:
-    """Nova asked for one thing, as the kept entries: with the page it leads to, when it leads to one."""
-    headers = {"cookie": f"nova_as={it.who}", "host": "nova", "sec-fetch-site": "same-origin"}
-    if dialog:
-        headers["x-modal"] = "1"
-    if body:
-        headers["content-type"] = "application/json" if body.startswith("{") else "application/x-www-form-urlencoded"
-    names.place = f"{step} {method} {path}"
-    status, got, sent = app.handle(method, names.real(path), headers, names.real(body).encode())
-    kind, text = got.get("Content-Type", ""), sent.decode()
-    out = {"step": step, "method": method, "path": path, **({"dialog": True} if dialog else {}), **({"body": body} if body else {}),
-           "status": status}
+def sent_as(body: bytes, kind: str) -> dict:
+    """What a form sent, as it is kept: ``body``, or for one with a file ``form``, its fields in order and of a file its name."""
+    if not kind.startswith("multipart/"):
+        return {"body": body.decode()} if body else {}
+    fields = []
+    for part in body.split(b"--" + kind.partition("boundary=")[2].encode())[1:-1]:
+        head, _, value = part[2:-2].partition(b"\r\n\r\n")
+        name, file = (re.search(rf'\b{k}="([^"]*)"', head.decode()) for k in ("name", "filename"))
+        fields.append([name[1], {"file": file[1]} if file else value.decode()])
+    return {"form": fields}
+
+
+def to_send(it: learn.Lesson, a: dict, names: Names) -> tuple[str, bytes]:
+    """The other way: the content type and the bytes. A file is one of the invented organization's (``FILES``)."""
+    if "form" not in a:
+        body = names.real(a.get("body", ""))
+        return "application/json" if body.startswith("{") else "application/x-www-form-urlencoded", body.encode()
+    out = b""
+    for name, value in a["form"]:
+        file = f'; filename="{value["file"]}"' if isinstance(value, dict) else ""
+        data = world_of(it).FILES.get(value["file"], b"") if file else names.real(value).encode()
+        out += f'--lesson\r\nContent-Disposition: form-data; name="{name}"{file}\r\n\r\n'.encode() + data + b"\r\n"
+    return "multipart/form-data; boundary=lesson", out + b"--lesson--\r\n"
+
+
+def ask(app: App, it: learn.Lesson, names: Names, a: dict) -> list[dict]:
+    """Nova asked for one thing (``a``, a kept entry), as the entries to keep: with the page it leads to, when it leads to one."""
+    a = {k: a[k] for k in ("step", "method", "path", "dialog", "body", "form", "page") if a.get(k) or k == "step"}
+    kind, body = to_send(it, a, names)
+    headers = {"cookie": f"nova_as={it.who}", "host": "nova", "sec-fetch-site": "same-origin", **({"content-type": kind} if body else {}),
+               **({"x-modal": "1"} if a.get("dialog") else {})}
+    names.place = f"{a['step']} {a['method']} {a['path']}"
+    status, got, sent = app.handle(a["method"], names.real(a["path"]), headers, body)
+    text = sent.decode()
     if status == 303:
-        to = names.keep(got["Location"])
-        return [{**out, "sent": True}, *ask(app, it, names, step, "GET", to.partition("#")[0], False, "", True)]
+        page = {"step": a["step"], "method": "GET", "path": names.keep(got["Location"]).partition("#")[0], "page": True}
+        return [{k: v for k, v in a.items() if k != "page"} | {"status": status, "sent": True}, *ask(app, it, names, page)]
     if status >= 400:
-        raise SystemExit(f"{it.id}: {method} {path} was answered {status}: {without_scripts(text)[-600:]}")
-    if "html" in kind:
+        raise SystemExit(f"{it.id}: {a['method']} {a['path']} was answered {status}: {without_scripts(text)[-600:]}")
+    if "html" in got.get("Content-Type", ""):
         text = without_scripts(text)
-        if dialog and (main := re.search(r"<main\b.*</main>", text, re.S)):   # a dialog takes only this of a page
+        if a.get("dialog") and (main := re.search(r"<main\b.*</main>", text, re.S)):   # a dialog takes only this of a page
             text = main[0]
-    if page:
-        out.update(page=True, at=path)
-    headers = {k: names.keep(v) for k, v in got.items() if k in ("Content-Type", "X-Redirect")}
+    told = {} if a.get("page") else {k: names.keep(v) for k, v in got.items() if k in ("Content-Type", "X-Redirect")}
     lines = [part for line in names.keep(text).splitlines(keepends=True) for part in SPLIT.split(line)]
-    return [{**out, **({"headers": headers} if headers and not page else {}), **({"lines": lines} if lines else {})}]
+    return [{**a, "status": status, **({"headers": told} if told else {}), **({"lines": lines} if lines else {})}]
 
 
 def drawn(it: learn.Lesson, asked: list[dict]) -> dict:
@@ -132,7 +158,7 @@ def drawn(it: learn.Lesson, asked: list[dict]) -> dict:
         app, names, out = App(hub, dev=True), Names(made), []
         for a in asked:
             if not (out and out[-1].get("page") and a.get("page") and a["step"] == out[-1]["step"]):  # it came with the one before
-                out += ask(app, it, names, a["step"], a["method"], a["path"], bool(a.get("dialog")), a.get("body", ""), bool(a.get("page")))
+                out += ask(app, it, names, a)
         return {"remark": "Made by scripts/lessons/record.py: never edited by hand.", "lesson": it.written(), "asked": out}
 
 
@@ -150,13 +176,13 @@ def walked(it: learn.Lesson) -> list[dict]:
         def noted(method, path, headers, body, **kw):
             low = {k.lower(): v for k, v in headers.items()}
             keep = not NOW_AND_THEN.match(path) and low.get("sec-fetch-dest") in ("document", "empty")
-            entry = {"step": at[0], "method": method, "path": path, "dialog": bool(low.get("x-modal")), "body": body.decode(),
-                     "page": low.get("sec-fetch-dest") == "document"}
+            entry = {"step": at[0], "method": method, "path": path, "dialog": bool(low.get("x-modal")),
+                     "page": low.get("sec-fetch-dest") == "document", **sent_as(body, low.get("content-type", ""))}
             got = answer(method, path, headers, body, **kw)
             if keep:
                 last[0] = time.monotonic()
-                names.place = f"{at[0]} {method} {names.keep(path)}"
-                entry["path"], entry["body"] = names.keep(path), names.keep(entry["body"])
+                entry = json.loads(names.keep(json.dumps(entry)))
+                names.place = f"{at[0]} {method} {entry['path']}"
                 names.keep("".join(v for k, v in got[1].items() if k in ("Location", "X-Redirect")))
                 names.keep(got[2].decode() if "text" in got[1].get("Content-Type", "") or "json" in got[1].get("Content-Type", "") else "")
                 asked.append(entry)
@@ -168,7 +194,7 @@ def walked(it: learn.Lesson) -> list[dict]:
                     while time.monotonic() - last[0] < 0.7:   # the page has asked for all it asks for by itself
                         time.sleep(0.1)
                     run(HANDS_JS.replace("var NovaHands", "window.NovaHands"))
-                    where = json.dumps({k: step.get(k) for k in ("do", "at", "text")})
+                    where = json.dumps({**step, "bytes": base64.b64encode(world_of(it).FILES[step["text"]]).decode()} if step["do"] == "file" else step)
                     if step.get("if_shown") or not step.get("at"):
                         continue
                     at[0] = n

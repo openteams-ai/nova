@@ -46,6 +46,7 @@ modules/<id>/
   workflows/*.json    workflows, ids "<id>-..."
   views/*.json        views, ids "<id>-..."
   skills/*.json       skills, ids "<id>-..." (by convention)
+  lessons/*.json      lessons a new person presses through (nova/learn.py); their pages are made by scripts/lessons/record.py
   blocks/*.json       blocks, ids "<id>-..."
   prompts/*.json      ready-made prompts for a person's chat over MCP, ids "<id>-..."
   records/<Type>/*.json   records it brings, ids "<id>-...": the fields only (docs/customizing.md, section 5)

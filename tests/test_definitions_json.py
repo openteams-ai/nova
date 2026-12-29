@@ -423,7 +423,8 @@ def test_convert_refuses_a_file_that_is_there_in_both_formats_and_a_flat_directo
 
 
 # ----------------------------------------------------------------------------------------- the JSON Schemas
-@pytest.mark.parametrize("path", SHIPPED, ids=lambda p: str(p.relative_to(ROOT)))
+# (a lesson is no definition: ``learn.problems`` says what is wrong with one, tests/test_lessons.py)
+@pytest.mark.parametrize("path", [p for p in SHIPPED if "lessons" not in p.parts], ids=lambda p: str(p.relative_to(ROOT)))
 def test_every_shipped_definition_passes_its_json_schema(path):
     name = schema_export.schema_for(path)
     assert name, f"no schema for {path}"

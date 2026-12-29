@@ -21,14 +21,19 @@ class LearnPages:
         R("POST", r"/learn/(?P<lid>[\w.-]+)/finished", self.post_lesson_finished)
 
     def page_learn(self, req) -> str:
-        """Every lesson there is here, and which of them this person finished: that is on this page alone, and theirs."""
-        done = learn.finished(self.hub, req["me"])
-        rows = "".join(
-            f'<li class="card"><h2><a href="/learn/{e(x.id)}">{e(x.title)}</a>{" <span class=\'loz done\'>Finished</span>" if x.id in done else ""}</h2>'
-            f'<p>{e(x.summary)} <span class="muted">About {x.minutes} minutes.</span></p></li>' for x in learn.lessons(self.hub))
+        """Every lesson there is here, those about what this person may do first, and which of them this person finished: that is on this page alone, and theirs."""
+        me, done = req["me"], learn.finished(self.hub, req["me"])
+        every = learn.lessons(self.hub)
+        mine = [x for x in every if learn.may(self.hub, me, x)]
+        more = [x for x in every if x not in mine]
+
+        def cards(those) -> str:
+            return '<ul class="lessons">' + "".join(
+                f'<li class="card"><h2><a href="/learn/{e(x.id)}">{e(x.title)}</a>{" <span class=\'loz done\'>Finished</span>" if x.id in done else ""}'
+                f'</h2><p>{e(x.summary)} <span class="muted">About {x.minutes} minutes.</span></p></li>' for x in those) + "</ul>"
         return self.layout(req, "Learn Nova", '<p>Each lesson shows Nova\'s own pages with invented work in them, and you do the steps there. '
                            'Nothing you do in a lesson is kept, and only you see which ones you finished.</p>'
-                           f'<ul class="lessons">{rows}</ul>')
+                           + cards(mine) + ('<h2>More</h2><p class="muted">What people in other groups do here.</p>' + cards(more) if more else ""))
 
     def lesson_offer(self, me: dict) -> str:
         """A card on Your work for a person nothing waits for: a lesson, until they finished them all or press "Not now"."""

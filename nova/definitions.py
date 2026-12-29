@@ -81,13 +81,17 @@ def is_definition(rel: Path) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------------- digests
+LESSON = re.compile(r"lessons/(?:pages/)?[\w.-]+\.json")   # data the browser is given (nova/learn.py): any other file there counts
 SIDECAR = ".nova-converted.json"   # what ``nova overlay convert`` leaves beside a unit: the TOML it was made from
 
 
 def _files(d: Path):
-    """The files of a unit that a digest covers: every one but the sidecar, caches and compiled code."""
+    """The files of a unit that a digest covers: every one but the sidecar, caches and compiled code, and its lessons
+    (``nova/learn.py``): their pages are drawn again whenever a page of Nova changes, and what they hold runs nowhere and changes nothing
+    of what the unit does."""
     for p in sorted(d.rglob("*")):
-        if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc" and p.name != SIDECAR:
+        if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc" and p.name != SIDECAR \
+                and not LESSON.fullmatch(p.relative_to(d).as_posix()):
             yield p
 
 

@@ -6,11 +6,13 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
+from conftest import dms_org, tree_org
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts" / "lessons"))
 import record
 
-from nova import learn
+from nova import definitions, learn
+from nova.hub import NotFound
 from nova.web import lesson_player
 from nova.web.server import App
 from test_assignee import errand, in_force
@@ -43,6 +45,12 @@ def not_as_kept(it: learn.Lesson) -> list[str]:
 def test_a_lesson_shows_the_pages_as_nova_draws_them(lid):
     different = not_as_kept(LESSONS[lid])
     assert not different, AGAIN.format(lid=lid, what="; ".join(different))
+
+
+def test_a_page_is_drawn_the_same_whatever_was_drawn_before_it():
+    it = LESSONS["do-a-piece-of-work"]   # it has a form
+    first = record.drawn(it, it.kept()["asked"])
+    assert record.drawn(it, it.kept()["asked"]) == first
 
 
 def test_a_page_that_changed_is_seen(monkeypatch):
@@ -112,10 +120,11 @@ def test_the_players_frame_runs_one_script_and_loads_nothing():
 @pytest.mark.parametrize("change, said", [
     ({"title": None}, "it says no title"),
     ({"colour": "red"}, "colour is no part of a lesson"),
+    ({"for": {"exit": "approve"}}, "for is"),
     ({"step": []}, "the last step is one to read"),
     ({"step": [{"say": "Go", "do": "press"}]}, "step 1 does not say where (at)"),
     ({"step": [{"say": "Go", "do": "press", "at": {"link": "a", "button": "b"}}]}, "step 1: at names one"),
-    ({"step": [{"say": "Go", "do": "type", "at": {"field": "a"}}]}, "step 1: text goes with type"),
+    ({"step": [{"say": "Go", "do": "type", "at": {"field": "a"}}]}, "step 1: text goes with type, choose and file"),
     ({"step": [{"say": " ", "do": "jump"}]}, "step 1 says nothing"),
 ])
 def test_a_lesson_written_wrong_says_what_is_wrong(change, said):
@@ -133,6 +142,53 @@ def test_a_lesson_without_its_pages_is_not_offered(tmp_path):
     (tmp_path / "pages" / "learn.json").write_text("{}")
     assert [x.id for x in learn.in_folder(tmp_path)] == ["learn"]
     assert [x.id for x in learn.in_folder(tmp_path, "boats")] == ["boats.learn"]
+
+
+# ------------------------------------------------------------------------------------------------ whose lesson it is
+def test_a_modules_lessons_come_with_the_module(hub):
+    core = [x.id for x in learn.lessons(hub)]
+    assert core == ["find-your-way", "do-a-piece-of-work", "comment-and-mention"]
+    assert "document" not in seen(App(hub, dev=True), "amara", "/learn").partition("<main")[2].rpartition("</ul>")[0].lower()
+    for x in learn.lessons(hub):   # nor does what they show
+        assert "document" not in x.file.read_text().lower() and "document" not in x.pages_file.read_text().lower()
+    dms_org(hub)
+    assert [x.id for x in learn.lessons(hub)] == [*core, "dms.write-and-send", "dms.approve-or-return", "dms.read-and-sign"]
+
+
+def test_the_lessons_for_what_you_may_do_come_first_and_none_is_hidden(hub):
+    tree_org(hub)
+    mine, _, more = seen(App(hub, dev=True), "sam", "/learn").partition("<h2>More</h2>")   # sam writes documents and approves none
+    assert "/learn/dms.write-and-send" in mine and "/learn/find-your-way" in mine
+    assert "/learn/dms.approve-or-return" in more and "/learn/dms.approve-or-return" not in mine
+    for x in ("find-your-way", "do-a-piece-of-work", "comment-and-mention"):
+        learn.finish(hub, hub.member("sam"), x)
+    assert learn.offered(hub, hub.member("sam")).id == "dms.write-and-send"
+    learn.finish(hub, hub.member("sam"), "dms.write-and-send")
+    assert learn.offered(hub, hub.member("sam")).id != "dms.approve-or-return"
+
+
+def test_an_organization_that_left_a_part_out_has_no_lesson_about_it(hub, monkeypatch):
+    dms_org(hub)
+    real = hub.workflow
+
+    def without_training(wid, version=None):
+        if wid == "dms-training":
+            raise NotFound(wid)
+        return real(wid, version)
+    monkeypatch.setattr(hub, "workflow", without_training)
+    assert [x.id for x in learn.lessons(hub) if x.module] == ["dms.write-and-send", "dms.approve-or-return"]
+
+
+def test_pages_drawn_again_ask_nobody_to_review_the_module(tmp_path):
+    (tmp_path / "types").mkdir()
+    (tmp_path / "types" / "Boat.json").write_text('{"id": "Boat"}')
+    before = definitions.meaning_digest(tmp_path), definitions.byte_digest(tmp_path)
+    (tmp_path / "lessons" / "pages").mkdir(parents=True)
+    (tmp_path / "lessons" / "sail.json").write_text("{}")
+    (tmp_path / "lessons" / "pages" / "sail.json").write_text('{"asked": []}')
+    assert (definitions.meaning_digest(tmp_path), definitions.byte_digest(tmp_path)) == before
+    (tmp_path / "lessons" / "sail.py").write_text("")   # code there is code, and reviewed
+    assert definitions.meaning_digest(tmp_path) != before[0] and definitions.byte_digest(tmp_path) != before[1]
 
 
 # ------------------------------------------------------------------------------------------------ what a person finished
