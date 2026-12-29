@@ -20,7 +20,7 @@ import pytest
 from conftest import M, quiet
 from nova import authz
 from nova import pack as packmod
-from nova import schema, setup_space, specifications
+from nova import permission_lines, schema, setup_space, specifications
 from nova.authz import AUTHZ_MODEL_DSL, IMPLIED, LocalAuthorizer, model_json, newer
 from nova.drawings import DRAWING_SCHEME
 from nova.hub import Denied, Hub, Invalid
@@ -93,15 +93,15 @@ def raw_tuples(hub) -> set[tuple]:
 def test_the_model_has_groups_schemes_workflows_exits_and_the_organization_and_no_roles_or_data_classes():
     types = {t["type"]: t for t in model_json()["type_definitions"]}
     assert set(types) == {"member", "group", "organization", "scheme", "workflow", "exit", "channel"}
-    assert set(types["scheme"]["relations"]) == {"viewer", "creator", "editor", "deleter", "mover"}
+    assert set(types["scheme"]["relations"]) == {"viewer", "creator", "editor", "deleter", "mover", "commenter"}
     assert set(types["organization"]["relations"]) == {"owner", "policy_owner", "member_admin", "break_glass"}
-    for rel in ("viewer", "creator", "editor", "deleter", "mover"):   # each takes a member or a group's members
+    for rel in ("viewer", "creator", "editor", "deleter", "mover", "commenter"):   # each takes a member or a group's members
         assert {"type": "group", "relation": "member"} in types["scheme"]["metadata"]["relations"][rel]["directly_related_user_types"]
     assert set(types["exit"]["relations"]) == {"taker"} and set(types["workflow"]["relations"]) == {"starter"}
     for rel in ("policy_owner", "member_admin", "break_glass"):
         assert {"type": "group", "relation": "member"} in types["organization"]["metadata"]["relations"][rel]["directly_related_user_types"]
     assert "type role" not in AUTHZ_MODEL_DSL and "data_class" not in AUTHZ_MODEL_DSL and "type group" in AUTHZ_MODEL_DSL
-    assert set(IMPLIED[("scheme", "viewer")]) == {"creator", "editor", "deleter", "mover"}   # viewing is implied by the rest
+    assert set(IMPLIED[("scheme", "viewer")]) == {"creator", "editor", "deleter", "mover", "commenter"}   # viewing is implied by the rest
 
 
 def test_every_relation_of_the_model_is_one_the_local_authorizer_walks(hub):
@@ -528,9 +528,9 @@ def table(hub) -> dict:
     from nova.groups import GROUP_TYPE
     from nova.people import MEMBER_TYPE
     # what there was before: not Nova's own later types, nor a space, which every organization has since #555, nor Setup and what it holds,
-    # nor views, records since #554
+    # nor views, records since #554, nor who may do what, since #682
     types = sorted(t for t, rt in hub.record_types().items() if t not in (GROUP_TYPE, MEMBER_TYPE)
-                   and rt.data_class not in {*LATER, "spaces", "views", setup_space.SCHEME})
+                   and rt.data_class not in {*LATER, "spaces", "views", setup_space.SCHEME, permission_lines.SCHEME})
     flows = sorted(w["workflow"].id for w in hub.workflows())
     for m in sorted(hub.members(), key=lambda x: x["id"]):
         row = {"roles": sorted(m["roles"]), "status": m["status"], "kind": m["kind"]}
@@ -566,10 +566,13 @@ def test_every_members_access_on_the_workshop_is_what_it_was_before_groups(hub):
     assert len(want) >= 10 and any(r["org"] for r in want.values()) and any(r["hidden"] for r in want.values())
     # what there was not before, and every active person may read and nobody writes by hand: the group records, and Setup (#623) with a
     # record of each definition (a specification is kept there too, and anyone may write one: the next test)
-    kept = {k for k, kind in specifications.KINDS.items() if kind.kept}   # (who may do what, #682: nobody opens it yet)
+    kept = {k for k, kind in specifications.KINDS.items() if kind.kept}   # (who may do what, #682: a policy owner's, read by whoever manages members too)
     own = {t for t, rt in hub.setup_types().items() if rt.data_class not in LATER} - kept
     assert {"Setup", "TypeDefinition", "WorkflowDefinition"} <= own and set(hub.setup_types()) - own == set(specifications.KINDS)
-    assert not any(hub.may_read(m, t) for m in hub.members() for t in kept)
+    for m in hub.members():
+        owns = hub.is_policy_owner(m)
+        for t in kept:
+            assert (hub.may_read(m, t), hub.may_write(m, t)) == (owns or hub.can(m, "member_admin", "organization:main"), owns and m["kind"] == "person"), m["id"]
     for m in hub.members():
         for t in ("UserGroup", *own):
             assert hub.may_read(m, t) == (m["status"] == "active" and m["kind"] == "person"), (m["id"], t)

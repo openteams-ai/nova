@@ -154,6 +154,7 @@ from .action_pages import ActionPages
 from .draw_pages import DrawPages
 from .drawing_pages import DrawingPages
 from .block_editor import BlockEditor
+from .permission_pages import PermissionPages
 from .specification_pages import SpecificationPages
 from .used_pages import UsedPages
 from .model_picks import model_options
@@ -212,7 +213,7 @@ def _json(obj) -> bytes:
 
 # ================================================================================================== the app
 class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
-          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationPages, UsedPages, PicturePages, FlowDetails,
+          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationPages, PermissionPages, UsedPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
@@ -375,6 +376,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         self.structure_routes(R)  # before /define/<kinds>/...
         self.policy_routes(R)
         self.access_routes(R)
+        self.permission_routes(R)
         self.definition_routes(R)
         hooks.open_editor(self.hub)
         self.mcp_routes(R)

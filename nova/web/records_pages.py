@@ -17,7 +17,7 @@ from .. import hooks, markup
 from .. import pack as packmod
 from .. import module_package
 from .. import export as exportmod
-from .. import defaults, drawings, keep, keylinks, listing, pictures, places, schema, specifications, visibility
+from .. import defaults, drawings, keep, keylinks, listing, permission_lines, pictures, places, schema, specifications, visibility
 from .. import screens as screensmod
 from .. import query as querymod, query_help
 from ..setup_space import SETUP_REF, SETUP_TYPE, is_setup_type
@@ -845,7 +845,7 @@ class RecordPages:
         if kind in ("scheme", "data_class"):
             what = self.hub._class_label(name)
             words = {"viewer": "may view", "reader": "may view", "writer": "may create, edit, move and delete",
-                     "editor": "may edit", "creator": "may create", "mover": "may move", "deleter": "may delete"}
+                     "editor": "may edit", "creator": "may create", "mover": "may move", "deleter": "may delete", "commenter": "may comment on"}
             return f"{by} {words.get(rel, rel)} {what} records"
         says = {"policy_owner": "approves changes to how the organization works", "member_admin": "manages members",
                 "break_glass": "may open what a subject's restriction withholds"}
@@ -1313,6 +1313,8 @@ class RecordPages:
             elif t in members:  # a reference to a member of the organization: the people on the team
                 options += [(f"{t}/{m['id']}", m["name"]) for m in self.hub.members("person")
                             if m["status"] == "active"]
+            elif t in specifications.KINDS and specifications.KINDS[t].kept and not self._may_read(me, t):
+                options += [(r, specifications.choice(self.hub, me, r)) for r in specifications.in_force_of(self.hub, t)]   # by name: they may not open one
             elif t != "*" and self.hub.record_type(t) and self._may_read(me, t):
                 tt = self.hub.record_type(t)
                 tsf = tt.field(f["same"]) if f.get("same") and tt else None
@@ -2511,6 +2513,8 @@ class RecordPages:
         why = schema.made_only_by_workflow(rt)
         if not (self._may_create(me, rtype) or why and hub.allowed(me, "create", ("type", rt.id))):   # (who else could is told what makes one)
             raise Denied(f"{me['name']} may not add {schema.mid_sentence(rt.plural)}")
+        if rtype == permission_lines.TYPE:   # it starts as a copy of another, and is filled in on its page
+            return self.page_permissions_new(req)
         lc = rt.lifecycle
         q = req["query"]
         kinds = [t for t in hub.concrete([rtype]) if self._may_create(me, t)]
@@ -4166,7 +4170,7 @@ class RecordPages:
                                                             else "")
                             if rt.is_final(st) else "closing a period: a signed move reopens it.")
                          + f'{reverse}</p></div>')
-        elif locked and not editing and not lock_said:  # what really changes it: a move that reopens it, not one that only moves it on
+        elif locked and not editing and not lock_said and not permission_lines.is_standard(rec):  # what really changes it: a move that reopens it, not one that only moves it on
             how = schema.reopened_words(rt, st)
             not_edited = f'{e(self._a_label(rt))} that is <b>{e(schema.mid_sentence(rt.status_label(st)))}</b> is not edited. {e(how)}'  # the status's words
         stopped = hub.modules_not_running()

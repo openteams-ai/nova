@@ -13,6 +13,7 @@ import html
 import re
 import urllib.parse
 
+from .. import permission_lines
 from ..access_edit import ACTION_LABELS, ACTIONS, EVERYONE, HELP, POWER_LABELS, POWER_WORDS, POWERS
 from ..hub import KEY_TEXT, Denied, Invalid, NotFound
 from ..visibility import withheld
@@ -238,6 +239,10 @@ class AccessPages:
             raise NotFound(f"there is no record type {did!r}")
         sid = rt.data_class
         name = hub._class_label(sid)
+        if sid == permission_lines.SCHEME:
+            return self.layout(req, f"{rt.label}: access", self.access_tabs(req, f"/define/types/{did}", "access", "Definition")
+                               + f"<p>{e(permission_lines.WHO_WRITES)}. That is not changed here.</p>",
+                               crumbs=[("/define/types", "Record types"), (f"/define/types/{did}", rt.label), (None, "Access")])
         lists = hub.scheme_lists(sid)
         if kept:
             lists = {a: _many(kept.get(a)) for a in ACTIONS}
@@ -247,7 +252,8 @@ class AccessPages:
                  f'the scheme <b>{e(name)}</b>.']
         if sharing:
             intro.append(f" The same lists decide the records of {e(', '.join(sharing))}, so a change here changes them too.")
-        intro.append("</p>")
+        intro.append(f' They are what the permission specification <a href="/records/{permission_lines.STANDARD}">Standard</a> says: '
+                     f'a change made here is made there too. They hold {self._where_standard_holds()}.</p>')
         blocks = [self._list_block(a, ACTION_LABELS[a], HELP[a], lists[a], owner,
                                    warn=hub.list_warning(rt.label, a, lists[a])) for a in ACTIONS]
         if owner:
@@ -261,7 +267,7 @@ class AccessPages:
         page = (self._flash(error, done, req) + self.access_tabs(req, f"/define/types/{did}", "access", "Definition") + "".join(intro)
                 + (self._own_access_card(did) if sharing and owner else "")
                 + self._waiting(req, "own_access", did) + self._waiting(req, "access", f"scheme:{sid}") + body
-                + self._last_change(f"scheme:{sid}"))
+                + self._last_change(f"scheme:{sid}") + self._by_the_others(me, rt))
         return self.layout(req, f"{rt.label}: access", page, crumbs=[("/define/types", "Record types"), (f"/define/types/{did}", rt.label),
                                                                      (None, "Access")])
 

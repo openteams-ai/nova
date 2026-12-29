@@ -273,23 +273,24 @@ class Reach:
     # ------------------------------------------------------------------ who may view what, by space
     def follows(self, where) -> str:
         """The permission specification that holds for ``where`` (a record, also one that is not made yet, or a ``Type/id``): the one its
-        space follows, or Standard, for a record in none and one of a type that is kept in none. A space that is not made yet is in none: its
-        own choice gives nobody the right to make it."""
-        from .permission_lines import STANDARD, held, space_types
-        if not self._other():
-            return STANDARD
+        space follows, or, for a record in none, the usual one (``permission_lines.usual_for``). A space that is not made yet is in none:
+        its own choice gives nobody the right to make it."""
+        from .permission_lines import space_types
         t = where.partition("/")[0] if isinstance(where, str) else where.get("resourceType") or ""
-        t = t if t in held(self.hub) else self.hub.renamed_type(t)
-        if t not in held(self.hub):
-            return STANDARD
+        if not self._other():
+            return self._usual_for(self.hub.renamed_type(t))
+        t = t if t in self._held_in_spaces else self.hub.renamed_type(t)
+        usual = self._usual_for(t)
+        if t not in self._held_in_spaces:
+            return usual
         if isinstance(where, str):
             row = self.hub.row_of(where)
             if row is None:
-                return STANDARD
+                return usual
             return self._followed(row["scope"] if "scope" in row else self.scope_of(row["data"]))
         if t in self.plan.scopes and t not in space_types(self.hub):   # a scope record of another type: the space it says it is kept in
             owner = self._owner({"type": t, "data": where})
-            return self.follows(owner) if owner else STANDARD
+            return self.follows(owner) if owner else usual
         return self._followed(self.scope_of(where))
 
     def _other(self) -> dict[str, str]:
@@ -298,9 +299,19 @@ class Reach:
             self._elsewhere = permission_lines.elsewhere(self.hub)
         return self._elsewhere
 
+    def _usual_for(self, t: str) -> str:
+        from . import permission_lines
+        return permission_lines.usual_for(self.hub, t)
+
+    @property
+    def _held_in_spaces(self) -> frozenset:
+        from . import permission_lines
+        return permission_lines.held(self.hub)
+
     def _followed(self, scope: str | None) -> str:
-        from .permission_lines import STANDARD
-        return self._other().get(self._space(scope) or "", STANDARD)
+        """For a record of a type that spaces hold."""
+        from . import permission_lines
+        return self._other().get(self._space(scope) or "", permission_lines.usual(self.hub))
 
     def _space(self, scope: str | None) -> str | None:
         """The space that what falls under ``scope`` is kept in: ``scope`` itself, or, for a scope record of another type, the space it is in."""
@@ -348,8 +359,7 @@ class Reach:
 
     def _listed_apart(self, t: str) -> bool:
         """Whether the specifications in use have the member on the type's View list in one place and not in another."""
-        from .permission_lines import STANDARD, held
-        return bool(self._other()) and t in held(self.hub) and len({self._may_view(t, ref) for ref in {STANDARD, *self._other().values()}}) > 1
+        return bool(self._other()) and t in self._held_in_spaces and len({self._may_view(t, ref) for ref in {self._usual_for(t), *self._other().values()}}) > 1
 
     def unlisted(self, t: str, scope: str | None) -> bool:
         """Whether the specification that holds under ``scope`` closes the type to the member, who may view it somewhere else."""
@@ -490,13 +500,12 @@ class Reach:
         record of it is in one of those they may, or in none of those they may not."""
         if not self._other():
             return []
-        from .permission_lines import STANDARD
         asked = [types] if isinstance(types, str) else list(types) if types else sorted(self.plan.scoped)   # (no other type differs)
         others = sorted(set(self._other().values()))
         alike: dict[tuple, list[str]] = {}
         for t in asked:
             if self._listed_apart(t):
-                usual = self._may_view(t, STANDARD)
+                usual = self._may_view(t, self._usual_for(t))
                 alike.setdefault((usual, tuple(ref for ref in others if self._may_view(t, ref) != usual)), []).append(t)
         out = []
         every = lambda ts: bool(types) and len(ts) == len(asked)   # noqa: E731 - the query is about no other type
@@ -510,10 +519,14 @@ class Reach:
         if self.plan.views in asked:   # and those of a space the member may not see, by its own specification or by Standard
             for s in self._space_scopes():
                 if self._listed_apart(s):
-                    usual, at = self._may_view(s, STANDARD), {"$gte": f"{s}/", "$lt": f"{s}0"}
+                    usual, at = self._may_view(s, self._usual_for(s)), {"$gte": f"{s}/", "$lt": f"{s}0"}
                     odd = sorted(x for x, ref in self._other().items() if x.partition("/")[0] == s and self._may_view(s, ref) != usual)
                     out.append({"$nor": [{"type": self.plan.views, "scope": {"$in": odd} if usual else {**at, "$nin": odd}}]})
         return out
+
+    def under(self, space: str) -> list[str]:
+        """What the ``scope`` column says of everything kept in this space, at every level."""
+        return self._under([space])
 
     def _under(self, spaces: list[str]) -> list[str]:
         """What the ``scope`` column says of everything kept in these spaces: the spaces, and the scope records of other types in them."""

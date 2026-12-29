@@ -11,12 +11,13 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.218",
+    "requires_core": "1.219",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "25",
+    "version": "26",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "changes": [
+      "26: the agents' work on a submission reads the workflow it began on together with where the submission is kept, as each space says who may do what in it now (#682). Nobody gains or loses anything, nothing a person sees changes, and no stored data changes. Needs core 1.219.",
       "25: as the lead submits a submission to the agency, the parts its portal asks to be typed in are ticked in the same dialog (#600), for a lead who may edit submissions. They may be left unticked, and a submission whose solicitation names no such part is asked what it was. The confirmation, the answer's date and why it is withdrawn are asked as before. The SME's work says that the deep research is on the tab Agent review. A submission under way finishes on the workflow it began on. Approve the submission's type before its workflow, or the two together. Nobody gains or loses a move or a right, and no stored data changes. Needs core 1.218.",
       "24: a submission's documents are written, approved and released together under its own workflow, as before, where the documents of a document package are each reviewed by themselves since document control 108 (#76). A submission template is a template: its documents are released one by one before it is. No stored data changes. Needs core 1.186 and dms 108.",
       "23: the spaces it makes, for the month's work and for the templates, are made with the standard specifications, as every space needs some now (#577). Nothing changes in a space there is. No stored data changes. Needs core 1.176.",

@@ -60,7 +60,8 @@ def test_what_a_specification_says_is_for_who_may_open_it(yard):
     only = {k: ["workshop-manager"] for k in ("view", "create", "edit", "delete", "move")}
     row = yard.propose_access(M(yard, "rana"), ("scheme", specifications.SCHEME), only)
     yard.approve_policy(M(yard, "amara"), "access", f"scheme:{specifications.SCHEME}", row["version"])
-    assert "Workflow specification you may not open" in said("noor") and "Every type" not in said("noor") and "Standard" not in said("noor")
+    assert "Workflow specification you may not open" in said("noor") and "Every type" not in said("noor")
+    assert said("noor").count("Standard") == 1 and "Permission specification:</b> Standard" in said("noor")   # the name of that one alone is for everybody
     assert "Every type on its usual workflow" in said("rana")
 
 
@@ -81,7 +82,7 @@ def test_who_approves_one_sees_the_spaces_it_changes_and_what_it_changes(yard):
 def test_the_settings_lead_to_them_and_the_lines_hold_any_kind(yard):
     page = _get(yard, "rana", "/settings")
     kinds = [k for k, kind in specifications.KINDS.items() if not kind.kept]
-    assert all(f'href="/records/{k}"' in page for k in kinds) and not any(f'href="/records/{k}"' in page for k in specifications.KINDS if k not in kinds)
+    assert all(f'href="/records/{k}"' in page for k in specifications.KINDS)
     for kind in kinds:   # Nova's own of each kind says something, with no words of its own on the page
         assert specifications.in_words(yard, kind, specifications.says(yard, f"{kind}/standard"))[0].startswith("Every type")
 

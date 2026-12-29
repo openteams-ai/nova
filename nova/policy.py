@@ -29,7 +29,7 @@ from .store import DESC
 KINDS = {"setting": "setting", "hosted": "model off the premises",
          "internet": "internet access", "overlay": "overlay change", "access": "access list",
          "frames": "Frames every agent is given", "sign_in": "groups people get by signing in", "group": "groups",
-         "own_access": "access list"}
+         "own_access": "access list", "space_permissions": "permission specification of a space"}
 CORE_LABELS = {"jurisdiction": "Jurisdiction", "privacy_law": "Privacy law", "data_residency": "Where the data stays"}
 
 
@@ -177,6 +177,8 @@ class PolicyMixin:
             return self._own_access_words(row)
         if kind == "frames":
             return self._frames_words(row)
+        if kind == "space_permissions":
+            return self._space_permissions_words(row)
         if kind == "sign_in":
             return self._sign_in_words(row)
         if kind == "setting":
@@ -382,6 +384,9 @@ class PolicyMixin:
             return f"/define/types/{row['key']}/access"
         if row["kind"] == "frames":
             return "/settings/frames"
+        if row["kind"] == "space_permissions":   # the space may be one its approver may not open
+            asked = next(iter(self.policy_history(row["kind"], row["key"])), None)
+            return f"/records/{asked['payload']['to'] if asked else permission_lines.STANDARD}"
         if row["kind"] == "sign_in":
             return "/settings/sign-in-groups"
         return {"setting": self.setting_href(row["key"])}.get(row["kind"], "/settings/data-location")

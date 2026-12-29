@@ -50,7 +50,8 @@ type scheme
     define editor: [member, group#member]
     define deleter: [member, group#member]
     define mover: [member, group#member]
-    define viewer: [member, group#member] or creator or editor or deleter or mover
+    define commenter: [member, group#member]
+    define viewer: [member, group#member] or creator or editor or deleter or mover or commenter
 
 type workflow
   relations
@@ -69,11 +70,13 @@ type channel
 IMPLIED = {
     ("organization", "policy_owner"): ["owner"],
     ("organization", "member_admin"): ["owner"],
-    ("scheme", "viewer"): ["creator", "editor", "deleter", "mover"],
+    ("scheme", "viewer"): ["creator", "editor", "deleter", "mover", "commenter"],
 }
 
 # what a scheme's relations are, by the action on a record type that each one allows
 SCHEME_RELATIONS = {"view": "viewer", "create": "creator", "edit": "editor", "delete": "deleter", "move": "mover"}
+# and those of a line of a permission specification (``nova/permission_lines.py``), which may say apart who comments
+LINE_RELATIONS = {**SCHEME_RELATIONS, "comment": "commenter"}
 # what an older Nova stored: object type -> (its new name, {relation -> the relations it is written again as}). A
 # ``data_class``'s writer was every action on its records but viewing them; a reader only views. Read when a hub opens
 # (``rename_object_type``) and where an old track event names the tuples it wrote (``newer``); nothing else uses them.
@@ -280,11 +283,11 @@ def model_json() -> dict:
                                         "member_admin": direct("member", "group#member"),
                                         "break_glass": direct("member", "group#member")}}},
             {"type": "scheme",
-             "relations": {"creator": this(), "editor": this(), "deleter": this(), "mover": this(),
+             "relations": {"creator": this(), "editor": this(), "deleter": this(), "mover": this(), "commenter": this(),
                            "viewer": union(this(), computed("creator"), computed("editor"), computed("deleter"),
-                                           computed("mover"))},
+                                           computed("mover"), computed("commenter"))},
              "metadata": {"relations": {r: direct("member", "group#member")
-                                        for r in ("viewer", "creator", "editor", "deleter", "mover")}}},
+                                        for r in ("viewer", "creator", "editor", "deleter", "mover", "commenter")}}},
             {"type": "workflow", "relations": {"starter": this()},
              "metadata": {"relations": {"starter": direct("member", "group#member")}}},
             {"type": "exit", "relations": {"taker": this()},

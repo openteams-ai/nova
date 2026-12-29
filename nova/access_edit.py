@@ -292,6 +292,8 @@ class AccessEditMixin:
             sid = target[1]
             if sid not in self.data_class_ids():
                 raise Invalid(f"there is no access scheme {sid}")
+            if sid == permission_lines.SCHEME:
+                raise Invalid(f"{permission_lines.WHO_WRITES}: that is not changed here")
             now = self.scheme_lists(sid)
             changed = {a: self._clean_groups(lists[a]) for a in ACTIONS if a in lists and self._clean_groups(lists[a]) != now[a]}
             payload.update(id=sid, lists=changed)

@@ -16,7 +16,8 @@ from nova.hub import Hub
 ROOT = Path(__file__).resolve().parent.parent
 BEFORE = Path(__file__).parent / "access_before"
 # kinds of record, and the workflows watching a page adds, that came after the tables were made: not in them, and not a change
-NEWER = ("type:UserGroup:", "type:Member:",   # #627: the members' records, which every person may view
+NEWER = ("type:PermissionSpecification:",   # #682: who may do what, as records: ``specified`` says who has a part in them
+         "type:UserGroup:", "type:Member:",   # #627: the members' records, which every person may view
          # #577: what a space is set up by. Any person writes one, and it counts once a policy owner who did not write it approves it
          "type:RecordSpecification:", "type:WorkflowSpecification:", "type:ScreenSpecification:",
          "type:Drawing:", "type:SpacePicture:",   # #511: a picture of what a space holds, and the code one is drawn with
@@ -71,13 +72,18 @@ def approvers(hub) -> dict[str, set[str]]:
 
 def specified(hub, approve: dict[str, set[str]], table: dict) -> None:
     """Where there are spaces, every person reads, writes and sends for review what one is set up by, nobody deletes one, and no agent or
-    service has a part in it. Only a policy owner puts one into force: each move there is signed, and the signature is theirs. The kind that Nova
-    alone writes is in every organization, and nobody has a part in it."""
+    service has a part in it. Only a policy owner puts one into force: each move there is signed, and the signature is theirs. The kind that says
+    who may do what is in every organization: policy owners read and write it, and whoever manages members reads it."""
     spaces = hub.record_type("Space") is not None
     members = {m["id"]: m for m in hub.members()}
     for kind, k in specifications.KINDS.items():
         if k.kept:
-            assert hub.record_type(kind) is not None and not [(who, a) for who, may in table.items() for a in may if a.startswith(f"type:{kind}:")], kind
+            assert hub.record_type(kind) is not None, kind
+            for who, may in table.items():
+                owns, manages = (f"organization:{power}" in may for power in ("policy_owner", "member_admin"))
+                writes = owns and (who not in members or members[who]["kind"] == "person")
+                assert [a.rpartition(":")[2] for a in may if a.startswith(f"type:{kind}:")] == [
+                    *(["create", "delete", "edit", "move"] if writes else []), *(["view"] if owns or manages else [])], (who, kind)
             continue
         rt = hub.record_type(kind)
         assert (rt is not None) == spaces, kind

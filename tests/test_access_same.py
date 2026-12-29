@@ -9,6 +9,7 @@ from pathlib import Path
 import access_records
 from conftest import M, dms_org
 from dmstree import doc, folder, link, ref, template
+from nova import permission_lines
 
 LIST = {"title": "Documents", "kind": "table", "type": "Document", "columns": ["title"]}
 BEFORE = Path(__file__).parent / "access_records_before.json"
@@ -21,9 +22,10 @@ def world(hub) -> tuple[dict, dict]:
     rana = M(hub, "rana")
     hub.set_roles(rana, "sam", ["document-author", "workshop-billing"])
     first: dict[str, str] = {}
+    # but what says who may do what: that is open to policy owners and to who manages members, which nobody could ask before (test_permission_pages.py)
     for event in hub.db.events.find({"action": "record.created"}, sort=[("seq", 1)], fields=["subject"]):
         rtype, _, rid = (event["subject"] or "").partition("/")   # the first one made, so the same one each time
-        if rtype not in first and hub.record_type(rtype) is not None and hub.records.read(rtype, rid) is not None:
+        if rtype not in (*first, permission_lines.TYPE) and hub.record_type(rtype) is not None and hub.records.read(rtype, rid) is not None:
             first[rtype] = event["subject"]
     records, places = dict(first), {}
     for name, more in (("open", {}), ("private", {"private": True, "people": ["rana", "sam"], "reach_roles": ["workshop-manager"]})):

@@ -259,12 +259,12 @@ def test_what_is_not_in_force_opens_nothing(org):
 
 
 # ------------------------------------------------------------------------------------------------ who writes one
-def test_nobody_writes_one_by_hand_and_nobody_is_shown_one_yet(org):
+def test_nobody_writes_standard_by_hand_and_only_policy_owners_write_another(org):
     owner = next(m for m in org.members("person") if org.is_policy_owner(m))
     was = org.record_version(lines.STANDARD)
-    assert not [m["id"] for m in org.members() for a in ACTIONS if org.may(m, a, lines.TYPE)]
+    assert {m["id"] for m in org.members() for a in ACTIONS if a != "view" and org.may(m, a, lines.TYPE)} == {m["id"] for m in org.members("person") if org.is_policy_owner(m)}
     for who in (owner, HUB):
-        for write in (lambda: org.create_record(who, lines.TYPE, {"name": "Mine", "lines": []}),
+        for write in (lambda: org.create_record(HUB, lines.TYPE, {"name": "Mine", "lines": []}),
                       lambda: org.update_record(who, lines.STANDARD, {"name": "Mine"}),
                       lambda: org.update_record(who, lines.STANDARD, {"lines": []})):
             with pytest.raises((Denied, Invalid)):

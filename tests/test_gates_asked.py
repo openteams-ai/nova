@@ -470,6 +470,7 @@ WRITES = {
     ("nova/hub.py", "Hub._write_listed"): "its place in a list and the section it is in, a reference: never its state",
     ("nova/approved.py", "put_again"): "what Nova itself keeps in force (the standard permission specification), and leaves in force",
     ("nova/specifications.py", "_give"): "the specifications a space follows, references: never its state",
+    ("nova/space_choice.py", "SpaceChoiceMixin._give_space"): "the permission specification a space follows, a reference, once a second policy owner approved it",
     ("nova/records.py", "LocalRecordStore.assign"): "who has it, not its state",
     ("nova/records.py", "LocalRecordStore.draft_by"): "a mark beside the record: the agent that writes a draft for whoever has it",
     ("nova/records.py", "LocalRecordStore.report"): "who asked for it, not its state",

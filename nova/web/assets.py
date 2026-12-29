@@ -296,6 +296,7 @@ main{padding:24px 32px 32px;min-width:0}main:focus{outline:none}
 .pagehead{position:relative}.pagehead .actions details.menu-pop{position:static}.pagehead .actions details.menu-pop>ul{top:auto;margin-top:4px}
 #proposed-profile .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 #proposed-profile td{overflow-wrap:anywhere}#proposed-profile tbody th{vertical-align:top}
+.permission-lines tbody th{vertical-align:top;border-bottom:0}.permission-lines tbody tr+tr>*{border-top:1px solid var(--border)}.choice-then{flex:1 0 100%;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
 @media (max-width:640px){main .tablewrap table.fates,main #proposed-profile table{white-space:normal}main #proposed-profile table{display:table}table.fates thead{display:none}table.fates,table.fates tbody,table.fates tr,table.fates td{display:block}table.fates td{border:0;padding:4px 0}table.fates tr{padding:8px 0;border-bottom:1px solid var(--border)}table.fates select{width:100%}}
 
 /* ---- avatars: people round, agents hexagons, services square */

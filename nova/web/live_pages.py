@@ -285,12 +285,16 @@ class LivePages:
                 f'placeholder="{e(ask)}" aria-describedby="{help_id}"{" autofocus" if body else ""}>\n{e(body)}</textarea></label>'
                 f'<small id="{help_id}">{e(helps)}</small>')
 
+    def _may_comment(self, me: dict, rec: dict, ref: str) -> bool:
+        """Whether the record's comments have their boxes for the reader: it is not deleted, and the lists that hold for it let them comment."""
+        return self.hub.deleted_mark(rec) is None and bool(self.hub.may(me, "comment", ref))
+
     def _comments_panel(self, req, me, rt, rec, ref) -> str:
         """The comments on a page-layout record, all in one section below its text: the threads (``threads_html``), and the box
         to start one. Nothing stands beside the text."""
         typed, why = self._comment_refused(req)
         said, url = self.threads_html(me, rt, rec, ref), f"/records/{e(rt.id)}/{e(rec['id'])}"
-        new = "" if self.hub.deleted_mark(rec) is not None else (   # deleted: no comment is made on it until it is restored
+        new = "" if not self._may_comment(me, rec, ref) else (   # deleted: no comment is made on it until it is restored
                f'{why}<form method="post" action="{url}/comments" class="stack c-new" id="c-new" data-leave-guard>'
                + "".join(f'<input type="hidden" name="{k}" value="{e(str(typed.get(k) or ""))}">' for k in ("quote", "before", "after"))
                + (f'<p class="c-on muted">On: “{e(str(typed["quote"]))}”</p>' if typed.get("quote") else '<p class="c-on muted" hidden></p>')
@@ -311,7 +315,7 @@ class LivePages:
         if not said:
             return ""
         typed, why = self._comment_refused(req)
-        form = "" if self.hub.deleted_mark(rec) is not None else (
+        form = "" if not self._may_comment(me, rec, ref) else (
                 f'{why}<form method="post" action="/records/{e(rt.id)}/{e(rec["id"])}/comments" class="stack c-new" data-leave-guard>'
                 + self._comment_box("Comment", "Write a comment…", self.mention_help(ref, "record"), "c-rec-help", ref, typed)
                 + '<div class="filters"><button class="secondary">Comment</button></div></form>')
@@ -351,9 +355,11 @@ class LivePages:
         closed = self.hub.deleted_mark(rec) is not None   # deleted: no comment is made on it until it is restored
         asked, loose = self._asked(me, ref, cs)
 
+        mute = closed or not self._may_comment(me, rec, ref)
+
         def threads(some):
             return ('<ul class="plain threads">' + "".join(
-                self._thread_html(me, c, ref=ref, url=url, may_write=may_write, plain=plain, closed=closed,
+                self._thread_html(me, c, ref=ref, url=url, may_write=may_write, plain=plain, closed=closed, mute=mute,
                                   asked=asked.get(c["id"], "")) for c in some) + "</ul>")
         opened = [c for c in cs if not c["resolved"]]
         done = [c for c in cs if c["resolved"]]
@@ -433,12 +439,12 @@ class LivePages:
             head = '<p class="muted">Suggested change to the text, waiting for a person to accept it:</p>'
         return f'<div class="c-sug" aria-label="Suggested change">{head}{change}{act}</div>'
 
-    def _thread_html(self, me, c, *, ref, url, may_write, plain="", back="", closed=False, asked="") -> str:
+    def _thread_html(self, me, c, *, ref, url, may_write, plain="", back="", closed=False, mute=False, asked="") -> str:
         """One comment thread: its quote, the comment, replies (an agent's marked), suggestions and the forms. ``asked``: the
         marks of the agents it asks (``_asked``), said beside its state while it is open.
         ``back``: where its forms return to (the record page when empty). A thread stored on a file (before a comment
         was always on the record) says which file it was about, in a muted line first, and its quote is only words.
-        ``closed``: the record is deleted, so the thread is only read."""
+        ``closed``: the record is deleted, so the thread is only read; ``mute``: nobody replies, or the reader is not one who may comment."""
         nxt = f'<input type="hidden" name="next" value="{e(back)}">' if back else ""
         on = str(c.get("file") or "")
         gone = c["quote"] and not on and not self.live.anchored(c, plain)
@@ -477,7 +483,7 @@ class LivePages:
                    + self._outside_note(c)
                    + ("" if closed else self._delete_form(me, c, f"{url}/comments/{e(c['id'])}/delete", nxt)))
                 + (f'<ul class="plain replies">{replies}</ul>' if replies else "")
-                + ("" if closed else
+                + ("" if closed or mute else
                    f'<details class="c-reply"><summary>Reply</summary><form method="post" '
                    f'action="{url}/comments/{e(c["id"])}/reply" class="stack">{nxt}<label>Reply<textarea name="body" '
                    f'rows="2" required data-at="{e(ref)}"></textarea></label><button>Reply</button></form></details>')

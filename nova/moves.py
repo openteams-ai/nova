@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 
 from . import acting
-from . import expr, gates, schema, visibility
+from . import expr, gates, permission_lines, schema, visibility
 from . import fields as fieldmod
 from .elsewhere import Elsewhere, why_of
 from .journey import _Journey
@@ -451,6 +451,7 @@ class MovesMixin:
         return [f for f in self.engine.fields_for(step, run) if f["name"] != "outcome" and f["name"] not in asked
                 and fieldmod.asked(f, "")]
 
+    @permission_lines.counts_whole
     def _move_record(self, actor: dict, ref: str, to: str, values: dict | None = None, signature=None, *,
                      comment: str | None = None, expected_version: str | None = None, cause: int | None = None,
                      _sole: dict | None = None) -> dict:

@@ -3635,3 +3635,5 @@ own files hold keeps working, and the track is never rewritten:
   OpenFGA, run `nova openfga init` again after the upgrade: an existing OpenFGA store only gets the new tuple names (and the
   model's new types) from a fresh `nova openfga init`; Nova itself writes and asks only the new names. What an overlay says in the
   old keys is refused (see "Groups, schemes and access").
+- **Who may comment** can be said apart from who may view, in a permission specification (core contract 1.220). An OpenFGA store
+  needs the model's new relation for it: run `nova openfga init` again after the upgrade.

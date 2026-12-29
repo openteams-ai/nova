@@ -2,13 +2,14 @@
 two answers, the same ones wherever they ask. The yard follows Standard, where Rana and Sam read quotes and Jo does not; the shed follows
 one in which Jo has them and nobody else does (all invented)."""
 import json
+import re
 
 import pytest
 
 import specs
 from conftest import M
 from dmstree import doc, folder, in_force, link, ref, release_document, revise_document
-from nova import acting, actions, approved, export, mcp, schema, store, views
+from nova import acting, actions, approved, export, importer, mcp, schema, store, views
 from nova import permission_lines as lines
 from nova import specifications
 from nova.access_edit import ACTIONS
@@ -25,7 +26,7 @@ def specification(h, name: str, **types) -> str:
     """A permission specification beside Standard, in force: it says what Standard says, but for the types given."""
     rest = [{**x, "types": [t for t in x["types"] if t not in types]} for x in specifications.says(h, lines.STANDARD)["lines"]]
     own = [{"types": [t], "comment": "view", "limit": [], **said} for t, said in types.items() if said]
-    r, = approved.put(h, [(lines.TYPE, name.lower(), {"name": name, "lines": [{k: v for k, v in x.items() if k != "lists"} for x in rest if x["types"]] + own})])
+    r, = approved.put(h, [(lines.TYPE, name.lower().replace(" ", "-"), {"name": name, "lines": [{k: v for k, v in x.items() if k != "lists"} for x in rest if x["types"]] + own})])
     with h._definitions_change():   # (as an approval of one ends)
         pass
     return r
@@ -247,15 +248,19 @@ def test_whoever_may_not_make_what_a_folder_holds_there_does_not_move_it_there(t
     assert h.direct_owner(h.records.read(*inside.split("/"))) == yard
 
 
-def test_a_record_in_no_space_goes_by_standard(two):
-    h, yard, shed = two
+def no_space(h) -> str:
+    """A tally, which no space holds. A chit is kept in a space or on a tally: on this one it is in no space."""
     loose = {**QUOTE, "id": "Tally", "key": "TLY", "label": "Tally", "plural": "Tallies"}
     in_force(h, {k: v for k, v in loose.items() if k != "owner"} | {"field": [f for f in loose["field"] if f["name"] != "owned_by"]})
-    in_force(h, {**QUOTE, "id": "Chit", "key": "CHT", "label": "Chit", "plural": "Chits", "owner": ["Space", "Tally"]})   # it may be in a space, and this one is not
+    in_force(h, {**QUOTE, "id": "Chit", "key": "CHT", "label": "Chit", "plural": "Chits", "owner": ["Space", "Tally"]})
+    return ref(h.create_record(M(h, "sam"), "Tally", {"title": "In no space"}))
+
+
+def test_a_record_in_no_space_goes_by_standard(two):
+    h, yard, shed = two
+    tally = no_space(h)
     specification(h, "All", Tally=all_of(DESK), Chit=all_of(DESK))
-    made = ""
-    for t in ("Tally", "Chit"):
-        r = made = ref(h.create_record(M(h, "sam"), t, {"title": "In no space", **({"owned_by": link(made)} if made else {})}))
+    for t, r in (("Tally", tally), ("Chit", ref(h.create_record(M(h, "sam"), "Chit", {"title": "On the tally", "owned_by": link(tally)})))):
         assert h.lists_for(t, r) == "scheme:workshop-billing" and h.may(M(h, "rana"), "view", r) and not h.may(M(h, "jo"), "view", r), t
     space(h, "The attic", f"{lines.TYPE}/all")
     assert not h.may_read(M(h, "jo"), "Tally") and h.may_read(M(h, "jo"), "Chit")   # what a space follows says nothing of a type that is kept in none
@@ -275,6 +280,26 @@ def test_the_create_list_of_the_space_is_the_whole_answer_to_who_makes_one_there
     with pytest.raises(Denied, match="Front desk"):
         quote(h, "sam", attic, "Not there")
     h.update_record(sam, quote(h, "jo", attic, "Theirs"), {"title": "Changed there"})
+
+
+def test_a_page_under_a_page_is_made_by_the_create_list_of_the_space_that_page_is_in(places):  # noqa: F811
+    """Only the page it goes under is given, so the space is not known before that one is its owner. Sam reads the leaves of the shed."""
+    h, at = places
+    in_force(h, {**QUOTE, "id": "Leaf", "key": "LEF", "label": "Leaf", "plural": "Leaves", "owner": ["Space", "Leaf"], "parent": "under",
+                 "field": [*QUOTE["field"], {"name": "under", "label": "Under", "type": "reference", "target": ["Leaf"]}]})
+    billing, jo, sam = ["workshop-billing"], M(h, "jo"), M(h, "sam")
+    shed = space(h, "The shed", specification(h, "Shed", Leaf={**all_of(DESK), "view": [*DESK, *billing]}))
+    top, yards = (ref(h.create_record(m, "Leaf", {"title": "The first", "owned_by": link(s)})) for m, s in ((jo, shed), (sam, at["space"])))
+    assert not h.listed(jo, "create", "Leaf", at=at["space"]) and not h.may(sam, "create", "Leaf", at=shed)
+    made = h.create_record(jo, "Leaf", {"title": "Under it", "under": link(top)})
+    assert made["owned_by"]["reference"] == top and h.may(jo, "edit", ref(made)) and not h.may(sam, "edit", ref(made))
+    with pytest.raises(Denied, match="Front desk"):
+        h.create_record(sam, "Leaf", {"title": "Not there", "under": link(top)})
+    with pytest.raises(Denied):
+        h.create_record(jo, "Leaf", {"title": "Nor there", "under": link(yards)})
+    spec = json.dumps({"type": "Leaf", "format": "csv", "columns": {"title": "title", "under": "under"}})   # and a row of a file as well
+    rows = lambda who: importer.run(h, who, spec, f"title,under\nBy a file,{top}\n".encode())   # noqa: E731
+    assert "Front desk" in rows(sam)["problems"][0] and rows(jo)["written"]
 
 
 # ------------------------------------------------------------------------------------------------ closed
@@ -309,13 +334,12 @@ def test_whoever_makes_a_space_chooses_one_in_force_and_no_edit_changes_it(place
     with pytest.raises(Invalid) as no:
         space(h, "The shed", f"{lines.TYPE}/not-there")
     assert no.value.problems
-    said = []
-    for other in (by, f"{lines.TYPE}/not-there"):   # one that is there is refused as one that is not
+    draft = ref(h.create_record(rana, lines.TYPE, {"name": "Not approved", "lines": lines.copy_of(h, by)}))
+    for other in (draft, f"{lines.TYPE}/not-there"):
         with pytest.raises(Invalid) as no:
             specs.space(h, "The shed", permission_specification=other)
-        said.append([p.replace(other, "it") for p in no.value.problems])
-    assert said[0] == said[1] and "not a record you may read" in said[0][0]
-    shed = space(h, "The shed", by)
+        assert no.value.problems, other
+    shed = specs.space(h, "The shed", permission_specification=by)
     for at_, other in ((shed, lines.STANDARD), (at["space"], by)):
         was = says(at_)
         for who in (rana, M(h, "amara"), NOVA):   # nobody by an edit, a workflow's no more than a person's
@@ -328,7 +352,10 @@ def test_whoever_makes_a_space_chooses_one_in_force_and_no_edit_changes_it(place
     tk = token(h, "rana")
     form, new = call(server, "GET", f"/records/{shed}?edit=1", tk)[1], call(server, "GET", "/records/Space/new", tk)[1]
     assert 'value="The shed"' in form and 'name="permission_specification"' not in form
-    assert f'<option value="{lines.STANDARD}" selected>Standard</option>' in new and by not in new   # (named to who may open it)
+    key = lambda r: h.records.read(*r.split("/"))["meta"]["key"]   # noqa: E731
+    offered = re.findall(r'<option value="(PermissionSpecification/[^"]+)"( selected)?>([^<]*)</option>', new)
+    assert sorted(offered) == sorted([(lines.STANDARD, " selected", f"{key(lines.STANDARD)} Standard"), (by, "", f"{key(by)} Shed")])
+    assert draft not in new
 
 
 # ------------------------------------------------------------------------------------------------ work

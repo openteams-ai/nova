@@ -254,6 +254,12 @@ FUNCTIONS = {
                                         "everyone. One is named only to who may open it (``told``)",
     ("nova/upgrades.py", "_in_one_step"): "only how many records the types it would change have, told to the policy owner who upgrades, so that "
                                           "they know why everyone is to be locked out meanwhile; no record comes back",
+    ("nova/specifications.py", "in_force_of"): "the specifications of a kind that were approved, by reference, for the form of a new space: one that "
+                                               "says who may do what is offered to whoever makes a space, by its name alone (``offered``)",
+    ("nova/space_choice.py", "permissions_followed"): "which permission specification a space follows: only that reference comes back, to a page or a "
+                                                      "proposal that has asked who may open the space, and to an approval, which names no space",
+    ("nova/space_choice.py", "_space_to_change"): "the space a proposal is about, for the proposal's own checks: whoever proposes has opened it "
+                                                  "(``read_record``), and an approver who may not is told only that it is one (``_what``)",
     ("nova/specifications.py", "_give"): "Nova's own bookkeeping, as the hub: each space that names no specification is given the first one; "
                                          "nothing is shown",
     ("nova/shown.py", "_who"): "whom the hub asks to fill a screen in: only the assignee is read of the record, and nobody is asked who may not "

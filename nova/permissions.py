@@ -27,10 +27,10 @@ from dataclasses import dataclass
 from . import permission_lines, schema
 from . import reach as reachmod
 from .authz import SCHEME_RELATIONS
+from .permission_lines import relation_in
 
 EVERYWHERE = "*"                     # in place of a record: it is not known which one, so every specification in use has to let them
 ACTIONS = ("view", "create", "edit", "move", "comment", "delete")
-LIST_OF = {"comment": "view"}        # an action with no list of its own, and the one it goes by: whoever may read a record may comment on it
 READS = ("view", "comment")          # what changes nothing of the record: no agent is kept from it for having no direct writes
 
 # what is asked, in the order it is asked
@@ -104,7 +104,8 @@ class PermissionsMixin:
         reach, asked, out = reach or self._reach_now(member), {}, set()
         for rec in recs:
             t = rec["resourceType"]
-            key = (t, self.lists_for(t, rec, reach), schema.ref_of(rec.get("space")) if t == self.view_type() else None)   # (a view goes by its space)
+            key = (t, self.lists_for(t, rec, reach), schema.ref_of(rec.get("space")) if t == self.view_type() else None,   # (a view goes by its space)
+                   permission_lines.is_standard(rec))
             if key not in asked:
                 asked[key] = all(s.ok for s in self._by_list(member, action, t, rec, True, reach))
             if asked[key] and not reach.keeps_from(rec):
@@ -127,11 +128,12 @@ class PermissionsMixin:
             yield Step(OWN_RULE, self.may_change_view(member, action, where))
         else:
             yield from self.on_lists(member, action, rtype, [self.lists_for(rtype, where, reach)] if where is not None else self.lists_anywhere(rtype), by_hand)
+            if action in ("edit", "move", "delete"):
+                yield Step(KEPT, not permission_lines.is_standard(where))
 
     def on_lists(self, member: dict, action: str, rtype: str, every: list[str], by_hand: bool = True) -> Iterator[Step]:
         """Whether one of these lists (as the lists name themselves) lets them, and what is asked beside it."""
-        relation = SCHEME_RELATIONS[LIST_OF.get(action, action)]
-        lists = next((x for x in every if self.can(member, relation, x)), None)
+        lists = next((x for x in every if self.can(member, relation_in(self, action, x), x)), None)
         yield Step(LIST, lists is not None, lists or every[0])
         if by_hand and action not in READS:
             yield Step(BY_HAND, self.writes_directly(member))
@@ -147,12 +149,12 @@ class PermissionsMixin:
     def lists_for(self, rtype: str, where=None, reach=None) -> str:
         """What holds the lists of who may do what to a record of ``rtype`` kept ``where`` (the record, its ``Type/id``, or the one a new
         one would be under; None: in no space), as the lists name it (``nova/authz.py``). The one place that says so: the line that names
-        its type, in the permission specification its space follows (``nova/permission_lines.py``); a record in no space goes by
-        Standard, and a type that is not named by nobody's. ``reach``: a ``Hub.reach`` that has read where records are kept."""
+        its type, in the permission specification its space follows (``nova/permission_lines.py``); a record in no space goes by the usual
+        one, and a type that is not named by nobody's. ``reach``: a ``Hub.reach`` that has read where records are kept."""
         rt = self.record_type_for_reading(rtype)
         if rt is None:
             return f"scheme:{self.class_of(rtype)}"   # (which refuses a type that is not known)
-        return self.lists_in(rt, permission_lines.STANDARD if where is None else (reach or reachmod.Reach(self, None)).follows(where))
+        return self.lists_in(rt, permission_lines.usual_for(self, rt.id) if where is None else (reach or reachmod.Reach(self, None)).follows(where))
 
     def lists_in(self, rt, ref: str) -> str:
         """The lists that the permission specification ``ref`` gives the records of the type ``rt``."""
@@ -162,13 +164,13 @@ class PermissionsMixin:
         return f"scheme:{rt.data_class}" if named is None else permission_lines.line_for(named, rt)
 
     def lists_anywhere(self, rtype: str) -> list[str]:
-        """The lists of every permission specification that something here follows, for the type: Standard's first."""
+        """The lists of every permission specification that something here follows, for the type: those of records in no space first."""
         rt = self.record_type_for_reading(rtype)
         if rt is None:
             return [self.lists_for(rtype)]
         others = sorted(set(permission_lines.elsewhere(self).values()))
         others = others if others and rt.id in permission_lines.held(self) else []
-        return list(dict.fromkeys(self.lists_in(rt, x) for x in (permission_lines.STANDARD, *others)))
+        return list(dict.fromkeys(self.lists_in(rt, x) for x in (permission_lines.usual_for(self, rt.id), *others)))
 
     def _permission_lines(self) -> dict[str, str] | None:
         """``permission_lines.named``, worked out once until a definition or a list changes. None: a type goes by the scheme it names, before there
@@ -176,7 +178,7 @@ class PermissionsMixin:
         return None if self.changing_definitions() else self._worked_out(("permission lines",), lambda: permission_lines.named(self))
 
     def lists_or_none(self, rtype: str, where=None) -> str | None:
-        """The id of the lists that hold for the records of a type (:meth:`lists_for`; Standard's when not told ``where``), for what is asked
+        """The id of the lists that hold for the records of a type (:meth:`lists_for`; those of one in no space when not told ``where``), for what is asked
         of lists and not of a record; None for a type this organization does not know."""
         return self.lists_for(rtype, where).partition(":")[2] if self.record_type_for_reading(rtype) is not None else None
 
@@ -192,20 +194,20 @@ class PermissionsMixin:
         return self.reads_class(member, cls, under=of.under or EVERYWHERE)
 
     def class_lists(self, cls: str, where=None, reach=None, *, under: str | None = None) -> list[str]:
-        """The lists that hold for such words, each of which has to let their reader. By Standard, the class's own. In a space that follows
-        another specification, those of every type whose records are of the class, as it is not known which of them they came from; and the
+        """The lists that hold for such words, each of which has to let their reader. By Standard, the class's own. Where another specification
+        holds, those of every type whose records are of the class, as it is not known which of them they came from; and the
         class's own too, where a field is kept in it (a specification names types, no fields) or no type is. ``where`` None: from no record;
         ``under``: the specification itself, or, for :data:`EVERYWHERE`, each in use: it is not known from which record."""
-        usual = permission_lines.STANDARD
+        usual, standard = permission_lines.usual(self), permission_lines.STANDARD
         under = under or (usual if where is None else (reach or reachmod.Reach(self, None)).follows(where))
         refs = {usual, *permission_lines.elsewhere(self).values()} if under == EVERYWHERE else {under}
         own = f"scheme:{self.renamed_scheme(cls)}"
-        if refs == {usual}:
+        if refs == {standard}:
             return [own]
         types, fields = self._worked_out(("classes in use",), self._classes_in_use)
-        mine, spaced = types.get(cls, []), reachmod.plan_of(self).scoped
-        out = [self.lists_in(rt, ref if rt.id in spaced else usual) for ref in sorted(refs) for rt in mine]
-        return list(dict.fromkeys([*out, *([own] if cls in fields or not mine or usual in refs else [])]))
+        mine, spaced = types.get(cls, []), permission_lines.held(self)
+        out = [self.lists_in(rt, ref if rt.id in spaced else standard) for ref in sorted(refs) for rt in mine]
+        return list(dict.fromkeys([*out, *([own] if cls in fields or not mine or standard in refs else [])]))
 
     def _classes_in_use(self) -> tuple[dict, set]:
         types: dict[str, list] = {}
@@ -233,7 +235,7 @@ class PermissionsMixin:
     def may_everywhere(self, member: dict, action: str, rtype: str) -> bool:
         """Whether every specification in use lets them (``lists_anywhere``), and not one of them: a record of the type need not be looked at.
         A view always is: who changes it goes by the space it is of (``Hub.may_change_view``)."""
-        return rtype != self.view_type() and bool(self.may(member, action, rtype)) and all(self.can(member, SCHEME_RELATIONS[LIST_OF.get(action, action)], x) for x in self.lists_anywhere(rtype))
+        return rtype != self.view_type() and bool(self.may(member, action, rtype)) and all(self.can(member, relation_in(self, action, x), x) for x in self.lists_anywhere(rtype))
 
     def may_create(self, member: dict, rtype: str, at=None) -> bool:
         """Whether the member may make a record of the type by hand, so a page offers New for it and MCP a create
@@ -267,9 +269,9 @@ class PermissionsMixin:
         refusal is on the track. Reach is asked where the record is read, in words of its own; but who is on the lists of a space they
         are not in, or that does not let them see it, is not said: that is refused as reach is."""
         rtype, rec = about(what)
-        where, relation = rec if rec is not None else at, SCHEME_RELATIONS[LIST_OF.get(action, action)]
+        where = rec if rec is not None else at
         every = [self.lists_for(rtype, where)] if where is not None else self.lists_anywhere(rtype)
-        if any(self.can(member, relation, x) for x in every):
+        if any(self.can(member, relation_in(self, action, x), x) for x in every):
             return
         lists, usual = every[0], self.lists_for(rtype)
         if lists != usual and self.closed_type(member, rtype):
@@ -277,7 +279,7 @@ class PermissionsMixin:
         elif lists != usual and self.reach(member).keeps_from(where):
             ref = where if isinstance(where, str) else f"{where['resourceType']}/{where.get('id') or ''}"
             self._deny_reach(member, ref, rtype, next(iter(reachmod.plan_of(self).falls.get(rtype) or ()), ""), words)
-        self.require(member, relation, lists, words)
+        self.require(member, relation_in(self, action, lists), lists, words)
 
     def require_writer(self, member: dict, what, words: str, *, run_id: str | None = None, action: str = "edit", at=None) -> None:
         """They may change ``what`` (a record, its ``Type/id`` or a type, as :meth:`may` has it), by the list for ``action`` (Create, for

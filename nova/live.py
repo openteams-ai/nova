@@ -684,6 +684,7 @@ class Live:
     def _reply(self, member, ref, c, body, suggestion=None, cause=None) -> dict:
         if member.get("kind") not in ("person", "agent"):
             raise Denied("only people and agents comment")
+        self.hub.require_listed(member, "comment", ref, f"comment on {self.hub.records_words(ref.partition('/')[0])}")
         self.hub.refuse_deleted(self._record(ref), "commented on")
         cid = c["id"]
         who = self.mentions.check(member, ref, body)

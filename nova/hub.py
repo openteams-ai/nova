@@ -110,6 +110,7 @@ from .space_lists import SpaceListsMixin
 from .shipped import ShippedRecordsMixin
 from .where_used import WhereUsedMixin
 from .access_edit import AccessEditMixin
+from .space_choice import SpaceChoiceMixin
 from .leaveout import LeaveOutMixin
 from .models import default_model
 from .records import LocalRecordStore, RecordStore, new_id
@@ -396,7 +397,7 @@ class _OutsideCalls:
 
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin, OrderMixin,
-          RetypeMixin, HandOverMixin, TypeHandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, ViewRecordsMixin, ViewFilesMixin, AccessEditMixin,
+          RetypeMixin, HandOverMixin, TypeHandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, ViewRecordsMixin, ViewFilesMixin, AccessEditMixin, SpaceChoiceMixin,
           DeletionMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, PullBackMixin, AssigneesMixin, AgentDraftsMixin, ReportersMixin, UnderMixin, SpaceListsMixin, ShippedRecordsMixin,
           upgrades.UpgradesMixin, PackageHistoryMixin, SetupSpaceMixin, DefinitionRecordsMixin, DefinitionDraftsMixin, BackToDefaultMixin, WhereUsedMixin,
           SetupFlowMixin, PermissionsMixin):
@@ -3853,8 +3854,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         starter: a scheme's or an organization's power, or an exit's taker, given to a group. That everyone sees the
         groups, the members and the definitions, and writes drawings and specifications, is Nova's own (``groups.GROUPS_SEEN``,
         ``people.MEMBERS_SEEN``, ``setup_space.SETUP_SEEN``, ``drawings.DRAWINGS_OPEN``, ``specifications.OPEN``),
-        as is what it gave views (``views_open``, asked beside this)."""
-        return bool(_group_of(t[2]) is not None and tuple(t) not in (GROUPS_SEEN, MEMBERS_SEEN, SETUP_SEEN, *DRAWINGS_OPEN, *specifications.OPEN) and (
+        as is what it gave views (``views_open``, asked beside this); nor what a permission specification says, which is approved by itself."""
+        return bool(_group_of(t[2]) is not None and not t[0].startswith(f"scheme:{permission_lines.TYPE}/") and tuple(t) not in (GROUPS_SEEN, MEMBERS_SEEN, SETUP_SEEN, *DRAWINGS_OPEN, *specifications.OPEN) and (
             (t[0].startswith("scheme:") and t[1] in SCHEME_RELATIONS.values())
             or (t[0] == "organization:main" and t[1] in ("policy_owner", "member_admin", "break_glass"))
             or (t[0].startswith("exit:") and t[1] == "taker")))
@@ -4959,6 +4960,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return False
         if relation in web_access.WRITE_RELATIONS and self.is_answer_only(member):
             return False  # an agent that only answers holds no write relation, whatever its roles say
+        if obj == permission_lines.OWNERS:   # who says who may do what is no list of groups
+            return permission_lines.holds(self, member, relation)
         # a role no definition offers any more (a removed module's, say) grants nothing, whoever gave it the grant: the people
         # who hold it keep it, and a reinstall gives all of it back
         gone = {f"group:{r}" for r in self.undefined_role_ids()}
@@ -5039,9 +5042,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def move_groups(self, rtype: str | None, under: str | None = None) -> list[str]:
         """The groups on the Move list of a record type: who takes an exit that lists none of its own. ``under``: by which permission
-        specification (that of the space the record is in); None: by Standard."""
+        specification (that of the space the record is in); None: by that of records in none."""
         rt = self.record_type_for_reading(rtype) if rtype else None
-        return list(self._taker_lists()[1].get(self.lists_in(rt, under or permission_lines.STANDARD).partition(":")[2], [])) if rt is not None else []
+        return list(self._taker_lists()[1].get(self.lists_in(rt, under or permission_lines.usual_for(self, rt.id)).partition(":")[2], [])) if rt is not None else []
 
     def exit_takers(self, wid: str, edge: str, record: str | None = None, under: str | None = None) -> list[str]:
         """The groups that take an exit: its own list, else the Move list of the record type its workflow is about.
@@ -5200,6 +5203,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _who_may(self, relation: str, obj: str) -> str:
         """``": only X may"`` for a refusal: the groups that hold the relation on the object by name, where it is a list of
         groups (who starts a workflow, who acts on a scheme's records, who holds an organization power); else empty."""
+        if obj == permission_lines.OWNERS:
+            return f": only {self.policy_owners_words()} may" + (", or someone who manages members" if relation == "viewer" else ", and only in person")
         if relation in SCHEME_RELATIONS.values() and obj.startswith("scheme:"):
             lists = self.scheme_lists(obj[7:])
             action = next(a for a, r in SCHEME_RELATIONS.items() if r == relation)
@@ -9096,7 +9101,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             t, _, tid = to.partition("/")
             if to in had or t in members or to == SETUP_REF or not self.record_type(t):   # (Setup is always there: Nova put it so)
                 continue
-            ok = self.may_read(member, t) or t in specifications.KINDS and to == specifications.default(self, t)   # (named to everybody: a form has it chosen)
+            ok = self.may_read(member, t) or t in specifications.KINDS and specifications.offered(self, to)   # (named to whoever makes a space)
             if ok:
                 there = self.records.read(t, tid)
                 seen = self.redact(member, there) if there else None
@@ -9275,7 +9280,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Whether ``member`` may comment in the record's file as it stands: it is in a ``comment_by`` state and open work of
         one of its steps on it is theirs (given to them or taken by them). Someone who may only read it comments on the
         record's page."""
-        if member.get("status") != "active" or member.get("kind") != "person" or not self.comment_state(rt, rec):
+        if member.get("status") != "active" or member.get("kind") != "person" or not self.comment_state(rt, rec) \
+                or not self.listed(member, "comment", rec):
             return False
         return self._holds_step_on(member, ref, rt.lifecycle["comment_by"]["work"])
 
@@ -9343,7 +9349,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if rt.is_a(pictures.PICTURE) and not problems and member and not getattr(self, "_upgrading", False):
             problems += [f"{rt.label}: {p}" for p in pictures.problems(self, member, rt, rec, before)]
         if (rt.space or rt.id in specifications.KINDS) and not problems and not getattr(self, "_upgrading", False):
-            problems += [f"{rt.label}: {p}" for p in specifications.problems(self, rt, rec, before)]
+            problems += [f"{rt.label}: {p}" for p in specifications.problems(self, rt, rec, before, member)]
         if rt.owner and not problems and not getattr(self, "_upgrading", False) \
                 and (why := specifications.not_taken(self, rt, rec, before, member)):
             raise Invalid(why)
@@ -10336,7 +10342,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._check_view_write(member, rt, None, data)   # a view: its space, or the lists
         data = self._view_named(rt, data)
         if member.get("kind") != "automation" and not is_view_type(rt):
-            self.require_writer(member, rtype, f"make {self.records_words(rtype)}", run_id=run_id, action="create", at={"resourceType": rtype, **data})
+            self.require_writer(member, rtype, f"make {self.records_words(rtype)}", run_id=run_id, action="create")   # (anywhere: what is given may not say yet where it is kept)
         data = schema.exact(rt, dict(data))  # its decimals exact, at their places
         if member.get("kind") == "person" and run_id is None and not imported and not authors:
             kf = rt.base_field("keeper")  # a keeper left empty, where the type says it starts as whoever makes the record
@@ -10366,7 +10372,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if over and self.may_overbook(member, rt):
             data = self._overbooked(rt, data, over)
         self._check_reach_create(member, rt, data)
-        if member.get("kind") != "automation" and not is_view_type(rt) and permission_lines.others(self):   # (first of the type; now of the place, where it can differ)
+        if member.get("kind") != "automation" and not is_view_type(rt):   # and there, now that it says where that is
             self.require_writer(member, rtype, f"make {self.records_words(rtype)} there", run_id=run_id, action="create", at={"resourceType": rtype, **data})
         self._check_refs_readable(member, rt, {"resourceType": rtype, **data}, None)
         self._check_people_named(member, rt, data, None, run_id)

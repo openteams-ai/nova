@@ -633,7 +633,7 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
                         there = None  # not theirs to see, so not a match: the row is a new record, and the write's
                         # checks say what they say to anyone who types it ("already taken"), not that it exists
                     if there is None:
-                        ask("create", "make", m.rt.id, {"resourceType": m.rt.id, **rec})
+                        ask("create", "make", m.rt.id, {"resourceType": m.rt.id, **hub.owner_follows_parent(m.rt, None, rec)})   # (where the write keeps it)
                         made = hub.create_record(member, m.rt.id, rec, imported=prov)
                         report["created"].append(f"{made.get('resourceType') or m.rt.id}/{made['id']}")
                         continue

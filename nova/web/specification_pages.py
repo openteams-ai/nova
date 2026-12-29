@@ -14,16 +14,18 @@ class SpecificationPages:
     def specification_section(self, me: dict, rt, ref: str, rec: dict) -> str:
         """The section that a space's page and a specification's page have for it. Empty for any other record."""
         if rt.id in specifications.KINDS:
-            return self._spaces_set_up(me, ref) + self.default_section(me, rt.id, rec["id"])
-        rows = "".join(f'<li data-kind="{e(kind)}"><b>{e(f["label"])}:</b> {self._specification(me, specifications.followed(self.hub, kind, rec))}</li>'
+            return (self.permission_section(me, ref, rec) if rt.id == specifications.PERMISSIONS else "") + self._spaces_set_up(me, ref) + self.default_section(me, rt.id, rec["id"])
+        rows = "".join(f'<li data-kind="{e(kind)}"><b>{e(f["label"])}:</b> {self._specification(me, specifications.followed(self.hub, kind, rec))}'
+                       f'{self._other_permissions(me, ref) if kind == specifications.PERMISSIONS else ""}</li>'
                        for kind, f in specifications.fields_of(rt).items())
         return (f'<section class="children specifications" aria-labelledby="specs-h"><h2 id="specs-h">How it works</h2>'
-                f'<ul class="plain">{rows}</ul></section>') if rows else ""
+                f'<ul class="plain">{rows}</ul>{self._shown_to_nobody(me, ref) if specifications.PERMISSIONS in specifications.fields_of(rt) else ""}'
+                f'{self._permissions_waiting(me, lambda r: r["key"] == ref)}</section>') if rows else ""
 
     def _specification(self, me: dict, ref: str) -> str:
         """One of them on the space's page: its name, and what it says in the version the space follows, for who may open it."""
-        if self._record_closed(me, ref):
-            return self.record_link(ref)   # (only what kind it is)
+        if self._record_closed(me, ref):   # only what kind it is; one that says who may do what is told by its name (``specifications.offered``)
+            return e(specifications.choice(self.hub, me, ref)) if specifications.offered(self.hub, ref) else self.record_link(ref)
         said = specifications.says(self.hub, ref)
         words = "not in force: nothing new is taken" if said is None else ". ".join(specifications.in_words(self.hub, ref.partition("/")[0], said))
         return f'{self.record_link(ref)} <span class="muted">{e(words)}</span>'
@@ -32,7 +34,7 @@ class SpecificationPages:
         seen, words = self._spaces_of(me, ref)
         links = "".join(f"<li>{self.record_link(s)}</li>" for s in seen)
         return (f'<section class="children spaces-using" aria-labelledby="using-h"><h2 id="using-h">Spaces that use it</h2><p>{e(words)}</p>'
-                + (f'<ul class="plain">{links}</ul>' if links else "") + "</section>")
+                + (f'<ul class="plain">{links}</ul>' if links else "") + self.in_no_space(me, ref) + "</section>")
 
     def _spaces_of(self, me: dict, ref: str) -> tuple[list[str], str]:
         """The spaces that use a specification: those the reader may open, and how many there are in words. The others are counted, never
@@ -46,6 +48,9 @@ class SpecificationPages:
         links = "".join(f"<li>{self.record_link(s)}</li>" for s in seen)
         now = specifications.says(self.hub, ref)
         lines = lambda what, rows: "".join(f"<li>{what}{e(r)}</li>" for r in rows)   # noqa: E731
+        if rt.id == specifications.PERMISSIONS:
+            return (f'<div class="signs-over"><h3>Spaces it changes</h3><p>{e(words)}</p>' + (f'<ul class="plain">{links}</ul>' if links else "")
+                    + self.gains_and_losses(ref, rec, level=3) + self._closed_types(rec.get("lines") or []) + "</div>")
         if now is None:
             head, said = "What it says", lines("", specifications.in_words(self.hub, rt.id, rec))
         else:

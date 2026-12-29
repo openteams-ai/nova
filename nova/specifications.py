@@ -57,7 +57,7 @@ class Kind:
     usual: str = ""   # what one says that lists nothing, in words
     icon: str = "sliders"   # its entry in Settings (``ICONS`` in nova/web/assets.py), no other entry's
     scheme: str = SCHEME
-    kept: bool = False   # Nova alone writes one, whatever is written of it, and every organization has it (:func:`permission_lines.keep`)
+    kept: bool = False   # every organization has it, and Nova keeps its Standard; the others are a policy owner's (``nova/permission_lines.py``)
     asked: bool = True   # whoever edits a space may give it another; else its choice is settled when it is made, and no edit changes it
 
     def source(self, key: str | None = None, in_setup: bool = True, flow=None) -> str:
@@ -209,8 +209,22 @@ def settled(rt, f: dict, rec: dict | None) -> str:
 
 
 def choice(hub, member: dict, ref: str) -> str:
-    """A specification of a kind that the member may not open, as a form that has it chosen says it: Nova's own first one by its name."""
-    return "Standard" if ref == default(hub, kind := ref.partition("/")[0]) and KINDS[kind].kept else schema.sentence(called(hub, ref, member))
+    """A specification of a kind that the member may not open, as a form that offers it, or a space that follows it, says it: one they may
+    choose by its name."""
+    return (says(hub, ref) or {}).get("name") if offered(hub, ref) else schema.sentence(called(hub, ref, member))
+
+
+def offered(hub, ref: str) -> bool:
+    """Whether a specification is told by its name to whoever makes a space, also where they may not open it: one that says who may do what,
+    and was approved."""
+    kind = KINDS.get(ref.partition("/")[0])
+    return kind is not None and kind.kept and says(hub, ref) is not None
+
+
+def in_force_of(hub, kind: str) -> list[str]:
+    """The specifications of a kind that a space may follow, by name: those in force."""
+    refs = [f"{kind}/{r['id']}" for r in hub.records.search(kind, limit=None, aside=True)] if hub.record_type(kind) else []
+    return sorted((r for r in refs if says(hub, r)), key=lambda r: (r != default(hub, kind), str(says(hub, r).get("name")).casefold(), r))
 
 
 def space_of(hub, rec: dict | None) -> dict | None:
@@ -225,15 +239,17 @@ def space_of(hub, rec: dict | None) -> dict | None:
 
 
 def default(hub, kind: str) -> str:
-    """The specification of a kind that a record in no space follows, and a space that names none: Nova's own first one."""
-    return f"{kind}/{STANDARD}"
+    """The specification of a kind that a record in no space follows, and a space that names none: Nova's own first one, but where the
+    organization chose another to say who may do what (``permission_lines.usual``)."""
+    return permission_lines.usual(hub) if kind == PERMISSIONS else f"{kind}/{STANDARD}"
 
 
 def followed(hub, kind: str, rec: dict | None) -> str:
     """The specification of a kind that holds for ``rec``, a space or a record of any type, by reference: the one the space it is kept
     in names, else the kind's default. The one place that says which; :func:`says` gives what it says now."""
     space = space_of(hub, rec)
-    return (space is not None and named(hub.record_type(space["resourceType"]), space, kind)) or default(hub, kind)
+    return (space is not None and named(hub.record_type(space["resourceType"]), space, kind)) or (
+        permission_lines.usual_for(hub, rec["resourceType"]) if rec and kind == PERMISSIONS else default(hub, kind))
 
 
 def says(hub, ref: str) -> dict | None:
@@ -277,8 +293,9 @@ def spaces_using(hub, ref: str) -> list[str]:
 
 def reach_in_words(hub, ref: str, seen: int, hidden: int) -> str:
     """How many spaces use a specification, and what else follows it: those not open to the reader counted, never named."""
-    also = " Records in no space follow it too, and a new space starts with it." if ref == default(hub, ref.partition("/")[0]) else ""
-    return (f"It sets up {spaces_in_words(seen, hidden)}." if seen or hidden else "No space uses it yet.") + also
+    kind, _, rid = ref.partition("/")
+    also = ["records in no space follow it too"] * (ref == default(hub, kind)) + ["a new space starts with it"] * (rid == STANDARD)
+    return (f"It sets up {spaces_in_words(seen, hidden)}." if seen or hidden else "No space uses it yet.") + (f" {schema.sentence(', and '.join(also))}." if also else "")
 
 
 def spaces_in_words(seen: int, hidden: int) -> str:
@@ -288,6 +305,8 @@ def spaces_in_words(seen: int, hidden: int) -> str:
 
 def in_words(hub, kind: str, rec: dict) -> list[str]:
     """What a specification says, a line for each of its fields: the words of a choice, and a table's rows. Of any kind."""
+    if kind == PERMISSIONS:
+        return permission_lines.in_words(hub, rec)
     out = []
     for f in _own_fields(hub, kind):
         rows = _said(f, rec)
@@ -326,23 +345,27 @@ def _said(f: dict, rec: dict) -> list[str]:
 def in_use_words(hub, ref: str) -> str:
     """Why a specification stays in force, or "": it is what a record in no space follows, or spaces use it. They are counted, never
     named: some may be out of the reader's reach."""
-    if ref == default(hub, ref.partition("/")[0]):
+    if ref.partition("/")[2] == STANDARD:
         return "a new space starts with it, and records in no space follow it: change it, or give the spaces another one"
+    if ref == default(hub, ref.partition("/")[0]):
+        return "records in no space follow it: choose another one for them first"
     n = len(spaces_using(hub, ref))
     return f"{schema.counted(n, 'space')} {'uses' if n == 1 else 'use'} it: give {'it' if n == 1 else 'them'} another one first" if n else ""
 
 
-def problems(hub, rt, rec: dict, before: dict | None = None) -> list[str]:
-    """What is wrong with a specification, or with the ones a space names, as it would be written. A specification is judged when what
+def problems(hub, rt, rec: dict, before: dict | None = None, member: dict | None = None) -> list[str]:
+    """What is wrong with a specification, or with the ones a space names, as ``member`` would write it. A specification is judged when what
     it says changes, and when it goes for review or into force: what the organization has may have changed since. A space is judged on
     what it names anew."""
     kind = KINDS.get(rt.id)
     if kind is not None:
+        if kind.kept and member is not None and not permission_lines.holds(hub, member, "editor"):   # whoever else could write a record
+            return ["only a policy owner says who may do what, in person"]
         state = rec.get(approved.STATUS)
         if state == approved.RETIRED and before and before.get(approved.STATUS) != state:
             why = in_use_words(hub, f"{rt.id}/{rec['id']}")
             return [why] if why else []
-        if kind.kept:
+        if kind.kept and rec.get("id") == STANDARD:
             return kind.problems(hub, rec)
         same = before is not None and all(rec.get(f["name"]) == before.get(f["name"]) for f in kind.fields)
         return [] if same and state in (None, approved.DRAFT, approved.RETIRED) else kind.problems(hub, rec)
@@ -351,8 +374,12 @@ def problems(hub, rt, rec: dict, before: dict | None = None) -> list[str]:
         ref, was = (schema.ref_of(schema.first(r, f["path"])) if r is not None else None for r in (rec, before))
         if ref != was and (why := settled(rt, f, before)):
             out.append(why)
-        elif ref and ref != was and approved.in_force(hub, ref) is None and not to_come(hub, ref):
+        elif not ref or ref == was or to_come(hub, ref):
+            continue
+        elif approved.in_force(hub, ref) is None:
             out.append(f"{f['label']}: it is not in force: a space follows one that was approved")
+        elif k == PERMISSIONS and not permission_lines.opens(hub, ref, rt):
+            out.append(f"{f['label']}: it lets nobody view {schema.a_an(schema.mid_sentence(rt.label))}, so nobody could open this one")
     return out
 
 

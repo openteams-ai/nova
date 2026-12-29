@@ -66,14 +66,15 @@ What follows from them:
 
 - **Who may do what goes by the space** (core contract 1.219). Somebody can read quotes in one space and not in another, and has the same
   answer wherever they ask: the page, a list, a search, a number, a view, an export, a tool, the chat. A record moved to another space goes by that
-  one's at once, with all it holds, and whoever moves it must be allowed to make it there. A record in no space goes by Standard. An action the
+  one's at once, with all it holds, and whoever moves it must be allowed to make it there. A record in no space goes by the one the organization chose for those (below), Standard until then. An action the
   organization wrote makes records only where the same permission specification holds as for the record it read.
 
 - **Standard** is the specification of each kind that Nova brings: every type a space may hold, each on its usual workflow and screens. It names no
   types, so those of a module installed later are in it already. The form for a new space starts with it. A space made before there were
   specifications was given it, so it works as it did. The organization may change it like any other; **Back to the default**, on its page, sends
   what Nova brought for review again. Not the standard permission specification: that one says what the access lists say
-  ([customizing.md](customizing.md#1-change-a-running-organization-in-the-browser)), and Nova keeps it so: nobody writes in it. It is the only one there is so far.
+  ([customizing.md](customizing.md#1-change-a-running-organization-in-the-browser)), and Nova keeps it so: its page and a type's **Access** tab are
+  two ways to the same lists, and a change is proposed on either.
 - **To make one**, open **Record specifications**, **Workflow specifications** or **Screen specifications** in Settings, and choose **New**. Types,
   workflows and shared screens (`docs/overlays.md`) are picked from what the organization has. It is checked each time it is saved: a type is one a space may hold and is listed once; a type kept only in
   records of another type (a comment on a boat) is listed with one that holds it; a workflow is in force, about that type, and fits its states; a screen names only
@@ -81,14 +82,29 @@ What follows from them:
 - **A new space like one there is**: **New space like this one**, in the "…" menu of a space's page, opens the form with the specifications that
   space is set up by. Nothing else of it is taken over: its records, its people and what it lists stay its own. The two then share the
   specifications, so a change of one reaches both; give either another one to part them.
+- **To say otherwise who may do what in some spaces**, a policy owner opens **Permission specifications** in Settings, chooses **New** and gives it a
+  name. It starts as a copy of one in force, as a table: the types of record down, and across who may view, create, edit, move, comment and delete.
+  **Change** on a line says it for the types of that line, and types taken from a line get one of their own. A type no line names is closed to
+  everybody, and the page says which those are. Who comments is whoever may view, unless a line gives other groups: Standard's lines can't, so an
+  organization that wants that writes one of its own. Before it is approved, its page says
+  who would gain and who would lose what, by name, and the approver is shown it again. A draft gives nobody anything. Policy owners write one, themselves: no
+  agent, chat or automation does. Whoever manages members reads it too.
+- **To give a space another permission specification**, a policy owner chooses **Change it** beside it on the space's page, and is shown for each of
+  them who would gain and who would lose. Another policy owner approves it, on the page of the one it is given. An approver who may not open the space is told what changes, and
+  not which space it is. It holds at once for all that the space has.
+- **Records in no space, and who makes spaces**, go by one specification that the organization chooses: Standard at first. A policy owner chooses
+  **Choose another for records in no space** on the page of the one in use, and another policy owner approves it, as for a space. A type that is never
+  kept in a space stays with its own **Access** tab.
 - **The space's page says how it works**: each of its specifications by name, with what it says in the version the space follows. A
-  specification's page lists the spaces that use it; one the reader may not open is counted, not named.
+  specification's page lists the spaces that use it; one the reader may not open is counted, not named. The name of the permission specification is
+  told to whoever may open the space, what it says to who may open it. A policy owner is told, too, how many of the space's records nobody is shown. A
+  type's **Access** tab says what each other specification in force says of it.
 - **It counts once it is approved.** Send it for review; a policy owner who did not write it approves it, and is shown the spaces it
   changes and what it changes in them before they sign. A change is a new version: the
   spaces go on with the one in force until the change is approved, and then all of them have it. Only one in force can be chosen for a space.
 - **One that a space uses is not retired or deleted**: give its spaces another one first.
 - **Who chooses a space's specifications** is who may edit the space (the Edit list of `spaces`). Its permission specification is chosen by whoever
-  makes the space, among those in force, and nobody changes it by editing the space.
+  makes the space, among those in force. Afterwards it takes two policy owners (above): nobody changes it by editing the space.
 
 Code that makes a space (an action, an upgrade, a script) gives it the standard ones: `hub.create_record(actor, "Space",
 {**hub.space_defaults("Space"), "name": "Harbour"})`.
