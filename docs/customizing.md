@@ -791,7 +791,8 @@ its `email` field is narrowed here: write only what changes):
   record type it stays in that type's order, and a screen gives another.
 - The fields of a core base type (`Page`'s title) are listed the same way. A screen, a unique key or a move can name any field
   the type has, inherited ones and the `owned_by` of a type with an `owner` included, and **Add screen** starts the create
-  screen with every field a record must have.
+  screen with every field a record must have. The ticks say which fields a tab has; **Change their order**, under them, moves one
+  up or down.
 - A record type is changed in three views, **Form**, **Preview** and **Text**, a button for each on top of the page. Each
   carries what you have so far to the next, and nothing is stored until you propose it. The preview is the one its
   approver reads: the states, the create form, and what changes from the version in force marked on the fields. A draft
