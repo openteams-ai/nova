@@ -501,6 +501,16 @@ def parse(hub, member, rt, query: dict, *, strict: bool = False) -> Listing:
     return out
 
 
+def kept_in(hub, member, rt, places) -> dict | None:
+    """The condition that a record of ``rt`` is kept in one of ``places`` (``Hub.places_under``), read as a filter by its owner is: one whose
+    owner is withheld from the reader is in none. None: the type's records are kept in nothing, or the reader may not read in what."""
+    f = rt.field(rt.owner["field"]) if rt.owner else None
+    cols = Columns(hub, member, rt)
+    if f is None or cols.hidden(f):
+        return None
+    return {"$in": [cols.column(f)(f["path"]), {"$literal": sorted(places)}]}
+
+
 def Where_cond(today: str, column, node):
     return vq.Where(today, column).cond(node)
 

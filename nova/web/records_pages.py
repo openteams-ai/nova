@@ -2200,10 +2200,11 @@ class RecordPages:
         if lst.active and not hasattr(hub.records, "reindex"):  # a store that cannot filter in its database
             lst = listing.Listing(problems=["This organization keeps its records elsewhere, so a list cannot be filtered "
                                             "or sorted here."])
-        listed = {"match": lst.match, "order": lst.order}
+        place, kept = self._listed_in(me, rt, req["query"].get("in"))   # ?in=<space>: what is kept there, at any depth (a line of the left panel)
+        listed = {"match": {"$and": [lst.match, kept]} if lst.match and kept else kept or lst.match, "order": lst.order}
         outline = None   # a space type's list is its spaces as a folded tree, unless searched, filtered or asked as a list
         navdata = None   # a tree type's page is its record page's layout: the navigator, and the content pane empty
-        if not (q or lst.active or linked or req["query"].get("as") == "list"):
+        if not (q or lst.active or linked or place or req["query"].get("as") == "list"):
             navdata = hub.navigator(me, rtype, req["query"].get("at") or None)   # ?at=Type/id: the tree open to that record
             if not navdata:
                 outline = hub.outline(me, rtype)
@@ -2246,13 +2247,15 @@ class RecordPages:
         made_here = self.setup_new(me, rtype, "btn primary") if novas else ""
         if req["query"].get("parent"):  # the old way to add under a record: its create form now has its own page
             raise self._redirect(f"/records/{rtype}/new?parent={urllib.parse.quote(req['query']['parent'])}")
-        create = f'<a class="btn primary" href="/records/{e(rtype)}/new" data-modal>Create</a>' if may_create else made_here
+        there = f"?{schema.OWNER_FIELD}={urllib.parse.quote(place['resourceType'] + '/' + place['id'])}" if place and self._owned_in(rt, place) else ""
+        create = f'<a class="btn primary" href="/records/{e(rtype)}/new{e(there)}" data-modal>Create</a>' if may_create else made_here
         if rt.part_of:
             ol = self._owner_label(rt)
             table = (f'<div class="flash info"><p>Each {e(self._lower(rt.label))} is part of {e(a_an(ol))}: open one '
                      f'from its {e(ol)}, and add one there.</p></div>' + table)
         search = (f'<form class="inline"><input name="q" value="{e(q)}" placeholder="Search {e(self._lower(rt.plural))}" aria-label="Search {e(self._lower(rt.plural))}">'
                   + (f'<input type="hidden" name="when" value="today">' if today else "")
+                  + (f'<input type="hidden" name="in" value="{e(req["query"]["in"])}">' if place else "")
                   + "".join(f'<input type="hidden" name="{e(k)}" value="{e(v)}">' for k, v in lst.query().items())
                   + f'<button class="secondary">Search</button></form>')
         if not linked:
@@ -2271,8 +2274,8 @@ class RecordPages:
             table = f"<p class='muted'>No {e(self._lower(rt.plural))} today.</p>"
         qs = f"?q={urllib.parse.quote(q)}" if q else ""
         export = (f'<a class="btn secondary" href="/records/{e(rtype)}/export{e(qs)}" data-modal>Export</a>'
-                  if recs or hub.is_policy_owner(me) else "")
-        if not linked and not novas and self.may_import(me, rtype):
+                  if (recs or hub.is_policy_owner(me)) and not place else "")   # (an export is of all of them)
+        if not linked and not novas and not place and self.may_import(me, rtype):
             export += f'<a class="btn secondary" href="/records/{e(rtype)}/import" data-modal>Import</a>'
 
         if linked:
@@ -2285,9 +2288,24 @@ class RecordPages:
         export += "".join(f'<a class="btn secondary" href="{e(l["href"])}">{e(l["text"])}</a>'
                           for l in self.pack_page_links(me, list_of=rtype))   # a module's own page for this kind
         named = MEMBER_KINDS.get(kind_of_type(rt), rt.plural)
-        return self.layout(req, named, search + table + note,
-                           crumbs=[("/team", "Team") if people else ("/records", "Records"), (None, named)], subnav=self.navigator(me, rtype),
+        first = (self.record_href(f"{place['resourceType']}/{place['id']}"), hub.title(place)) if place else ("/team", "Team") if people else ("/records", "Records")
+        return self.layout(req, named, search + table + note, crumbs=[first, (None, named)], subnav=self.navigator(me, rtype),
                            actions=export + create)
+
+    def _listed_in(self, me, rt, at: str | None) -> tuple[dict | None, dict | None]:
+        """The place a list is of (``?in=<Type/id>``), as the reader may see it, and the condition that a record is kept there, right in it or
+        further down in places they may open. A place that is not there, or not for them, is told as one that never was."""
+        if not at:
+            return None, None
+        hub = self.hub
+        ref, rec = hub.resolve_record(at)
+        names = hub.places_under(me, [ref]) if rec is not None and rt.owner else frozenset()
+        if names is None:
+            raise Invalid("That place holds more places than can be listed at once: open one further down.")
+        kept = listing.kept_in(hub, me, rt, names) if names else None
+        if kept is None:
+            raise NotFound(f"There is no such place that {schema.mid_sentence(rt.plural)} are kept in.")
+        return hub.face_of(me, rec), kept
 
     def list_table(self, me, rt, recs: list[dict], columns=None) -> str:
         """Records as a table: their key, name, type (when they are of several) and status, then ``columns``
@@ -2396,6 +2414,10 @@ class RecordPages:
             chips.append(f'<a class="chip on" href="{e(self._list_href(rtype, gone))}" title="Clear the sort" '
                          f'aria-label="Clear the sort by {e(f["label"])}">Sorted by {e(f["label"])}'
                          f'{" (high to low)" if desc else ""} <span aria-hidden="true">×</span></a>')
+        if place := query.get("in"):   # (one the reader may open: the list is of what it holds)
+            words = hub.title(hub.face_of(me, hub.resolve_record(place)[1]))
+            chips.insert(0, f'<a class="chip on" href="{e(self._list_href(rtype, {k: v for k, v in rest.items() if k != "in"}))}" title="List them wherever they are kept" '
+                            f'aria-label="In {e(words)}: list them wherever they are kept">In {e(words)} <span aria-hidden="true">×</span></a>')
         if chips:
             out.append('<nav class="filters" aria-label="Filters on this list">' + "".join(chips) + "</nav>")
         fields = listing.filterable(hub, me, rt)
@@ -2420,7 +2442,7 @@ class RecordPages:
                 + (f'<label>Sort by <select name="sort"><option value="">(newest first)</option>{how}</select></label>'
                    if sorts else "")
                 + '<button class="secondary">Apply</button></form></details>')
-        if not any(k in rest for k in ("linked", "when", "at")):  # what a query can say too
+        if not any(k in rest for k in ("linked", "when", "at", "in")):  # what a query can say too
             asked = query_help.from_list(hub, me, rt, lst, str(rest.get("q") or ""))
             out.append(f'<p class="muted small"><a href="{e(self._query_href(asked))}">Open as a query</a></p>')
         if lst.active:
