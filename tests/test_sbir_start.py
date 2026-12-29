@@ -6,7 +6,7 @@ import re
 import pytest
 
 from conftest import M
-from nova import schema, specifications
+from nova import permission_lines, schema, specifications
 from nova.hub import Denied
 from nova.web.outline import adder
 from nova.web.server import App
@@ -96,7 +96,7 @@ def test_start_is_hidden_when_there_is_nothing_to_start(firm, web):
     home = call(web, "GET", "/", token(firm, "priya"))[1]
     assert 'href="/start" data-modal accesskey="c"' in home
     jacob = firm.member("jacob")                                      # holds nothing of it: only what Nova lets everybody write, which an approval puts in use
-    assert {t for t, rt in firm.record_types().items() if firm.may_create(jacob, t)} == {"Drawing", *specifications.KINDS}
+    assert {t for t, rt in firm.record_types().items() if firm.may_create(jacob, t)} == {"Drawing", *specifications.KINDS} - {permission_lines.TYPE}   # (Nova alone writes that one)
     assert not App(firm, dev=False).has_start({"me": jacob})
     page = call(web, "GET", "/", token(firm, "jacob"))[1]
     assert 'href="/start"' not in page
