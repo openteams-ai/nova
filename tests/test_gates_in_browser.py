@@ -7,12 +7,11 @@ import json
 
 import pytest
 from conftest import M
-from gates_yard import FIELDS, a_task, a_yard, job_flow, job_type
+from gates_yard import a_task, a_yard, job_flow
 from test_gates_asked import a_job, do, stored, the_item, use
 from test_pick_box import opened, rows
 from test_workflow_editor_in_browser import FOCUS, READY, Driven, editing, model, pick
 
-ASSIGNEE = {"name": "assignee", "label": "Assignee", "type": "member"}
 BOX = "#wf-panel [data-k~=gates]"
 ADD = BOX + " > .pick"
 EDIT = "/workflows/yard-job/edit"
@@ -25,8 +24,8 @@ def the_yard(doc):
 
 @pytest.fixture
 def hub(tmp_path_factory, monkeypatch):
-    return a_yard(tmp_path_factory.getbasetemp() / "browser", monkeypatch, key="gates-browser", job=job_type(field=[*FIELDS, ASSIGNEE]),
-                  edit=the_yard, members=[{"id": "ada", "name": "Ada Boutilier", "groups": ["director"]}])
+    return a_yard(tmp_path_factory.getbasetemp() / "browser", monkeypatch, key="gates-browser", edit=the_yard,
+                  members=[{"id": "ada", "name": "Ada Boutilier", "groups": ["director"]}])
 
 
 def take(page: Driven, *words, box=ADD):
@@ -87,8 +86,9 @@ def test_one_move_is_for_the_assignee_and_another_for_a_director_by_picking_alon
     version = hub.versions("yard-job")[0]
     assert version["status"] == "proposed" and version["note"] == "Who moves it on"
     hub.approve_workflow(M(hub, "finn"), "yard-job", version["version"])
-    ref = a_job(hub, assignee="bo")
+    ref = a_job(hub)
     do(hub, "bo", ref)
+    hub.records.assign(*ref.split("/"), "bo")   # who has the record: no field of its type
     run = next(iter(hub.db.runs.find({"record": ref, "status": "running"})))
     step, item = hub.workflow("yard-job")[0].step("check"), the_item(hub, ref)
     offered = {who: hub.engine.open_outcomes(run, step, M(hub, who), item) for who in ("bo", "ada", "mel")}
@@ -125,6 +125,21 @@ def test_a_gate_is_set_with_controls_that_offer_only_what_goes_with_the_field(hu
         page.click("[data-undo]")
         page.until(f"document.querySelector('{BOX} .ed-gates')")
         assert said(page) == ["Insured is no"]
+
+
+def test_a_person_reached_through_the_record_is_offered_where_a_gate_takes_one(hub):
+    with editing(hub, EDIT, who="una") as page:
+        page.click(pick("edge:pass"))
+        page.until(f"document.querySelector({json.dumps(ADD)})")
+        take(page, "The person is named in a field", "Only the reporter's manager")
+        assert said(page) == ["Only the reporter's manager"]
+        take(page, "The person did not do earlier work on it")
+        page.until(f"document.querySelectorAll('{BOX} .ed-gates > li').length === 2")
+        assert gates_of(page, "pass")[0] == {"gate": "named-in", "fields": ["reporter.manager"]}
+        offers = lambda label: page.run(f"[...[...document.querySelectorAll('{BOX} .ed-gates label')].find((n) => n.firstChild.textContent === '{label}')"  # noqa: E731
+                                        ".querySelectorAll('.checks label')].map((n) => n.textContent)")
+        assert offers("Fields") == ["Keeper", "Helpers", "Assignee", "Reporter", "Assignee's manager", "Reporter's manager"]
+        assert offers("Is not named in") == ["Keeper", "Helpers"]   # this one reads the record's own fields
 
 
 def test_any_one_of_several_holds_gates_of_its_own(hub):

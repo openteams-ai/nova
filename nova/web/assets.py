@@ -3435,8 +3435,8 @@ function editor(root, boot) {
   let newGate = null;  // the one just added: the next drawing gives it focus
   const slot = (x, name) => ({  // a setting as the controls take one: left empty, it is not written
     get v() { return x[name]; }, set v(v) { if (v === undefined || v === "" || v === false || Array.isArray(v) && !v.length) delete x[name]; else x[name] = v; } });
-  const gateOffers = (s) => ({  // what a setting is picked from, on the way out or the work the panel shows; nothing for one that is written
-    field: () => gateFields().filter((f) => !s.of || s.of.includes(f.type)).map((f) => [f.name, f.label]),
+  const gateOffers = (s, g) => ({  // what a setting of the gate is picked from, on the way out or the work the panel shows; nothing for one that is written
+    field: () => gateFields().filter((f) => (!s.of || s.of.includes(f.type)) && (!f.through || g.id === "named-in")).map((f) => [f.name, f.label]),
     group: () => cat.roles.map((r) => [r.id, r.name]),
     work: () => wf.state.filter((st) => st.id !== sel.obj.from).flatMap((st) => st.work)
       .filter((w) => w !== sel.obj && ["task", "gate"].includes(w.kind || "task")).map((w) => [w.id, stepTitle(w)]),
@@ -3445,7 +3445,7 @@ function editor(root, boot) {
     choice: () => s.choices,
   }[s.type] || (() => null))();
   function gateSetting(g, x, s) {
-    const label = s.label || human(s.name), at = slot(x, s.name), help = s.help, options = gateOffers(s);
+    const label = s.label || human(s.name), at = slot(x, s.name), help = s.help, options = gateOffers(s, g);
     const pick = (from) => (s.many ? checks(label, at, "v", from, { none: "nothing here to pick", help })
       : select(label, at, "v", kept(from, x[s.name]), { blank: s.required || s.type === "value" ? "choose" : "nothing", rebuild: true, help }));
     const by = g.settings.some((y) => y.type === "value") && gateFields().find((f) => f.name === x.field);  // the field compared with a value
@@ -3480,7 +3480,7 @@ function editor(root, boot) {
     };
     const only = { field: gateFields().filter((f) => f.only).map((f) => ["fields", f.name, f.only]),
       group: cat.roles.filter((r) => lib.groups[r.id]).map((r) => ["groups", r.id, lib.groups[r.id]]) };
-    const settable = (g) => g.settings.every((s) => !s.required || (gateOffers(s) || [1]).length);  // it has something to be set to here
+    const settable = (g) => g.settings.every((s) => !s.required || (gateOffers(s, g) || [1]).length);  // it has something to be set to here
     const things = lib.list.filter((g) => g.for.includes(wf.record) && may(g) && settable(g)).map((g) => {
       const ways = g.id === "named-in" ? only.field : g.id === "in-group" ? only.group : [];  // who it is, is most of what these say
       return { title: g.title, about: g.summary, find: [g.summary, ...ways.map((w) => w[2])].join(" "),

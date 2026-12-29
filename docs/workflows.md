@@ -596,7 +596,8 @@ list keeps out stays out.
 hold together. Under them are the gates, each in words: "Only the assignee", "Only the Director group", "Due is filled in".
 
 - **Add a gate** searches the library and offers what goes with this record type and this way out. A gate about a person or a group is added
-  by picking the field or the group. One with more to set opens with its settings, each picked from a list where there is one.
+  by picking the field or the group. Beside the type's own fields are the record's assignee, its reporter and the manager of each. One
+  with more to set opens with its settings, each picked from a list where there is one.
 - Click a gate's words to change its settings, and × to take it off. **Any one of several** adds a group of which one has to hold.
 - A piece of work has the same under "Who may do it", with the two gates work may list. The older words are shown as gates, and are
   written as gates once you change one of them.

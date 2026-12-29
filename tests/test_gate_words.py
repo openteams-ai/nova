@@ -32,6 +32,7 @@ def said(*listed, **over):
 @pytest.mark.parametrize("gate, words", [
     ({"gate": "named-in", "fields": ["keeper"]}, "Only the keeper"),
     ({"gate": "named-in", "fields": ["keeper", "helpers"]}, "Only the keeper or someone in Helpers"),
+    ({"gate": "named-in", "fields": ["assignee", "reporter.manager"]}, "Only the assignee or the reporter's manager"),
     ({"gate": "in-group", "groups": ["yard-lead"]}, "Only the Yard lead group"),
     ({"gate": "in-group", "groups": ["yard-lead", "dock-office"]}, "Only the Yard lead or Dock office groups"),
     ({"gate": "in-group", "fields": ["team"]}, "Only someone in the group named in Team"),

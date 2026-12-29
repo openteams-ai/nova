@@ -107,6 +107,16 @@ def test_the_editor_is_given_the_gates_of_each_type_and_who_takes_a_way_out_now(
     assert app.gate_catalog(M(hub, "una"), None)["own"] == {}
 
 
+def test_the_editor_is_given_the_people_every_record_names_and_their_managers(hub):
+    got = App(hub, dev=False).gate_catalog(M(hub, "bo"), None)["fields"]["Job"]
+    people = {f["name"]: f for f in got if f.get("through")}
+    assert {n: f["only"] for n, f in people.items()} == {
+        "assignee": "Only the assignee", "reporter": "Only the reporter", "assignee.manager": "Only the assignee's manager",
+        "reporter.manager": "Only the reporter's manager"}
+    assert people["reporter.manager"]["label"] == "Reporter's manager" and {f["type"] for f in people.values()} == {"member"}
+    hub.check_workflow(json.dumps(job_flow([{"gate": "named-in", "fields": list(people)}])))   # what is offered may be proposed
+
+
 def test_a_field_the_reader_may_not_see_is_not_offered_and_the_access_page_only_to_who_reads_it(hub):
     app = App(hub, dev=False)
     lead, bo = app.gate_catalog(M(hub, "una"), "yard-job"), app.gate_catalog(M(hub, "bo"), "yard-job")

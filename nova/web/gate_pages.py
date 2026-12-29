@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from html import escape as e
 
-from .. import expr, gates, schema, visibility
+from .. import expr, gates, person_paths, schema, visibility
 from ..bpmn import slug
 from ..states import ways
 
@@ -51,10 +51,13 @@ class _Names:
 
     def field(self, n) -> str:
         f = self.rt.field(n) if self.rt and isinstance(n, str) else None
+        if f is None and self.rt and isinstance(n, str) and (who := person_paths.words(self.rt, n, self.app.hub.record_type)):
+            return schema.sentence(who.removeprefix("the "))   # a person reached through the record: "Reporter's manager"
         return f["label"] if f else self.app.human(str(n))
 
     def many(self, n) -> bool:
-        return bool((self.rt.field(n) if self.rt and isinstance(n, str) else None or {}).get("list"))
+        f = self.rt.field(n) if self.rt and isinstance(n, str) else None
+        return bool(f and f.get("list"))
 
     def state(self, s) -> str:
         return f"“{self.states.get(s) or (self.rt.state_label(s) if self.rt and s in self.rt.states() else self.app.human(str(s)))}”"
@@ -205,7 +208,8 @@ class GatePages:
     def gate_catalog(self, me, wid: str | None) -> dict:
         """What the editor picks gates from and sets them with: ``list`` (each gate, its settings, a choice as ``[value, words]``, and
         the types it is for), ``groups``, ``fields`` and ``above`` by record type (``only``: the gate that one group, or one field
-        naming people, makes by itself, in words), ``goes`` (which kinds of field each comparison is for), and who takes a way out
+        naming people, makes by itself, in words; ``through``: a person reached through the record, "reporter.manager", whom named-in
+        alone takes), ``goes`` (which kinds of field each comparison is for), and who takes a way out
         as the access lists say it now: ``own`` by way out, ``move`` by record type; ``also``: what the type itself says of a move."""
         from ..hub import NotFound
         hub, types = self.hub, self.hub.record_types()
@@ -215,6 +219,7 @@ class GatePages:
                                 for s in g.settings],
                    "for": [rt.id for rt in shown if any(hub.is_a(rt.id, t) for t in g.types)]}
                   for g in sorted(hub.gates_now().values(), key=lambda g: (g.id not in gates.stock(), g.title.lower()))]
+        people = [p.removeprefix("record.") for p, _ in person_paths.offered(hub)]
         fields, above, also, move = {}, {}, {}, {}
         for rt in shown:
             hidden = {f["name"] for f in visibility.hidden_fields(hub, me, rt)}
@@ -223,6 +228,9 @@ class GatePages:
                               **({"only": self.gate_said({"gate": "named-in", "fields": [f["name"]]}, names)} if f["type"] == "member" else {}),
                               **({"choices": [[c, schema.choice_words(f, c)] for c in f["choices"]]} if f.get("choices") else {})}
                              for f in rt.fields if "*" not in f["path"] and f["name"] not in hidden and not (rt.lifecycle and f["path"] == rt.lifecycle["path"])]
+            fields[rt.id] += [{"name": p, "label": names.field(p), "type": "member", "through": True,
+                               "only": self.gate_said({"gate": "named-in", "fields": [p]}, names)}
+                              for p in people if person_paths.reaches(rt, p) and p.split(".")[0] not in hidden]
             above[rt.id] = list(hub.states_above(rt).items())
             move[rt.id] = hub.group_words(groups) if (groups := hub.move_groups(rt.id)) else ""
             also[rt.id] = [{"from": t["from"], "to": t["to"], "says": says} for t in (rt.lifecycle or {}).get("transition") or []
