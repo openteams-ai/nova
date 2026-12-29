@@ -79,6 +79,37 @@ def test_the_empty_file_card_names_the_tab_that_has_attach_by_the_name_the_types
     assert "attaches the file with Attach, on the Where tab below." in page.split("rec-file-wait", 1)[1].split("</figure>", 1)[0]
 
 
+BINDER = """id = "Binder"
+label = "Binder"
+scheme = "workshop-service"
+title = "{title}"
+[[field]]
+name = "title"
+required = true
+[[field]]
+name = "file"
+label = "Bound copy"
+type = "attachment"
+attach = false
+[[field]]
+name = "source"
+label = "The month's scans"
+type = "attachment"
+"""
+
+
+def test_a_file_its_workflow_makes_is_not_asked_for_and_the_attach_form_names_the_file_it_takes(hub, server):
+    """The card of the first file sent a person to an Attach form that takes the second one, and called it "File"."""
+    kind = reach._in_force(hub, BINDER)
+    assert [f["name"] for f in _app(hub)._attachable(kind)] == ["source"]
+    rec = hub.create_record(M(hub, "liam"), "Binder", {"title": "December"})
+    code, page = call(server, "GET", f"/records/Binder/{rec['id']}", token(hub, "liam"))
+    box = page.split("rec-file-wait", 1)[1].split("</figure>", 1)[0]
+    assert "<b>Bound copy</b>" in box and "Its workflow makes it." in box and "Attach" not in box
+    form = page.split("/attach\"", 1)[1].split("</form>", 1)[0]
+    assert 'name="field" value="source"' in form and "<label>The month&#x27;s scans (up to " in form
+
+
 def test_a_reader_is_not_told_to_attach(dms, server):
     h = dms
     d = ref(doc(h, "sam", "Sharps", space(h, "Policies"), keeper="sam"))

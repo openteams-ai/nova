@@ -3787,15 +3787,17 @@ class RecordPages:
         record that holds none, unless ``waiting`` is given (a sentence on who it waits for, "" for none: the record
         page gives none, as its workflow strip says who it waits for once): then a box in place of its main file (the
         first of its attachment fields) says it is not here yet, and where the person attaches it (``attach_below``: the
-        name of the page's first tab, which has the Attach form, the only place a file is attached from)."""
+        name of the page's first tab, which has the Attach form, the only place a file is attached from), or that its workflow
+        makes it: the Attach form there, if any, is for another of its files."""
         out = [self._file_slot(rec, a, main[1] if main and main[0] == a["blob"] else "", "" if n else said) + self._unread_html(rec, a)
                for n, (_, a) in enumerate(self._files_of(rt, rec, unseen))]
         field = next((f for f in rt.fields if f["type"] == "attachment" and f.get("show", True) is not False and f not in unseen
                       and not self._linked_file(rt, f)), None)
         if not out and waiting is not None and field is not None:
             who = (f'<p>{waiting}</p>' if waiting else
+                   '<p class="muted">Its workflow makes it.</p>' if not field.get("attach", True) or schema.written_by(rt, field) == "workflow" else
                    f'<p class="muted">Whoever may edit it attaches the file with Attach, on the {e(attach_below)} tab below.</p>'
-                   if attach_below and self._may_write_rec(me, rt, rec)
+                   if attach_below and field in self._attachable(rt) and self._may_write_rec(me, rt, rec)
                    else '<p class="muted">Nobody has attached it yet.</p>')
             out.append(f'<figure class="rec-file rec-file-box rec-file-wait"><p><b>{e(field["label"])}</b></p>'
                        f'<p class="muted">It is not here yet.</p>{who}</figure>')
@@ -4242,7 +4244,7 @@ class RecordPages:
                       f'<input type="hidden" name="_version" value="{ver}">'
                       + (f'<label>Attach as <select name="field">{pick}</select></label>' if len(files) > 1 else
                          f'<input type="hidden" name="field" value="{e(files[0]["name"])}">')
-                      + f'<label>File (up to {self.hub.MAX_FILE // (1024 * 1024)} MB) '
+                      + f'<label>{e(files[0]["label"] if len(files) == 1 else "File")} (up to {self.hub.MAX_FILE // (1024 * 1024)} MB) '
                         f'<input type="file" name="file" required data-max-bytes="{self.hub.MAX_FILE}"></label>'
                         f'<button>Attach</button></form>')
             attach += hooks.ask(hooks.editing(self.hub.pack), "new_html", "", self, rt, rec, files, kind=str)  # a blank office file
