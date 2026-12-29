@@ -265,6 +265,53 @@ def test_policy_owners_are_told_and_it_waits_among_the_approvals_until_it_is_dec
     assert [n["status"] for n in _notices(hub, "rana")] == ["done"] and hub.waiting_approvals(M(hub, "rana")) == []
 
 
+NOTICE = """id = "Placard"
+label = "Placard"
+plural = "Placards"
+scheme = "workshop-visits"
+title = "{name}"
+[[field]]
+name = "name"
+required = true
+[[field]]
+name = "stage"
+[lifecycle]
+field = "stage"
+states = ["written", "asked", "up"]
+initial = "written"
+terminal = ["up"]
+[[lifecycle.transition]]
+from = ["written"]
+to = "asked"
+[[lifecycle.transition]]
+from = ["asked"]
+to = "up"
+sign = "Approved to go up"
+[[signature]]
+meaning = "Approved to go up"
+power = "policy_owner"
+states = ["asked"]
+"""
+
+
+def test_one_deleted_while_it_waits_is_waited_for_by_nobody_and_waits_again_once_restored(wall):
+    """A drawing in review is kept from deletion. A type of the organization's own need not be: its notice goes with it."""
+    hub, amara = wall.hub, M(wall.hub, "amara")
+    hub.approve(amara, "type", "Placard", hub.propose("type", M(hub, "rana"), NOTICE)["version"])
+    asked, written = (f"Placard/{hub.create_record(amara, 'Placard', {'name': n})['id']}" for n in ("Mind the step", "Wet paint"))
+    wall.move(asked, "asked", "amara")
+    assert [n["status"] for n in _notices(hub, "rana")] == ["open"] and len(hub.waiting_approvals(M(hub, "rana"))) == 1
+    hub.delete_record(amara, asked, "written twice")
+    assert [n["status"] for n in _notices(hub, "rana")] == ["done"] and hub.waiting_approvals(M(hub, "rana")) == []
+    hub.restore_record(amara, asked, "it was the right one")
+    first, again = sorted(_notices(hub, "rana"), key=lambda n: n["status"])
+    assert (first["status"], again["status"]) == ("done", "open")
+    assert "restored a placard that waits for approval" in again["output"]["summary"] and len(hub.waiting_approvals(M(hub, "rana"))) == 1
+    hub.delete_record(amara, written, "not needed")   # it waited for nobody: nobody is told of it
+    hub.restore_record(amara, written)
+    assert len(_notices(hub, "rana")) == 2
+
+
 def test_what_only_the_owner_may_approve_is_listed_for_them_alone(wall):
     hub = wall.hub
     ref = wall.drawing(by="rana")
