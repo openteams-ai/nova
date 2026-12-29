@@ -176,7 +176,7 @@ def test_every_date_the_editor_offers_a_timeline_is_one_the_checker_takes(hub, s
     code, page = call(server, "GET", "/define/views/new", token(hub, "rana"))
     boot = json.loads(re.search(r'id="dz-boot">(.*?)</script>', page, re.S).group(1))
     offered = {t["id"]: [f["name"] for f in t["fields"] if f["type"].startswith("date") and f["filter"]]  # as its script picks them
-               for t in boot["catalog"]["types"]}
+               for t in boot["catalog"]["types"] if "timeline" in t.get("kinds", ["timeline"])}  # (any type of record is for other widgets)
     assert code == 200 and offered["Window"] == ["opens_on", "closes_on", "logged_at", "meta.lastUpdated"]
     refused = {(tid, name): wrong for tid, names in offered.items() for name in names
                if (wrong := _problems(hub, type=tid, start=name, end=name))}
