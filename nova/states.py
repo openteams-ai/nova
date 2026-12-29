@@ -218,6 +218,7 @@ KEYS = {
 }
 
 
+EDGE_KEYS = {"id", "label", "from", "to", "when", "gates", "do", "help"}
 # a key no longer read, with what says it now: refused in those words, not as a typo
 REMOVED_KEY = {
     "trigger": {"starters": "who may start a workflow by hand is its Start list: access.workflows.<workflow id>.start in the "
@@ -638,6 +639,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     """The steps a states-and-edges workflow runs as, and its shape for its page:
     ``{"start": edge, "states": [state], "edges": [edge]}``, each edge with ``steps`` (its automations' ids) and
     ``lands`` (the states it can end in)."""
+    from .gates import shape_problems as gate_shape   # (gates.py reads workflows.py, which reads this)
     raw_states = doc.get("state") or []
     raw_edges = doc.get("edge") or []
     start = doc.get("start") or {}
@@ -683,12 +685,15 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             problems.append(f"{where}: from {frm!r} is not one of the workflow's states")
         if to not in known:
             problems.append(f"{where}: to {to!r} is not one of the workflow's states")
-        if set(e) - {"id", "label", "from", "to", "when", "do", "help"}:
-            problems.append(f"{where}: an edge takes id, label, from, to, when (offered only when it holds), help "
-                            f"and do (its automations), not {', '.join(sorted(set(e) - {'id', 'label', 'from', 'to', 'when', 'do', 'help'}))}")
+        if set(e) - EDGE_KEYS:
+            problems.append(f"{where}: an edge takes id, label, from, to, when (offered only when it holds), gates (what has to "
+                            f"hold), help and do (its automations), not {', '.join(sorted(set(e) - EDGE_KEYS))}")
+        asks = e.get("gates")
+        wrong = gate_shape(asks, f"{where}: gates") if asks not in (None, []) else []
+        problems += wrong
         edges.append({"id": eid, "label": str(e.get("label") or eid.replace("-", " ").capitalize()),
                       "from": frm, "to": to, "when": e.get("when") or None, "help": str(e.get("help") or ""),
-                      "do": _automations(e, where, problems)})
+                      "do": _automations(e, where, problems), **({"gates": asks} if asks and not wrong else {})})
         placed(problems, since, "edge", edge_at[i])
     if start.get("to") is not None and start["to"] not in known:
         problems.append(f"start: to {start['to']!r} is not one of the workflow's states")

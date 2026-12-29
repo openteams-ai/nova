@@ -68,6 +68,9 @@ nova token <agent> --as <its sponsor> > agent.token      # the sponsor issues it
 nova agents run --agent <agent> --url http://127.0.0.1:8200 --token-file agent.token
 ```
 
+Whatever works an agent's inbox, in the server or apart from it, says so to Nova as it goes, so Nova knows whether each
+agent's work moves and, if it does not, why and who can put it right.
+
 Outside dev mode, people sign in with their member id and a passphrase of their own. A member admin issues a
 one-time setup code (Team page, or `nova member passphrase-link <member> --as <member admin>`), and the
 person sets their passphrase at `/setup`. Someone already signed in sets or changes theirs under **Your
@@ -657,8 +660,10 @@ A markdown field with `live = true` is edited by several people at once, on the 
   covers a form, an import or a workflow.
 - **Comments:** anyone who may read the page may comment on it. There is no separate grant, because a comment changes
   nothing the record says. A comment is made on words selected on the page, or on the whole page. It stays with its
-  words while they are there; once they are gone, it shows as "on text that was removed". A thread is resolved by the
-  person who started it, or by someone who may change the page. An `@id` in a comment records a mention. Every other
+  words while they are there; once they are gone, it shows as "on text that was removed". A comment is
+  open or resolved: the person who started it, or someone who may change the page, resolves it and reopens it, and a
+  person's reply reopens it. It keeps who made each move, when, and whether a reply did. An `@id` in a comment records
+  a mention. Every other
   record's page has comments too, below what it says: a plain record's, a part's under its owner, and a subject's own
   page. A comment there is on the record as a whole, and the form comes back to the page it was made on.
 - **History:** any two versions can be compared word by word. "Restore" makes an old version's text the page's text
@@ -742,18 +747,49 @@ servers (JSON-RPC 2.0, revision 2025-06-18 and later, negotiated at `initialize`
 | `all`      | every server the member may connect to, at one address, each tool named `<server>__<tool>` (each call is admitted against its own server) |
 
 Tools are never written by hand. They are generated on every call from the approved, versioned definitions in force:
-`search_<type>`, `read_<type>`, `create_<type>`, `update_<type>`, `move_<type>` (an enum of the lifecycle's moves,
-with the fields each needs), `start_<workflow>` and `view_<view>`. Their input schemas come from the type's fields
-(required, choices as enums, references as `Type/id`). The list is filtered to what the calling member may do. A
+`search_<type>`, `read_<type>`, `create_<type>`, `update_<type>`, `move_<type>` (the lifecycle's moves, by hand or
+by finishing the open task, with the fields each needs), `start_<workflow>` and `view_<view>`. Their input schemas come from the type's fields
+(required, choices as enums). The list is filtered to what the calling member may do. A
 definition change, proposed and then approved by a second person, is the only thing that changes it. Clients learn of
 the change through `notifications/tools/list_changed`. `resources/list` gives the record types as JSON Schema and the
 controlled documents in force that the member may read.
+
+**Plain names work.** Wherever a tool asks for a record, its key (`ENG-12`) or its name will do as well as its id or
+`Type/id`, and a person goes by name, or `me`: "give ENG-12 to Sarah" is one call. A person is looked for among those the
+page's picker offers for the same field, a record among those the caller may read; case and accents do not matter, and a
+word of the name is enough, but never a part of a word. When two fit, nothing is written: the answer (`isError`,
+`error: "which"`) lists both under `matches`, each with the id to call again with. One the caller may not see is answered
+exactly as a name nobody has. A service's calls take ids only, as before.
+
+**Several changes, one confirmation.** `change_several` makes up to 25 changes in one call: each is one of the
+server's own create, update and move tools with its arguments (on `all`, any server's), all are saved or none, and every
+one that is refused says why. `$1` stands for the record change 1 made, wherever a record is asked for, so a call can make
+a record and the ones under it. A deletion or a change of kind is never one of several. A person and a model acting for one
+have the tool; an agent does not.
+
+**A move says what it still needs.** `move_<type>` is the record page's own move, with its checks. When it needs a
+person for the work it sets going, a field, or the open task's answer, nothing changes and the answer
+(`error: "missing"`) lists each under `missing`: the argument to give it in, its choices, and who may be chosen. Two
+moves that lead to one state are both given back. The result carries the `link` to the record's page, so a chat sends
+something for review and hands the reviewer the link. `destructiveHint` is set only on what cannot be put right: a deletion,
+a change of kind, and a move from which no way leads back.
+
+**Comments.** `add_comment` (on `core`) writes a comment on a record as its page does, answers one that is there
+(`thread`), and notifies the people named in `tell`; `read_comments` gives the threads. Only people who may read the record
+can be told, and nobody else is named. The page shows that a chat wrote it. A chat never sets an agent to work: a person
+asks an agent, on the page. `change_several` takes a comment beside the change it is about.
+
+**Ready-made prompts.** A module or an overlay may ship prompts (`prompts/*.json`): sentences an MCP client that shows
+prompts offers a person to start from. A prompt gives no access and runs nothing by itself, and plain sentences work
+without it.
 
 Authority stays in Nova. A call uses the same methods as the pages and the API: schemes and their lists, lifecycle
 `by`, required fields and eligibility. It is recorded on the track as `mcp.called` (how `mcp`, the server and the
 tool), and it is the cause of whatever it changed. A refusal is a tool result with `isError` and Nova's reason.
 Nothing signs: there is no signature tool, and a decision is never offered to an agent (the engine also refuses a
-signature from any agent, on any path). Moves that put a record into force are not offered to agents and are refused if called. Arguments are data,
+signature from any agent, on any path). A decision, a signed move and a move that puts a record into force are not
+offered by `move_<type>` and are refused if called, whoever's credential it is, with the link to the record's page: a
+person makes them there. Arguments are data,
 checked against the schema and never evaluated.
 
 The `Origin` header is checked: another site gets a 403 (allow more with `NOVA_MCP_ORIGINS`). A token is required as

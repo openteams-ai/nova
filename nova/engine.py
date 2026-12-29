@@ -53,6 +53,7 @@ from .db import utcnow
 from .store import DuplicateKey, RUNS_NEWEST, RUNS_OLDEST
 from .backends import backend_for, _timeout as engine_timeout
 from .fields import ONCE, FieldError, coerce, from_run, json_schema
+from .fields import asked as field_asked
 from .pack import taken
 from . import decimals
 
@@ -5041,6 +5042,13 @@ class Engine:
         return bool(sponsor and sponsor.get("status") == "active" and capability in m["profile"].get("skills", [])
                     and all(self.hub.allowed(m, "view", ("scheme", c)) for c in needs))  # it may read what the work reads
 
+    def agents_due(self, item: dict) -> list[dict]:
+        """The agents whose queue this open item is in: each may take it as it stands (``eligibility``, which is what an agent's
+        inbox, and so its runner, goes by). None for work already taken, and none for work only people may do."""
+        if item["status"] != "open" or item["kind"] != "task" or item.get("persons_only"):
+            return []
+        return [m for m in self._item_holders(item) if m["kind"] == "agent" and self.eligibility(m, item)[0]]
+
     def _item_holders(self, item: dict, *, persons_only: bool = False) -> list[dict]:
         """The active members who take an item's work: the groups that take the exits out of its state, or the group that
         took it over."""
@@ -5940,6 +5948,36 @@ class Engine:
         """An outcome as people see it: its edge's label (Send back to review), or its code in words where it has
         none (send-back -> Send back). A refusal names the move by this, never by its edge's id."""
         return (step.outcome_labels or {}).get(outcome) or schema.state_words(outcome)
+
+    def way_move(self, run: dict, step, outcome: str = "") -> tuple | None:
+        """The move of the run's record that ending ``step`` by ``outcome`` (else along its one way on) makes, as its
+        type has it (the first of its moves to the state the edge leads to, the one ``_move_record`` makes): (the type
+        as the record follows it, the record, the move). None when that way makes no move of the record's own (other
+        work about it, a stop only the run keeps)."""
+        ref = str(run.get("record") or "")
+        rt = self.hub.record_type(ref.split("/", 1)[0]) if "/" in ref else None
+        rec = self.hub.records.read(*ref.split("/", 1)) if rt is not None and rt.lifecycle else None
+        if rec is None or run["workflow_id"] not in self.hub.own_workflows(rt):
+            return None
+        rt = self.hub.type_for(rt, rec)
+        wf, cur = self.hub.workflow(run["workflow_id"], run["version"])[0], rt.state_of(rec)
+        lands = next((x.get("lands") for x in (wf.shape or {}).get("edges") or [] if x["id"] == (outcome or step.on_edge)), None)
+        return next(((rt, rec, t) for to in lands or [] if to != cur and (t := rt.transition(cur, to))), None)
+
+    def asks_first(self, member: dict, run: dict, step, outcome: str = "") -> bool:
+        """Whether whoever ends ``step`` by ``outcome`` (else along its one way on) is asked for anything first: a
+        decision always is (its comment, its signature); a task when that way of ending it asks a field, required or
+        not, when who does the work it sets going is to be picked, when it warns of something now (``warn``), and when
+        the move it makes is signed, says something before it is made (``confirm``) or puts the record aside. When not, a
+        page ends the step on the press or the drop, with no dialog. What the answer needs is checked as it is given
+        (``complete``), whatever a page showed. ``Hub.move_asks`` says the same of a move by hand."""
+        if step.kind != "task" or any(f["name"] != "outcome" and field_asked(f, outcome)
+                                      for f in self.fields_for(step, run)):
+            return True
+        made = self.way_move(run, step, outcome)
+        if made and (made[2].get("sign") or made[2].get("confirm") or made[2]["to"] in made[0].lifecycle["gone"]):
+            return True
+        return bool(self.warnings(member, run, step) or self.assignments_needed(run, step, outcome, member))
 
     MAX_WARNINGS = 50  # the lines a step's warning says at most
 
@@ -7357,10 +7395,47 @@ class Engine:
                     started.append(self.start(starter, wf.id, record=ref if wf.record in kin else None, inputs=inputs,
                                               cause=cause, via_automation=True, before=altered or None))
             except Exception as exc:  # noqa: BLE001 - a trigger that cannot start is reported, not fatal to the write
-                self.hub.track.append(self.automation_actor_for(wf), "trigger.failed", ref, cause=cause,
-                                      data={"workflow": wf.id, "event": wf.event, "error": str(exc)})
+                self._trigger_failed(w, rt, ref, change, exc, cause)
         self.recheck_waits(cause, ref)
         return started
+
+    CHANGED = {"created": "was made", "updated": "was changed", "transitioned": "moved", "signed": "was signed"}
+
+    def _trigger_failed(self, w: dict, rt, ref: str, change: str, exc: Exception, cause: int) -> None:
+        """A workflow that listens for a record's events did not start on one: the track says so (``trigger.failed``, with
+        each of the problems when the error lists them) and the escalation role gets an urgent notice, on a run of its own
+        (as ``_unhandled`` gives one). The notice names the workflow and the record by its key; what was wrong quotes the
+        record's values, so it stays in the track, for those who read them. One notice for each workflow and record while
+        it is open, however often the record changes. A type's own workflow that is walking the record already is no
+        failure to tell of."""
+        hub, wf = self.hub, w["workflow"]
+        actor, problems = self.automation_actor_for(wf), list(getattr(exc, "problems", None) or [])[:20]
+        seq = hub.track.append(actor, "trigger.failed", ref, cause=cause, data={
+            "workflow": wf.id, "version": w["row"]["version"], "event": wf.event, "error": str(exc),
+            **({"problems": problems} if problems and problems != [str(exc)] else {})})
+        try:
+            with hub.db:  # a savepoint: telling of it never fails the write
+                if (rt.workflow or {}).get("id") == wf.id and hub.db.runs.find_one(
+                        {"workflow_id": wf.id, "record": ref, "status": "running"}, fields=["id"]):
+                    return
+                told = hub.db.items.find({"kind": "notice", "status": {"$in": ["open", "claimed"]}, "output.about": ref},
+                                         fields=["run_id"])
+                if told and hub.db.runs.find_one({"_id": {"$in": [i["run_id"] for i in told]},
+                                                  "workflow_id": UNHANDLED_WORKFLOW, "ctx.event.workflow": wf.id},
+                                                 fields=["id"]):
+                    return
+                n = len(problems) or 1
+                run_id = home_run(hub, UNHANDLED_WORKFLOW, title=f"A workflow that did not start: {wf.title}",
+                                  started_by=actor["id"], cause=seq, record=ref,
+                                  ctx={"event": {"type": wf.event, "workflow": wf.id}})
+                self.alert({"id": run_id}, None,
+                           f"Urgent: \u201c{wf.title}\u201d did not start when the {schema.mid_sentence(rt.label)} "
+                           f"{hub.key_of(ref) or ref.split('/', 1)[1]} {self.CHANGED.get(change, 'was changed')} "
+                           f"({n} problem{'s' if n != 1 else ''}; the track says which). Do by hand what the workflow "
+                           f"was to do, and check its trigger and start form.",
+                           role=hub.organization.get("escalation_role"), cause=seq, priority="urgent", about=ref)
+        except Exception:  # noqa: BLE001 - the track has the failure
+            pass
 
     def _where_holds(self, wf, rec: dict) -> bool:
         try:

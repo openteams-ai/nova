@@ -262,13 +262,14 @@ padding:0 8px;min-width:24px;text-align:center}
 /* the Urgent band: first on Your work and on a chart, at every width */
 .urgent-band{border:1px solid var(--danger);border-left-width:4px;border-radius:var(--radius);background:var(--danger-bg);padding:8px 16px;margin:0 0 16px}
 .urgent-band h2{margin:4px 0 8px;color:var(--danger-fg);display:flex;align-items:center;gap:8px}
-.urgent-band .u-row{padding:8px 0;border-top:1px solid var(--border)}
-.urgent-band .u-row:first-child{border-top:0}
-.urgent-band .u-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
-.urgent-band .u-head form{margin-left:auto}
-.urgent-band .u-value{color:var(--fg)}
-.urgent-band .u-work{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:4px}
-.urgent-band .u-go{margin-left:auto}
+:is(.urgent-band,.late-line) .u-row{padding:8px 0;border-top:1px solid var(--border)}
+:is(.urgent-band,.late-line) .u-row:first-child{border-top:0}
+:is(.urgent-band,.late-line) .u-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+:is(.urgent-band,.late-line) .u-head form{margin-left:auto}
+:is(.urgent-band,.late-line) .u-value{color:var(--fg)}
+:is(.urgent-band,.late-line) .u-work{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:4px}
+:is(.urgent-band,.late-line) .u-go{margin-left:auto}
+.late-line{margin:0 0 16px}
 .lane.urgent{color:var(--danger-fg)}
 .run-now{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0}.run-now dt{font-weight:600;color:var(--subtle)}.run-now dd{margin:0}
 details.cancel-work>summary{list-style:none;cursor:pointer}details.cancel-work>summary::-webkit-details-marker{display:none}details.cancel-work[open]>summary{margin-bottom:8px}
@@ -527,14 +528,18 @@ ul.tree{list-style:none;padding:0;margin:0}
 ul.tree li{padding:4px 0 4px calc(var(--depth,0) * 20px);border-bottom:1px solid var(--border)}
 ul.tree li::before{content:"";display:inline-block;width:6px;height:6px;margin-right:8px;border-radius:1px;
   background:var(--border-bold);vertical-align:middle}
-/* a tree with columns: each row's name takes the room, its columns line up on the right, named once above them */
+/* a tree with columns: each row's name takes the room, its columns line up on the right, named once above them. A name is
+   never squeezed under 12rem: where the columns leave it less, every row is as wide as the widest needs, and the box scrolls */
+.tree-wrap{container-type:inline-size;margin:0}ul.tree.cols{min-width:min-content}
 ul.tree.cols li{display:flex;align-items:center;gap:8px}ul.tree.cols li::before{flex:none;margin-right:0}
-ul.tree.cols li>a{flex:1 1 auto;min-width:0}ul.tree.cols li>.key{flex:none}
+ul.tree.cols li>a{flex:1 1 auto;min-width:12rem}ul.tree.cols li>.key{flex:none}
 ul.tree.cols .tree-c{flex:none;width:9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--subtle)}
 ul.tree.cols li.tree-head{font-size:12px;font-weight:600;color:var(--subtle)}ul.tree.cols li.tree-head::before{visibility:hidden}
 ul.tree.cols li.tree-head>span:first-of-type{flex:1 1 auto}ul.tree.cols .tree-cs{display:contents}
-/* a phone: the name keeps the row's width to itself, its columns stack beneath it with their names said, never beside it */
-@media (max-width:640px){ul.tree.cols li{flex-wrap:wrap}ul.tree.cols li.tree-head{display:none}
+/* a narrow box (a phone, or a widget on part of a view's grid): the name keeps the row's width to itself, its columns stack
+   beneath it with their names said, never beside it, and each level is set in less, so a deep name has room too */
+@container (max-width:640px){ul.tree.cols{min-width:0}ul.tree.cols li{flex-wrap:wrap;padding-left:calc(var(--depth,0) * 12px)}
+  ul.tree.cols li.tree-head{display:none}
   ul.tree.cols li>a{flex:1 1 0;min-width:8rem;overflow-wrap:anywhere}
   ul.tree.cols .tree-cs{display:flex;flex:1 1 100%;flex-wrap:wrap;gap:0 12px;min-width:0;padding-left:14px;font-size:13px}
   ul.tree.cols .tree-c{flex:0 1 auto;width:auto;max-width:100%}
@@ -1274,6 +1279,7 @@ ICONS = {
     "access": '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
     "settings": '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1'
                 'M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+    "gate": '<path d="M4 21V6M20 21V6M4 10h16M4 16h16M9 10v6M15 10v6"/>',
     # one icon for one meaning: these keep the settings, the views, the filters and the charts from sharing a picture
     "organization": '<path d="M4 21V5l8-2v18"/><path d="M12 9h8v12"/><path d="M8 8h1M8 12h1M8 16h1M16 13h1M16 17h1"/>',
     "type": '<path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="9" cy="9" r="1.2"/>',
@@ -1864,7 +1870,10 @@ const MD = (() => {
 // address, ``take(row)`` what to do with the row picked (instead of the box and done), ``first`` the first
 // row is chosen as it opens (so Enter picks it), ``settle`` Enter pressed before the list has caught up with the
 // words waits for it and picks its first row (only when nothing at all is offered does ``done`` get the words as
-// typed), ``up`` the list opens above the box and ``plain`` the box is not made a combobox.
+// typed), ``up`` the list opens above the box and ``plain`` the box is not made a combobox. For a box that chooses from a list of
+// its own (``pickBox``): ``own(q)`` its rows for the words (none typed: all of them), shown at once as they are typed, the first
+// chosen; ``from(q)`` the address that finds more for them (null: nothing more is asked), ``found(records)`` their rows, put after its
+// own, and ``label`` what the list is called. Its list may be opened with nothing typed (``look``) and be given other rows (``show``).
 // The rows are in this order: the one the words name exactly (its key), the titles that start with the words, the
 // titles that have them elsewhere, then the rest (found by key or number, or by words in the body), each in the
 // order they were found.
@@ -1873,12 +1882,20 @@ const LINK_ASK = "Page title, or a record's key or number";
 function linkPicker(input, type, listId, words, done, opts) {
   opts = opts || {};
   const id = "link-menu-" + (++linkN);
-  const menu = el("ul", { class: "live-menu at-menu link-menu", role: "listbox", id, "aria-label": "Pages and records", hidden: true });
+  const menu = el("ul", { class: "live-menu at-menu link-menu", role: "listbox", id, "aria-label": opts.label || "Pages and records", hidden: true });
   const say = el("p", { class: "visually-hidden", "aria-live": "polite" });
   input.after(menu, say);
   if (getComputedStyle(input.parentNode).position === "static") input.parentNode.style.position = "relative";
   let on = false, idx = -1, rows = [], asked = 0, timer = 0, running = null;
-  function close() { menu.hidden = true; idx = -1; rows = []; input.removeAttribute("aria-activedescendant"); if (!opts.plain) input.setAttribute("aria-expanded", "false"); }
+  function close() {
+    if (opts.own) { asked++; clearTimeout(timer); timer = 0; }  // an answer still on its way does not open it again
+    menu.hidden = true; idx = -1; rows = []; input.removeAttribute("aria-activedescendant"); if (!opts.plain) input.setAttribute("aria-expanded", "false");
+  }
+  function show(list, note) {  // the rows of a box with a list of its own: the row the keys are on stays so as more are found
+    const was = rows[idx] && rows[idx].target;
+    rows = list; idx = rows.length ? Math.max(0, rows.findIndex((r) => r.target === was)) : -1;
+    draw(note || (rows.length ? "" : "Nothing found."));
+  }
   const pages = (q) => {
     const list = listId ? document.getElementById(listId) : null, low = q.toLowerCase();
     return list ? [...list.options].map((o) => o.value).filter((t) => t.toLowerCase().includes(low)).slice(0, 6)
@@ -1886,14 +1903,18 @@ function linkPicker(input, type, listId, words, done, opts) {
   };
   async function look() {
     const q = opts.query ? opts.query() : input.value.trim(), n = ++asked;
-    if (!on || q == null || q.length < 2) { close(); return; }
+    if (!on || q == null || (q.length < 2 && !opts.own)) { close(); return; }
+    const ask = opts.own ? opts.from(q)
+      : "/api/links/suggest?type=" + encodeURIComponent(type || "") + "&q=" + encodeURIComponent(q) + (opts.params ? opts.params() : "");
+    if (opts.own) show(opts.own(q), ask ? "Searching…" : "");
+    if (!ask) return;
     let got = { records: [] };
     try {
-      const r = await fetch("/api/links/suggest?type=" + encodeURIComponent(type || "") + "&q=" + encodeURIComponent(q) + (opts.params ? opts.params() : ""),
-        { credentials: "same-origin" });
+      const r = await fetch(ask, { credentials: "same-origin" });
       if (r.ok) got = await r.json();
     } catch (_) { /* the pages are still offered */ }
     if (n !== asked || !on) return;
+    if (opts.own) { show(opts.own(q).concat(opts.found(got.records || []))); return; }
     const own = pages(q), seen = new Set(own.map((r) => r.target));
     const low = q.toLowerCase();
     const rank = (r) => { const w = String(r.words || "").toLowerCase();
@@ -1903,17 +1924,25 @@ function linkPicker(input, type, listId, words, done, opts) {
     if (!rows.length) { close(); return; }
     idx = opts.first ? 0 : -1; draw();
   }
-  function draw() {
+  function draw(note) {
     menu.replaceChildren(...rows.map((r, i) => el("li", { role: "option", id: id + "-" + i,
       "aria-selected": i === idx ? "true" : "false", onmousedown: (ev) => { ev.preventDefault(); idx = i; pick(); } },
-      el("b", {}, r.words), r.about ? el("small", { class: "muted at-why" }, r.about) : "")));
+      el("b", {}, r.words), r.about ? el("small", { class: "muted at-why" }, r.about) : "")),
+      ...(note ? [el("li", { role: "option", "aria-disabled": "true", "aria-selected": "false", class: "off", onmousedown: (ev) => ev.preventDefault() }, note)] : []));
+    if (opts.own && menu.hidden) {  // it opens where there is room for it, and stays there while it is open
+      const at = input.getBoundingClientRect(), below = innerHeight - at.bottom;
+      opts.up = below < 280 && at.top > below;
+    }
     menu.hidden = false;
+    const at = menu.children[idx];  // a list longer than its box is scrolled to the row the keys are on
+    if (at && at.offsetTop < menu.scrollTop) menu.scrollTop = at.offsetTop;
+    else if (at && at.offsetTop + at.offsetHeight > menu.scrollTop + menu.clientHeight) menu.scrollTop = at.offsetTop + at.offsetHeight - menu.clientHeight;
     if (opts.up) { menu.style.top = "auto"; menu.style.bottom = (input.parentNode.clientHeight - input.offsetTop + 2) + "px"; }
     else { menu.style.top = (input.offsetTop + input.offsetHeight + 2) + "px"; menu.style.bottom = ""; }
     menu.style.left = input.offsetLeft + "px";
     if (!opts.plain) input.setAttribute("aria-expanded", "true");
     if (idx >= 0) input.setAttribute("aria-activedescendant", id + "-" + idx); else input.removeAttribute("aria-activedescendant");
-    say.textContent = idx >= 0 ? rows[idx].words + (rows[idx].about ? ", " + rows[idx].about : "")
+    say.textContent = idx >= 0 ? rows[idx].words + (rows[idx].about ? ", " + rows[idx].about : "") : note ? note
       : rows.length + (rows.length === 1 ? " page or record" : " pages and records") + ": the arrow keys go through them.";
   }
   function pick() {
@@ -1929,8 +1958,11 @@ function linkPicker(input, type, listId, words, done, opts) {
   else { input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list"); input.setAttribute("aria-expanded", "false"); }
   input.setAttribute("aria-controls", id);
   const run = () => { timer = 0; const p = look(); running = p; p.then(() => { if (running === p) running = null; }); return p; };
-  input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(run, 150); });
-  input.addEventListener("blur", () => setTimeout(close, 150));
+  input.addEventListener("input", () => {
+    if (opts.own && on) { asked++; const q = input.value.trim(); show(opts.own(q), opts.from(q) ? "Searching…" : ""); }
+    clearTimeout(timer); timer = setTimeout(run, 150);
+  });
+  input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) close(); }, 150));
   input.addEventListener("keydown", (ev) => {
     if (opts.settle && ev.key === "Enter" && on && (timer || running)) {  // the list is still catching up with what was typed
       ev.preventDefault(); ev.stopImmediatePropagation();
@@ -1939,14 +1971,106 @@ function linkPicker(input, type, listId, words, done, opts) {
       return;
     }
     if (menu.hidden) return;
-    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+    if ((ev.key === "ArrowDown" || ev.key === "ArrowUp") && rows.length) {
       idx = ev.key === "ArrowDown" ? (idx + 1) % rows.length : (idx <= 0 ? rows.length - 1 : idx - 1); draw();
     } else if (ev.key === "Enter" && idx >= 0) { pick(); }
     else if (ev.key === "Escape") { close(); }
     else return;
     ev.preventDefault(); ev.stopImmediatePropagation();
   }, true);
-  return { open(yes) { on = yes; asked++; clearTimeout(timer); timer = 0; running = null; close(); } };  // the box asks for a page or record only while yes
+  return { open(yes) { on = yes; asked++; clearTimeout(timer); timer = 0; running = null; close(); },  // the box asks for a page or record only while yes
+    look: run, show, get shown() { return !menu.hidden; } };
+}
+
+// ---- choosing from a long list (skills, what a step or an agent reads): a box that searches as words are typed, a dropdown of
+// what matches, and what is chosen above it as chips, each with a button that takes it off. Down (or a click) opens the list, the
+// arrow keys go through it, Enter takes the row, Escape closes it, and Backspace in the empty box takes the last chip off.
+// ``o``: ``label``, ``hint()`` (what the empty box says), ``help``, ``k`` (its data-k), ``options()`` the things there are, each
+// ``{title, about, find, reach}``: ``find`` more words it is found by, ``reach`` how it may be taken, each ``{value, words}`` (with
+// more than one the list asks which); ``url`` the address that finds more (``?q=``: ``{records}``), or none; ``chosen()`` what is
+// chosen, ``[{value, words, note}]``; ``add(way)`` and ``drop(value)`` change it (for a box that holds one, ``add`` puts it in the
+// place of the other).
+let pickN = 0;
+function pickBox(o) {
+  const id = "pick-" + (++pickN), helpId = o.help ? id + "-help" : null;
+  const input = el("input", { type: "text", id, autocomplete: "off", spellcheck: "false", "aria-describedby": helpId });
+  const chips = el("ul", { class: "pick-chips", "aria-label": "Chosen: " + o.label });
+  const said = el("p", { class: "visually-hidden", role: "status" });
+  const box = el("div", { class: "pick", "data-k": o.k }, el("label", { for: id }, o.label), chips, el("div", { class: "pick-in" }, input),
+    o.help ? el("small", { class: "help", id: helpId }, o.help) : null, said);
+  const row = (x) => ({ target: x.reach[0].value, words: x.title, about: x.about || "", ways: x.reach });
+  const free = (list) => { const on = new Set(o.chosen().map((c) => c.value)); return list.filter((x) => !x.reach.some((w) => on.has(w.value))); };
+  const own = (q) => {
+    const low = q.toLowerCase(), all = low.split(/\s+/).filter(Boolean), starts = (x) => low && x.title.toLowerCase().startsWith(low);
+    const got = free(o.options()).filter((x) => { const t = (x.title + " " + (x.find || "")).toLowerCase(); return all.every((w) => t.includes(w)); });
+    return got.filter(starts).concat(got.filter((x) => !starts(x))).map(row);
+  };
+  const picker = linkPicker(input, "", "", {}, null, { label: o.label, own, found: (list) => free(list).map(row),
+    from: (q) => (o.url && q.length >= 2 ? o.url + "?q=" + encodeURIComponent(q) : null),
+    take: (r) => {
+      if (r.ways && r.ways.length > 1) { picker.show(r.ways.map((w) => ({ target: w.value, words: w.words, way: w }))); return; }
+      const way = r.way || r.ways[0];
+      input.value = "";
+      o.add(way); draw();
+      said.textContent = way.words + ": chosen.";
+    } });
+  picker.open(true);
+  function drop(c) { o.drop(c.value); draw(); input.focus(); said.textContent = c.words + ": taken off."; }
+  function draw() {
+    const now = o.chosen();
+    chips.replaceChildren(...now.map((c) => el("li", { class: "chip on" }, el("span", {}, c.words, c.note ? el("small", {}, c.note) : null),
+      el("button", { type: "button", class: "subtle", "aria-label": "Take off " + c.words, title: "Take off", onclick: () => drop(c) }, "×"))));
+    chips.hidden = !now.length;
+    input.placeholder = o.hint ? o.hint() : "Search";
+  }
+  input.addEventListener("click", () => { if (!picker.shown) picker.look(); });
+  input.addEventListener("blur", () => { input.value = ""; });  // words nothing was chosen for do not stay as if they were a choice
+  input.addEventListener("keydown", (ev) => {  // (the list's own keys, while it is open, do not come here)
+    if (ev.key === "Enter") { ev.preventDefault(); if (!picker.shown) picker.look(); }   // it never sends the form
+    else if (ev.key === "ArrowDown" && !picker.shown) { ev.preventDefault(); picker.look(); }
+    else if (ev.key === "Backspace" && !input.value) { const now = o.chosen(); if (now.length) { ev.preventDefault(); drop(now[now.length - 1]); } }
+  });
+  draw();
+  return box;
+}
+
+// The same control over a form's own controls ([data-pick-list]: what it is called): each [data-pick-row] is one thing to choose, a box to
+// tick (with, for some, a second one that narrows it: data-words) or a list of its versions. They stay in the form, out of sight,
+// and are what it posts, so without this script the form is what it was. data-pick-url finds more things, each chosen one posted as
+// data-pick-add.
+function pickLists(root) {
+  root.querySelectorAll("[data-pick-list]").forEach((from) => {
+    if (from.dataset.ready) return;
+    from.dataset.ready = "1";
+    const things = [...from.querySelectorAll("[data-pick-row]")].map((row) => {
+      const list = row.querySelector("select"), [main, only] = row.querySelectorAll("input[type=checkbox]"), title = row.dataset.pickRow;
+      const ways = list ? [...list.options].filter((x) => x.value).map((x) => ({ words: title + ", " + x.text.charAt(0).toLowerCase() + x.text.slice(1),
+          is: () => list.value === x.value, put: (on) => { list.value = on ? x.value : ""; } }))
+        : [{ words: title, is: () => main.checked && !(only && only.checked), put: (on) => { main.checked = on; if (only) only.checked = false; } },
+          ...(only ? [{ words: only.dataset.words, is: () => main.checked && only.checked, put: (on) => { main.checked = only.checked = on; } }] : [])];
+      return { title, about: row.dataset.pickAbout || "", find: row.dataset.pickAbout || "", reach: ways };
+    });
+    const ways = things.flatMap((x) => x.reach);
+    ways.forEach((w, i) => { w.value = "own:" + i; });
+    const changed = () => from.dispatchEvent(new Event("change", { bubbles: true }));
+    const added = [];   // what the search found and was chosen: {value, words, input}
+    from.hidden = true;
+    from.after(pickBox({ label: from.dataset.pickList, hint: () => from.dataset.pickHint, url: from.dataset.pickUrl, options: () => things,
+      chosen: () => ways.filter((w) => w.is()).concat(added),
+      add: (w) => {
+        if (w.put) w.put(true);
+        else {
+          const input = el("input", { type: "hidden", name: from.dataset.pickAdd, value: w.value });
+          from.append(input); added.push({ value: w.value, words: w.words, input });
+        }
+        changed();
+      },
+      drop: (v) => {
+        const w = ways.find((x) => x.value === v), at = added.findIndex((x) => x.value === v);
+        if (w) w.put(false); else if (at >= 0) added.splice(at, 1)[0].input.remove();
+        changed();
+      } }));
+  });
 }
 
 // A link to a page or record put in at the caret. It is given to the browser without ``contenteditable="false"``:
@@ -2232,6 +2356,7 @@ function editor(root, boot) {
   phone.addEventListener("change", fold); fold();
   let wf = boot.data ? norm(boot.data) : null;
   let words = boot.words || {};  // each condition, in words (the hub says them)
+  const sourceWords = Object.assign({}, boot.source_words);  // each source a step names, in words
   let sel = null;  // what the panel edits: { type: "start" | "state" | "work" | "edge" | "do", obj, owner }
   let tab = wf ? "visual" : "toml", lastSent = null, lastRes = null, timer = null, checking = 0;
   let sayers = [];  // the panel's "reads as" lines, refreshed when the hub says the conditions
@@ -2587,7 +2712,8 @@ function editor(root, boot) {
   }
   function restart() { past = wf ? [{ json: JSON.stringify(wf) }] : []; at = 0; typing = null; tools(); }
   function record() {
-    const json = JSON.stringify(wf), field = isTyping(document.activeElement) ? document.activeElement : null;
+    const on = document.activeElement, json = JSON.stringify(wf);
+    const field = isTyping(on) && !on.matches("[role=combobox]") ? on : null;  // each thing picked is a step of its own
     if (field) say("");
     if (!past.length || json === past[at].json) return;
     const entry = { json, sel: pathOf(sel), was: shown };
@@ -2632,6 +2758,7 @@ function editor(root, boot) {
       lastRes = res;
       let fresh = Object.keys(res.words || {}).some((c) => words[c] !== res.words[c]);
       words = Object.assign({}, words, res.words || {});
+      Object.assign(sourceWords, res.source_words || {});
       if (Array.isArray(res.agent_work) && (res.ok || res.agent_work.length)) {
         const now = new Set(res.agent_work);
         if (!agentWork || now.size !== agentWork.size || [...now].some((x) => !agentWork.has(x))) { agentWork = now; fresh = true; }
@@ -2651,7 +2778,7 @@ function editor(root, boot) {
     if (now.obj) choose(now.type, now.obj, now.owner); else choose(null);
     const card = marked && graph && graph.focus(marked) ? canvas.querySelector(`[data-pick="${CSS.escape(marked)}"]`) : null;
     if (card) card.scrollIntoView({ block: "nearest" });
-    const spot = where.param ? `[data-param="${CSS.escape(where.param)}"]` : where.field ? `[data-k="${CSS.escape(where.field)}"]` : null;
+    const spot = where.param ? `[data-param="${CSS.escape(where.param)}"]` : where.field ? `[data-k~="${CSS.escape(where.field)}"]` : null;
     const ctl = spot && panel.querySelector(`${spot} :is(input:not([disabled]), select, textarea)`);
     if (!ctl) return focusHeading(false);
     ctl.focus({ preventScroll: true });
@@ -2693,8 +2820,10 @@ function editor(root, boot) {
     const attrs = { value: obj[k] === undefined || obj[k] === null ? "" : String(obj[k]), placeholder: o.placeholder || "",
       oninput: (ev) => { obj[k] = o.number ? (ev.target.value === "" ? undefined : Number(ev.target.value)) : ev.target.value; changed(false); } };
     if (o.onchange) { delete attrs.oninput; attrs.onchange = (ev) => o.onchange(ev.target.value); }
+    const known = o.offers ? el("datalist", { id: "wf-offers-" + k }) : null;  // what it may be: offered, not the only words taken
+    if (known) Object.assign(attrs, { list: known.id, onfocus: () => known.replaceChildren(...o.offers().map(([v, t]) => el("option", { value: v }, t))) });
     const ctl = o.area ? el("textarea", Object.assign({ rows: o.rows || 3 }, attrs)) : el("input", Object.assign({ type: o.number ? "number" : "text" }, attrs));
-    return el("label", { "data-k": k }, label, ctl, o.help ? el("small", {}, o.help) : null, o.says ? saysLine(obj, k) : null);
+    return el("label", { "data-k": k }, label, ctl, known, o.help ? el("small", {}, o.help) : null, o.says ? saysLine(obj, k) : null);
   }
   function saysLine(obj, k) {  // a condition, in words, under the box it is typed in
     const get = () => (obj[k] ? "Reads as: " + said(obj[k]) : "");
@@ -2719,6 +2848,43 @@ function editor(root, boot) {
         changed(false); } }), t)) : el("span", { class: "muted" }, o.none || "none"));
     return el("label", { "data-k": k }, label, box, o.help ? el("small", {}, o.help) : null);
   }
+  // What a piece of work reads: its ``context`` (given with it, whoever does it) and, for a task an agent may do, its ``sources`` (the
+  // records, spaces and types its agent searches). One box finds both, and each choice goes in the list it belongs to.
+  const sourceId = (x) => (typeof x === "string" ? x.trim() : `${x.kind}:${x.kind === "type" ? x.type : x.ref}${x.in_use ? "@in_use" : ""}`);
+  function readsBox(s, given, searches) {
+    const isGiven = new Map(given), types = searches ? cat.sources || [] : [];
+    types.forEach((t) => t.reach.forEach((w) => { sourceWords[w.value] = w.words; }));
+    const options = given.map(([v, t]) => ({ title: t, about: "given with the work", reach: [{ value: v, words: t }] }))
+      .concat(types.map((t) => ({ title: t.title, about: "every one, searched by its agent", reach: t.reach })));
+    return pickBox({ label: "Context", k: "context sources", options: () => options, url: searches ? "/api/sources/suggest" : null,
+      hint: () => (searches ? "Search, or find any record or space" : "Search what it may read"),
+      help: "access classes travel with data: whoever takes this work must be allowed to read all of it. To pass one field only, type it below."
+        + (searches ? " A record, all that is kept in one, or a type is searched and read by the agent that does the work." : ""),
+      chosen: () => (s.context || []).filter((c) => isGiven.has(c)).map((c) => ({ value: c, words: isGiven.get(c) }))
+        .concat((s.sources || []).map((x) => ({ value: sourceId(x), words: sourceWords[sourceId(x)] || sourceId(x), note: "searched" }))),
+      add: (way) => {
+        if (isGiven.has(way.value)) {
+          const now = new Set(s.context || []).add(way.value);
+          s.context = given.map(([v]) => v).filter((v) => now.has(v)).concat([...now].filter((v) => !isGiven.has(v)));
+        } else {
+          sourceWords[way.value] = way.words;
+          s.sources = (s.sources || []).concat(way.value);
+          if (s._sources_for) { s.sources_for = s._sources_for; delete s._sources_for; }
+        }
+        changed(false);
+      },
+      drop: (v) => {
+        if (isGiven.has(v)) s.context = (s.context || []).filter((c) => c !== v);
+        else {
+          s.sources = (s.sources || []).filter((x) => sourceId(x) !== v);
+          if (!s.sources.length) {  // whom they are searched for says nothing without one: kept aside for the next one chosen
+            delete s.sources;
+            if (s.sources_for) { s._sources_for = s.sources_for; delete s.sources_for; }
+          }
+        }
+        changed(false);
+      } });
+  }
   function csv(label, obj, k, o) {
     o = o || {};
     return el("label", {}, label, el("input", { type: "text", value: (obj[k] || []).join(", "), placeholder: o.placeholder || "",
@@ -2730,7 +2896,7 @@ function editor(root, boot) {
       onchange: (ev) => { obj[k] = ev.target.checked; changed(!!(o && o.rebuild)); } }), label);
   }
   const TYPES = ["string", "text", "number", "decimal", "boolean", "choice", "list", "date", "datetime", "member"];
-  function fieldsEditor(obj, k, title, help) {
+  function fieldsEditor(obj, k, title, help, gone) {  // gone: told the name of a field that is removed
     const wrap = el("div");
     function draw() {
       wrap.textContent = "";
@@ -2755,7 +2921,7 @@ function editor(root, boot) {
               oninput: (ev) => { const n = parseInt(ev.target.value, 10); if (n >= 0 && n <= 10) { f.scale = n; changed(false); } } })
               : null)),
         el("td", {}, el("button", { type: "button", class: "subtle", title: "remove", "aria-label": "remove field",
-          onclick: () => { obj[k].splice(i, 1); changed(false); draw(); } }, "×"))));
+          onclick: () => { obj[k].splice(i, 1); if (gone) gone(f.name); changed(false); draw(); } }, "×"))));
       wrap.append(el("table", { class: "ed-fields" },
         rows.length ? el("tr", {}, el("th", {}, "Name"), el("th", {}, "Type"), el("th", {}, "Req."), el("th", {}, "Label / choices"), el("th")) : null,
         rows),
@@ -2972,6 +3138,11 @@ function editor(root, boot) {
       .map((t) => [t.id, t.about || t.label]);   // the server writes the phrase ("a booking", "a work order"): one rule for the article
     if (wf.record && !types.some(([v]) => v === wf.record)) types.push([wf.record, human(wf.record).toLowerCase()]);   // not offered here: named without an article
     return types;
+  }
+  function recordEvents() {  // what happens to a record of the type the workflow is about, as ``trigger.event`` says it
+    const about = (aboutOptions().find(([v]) => v === wf.record) || [])[1];
+    return about ? [["created", "is made"], ["updated", "is changed"], ["transitioned", "moves to another state"], ["signed", "is signed"]]
+      .map(([k, words]) => ["record." + k + ":" + wf.record, about + " " + words]) : [];
   }
   function focusHeading(still) {
     const h = panel.querySelector("h2");
@@ -3225,11 +3396,15 @@ function editor(root, boot) {
         text("Give up after", s, "timeout", { placeholder: "e.g. 2d", help: "with Until only: then it ends as timed out, which a way out's condition can read" })));
     }
     if (kind === "task" || kind === "gate") {
-      const skills = Object.values(cat.skills).map((k) => [k.id, k.title]);
+      const skills = Object.values(cat.skills).map((k) => ({ title: k.title, about: k.id, find: k.id, reach: [{ value: k.id, words: k.title }] }))
+        .sort((a, b) => a.title.localeCompare(b.title));
       put(el("fieldset", {}, el("legend", {}, "Who may do it"),
         select("Risk", s, "risk", [["low", "low: an agent's work goes ahead"], ["medium", "medium: goes ahead, the owner is told"],
           ["high", "high: held until the owner approves"]], {}),
-        blk ? null : select("Agent skill", s, "skill", skills, { blank: "none: people only", help: "an agent can take the work only with a skill it has" }),
+        blk ? null : pickBox({ label: "Agent skill", k: "skill", hint: () => (s.skill ? "Search for another skill" : "None: people only. Search skills"),
+          help: "an agent can take the work only with a skill it has", options: () => skills,
+          chosen: () => (s.skill ? [{ value: s.skill, words: (cat.skills[s.skill] || { title: s.skill }).title }] : []),
+          add: (way) => { s.skill = way.value; changed(false); }, drop: () => { s.skill = undefined; changed(false); } }),
         kind === "task" ? bool("People only, never an agent", s, "persons_only", { rebuild: false }) : null,
         checks("Not by whoever did", s, "not_by", others.map((o) => [o.id, stepTitle(o)]).concat([["run", "started this work"], ["record.editors", "wrote or changed its record"]]), { none: "no other work" })));
     }
@@ -3258,7 +3433,7 @@ function editor(root, boot) {
       const ctxOpts = [...cat.data_classes.map((d) => ["record:" + d.id, d.name + " records"]), ["input", "what the starter gave"],
         ...cat.providers.map((p) => ["provider:" + p, p]), ...others.map((o) => [o.id, "answers of " + stepTitle(o)])];
       put(el("fieldset", {}, el("legend", {}, "What it reads"),
-        checks("Context", s, "context", ctxOpts, { help: "access classes travel with data: whoever takes this work must be allowed to read all of it. To pass one field only, type it below." }),
+        readsBox(s, ctxOpts, kind === "task" && !blk),
         csv("Single fields", { get v() { return (s.context || []).filter((c) => !ctxOpts.some(([v]) => v === c)); },
           set v(x) { s.context = (s.context || []).filter((c) => ctxOpts.some(([v]) => v === c)).concat(x); } }, "v",
           { placeholder: "e.g. edit.reference_codes" })));
@@ -3286,6 +3461,11 @@ function editor(root, boot) {
     }
     put(removeButton(type === "do" ? "Remove automation" : "Remove work"));
   }
+  function notRead(name) {  // a start field was removed: no work reads it any more
+    if (!name || (wf.input || []).some((f) => f.name === name)) return;
+    const was = "input." + name;
+    for (const s of allSteps()) if (Array.isArray(s.context)) s.context = s.context.filter((c) => c !== was && !c.startsWith(was + "."));
+  }
   function deadlineOf() {  // [deadline] only once something is in it
     const get = (k) => (wf.deadline || {})[k];
     const set = (k, v) => { wf.deadline = Object.assign({}, wf.deadline, { [k]: v || undefined });
@@ -3303,12 +3483,13 @@ function editor(root, boot) {
       text("Summary", wf, "summary", { area: true, rows: 3 }),
       el("fieldset", {}, el("legend", {}, "How it starts"),
         el("p", { class: "muted" }, "Who may start it by hand: the workflow's Access tab."),
-        text("Or when this event happens", wf.trigger, "event", { placeholder: "e.g. order.received" }),
+        text("Or when this event happens", wf.trigger, "event", { placeholder: "e.g. order.received", offers: recordEvents,
+          help: "an event of the record it is about, offered here, or one sent from outside. Nobody fills in the start form then: it takes the record's fields of the same name" }),
         text("Or on a schedule", wf.trigger, "schedule", { placeholder: "e.g. weekdays 07:00", help: "hourly, every 15m, daily 07:00, weekdays 07:00, weekly mon,wed,fri 08:00, monthly 1 09:00 or monthly last 17:00" })),
       el("fieldset", {}, el("legend", {}, "Deadline"),
         text("Done within", deadlineOf(), "within", { placeholder: "e.g. 5d", help: "a run still open after this is flagged, once" }),
         select("Then tell", deadlineOf(), "escalate_to", roles, { blank: "the organization's escalation group" })),
-      fieldsEditor(wf, "input", "What the starter gives"),
+      fieldsEditor(wf, "input", "What the starter gives", "", notRead),
       el("p", { class: "muted" }, "Select a state, its work or a way out on the left to change it, or add a state."));
   }
 
@@ -3408,6 +3589,38 @@ function editor(root, boot) {
     showProblems(boot.problems, null, boot.places, boot.unnamed);
     lastSent = JSON.stringify(tab === "toml" || !wf ? { source: tomlBox.value } : { model: wf });
   } else check();
+}
+
+// Where the page goes once something posted from it was done (``go``: the server's X-Redirect). The page the person is
+// on already is drawn again as they left it, how far down it they are included; after a move, on the tab they had open too.
+const MOVES = /[/](?:move|complete|decide)$/;
+function onward(go, moved) {
+  const to = new URL(NovaPfx.url(go), location.href);
+  if (to.pathname === location.pathname && (to.search === location.search || (moved && !to.search))) { location.reload(); return; }
+  to.hash = "";
+  NovaPfx.go(to.href);
+}
+// A move that asks for nothing (a form marked data-quick, a button of a record's workflow strip) is made on the press, from
+// where the person is. Why the server refused it comes in the dialog over the page, with what it asks for when it asks for
+// something after all. Without the script the form posts as any other.
+function quickMoves(modal) {
+  document.addEventListener("submit", async (ev) => {
+    const f = ev.target;
+    if (!(f instanceof HTMLFormElement) || !f.hasAttribute("data-quick") || ev.defaultPrevented) return;
+    ev.preventDefault();
+    f.dataset.posted = "1";  // busy until the answer is here
+    let res, text;
+    try {
+      res = await fetch(f.action, { method: "POST", body: new URLSearchParams(new FormData(f)), credentials: "same-origin",
+        headers: { "X-Modal": "1" } });
+      text = await res.text();
+    } catch (e) { f.submit(); return; }  // no answer from here: the plain form says what happened
+    const go = res.headers.get("X-Redirect");
+    if (go) { onward(go, true); return; }
+    freeForm(f);
+    const got = modal.extract(text);
+    modal.show(got.html || "<p>That did not work.</p>", got.title, true, true);
+  });
 }
 
 // A form in a dialog over the page, like Create in an issue tracker: a link marked data-modal loads its page and
@@ -3705,7 +3918,7 @@ function formModal() {
       const data = new URLSearchParams(new FormData(f, ev.submitter || undefined));
       const res = await fetch(f.action, { method: "POST", body: data, credentials: "same-origin", headers: { "X-Modal": "1" } });
       const go = res.headers && res.headers.get("X-Redirect");  // done: where to go next, not sent there (the page is drawn once, by the browser)
-      if (res.ok && go) { dirty = false; const u = new URL(NovaPfx.url(go), location.href); u.hash = ""; NovaPfx.go(u.href); return; }
+      if (res.ok && go) { dirty = false; onward(go, MOVES.test(new URL(f.action, location.href).pathname)); return; }
       if (res.ok && res.redirected) { dirty = false; NovaPfx.go(res.url); return; }
       const text = await res.text();
       if (res.ok && text.indexOf("data-modal-stay") >= 0) {  // what to tell the caller now: shown, not reloaded away
@@ -3743,6 +3956,7 @@ function formModal() {
 // move, and the board is then redrawn from the server. A refusal puts the card back and says why in the dialog. A
 // move that asks for fields or a comment opens its screen in the dialog instead. Mouse: native drag and drop; touch
 // and pen: press and hold, then drag.
+const ASKS = /[/](?:move|answer|decide|delete)$/;  // the dialogs a move opens when it asks for something
 function boards(modal) {
   const live = el("div", { class: "visually-hidden", role: "status", "aria-live": "polite" });
   document.body.appendChild(live);
@@ -3767,7 +3981,11 @@ function boards(modal) {
     const doc = new DOMParser().parseFromString(text, "text/html");
     const fresh = doc.querySelectorAll("main .board"), mine = document.querySelectorAll("main .board");
     if (fresh.length !== mine.length) return false;
-    mine.forEach((b, i) => b.replaceWith(document.adoptNode(fresh[i])));
+    mine.forEach((b, i) => {
+      const at = b.scrollLeft, now = document.adoptNode(fresh[i]);
+      b.replaceWith(now);
+      now.scrollLeft = at;  // a wide board stays where it was scrolled to
+    });
     return true;
   }
   function count(col, by, inHead) {  // a column with a limit says "4 of 3" and that it is over, as the server does; a card still goes in
@@ -3797,6 +4015,12 @@ function boards(modal) {
     if (target) { target.appendChild(card); count(target, 1); count(home, -1); }
     card.classList.add("pending"); card.setAttribute("aria-busy", "true");
     live.textContent = "Moving…";
+    const stay = () => {
+      if (target) { count(target, -1); count(home, 1); }
+      from.insertBefore(card, next);
+      card.classList.remove("pending"); card.removeAttribute("aria-busy");
+      live.textContent = "Not moved.";
+    };
     const data = new URLSearchParams(new FormData(form));
     data.set("to", to);
     let res = null, text = "";
@@ -3806,6 +4030,11 @@ function boards(modal) {
     } catch (e) { res = null; }
     if (res && res.ok) {
       const at = new URL(res.url, location.href);
+      if (ASKS.test(at.pathname)) {  // it asks for something since the board was drawn: its dialog, the card where it was
+        stay();
+        modal.open(at.pathname + at.search, m.label, here);
+        return;
+      }
       if (at.pathname !== location.pathname) { NovaPfx.go(res.url); return; }
       if (!redraw(text)) { location.reload(); return; }
       live.textContent = "Moved to " + (m.label || to).replace(/…$/, "") + ".";
@@ -3813,11 +4042,7 @@ function boards(modal) {
       if (again && viaKeys) (again.querySelector("select") || again.querySelector("a") || again).focus();
       return;
     }
-    // refused, or no answer: back where it was, and why
-    if (target) { count(target, -1); count(home, 1); }
-    from.insertBefore(card, next);
-    card.classList.remove("pending"); card.removeAttribute("aria-busy");
-    live.textContent = "Not moved.";
+    stay();  // refused, or no answer: back where it was, and why
     if (!res) { form.submit(); return; }  // no answer from here: the plain form says what happened
     const got = modal.extract(text);
     modal.show(got.html || "<p>That did not work.</p>", "Not moved", true, true);
@@ -4051,7 +4276,7 @@ function ranked(modal) {
   document.addEventListener("pointerdown", (ev) => {
     if (ev.pointerType === "mouse" || press) return;
     const card = ev.target.closest && ev.target.closest("[data-ranked] [data-place]");
-    if (!card || card.dataset.moves || ev.target.closest("a,button,select,input")) return;
+    if (!card || card.dataset.moves || ev.target.closest("a,button,select,input,textarea,.ip-open")) return;
     press = { card, x: ev.clientX, y: ev.clientY, on: false, ghost: null, id: ev.pointerId };
     press.timer = setTimeout(() => {
       if (!press) return;
@@ -4111,8 +4336,8 @@ function ranked(modal) {
 }
 
 // The parts of a record's page that keep themselves current while something is going on that no one here is doing:
-// what its latest move set going (#activity, RecordWork._activity_html) and its History (#journey,
-// JourneyPages._journey_html). Each says where it alone is fetched from (data-live). It is fetched again every 4 s
+// what its latest move set going (#activity, RecordWork._activity_html) and its History (#journey, by stage,
+// JourneyPages._journey_html; #changes, the list, HistoryPages._history_changes). Each says where it alone is fetched from (data-live). It is fetched again every 4 s
 // (every 1.5 s while a job is in the queue or under way: data-busy; every 15 s after two minutes; only while the tab
 // is shown) and swapped when its ETag changes, saying what changed in a polite live region; what the reader opened or
 // closed stays so. It stops when the section comes back without data-live, or after ten minutes with nothing new.
@@ -4125,11 +4350,12 @@ function liveSections(root) {
   const say = el("div", { class: "visually-hidden", role: "status", "aria-live": "polite" });
   document.body.appendChild(say);
   const words = (n) => (n.textContent || "").replace(/\s+/g, " ").trim();
-  // a line's words, without an agent's thinking under it: that is followed, not read out
-  const lines = (n) => [...n.querySelectorAll("li")].map((li) => {
-    if (!li.querySelector(".jr-think")) return words(li);
+  // a line's words (a row of the list of changes is one), without an agent's thinking or a long difference under it: that is
+  // followed or opened, not read out
+  const lines = (n) => [...n.querySelectorAll("li, .history-table tbody tr")].filter((x) => !x.closest(".hist-ran")).map((li) => {
+    if (!li.querySelector(".jr-think, .hist-diff")) return words(li);
     const c = li.cloneNode(true);
-    c.querySelectorAll(".jr-think").forEach((x) => x.remove());
+    c.querySelectorAll(".jr-think, .hist-diff").forEach((x) => x.remove());
     return words(c);
   });
   const thought = (n) => [...n.querySelectorAll(".jr-think-text")].map((x) => x.textContent.length).join(",");
@@ -4633,6 +4859,7 @@ function wire(root) {
   formTabs(root);
   kindFields(root);
   slotPickers(root);
+  pickLists(root);
   grids(root);
   graphs(root);
   // a workflow's page and its proposed versions: the graph read only, each part opening its details
@@ -4642,12 +4869,13 @@ function wire(root) {
   });
 }
 
-window.PH = { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick, wire };  // for the live editor's script, which follows
+window.PH = { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick, wire, freeForm, dialog: () => modal };  // for the scripts that follow
 document.addEventListener("DOMContentLoaded", () => {
   wideTables();
   document.querySelectorAll(".avatar-menu").forEach(avatarMenu);
   document.querySelectorAll(".top form.search").forEach(searchSuggest);
   modal = formModal();
+  quickMoves(modal);
   wire(document);
   redrawOnSave();
   docFocus();
@@ -6302,6 +6530,16 @@ border-radius:var(--radius);box-shadow:var(--shadow-overlay)}
 .c-sug .c-change{margin:4px 0}
 /* a thread stored on a file reads as a comment on the record, with a muted line naming the file */
 ul.threads li.thread{padding:8px 10px}.c-on-file{margin:0 0 4px;font-size:12px}
+/* a search and a dropdown over a long list (pickBox): the chips chosen, then the box, its list under it */
+.pick{flex:1 1 100%;min-width:0;max-width:640px;margin:12px 0 0}.pick-from+.pick{margin-top:0}
+.pick>label,fieldset.choices .pick>label{display:block;margin:0;font-weight:600;font-size:12px;line-height:16px;color:var(--subtle)}
+.pick>small.help{display:block;font-size:12px;line-height:16px;color:var(--subtlest);margin-top:4px}
+.pick-chips{display:flex;flex-wrap:wrap;gap:4px;list-style:none;margin:4px 0 0;padding:0}.pick-chips[hidden],.pick-from[hidden]{display:none}
+.pick-chips .chip{height:auto;min-height:28px;max-width:100%;padding:0 0 0 8px;font-size:14px;line-height:20px;overflow-wrap:anywhere}
+.pick-chips .chip small{margin-left:6px;font-weight:400;font-size:12px}
+.pick-chips .chip button{flex:none;width:28px;height:28px;min-height:0;padding:0;color:inherit;font-size:16px;line-height:1}
+.pick-in{position:relative}.pick-in .live-menu{width:100%;max-width:none}.pick-in>input{padding-right:28px}
+.pick-in::after{content:"\25BE";position:absolute;right:10px;top:6px;line-height:20px;color:var(--subtle);pointer-events:none}
 .live-menu li{padding:6px 12px;cursor:pointer}.live-menu li[aria-selected=true]{background:var(--selected-bg);color:var(--selected-fg)}
 .diff+form.card{margin-top:16px}
 .diff-text{white-space:pre-wrap;font-size:14px;line-height:22px;padding:12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--raised)}
@@ -6641,7 +6879,7 @@ function dashEditor(root) {
       const allowed = spec.kinds[v].sources;
       if (allowed.length && !allowed.includes(src(w) || "records")) w.source = allowed[0];
       if (v === "links") for (const k of ["source", "type", "workflow", "role", "status", "where", "filter", "columns", "group_by", "lanes", "sort", "descending", "limit", "rows", "measure", "x", "series", "start", "end"]) delete w[k];
-      for (const k of ["group_by", "lanes", "columns", "sort", "limit", "rows", "measure", "x", "series", "start", "end"]) if (!has(w, k)) delete w[k];
+      for (const k of ["group_by", "lanes", "columns", "edit", "sort", "limit", "rows", "measure", "x", "series", "start", "end"]) if (!has(w, k)) delete w[k];
       if (!has(w, "sort")) delete w.descending;
       if (w.kind !== "board") delete w.column;  // a board's own columns (written in the text) go with it
       if (w.kind === "board" && w.group_by && (bucketOf(w.group_by) || !fieldBy(w, w.group_by))) delete w.group_by;
@@ -6651,7 +6889,7 @@ function dashEditor(root) {
     if (w.kind === "links") return linksPanel(w);
     if (ks.sources.length > 1) {
       panel.append(field("Shows", select_(ks.sources.map((k) => [k, spec.sources[k]]), s, (v) => {
-        for (const k of ["type", "workflow", "role", "status", "where", "filter", "columns", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end"]) delete w[k];
+        for (const k of ["type", "workflow", "role", "status", "where", "filter", "columns", "edit", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end"]) delete w[k];
         w.source = v === "records" ? undefined : v;
         if (v === "records") delete w.source;
         defaults(w); changed(); drawCanvas(); drawPanel();
@@ -6659,7 +6897,7 @@ function dashEditor(root) {
     }
     if (s === "records") {
       panel.append(field("Record type", select_(cat.types.map((t) => [t.id, t.label]), w.type, (v) => {
-        for (const k of ["where", "filter", "columns", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end"]) delete w[k];
+        for (const k of ["where", "filter", "columns", "edit", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end"]) delete w[k];
         w.type = v; defaults(w); changed(); drawCanvas(); drawPanel();
       }, w.type ? undefined : "Choose a type")));
       const tables = (typeOf(w) || {}).tables || [];
@@ -6734,6 +6972,10 @@ function dashEditor(root) {
         "At most eight lines; the rest are added up as Other."));
     }
     if (has(w, "columns")) columnsPanel(w);
+    if (has(w, "edit") && s === "records") panel.append(
+      el("label", { class: "radio dz-check" }, el("input", { type: "checkbox", id: "dz-edit", checked: !!w.edit,
+        onchange: (ev) => set(w, "edit", ev.target.checked || undefined) }), "Change values in the list"),
+      el("p", { class: "muted small" }, "By whoever may change them on the record's page. A status is changed by a move."));
     if (has(w, "sort")) {
       const fs = fieldsOf(w).filter((f) => f.filter !== false);
       const box = el("div", { class: "dz-row" },
@@ -6817,7 +7059,7 @@ function dashEditor(root) {
     if (f.rules.length > 1) box.append(field("Match", select_([["all", "all of these"], ["any", "any of these"]], f.match,
       (v) => { f.match = v; commit(); })));
     f.rules.forEach((r, i) => {
-      const fd = fs.find((x) => x.path === r.path);
+      const fd = fs.find((x) => x.path === r.path), ch = choicesOf(fd);
       const fsel = select_(fs.map((x) => [x.path, x.label]), r.path, (v) => {
         f.rules[i] = { path: v, op: "==" };
         const nf = fs.find((x) => x.path === v), ch = choicesOf(nf);
@@ -6832,8 +7074,12 @@ function dashEditor(root) {
         r.op = v;
         if (r.me && v !== "==" && v !== "!=") { delete r.me; r.value = ""; }
         if (v === "empty" || v === "set") { delete r.value; delete r.today; delete r.me; }
-        else if (v === "in" || v === "not in") { delete r.today; r.value = Array.isArray(r.value) ? r.value : r.value != null && r.value !== "" ? [r.value] : []; }
-        else if (Array.isArray(r.value)) r.value = r.value[0] ?? "";
+        else if (v === "in" || v === "not in") {
+          delete r.today;
+          // a tick list starts with nothing ticked: the one value before it may be the first choice, which nobody chose
+          if (!Array.isArray(r.value)) r.value = ch.length || r.value == null || r.value === "" ? [] : [r.value];
+        }
+        else if (Array.isArray(r.value)) r.value = r.value[0] ?? (ch.length ? ch[0][0] : "");  // none ticked: the first, as its list shows
         else if (isDate(fd) && !("value" in r) && !("today" in r)) r.today = "";
         commit(true);
       });
@@ -7214,6 +7460,7 @@ table.history-table .hist-diff .diff-text{padding:6px 8px;font-size:13px;line-he
 .hist-stages{margin:4px 0 0}.hist-stages summary{cursor:pointer}
 @media (max-width:640px){.hist-band .hist-svg{display:none}.hist-band .hist-strip{display:flex}}
 @media (max-width:640px){main table.history-table.stacked:not(.kv) td:empty{display:none}}
+table.history-table tbody.hist-now td{background:var(--sunken)}.hist-now .aw-mark{color:var(--brand);font-weight:600}
 table.history-table .hist-note{margin:2px 0 0}table.history-table .hist-ran{margin:2px 0 0;font-size:.9em}
 .filters.when{display:inline-flex;gap:4px;margin-left:8px}.filters.when .btn.selected{background:var(--selected-bg);color:var(--selected-fg)}
 .rw-activity{border-top:1px solid var(--line);padding-top:12px}
@@ -7383,6 +7630,7 @@ STRUCTURE_CSS = """
 .st-svg .st-node.selected rect{fill:var(--selected-bg);stroke:var(--selected-fg);stroke-width:2}
 .st-svg .st-node.proposed rect{stroke:var(--warning);stroke-dasharray:5 3}
 .st-svg .st-badge{fill:var(--warning-fg);font-size:11px}
+.st-svg .st-node .st-also{fill:var(--subtle);font-size:11px}
 .st-svg .drop rect{stroke:var(--success);stroke-width:3;fill:var(--success-bg)}
 .st-svg .dragging{opacity:.75;cursor:grabbing}.st-svg.is-dragging .st-arcs{opacity:.25}
 .st-svg .st-part{fill:none;stroke:var(--border-bold);stroke-width:1.5}
@@ -7398,8 +7646,9 @@ STRUCTURE_CSS = """
 CSS = CSS + STRUCTURE_CSS
 
 STRUCTURE_JS = r"""
-// The record structure (/define/structure): drag a type onto another to propose making it a part of that one, or
-// onto "Top level"; hovering a type lights its links; a tick shows what reference fields point at too.
+// The record structure (/define/structure): drag a type onto another to propose making it a part of that one (as well,
+// when it has several owners: a drag takes none of them away, and the words say what a change ends), or onto "Top
+// level"; hovering a type lights its links; a tick shows what reference fields point at too.
 (function () {
   const svg = document.querySelector(".st-svg");
   if (!svg) return;
@@ -7451,13 +7700,17 @@ STRUCTURE_JS = r"""
     setTimeout(() => d.n.removeEventListener("click", stop, true), 0);
     if (!d.over) return;
     d.over.classList.remove("drop");
-    const owner = d.over.dataset.type || "";
+    const owner = d.over.dataset.type || "", partOf = d.n.dataset.partOf, several = "several" in d.n.dataset;
+    if (owner ? d.n.dataset.owners.split(" ").includes(owner) : !partOf) return;  // where it is already: no change
     const f = dlg.querySelector("form");
+    f.elements.op.value = owner && several ? "add-owner" : "owner";
     f.elements.type.value = d.n.dataset.type;
     f.elements.owner.value = owner;
-    dlg.querySelector("#st-move-what").textContent = owner
-      ? `Make ${d.n.dataset.label} part of ${d.over.dataset.label}? Each will belong to one, and be shown on its page.`
-      : `Make ${d.n.dataset.label} stand alone, part of nothing?`;
+    const ends = partOf ? ` They will no longer be part of ${partOf}.` : "";
+    dlg.querySelector("#st-move-what").textContent = !owner
+      ? `Make ${d.n.dataset.label} stand alone, part of nothing?${ends}`
+      : several ? `Let ${d.n.dataset.label} be part of ${d.over.dataset.label} as well? They stay part of ${partOf}. To take one away, select the type and change what it is part of.`
+      : `Make ${d.n.dataset.label} part of ${d.over.dataset.label}? Each will belong to one, and be shown on its page.${ends}`;
     dlg.showModal();
     f.elements.note.focus();
   });
@@ -8008,6 +8261,10 @@ from .outline_assets import OUTLINE_CSS, OUTLINE_JS  # noqa: E402
 CSS = CSS + OUTLINE_CSS
 JS = JS + OUTLINE_JS
 
+# a value changed where a list shows it (``in_place.py``)
+from .in_place_assets import IN_PLACE_CSS, IN_PLACE_JS  # noqa: E402
+CSS = CSS + IN_PLACE_CSS
+JS = JS + IN_PLACE_JS
 # the settings' columns (``settings_pages.py``)
 from .settings_assets import SETTINGS_CSS, SETTINGS_JS  # noqa: E402
 CSS = CSS + SETTINGS_CSS

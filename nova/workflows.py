@@ -963,8 +963,9 @@ def parse(source: str, catalog=None) -> Workflow:
         if kind == "automation" and not step.action and not step.block and not step.state and not step.route:
             problems.append(f"{where}: an automation names its action or block")
         if kind == "task" and not step.fields and not step.fields_from and not step.skill and not step.block \
-                and not step.outcomes:
-            problems.append(f"{where}: a task needs fields (what it produces), outcomes, a skill, or a prompt block")
+                and not step.outcomes and not (step.on_edge and step.persons_only):   # a person's move of the record asks for nothing
+            problems.append(f"{where}: a task needs fields (what it produces), outcomes, a skill, or a prompt block (a state's only "
+                            f"work with one way on may do without, when only people do it: \"persons_only\": true)")
         if kind == "task" and step.outcomes:
             if len(step.outcomes) < 2 or len(set(step.outcomes)) != len(step.outcomes):
                 problems.append(f"{where}: a task's outcomes are at least two different ways it can end")

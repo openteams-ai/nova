@@ -1,0 +1,18 @@
+{
+  "id": "not-earlier",
+  "title": "The person did not do an earlier step",
+  "summary": "Whoever makes the move did none of the work named: who checks it is not who made it.",
+  "about": "person",
+  "types": ["Record"],
+  "settings": [
+    {
+      "name": "work",
+      "label": "Earlier work",
+      "type": "work",
+      "many": true,
+      "required": true
+    }
+  ],
+  "code": "not-earlier",
+  "message": "Whoever did an earlier step may not make this move."
+}

@@ -34,11 +34,13 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
 
 from .. import filetext, frames, settle, web_access
+from ..agent_workers import HERE
 from .. import sources as srcs
 from ..models import LEFT_OUT, Looped, ModelError, ModelGateway, NotAllowed, OutOfRoom, Silent, Thinking, default_model, files_withheld, read_files
 from .. import decimals
@@ -453,10 +455,11 @@ class Rejected(Exception):
 
 # ----------------------------------------------------------------------------------------------------- clients
 class LocalClient:
-    """Calls the hub in-process, as the given member (tests, single-process deployments)."""
+    """Calls the hub in-process, as the given member (tests, single-process deployments). ``where`` and ``interval``: what its
+    heartbeat says of the worker (``Hub.note_worker``)."""
 
-    def __init__(self, hub, member_id: str):
-        self.hub, self.mid = hub, member_id
+    def __init__(self, hub, member_id: str, *, where: str = HERE, interval: float = 30.0):
+        self.hub, self.mid, self.where, self.interval = hub, member_id, where, interval
 
     def _me(self):
         return self.hub.member(self.mid)
@@ -475,6 +478,9 @@ class LocalClient:
         return {**m, "organization": self.hub.organization.get("name", "the organization"),
                 "hosted_models": self.hub.hosted_models(m["id"]),
                 **({"web_agent": True} if self.hub.is_web_agent(m) else {})}
+
+    def alive(self):
+        return self.hub.note_worker(self.mid, self.where, self.interval)
 
     def inbox(self):
         return self._call(self.hub.engine.inbox, self._me())
@@ -538,10 +544,10 @@ class LocalClient:
 
 
 class HttpClient:
-    """Calls the hub's JSON API with the agent's bearer token."""
+    """Calls the hub's JSON API with the agent's bearer token. ``interval``: how often its worker looks, for its heartbeat."""
 
-    def __init__(self, base_url: str, token: str, timeout: float = 60):
-        self.base, self.token, self.timeout = base_url.rstrip("/"), token, timeout
+    def __init__(self, base_url: str, token: str, timeout: float = 60, *, interval: float = 30.0):
+        self.base, self.token, self.timeout, self.interval = base_url.rstrip("/"), token, timeout, interval
 
     def _req(self, method, path, body=None, *, raw: bool = False):
         req = urllib.request.Request(self.base + path, method=method,
@@ -566,6 +572,9 @@ class HttpClient:
 
     def me(self):
         return self._req("GET", "/api/me")
+
+    def alive(self):
+        return self._req("POST", "/api/me/alive", {"interval": self.interval})
 
     def inbox(self):
         return self._req("GET", "/api/inbox")["items"]
@@ -665,15 +674,52 @@ class _Sent:
 
 
 # ------------------------------------------------------------------------------------------------------ runner
+class Beating:
+    """While a worker works, its heartbeat (``say``) from a thread of its own, every ``every`` seconds: one item can keep a model
+    longer than a worker may go unseen, and the agents waiting their turn behind it in the same process have a worker too."""
+
+    EVERY = 30.0
+
+    def __init__(self, say, every: float | None = None):
+        self.say, self.every, self.over = say, self.EVERY if every is None else every, threading.Event()
+
+    def __enter__(self):
+        self.thread = threading.Thread(target=self._beat, name="agents-beat", daemon=True)
+        self.thread.start()
+        return self
+
+    def _beat(self) -> None:
+        while not self.over.wait(self.every):
+            self.say()
+
+    def __exit__(self, *_):
+        self.over.set()
+        self.thread.join()
+
+
 class AgentRunner:
     def __init__(self, client, gateway: ModelGateway, log=print, set_aside: set | None = None):
         self.client, self.gateway, self.log = client, gateway, log
         # mention notices of a web agent that could be neither answered nor cleared: not tried again. ``run_all_local``
         # passes one set per (hub, agent), so it outlives the runner that is made anew every round.
         self.set_aside: set = set() if set_aside is None else set_aside
+        self.unheard = False
+
+    def alive(self) -> None:
+        """Say that this agent's worker is running. A hub that does not take it (an older one, one that cannot be reached for
+        a moment) is told of once in the log: the work goes on."""
+        say = getattr(self.client, "alive", None)
+        try:
+            if say is not None:
+                say()
+        except Exception as exc:  # noqa: BLE001 - a heartbeat never stops the work it is about
+            if not self.unheard:
+                self.unheard = True
+                self.log(f"could not say that this worker is running: {exc}")
 
     def work_once(self) -> int:
         """Do every item in the inbox once. Returns how many items were handled."""
+        self.alive()
         me = self.client.me()
         if me.get("status") != "active":
             raise Refused(f"{me.get('name')} is not active")
@@ -681,6 +727,7 @@ class AgentRunner:
             raise Refused(f"{me.get('name')} is not an agent")
         handled = 0
         for item in self.client.inbox():
+            self.alive()
             try:
                 with self._step_scope():
                     if item["kind"] == "notice":
@@ -1496,16 +1543,33 @@ class AgentRunner:
     def run_forever(self, interval: float = 5.0) -> None:
         while True:
             try:
-                self.work_once()
+                with Beating(self.alive):
+                    self.work_once()
             except Refused as exc:
                 self.log(f"stopping: {exc}")
                 return
             time.sleep(interval)
 
 
-def run_all_local(hub, gateway: ModelGateway | None = None, *, rounds: int = 5, log=print) -> int:
-    """Let every active agent work its inbox until nothing is left (tests)."""
+def run_all_local(hub, gateway: ModelGateway | None = None, *, rounds: int = 5, log=print, where: str = HERE,
+                  interval: float = 30.0) -> int:
+    """Let every active agent work its inbox until nothing is left. ``where`` and ``interval`` are what the heartbeat says of the
+    worker, for every agent it works for: those waiting their turn too."""
     gateway = gateway or hub.models
+
+    def alive() -> None:
+        try:
+            for m in hub.members("agent"):
+                if m["status"] == "active":
+                    hub.note_worker(m["id"], where, interval)
+        except Exception as exc:  # noqa: BLE001 - a heartbeat never stops the work it is about
+            log(f"could not say that this worker is running: {exc}")
+    alive()
+    with Beating(alive):
+        return _rounds(hub, gateway, rounds, log, where, interval)
+
+
+def _rounds(hub, gateway, rounds: int, log, where: str, interval: float) -> int:
     total = 0
     for _ in range(rounds):
         n = 0
@@ -1514,7 +1578,7 @@ def run_all_local(hub, gateway: ModelGateway | None = None, *, rounds: int = 5, 
             if m["status"] != "active":
                 continue
             try:
-                n += AgentRunner(LocalClient(hub, m["id"]), gateway, log,
+                n += AgentRunner(LocalClient(hub, m["id"], where=where, interval=interval), gateway, log,
                                   aside.setdefault(m["id"], set())).work_once()
             except Refused:
                 continue

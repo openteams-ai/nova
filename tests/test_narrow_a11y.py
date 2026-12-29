@@ -5,6 +5,8 @@ preview and who decides."""
 
 import json
 import re
+from html import escape
+from html.parser import HTMLParser
 
 from notes import notes  # noqa: F401 - a fixture: dms and its test data, with a few notes
 from test_web import call, server, token  # noqa: F401 - server is a fixture the notes use
@@ -352,6 +354,80 @@ def test_rail_links_that_share_an_icon_carry_different_monograms_and_every_link_
     flyout = next(sel for sel, _ in _rules(rail) if ":hover .nav-t" in sel)
     assert ":focus-visible .nav-t" in flyout                              # keyboard focus shows it as hover does
     assert ".side .mono{display:none}" in rail and "html.side-icons .side .mono{display:block" in rail
+
+
+def _tags(*groups) -> list[list[str]]:
+    """The monograms ``_monograms`` gives, one list for each ``(icon, names)`` group, in the order of its names."""
+    out = App._monograms("".join(f"\x00{icon}\x00{escape(n)}\x00\n" for icon, names in groups for n in names))
+    assert "\x00" not in out
+    each = iter([re.sub("<[^>]+>", "", part) for part in out.split("\n")])
+    return [[next(each) for _ in names] for _, names in groups]
+
+
+def test_a_monogram_leaves_out_the_words_its_group_shares():
+    """Names that begin alike are told apart by what differs in them, not by the word they all begin with."""
+    records, views = _tags(
+        ("records", ["Harbour permits", "Harbour inspections", "Harbour vessel surveys", "Berths", "All records"]),
+        ("view", ["Harbour map", "Quay map", "Late"]))
+    assert records == ["P", "I", "V", "B", "A"]        # no H: three of the group say Harbour
+    assert views == ["H", "Q", "L"]                    # a word is shared within a group: here it is map, not Harbour
+    # a name with no word of its own keeps its words, and the others still lose the shared one
+    assert _tags(("records", ["Harbour", "Harbour permits", "Harbour fees"])) == [["H", "P", "F"]]
+
+
+def test_no_two_links_of_the_sidebar_have_the_same_monogram():
+    """Two groups with the same names in them, one name twice in a group, more links of a name than it has letters, and
+    names in other alphabets: every link that has a monogram has its own."""
+    records, views, kept, alone = _tags(
+        ("records", ["Berths", "Boats", "All records"]), ("view", ["Berths", "Boats", "Boat sheds"]),
+        ("filter", ["Berths", "Berths", "Ox", "Ox", "Ox", "Ox", "Łodzie", "Доки", "Дома", "!", "!"]), ("inbox", ["Your work"]))
+    assert records == ["B", "BO", "A"] and views[0] == "BE"          # Berths the record type, Berths the view
+    assert alone == [""]                                             # its icon is its own: none
+    every = records + views + kept
+    assert all(every) and len(set(every)) == len(every), every
+    assert all(len(t) <= 2 for t in every), every
+    assert kept[6] == "Ł" and kept[7] == "Д"                         # a letter of the name, whatever its alphabet
+
+
+class _Said(HTMLParser):
+    """The words of each sidebar link a screen reader says: its text without what is ``aria-hidden``, or the name an
+    attribute puts in its place."""
+
+    def __init__(self, markup: str):
+        super().__init__()
+        self.said: dict[str, str] = {}
+        self.href, self.open = None, []
+        self.feed(markup)
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "a":
+            self.href, self.open = a["href"], []
+            self.said[self.href] = a.get("aria-label") or ""
+        elif self.href:
+            self.open.append(a.get("aria-hidden") == "true")
+
+    def handle_endtag(self, tag):
+        if tag == "a":
+            self.href = None
+        elif self.href and self.open:
+            self.open.pop()
+
+    def handle_data(self, data):
+        if self.href and not any(self.open):
+            self.said[self.href] += data
+
+
+def test_a_screen_reader_says_each_links_full_name_and_never_its_monogram(notes):  # noqa: F811
+    hub, srv = notes
+    app, rana = App(hub, dev=False), hub.member("rana")
+    side = app._sidebar({"path": "/records", "query": {}}, rana)
+    said = _Said(side).said
+    names = {f"/records/{t}": hub.record_type(t).plural for t in app.shortcuts(rana)} | {"/records": "All records"} | {
+        f"/views/{v.id}": v.title for v in app._sidebar_views(rana)}
+    assert {h: said[h] for h in names} == names and len(names) > 5
+    tags = re.findall(r'<span class="mono" aria-hidden="true">([^<]+)</span>', side)
+    assert len(tags) == len(names) == len(set(tags)), tags           # each of them has a monogram, and no two the same
 
 
 def test_the_law_line_is_at_the_foot_of_the_page_when_the_sidebar_is_a_rail():

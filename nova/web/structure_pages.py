@@ -1,8 +1,10 @@
-"""The record structure, drawn and edited: every record type as a tree of what is part of what (``part_of``), with
-the links people make by hand between them (``[[link]]``) drawn as arcs beside it. Dragging a type onto another makes
-it a part of that one; a type's panel changes what it is part of and adds or removes its links. Each change is a
-proposal of a new version of that type, approved and signed by a policy owner who did not make it, as any change to
-a record type is: the drawing shows what is in force, and marks the types with a change waiting."""
+"""The record structure, drawn and edited: every record type as a tree of what is part of what (``owner``, or the older
+``part_of``), with the links people make by hand between them (``[[link]]``) drawn as arcs beside it. A type that names
+several owners is drawn once, under the first, and names the others below itself. Dragging a type onto another makes it
+a part of that one (as well, when it has several: a drag never takes one of them away); a type's panel changes what it is
+part of and adds or removes its links. Each change is a proposal of a new version of that type, approved and signed by a
+policy owner who did not make it, as any change to a record type is: the drawing shows what is in force, and marks the
+types with a change waiting."""
 
 from __future__ import annotations
 
@@ -12,11 +14,12 @@ import urllib.parse
 
 from .. import remarks
 from .. import schema
+from ..hub import _and
 from .definitions_pages import json_dumps
 
 e = html.escape
 
-ROW, NODE_H, NODE_W, INDENT, PAD = 40, 28, 210, 26, 12
+ROW, NODE_H, NODE_W, INDENT, PAD = 44, 28, 210, 26, 12
 
 
 class StructurePages:
@@ -28,30 +31,29 @@ class StructurePages:
 
     # ------------------------------------------------------------------------------------------ the model
     def _structure(self) -> dict:
-        """Every type, its owner (the first of its part_of targets the organization has), its rows in tree order, and
-        the arcs: hand links, and (shown on request) what its reference fields point at."""
+        """Every type, the types that may own its records, the one of them it is drawn under, its rows in tree order,
+        and the arcs: hand links, and (shown on request) what its reference fields point at."""
         hub = self.hub
         rts = hub.record_types()
-        owner: dict[str, str | None] = {}
-        for t, rt in rts.items():
-            targets = hub.concrete(rt.part_of["target"]) if rt.part_of else []
-            owner[t] = next((o for o in targets if o in rts and o != t), None)
+        owners = {t: self._owners(rt, rts) for t, rt in rts.items()}
+        owner: dict[str, str | None] = {}   # the first it names that is not itself, nor drawn under it (each may own the other)
+
+        def drawn_under(o, t):
+            while o is not None and o != t:
+                o = owner.get(o)
+            return o == t
+        for t in rts:
+            owner[t] = next((o for o in owners[t] if not drawn_under(o, t)), None)
         kids: dict[str | None, list[str]] = {}
         for t in rts:  # rts is in the organization's order already
             kids.setdefault(owner[t], []).append(t)
         rows: list[tuple[str, int]] = []
-        seen: set[str] = set()
 
         def walk(t, depth):
-            if t in seen:
-                return
-            seen.add(t)
             rows.append((t, depth))
             for k in kids.get(t, []):
                 walk(k, depth + 1)
         for t in kids.get(None, []):
-            walk(t, 0)
-        for t in rts:  # an ownership loop drawn as it is: its types at the top, never lost
             walk(t, 0)
         pending = {d["id"]: d["proposed"] for d in hub.definitions("type") if d["proposed"]}
         defined = {d["id"] for d in hub.definitions("type")}
@@ -62,13 +64,40 @@ class StructurePages:
                     if to in rts:
                         arcs.append({"from": t, "to": to, "rel": x["rel"], "label": x["label"], "hand": True})
             for f in rt.fields:
-                if f["type"] == "reference" and not (rt.part_of and f["name"] == rt.part_of["field"]):
+                if f["type"] == "reference" and not (rt.owner and f["name"] == rt.owner["field"]):
                     for to in hub.concrete(f.get("target") or []):
                         if to in rts and to != t:
                             arcs.append({"from": t, "to": to, "rel": f.get("rel") or f["name"],
                                          "label": f["label"], "hand": False})
-        return {"types": rts, "owner": owner, "rows": rows, "pending": pending, "defined": defined, "arcs": arcs,
-                "kids": kids}
+        return {"types": rts, "owner": owner, "owners": owners, "rows": rows, "pending": pending, "defined": defined,
+                "arcs": arcs, "kids": kids}
+
+    def _owners(self, rt, rts: dict) -> list[str]:
+        """The types that may own a record of ``rt``, in the order it names them: one that keeps no records of its own (an
+        abstract type, a core base) as the types under it."""
+        out: list[str] = []
+        for t in (rt.owner or {}).get("target") or []:
+            out += [o for o in ([t] if t in rts and not rts[t].abstract else self.hub.concrete([t]))
+                    if o in rts and o not in out]
+        return out
+
+    @staticmethod
+    def _owners_said(rt, rts: dict, doc: dict) -> list[str]:
+        """The types that may own a record of ``rt`` as ``doc``, a text of it, names them: its own, or those of the type
+        it is a kind of."""
+        said = doc.get("owner")
+        if said is None and doc.get("part_of"):
+            said = next((x.get("target") for x in doc.get("field") or [] if x.get("name") == doc["part_of"]), None) \
+                or (rt.owner or {}).get("target")
+        if said is None and rt.extends in rts:
+            said = (rts[rt.extends].owner or {}).get("target")
+        return [said] if isinstance(said, str) else list(said or [])
+
+    @staticmethod
+    def _type_words(st: dict, types) -> str:
+        """The types named in a sentence: "document spaces, document folders and templates"."""
+        known = {**schema.bases(), **st["types"]}
+        return _and([schema.mid_sentence(known[t].plural) if t in known else t for t in types])
 
     @staticmethod
     def _under(st: dict, t: str) -> set[str]:
@@ -98,7 +127,8 @@ class StructurePages:
             out.append('<div class="flash error" role="alert"><p>Nova refused the change:</p><ul>'
                        + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>")
         out.append('<p class="muted">What the organization keeps records of: each type under the one its records are part '
-                   'of, and the links people make between records. Drag a type onto another to make it a part of '
+                   'of, and the links people make between records. A type whose records may be part of one of several is '
+                   'under the first and names the others. Drag a type onto another to make it a part of '
                    'that one, or onto <b>Top level</b> to make it stand alone; select a type to change its links. '
                    'Each change is proposed, and takes effect when a policy owner who did not make it approves it.</p>')
         out.append('<div class="st-layout"><div class="st-canvas">'
@@ -121,7 +151,9 @@ class StructurePages:
         top = ROW  # the first row is the "Top level" drop zone
         y = lambda t: top + at[t] * ROW + (ROW - NODE_H) // 2  # noqa: E731
         maxd = max([d for _, d in rows] or [0])
-        rail = PAD + maxd * INDENT + NODE_W + 16
+        also = {t: self._also(st, t) for t in at}   # said below its node; the arcs start past the longest
+        rail = max([PAD + maxd * INDENT + NODE_W + 16,
+                    *(PAD + depth[t] * INDENT + 22 + len(words) * 6 + 12 for t, words in also.items() if words)])
         parts = []
         # what is part of what: an elbow from the owner down its left side to each part
         for t, _ in rows:
@@ -162,13 +194,19 @@ class StructurePages:
             x = PAD + d * INDENT
             badge = (f'<text class="st-badge" x="{x + NODE_W - 8}" y="{y(t) + 18}" text-anchor="end">'
                      f'{st["pending"][t]} proposed</text>' if t in st["pending"] else "")
+            owners = st["owners"][t]
+            part_of = self._type_words(st, owners)
+            beside = (f'<title>{e(rt.plural)}: part of {e(part_of)}</title><text class="st-also" x="{x + 22}" '
+                      f'y="{y(t) + NODE_H + 11}">{e(also[t])}</text>' if also[t] else "")
             label = rt.plural if len(rt.plural) <= 24 else rt.plural[:23] + "…"
             nodes.append(
                 f'<a href="?type={e(urllib.parse.quote(t))}#st-panel" class="st-node{" selected" if t == sel else ""}'
                 f'{" proposed" if t in st["pending"] else ""}" data-type="{e(t)}" data-label="{e(rt.plural)}" '
-                f'aria-label="{e(rt.plural)}{", part of " + e(rts[st["owner"][t]].plural) if st["owner"].get(t) else ""}">'
+                f'data-owners="{e(" ".join(owners))}" data-part-of="{e(part_of)}"'
+                f'{" data-several" if len((rt.owner or {}).get("target") or []) > 1 else ""} '
+                f'aria-label="{e(rt.plural)}{", part of " + e(part_of) if owners else ""}">'
                 f'<rect x="{x}" y="{y(t)}" width="{NODE_W}" height="{NODE_H}" rx="4"/>'
-                f'<text x="{x + 10}" y="{y(t) + 18}">{e(label)}</text>{badge}</a>')
+                f'<text x="{x + 10}" y="{y(t) + 18}">{e(label)}</text>{badge}{beside}</a>')
         width = rail + 340
         height = top + len(rows) * ROW + PAD
         root = (f'<g class="st-root" data-type=""><rect x="{PAD}" y="6" width="{NODE_W}" height="{NODE_H}" rx="4"/>'
@@ -179,6 +217,12 @@ class StructurePages:
                 'orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z"/></marker></defs>'
                 f'{root}<g class="st-parts">{"".join(parts)}</g><g class="st-arcs">{"".join(arcs)}</g>'
                 f'<g class="st-nodes">{"".join(nodes)}</g></svg>')
+
+    def _also(self, st: dict, t: str) -> str:
+        """What a type drawn under one of its owners says below itself: the others."""
+        o = st["owner"].get(t)
+        words = self._type_words(st, [x for x in st["owners"][t] if x != o])
+        return schema.clip(f"{'also ' if o else ''}part of {words}", 72) if words else ""
 
     def _structure_panels(self, req, st: dict, sel: str, kept: dict | None) -> str:
         """The selected type: what it is part of, its links, and the forms that propose a change to them."""
@@ -200,21 +244,28 @@ class StructurePages:
         if not editable:
             out.append(f'<p class="muted">The organization has not defined {e(schema.mid_sentence(rt.plural))} itself yet (its records '
                        f'are kept as they come). <a href="/define/types/new">Define it</a> to give it a structure.</p>')
-        owner = st["owner"].get(sel)
+        said = self._owners_said(rt, rts, remarks.raw(schema.own_text(self._structure_base(sel)["source"]))) if editable else []
+        several = len(said) > 1
         under = self._under(st, sel)
+        offered = [t for t in rts if t not in under or t in said] + [t for t in said if t not in rts]
+        if several:  # the ones it has first, in their order: a browser posts them in this order
+            offered = said + [t for t in offered if t not in said]
+        known = {**schema.bases(), **rts}
         opts = '<option value="">Nothing (top level)</option>' + "".join(
-            f'<option value="{e(t)}"{" selected" if t == owner else ""}>{e(r.plural)}</option>'
-            for t, r in rts.items() if t not in under)
+            f'<option value="{e(t)}"{" selected" if t in said else ""}>{e(known[t].plural if t in known else t)}</option>'
+            for t in offered)
         hidden = f'<input type="hidden" name="type" value="{e(sel)}">'
         note = ('<label>Why <input name="note" maxlength="500" placeholder="for the approver"></label>')
         if editable:
             out.append(f'<form method="post" action="/define/structure" class="card stack">{hidden}'
                        f'<input type="hidden" name="op" value="owner">'
-                       f'<label>Part of <select name="owner">{opts}</select></label>'
-                       f'<small class="muted">A part never exists without its owner and is shown on its owner\'s page.'
-                       f'</small>{note}<button>Propose</button></form>')
+                       f'<label>Part of <select name="owner"{" multiple size=6 required" if several else ""}>{opts}</select></label>'
+                       + ('<small class="muted">Each record is part of one record, of any of the types picked (Ctrl or ⌘ to pick '
+                          'several).</small>' if several else
+                          '<small class="muted">A part never exists without its owner and is shown on its owner\'s page.</small>')
+                       + f'{note}<button>Propose</button></form>')
         else:
-            out.append(f'<p>Part of: {e(rts[owner].plural) if owner else "nothing (top level)"}</p>')
+            out.append(f'<p>Part of: {e(self._type_words(st, st["owners"][sel])) or "nothing (top level)"}</p>')
         out.append("<h3>Links made by hand</h3>")
         if rt.links:
             items = []
@@ -235,7 +286,7 @@ class StructurePages:
         if refs:
             out.append('<details><summary>Links its fields make</summary><ul class="plain">' + "".join(
                 f'<li>{e(f["label"])} → {e(", ".join(rts[t].plural if t in rts else t for t in self.hub.concrete(f.get("target") or [])))}'
-                + (" <span class=muted>(its owner)</span>" if rt.part_of and f["name"] == rt.part_of["field"] else "")
+                + (" <span class=muted>(its owner)</span>" if rt.owner and f["name"] == rt.owner["field"] else "")
                 + "</li>" for f in refs) + "</ul></details>")
         if editable:
             targets = "".join(f'<option value="{e(t)}"{" selected" if t in (k.get("to") or []) else ""}>'
@@ -338,27 +389,53 @@ class StructurePages:
             else:
                 doc.pop("link", None)
             return json_dumps(doc), f"Remove the link {rel} from {schema.mid_sentence(rt.plural)}{on_top}"
-        if op == "owner":
-            new = str(one("owner"))
-            if new and new not in rts:
-                raise Invalid(f"there is no record type {new}")
-            if new and new in self._under(st, t):
-                raise Invalid(f"{rts[new].plural} are part of {schema.mid_sentence(rt.plural)}: a type is never part of its own "
-                              f"part")
-            if new == (st["owner"].get(t) or ""):
-                raise Invalid(f"{rt.plural} are already {'part of ' + schema.mid_sentence(rts[new].plural) if new else 'top level'}")
-            fields = doc.setdefault("field", [])
+        if op in ("owner", "add-owner"):  # the types it is part of, or (a drag, when it has several) one more
+            said = self._owners_said(rt, rts, doc)
+            picked = many("owner")
+            new = [*said, *(x for x in picked if x not in said)] if op == "add-owner" else picked
+            for x in new:
+                if x not in said and x not in rts:
+                    raise Invalid(f"there is no record type {x}")
+                if x not in said and x in self._under(st, t):
+                    raise Invalid(f"{rts[x].plural} are part of {schema.mid_sentence(rt.plural)}: a type is never part of its own "
+                                  f"part")
+            if set(new) == set(said):
+                raise Invalid(f"{rt.plural} are already {'part of ' + self._type_words(st, said) if said else 'top level'}")
+            lost = [x for x in said if x not in new]
+            words = (f"{rt.plural} are part of {self._type_words(st, new)}"
+                     + (f", no longer of {self._type_words(st, lost)}" if lost else "") if new else
+                     f"{rt.plural} stand alone (no longer part of {self._type_words(st, said)})") + on_top
+            if said and "owner" not in doc and "part_of" not in doc and not new:
+                raise Invalid(f"{rt.plural} are part of what {schema.mid_sentence(rts[rt.extends].plural)} are part of: change "
+                              f"it there")
+            if "owner" in doc or (said and "part_of" not in doc):  # it names its owners (or its parent does: some of those)
+                if new:
+                    doc["owner"] = new[0] if len(new) == 1 and not isinstance(doc.get("owner"), list) else new
+                else:  # and what is said only of a type with an owner goes with it
+                    for k in ("owner", "hidden"):
+                        doc.pop(k, None)
+                    if doc.get("field"):
+                        doc["field"] = [x for x in doc["field"] if x.get("name") != schema.OWNER_FIELD]
+                return json_dumps(doc), words
             if not new:
                 doc.pop("part_of", None)
-                return json_dumps(doc), f"{rt.plural} stand alone (no longer part of another record){on_top}"
-            fd = next((x for x in fields if x.get("type") == "reference"
-                       and new in hub.concrete([x["target"]] if isinstance(x.get("target"), str)
-                                               else x.get("target") or [])), None)
+                return json_dumps(doc), words
+            fields = doc.setdefault("field", [])
+            if len(said) > 1 or len(new) > 1:  # the older way, over a field that points at each of them
+                fd = next((x for x in fields if x.get("name") == doc.get("part_of")), None)
+                if fd is None:
+                    raise Invalid(f"the field that says what {schema.mid_sentence(rt.plural)} are part of is not one of its own: "
+                                  f"change it in the type's text")
+                fd["target"] = new
+            else:
+                fd = next((x for x in fields if x.get("type") == "reference"
+                           and new[0] in hub.concrete([x["target"]] if isinstance(x.get("target"), str)
+                                                      else x.get("target") or [])), None)
             if fd is None:  # a reference to the owner, required: a part never exists without it
-                name = new[:1].lower() + re.sub(r"\W", "_", new[1:])
+                name = new[0][:1].lower() + re.sub(r"\W", "_", new[0][1:])
                 while any(x.get("name") == name for x in fields):
                     name += "_"
-                fd = {"name": name, "label": rts[new].label, "type": "reference", "target": [new]}
+                fd = {"name": name, "label": rts[new[0]].label, "type": "reference", "target": new}
                 fields.append(fd)
             fd["required"] = True
             old_part = doc.get("part_of")
@@ -372,5 +449,5 @@ class StructurePages:
                     if fd["name"] not in names:
                         at = names.index(old_part) + 1 if old_part in names else 0
                         names.insert(at, fd["name"])
-            return json_dumps(doc), f"{rt.plural} are part of {schema.mid_sentence(rts[new].plural)}{on_top}"
+            return json_dumps(doc), words
         raise Invalid(f"there is no change {op!r}")

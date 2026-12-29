@@ -99,7 +99,7 @@ def test_initialize_negotiates_the_protocol_version(hub, server):
     st, _, body = rpc(server, "organization", tok, "", raw=b'{"jsonrpc":"2.0","method":"notifications/initialized"}')
     assert st == 202 and body == ""
     _, _, body = rpc(server, "organization", tok, "prompts/list")
-    assert json.loads(body)["result"] == {"prompts": []}
+    assert json.loads(body)["result"] == {"prompts": []}  # its overlay has none
 
 
 def test_a_bad_token_is_401_and_a_bad_origin_403(hub, server):
@@ -272,12 +272,13 @@ def test_every_installed_module_has_a_server_with_tools_from_its_definitions(hub
     assert "review" in move and "released" not in move  # only the review workflow approves
     assert jo["search_document"]["annotations"]["readOnlyHint"] is True
     assert jo["move_document"]["annotations"]["destructiveHint"] is True
+    assert [jo[n]["annotations"]["destructiveHint"] for n in ("update_document", "move_to_place")] == [False, False]
     # what the workshop's own types say, on the organization's server, and nothing of a module's
     assert "search_customer" in names(hub, "organization", "jo") and "search_document" not in names(hub, "organization", "jo")
-    # references are Type/id strings; choices are enums
+    # references are a record's key, name or Type/id, of the kinds the field takes; choices are enums
     appt = {t["name"]: t for t in mcp.tools(hub, "organization", M(hub, "jo"))}["create_visit"]["inputSchema"]
     assert "reasonCode" not in appt["properties"]  # a visit's reason is service: not the front desk's to write
-    refs = [p for p in appt["properties"].values() if "pattern" in p and "Customer" in p["pattern"]]
+    refs = [p for p in appt["properties"].values() if "Type/id (Customer" in p.get("description", "")]
     every = [p for t in mcp.tools(hub, "organization", M(hub, "jo")) if t["name"].startswith("create_")
              for p in t["inputSchema"]["properties"].values()]
     assert refs and any("enum" in p or "enum" in p.get("items", {}) for p in every)
@@ -406,7 +407,7 @@ def test_the_mcp_core_names_no_module_or_organization(hub):
     words = set(packmod.MODULES_DIR.glob("*/module.json"))
     banned = {d.parent.name for d in words} | {"Document", "Customer", "workshop"}
     root = Path(nova.__file__).parent
-    for f in (root / "mcp.py", root / "mcp_bridge.py", root / "web" / "mcp_pages.py"):
+    for f in (*root.glob("mcp*.py"), root / "naming.py", root / "web" / "mcp_pages.py"):
         for node in ast.walk(ast.parse(f.read_text())):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 for w in banned:
@@ -699,3 +700,22 @@ def test_update_does_not_take_a_place_and_move_to_place_moves_with_no_new_versio
     assert hub.db.events.count({"action": "record.moved", "subject": made["ref"]}) == 1
     bad = call(hub, "dms", "jo", "move_to_place", {"ref": made["ref"], "to": made["ref"]})
     assert bad["isError"]                                                                   # not into itself, or a place that is none
+
+
+def test_a_type_that_sits_under_its_own_kind_is_moved_not_updated_and_one_whose_parent_is_not_its_owner_is_updated(hub):
+    from dmstree import ERRAND, in_force, link
+    install_dms(hub)
+    in_force(hub, ERRAND, {**ERRAND, "id": "Stage", "owner": "DocumentSpace", "key": "STG", "label": "Stage", "plural": "Stages",
+                           "field": [{**ERRAND["field"][0], "target": ["Stage"]}, ERRAND["field"][1]]})
+    hub.set_roles(M(hub, "rana"), "jo", M(hub, "jo")["roles"] + ["document-author"])
+    hub.approve_roles(M(hub, "amara"), "jo")
+    jo = {t["name"]: t for t in mcp.tools(hub, "organization", M(hub, "jo"))}
+    takes = lambda name: set(jo[name]["inputSchema"]["properties"]) & {"owned_by", "parent"}  # noqa: E731
+    assert not takes("update_errand") and takes("create_errand") == {"owned_by", "parent"} and "move_to_place" in jo
+    assert takes("update_stage") == {"owned_by", "parent"}                                   # no other way to move one
+    where = a_document_space(hub)
+    one, two = (hub.create_record(M(hub, "jo"), "Errand", {"title": t, "owned_by": link(where)}) for t in ("Paint", "Brushes"))
+    out = call(hub, "organization", "jo", "move_to_place", {"ref": f"Errand/{two['id']}", "to": f"Errand/{one['id']}"})
+    assert not out["isError"] and out["structuredContent"]["version"] == two["meta"]["versionId"], out
+    now = hub.records.read("Errand", two["id"])
+    assert now["owned_by"] == now["parent"] == f"Errand/{one['id']}"

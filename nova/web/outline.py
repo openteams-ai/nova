@@ -18,8 +18,9 @@ import urllib.parse
 from html import escape as e
 
 from .. import schema
-from ..places import is_folder_tree
+from ..places import may_hold, moves_by_place, not_a_place
 from .assets import ICONS
+from .empty_tree import empty_tree
 
 # Expand all and Collapse all, over any tree (the script wires them: ``outline_assets.OUTLINE_JS``)
 CONTROLS = ('<span class="ot-ctl"><button type="button" class="btn subtle" data-ot="expand">Expand all</button>'
@@ -157,6 +158,7 @@ class Tree:
         self.drag = self._draggable_types(nodes) if me is not None else frozenset()   # the types the member may move (a row drags)
         self.places = self.hub.places() if self.drag else None   # why a place refuses a type, asked of each place once
         self.refused: dict[str, dict[str, str]] = {}
+        self.held_by: dict[str, list[str]] = {}   # for each type of row, the types in ``drag`` it may hold (``takes``)
 
         def above(node: dict, path: tuple) -> bool:
             if node["ref"] == current:
@@ -170,8 +172,8 @@ class Tree:
         return _kind(self.pages, self.spaces, rec["resourceType"], self.kinds)
 
     def _draggable_types(self, nodes: list[dict]) -> frozenset:
-        """The types of the rows the member may move to another place: a record kept in a tree of folders (``is_folder_tree``) of
-        a type they may edit. Whether a row is one also depends on its package (``movable``)."""
+        """The types of the rows the member may move to another place: those ``Hub.place`` moves (``places.moves_by_place``, which reads
+        the type), of a type they may edit. Whether a row is one also depends on its package (``movable``)."""
         hub, found = self.hub, set()
 
         def walk(ns):
@@ -179,7 +181,7 @@ class Tree:
                 t = n["rec"]["resourceType"]
                 if t not in found:
                     rt = hub.record_type(t)
-                    if rt is not None and is_folder_tree(hub, rt) and hub.may_write(self.me, t):
+                    if rt is not None and moves_by_place(hub, rt) and hub.may_write(self.me, t):
                         found.add(t)
                 walk(n["kids"])
         walk(nodes)
@@ -192,13 +194,28 @@ class Tree:
             return False
         return not (gov and gov[1] in ("locked", "frozen") and not gov[2])
 
+    def takes(self, t: str) -> list[str]:
+        """The types the member may move here that a record of type ``t`` may hold (``places.may_hold``). A row whose type holds none of
+        them is no place."""
+        if t not in self.held_by:
+            rt = self.hub.record_type(t)
+            self.held_by[t] = [d for d in sorted(self.drag) if rt is not None and may_hold(rt, self.hub.record_type(d))]
+        return self.held_by[t]
+
+    def attrs(self) -> str:
+        """What the tree's root says for the script: for each type the member may move here, the words for a place that never
+        holds one (``places.not_a_place``), its name left as ``{place}``. They are the same for every row, so they are said once."""
+        words = {t: not_a_place(self.hub.record_type(t), "{place}") for t in sorted(self.drag)}
+        return f' data-not-a-place="{e(json.dumps(words))}"' if words else ""
+
     def refusals(self, node: dict) -> dict[str, str]:
-        """For a row that is a place, the types it refuses and why, in words (``Places.problem``, the one question the server
-        asks again on a drop), so the page can show a place that will not take what is dragged without a call to the server.
-        What depends on the record dragged (itself, or what is inside it) is the page's own: it knows the tree."""
+        """For a row that is a place, the types it takes (``takes``) but refuses now and why, in words (``Places.problem``, the one
+        question the server asks again on a drop: it is locked, or closed), so the page can show a place that will not take what is
+        dragged without a call to the server. What depends on the record dragged (itself, or what is inside it) is the page's own:
+        it knows the tree."""
         if node["ref"] not in self.refused:
             out = {}
-            for t in sorted(self.drag):
+            for t in self.takes(node["rec"]["resourceType"]):
                 why = self.places.problem(self.hub.record_type(t), node["ref"])
                 if why:
                     out[t] = why
@@ -230,9 +247,9 @@ class Tree:
         count = f'<span class="ot-n" title="{e(said)}" aria-label="{e(said)}">{node["n"]}</span>' if said else ""
         move = self.movable(node, gov)
         place = ""
-        if self.drag and kind in ("space", "folder"):   # a place: a record dragged may be dropped on it, unless it refuses the type
+        if takes := self.takes(rec["resourceType"]):   # a place: a record of these types may be dropped on it, unless it refuses it now
             refuses = self.refusals(node)
-            place = f' data-place="{e(node["ref"])}"' + (f' data-refuses="{e(json.dumps(refuses))}"' if refuses else "")
+            place = f' data-place="{e(node["ref"])}" data-takes="{e(" ".join(takes))}"' + (f' data-refuses="{e(json.dumps(refuses))}"' if refuses else "")
         grip = ('<span class="ot-grip" aria-hidden="true"></span>' if move else "")
         drag = (f' draggable="true" data-move="{e(node["ref"])}" data-type="{e(rec["resourceType"])}"' if move
                 else ' draggable="false"' if self.drag else "")
@@ -378,12 +395,11 @@ def outline_html(pages, me, nodes: list[dict], space_type: str, *, current: str 
     hub = pages.hub
     label = hub.record_type(space_type).plural or space_type
     if not nodes:
-        make = " Use New above to make the first." if pages._may_create(me, space_type) else ""
-        return f'<p class="muted">No {e(pages._lower(label))} yet.{make}</p>'
+        return f'<div class="tree-empty">{empty_tree(pages, me, [space_type])}</div>'
     tree = Tree(pages, nodes, current=current, adds=adder(pages, me, hub.outline_kinds(space_type)), me=me)
     some = any(n["kids"] or tree.kind(n["rec"]) in ("space", "folder") for n in nodes)
     bar = ('<div class="ot-bar"><span class="ot-sum">'
            f'{len(nodes)} {e(pages._lower(label if len(nodes) != 1 else (hub.record_type(space_type).label or label)))}'
            f'</span>{CONTROLS}</div>') if some else ""
-    return (f'<div class="otree ot-still" data-tree="{e(space_type)}">{bar}'
+    return (f'<div class="otree ot-still" data-tree="{e(space_type)}"{tree.attrs()}>{bar}'
             f'<ul class="ot-list ot-top" aria-label="{e(label)}">{"".join(tree.draw(n) for n in nodes)}</ul></div>')

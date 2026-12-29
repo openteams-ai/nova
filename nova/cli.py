@@ -351,7 +351,7 @@ def start_agent_loop(hub, interval: float = 30.0):
             time.sleep(0.2)  # let the request that made the work finish its transaction
             try:
                 hub.sync_modules()
-                n = run_all_local(hub, rounds=10, log=lambda m: print(f"[agents] {m}", flush=True))
+                n = run_all_local(hub, rounds=10, log=lambda m: print(f"[agents] {m}", flush=True), interval=interval)
                 if n:
                     print(f"[agents] handled {n} item(s)", flush=True)
             except Exception as exc:  # noqa: BLE001 - keep the loop alive; the hub has already refused what it should
@@ -400,6 +400,7 @@ def start_job_loop(hub, workers: int = 3, interval: float = 5.0, delay: float = 
 
 def cmd_agents_run(args):
     from . import hooks
+    from .agent_workers import APART
     from .agents.runner import AgentRunner, HttpClient, LocalClient, Refused, run_all_local
     from .models import ModelGateway
 
@@ -414,7 +415,7 @@ def cmd_agents_run(args):
             raise SystemExit("give the agent's token in NOVA_TOKEN or --token-file")
         hub = build_hub(args) if _local_hub() else None
         gateway = ModelGateway(hub)
-        runner = AgentRunner(HttpClient(args.url, token), gateway, log)
+        runner = AgentRunner(HttpClient(args.url, token, interval=args.interval), gateway, log)
         if args.once:
             log(f"handled {runner.work_once()} item(s)")
         else:
@@ -423,7 +424,7 @@ def cmd_agents_run(args):
     hub = build_hub(args)
     hooks.open_editor(hub)  # as the web server does: without it an answer to a comment inside a file goes to the record's page
     if args.agent:
-        runner = AgentRunner(LocalClient(hub, args.agent), hub.models, log)
+        runner = AgentRunner(LocalClient(hub, args.agent, where=APART, interval=args.interval), hub.models, log)
         try:
             if args.once:
                 log(f"handled {runner.work_once()} item(s)")
@@ -433,12 +434,12 @@ def cmd_agents_run(args):
             raise SystemExit(f"stopped: {exc}") from None
         return
     if args.once:
-        n = run_all_local(hub, rounds=10, log=log)
+        n = run_all_local(hub, rounds=10, log=log, where=APART, interval=args.interval)
         log(f"agents handled {n} item(s); what is left is for people")
         return
     import time
     while True:
-        run_all_local(hub, rounds=10, log=log)
+        run_all_local(hub, rounds=10, log=log, where=APART, interval=args.interval)
         time.sleep(args.interval)
 
 

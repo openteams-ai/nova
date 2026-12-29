@@ -2,13 +2,15 @@
 (``nova/web/timeline.py`` draws it; ``views.timeline_of`` reads the records; ``catalog.check_view`` refuses what it
 cannot draw). Its geometry needs no hub; the rest uses the workshop and its types."""
 
+import json
 import re
 import urllib.parse
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 
 from conftest import M
+from nova import clock
 from nova import views as viewmod
 from nova.web import assets, timeline
 from test_view_numbers import _customers, _type
@@ -169,6 +171,20 @@ def test_a_view_refuses_a_timeline_whose_dates_or_groups_the_type_does_not_have(
         "widget 1: there is no record type 'Nothing'"]
 
 
+def test_every_date_the_editor_offers_a_timeline_is_one_the_checker_takes(hub, server):
+    _type(hub, BOOKING, "Window")
+    code, page = call(server, "GET", "/define/views/new", token(hub, "rana"))
+    boot = json.loads(re.search(r'id="dz-boot">(.*?)</script>', page, re.S).group(1))
+    offered = {t["id"]: [f["name"] for f in t["fields"] if f["type"].startswith("date") and f["filter"]]  # as its script picks them
+               for t in boot["catalog"]["types"]}
+    assert code == 200 and offered["Window"] == ["opens_on", "closes_on", "logged_at", "meta.lastUpdated"]
+    refused = {(tid, name): wrong for tid, names in offered.items() for name in names
+               if (wrong := _problems(hub, type=tid, start=name, end=name))}
+    assert refused == {}
+    assert _problems(hub, end="meta.versionId") == [  # no other part of what is kept about a record is a date
+        "widget 1: end: Window has no field 'meta.versionId' (its date fields: opens_on, closes_on, logged_at)"]
+
+
 def test_the_editor_writes_a_timeline_and_reads_it_back_the_same():
     doc = {"id": "plan", "title": "Plan", "widget": [{"kind": "timeline", "title": "When", "type": "Window",
                                                        "start": "opens_on", "end": "closes_on", "group_by": "desk",
@@ -223,6 +239,18 @@ def test_a_timeline_reads_each_record_as_a_span_a_point_or_nothing_and_counts_wh
     # a widget draws at most its limit, and counts the rest
     few = _show(hub, limit=1)
     assert len(few["bars"]) == 1 and few["cut"] == 2 and few["undated"] == 3
+
+
+def test_a_timeline_draws_when_a_record_last_changed_on_its_day_in_the_organizations_zone(hub):
+    _type(hub, BOOKING, "Window")
+    p1, _ = _customers(hub)
+    with clock.back_dated(datetime(2026, 6, 16, 1, 30, tzinfo=timezone.utc)):  # 22:30 on the 15th in Halifax
+        a = _window(hub, p1, "opened", opens="2026-06-02")
+        b = _window(hub, p1, "dateless")
+    ends = {x["ref"]: (x["start"], x["end"]) for x in _show(hub, end="meta.lastUpdated")["bars"]}
+    assert ends == {a: (D("2026-06-02"), D("2026-06-15")), b: (None, D("2026-06-15"))}
+    w = _show(hub, start="meta.lastUpdated", end="closes_on")
+    assert {x["start"] for x in w["bars"]} == {D("2026-06-15")} and w["undated"] == 0  # every record has last changed
 
 
 def test_a_timeline_for_a_reader_who_may_not_read_the_type_says_so_and_draws_nothing(hub):

@@ -64,6 +64,9 @@ own notes):
   records that hold the condition (read as a widget's ``where`` is, over the section's record: ``of`` the record the view
   is of, ``me``) become sections, and a row is not dropped into one the list does not offer. ``unsectioned`` is what that
   last section is called.
+- ``edit`` (table and list of records): true lets a value be changed where it is read, by whoever may change it on the
+  record's own page (``schema.in_place_fields``: one plain value; never a status, which a move changes, nor where the
+  record is kept). Left out: the list only shows.
 - ``limit``, and ``grid`` (where it sits on a 12-column grid: ``x`` and ``w`` are columns, ``y`` and ``h`` rows).
 
 A board's columns are the states of the workflows its cards follow (``card_states``). It may name them itself, and add
@@ -153,10 +156,10 @@ today across it. It only shows: nothing on it moves a record, and each bar opens
       "where": "record.status != 'dropped'", "limit": 500
     }
 
-``start`` and ``end`` are date or time fields of the type: where the bar begins and ends. ``group_by`` is a field of its
-own records, one band of bars for each value (left out: one band). A record with one of the two dates is drawn as a
-point; one with neither is not drawn, and is counted in a line under the chart. ``limit`` is the most bars drawn (the
-rest are counted, not drawn).
+``start`` and ``end`` are date or time fields of the type, or ``meta.lastUpdated`` (when the record last changed): where
+the bar begins and ends. ``group_by`` is a field of its own records, one band of bars for each value (left out: one
+band). A record with one of the two dates is drawn as a point; one with neither is not drawn, and is counted in a line
+under the chart. ``limit`` is the most bars drawn (the rest are counted, not drawn).
 
 A view may be of one record (``of``), over a period: it opens as a tab on that record's page, or at
 ``/views/<id>?of=Client/7f3a&from=2026-01-01&through=2026-03-31``, and is in no sidebar::
@@ -268,9 +271,9 @@ KINDS = {
     "count": {"label": "Number", "about": "How many records or items match, or a total of their values",
               "sources": SOURCES, "options": ["filter", "rows", "measure"], "size": [3, 2]},
     "table": {"label": "Table", "about": "Rows with the columns you choose", "sources": SOURCES,
-              "options": ["filter", "columns", "sort", "limit"], "size": [12, 4]},
+              "options": ["filter", "columns", "edit", "sort", "limit"], "size": [12, 4]},
     "list": {"label": "List", "about": "A short list: each row's first column, the others beside it",
-             "sources": SOURCES, "options": ["filter", "columns", "sort", "limit"], "size": [6, 4]},
+             "sources": SOURCES, "options": ["filter", "columns", "edit", "sort", "limit"], "size": [6, 4]},
     "board": {"label": "Board", "about": "A column per value, with a card per row", "sources": ("items", "runs", "records"),
               "options": ["filter", "group_by", "lanes", "columns", "limit"], "size": [12, 5]},
     "chart": {"label": "Bar chart", "about": "How many rows have each value, or a total for each", "sources": SOURCES,
@@ -498,6 +501,13 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
     elif every and src != "records":
         problems.append(f"{where}: every_kind is for a widget of records")
         every = False
+    edit = w.get("edit", False)
+    if not isinstance(edit, bool):
+        problems.append(f"{where}: edit is true or false: whether a value is changed where the list shows it")
+        edit = False
+    elif edit and (kind not in ("table", "list") or src != "records"):
+        problems.append(f"{where}: edit is for a table or a list of records")
+        edit = False
     return ({"kind": kind, "source": src, "title": str(w.get("title", "")), "type": w.get("type"),
              "workflow": w.get("workflow"), "status": status, "role": w.get("role"), "where": w.get("where"),
              "via": via.strip() if via else None, "columns": cols, "group_by": w.get("group_by"), "sort": sort,
@@ -508,7 +518,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
              "sections_where": sections_where, "unsectioned": unsectioned, "quick": quick, "days": w.get("days"), "window": w.get("window"),
              "stack": bool(w.get("stack")), "guide": bool(w.get("guide")), "kept": w.get("kept"),
              "start": w.get("start"), "end": w.get("end"), "add": add, "empty": empty, "progress": progress,
-             "every_kind": every}, problems)
+             "every_kind": every, "edit": edit}, problems)
 
 
 def _add_empty_progress(w: dict, kind: str, src, via, where: str, problems: list[str]):
@@ -1044,7 +1054,7 @@ TOP = ("id", "title", "summary", "of", "period", "lead", "nav", "roles", "defaul
 WIDGET_KEYS = ("kind", "title", "source", "type", "via", "workflow", "role", "status", "where", "rows", "measure", "x",
                "series", "columns", "group_by", "lanes", "stack", "days", "window", "kept", "guide", "sort", "descending", "limit",
                "links", "grid", "column", "order", "sections", "unsectioned", "quick", "start", "end", "add", "empty",
-               "progress", "every_kind")
+               "progress", "every_kind", "edit")
 def _prefix(source: str | None) -> str:
     return "row." if source in ("items", "runs", "signatures") else "record."
 
@@ -1114,12 +1124,13 @@ def to_text(doc: dict) -> str:
             one["remark"] = w["remark"]
         for k in WIDGET_KEYS + tuple(x for x in w if x not in WIDGET_KEYS and x != "remark"):
             v = w.get(k)
-            if v is None or v == "" or v == [] or (k in ("descending", "stack", "guide", "every_kind") and not v):
+            if v is None or v == "" or v == [] or (k in ("descending", "stack", "guide", "every_kind", "edit") and not v):
                 continue
             if k == "source" and (v == "records" or kind == "links"):
                 continue
             if kind == "links" and k in ("type", "workflow", "role", "status", "where", "rows", "measure", "x",
-                                         "series", "columns", "group_by", "lanes", "sort", "descending", "limit", "quick", "start", "end"):
+                                         "series", "columns", "group_by", "lanes", "sort", "descending", "limit", "quick", "start", "end",
+                                         "edit"):
                 continue
             if k == "columns":  # a column with no label of its own is just its path
                 v = [c["path"] if isinstance(c, dict) and set(c) == {"path"} or
@@ -1653,10 +1664,19 @@ def timeline_of(hub, member: dict, w: dict, rows: list[dict], value, ctx: dict |
     ``end`` days; one of them None for a record that holds only the other, which is drawn as a point), the most the
     widget's limit says, ``cut`` (dated records past it), ``undated`` (records holding neither date, counted and not
     drawn) and ``rows`` (the records drawn, for the member's access trail). With ``progress`` each bar also has
-    ``done`` and ``of`` (``progress_of``)."""
+    ``done`` and ``of`` (``progress_of``). When a record last changed is kept in UTC, and drawn on its day in the
+    organization's zone, as the line for today is."""
+    from . import clock
     rt = hub.record_type(w["type"])
-    paths = [(rt.field(w[k]) or {}).get("path") for k in ("start", "end")]  # a field since removed holds no date
-    both = [(r, *(_day(schema.first(r, p)) if p else None for p in paths)) for r in rows]
+    changed = views_query.CHANGED
+    paths = [changed if w[k] == changed else (rt.field(w[k]) or {}).get("path")  # a field since removed holds no date
+             for k in ("start", "end")]
+    zone = hub.engine.zone() if changed in paths else None
+
+    def day(r, p):
+        v = schema.first(r, p) if p else None
+        return _day(clock.shown(v, zone) if p == changed else v)
+    both = [(r, *(day(r, p) for p in paths)) for r in rows]
     dated = [x for x in both if x[1] or x[2]]
     bars = []
     for r, a, b in dated[: w["limit"]]:

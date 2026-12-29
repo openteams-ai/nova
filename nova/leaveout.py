@@ -245,7 +245,7 @@ class LeaveOutMixin:
         if extra:
             meaning = self._alone_meaning(meaning)
         done = []
-        with self.db:
+        with self._definitions_change():
             self.db.del_setting(f"{self.LEAVE_OUT_REQUEST}{req['kind']}:{req['id']}")
             root = self.track.append(
                 actor, f"{req['kind']}.{'left_out' if mode == 'leave' else 'used_again'}", f"{req['kind']}:{req['id']}",

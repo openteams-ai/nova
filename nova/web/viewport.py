@@ -1,0 +1,287 @@
+"""The sealed frame: the one place where Nova runs JavaScript that a model or a person wrote (#511).
+
+The code draws a picture of rows its reader may read, so it must be able to send them nowhere. It runs in a worker,
+inside a frame, inside a page of Nova's, and each has its part:
+
+- **The worker** runs the code. It has no document, so no link, form, window or WebRTC, and it can be ended while it
+  loops, which a frame cannot: a loop in a frame freezes the page around it, its Stop button too. ``WORKER_JS`` also takes
+  away all the browser gives a worker (``fetch``, ``Worker``, ``indexedDB``) before the code runs, and leaves it JavaScript
+  itself (``KEEP``).
+- **The frame** runs only ``FRAME_JS``. It starts the worker, and draws what the code returns part by part, from a list of
+  shapes (``TAGS``, ``ATTRS``), so no address is ever taken from it. ``frame`` sends it with the policy the worker inherits:
+  nothing loads, nothing connects, and it has no origin, so no cookie or storage of Nova's.
+- **The page** has a policy too (``around``): its frames stay on Nova's own address. ``PAGE_JS`` puts the frame in the
+  page, gives it the rows, and hears four things only: "ready", a height, an error's kind and line, and "open row N".
+
+A Content-Security-Policy alone does not hold in the frame's own document: Chrome still looks up a ``dns-prefetch``, opens
+a ``preconnect``, fetches a ``prerender`` and lets WebRTC out. ``Connection-Allowlist`` closes those where the browser knows
+it; the worker has nothing to ask for them with, so it does not rest on that header. ``tests/test_sealed_frame.py`` tries each
+way out, in Chrome only: Firefox and Safari are not tried."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+
+from . import prefix as prefixmod
+from ..integrations import tapas
+from .records_pages import Download
+
+FRAME_PATH = "/static/viewport/frame"
+SCRIPT_PATH = "/static/viewport.js"
+
+MAX_ROWS = 5000          # rows given to the code; past it the page says so
+MAX_HEIGHT = 4000        # of the frame, in px; a taller picture scrolls in it
+MAX_TEXT = 5_000_000     # characters of a picture, as JSON
+MAX_PARTS = 50_000       # shapes and texts in a picture
+MAX_DEPTH = 100          # shapes one inside another
+
+# What went wrong, as the page and (later) a model are told it: JavaScript's own names, and two of the frame's. Never the
+# error's message, which could hold a value out of a row.
+KINDS = ("Error", "EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError", "URIError", "NoPicture", "TooBig")
+
+# The names left in the worker: JavaScript itself, and nothing of the browser's.
+KEEP = ("AggregateError Array ArrayBuffer BigInt BigInt64Array BigUint64Array Boolean DataView Date Error EvalError "
+        "Float32Array Float64Array Function Infinity Int16Array Int32Array Int8Array Intl Iterator JSON Map Math NaN Number "
+        "Object Promise Proxy RangeError ReferenceError Reflect RegExp Set String Symbol SyntaxError TypeError URIError "
+        "Uint16Array Uint32Array Uint8Array Uint8ClampedArray WeakMap WeakSet decodeURI decodeURIComponent encodeURI "
+        "encodeURIComponent globalThis isFinite isNaN parseFloat parseInt self undefined").split()
+
+# The shapes a picture is made of. None loads anything, and none takes an address: no a, image, use, style or script.
+TAGS = ("svg g path rect circle ellipse line polyline polygon text tspan title desc defs linearGradient radialGradient stop "
+        "clipPath").split()
+ATTRS = ("id x y x1 y1 x2 y2 cx cy r rx ry fx fy dx dy width height d points viewBox preserveAspectRatio transform pathLength "
+         "textLength lengthAdjust offset gradientUnits gradientTransform spreadMethod clipPathUnits fill fill-opacity "
+         "fill-rule stroke stroke-width stroke-opacity stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin "
+         "stroke-miterlimit opacity color stop-color stop-opacity clip-path clip-rule font-family font-size font-weight "
+         "font-style font-variant text-anchor dominant-baseline alignment-baseline baseline-shift letter-spacing "
+         "word-spacing text-decoration vector-effect shape-rendering paint-order visibility").split()
+
+# Before the code, in the worker, all on one line (the code's line 1 is the text's line 2): statements end with ";", and
+# there is no "//" comment. The code can post nothing itself; what it returns goes out as text, and only the frame reads it.
+WORKER_JS = """
+{
+  const post = self.postMessage.bind(self), listen = self.addEventListener.bind(self), text = JSON.stringify;
+  const keep = new Set(@KEEP@);
+  for (let at = self; at !== Object.prototype; at = Object.getPrototypeOf(at)) {
+    for (const name of Object.getOwnPropertyNames(at)) if (!keep.has(name)) Reflect.deleteProperty(at, name);
+  }
+  self.console = Object.freeze(Object.fromEntries(["debug", "error", "info", "log", "table", "warn"].map((n) => [n, () => {}])));
+  listen("message", async (ev) => {
+    try {
+      if (typeof draw !== "function") post({ kind: "NoPicture" });
+      else post(text(await draw(ev.data)));
+    } catch (e) {
+      const at = /blob:[^\\s)]*?:(\\d+):\\d+/.exec(e && e.stack);
+      post({ kind: String(e && e.name), line: at ? at[1] - 1 : 0 });
+    }
+  }, { once: true });
+}
+"""
+
+FRAME_CSS = """html { overflow-x: hidden; background: #fff; } body { margin: 0; font: 14px/1.4 system-ui, sans-serif; }
+svg { display: block; max-width: 100%; height: auto; } [tabindex] { cursor: pointer; }"""
+
+FRAME_JS = r"""
+(function () {
+  "use strict";
+  var SVG = "http://www.w3.org/2000/svg", BEFORE = @WORKER@;
+  var TAGS = new Set(@TAGS@), ATTRS = new Set(@ATTRS@), KINDS = new Set(@KINDS@);
+  var place = document.getElementById("picture"), page = window.parent;
+  var worker = null, begun = false, lines = 0, rows = 0, parts = 0, height = 0;
+
+  // "*": this document has no origin to name the page by, and its policy lets only a page of Nova's frame it
+  function say(what) { what.nova = "viewport"; page.postMessage(what, "*"); }
+  function end() {
+    if (!worker) return;
+    worker.onmessage = worker.onerror = null;
+    worker.terminate();
+    worker = null;
+  }
+  function failed(kind, line) {
+    end();
+    say({ say: "error", kind: KINDS.has(kind) ? kind : "Error",
+          line: Number.isInteger(line) && line >= 1 && line <= lines ? line : null });
+  }
+  function sayHeight() {
+    var now = Math.min(@MAX_HEIGHT@, Math.max(1, Math.ceil(place.getBoundingClientRect().height)));
+    if (now !== height) say({ say: "height", height: height = now });
+  }
+
+  // a colour, a number, a path; of what is written name(...), only these, so never an address (an escaped url( has its bracket too)
+  function plain(value) {
+    return (typeof value === "string" || typeof value === "number")
+      && !String(value).replace(/\b(?:rgba?|hsla?|translate|scale|rotate|skew[XY]|matrix)\(|\burl\(#[\w-]+\)/g, "").includes("(");
+  }
+  function opens(el, row) {
+    el.setAttribute("tabindex", "0");
+    el.setAttribute("role", "link");
+    el.addEventListener("click", function (ev) { ev.stopPropagation(); say({ say: "open", row: row }); });
+    el.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.stopPropagation(); say({ say: "open", row: row }); } });
+  }
+  function build(node, depth) {
+    if (++parts > @MAX_PARTS@ || depth > @MAX_DEPTH@) throw new RangeError();
+    if (typeof node === "string" || typeof node === "number") return document.createTextNode(node);
+    if (!node || !TAGS.has(node.tag)) return null;
+    var el = document.createElementNS(SVG, node.tag), attrs = node.attrs || {};
+    Object.keys(attrs).forEach(function (name) {
+      if (ATTRS.has(name) && plain(attrs[name])) el.setAttribute(name, attrs[name]);
+    });
+    if (Number.isInteger(node.row) && node.row >= 0 && node.row < rows) opens(el, node.row);
+    if (Array.isArray(node.children)) node.children.forEach(function (child) {
+      var made = build(child, depth + 1);
+      if (made) el.append(made);
+    });
+    return el;
+  }
+  // the worker's one answer: nothing of the code runs after it
+  function answered(ev) {
+    var got = ev.data, tree = null, picture = null;
+    end();
+    if (got && typeof got === "object") return failed(got.kind, got.line);
+    if (typeof got === "string" && got.length > @MAX_TEXT@) return failed("TooBig");
+    try { tree = JSON.parse(got); } catch (e) { /* no picture */ }
+    if (!tree || tree.tag !== "svg") return failed("NoPicture");
+    try { picture = build(tree, 0); } catch (e) { return failed("TooBig"); }
+    place.replaceChildren(picture);
+    sayHeight();
+    window.addEventListener("resize", sayHeight);
+    say({ say: "ready" });
+  }
+
+  window.addEventListener("message", function (ev) {
+    var given = ev.data, code = "";
+    if (begun || ev.source !== page || !given || typeof given.code !== "string" || !Array.isArray(given.rows)) return;
+    begun = true;
+    lines = given.code.split("\n").length;
+    rows = given.rows.length;
+    // the comment that names a source map goes: the reader's developer tools, when open, would fetch it
+    code = BEFORE + "\n" + given.code.replace(/source(?:Mapping)?URL/g, "");
+    worker = new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+    worker.onmessage = answered;
+    worker.onerror = function (ev) {  // the code cannot be read, or stops before draw is called
+      ev.preventDefault();
+      failed((/\w*Error/.exec(ev.message) || [])[0], ev.lineno - 1);
+    };
+    worker.postMessage({ rows: given.rows, width: place.clientWidth });
+  });
+})();
+"""
+
+PAGE_JS = r"""// The page's side of the sealed frame (nova/web/viewport.py). NovaViewport.show(box, given) draws in the element ``box``:
+// given.code (JavaScript that defines draw({rows, width}) and returns {tag: "svg", attrs, children}; a shape with ``row: 3``
+// opens row 3), given.rows, given.title, and onReady(), onError(kind, line), onOpen(row). It returns {stop}.
+(function () {
+  "use strict";
+  var KINDS = @KINDS@;
+  function whole(n, from, to) { return Number.isInteger(n) && n >= from && n <= to; }
+
+  // one of the four, with its own parts and no other, each within its bounds
+  function known(data, lines, rows) {
+    if (!data || data.nova !== "viewport") return false;
+    var parts = Object.keys(data).sort().join();
+    if (data.say === "ready") return parts === "nova,say";
+    if (data.say === "height") return parts === "height,nova,say" && whole(data.height, 1, @MAX_HEIGHT@);
+    if (data.say === "error") return parts === "kind,line,nova,say" && KINDS.indexOf(data.kind) >= 0
+      && (data.line === null || whole(data.line, 1, lines));
+    if (data.say === "open") return parts === "nova,row,say" && whole(data.row, 0, rows - 1);
+    return false;
+  }
+  function why(kind, line) {
+    if (kind === "NoPicture") return "The code gave no picture.";
+    if (kind === "TooBig") return "The picture is too big to show.";
+    return "The picture could not be drawn: " + kind + (line ? " on line " + line : "") + ".";
+  }
+
+  function show(box, given) {
+    var code = String(given.code), lines = code.split("\n").length, rows = given.rows.slice(0, @MAX_ROWS@);
+    var all = given.rows.length, sent = false, drawn = false;
+    var note = document.createElement("p"), button = document.createElement("button"), frame = document.createElement("iframe");
+    var few = all > rows.length ? "Only the first " + rows.length.toLocaleString("en") + " of " + all.toLocaleString("en") + " rows are drawn." : "";
+    function end(words) {
+      window.removeEventListener("message", hear);
+      frame.remove();  // the frame's worker ends with it, in a loop or not
+      button.remove();
+      note.textContent = words;
+    }
+    function hear(ev) {
+      var data = ev.data;
+      if (!frame.isConnected) { window.removeEventListener("message", hear); return; }  // the page has put something else there
+      if (ev.source !== frame.contentWindow || ev.origin !== "null" || !known(data, lines, rows.length)) return;
+      if (data.say === "height") frame.style.height = data.height + "px";
+      else if (data.say === "ready" && !drawn) {
+        drawn = true;
+        button.remove();
+        note.textContent = few;
+        if (given.onReady) given.onReady();
+      } else if (data.say === "error" && !drawn) {
+        end(why(data.kind, data.line));
+        if (given.onError) given.onError(data.kind, data.line);
+      } else if (data.say === "open" && drawn && given.onOpen) given.onOpen(data.row);
+    }
+
+    note.setAttribute("role", "status");
+    button.type = "button";
+    button.className = "secondary";
+    button.textContent = "Stop";
+    button.addEventListener("click", function () { end("Stopped."); });
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.title = given.title || "Picture";
+    frame.style.cssText = "display:block;width:100%;height:150px;border:0";
+    frame.addEventListener("load", function () {
+      if (sent) { end("Stopped: the picture tried to leave its frame."); return; }
+      sent = true;
+      // "*": the frame has no origin to name. The page's policy keeps it on Nova's address, and nothing was given to it yet
+      frame.contentWindow.postMessage({ code: code, rows: rows }, "*");
+    });
+    frame.src = (window.NovaPfx || { url: String }).url("@FRAME_PATH@");
+    window.addEventListener("message", hear);
+    note.textContent = "Drawing… " + few;
+    box.replaceChildren(note, button, frame);
+    return { stop: function () { end("Stopped."); } };
+  }
+  window.NovaViewport = { show: show };
+})();
+"""
+
+
+def _filled(script: str) -> str:
+    """A script with the lists and limits above in it (``@NAME@``), as JSON that cannot end a ``<script>``."""
+    before = " ".join(line.strip() for line in WORKER_JS.replace("@KEEP@", json.dumps(KEEP)).splitlines())
+    for name, value in (("WORKER", before), ("TAGS", TAGS), ("ATTRS", ATTRS), ("KINDS", KINDS), ("MAX_ROWS", MAX_ROWS),
+                        ("MAX_HEIGHT", MAX_HEIGHT), ("MAX_TEXT", MAX_TEXT), ("MAX_PARTS", MAX_PARTS), ("MAX_DEPTH", MAX_DEPTH)):
+        script = script.replace(f"@{name}@", json.dumps(value).replace("<", "\\u003c"))
+    return script.replace("@FRAME_PATH@", FRAME_PATH)
+
+
+def _source(text: str) -> str:
+    """The policy's name for one script or style: its hash, so nothing else runs or styles there."""
+    return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode()).digest()).decode() + "'"
+
+
+def page_script() -> str:
+    """The script of a page that shows a sealed frame, served at ``SCRIPT_PATH``."""
+    return _filled(PAGE_JS)
+
+
+def frame() -> tuple[dict, bytes]:
+    """The frame's document, served at ``FRAME_PATH``, and the headers that seal it. It holds no data and is the same for
+    everyone. ``sandbox`` is said here as well as on the frame, so the address opened by itself is sealed too."""
+    script = _filled(FRAME_JS)
+    page = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Picture</title><style>{FRAME_CSS}</style></head>'
+            f'<body><div id="picture"></div><script>{script}</script></body></html>')
+    policy = (f"default-src 'none'; script-src {_source(script)}; style-src {_source(FRAME_CSS)}; worker-src blob:; "
+              "base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts")
+    return {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", "Content-Security-Policy": policy,
+            "Connection-Allowlist": "()"}, page.encode()
+
+
+def around(page: str, prefix: str) -> Download:
+    """A page of Nova's that shows a sealed frame, with the policy that keeps its frames on Nova's own address. Every page
+    that calls ``NovaViewport.show`` is sent through here. A page with a policy is left alone on its way out
+    (``prefix.on_the_way_out``, ``App.not_framed``), so its prefix, and who may frame it, are said here."""
+    if tapas.enabled():
+        page = prefixmod.into_page(page, prefix)
+    return Download(({"Content-Type": "text/html; charset=utf-8",
+                      "Content-Security-Policy": "frame-src 'self'; frame-ancestors 'self'"}, page.encode()))

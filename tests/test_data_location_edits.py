@@ -5,7 +5,10 @@ internet with and whether it answers a mention. A second policy owner approves, 
 the organization's own version stands over an overlay upgrade, which comes as a proposal with a diff. The organization is the
 neutral boatyard, copied with its own pack: a read-only agent with internet access and a listed model, a second agent that holds
 a group that writes, and a third that can read only.
+
+A model is chosen from a drop-down of those the server's keys reach, never typed. The provider's API is a stand-in (``api``).
 """
+import re
 import urllib.parse
 
 import pytest
@@ -14,8 +17,9 @@ import defs
 from conftest import M
 from nova import pack as packmod
 from nova.hub import Denied, Hub, Invalid
+from nova.models import Anthropic, ModelError
 from test_core_is_neutral import NEUTRAL
-from test_model_choices import HAIKU, OPUS, gateway
+from test_model_choices import GROUP, HAIKU, KEY, NO_KEY, OFF, OPUS, api, gateway  # noqa: F401 - the provider's stand-in
 
 FORM = {"content-type": "application/x-www-form-urlencoded"}
 SEARCH = {"provider": "searxng", "url": "http://127.0.0.1:9"}
@@ -37,7 +41,7 @@ def _edit(d):
 
 
 @pytest.fixture
-def org(monkeypatch, tmp_path):
+def org(monkeypatch, tmp_path, api):  # noqa: F811
     """``(hub, root)``: the boatyard with its own pack (above), installed; ``root`` is its pack folder, changed by a test that
     upgrades it."""
     import shutil
@@ -223,3 +227,128 @@ def test_the_page_offers_the_changes_to_a_policy_owner_and_to_no_one_else(org):
     assert code == 422 and b"its groups let it change things" in page
     code, _, page = _post(app, "una", "/settings/data-location/models", ("agent", "scout-agent"), ("spec", OPUS), ("stop", "1"))
     assert code == 200 and b"Proposed" in page
+
+
+# ------------------------------------------------------------------------------------------ the model is chosen, never typed
+def _page(app, mid="una"):
+    return app.handle("GET", "/settings/data-location", _as(mid), b"")[2].decode()
+
+
+def _forms(page):
+    """The Model field, with the button, of the form that replaces the scout's model and of the one that adds a model."""
+    out = [f for f in re.findall(r'<form method="post" action="/settings/data-location/models".*?</form>', page, re.S)
+           if "<select name=\"spec\"" in f]
+    assert ["Propose the replacement" in f for f in out] == [True, False] and "Propose it</button>" in out[1]
+    return out
+
+
+def _choices(form):
+    return re.findall(r'<option value="([^"]+)"', re.search(r'<select name="spec".*?</select>', form, re.S).group(0))
+
+
+def test_both_forms_offer_the_models_the_servers_key_reaches_and_no_page_asks_for_a_typed_id(org):
+    """Every hosted model the provider lists for the key is there to propose, under the provider's name, whatever the
+    organization allows now; the form that replaces a model leaves that one out; and nothing is chosen for the person."""
+    hub, _ = org
+    hub.models.backends["ollama"] = type("Never", (), {"external": False, "models": lambda self: pytest.fail("asked")})()
+    app = _app(hub)
+    page = _page(app)
+    replace, add = _forms(page)
+    assert _choices(add) == [OPUS, HAIKU] and _choices(replace) == [HAIKU]
+    for form in (replace, add):
+        assert f'required aria-describedby' in form and '<option value="">Choose a model</option>' in form
+        assert f'<optgroup label="{GROUP}">' in form and " selected" not in form.split('name="spec"')[-1]
+        assert "disabled" not in form and "The models this server&#x27;s keys reach now." in form
+    hub.models.backends["ollama"] = gateway().backends["ollama"]
+    profile = app.handle("GET", "/team/scout-agent", _as("una"), b"")[2].decode()
+    typed = r'<input(?![^>]*type="hidden")[^>]*name="(?:spec|model|vision_model|reading_model)"'
+    assert not re.findall(typed, page + profile) and '<select name="model"' in profile
+
+
+def _off(gw, api):  # noqa: F811
+    gw.allow_external = False
+
+
+def _keyless(gw, api):  # noqa: F811
+    gw.backends["anthropic"] = Anthropic(api_key="")
+
+
+def _unauthorized(gw, api):  # noqa: F811
+    api["fails"] = ModelError('https://api.anthropic.com/v1/models?limit=100 answered 401: {"type":"error","error":'
+                              '{"type":"authentication_error","message":"invalid x-api-key"}}')
+
+
+def _times_out(gw, api):  # noqa: F811
+    api["fails"] = ModelError("cannot reach https://api.anthropic.com/v1/models?limit=100: timed out")
+
+
+def _lists_none(gw, api):  # noqa: F811
+    api["says"] = {"data": []}
+
+
+@pytest.mark.parametrize("how, why", [
+    (_off, OFF), (_keyless, NO_KEY), (_unauthorized, "Anthropic did not answer: invalid x-api-key (401)"),
+    (_times_out, "Anthropic did not answer: cannot reach the server: timed out"),
+    (_lists_none, "Anthropic lists no models for this key")])
+def test_the_forms_say_why_when_there_is_no_model_to_choose(org, api, how, why):  # noqa: F811
+    hub, _ = org
+    how(hub.models, api)
+    page = _page(_app(hub))
+    for form in _forms(page):
+        assert _choices(form) == [] and '<select name="spec" disabled' in form and f'class="help">{why}.</small>' in form
+        assert re.search(r'<button class="primary" disabled>Propose (it|the replacement)</button>', form)
+    assert KEY not in page
+
+
+def test_the_replace_form_says_so_when_the_provider_lists_no_other_model(org, api):  # noqa: F811
+    hub, _ = org
+    api["says"] = {"data": [{"id": OPUS.partition("/")[2]}]}
+    replace, add = _forms(_page(_app(hub)))
+    assert "Anthropic lists no other model for this key." in replace and '<select name="spec" disabled' in replace
+    assert _choices(add) == [OPUS] and "disabled" not in add
+
+
+def test_a_model_the_drop_down_does_not_offer_is_refused_and_a_rows_own_buttons_still_work(org, api):  # noqa: F811
+    """A post made by hand gets no further than the list: nothing is proposed. A model the organization lists already may be one
+    the provider has since taken off its list: letting it be given files, stopping it and using it again name that model."""
+    hub, _ = org
+    app, made_up = _app(hub), "anthropic/claude-made-up-1"
+    send = lambda *pairs: _post(app, "una", "/settings/data-location/models", ("agent", "scout-agent"), *pairs)
+    for pairs, says in (((("spec", made_up),), f"{made_up} is not among the models Anthropic lists for this server&#x27;s key"),
+                        ((("spec", made_up), ("replaces", OPUS)), "choose one from the list"),
+                        ((("spec", ""),), "choose a model"), ((("spec", "ollama/qwen3:14b"),), "runs on the premises")):
+        code, _, page = send(*pairs)
+        assert code == 422 and says in page.decode() and hub.policy_waiting("hosted") == []
+    code, _, page = _post(app, "una", "/settings/data-location/models", ("agent", "no-one"), ("spec", HAIKU))
+    assert code == 422 and f'<option value="{HAIKU}" selected>' in _forms(page.decode())[1]   # refused for something else: kept
+    api["says"] = {"data": [{"id": HAIKU.partition("/")[2]}]}   # OPUS is on the provider's list no more
+    hub.models._asked.clear()
+    assert send(("spec", OPUS), ("files", "1"))[0] == 200
+    _approve(hub, hub.policy_waiting("hosted")[0])
+    assert hub.files_allowed("scout-agent", OPUS)
+    assert send(("spec", OPUS), ("stop", "1"))[0] == 200
+    _approve(hub, hub.policy_waiting("hosted")[0])
+    assert OPUS not in hub.hosted_models("scout-agent")
+    assert send(("spec", OPUS))[0] == 200   # "Use it again"
+    _approve(hub, hub.policy_waiting("hosted")[0])
+    assert OPUS in hub.hosted_models("scout-agent")
+    code, _, page = send(("spec", OPUS), ("replaces", HAIKU))   # put in another's place it is chosen, so it must be offered
+    assert code == 422 and "choose one from the list" in page.decode()
+
+
+def test_a_model_chosen_in_settings_waits_for_a_second_policy_owner_and_is_then_offered_on_the_profile(org):
+    """The whole way: not in the agent's own drop-down, proposed from the one in Settings, approved by another owner, and then
+    in the agent's."""
+    hub, _ = org
+    app = _app(hub)
+    profile = lambda: re.search(r'<select name="model".*?</select>', app.handle(
+        "GET", "/team/writer-agent", _as("una"), b"")[2].decode(), re.S).group(0)
+    assert HAIKU not in profile()
+    code, _, page = _post(app, "una", "/settings/data-location/models", ("agent", "writer-agent"), ("spec", HAIKU), ("note", "try it"))
+    assert code == 200 and b"A second policy owner approves it" in page and hub.hosted_models("writer-agent") == {}
+    row = hub.policy_waiting("hosted")[0]
+    where = ("kind", "hosted"), ("key", row["key"]), ("version", str(row["version"]))
+    assert _post(app, "una", "/settings/policy/approve", *where)[0] == 403 and hub.hosted_models("writer-agent") == {}
+    assert _post(app, "finn", "/settings/policy/approve", *where)[0] == 303
+    assert list(hub.hosted_models("writer-agent")) == [HAIKU] and not hub.files_allowed("writer-agent", HAIKU)
+    assert f'<option value="{HAIKU}">Claude Haiku 5.5 · claude-haiku-5-5</option>' in profile()

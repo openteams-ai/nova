@@ -79,20 +79,31 @@ SETTINGS_JS = r"""
   if (search) searching(search);
   // a result opens at a setting: the keyboard is on it (in its form, or its row for whoever only reads it)
   function openAt() {
-    const id = decodeURIComponent(location.hash.slice(1)), at = id.startsWith("setting-") && document.getElementById(id);
-    if (!at) return;
+    const id = decodeURIComponent(location.hash.slice(1)), there = id.startsWith("setting-") && document.getElementById(id);
+    if (!there) return;
+    // (a list to choose from is out of sight where the script made a box of it: the box; a control that is off takes no keyboard: its row)
+    const list = there.closest("[data-pick-list][hidden]"), at = list ? list.nextElementSibling : there.disabled && there.closest(".field") || there;
     for (let d = at.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
     const takes = "input:not([type=hidden]):not(:disabled),select,textarea,button", field = at.matches(takes) ? at :
-      at.matches("fieldset") && at.querySelector(takes) || at;
+      at.matches("fieldset,.pick") && at.querySelector(takes) || at;
     if (field === at && !at.matches(takes)) at.tabIndex = -1;
     document.querySelectorAll(".set-here").forEach((x) => x.classList.remove("set-here"));
     at.classList.add("set-here");
     field.focus({ preventScroll: true });
     at.scrollIntoView({ block: "center" });
-    field.addEventListener("blur", () => at.classList.remove("set-here"), { once: true });
+    // the browser goes to the address too, once the page is drawn, and where nothing at it takes the keyboard it takes it off the
+    // field: the field has it back, until the person does something
+    let gone = false;
+    ["pointerdown", "keydown"].forEach((k) => addEventListener(k, () => { gone = true; }, { capture: true, once: true }));
+    const left = () => setTimeout(() => {
+      if (!gone && document.activeElement === document.body) { field.focus({ preventScroll: true }); return; }
+      at.classList.remove("set-here");
+      field.removeEventListener("blur", left);
+    });
+    field.addEventListener("blur", left);
   }
   addEventListener("hashchange", openAt);
-  openAt();
+  document.addEventListener("DOMContentLoaded", openAt);   // (once the page's own controls are there: ``wire``)
   cols.forEach(([col, name, lit]) => {
     col.scrollTop = Number(kept(name)) || 0;
     window.NovaInSight(col, col.querySelector(lit), col === nav ? 64 : 0);

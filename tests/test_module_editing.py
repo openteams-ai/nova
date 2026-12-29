@@ -110,7 +110,7 @@ def test_the_web_server_and_the_agents_run_by_hand_open_what_the_entry_builds(qu
     quay.editor, held = None, []
     monkeypatch.setattr(cli, "build_hub", lambda args: quay)
     monkeypatch.setattr("nova.agents.runner.run_all_local", lambda h, **kw: held.append(h.editor) or 0)
-    cli.cmd_agents_run(SimpleNamespace(url=None, agent=None, once=True))
+    cli.cmd_agents_run(SimpleNamespace(url=None, agent=None, once=True, interval=5.0))
     assert [type(x).__name__ for x in held] == ["Desk"]
 
 
