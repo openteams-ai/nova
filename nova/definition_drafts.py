@@ -15,15 +15,15 @@ a proposal built on another does, so whoever wrote either text is no second pers
 
 from __future__ import annotations
 
-from . import gates, remarks, schema, web_access
+from . import actions, blocks, gates, remarks, schema, web_access
 from .catalog import DEFINITIONS
 from .db import utcnow
 from .definition_records import type_of
 from .store import DESC
 from .workflows import ID, DefinitionError, no_comments
 
-DRAFTED = ("workflow", "type", "screen", "skill", "gate")   # the kinds drafts are kept of so far
-IDS = {"type": schema.TYPE_ID, "screen": schema.SCREEN_ID}   # what an id looks like, where it isn't a workflow's
+DRAFTED = ("workflow", "type", "screen", "skill", "gate", "block", "action")   # the kinds drafts are kept of: all but views
+IDS = {"type": schema.TYPE_ID, "screen": schema.SCREEN_ID, "action": actions.ID}   # what an id looks like, where it isn't a workflow's
 
 
 class DefinitionDraftsMixin:
@@ -47,15 +47,6 @@ class DefinitionDraftsMixin:
         """Whether Nova keeps the id for a definition of its own: nobody writes one of these."""
         return bool(self._own_id_problems(did) if kind == "workflow" else did in gates.stock() if kind == "gate" else
                     did in map(type_of, self._kinds_kept()) if kind == "type" else False)
-
-    def _check_to_send(self, kind: str, actor: dict, source: str):
-        """The draft's text, read and checked as a proposal of its kind is (``propose_workflow``, ``propose``)."""
-        if kind == "workflow":
-            return self.check_workflow(source, member=actor)
-        d = self.check_definition(kind, source)
-        if kind == "type":
-            self._not_renamed_away([d.id])
-        return d
 
     @staticmethod
     def _called_kind(kind: str) -> str:
@@ -122,13 +113,7 @@ class DefinitionDraftsMixin:
             if newer := self.draft_behind(kind, row):
                 raise Invalid(f"version {newer} came into force since you last kept this draft: open it, see what changed, and keep it again")
             source = self.with_module_additions(kind, row["source"]) if kind in DEFINITIONS else row["source"]
-            try:
-                d = self._check_to_send(kind, actor, source)
-            except DefinitionError as exc:
-                raise Invalid(f"the {self._called_kind(kind)} has problems", exc.problems) from None
-            except (TypeError, ValueError, AttributeError, KeyError, IndexError) as exc:   # a shape the parser missed
-                raise Invalid(f"the {self._called_kind(kind)} has problems",
-                              [f"it is not shaped as expected ({type(exc).__name__}: {exc})"]) from None
+            d = self._draft_checked(kind, actor, source)
             note = (note or row["note"])[:500]
             if not self.db[self.KINDS[kind][0]].update(
                     {"_id": row["_id"], "status": "draft", "source": row["source"]},
@@ -139,6 +124,26 @@ class DefinitionDraftsMixin:
                                     data={"version": version, "note": note, **({"unread": unread} if unread else {})})
             self._tell_of_proposal(kind, actor, did, version, note, seq, row["source"])
         return {f"{kind}_id": did, "version": version}
+
+    def _draft_checked(self, kind: str, actor: dict, source: str):
+        """The definition read, once it passes every check one that is proposed at once passes (``propose_workflow``, ``propose`` and the others)."""
+        from .hub import Invalid
+        said = f"the {self._called_kind(kind)} has problems"
+        try:
+            if kind == "action":
+                return self.check_action(source)
+            d = self.check_workflow(source, member=actor) if kind == "workflow" else self.check_definition(kind, source)
+        except Invalid:
+            raise
+        except DefinitionError as exc:
+            raise Invalid(said, exc.problems) from None
+        except (TypeError, ValueError, AttributeError, KeyError, IndexError) as exc:   # a shape the parser missed
+            raise Invalid(said, [f"it is not shaped as expected ({type(exc).__name__}: {exc})"]) from None
+        if kind == "block" and (wrong := blocks.types(d).said):
+            raise Invalid(said, wrong)
+        if kind == "type":
+            self._not_renamed_away([d.id])
+        return d
 
     def drop_draft(self, actor: dict, kind: str, did: str, version: int) -> None:
         """Stop writing it. Its author does, or a policy owner, for one that somebody left behind."""

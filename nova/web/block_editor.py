@@ -110,7 +110,7 @@ class BlockEditor:
         return {**{k: str(doc.get(k) or "") for k in ("id", "title", "summary", "code")}, "base": base,
                 **{k: json.dumps(doc.get(k) or [], indent=1, ensure_ascii=False) for k in ("input", "output")}}
 
-    def _block_editor(self, req, v: dict, *, new: bool, head: str = "", note: str = "") -> str:
+    def _block_editor(self, req, v: dict, *, new: bool, head: str = "", note: str = "", begun: int | None = None) -> str:
         types = self._asked_types(req["me"])
         opts = "".join(f'<option value="{e(rt.id)}">{e(rt.label)}</option>' for rt in types)
 
@@ -130,7 +130,7 @@ class BlockEditor:
         ident = (text("id", "Name (an id)", ' required pattern="[a-z][a-z0-9\\-]*" maxlength="48"') if new else
                  f'<input type="hidden" name="id" value="{e(v["id"])}">')
         return (f'{head}<form method="post" action="/blocks/propose" class="card" id="bk-form">'
-                f'<input type="hidden" name="base" value="{e(str(v.get("base", "")))}">{ident}'
+                f'<input type="hidden" name="base" value="{e(str(v.get("base", "")))}">{self._begun_field(begun)}{ident}'
                 f'{text("title", "Title", " required")}{text("summary", "What it does")}'
                 f'{fields("input", "Inputs (JSON): what a workflow fills in, as <code>params</code>")}'
                 f'{fields("output", "Outputs (JSON): what it answers")}{pick}'
@@ -139,7 +139,7 @@ class BlockEditor:
                 f'<div class="filters"><button type="button" class="secondary" id="bk-check">Check</button></div>'
                 f'<div class="status" id="bk-status" role="status"></div>'
                 f'<label>What changes, and why<input name="note" value="{e(note)}" required></label>'
-                f'<button>Propose block</button></form>'
+                f'<button>Propose block</button>{self._keep_button("block")}</form>'
                 + code_editor_script("bk", "/api/blocks/check", "Nova accepts this block.", _WORDS, _PICK if types else ""))
 
     # ------------------------------------------------------------------------------------------ the record it takes

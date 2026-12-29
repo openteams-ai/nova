@@ -320,7 +320,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         R("POST", r"/blocks/propose", self.post_block_propose)
         R("GET", r"/blocks/(?P<bid>[\w-]+)", self.page_block)
         R("GET", r"/blocks/(?P<bid>[\w-]+)/edit", self.page_block_edit)
-        R("POST", r"/blocks/(?P<bid>[\w-]+)/(?P<ver>\d+)/(?P<verb>approve|withdraw)", self.post_block_verb)
+        R("POST", r"/blocks/(?P<bid>[\w-]+)/(?P<ver>\d+)/(?P<verb>approve|withdraw|send|drop)", self.post_block_verb)
         R("GET", r"/start/(?P<wid>[a-z][a-z0-9-]*)", self.page_start_one)
         R("GET", r"/team/new", self.page_team_new)
         R("GET", r"/settings", self.page_organization)   # the settings open on the organization
@@ -4852,7 +4852,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                 versions = self.hub.versions(wid)
                 if not versions:
                     raise NotFound(f"there is no workflow {wid!r}")
-                source, note = self._draft_opened(req, "workflow", wid)
+                source, note, _ = self._draft_opened(req, "workflow", wid)
                 if source is None:
                     try:
                         source = self.hub.workflow(wid)[1]["source"]
@@ -6334,7 +6334,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
             'engine blocks run on an automation engine under Nova. Every block is approved and signed like a '
             'workflow, and runs keep the version they started with.</p>'
             f'<table class="list"><tr><th>Block</th><th>Runs as</th><th>Version</th><th>Inputs</th><th>Outputs</th>'
-            f'<th>Used by</th></tr>{"".join(rows) or "<tr><td colspan=6 class=muted>No blocks yet.</td></tr>"}</table>'
+            f'<th>Used by</th></tr>{"".join(rows) or "<tr><td colspan=6 class=muted>No blocks yet.</td></tr>"}</table>{self._drafts_list(req["me"], "block")}'
             '<h2>Engines</h2><p class="muted">What runs a block. Nova keeps the gates, eligibility and the track '
             'whichever engine does the work. Engines are set up by the administrator, in the environment.</p>'
             f'<table class="list"><tr><th>Engine</th><th>Status</th><th></th></tr>{engine_rows}</table>')
@@ -6349,16 +6349,18 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
     def page_block_edit(self, req, bid, *, source=None, note="", problems=None, values=None):
         """The editor: a Python block's code in the code editor with its fields beside it (``_block_editor``), any other block as
         JSON. ``values``: what a refused form held."""
-        base = ""
+        base, begun = "", self._begun(req, "block", bid)
         if source is None and values is None:
             versions = self.hub.block_versions(bid)
             if not versions:
                 raise NotFound(f"there is no block {bid!r}")
-            try:
-                row = self.hub.block(bid)[1]
-            except NotFound:
-                row = versions[0]
-            source, base = row["source"], row["version"]
+            source, note, base = self._draft_opened(req, "block", bid)
+            if source is None:
+                try:
+                    row = self.hub.block(bid)[1]
+                except NotFound:
+                    row = next(v for v in versions if v["status"] != "draft")
+                source, base = row["source"], row["version"]
         me = req["me"]
         probs = ("<div class='error'><ul>" + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         agent_note = ("<div class='warn'>As an agent you may propose prompt blocks only. Python and engine blocks are "
@@ -6387,16 +6389,16 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         title = f"Edit block: {bid}" if bid else "Create block"
         crumbs = [("/blocks", "Blocks")] + ([(f"/blocks/{bid}", bid)] if bid else [])
         head = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
-                f'before any workflow uses it.</p>{agent_note}{probs}{help_}')
+                f'before any workflow uses it.</p>{self._draft_said(me, "block", bid, begun)}{agent_note}{probs}{help_}')
         if (v := values or self._block_values(source, base)) is not None:
-            return self.layout(req, title, self._block_editor(req, v, new=not bid, head=head, note=note), crumbs=crumbs,
+            return self.layout(req, title, self._block_editor(req, v, new=not bid, head=head, note=note, begun=begun), crumbs=crumbs,
                                scripts=("codemirror.js",))
         body = (f'{head}'
-                f'<form method="post" action="/blocks/propose" class="card" id="bk-form"><label>Block (JSON)'
+                f'<form method="post" action="/blocks/propose" class="card" id="bk-form">{self._begun_field(begun)}<label>Block (JSON)'
                 f'<textarea name="source" id="bk-source" rows="30" class="code" spellcheck="false">{e(source)}</textarea>'
                 f'</label><div class="status" id="bk-status"></div>'
                 f'<label>What changes, and why<input name="note" value="{e(note)}" required></label>'
-                f'<button>Propose block</button></form>'
+                f'<button>Propose block</button>{self._keep_button("block")}</form>'
                 '<script>(function(){const t=document.getElementById("bk-source"),s=document.getElementById("bk-status");'
                 'let timer;async function check(){try{const r=await fetch("/api/blocks/check",{method:"POST",'
                 'credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({source:t.value})});'
@@ -6410,15 +6412,16 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
 
     def post_block_propose(self, req):
         f = self.form(req)
+        begun, keep = self._begun(req, "block", None), bool(f.get("keep"))
         if "code" in f and "source" not in f:   # the code editor's fields
             try:
-                out = self.hub.propose_block(req["me"], self._block_source(f), f.get("note", ""))
+                out = self._kept_or_proposed(req["me"], "block", self._block_source(f), f.get("note", ""), begun, keep)
             except Invalid as exc:
                 bid = f.get("id", "") if self.hub.block_versions(f.get("id", "")) else None
                 return self.page_block_edit(req, bid, values=f, note=f.get("note", ""), problems=exc.problems)
             raise Redirect(f"/blocks/{out['block_id']}#v{out['version']}")
         try:
-            out = self.hub.propose_block(req["me"], f.get("source", ""), f.get("note", ""))
+            out = self._kept_or_proposed(req["me"], "block", f.get("source", ""), f.get("note", ""), begun, keep)
         except Invalid as exc:
             try:
                 bid = remarks.loads(f.get("source", "")).get("id")
@@ -6489,7 +6492,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         rows, alone = [], hub.versions_approved_alone("block.approved", f"block:{bid}")
         for v in versions:
             extra = ""
-            if v["status"] == "proposed" and v.get("together"):   # decided on the page of all of them, not here
+            if v["status"] == "draft":
+                extra = self._draft_card(me, "block", v, versions)
+            elif v["status"] == "proposed" and v.get("together"):   # decided on the page of all of them, not here
                 extra = self._part_of_set("block", v)
             elif v["status"] == "proposed":
                 try:
@@ -6538,6 +6543,10 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
     def post_block_verb(self, req, bid, ver, verb):
         if verb == "approve":
             self.hub.approve_block(req["me"], bid, int(ver), alone=self._alone_reason(req, self.form(req)))
+        elif verb == "send":
+            self.hub.send_draft(req["me"], "block", bid, int(ver), self.form(req).get("note", ""))
+        elif verb == "drop":
+            self.hub.drop_draft(req["me"], "block", bid, int(ver))
         else:
             self.hub.withdraw_block(req["me"], bid, int(ver), self.form(req).get("reason", ""))
         raise Redirect(f"/blocks/{bid}")

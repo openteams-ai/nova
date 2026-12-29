@@ -105,7 +105,7 @@ class ActionPages:
         R("POST", r"/actions/propose", self.post_action_propose)
         R("GET", r"/actions/(?P<aid>[a-z][a-z0-9-]*)", self.page_action)
         R("GET", r"/actions/(?P<aid>[a-z][a-z0-9-]*)/edit", self.page_action_edit)
-        R("POST", r"/actions/(?P<aid>[a-z][a-z0-9-]*)/(?P<ver>\d+)/(?P<verb>approve|withdraw|rollback)",
+        R("POST", r"/actions/(?P<aid>[a-z][a-z0-9-]*)/(?P<ver>\d+)/(?P<verb>approve|withdraw|rollback|send|drop)",
           self.post_action_verb)
 
     # ------------------------------------------------------------------------------------------ what a person may name
@@ -204,7 +204,7 @@ class ActionPages:
                 '<code>own.&lt;id&gt;</code>. Every action is approved and signed by a second policy owner, and its code '
                 'runs in a sandbox.</p>'
                 '<p><a class="btn" href="/actions/new">New action</a></p>'
-                f'<table>{head}{"".join(rows) or empty}</table>{unused}')
+                f'<table>{head}{"".join(rows) or empty}</table>{self._drafts_list(req["me"], "action")}{unused}')
         return self.layout(req, "Actions", body)
 
     # ------------------------------------------------------------------------------------------ create
@@ -245,11 +245,25 @@ class ActionPages:
         versions = self.hub.action_versions(aid)
         if not versions:
             raise NotFound(f"there is no action {aid!r}")
+        written, note, version = self._draft_opened(req, "action", aid)
+        if written is not None:
+            return self._action_editor(req, self._values_written(remarks.raw(written), version), note=note)
         try:
             row = self.hub.action(aid)[1]
         except NotFound:
-            row = versions[0]
+            row = next(v for v in versions if v["status"] != "draft")
         return self._action_editor(req, self._values_of(row))
+
+    @staticmethod
+    def _values_written(doc: dict, version: int) -> dict:
+        """The editor's fields for a draft, as far as it goes: it may have mistakes that stop it being read as an action."""
+        writes = doc.get("writes") if isinstance(doc.get("writes"), dict) else {}
+
+        def names(x) -> str:
+            return ", ".join(map(str, x)) if isinstance(x, list) else str(x or "")
+        return {**{k: str(doc.get(k) or "") for k in ("id", "title", "record", "summary", "code")}, "base": version,
+                **{k: json.dumps(doc.get(k) or []) for k in ("params", "output")}, "reads": names(doc.get("reads")),
+                "set": names(writes.get("set")), "create": names(writes.get("create")), "comment": bool(writes.get("comment"))}
 
     @staticmethod
     def _values_of(row) -> dict:
@@ -268,15 +282,16 @@ class ActionPages:
         agent_note = ("<div class='warn'>Code is written by a person: an agent does not propose an action.</div>"
                       if me["kind"] != "person" else "")
         aid = v["id"]
+        begun = self._begun(req, "action", aid)
 
         def text(name, label, help_=""):
             return (f'<label>{label}<input name="{name}" value="{e(str(v.get(name, "")))}">'
                     f'{f"<span class=muted>{help_}</span>" if help_ else ""}</label>')
         body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it before '
-                f'any workflow uses it. Check shows what Nova would refuse, and runs nothing.</p>{agent_note}{probs}'
+                f'any workflow uses it. Check shows what Nova would refuse, and runs nothing.</p>{self._draft_said(me, "action", aid, begun)}{agent_note}{probs}'
                 f'<form method="post" action="/actions/propose" class="card" id="ac-form">'
                 f'<input type="hidden" name="id" value="{e(aid)}"><input type="hidden" name="record" value="{e(v["record"])}">'
-                f'<input type="hidden" name="base" value="{e(str(v.get("base", "")))}">'
+                f'<input type="hidden" name="base" value="{e(str(v.get("base", "")))}">{self._begun_field(begun)}'
                 f'<p>Works on <b>{e(rt.label if rt else v["record"])}</b> records. In a step: <code>own.{e(aid)}</code></p>'
                 f'{text("title", "Title")}{text("summary", "What it does")}'
                 f'{text("reads", "Fields it reads", "separated by commas; the code is given these")}'
@@ -294,7 +309,7 @@ class ActionPages:
                 f'<div class="filters"><button type="button" class="secondary" id="ac-check">Check</button></div>'
                 f'<div class="status" id="ac-status" role="status"></div>'
                 f'<label>What changes, and why<input name="note" value="{e(note)}" required></label>'
-                f'<button>Propose action</button></form>{self._editor_script()}')
+                f'<button>Propose action</button>{self._keep_button("action")}</form>{self._editor_script()}')
         title = f"New action: {aid}" if new else f"Edit action: {aid}"
         crumbs = [("/actions", "Actions")] + ([] if new else [(f"/actions/{aid}", aid)])
         return self.layout(req, title, body, crumbs=crumbs, scripts=("codemirror.js",))
@@ -312,7 +327,7 @@ class ActionPages:
         f = self.form(req)
         try:
             source = self._source_of(f)
-            out = self.hub.propose_action(req["me"], source, f.get("note", ""))
+            out = self._kept_or_proposed(req["me"], "action", source, f.get("note", ""), self._begun(req, "action", None), bool(f.get("keep")))
         except Invalid as exc:
             return self._action_editor(req, {**f, "comment": f.get("comment") == "on", "params": f.get("params", "[]"),
                                              "set": f.get("set", "")}, new=not self.hub.action_versions(f.get("id", "")),
@@ -354,7 +369,9 @@ class ActionPages:
         rows = []
         for v in versions:
             extra = ""
-            if v["status"] == "proposed" and v.get("together"):   # decided on the page of all of them, not here
+            if v["status"] == "draft":
+                extra = self._draft_card(me, "action", v, versions)
+            elif v["status"] == "proposed" and v.get("together"):   # decided on the page of all of them, not here
                 extra = self._part_of_set("action", v)
             elif v["status"] == "proposed":
                 # what Approve signs is this version's own code and writes, so its card shows them, whatever is in force
@@ -412,6 +429,10 @@ class ActionPages:
         elif verb == "rollback":
             out = self.hub.roll_back(req["me"], "action", aid, int(ver))
             raise _redirect(f"/actions/{aid}#v{out['version']}")
+        elif verb == "send":
+            self.hub.send_draft(req["me"], "action", aid, int(ver), self.form(req).get("note", ""))
+        elif verb == "drop":
+            self.hub.drop_draft(req["me"], "action", aid, int(ver))
         else:
             self.hub.withdraw_action(req["me"], aid, int(ver), self.form(req).get("reason", ""))
         raise _redirect(f"/actions/{aid}")

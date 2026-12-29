@@ -21,7 +21,6 @@ from .. import decimals
 from .. import gates
 from .. import specifications
 from .. import type_changes
-from ..definition_drafts import DRAFTED
 from ..workflows import DefinitionError
 from .draft_pages import DraftPages
 
@@ -814,7 +813,7 @@ class DefinitionPages(DraftPages):
         in_force = self._in_force(kind, did)
         additions = schema.module_additions(in_force or "")
         begun = self._begun(req, kind, did)
-        written, said = self._draft_opened(req, kind, did) if source is None else (None, "")
+        written, said, _ = self._draft_opened(req, kind, did) if source is None else (None, "", None)
         if written is not None:
             note = said
         if kind == "type" and source is None and req["query"].get("as") not in ("json", "toml"):
@@ -831,7 +830,6 @@ class DefinitionPages(DraftPages):
         to_form = ('<button class="secondary" formaction="/define/views/design-from-text" formnovalidate>'
                    'Edit on the canvas</button>') if kind == "view" else ""
         views = self._type_views("json") if kind == "type" else ""
-        keep = '<button class="secondary" name="keep" value="1" formnovalidate>Keep as a draft</button>' if kind in DRAFTED else ""
         editor = (f'<form method="post" action="/define/{kinds}/propose" class="card">{self._begun_field(begun)}{views}<label>{e(noun.capitalize())} '
                   f'(JSON) *<textarea name="source" rows="28" class="code" spellcheck="false" required '
                   f'data-check="/api/define/{kinds}/check" data-status="def-status" aria-describedby="def-status">'
@@ -839,7 +837,7 @@ class DefinitionPages(DraftPages):
                   f'data-checked="1">{self._check_status(kind, source)}</div>'
                   + (f'<input type="hidden" name="did" value="{e(did)}">' if did else "") +
                   f'<label>What changes and why *<input name="note" value="{e(note)}" required></label>'
-                  f'<div class="actions"><button class="primary">Propose</button>{keep}{to_form}</div></form>')
+                  f'<div class="actions"><button class="primary">Propose</button>{self._keep_button(kind)}{to_form}</div></form>')
         body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
                 f'before the organization uses it.</p>{self._draft_said(req["me"], kind, did, begun)}{probs}'
                 f'<details class="card"><summary>How to write {schema.a_an(e(noun))}</summary><ul>{HELP[kind]}{HELP_REMARK}</ul></details>'
