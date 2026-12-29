@@ -19,7 +19,12 @@ setting or lifting one, and moving a record, marks what is under it anew in the 
 What it is kept under (:func:`kept_under`) is what owns it and what it sits under in its tree, both where they are two.
 
 **Who.** ``Hub.may(member, "limit", record)`` says who may: someone on the Limit list that holds for the record, who may also open and change
-it. Only a person: no agent, no chat and no automation. No second person is asked."""
+it. Only a person: no agent, no chat and no automation. No second person is asked. And they do it themselves, signed in on a page of Nova's
+(``acting.is_at_a_page``): not a token of theirs, no tool, no own action, no workflow and no import does it in their name.
+
+**No write of a record brings one.** ``limits``, ``limit`` and ``limit_above`` stand beside what a record says, so what is written into a record is no
+limit (:func:`not_said_in`). What Nova writes by itself goes through :meth:`LimitsMixin.write_limit`, whose callers are listed in
+``tests/test_limits_set_by.py``."""
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator
@@ -34,6 +39,8 @@ CHANGE = "change"    # who may change it, and nothing of what is under it
 KINDS = (SEE, CHANGE)
 NEVER = "Nova keeps this record itself, or it is part of Setup, which everybody may read: it has no limit."
 COLUMNS = ["type", "limit", "limit_above", "limits"]   # what a record's row says of limits
+OWN_KEYS = frozenset(COLUMNS) - {"type"}
+AT_A_PAGE = "A limit is set, changed and lifted by a person who is signed in on a page of Nova's: not with a token, by a tool, an import or an automation."
 EVENTS = ("limit.set", "limit.changed", "limit.lifted", "limit.opened")
 EVER = "limits_ever_set"   # the setting that says whether anybody has set a limit here (:func:`ever`); absent, it is not known
 SEVERAL = "+"   # what a mark of more than one limit begins with: no type's id does, so they are next to each other in the index
@@ -82,6 +89,14 @@ class Stuck:
     label: str
     key: str = ""
     was: tuple[str, ...] = field(default=())   # the names of the people who are on it, by name or by a group
+
+
+def not_said_in(rt, data: dict) -> dict:
+    """What somebody writes into a record of the type, without what looks like a limit: that is kept beside a record and never in it. A type that
+    takes only its own fields (``strict``, as most do) refuses it in words by itself (``schema.validate``); from one that takes any it is left out, as
+    ``meta`` is. A field that the type itself calls so is a field like any other."""
+    extra = () if rt.strict else OWN_KEYS & data.keys() - rt.top_keys()
+    return {k: v for k, v in data.items() if k not in extra} if extra else data
 
 
 # ------------------------------------------------------------------------------------------------ the marks beside each record
@@ -411,15 +426,15 @@ class LimitsMixin:
 
     def set_limit(self, member: dict, ref: str, kind: str, people=(), groups=(), why: str = "", *, seen: str | None = None) -> Limit:
         """Limit ``ref`` to these people (member ids) and groups (group ids), or change who is on the limit it has: the whole list, as it is to
-        be. ``Invalid`` with the reasons of :meth:`limit_refusal`; ``Denied``, on the track, for who may not; someone who may not open the
-        record is refused as opening it is. ``seen``: the ``Limit.at`` the page showed ("" for none), so
-        that two people who change it at once don't undo each other: ``Conflict`` when it is another one by now.
+        be. ``Invalid`` with the reasons of :meth:`limit_refusal`; ``Denied``, on the track, for who may not, and for a person who isn't at a
+        page of Nova's (:data:`AT_A_PAGE`); someone who may not open the record is refused as opening it is. ``seen``: the ``Limit.at`` the page
+        showed ("" for none), so that two people who change it at once don't undo each other: ``Conflict`` when it is another one by now.
 
         One transaction with the marks on everything under it. Open work about it of whoever is now kept out goes back to its group."""
         from .hub import Invalid
         people, groups = _cleaned(people, groups)
         with self.db:
-            ref, now = self._to_limit(member, ref, kind, seen)
+            ref, now = self._to_limit(member, ref, kind, seen, writes=True)
             if problems := self._limit_problems(member, kind, people, groups):
                 raise Invalid("the limit has problems: " + "; ".join(problems), problems)
             if now and (sorted(now["people"]), sorted(now["groups"])) == (sorted(people), sorted(groups)):
@@ -427,10 +442,11 @@ class LimitsMixin:
             return self.write_limit(member, ref, kind, people, groups, why)
 
     def lift_limit(self, member: dict, ref: str, kind: str, why: str = "", *, seen: str | None = None) -> None:
-        """Take the limit of this kind off ``ref``. Whoever may change the limit may lift it. ``Invalid`` when there is none."""
+        """Take the limit of this kind off ``ref``. Whoever may change the limit may lift it, and as they set it: at a page. ``Invalid``
+        when there is none."""
         from .hub import Invalid
         with self.db:
-            ref, now = self._to_limit(member, ref, kind, seen)
+            ref, now = self._to_limit(member, ref, kind, seen, writes=True)
             if not now:
                 raise Invalid("There is no such limit on it.")
             self.db.records.update({"_id": ref}, {"$unset": {f"limits.{kind}": ""}})
@@ -480,8 +496,9 @@ class LimitsMixin:
             raise NotFound(f"there is no {ref}")
         return ref, rec
 
-    def _to_limit(self, member: dict, ref: str, kind: str, seen: str | None) -> tuple[str, dict | None]:
-        """The record, and the limit of this kind that it has, for someone who may set, change and lift it."""
+    def _to_limit(self, member: dict, ref: str, kind: str, seen: str | None, *, writes: bool = False) -> tuple[str, dict | None]:
+        """The record, and the limit of this kind that it has, for someone who may set, change and lift it; and, when it ``writes``, who does it
+        themselves at a page (:meth:`_at_a_page_only`)."""
         from .hub import Conflict, Denied, Invalid
         if kind not in KINDS:
             raise Invalid(f"{kind!r} is no kind of limit: say {' or '.join(KINDS)}")
@@ -489,10 +506,19 @@ class LimitsMixin:
         if why := self._may_not_limit(member, ref, rec):
             self.db.surviving(lambda: self.track.append(member, "access.denied", ref, data={"relation": "limiter", "what": "limit this record"}))
             raise Denied(why)
+        if writes:
+            self._at_a_page_only(member, ref)
         now = ((self.db.records.get(ref) or {}).get("limits") or {}).get(kind)
         if seen is not None and seen != (now or {}).get("at", ""):
             raise Conflict("Somebody else changed this limit while you were at it. Nothing was saved: look at it again, then make your change.")
         return ref, now
+
+    def _at_a_page_only(self, member: dict, ref: str) -> None:
+        """Refused, and on the track, unless a person does it who is signed in on a page of Nova's (``acting.is_at_a_page``)."""
+        from .hub import Denied
+        if not acting.is_at_a_page(member):
+            self.db.surviving(lambda: self.track.append(member, "access.denied", ref, data={"relation": "limiter", "what": "limit this record, not from a page"}))
+            raise Denied(AT_A_PAGE)
 
     def _may_not_limit(self, member: dict, ref: str, rec: dict) -> str | None:
         """Why ``member``, who may open the record, may not limit it, or None: the first step of :meth:`may` that does not hold, in words."""
@@ -626,12 +652,13 @@ class LimitsMixin:
 
     def open_limit(self, member: dict, ref: str, kind: str, person: str, why: str) -> Limit:
         """The owner puts one ``person`` who can sign in (themselves, or anyone) on a limit in :meth:`stuck_limits`, beside those on it.
-        ``Denied`` for anyone but the owner, and as long as somebody on it can sign in; ``Invalid`` without a reason. It is in the
+        ``Denied`` for anyone but the owner at a page, and as long as somebody on it can sign in; ``Invalid`` without a reason. It is in the
         record's History, and the policy owners get a notice, which names the type and the key, not the record."""
         from .hub import Denied, Invalid
         if not self._may_open_limits(member):
             self.db.surviving(lambda: self.track.append(member, "access.denied", ref, data={"what": "put somebody on a limit"}))
             raise Denied("Only the organization's owner puts somebody on a limit that nobody can open any more.")
+        self._at_a_page_only(member, ref)
         with self.db:
             row = self.db.records.get(self.resolve_ref(ref) or ref) or {}
             now = (row.get("limits") or {}).get(kind)

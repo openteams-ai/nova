@@ -3906,10 +3906,10 @@ class Engine:
         (a comment, a track summary, a note, a notice's words meant for many, a field's value) is read by people the
         step was not done for, so its titles are worded for no one in particular, who is told only what is open to
         every reader, not for whoever's move happened to run the automation. A notice made for one person words its
-        titles for them (``Mentions._send``, ``reading_as`` there), as before."""
+        titles for them (``Mentions._send``, ``reading_as`` there), as before. Nobody is at a page while it runs, whoever's act there set it going."""
         before, self._via = self._via, (run["id"], cause)  # the versions it writes name what set it going (``writers_of``)
         try:
-            with self.hub.reading_as(None):
+            with self.hub.reading_as(None), acting.at_a_page(None):
                 return fn(self, run, step, params, actor) or {}
         finally:
             self._via = before
@@ -4147,8 +4147,9 @@ class Engine:
         """Run a python or external block (or an own action): check its inputs, run it on its engine, check its
         outputs (an own action's writes are applied)."""
         block, engine, inputs, meta = self._block_call(run, step, params)
-        return self._block_result(run, block, engine, engine.run(block, inputs, meta), step=step, actor=actor,
-                                  cause=cause)
+        with acting.at_a_page(None):   # whoever's act there set it going
+            return self._block_result(run, block, engine, engine.run(block, inputs, meta), step=step, actor=actor,
+                                      cause=cause)
 
     # ------------------------------------------------------------------ own actions
     @staticmethod

@@ -849,9 +849,14 @@ A policy owner who is kept out finds it only where the whole organization is aud
 
 Who may limit records of a type is on the **Limit** list of its access. It starts empty, for everything but spaces: whoever may edit
 a space may limit it. A policy owner fills it in on the type's Access tab, and another policy owner approves that, as for the other lists; a permission
-specification says it in its Limit column, for the spaces that follow it. A person on the list also has to be able to open and change the record. Only a person sets a limit: no agent, chat
-or workflow does. It has to name somebody who can sign in, and whoever sets it stays on it. Nothing in Setup can be limited, nor what Nova
-keeps itself.
+specification says it in its Limit column, for the spaces that follow it. A person on the list also has to be able to open and change the record. Only a
+person sets, changes or lifts a limit, and they do it themselves, signed in on a page of Nova's: no agent, chat, tool, own action, workflow or import does,
+and no API token, also not their own. A limit has to name somebody who can sign in, and whoever sets it stays on it. Nothing in Setup can be limited, nor
+what Nova keeps itself.
+
+What is written into a record is never a limit. In the data of a new record, a change or an import, `limits`, `limit` and `limit_above` are
+refused as what they are there, no fields of the type; a type that takes other keys too (`"strict": false`) leaves them out. A field that a
+type itself calls so is a field like any other. An organization that is saved and loaded again (`nova seed`) keeps the limits it had.
 
 An action of your own that is given something from a limited record may write it only where the same limits hold: anywhere else its step
 fails and says so. That counts for the record it works on, and for others that an earlier step told it of.

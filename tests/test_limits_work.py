@@ -13,6 +13,7 @@ from nova.hub import Denied, Invalid
 from nova.limits import CHANGE, SEE
 from test_limits import AUTHORS, groups, yard  # noqa: F401 - yard is a fixture
 
+pytestmark = pytest.mark.usefixtures("at_a_page")   # who limits a record does it on a page of Nova's
 CONTROLLERS = "document-controller"
 NOVA = {"id": "hub", "kind": "automation", "name": "Nova"}
 CHORE = {"id": "Chore", "label": "Chore", "plural": "Chores", "key": "CHR", "scheme": "documents", "title": "{name}", "owner": ["Space", "DocumentFolder"],

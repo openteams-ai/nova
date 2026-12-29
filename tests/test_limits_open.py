@@ -22,6 +22,8 @@ from test_limits import AUTHORS, groups, may_limit, yard  # noqa: F401 - yard is
 from test_live import Clock, ins
 from test_office import _call, _odt, _open, mock_cool  # noqa: F401 - mock_cool is a fixture
 
+pytestmark = pytest.mark.usefixtures("at_a_page")   # who limits a record does it on a page of Nova's
+
 
 @pytest.fixture
 def both(yard):  # noqa: F811

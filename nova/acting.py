@@ -18,10 +18,15 @@ then run as the model's (``caused_by``), as does what a later write starts about
 nothing with no person in it puts into force what a person has not seen to.
 Everything here is by member id and held in a context variable, so it follows the call's thread, nests
 without ever widening, and ends with the block. Outside the block nothing is changed.
+
+Beside that it says who is **at a page** here (:func:`is_at_a_page`), for what a person does there and nowhere else: limiting a
+record. The web server opens it for a request that a person's own sign-in made (:func:`at_a_page`). A token, theirs too, a chat, a tool, a job
+and the command line are nobody at a page, and neither is what Nova does by itself because of what the person did.
 """
 
 from __future__ import annotations
 
+import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -31,6 +36,9 @@ from .workflows import goes_with_the_record
 _ACTING: ContextVar[tuple] = ContextVar("nova_acting_for", default=())
 # the model client that set going the background work running here (a queued job, a wait the clock ends), or None
 _CAUSED: ContextVar[str | None] = ContextVar("nova_caused_by_model", default=None)
+
+# who is at a page in this thread (``at_a_page``). Not a ContextVar: a thread that is started with a copy of the context is nobody's request
+_HERE = threading.local()
 
 INTO_FORCE = "it would put a record into force: a person does that, in Nova"
 
@@ -45,6 +53,23 @@ def mark() -> dict:
     """What work left for later keeps of the model that set it going (``{"model": client}``), else nothing."""
     client = cause()
     return {"model": client} if client else {}
+
+
+@contextmanager
+def at_a_page(member: dict | None):
+    """Run a block as what ``member`` sent from a page of Nova's that they are signed in on, or, with None, as nobody's at a page: any other request,
+    and what Nova does by itself because of theirs (``Engine._act``, ``Engine._run_block``)."""
+    before, _HERE.ids = getattr(_HERE, "ids", ()), (member["id"],) if member else ()
+    try:
+        yield
+    finally:
+        _HERE.ids = before
+
+
+def is_at_a_page(member: dict) -> bool:
+    """Whether ``member`` is a person and what runs here is their own doing, from a page of Nova's they are signed in on. Ask it where a person has to be
+    there, not only to be named: a call that names a person says nothing of who makes it."""
+    return member.get("kind") == "person" and not is_model(member) and member.get("id") in getattr(_HERE, "ids", ())
 
 
 @contextmanager

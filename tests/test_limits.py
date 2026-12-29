@@ -15,6 +15,7 @@ from nova.limits import CHANGE, SEE
 from nova.reach import Reach
 from nova.setup_space import SETUP_REF
 
+pytestmark = pytest.mark.usefixtures("at_a_page")
 NOVA = {"id": "hub", "kind": "automation", "name": "Nova"}
 AUTHORS = "document-author"   # Sam's group: Rana and Amara control documents, Jo reads them
 SLIP = {"id": "Slip", "label": "Slip", "plural": "Slips", "key": "SLP", "scheme": "documents", "title": "{name}",

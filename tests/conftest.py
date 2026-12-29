@@ -46,7 +46,7 @@ import uses  # noqa: E402
 
 USES: uses.Recorder | None = uses.begin()   # while a run records which test uses which code (tests/uses.py)
 
-from nova import clock, overlay_scripts, pack, remarks, sandbox  # noqa: E402
+from nova import acting, clock, overlay_scripts, pack, remarks, sandbox  # noqa: E402
 from nova.agents.runner import run_all_local  # noqa: E402
 from nova.hub import Hub  # noqa: E402
 from nova.store import Store  # noqa: E402
@@ -1093,6 +1093,18 @@ def run_served_page(doc: str, width: int, height: int, path: str = "/") -> dict:
 
 def M(hub, mid):
     return hub.member(mid)
+
+
+class _Whoever:
+    def __contains__(self, mid):
+        return True
+
+
+@pytest.fixture
+def at_a_page(monkeypatch):
+    """Each person a test calls the hub as does it from a page of Nova's, signed in there, as whoever limits a record has to (``acting.is_at_a_page``):
+    for a file whose tests set limits by ``Hub.set_limit``. What goes through the web, a tool or a workflow is still told apart there."""
+    monkeypatch.setattr(acting._HERE, "ids", _Whoever(), raising=False)
 
 
 def set_access(hub, wid, *, start=None, exits=None, by="rana", approved_by="amara"):

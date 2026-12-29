@@ -1959,7 +1959,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if x and schema.sealed(x, st):  # nothing changes it: not a person, a workflow nor an upgrade
                     raise Invalid(f"{r['resourceType']}/{r['id']} is {schema.mid_sentence(x.state_label(st))}: nothing changes "
                                   f"it, so it keeps its type and is not converted")
-            body = schema.exact(rt, {k: v for k, v in data.items() if k not in ("resourceType", "meta")})
+            body = schema.exact(rt, limitsmod.not_said_in(rt, {k: v for k, v in data.items() if k not in ("resourceType", "meta")}))
             body = schema.with_references_held(rt, body)
             body["id"] = new_id
             if numbered:  # moved within its family: the same series, so the same number
@@ -10449,7 +10449,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         data = self._view_named(rt, data)
         if member.get("kind") != "automation" and not is_view_type(rt):
             self.require_writer(member, rtype, f"make {self.records_words(rtype)}", run_id=run_id, action="create")   # (anywhere: what is given may not say yet where it is kept)
-        data = schema.exact(rt, dict(data))  # its decimals exact, at their places
+        data = schema.exact(rt, limitsmod.not_said_in(rt, dict(data)))  # its decimals exact, at their places
         if member.get("kind") == "person" and run_id is None and not imported and not authors:
             kf = rt.base_field("keeper")  # a keeper left empty, where the type says it starts as whoever makes the record
             if kf and kf.get("form_default") == "me" and schema.first(data, kf["path"]) in (None, "", []):
@@ -10952,6 +10952,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied(self.kept_record_refusal(rt, "changed"))
         if why := self.automation_refusal(rt, member, run_id):
             raise Denied(why)
+        data = limitsmod.not_said_in(rt, data)
         words = self._file_words(rt, data)  # a file's words, read before the transaction
         if hooks.commits(self.pack) and rt.lifecycle and schema.first(data, rt.lifecycle["path"]) is not None:
             was = self.records.read(rtype, rid)

@@ -441,7 +441,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         """A request, answered. ``side``: it came in on an extra listener (``--route-host``), which serves only the routes
         marked ``side`` and never the core. In Tapas mode (``NOVA_AUTH=tapas``) an HTML page goes out with the app's prefix on its
         addresses and with the page script (``prefix.py``)."""
-        with self.hub.kind_changes_kept():  # one look at the track's kind changes for the whole request, never kept past it
+        # nobody is at a page until ``_dispatch`` knows whose sign-in it is; one look at the track's kind changes for the whole request, never kept past it
+        with acting.at_a_page(None), self.hub.kind_changes_kept():
             got = self.respond(method, raw_path, headers, body, side=side)
             if self.gateway:
                 return self.not_framed(*got)
@@ -598,7 +599,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                         raise Denied(web_access.barred_words(req["me"], "write over the API",
                                                              self.hub.answer_only_why(req["me"])))
                 got = match.groupdict()
-                with self._there(req, method, is_api):
+                own = req.get("cookie_session") and method not in self.SAFE_METHODS   # their own sign-in on a page, never a token, theirs too
+                with acting.at_a_page(req["me"] if own else None), self._there(req, method, is_api):
                     if "iid" in got:   # an item's address: for whoever it is not, as an id that never was (``Engine.item_for``)
                         self.hub.engine.item_for(req["me"], got["iid"], handing=got.get("verb") == "take-over")
                     if got.get("rtype") and got.get("rid"):   # whatever is asked of a record: its page, its files, a post, the API

@@ -1,9 +1,13 @@
 """What a limit leaves as it was, and what leaves the limit as it was (#682): the approvals on a record hold, whoever gave them, and the limits
 stay through a revision that is dropped, a move, a deletion and a restoring. In the yard of tests/test_limits.py (all invented)."""
+import pytest
+
 from conftest import M
 from dmstree import release_document, revise_document
 from nova.limits import CHANGE, SEE
 from test_limits import leaf, yard  # noqa: F401 - yard is a fixture
+
+pytestmark = pytest.mark.usefixtures("at_a_page")   # who limits a record does it on a page of Nova's
 
 
 def signed(h, r: str) -> list[tuple]:

@@ -390,7 +390,7 @@ def test_work_that_goes_on_is_theirs_only_where_the_lists_of_the_space_let_them_
     assert hub.engine.eligibility(M(hub, "finn"), hub.engine.item(work(hub, free)["_id"]))[0]
 
 
-def test_it_leaves_the_limit_it_was_under_which_is_said_and_takes_its_own_along(two):
+def test_it_leaves_the_limit_it_was_under_which_is_said_and_takes_its_own_along(two, at_a_page):
     hub, home, other = two
     hub.authz.write([(hub.lists_for("Task"), "limiter", "group:yard-lead#member")])
     una = M(hub, "una")
@@ -407,7 +407,7 @@ def test_it_leaves_the_limit_it_was_under_which_is_said_and_takes_its_own_along(
     assert not hub.may(M(hub, "bo"), "view", sign) and hub.key_of(sign) == "WS-2"
 
 
-def test_who_can_open_what_is_under_it_is_asked_of_the_limited_ones_and_of_the_others(two):
+def test_who_can_open_what_is_under_it_is_asked_of_the_limited_ones_and_of_the_others(two, at_a_page):
     hub, home, _ = two
     in_force(hub, "type", {"id": "Claim", "extends": "Task", "scheme": "tasks", "label": "Claim", "plural": "Claims"})
     hub.authz.write([(hub.lists_for("Claim"), "limiter", "group:yard-lead#member")])
