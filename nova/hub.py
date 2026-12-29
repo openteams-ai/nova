@@ -7687,14 +7687,23 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return kin
         return [t for t in kin if self.may_read(member, t)] or [rtype]
 
-    def reach_filter(self, member: dict | None, types=None) -> dict | None:
+    def reach_filter(self, member: dict | None, types=None, *, limited: bool = True) -> dict | None:
         """The database condition that leaves out of a query on ``records`` what the member may not reach under
         scopes (``Reach.filter``), or None: no limit (the hub's own automation, no member, no scoped type, a store
-        that is not Nova's own). AND it into every query a member's list, count, search or export is made of."""
+        that is not Nova's own). AND it into every query a member's list, count, search or export is made of. ``limited``: as
+        ``Reach.filter`` has it."""
         if member is None or not hasattr(self.records, "reindex"):
             return None
-        frag, views = self.reach(member).filter(list(types) if types else None), self._views_filter(member, list(types) if types else None)
+        frag, views = self.reach(member).filter(list(types) if types else None, limited=limited), self._views_filter(member, list(types) if types else None)
         return {"$and": [frag, views]} if frag and views else frag or views
+
+    def count_there(self, member: dict, types: list[str]) -> int:
+        """How many records of these types there are, for an export that says how many it left out: whether or not the member may read them,
+        but for those that a limit alone keeps from them (``visibility.not_there``), of which nothing is said."""
+        of = [{"type": {"$in": types}}, self.there_filter(None, types)]
+        count = lambda *more: self.db.records.count({"$and": [*of, *(x for x in more if x)]})  # noqa: E731
+        kept = count(self.reach_filter(member, types, limited=False)) - count(self.reach_filter(member, types)) if self.reach(member).limited_somewhere() else 0
+        return count() - kept
 
     def types_kept_apart(self) -> list[str]:
         """The types a search of everything leaves out, which are listed when they are asked for by type: people are found as people
@@ -8087,6 +8096,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 return True
         return False
 
+    def _file_not_there(self, member: dict | None, meta: dict) -> bool:
+        """Whether a file (its ``file_meta``) is one that never was for ``member``: they did not add it, and a limit keeps from them every record
+        that has it (``visibility.not_there``). Its hash, named in a new record, is answered as that of no file."""
+        held, reach = meta.get("records") or [], self.reach(member)
+        return bool(held) and reach.limited_somewhere() and (member or {}).get("id") not in (meta.get("adders") or [meta.get("added_by")]) \
+            and all(visibility.not_there(reach, r) for r in held)
+
     def _file_words(self, rt, data: dict) -> dict:
         """The words of each file a write names in an attachment field a text field is filled from (``from_file``),
         by the text field's path: ``{path: (blob, words)}``. Read before the write's transaction (a file is kept
@@ -8161,7 +8177,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def access_report(self, member: dict, subject: str) -> list[dict]:
         """Everyone (people, agents, services) who saw or changed anything in a subject's file, oldest first: what
         a custodian gives a person who asks who looked at their information. A policy owner (the privacy officer)
-        runs it, across every data class: it names records and who touched them, not what they say."""
+        runs it, across every data class: it names records and who touched them, not what they say. A record that a limit keeps
+        from them is not in it (being a policy owner opens nothing: ``nova/limits.py``)."""
         self.require(member, "policy_owner", "organization:main", "report who accessed a file")
         if "/" not in (subject or ""):
             raise Invalid("name the subject as Type/id")
@@ -8169,12 +8186,22 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         # and every record that was ever about the subject, even if it is about someone else now
         refs |= {f"{r['type']}/{r['id']}" for r in self.db.record_versions.find({"refs": subject},
                                                                                 fields=["type", "id"])}
+        reach = self.reach(member)
+
+        def gone(some) -> set:   # what a limit keeps from this policy owner too is as one that never was
+            return {r for r in some if visibility.not_there(reach, r)} if reach.limited_somewhere() else set()
+
+        def ends(r) -> set:   # of a link: the record at its other end
+            return {x for k in ("to", "from") if isinstance(x := (r.get("data") or {}).get(k), str) and "/" in x}
+        refs -= gone(refs)
         with self.kind_changes_kept():  # one look at the kind changes for every record of the file
             ordered = sorted({x for r in refs for x in self.refs_of(r)})
         rows = self.db.events.find({"$or": [{"subject": {"$in": ordered}, "action": {"$in": list(self.ACCESS_ACTIONS)}},
                                             {"action": self.LISTED, "data.refs": {"$in": ordered}}]},
                                    sort=[("seq", ASC)], fields=["seq", "at", "actor", "actor_kind", "action", "subject",
-                                                                "data.how", "data.format", "data.refs", "data.search"])
+                                                                "data.how", "data.format", "data.refs", "data.search", "data.to", "data.from"])
+        shut = gone({x for r in rows for x in ends(r)})
+        rows = [r for r in rows if not ends(r) & shut]
         names = {m["id"]: m["name"] for m in self.db.members.find({}, fields=["id", "name"])}
         self.track.append(member, "access.reported", subject, data={"events": len(rows)})
 
@@ -9432,7 +9459,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             + self._same_problems(rt, rec, before) + self._same_held_problems(rt, rec, before, member) \
             if not problems else []
         for a in _files_in(rec):  # a file is added first (``add_file``); a record names only one the hub has
-            if self.db.file_meta(a["blob"]) is None:
+            if (meta := self.db.file_meta(a["blob"])) is None or before is None and self._file_not_there(member, meta):
                 problems.append(f"{rt.label}: no file {a['blob'][:12]}… was added to this organization")
         had = {to for _, to in schema.links(rt, before)} if before else set()
         members = self.member_types()
@@ -9555,7 +9582,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         hidden: set = set()
         more = False
         seen_ok: dict[str, dict | None] = {}  # each record read and judged once
-        apart: set = set()  # those out of the member's reach under scopes: left out, and not counted as hidden
+        apart: set = set()  # those out of the member's reach under scopes and limits: left out, and not counted as hidden
+        reach = self.reach(member)
 
         def kin(t: str) -> bool:  # a graph is between records of one type (or types of one family)
             return t == family or self.is_a(t, family) or self.is_a(family, t)
@@ -9568,7 +9596,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             shown = dict(zip(got, self.as_shown(member, got.values())))
             for r in todo:
                 rec = self.redact(member, shown.get(r)) if r in got and not self.is_gone(got[r]) else None
-                if (visibility.withheld(rec) or {}).get("scope") or r in got and rec is None:   # (one put aside is left out too)
+                if (visibility.withheld(rec) or {}).get("scope") or r in got and rec is None or r not in got and visibility.not_there(reach, r):   # (one put aside is left out too)
                     apart.add(r)
                 seen_ok[r] = None if not rec or (visibility.withheld(rec) or {}).get("whole") else rec
 

@@ -16,7 +16,8 @@ The rules are the hub's, whatever the format:
 
 - Every record that goes into an export is a read on the track (``record.viewed``, ``how = "export"``, the format),
   each time: an export is never folded into an earlier view.
-- What the member may not read is left out, and counted, never named.
+- What the member may not read is left out, and counted, never named. What a limit keeps from them (``nova/limits.py``) is not counted
+  either: a file they are given is that of an organization without it.
 - Exporting a list or a file is itself an event (``records.exported``: who, what, the format, how many).
 - A bulk export (every record of a type, or the whole hub) is for a policy owner: ``nova export --as <owner>``.
 
@@ -627,8 +628,7 @@ def records_list(hub, member, rtype: str, fmt: str, *, text: str | None = None, 
     # (not one put aside: what was deleted is in no list, so in no file of one)
     recs = _framed(hub, member, recs)
     # a bulk export says how many it left out for want of reach (a list's own page says nothing of them)
-    left = (hub.db.records.count({"$and": [{"type": {"$in": hub.family(rtype)}}, hub.there_filter(None, hub.family(rtype))]})
-            - hub.count_records(member, rtype)) if every else 0
+    left = hub.count_there(member, hub.family(rtype)) - hub.count_records(member, rtype) if every else 0
     refs = [f"{r.get('resourceType') or rtype}/{r['id']}" for r in recs]
     stamp = utcnow()[:10]
     body = _list_file(hub, member, fmt, rt.plural, rt.plural + (f' matching "{text}"' if text and not every else ""),
@@ -678,13 +678,15 @@ def query_list(hub, member, src: str, fmt: str, columns: list[str] | None = None
 def gather(hub, member, ref: str) -> tuple[list[dict], int]:
     """A subject's whole file, as the member may read it: the subject, every record about it (its ``subject``), the
     records that link to it, and the parts of each of those (a visit's notes). The records the member may not read
-    are counted, once each. Nothing is logged here: the export that uses it logs what it holds."""
+    are counted, once each, but for those a limit keeps from them, of which nothing is said (``visibility.not_there``). Nothing is
+    logged here: the export that uses it logs what it holds."""
     rtype, _, rid = ref.partition("/")
     if rtype not in hub.subject_types():
         raise Invalid(f"{rtype} is not what the organization's work is about; export one record instead")
     hub.require_allowed(member, "view", ("type", rtype), f"read {hub.records_words(rtype)}")
     subject = hub.read_record(member, ref)  # refused when out of their reach, as opening it is
-    members = hub.member_types()
+    members, reach = hub.member_types(), hub.reach(member)
+    limited = reach.limited_somewhere()
     got: dict[str, dict] = {ref: subject}
     hidden: set[str] = set()
     readable: dict[str, bool] = {}
@@ -698,6 +700,8 @@ def gather(hub, member, ref: str) -> tuple[list[dict], int]:
     def take(r: str, rec: dict | None = None) -> bool:
         t = r.split("/", 1)[0]
         if r in got or r in hidden or t in members or not hub.record_type_for_reading(t):
+            return False
+        if limited and visibility.not_there(reach, r):
             return False
         if not may(t):
             hidden.add(r)
@@ -781,7 +785,7 @@ def everything(hub, member, fmt: str = "ndjson") -> tuple[dict[str, bytes], dict
     for t, rt in hub.record_types().items():
         if hub.accounts_only(t) or t in hub.fixed_types():   # (accounts and definitions are no records of the work)
             continue
-        n = hub.db.records.count({"$and": [{"type": t}, hub.there_filter(None, [t])]})  # each type's own records
+        n = hub.count_there(member, [t])  # each type's own records
         if rt.abstract and not hub.db.records.count({"type": t}):  # (an abstract type's, kept from before)
             continue
         if not hub.may_read(member, t):

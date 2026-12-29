@@ -628,15 +628,16 @@ class Reach:
             self._lists[roots] = (mine, theirs)
         return self._lists[roots]
 
-    def filter(self, types=None) -> dict | None:
+    def filter(self, types=None, *, limited: bool = True) -> dict | None:
         """A database condition to AND into a query over ``records`` so it holds only what the member reaches; None:
         no limit (automation, nothing limited and no scoped type among ``types`` or every one reached by an override role). ``types``:
         the record types the query is about (None: any). It is on the ``scope`` column: the scopes the member is in
         or that are open (``$in``), or, when the closed ones they are not in are fewer, those left out (``$nin``); on the type and that
-        column, for a type they may view in some spaces only; and on the ``limit`` column, where anything is limited: none, or one they are on."""
+        column, for a type they may view in some spaces only; and on the ``limit`` column, where anything is limited: none, or one they are on.
+        ``limited`` False: without that last, for a count of what may be said to be kept from them (``Hub.count_there``), never for a list."""
         if self.sees_all:
             return None
-        opens = self._opens()
+        opens = self._opens() if limited else None
         both = [x for x in (*([] if self._unscoped else [self._in_scopes(types), *self._in_spaces(types)]),
                             {"limit": {"$in": [None, *sorted(opens)]}} if opens is not None else None) if x]
         return {"$and": both} if len(both) > 1 else both[0] if both else None
