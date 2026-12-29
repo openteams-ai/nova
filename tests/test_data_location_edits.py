@@ -352,3 +352,16 @@ def test_a_model_chosen_in_settings_waits_for_a_second_policy_owner_and_is_then_
     assert _post(app, "finn", "/settings/policy/approve", *where)[0] == 303
     assert list(hub.hosted_models("writer-agent")) == [HAIKU] and not hub.files_allowed("writer-agent", HAIKU)
     assert f'<option value="{HAIKU}">Claude Haiku 5.5 · claude-haiku-5-5</option>' in profile()
+
+
+@pytest.mark.parametrize("path,pairs", [
+    ("/settings/data-location/internet-agent", [("agent", "later-agent"), ("tool", "fetch")]), ("/settings/data-location/internet", [("add", "pypi.org")]),
+    ("/settings/data-location/law", [("jurisdiction", "Nova Scotia")])])
+def test_what_is_decided_on_the_page_a_proposal_was_made_from_comes_back_to_a_page(org, path, pairs):
+    hub, _ = org
+    app = _app(hub)
+    status, _, body = _post(app, "una", path, *pairs)
+    form = re.search(r'<form method="post" action="/settings/policy/withdraw".*?</form>', body.decode(), re.S)[0]
+    status, headers, _ = _post(app, "una", "/settings/policy/withdraw", *re.findall(r'name="(\w+)" value="([^"]*)"', form))
+    assert status == 303 and headers["Location"].endswith("/settings/data-location?done=withdrawn")
+    assert app.handle("GET", headers["Location"].partition("?")[0], _as("una"), b"")[0] == 200

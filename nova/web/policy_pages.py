@@ -63,7 +63,8 @@ class PolicyPages:
             if kind == "frames":
                 texts, read = self._frames_to_read(me, hub.frame_changes(r["payload"].get("was") or [], r["payload"]["frames"]))
             if self._owner(me):
-                hidden = (f'<input type="hidden" name="_back" value="{e(req.get("path") or "")}">'   # lists several types share are read on each
+                at = req["path"] if req["method"] in ("GET", "HEAD") else ""   # what a form was sent to is no page to come back to
+                hidden = (f'<input type="hidden" name="_back" value="{e(at)}">'   # lists several types share are read on each
                           f'<input type="hidden" name="kind" value="{e(r["kind"])}"><input type="hidden" name="key" '
                           f'value="{e(r["key"])}"><input type="hidden" name="version" value="{r["version"]}">')
                 if kind == "frames":
