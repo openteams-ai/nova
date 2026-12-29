@@ -170,6 +170,14 @@ FUNCTIONS = {
                                    "the answer only takes from them",
     ("nova/mentions.py", "_given_in_part"): "whether the file an agent was mentioned in is one it is given only in part, asked once its reach is "
                                             "(``context``, ``read_tool``); the answer is one fixed sentence or none",
+    ("nova/specifications.py", "read"): "the core's own list of what the specifications in force give each type, to choose a workflow or a screen and to "
+                                        "check one; what is said of it to anybody is ``called``'s to answer for",
+    ("nova/views.py", "walks"): "whether a piece of work is the one on where its record stands, of work the member may see already "
+                                "(kept_by_reach, may_see_run); a yes or no that leaves rows out",
+    ("nova/web/records_pages.py", "_screens_row"): "part of the page of a record that read_record opened, for a policy owner: which of its type's screens "
+                                                   "it is shown on; nothing of the record",
+    ("nova/web/records_pages.py", "_view_add"): "whether a button to add a record is drawn, by what the space of the record the view is of offers; the "
+                                                "page read that record as the member first",
     ("nova/sources.py", "_record"): "the hub's own reading of a source's record, used only to resolve what a "
                                     "workflow step's sources name: what comes of it reaches a person or a model "
                                     "only through readable (the type, kept_from reach and directive, the redacted "

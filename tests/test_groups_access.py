@@ -20,13 +20,13 @@ import pytest
 from conftest import M, quiet
 from nova import authz
 from nova import pack as packmod
-from nova import schema
+from nova import schema, specifications
 from nova.authz import AUTHZ_MODEL_DSL, IMPLIED, LocalAuthorizer, model_json, newer
 from nova.drawings import DRAWING_SCHEME
 from nova.hub import Denied, Hub, Invalid
 from test_core_is_neutral import NEUTRAL
 
-LATER = {DRAWING_SCHEME}   # Nova's own schemes that no older Nova had (#511): everyone may write what is in them
+LATER = {DRAWING_SCHEME, specifications.SCHEME}   # Nova's own schemes that no older Nova had (#511, #577): everyone may write what is in them
 
 ACTIONS = ("view", "create", "edit", "delete", "move")
 
@@ -569,7 +569,7 @@ def test_every_members_access_on_the_workshop_is_what_it_was_before_groups(hub):
                     or hub.may_delete(m, "UserGroup")), m["id"]
 
 
-def test_everyone_may_write_a_drawing_and_nobody_is_given_delete(hub):
+def test_everyone_may_write_a_drawing_and_a_specification_and_nobody_is_given_delete(hub):
     """What makes one count is its approval, so every active person writes one. No code of Nova's gives anybody Delete on them, a policy
     owner neither: an organization puts a group on that list itself."""
     given = {(obj, rel, sub) for obj, rel, sub in raw_tuples(hub) if obj.removeprefix("scheme:") in LATER}
