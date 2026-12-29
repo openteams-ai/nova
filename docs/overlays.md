@@ -2562,7 +2562,7 @@ advanced search uses:
 | `title` | what the record is called | no | no | yes |
 | `type` | its type, by its label | `==`, `!=`, `in`; a type takes in those under it | yes | yes |
 | `state` | where it is in its own workflow, in that workflow's words | `==`, `!=`, `in`; by its name or its words, in any type that has it | no | yes |
-| `place` | the record it is kept in | no | no | yes |
+| `place` | the record it is kept in | `under`, `==`, `!=`, `in` ([Anywhere under a place](#anywhere-under-a-place)) | no | yes |
 | `key` | its key | `==`, `!=`, `in` | yes | shown before the name |
 | `updated` | when it last changed | `==`, `!=`, `<`, `<=`, `>`, `>=`; a day is the whole of that day in the organization's time zone | yes | yes |
 
@@ -2572,7 +2572,8 @@ A list with no `type` column says the type beside the name. Any other field, and
 
 A record of a type the reader may not read, or out of their reach, is in no row and no number, and nothing says that it was
 left out. The same view may hold fewer records for one person than for another.
-In a view of one subject (`of`), it holds the records about that subject, whatever their type.
+In a view of one subject (`of`), it holds the records about that subject, whatever their type. In a view of any other
+record, its condition ties the records to it: `"where": "record.place under of"`.
 
 The database finds, orders and counts the records, as it does for an advanced search and within the same time
 (`search_seconds`). A widget that takes longer says so in place of its rows.
@@ -2740,6 +2741,30 @@ as before.
 Since core 1.6 a count or chart over a type's own parent field covers every level; before, only the first. A view written
 before, on a type such as a document, shows different figures once the core is upgraded, before
 any module upgrade is approved.
+
+### Anywhere under a place
+
+A type with an `owner` says where each of its records is kept, in a field (`owned_by` unless the type names it). In the
+condition of a widget of records, and in a board's quick filters, that field may be asked `under` a place (core contract 1.122):
+
+| Condition | The records kept |
+|---|---|
+| `record.owned_by == 'WEB-1'` | in that place itself |
+| `record.owned_by under 'WEB-1'` | in that place, or in anything kept in it, at any depth |
+| `record.owned_by under of` | anywhere under the record the view is of |
+| `not record.owned_by under 'WEB-1'` | everywhere else |
+
+A widget of records of any type says `record.place` for that field. The place is named by its key, its title or its
+address (`Project/7f3a`), and a list of them (`under ['WEB-1', 'WEB-2']`) is any of them. The view editor offers the choice
+"is anywhere under", with a box that finds the place by its name or its key.
+
+The places are looked up for each reader, through what they may open: a record in a place that is closed to them, or
+that was deleted, is not found through it. When the place isn't there, or isn't open to them, the widget says "the place it
+asks for isn't there, or isn't open to you" in place of its rows and its number, whichever of the two it is. A widget goes
+through at most 20,000 places. Past that it says so.
+
+`under` is refused in a type's check, a workflow's condition, a history chart, a section's condition and a timeline's
+`progress`. Those read one record, or a record as it was on a day, and not what lies around it.
 
 ### `me` in a view's condition
 

@@ -3,8 +3,8 @@
     {
       "kind": "table",
       "type": "Record",
-      "where": "record.type in ['Task', 'Document'] and record.state != 'done' and record.updated >= today - 7d",
-      "columns": ["title", "type", "state", "updated"],
+      "where": "record.place under 'WEB-1' and record.type in ['Task', 'Document'] and record.updated >= today - 7d",
+      "columns": ["title", "type", "state", "place", "updated"],
       "sort": "updated"
     }
 
@@ -13,21 +13,25 @@ so this one reads what every record has, by the names advanced search has for th
 
 - ``title``: what the record is called. ``type``: its type, by its label. ``state``: where it is in its own workflow, in that
   workflow's words. ``place``: the record it is kept in. ``updated``: when it last changed. These are its columns.
-- A condition reads ``type`` (a type takes in those under it), ``state`` (by its name or its words), ``key`` and ``updated`` (a day is
-  the whole of that day, in the organization's time zone). A list is ordered by ``type``, ``key`` or ``updated``, else newest first.
+- A condition reads ``type`` (a type takes in those under it), ``state`` (by its name or its words), ``place``, ``key`` and
+  ``updated`` (a day is the whole of that day, in the organization's time zone). ``place ==`` is what is kept in that very place, ``place under`` what is kept
+  anywhere below it too; a place is named by its key, its title or its address, or it is ``of``, the record the view is of. A list is ordered by ``type``, ``key`` or ``updated``, else newest first.
 
 It is an advanced search: the condition becomes that search's (``query.compile``) and the database finds, orders and counts
 the records, so a long list costs what one page of it does. Each is found and shown as its own page shows it to the viewer,
 and read by its own type. The types are the ones the viewer may read (``views_access.seen_by``): a record of any other is
-in no row and no number, and nothing says that it was left out. In a view of one subject (a client) it holds the records about it.
+in no row and no number, and nothing says that it was left out. In a view of one subject (a client) it holds the records about
+it; in a view of any other record, those its condition ties to it (``record.place under of``).
 """
 
 from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta, timezone
+from functools import partial
 
 from . import clock, expr, query, schema
+from .views_query import NoPlace, named_refs, places_of, under_problem
 
 DAY = re.compile(r"\d{4}-\d\d-\d\d(T.*)?")
 SAME = ("==", "!=", "in")
@@ -38,7 +42,7 @@ FIELDS = (
     {"name": "title", "label": "Name", "type": "string", "ops": (), "sort": False, "column": True},
     {"name": "type", "label": "Type", "type": "choice", "ops": SAME, "sort": True, "column": True},
     {"name": "state", "label": "Status", "type": "choice", "ops": SAME, "sort": False, "column": True},
-    {"name": "place", "label": "Kept in", "type": "reference", "ops": (), "sort": False, "column": True},
+    {"name": "place", "label": "Kept in", "type": "reference", "ops": ("under", *SAME), "sort": False, "column": True},
     {"name": "key", "label": "Key", "type": "string", "ops": SAME, "sort": True, "column": False},
     {"name": "updated", "label": "Last changed", "type": "datetime", "ops": ("==", "!=", "<", "<=", ">", ">="), "sort": True,
      "column": True},
@@ -60,8 +64,8 @@ def _names(what: str) -> str:
 
 
 # ------------------------------------------------------------------------------------------------ what it may say
-def problems(hub, w: dict, where: str) -> list[str]:
-    """What is wrong with a widget of records of any type, in words (``catalog.check_view``)."""
+def problems(hub, w: dict, where: str, of: str | None = None) -> list[str]:
+    """What is wrong with a widget of records of any type, in words (``catalog.check_view``). ``of``: the type its view is of."""
     out = []
     if w["kind"] not in KINDS:
         out.append(f"{where}: a widget of records of any type ({schema.ROOT}) is a number, a table or a list: name one type for "
@@ -78,7 +82,10 @@ def problems(hub, w: dict, where: str) -> list[str]:
     try:
         node = expr.Parser(w["where"]).parse() if w.get("where") else None
         if node is not None:
-            _known(hub, asked(node, {"today": "2000-01-01", "zone": timezone.utc, "me": ""}))
+            why = under_problem(hub, None, node, of)
+            if why:
+                raise ValueError(why)
+            _known(hub, asked(node, {"today": "2000-01-01", "zone": timezone.utc, "me": "", "of": {"resourceType": "Record", "id": "x"}}, lambda *_: frozenset()))
     except expr.ExprError:
         pass  # said when the view is read
     except ValueError as exc:
@@ -112,18 +119,18 @@ def _states(types, text) -> list[str]:
 
 
 # ------------------------------------------------------------------------------------------------ its condition, as a search's
-def asked(n, fixed: dict):
+def asked(n, fixed: dict, places):
     """A widget's condition (``expr``'s nodes) as advanced search has it: a field by its bare name, and what it is compared with
-    worked out (``fixed``: today, me, and what a view of one record over a period reads). ValueError, in words, for what
-    is not asked of a record of any type."""
+    worked out (``fixed``: today, me, and what a view of one record over a period reads; ``places(op, right side)``: the names of the
+    places it may be kept in). ValueError, in words, for what is not asked of a record of any type."""
     op = n[0]
     if op in ("and", "or"):
-        return (op, asked(n[1], fixed), asked(n[2], fixed))
+        return (op, asked(n[1], fixed, places), asked(n[2], fixed, places))
     if op == "not":
-        return (op, asked(n[1], fixed))
+        return (op, asked(n[1], fixed, places))
     if op == "truthy":
         if n[1][0] in ("and", "or", "not", "cmp", "truthy"):
-            return asked(n[1], fixed)
+            return asked(n[1], fixed, places)
         return ("not", _empty(_field(n[1])))
     if op != "cmp":
         raise ValueError(f"a condition compares one of {_names('ops')} with a value")
@@ -133,6 +140,8 @@ def asked(n, fixed: dict):
         raise ValueError(f"{f['name']} is compared with a value, not with another field")
     if sym not in f["ops"]:
         raise ValueError(f"{f['name']} is compared by {', '.join(f['ops'])}, not by {sym}")
+    if f["name"] == "place" and b != ("lit", None):
+        return ("not", ("kept", places("==", b))) if sym == "!=" else ("kept", places(sym, b))
     v = expr._comparable(expr.evaluate(b, fixed))
     values = v if isinstance(v, list) else [v]
     if sym == "in" and not isinstance(v, list):
@@ -165,6 +174,18 @@ def _at_time(sym: str, left, v: str, tz):
     return {">=": cmp(">=", ends[0]), "<": cmp("<", ends[0]), ">": cmp(">=", ends[1]), "<=": cmp("<", ends[1])}[sym]
 
 
+def _places(hub, member: dict, fixed: dict, sym: str, right) -> frozenset[str]:
+    """The names of the places ``record.place`` is compared with: those at and below them (``under``), or those very ones, as far as
+    the member may open them."""
+    kinds = hub.place_types()
+    if sym == "under":
+        return places_of(hub, member, right, kinds, fixed)
+    v = expr._comparable(expr.evaluate(right, fixed))
+    texts = [x.strip() for x in (v if isinstance(v, list) else [v]) if isinstance(x, str) and x.strip()]
+    refs = [r for x in texts for r in ([x] if schema.REF_TEXT.fullmatch(x) else named_refs(hub, member, {"target": kinds}, x))]
+    return hub.place_names(member, refs)
+
+
 def _is_time(x: str) -> bool:
     try:
         return bool(DAY.fullmatch(x) and datetime.fromisoformat(x))
@@ -175,6 +196,8 @@ def _is_time(x: str) -> bool:
 def _empty(f: dict):
     if f["name"] == "type":
         raise ValueError("every record has a type")
+    if f["name"] == "place":
+        return ("kept", None)
     return ("empty", ("path", f["name"], 0))
 
 
@@ -193,7 +216,26 @@ def _paths(n) -> list[str]:
 
 class _Condition(query._Compiler):
     """A widget's condition for one viewer. A view is written once for everyone, so a type or a state the viewer doesn't read is
-    no mistake of theirs, as it is in a search they typed: it finds nothing, and isn't said."""
+    no mistake of theirs, as it is in a search they typed: it finds nothing, and isn't said. ``("kept", names)``: the record names one
+    of them as the place it is kept in (None: it names none)."""
+
+    def __init__(self, hub, member, q, kinds=()):
+        super().__init__(hub, member, q)
+        said: dict[str, list] = {}   # each way a type says it: most say it in the one field, so the database tries few
+        for t in kinds:
+            rt = hub.record_type(t)
+            f = rt.field(rt.owner["field"]) if rt.owner else None
+            if f is not None and not self.columns(rt).hidden(f):
+                e = self.columns(rt).column(f)(f["path"])
+                said.setdefault(repr(e), [e, []])[1].append(t)
+        self.exprs["$place"] = {"$switch": {"branches": [{"case": {"$in": ["$type", ts]}, "then": e} for e, ts in said.values()],
+                                            "default": None}} if said else None
+
+    def rewrite(self, n):
+        if n[0] != "kept":
+            return super().rewrite(n)
+        at = ("path", "record.$place")
+        return ("cmp", "==", at, ("lit", None)) if n[1] is None else ("cmp", "in", at, ("lit", n[1]))
 
     def _type(self, text: str, at: int):
         rt = _type(self.hub, text)
@@ -215,17 +257,19 @@ def found(hub, member: dict, w: dict, ctx: dict | None, seen, *, limit: int | No
     q = query.Query("")
     try:
         if w.get("where"):
-            q.ast = asked(expr.Parser(w["where"]).parse(), fixed)
+            q.ast = asked(expr.Parser(w["where"]).parse(), fixed, partial(_places, hub, member, fixed))
         if w.get("sort"):
             q.order = [(w["sort"], bool(w.get("descending")), 0)]
-        c = query.compile(hub, member, q, by=_Condition)
+        c = query.compile(hub, member, q, by=partial(_Condition, kinds=seen.kinds))
+    except NoPlace as exc:
+        return [], 0, str(exc)
     except (ValueError, expr.ExprError) as exc:  # a type retired since, or a condition nothing reads any more
         return [], 0, f"its condition can't be read: {exc}"
     kin = [t for t in _narrowed(hub, q.ast, seen.kinds) if t in c.kin]
     if not kin:
         return [], 0, None
     match, order = c.match, c.order
-    if ctx.get("about"):  # a view of one subject: what is about it, by its own type or one above it
+    if ctx.get("about") and not w.get("under_of"):  # a view of one subject: what is about it, by its own type or one above it
         about = {"$in": ["$subject", {"$literal": list(ctx["about"])}]}
         match = {"$and": [match, about]} if match is not None else about
     if order and w["sort"] == "type":  # by the words each row says

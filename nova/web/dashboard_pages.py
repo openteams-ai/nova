@@ -17,6 +17,7 @@ from .. import any_record
 from .. import remarks
 from .. import schema
 from .. import views as viewmod
+from .. import views_access
 from ..workflows import DefinitionError
 
 
@@ -29,6 +30,7 @@ class DashboardPages:
         R("POST", r"/define/views/design", self.post_dashboard_propose)
         R("POST", r"/define/views/design-from-text", self.post_dashboard_from_text)
         R("POST", r"/api/views/draft", self.api_view_draft)
+        R("GET", r"/api/places", self.api_places)
 
     # ------------------------------------------------------------------------------------------ what it offers
     def _dashboard_catalog(self) -> dict:
@@ -54,7 +56,8 @@ class DashboardPages:
                            "type": "datetime", "choices": [], "filter": True})
             for d, f in zip(fields, rt.fields):
                 d.update({"target": list(f.get("target") or []), "list": bool(f.get("list")),
-                          "scale": f.get("scale"), "unit": f.get("unit") or ""})
+                          "scale": f.get("scale"), "unit": f.get("unit") or "",
+                          "place": bool(rt.owner) and f["path"] == rt.owner["path"]})   # a condition on it picks a place
             hops = []  # a field of the record one reference names: a computed widget may group by it
             for f in rt.fields:
                 tgt = hub.record_type(f["target"][0]) if f["type"] == "reference" and len(
@@ -81,6 +84,32 @@ class DashboardPages:
                   {"label": "Start work", "href": "/start"}, {"label": "Runs", "href": "/runs"}]
         return {"types": types, "workflows": flows, "roles": roles, "pages": pages}
 
+    PLACES = 20
+
+    def api_places(self, req):
+        """``GET /api/places?type=Task&q=...``: the places a record of ``type`` may be kept in, right there or further up (``Record``:
+        a record of any type), for a condition's picker: the one ``q`` names by its key, then those whose key starts with it or that have
+        its words, at most :data:`PLACES`; with no ``q``, those kept in nothing first. ``ref``: the one place at that address
+        instead, to name what a condition holds. Each is ``{"target", "words", "about"}``: its address, where it is
+        (``Places.label``) and its type. Only places the member may open."""
+        me, hub, q = req["me"], self.hub, " ".join(str(req["query"].get("q") or "").split())[:100]
+        name, asked = str(req["query"].get("type") or schema.ROOT), str(req["query"].get("ref") or "")
+        rt = hub.record_type(name)
+        kinds = [t for t in hub.place_types(rt) if hub.may_read(me, t)] if rt or name == schema.ROOT else []
+        if asked:
+            found = [hub.resolve_record(asked)[0]]
+        elif q:
+            found = [(hub.find_listed(me, q) or {}).get("ref"), *(g["ref"] for g in hub.names_starting(me, q, limit=self.PLACES)),
+                     *(f"{r['resourceType']}/{r['id']}" for r in hub.search_records(me, kinds, text=q, limit=self.PLACES))]
+        else:
+            tops = [t for t in kinds if not hub.record_type(t).owner]
+            found = [f"{r['resourceType']}/{r['id']}" for some in (tops, kinds) for r in hub.search_records(me, some, limit=self.PLACES)]
+        found = [r for r in dict.fromkeys(found) if r and r.partition("/")[0] in kinds]
+        idx, shut = hub.places(me), views_access.closed(hub, me, found) | hub.gone_among(found)
+        found = [r for r in found if r not in shut][:self.PLACES]
+        hub.note_list(me, [idx.get(r) for r in found], how="search", what="places", text=q)
+        return {"records": [{"target": r, "words": idx.label(r), "about": hub.record_type(r.partition("/")[0]).label} for r in found]}
+
     def _any_type(self, types: list[dict]) -> dict:
         """Records of any type, last among the types a widget may be of (``nova/any_record.py``): what is read of each, the kinds of
         widget it is for (``kinds``), and the types and the states a condition picks from."""
@@ -91,7 +120,7 @@ class DashboardPages:
                 words += [w for w in [rt.state_label(st)] if w not in words]
         picks = {"type": {t["id"]: t["label"] for t in types}, "state": {st: " / ".join(ws) for st, ws in states.items()}}
         fields = [{**f, "path": f["name"], "ops": list(f["ops"]), "filter": bool(f["ops"]), "choices": list(picks.get(f["name"], {})),
-                   "labels": picks.get(f["name"], {})} for f in any_record.FIELDS]
+                   "labels": picks.get(f["name"], {}), "place": f["name"] == "place"} for f in any_record.FIELDS]
         return {"id": schema.ROOT, "label": "Any type of record", "plural": "Records", "kinds": list(any_record.KINDS), "fields": fields,
                 "hops": [], "cells": [], "tables": [], "tree": False, "lifecycle": None}
 

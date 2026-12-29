@@ -22,6 +22,10 @@ What is not a number, a missing value, or a division by zero gives null. Numbers
 ``me`` is the member looking at a view, as their id (``record.assignee == me``): a view's condition only; a check or a
 workflow's condition that says it is refused (``check``).
 
+``record.kept_in under 'LKR-3'``: the record is kept in that place, or in anything kept there, at any depth. The left is the
+field that says where the record is kept. It is asked by a view of records only (``check``), which finds the places first
+(``views_query.reference_words``): a check or a workflow's condition reads the one record in hand, never what lies around it.
+
 A path through a list (``*``) is read by a total: ``sum(P)``, ``min(P)``, ``max(P)``, ``count(P)``. Each may take a
 second argument over each item, named ``it``: ``sum(record.lines.*, it.qty * it.price)``, ``count(P, it.done ==
 false)`` (count: a condition; the others: a value). A total skips what is not a number; the sum of nothing is 0, the
@@ -115,6 +119,9 @@ class Parser:
         if (kind, val) == ("word", "in"):
             self.take()
             return ("cmp", "in", left, self.sum_())
+        if (kind, val) == ("word", "under"):
+            self.take()
+            return ("cmp", "under", left, self.sum_())
         return ("truthy", left)
 
     def sum_(self):
@@ -336,6 +343,8 @@ def evaluate(node, ctx: dict):
             return a != b
         if sym == "in":
             return a in (b or [])
+        if sym == "under":
+            raise ExprError(NO_PLACES)
         if a is None or b is None:
             return False
         try:
@@ -377,12 +386,27 @@ NO_READER = ("me is the member looking at a view (record.assignee == me), and no
              "starts the run")
 
 
-def check(src: str, *, reader: bool = False) -> None:
+NO_PLACES = "under (anywhere under a place) is asked by a view's widget of records, of the records it lists, and by nothing else"
+
+
+def check(src: str, *, reader: bool = False, places: bool = False) -> None:
     """Whether ``src`` is a condition. ``reader``: one a view reads for the member looking at it, which may say
-    ``me``; anywhere else (a check, a workflow's condition) ``me`` is refused, in words."""
-    Parser(src).parse()
+    ``me``; anywhere else (a check, a workflow's condition) ``me`` is refused, in words. ``places``: one that may ask what
+    is anywhere under a place."""
+    node = Parser(src).parse()
     if not reader and "me" in paths(src):
         raise ExprError(NO_READER)
+    if not places and unders(node):
+        raise ExprError(NO_PLACES)
+
+
+def unders(node) -> list[tuple]:
+    """Each ``x under y`` of a parsed condition, as its node."""
+    if isinstance(node, list):
+        return [u for x in node for u in unders(x)]
+    if not isinstance(node, tuple) or not node:
+        return []
+    return [node] if node[:2] == ("cmp", "under") else [u for x in node[1:] for u in unders(x)]
 
 
 def holds(src: str | None, ctx: dict) -> bool:
@@ -511,7 +535,7 @@ def words(src: str, name=None, value=None, given=None) -> str:
                 return f"neither {say(inner[1])} nor {say(inner[2])}"
             if inner[0] == "cmp":  # not (a > 0): a is at most 0
                 flip = {"==": "!=", "!=": "==", "in": "not in", "not in": "in", "<": ">=", ">=": "<", ">": "<=",
-                        "<=": ">"}
+                        "<=": ">", "under": "not under", "not under": "under"}
                 return say(("cmp", flip[inner[1]], inner[2], inner[3]))
             return f"not {say(inner)}" if inner[0] in ("truthy", "path") else f"not ({say(inner)})"
         if op == "or" and same_path_either(n):
@@ -526,7 +550,9 @@ def words(src: str, name=None, value=None, given=None) -> str:
                 return left if (sym == "==") == b[1] else f"not {left}"
             if (b[0] == "lit" and b[1] is None) or (b[0] == "list" and not b[1] and sym in ("==", "!=")):
                 return f"{left} is {'empty' if sym == '==' else 'given'}"
-            verb = {"==": "is", "!=": "is not", "<": "is under", "<=": "is at most", ">": "is over",
+            if sym in ("under", "not under") and b[0] == "lit" and not (value and a[0] == "path" and value(a[1], b[1])):
+                return f"{left} is {'not ' if sym != 'under' else ''}anywhere under {b[1]}"   # a key as it is written: LKR-3
+            verb = {"under": "is anywhere under", "not under": "is not anywhere under", "==": "is", "!=": "is not", "<": "is under", "<=": "is at most", ">": "is over",
                     ">=": "is at least", "in": "is one of", "not in": "is not one of"}[sym]
             if sym in ("in", "not in") and (b[0] != "list" or len(b[1]) == 1):
                 verb = ("is" if sym == "in" else "is not") if b[0] == "list" else (
