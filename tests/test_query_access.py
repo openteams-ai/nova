@@ -5,7 +5,7 @@ import pytest
 
 from conftest import M, tree_org
 from dmstree import doc, folder, link, pdf, proposal_template, read, ref, space
-from nova import listing, query
+from nova import listing, owners, query
 from test_dms_revision import _released_then_revised
 from test_listing import _customers, _in_force, _lockbox, chores  # noqa: F401 - a fixture
 from test_query import BINDER, SHEET, found, names, refused, rows
@@ -160,9 +160,9 @@ def test_a_folder_too_large_is_said_so_by_what_the_reader_may_open_only(hub, mon
     b = ref(hub.create_record(amara, "Binder", {"name": "Papers"}))
     for i in range(3):
         hub.create_record(amara, "Drawer", {"title": f"d{i}", "owned_by": link(b)})
-    monkeypatch.setattr(query, "MAX_FOLDER_RECORDS", 2)
-    assert refused(hub, "in folder Papers")[0] == "'Papers' holds more than 2 records: say a folder further down"
-    assert rows(hub, "jo", "in folder Papers").total == 0   # told nothing of what is closed to them
+    monkeypatch.setattr(owners, "MAX_PLACES", 2)
+    assert refused(hub, "under Papers")[0] == "'Papers' has more than 2 places below it: say a folder further down"
+    assert rows(hub, "jo", "under Papers").total == 0   # told nothing of what is closed to them
 
 
 def test_what_a_template_holds_is_found_only_by_asking_for_it(dms):
