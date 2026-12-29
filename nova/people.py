@@ -61,6 +61,11 @@ class PeopleMixin:
     def member_ref_of(self, mid: str) -> str:
         return f"{MEMBER_TYPE}/{mid}"
 
+    def accounts_only(self, rtype: str) -> bool:
+        """Whether the type names members of whom no records are kept: another name for them, or one the organization has a type of
+        its own by. Lists, exports and the chat's tools have nothing of it; the members' records are read like any."""
+        return rtype in self.member_types() and not is_member_type(self.record_type(rtype))
+
     def member_record_type(self) -> schema.RecordType | None:
         """The type the members' records are of, or None: not made yet (an organization being installed), or the organization has a
         type of its own called ``Member``, which is not under the core's base, so no records are kept."""
@@ -112,6 +117,8 @@ class PeopleMixin:
             name = f.get("name") if isinstance(f, dict) else None
             if name in nova:
                 out.append(f"field {name}: it is Nova's own: every member's record has it as it is")
+            if isinstance(f, dict) and f.get("type") == "attachment":
+                out.append(f"field {name}: a member's record keeps no file")
             out += [f"field {name}: {k} is not for a field of a member's record: Nova makes one as someone signs in, knowing only "
                     f"their name and email" for k in _FIELD_NEVER if isinstance(f, dict) and f.get(k) not in (None, False)]
         return out
@@ -182,13 +189,31 @@ class PeopleMixin:
         return (f"a member's record is not {what} by hand: Nova keeps one for each person, agent and service, and makes it when "
                 f"they join")
 
-    def member_field_refusal(self, member: dict, ref: str, f: dict, *, manages: bool | None = None) -> str | None:
+    def may_change_members(self, member: dict, ref: str | None = None) -> bool:
+        """Whether the member may change anything of the member's record ``ref``, or, with none, of any: whether its form, a value in
+        a list and the chat's tool are offered at all. ``member_field_refusal`` says which fields. The type's Edit list is not asked."""
+        rt = self.member_record_type()
+        if rt is None or member.get("kind") != "person":
+            return False
+        own = ref is None or ref.partition("/")[2] == member["id"]
+        return own and any(f.get("self_change") for f in rt.fields) or self.can(member, "member_admin", "organization:main")
+
+    def member_fields_kept(self, member: dict, ref: str | None, rt, rec: dict | None = None) -> list[str]:
+        """The names of the fields of a member's record that the member may not change, on ``ref`` (as it stands: ``rec``) or, with
+        none, on any."""
+        manages = self.can(member, "member_admin", "organization:main")
+        at = ref or self.member_ref_of("" if manages else member["id"])
+        return [f["name"] for f in rt.fields if self.member_field_refusal(member, at, f, manages=manages, rec=rec)]
+
+    def member_field_refusal(self, member: dict, ref: str, f: dict, *, manages: bool | None = None, rec: dict | None = None) -> str | None:
         """Why ``member`` may not change the field ``f`` of the member's record ``ref``, or None. ``manages``: whether they manage
-        members, when the caller has asked."""
+        members, when the caller has asked. ``rec``: the record, for what does not go with what it is about."""
         if f.get("by") == "account":
             return (f"{f['label']} is the account's: it is changed where people sign in or on the account, and the record follows")
         if member.get("kind") != "person":
             return self.NOT_A_PERSONS
+        if f["name"] == "manager" and rec and rec.get("kind") != "person":
+            return "an agent or a service has an owner, not a manager"
         own = ref.partition("/")[2] == member["id"]
         if manages is None:
             manages = self.can(member, "member_admin", "organization:main")

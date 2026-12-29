@@ -68,7 +68,7 @@ class InPlace:
         when it is not one a list may change, or not one this member may change now."""
         hub, ref = self.hub, f"{rtype}/{rid}"
         rt = hub.record_type(rtype)
-        if rt is None or rtype in hub.member_types():
+        if rt is None or hub.accounts_only(rtype):
             raise NotFound("This record is not there.")
         rec = hub.read_record(me, ref, stored=True)
         f = rt.field(name)
