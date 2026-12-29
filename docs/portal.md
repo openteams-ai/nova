@@ -140,6 +140,8 @@ taken in, and they are told only that it came.
 What they send once a record about them is limited (a paper from a checklist that is no longer shown, say) is taken in as before, as a record of
 its own. It is not kept in the limited one, so it is not limited: whoever files it puts it where it belongs.
 
+Before a limit is set, `portal.shows(hub, record, asker)` says who sees the record, or anything kept in it, here now.
+
 ## Signing in (people on file only)
 
 1. The person gives their identifier (the subject type's `base.identifier`; for example a member number) and

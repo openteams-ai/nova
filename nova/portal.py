@@ -32,7 +32,7 @@ is waiting on that move (``Hub.state_move_refusal``). The core names no pack, ty
 A record that is limited to some people (``nova/limits.py``), by its own limit or by one above it, is not there for the people who sign in
 here: it is in no list, no form and no answer, and nobody chooses or cancels it. Who among the staff may open a person's own record says
 nothing of the person, so neither a limit on that nor a private space it is in stops them from signing in. What they ask for is made as the
-portal's member, so it is refused until that member may open their record too (``Portal._takes``).
+portal's member, so it is refused until that member may open their record too (``Portal._takes``). ``shows`` says who sees a record here.
 """
 
 from __future__ import annotations
@@ -40,6 +40,7 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
 from . import clock as nova_clock
@@ -879,6 +880,40 @@ def when_words(t: datetime) -> str:
 
 
 # ------------------------------------------------------------------------------------------ the portal
+@dataclass(frozen=True)
+class Shown:
+    """Who sees a record, or something kept in it, in the portal now (:func:`shows`).
+
+    ``somebody``: whether anybody does. ``names``: those of them whom the asker may open, by name. ``others``: how many more do, whom the
+    asker may not open: say that there are some, never who. ``sends``: whether somebody whose own record it is, or is kept in it, can book
+    or send something there now. They sign in as before once it is limited, but what they ask for is refused until a group of the portal's
+    member is on the limit too."""
+    somebody: bool = False
+    names: tuple[str, ...] = ()
+    others: int = 0
+    sends: bool = False
+
+
+def shows(hub, rec: dict | str, asker: dict | None = None) -> Shown:
+    """Who sees ``rec`` (a record, or its ``Type/id``), or anything kept in it at any level, in the portal as things are now: what a limit on
+    seeing it would take from them. Nobody, where there is no portal, or its settings have a problem. ``asker``: who is told, and so may
+    be told names; None: no names."""
+    try:
+        portal = Portal(hub)
+    except ValueError:
+        return Shown()
+    refs = limits.under(hub, rec if isinstance(rec, str) else f"{rec['resourceType']}/{rec['id']}")
+    kin = set(hub.family(portal.subject_type))
+    rows = hub.db.records.find({"_id": {"$in": sorted(refs)}}, fields=["subject"])
+    own = {r["_id"] for r in rows if r["_id"].partition("/")[0] in kin}
+    people = own | {r["subject"] for r in rows if (r.get("subject") or "").partition("/")[0] in kin}
+    seen = [x for x in sorted(people) if portal.tells_of(x) & refs]
+    open_ = [x for x in seen if asker is not None and hub.may(asker, "view", x) and not hub.kept_from(asker, x)]
+    with hub.reading_as(asker):
+        names = tuple(sorted(hub.short_title(hub.face_of(asker, hub.records.read(*x.split("/", 1))), seen=True) for x in open_))
+    return Shown(bool(seen), names, len(seen) - len(open_), any(portal.signs_in(x) and not hub.kept_from(portal.member, x) for x in own))
+
+
 class Portal:
     """The portal's work, as its service member, on the hub: identity, slots, bookings through workflows, the
     person's own view. ``web/portal_api.py`` puts it on the hub's ``/api/portal/``."""
@@ -1399,6 +1434,15 @@ class Portal:
             return None
         return row
 
+    def signs_in(self, person: str) -> bool:
+        """Whether the person whose record this is can sign in here now: it is active, and has what they are asked for and a contact the code
+        goes to (:meth:`_find`, :meth:`begin_sign_in`)."""
+        rec = self.hub.records.read(*person.split("/", 1))
+        if not rec or not schema.is_active(self._rt(), rec) or self.hub.is_gone(rec):
+            return False
+        seen = schema.project(self._rt(), rec, self.hub.member_types())
+        return all([norm_identifier(seen.get("identifier")), seen.get("contact"), *(schema.first(rec, c["path"]) for c in self.checks())])
+
     def _takes(self, person: str, what: str) -> None:
         """Refused, in words for them, where what this person sends could not be made: it is made as the portal's member, and their own record
         is one that this member may not open (it is limited, or in a private space). The track says why, for the organization."""
@@ -1768,6 +1812,10 @@ class Portal:
     def checklists(self, person: str) -> list[dict]:
         """What the person still has to send, per checklist and record of theirs it holds for now (its ``when``):
         ``{id, label, title, intro, items, done}``, ``items`` the record's list as the hub keeps it."""
+        return [c for _, c in self._checklists(person)]
+
+    def _checklists(self, person: str) -> list[tuple[str, dict]]:
+        """:meth:`checklists`, each with the record it is of."""
         today = self.hub.engine.now().date().isoformat()
         out = []
         for cid, c in (self.cfg.get("checklists") or {}).items():
@@ -1779,8 +1827,8 @@ class Portal:
                 if c.get("when") and not expr.holds(c["when"], schema.check_context(own, rec, today)):
                     continue
                 items = [str(x) for x in rec.get(c.get("items")) or [] if str(x).strip()]
-                out.append({"id": cid, "label": c.get("label") or cid, "title": self._title(own, rec),
-                            "intro": c.get("intro") or "", "items": items, "done": c.get("done") or ""})
+                out.append((f"{own.id}/{rec['id']}", {"id": cid, "label": c.get("label") or cid, "title": self._title(own, rec),
+                                                      "intro": c.get("intro") or "", "items": items, "done": c.get("done") or ""}))
         return out
 
     def limits(self, person: str) -> dict[str, dict]:
@@ -1892,6 +1940,18 @@ class Portal:
                         "kind": (k or {}).get("label") or self.say("booking"), "state": state, "can_cancel": ok,
                         "why_not": why, "next": self.say("visit_next"), "kind_id": (k or {}).get("id")})
         return sorted(out, key=lambda x: x["start"])
+
+    def tells_of(self, person: str) -> set[str]:
+        """The records that this person is told of here now, by a list, a form or the answer to one they sent; none for whoever cannot sign in.
+        Nothing here says anything of their own record."""
+        if not self.signs_in(person):
+            return set()
+        kinds = list(self.kinds().values())
+        answers = self.hub.db.portal_submits.find({"record": person, "expires_at": {"$gt": _stamp(nova_clock.real())}}, fields=["result"])
+        told = {ref for a in answers for ref in (a.get("result") or {}).get(TOLD) or []}
+        return {*(told - limits.limited(self.hub, told)), *(ref for ref, _ in self._checklists(person)), *(b["ref"] for b in self.upcoming(person)),
+                *(c["ref"] for k in kinds if k.get("about") for c in self.about_choices(person, k)),
+                *(r["record"] for k in kinds for r in self._requests(person, k))}
 
     def _local_day(self, stamp) -> str:
         """A stored instant (UTC, ``...Z``) as the organization's day in words: a request sent at 9 p.m. is that day's,

@@ -251,6 +251,12 @@ def limited(hub, refs: Iterable[str | None]) -> set[str]:
     return {r["_id"] for r in hub.db.records.find({"_id": {"$in": refs}, "limit": {"$gt": ""}}, fields=["_id"])} if refs else set()
 
 
+def under(hub, ref: str) -> set[str]:
+    """A record and everything kept under it, at every level, what was deleted too: what a limit on seeing it would cover."""
+    fields = where_kept(hub)
+    return {r["_id"] for rows in _down(hub, hub.db.records.find({"_id": ref}, fields=fields), fields) for r in rows}
+
+
 def _fields(hub) -> list[str]:
     return [*COLUMNS, *where_kept(hub)]
 

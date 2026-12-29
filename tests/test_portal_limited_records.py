@@ -1,15 +1,16 @@
 """The portal and records that are limited to some people (#682, ``nova/limits.py``): the customer it may be about is told of none of them, by a
-list, a form, an answer or an address typed by hand, and signs in as before. The sailing school of tests/packs/sailing-school and the
-workshop, both invented."""
+list, a form, an answer or an address typed by hand, and signs in as before; and who sees a record there (``portal.shows``), asked before it is
+limited. The sailing school of tests/packs/sailing-school and the workshop, both invented."""
 import base64
 import json
 
 import pytest
 
 import test_portal as shop
+from conftest import M
 from nova import limits
 from nova.hub import Invalid, NotFound
-from nova.portal import Portal
+from nova.portal import Portal, Shown, shows
 from test_portal_asks_and_consent import PACK
 from test_portal_uploads_and_checklists import (NUMBER, PDF, api, browser_signs_in, certificates, portal_app, sailor, school,  # noqa: F401
                                                 signed_in, with_portal)
@@ -225,3 +226,61 @@ def test_a_paper_that_is_not_kept_in_their_record_is_taken_in_though_that_is_lim
     p, ref, _ = signed_in(school)
     limit(school, ref)
     assert p.upload(ref, "certificates", [("waiver.pdf", PDF)], noticed=True)["names"] == ["waiver.pdf"]
+
+
+# ------------------------------------------------------------------------------------ who sees a record there
+def test_who_sees_a_record_in_the_portal_is_said_before_it_is_limited(school):  # noqa: F811
+    ruth = school.member("ruth")
+    p, ref, _ = signed_in(school)
+    other = sailor(school, "S-200", name="Bo Hart")
+    assert shows(school, ref, ruth) == Shown(sends=True)   # nothing there says anything of their own record, but they send by it
+    one, theirs = enrolled(school, ref), enrolled(school, other)
+    assert shows(school, one, ruth) == shows(school, school.records.read(*one.split("/")), ruth) == Shown(True, ("Jo Hatfield",))
+    assert shows(school, ref, ruth) == Shown(True, ("Jo Hatfield",), sends=True)   # by what is kept in it
+    assert shows(school, theirs, ruth).names == ("Bo Hart",)
+    assert shows(school, one) == Shown(True, others=1)
+    school.set_roles(ruth, "nell", [])
+    assert not school.may(school.member("nell"), "view", ref) and shows(school, one, school.member("nell")) == Shown(True, others=1)
+    limit(school, one)
+    assert shows(school, one, ruth) == Shown() and shows(school, ref, ruth) == Shown(sends=True)
+    limit(school, ref)
+    assert shows(school, ref, ruth) == Shown()
+
+
+def test_nobody_sees_in_the_portal_what_no_page_of_it_tells(school, monkeypatch):  # noqa: F811
+    ruth = school.member("ruth")
+    p, ref, tok = signed_in(school)
+    one = enrolled(school, ref)
+    school.update_record(ruth, one, {"status": "ready"})   # the checklist is of the open ones
+    enrolled(school, ref, "2028")
+    assert shows(school, one, ruth) == Shown()             # they see another of theirs, and not this one
+    school.update_record(ruth, one, {"status": "open"})
+    assert shows(school, one, ruth).somebody
+    school.update_record(ruth, ref, {"email": ""})         # no code can be sent to them
+    assert shows(school, one, ruth) == Shown() == shows(school, ref, ruth)
+    school.update_record(ruth, ref, {"email": "jo@example.org"})
+    monkeypatch.setattr(school, "pack", with_portal(school, lambda p: p.clear()))
+    assert shows(school, one, ruth) == Shown()
+
+
+def test_a_request_and_a_paper_just_sent_are_seen_by_whom_they_are_about(school):  # noqa: F811
+    ruth = school.member("ruth")
+    p, ref, tok = signed_in(school)
+    p.book(ref, "book-lesson", None, {"crew": "2"})
+    lesson = f"Lesson/{school.records.search('Lesson', limit=1)[0]['id']}"
+    assert shows(school, lesson, ruth) == Shown(True, ("Jo Hatfield",))
+    p.upload(ref, "certificates", [("old.pdf", PDF)], noticed=True)
+    old = next(iter(certificates(school, ref)))
+    assert shows(school, f"Certificate/{old}", ruth) == Shown()   # in no list, and nobody has an answer that names it
+    files = [{"name": "waiver.pdf", "data": base64.b64encode(PDF).decode()}]
+    sent(school, tok, "upload", "u", upload="certificates", noticed=True, files=files)
+    new = next(c for c in certificates(school, ref) if c != old)
+    assert shows(school, f"Certificate/{new}", ruth).somebody
+
+
+def test_a_visit_and_what_a_form_may_be_about_are_seen_by_whom_they_are_about(hub):
+    p = shop._about(hub)
+    _, ref, _ = shop.signed_in(hub, p)
+    fault, visit = shop._condition(hub, ref, "Rattle"), shop._booked_forms(hub, p, ref)[0]["ref"]
+    names = shows(hub, visit, M(hub, "jo")).names
+    assert names == shows(hub, fault, M(hub, "jo")).names == (hub.short_title(hub.records.read(*ref.split("/"))),)
