@@ -22,7 +22,7 @@ import threading
 from . import acting
 from . import agent_screens
 from . import any_record
-from . import definitions, drawings, gates, hooks, ids, remarks
+from . import definitions, drawings, gates, hooks, ids, pictures, remarks
 from . import defaults, expr, finished, person_paths, places, schema
 from . import reach as reachmod
 from . import screens as screensmod
@@ -2139,7 +2139,8 @@ class CatalogMixin:
             # a record of any other type: its widgets reach records through a field that points at it (``via``)
             sees = self.record_type(v.of)
             label = schema.mid_sentence(sees.label if sees else v.of)
-            ties = [w for w in v.widgets if w.get("via") or w.get("under_of")]   # a widget of what is anywhere under it
+            ties = [w for w in v.widgets if w.get("via") or w.get("under_of")   # a widget of what is anywhere under it
+                    or w["kind"] == "picture"]                                  # or a picture, which says itself what it is of
             if not ties:
                 problems.append(f"of: a view is of a record work is about ({', '.join(sorted(self.subject_types()))}); "
                                 f"{v.of} is not one (or say via in a widget: the field of its records that points "
@@ -2160,6 +2161,11 @@ class CatalogMixin:
                     if v.period else {})}
         for i, w in enumerate(v.widgets):
             where = f"widget {w['title'] or i + 1}"
+            if w["kind"] == "picture":
+                kind = self.record_type(w["picture"].partition("/")[0])
+                if kind is None or not kind.is_a(pictures.PICTURE):
+                    problems.append(f"{where}: {w['picture'].partition('/')[0]!r} is not a type of picture")
+                continue
             worked = views_query.computed(self, w)  # its numbers worked out in the database: every path resolved
             hist = w["kind"] == "history"           # its own: every path resolved by views_history
             if any_record.is_any(w):
@@ -2394,7 +2400,7 @@ class CatalogMixin:
         out = []
         for vid in self._def_ids("view"):
             v = self.view(vid)
-            if v and v.nav and (not v.roles or mine & set(v.roles)):
+            if v and v.nav and (not v.roles or mine & set(v.roles)) and not viewmod.shows_nothing(self, member, v):
                 out.append(v)
         return out + [v for v in defaults.nav_views(self) if v.id not in {x.id for x in out}]
 
@@ -2419,7 +2425,7 @@ class CatalogMixin:
         out = []
         for vid in self._def_ids("view"):
             v = self.view(vid)
-            if v and v.of and self.is_a(rtype, v.of) and (not v.roles or mine & set(v.roles)):
+            if v and v.of and self.is_a(rtype, v.of) and (not v.roles or mine & set(v.roles)) and not viewmod.shows_nothing(self, member, v):
                 out.append(v)
         out += [v for v in defaults.owner_views(self, rtype) if v.id not in {x.id for x in out}]
         return sorted(out, key=lambda v: v.title.casefold())

@@ -3021,6 +3021,28 @@ names each of its moves. A record whose type has no lifecycle is on no column an
 column draws; a longer column says how many it holds. The board takes `quick` filters, and none of `group_by`, `lanes` or
 `column`.
 
+### A picture
+
+A `picture` widget shows a [picture of data](customizing.md#a-picture-of-your-data-and-the-drawing-it-is-drawn-with) that was made in Nova:
+
+```json
+{
+  "kind": "picture",
+  "picture": "Chart/01jd2v",
+  "version": 3
+}
+```
+
+- **It keeps that version.** The view shows the title, the requests and the chart or drawing of version 3, whatever the picture says
+  now. In the editor, **Show version 5, the newest** moves it on, and that is a change to the view like any other: proposed and approved.
+  A drawing's own code is approved by itself, so its version in force draws it.
+- **The data is the viewer's, and today's.** It is asked for when the page opens, as whoever looks, and `here` is the record the picture is
+  kept in now.
+- **Someone who may not open the picture sees no box, title or gap.** A view of nothing else is not in their sidebar or among a
+  record's tabs.
+- **It takes `title` and `grid`, nothing else.** With no `title`, the picture's own is used. Prefer that: the text of a view can be read by
+  people who may not open the picture.
+
 ### A history chart
 
 A `history` widget shows how many records, or the sum of a measure, stood under a condition on each day of a window.

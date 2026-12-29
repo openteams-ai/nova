@@ -716,7 +716,7 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
              "_call": ("start", wf.id)})
     mine = set(member.get("roles") or [])
     for v in _views(hub, sid):
-        if v.roles and not mine & set(v.roles):
+        if v.roles and not mine & set(v.roles) or viewmod.shows_nothing(hub, member, v):
             continue
         props, req = {}, []
         if v.of:  # a view of one record: which, and (over a period) the days
@@ -1276,6 +1276,10 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         except ValueError as exc:
             raise Refused(str(exc)) from None
         for w in viewmod.compute(hub, member, v, ctx):
+            if w["kind"] == "picture":   # where it is: what_can_be_drawn and its record say what it shows; one they may not open is not named
+                out += [{"title": w["title"], "kind": "picture", "picture": w["picture"], "version": w["version"],
+                         "link": mcp_moves.link(w["picture"])}] if w["rec"] else []
+                continue
             d = {"title": w.get("title"), "kind": w["kind"], "source": w["source"],
                  "total": None if w.get("refused") else w["total"],  # not worked out for them: no number, not none of them
                  "note": w.get("note")}

@@ -43,7 +43,7 @@ own notes):
 
 - ``kind``: ``count``, ``table``, ``list``, ``board``, ``chart``, ``line``, ``history``, ``tree`` (records of a type with
   a parent), ``timeline`` (records as bars over time), ``calendar`` (records on the day of their ``date``, a month at a time:
-  ``nova/views_calendar.py``) or ``links``.
+  ``nova/views_calendar.py``), ``links`` or ``picture`` (a picture of data, at one version of it).
 - ``source``: ``items``, ``runs`` or ``records`` (``signatures``: sign-offs, below). Items and runs are of a ``workflow``;
   ``status`` is, for items, open claimed waiting held done cancelled, and for runs running completed cancelled; ``role``
   (items) limits them to work for that role.
@@ -128,6 +128,12 @@ of the list, a section or a column that takes a title and Enter (``nova/web/add_
     {"kind": "links", "title": "Shortcuts", "links": [{"label": "Results", "href": "/records/Observation"}]}
 
 A ``links`` widget is places to go, not records::
+
+    {"kind": "picture", "picture": "Chart/01jd2v", "version": 3}
+
+A ``picture`` widget is a picture of data (``nova/pictures.py``) as it was at that version, under its own title unless
+``title`` gives another. Its data is asked for as whoever looks. Someone who may not open it has no box for it, and a view
+of nothing else is not offered to them::
 
     {
       "kind": "line", "type": "Order", "measure": "sum(total)", "x": "placed_on:month", "series": "customer.owner"
@@ -267,7 +273,8 @@ from .workflows import DefinitionError
 from . import decimals
 
 ID = re.compile(r"[a-z][a-z0-9\-]*")
-WIDGETS = ("count", "table", "list", "board", "chart", "line", "history", "tree", "timeline", "calendar", "links")
+WIDGETS = ("count", "table", "list", "board", "chart", "line", "history", "tree", "timeline", "calendar", "links", "picture")
+UNSOURCED = ("links", "picture")   # kinds that list nothing: where to go, and a picture that asks for its own data
 SOURCES = ("items", "runs", "records", "signatures")
 ITEM_STATUS = ("open", "claimed", "waiting", "held", "done", "cancelled")
 RUN_STATUS = ("running", "completed", "cancelled")
@@ -304,6 +311,8 @@ KINDS = {
                  "sources": ("records",), "options": ["filter", "date", "columns", "limit"], "size": [12, 8]},
     "links": {"label": "Links", "about": "Places to go: other views, lists, pages", "sources": (),
               "options": ["links"], "size": [4, 3]},
+    "picture": {"label": "Picture", "about": "A picture of data that was made in Nova, as it was when it was put here", "sources": (),
+                "options": ["picture"], "size": [6, 5]},
 }
 SOURCE_LABELS = {"records": "Records", "items": "Tasks", "runs": "Workflows", "signatures": "Sign-offs"}
 # What a filter over work items or runs may look at (records: the fields of their type).
@@ -414,7 +423,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
         return None, [f"widget {i + 1}: a widget is a table of keys ([[widget]])"]
     where = f"widget {w.get('title') or i + 1}"
     kind = w.get("kind", "table")
-    src = None if kind == "links" else w.get("source", "records")
+    src = None if kind in UNSOURCED else w.get("source", "records")
     for k in w:
         if k not in WIDGET_KEYS:
             import difflib
@@ -423,9 +432,9 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
                                                                     f" (its keys: {', '.join(WIDGET_KEYS)})"))
     if kind not in WIDGETS:
         problems.append(f"{where}: kind is one of {', '.join(WIDGETS)}")
-    if kind != "links" and src not in SOURCES:
+    if kind not in UNSOURCED and src not in SOURCES:
         problems.append(f"{where}: source is one of {', '.join(SOURCES)}")
-    elif kind in KINDS and kind != "links" and src not in KINDS[kind]["sources"]:
+    elif kind in KINDS and kind not in UNSOURCED and src not in KINDS[kind]["sources"]:
         problems.append(f"{where}: {schema.a_an(KINDS[kind]['label'].lower())} shows "
                         + " or ".join(SOURCE_LABELS[x].lower() for x in KINDS[kind]["sources"]))
     if src == "records" and not w.get("type"):
@@ -498,6 +507,15 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
         links.append({"label": str(ln["label"]), "href": str(ln["href"])})
     if kind == "links" and not links:
         problems.append(f"{where}: a links widget needs at least one link")
+    if kind == "picture":
+        if not schema.REF_TEXT.fullmatch(str(w.get("picture") or "")):
+            problems.append(f"{where}: say which picture it shows, by its address (Type/id)")
+        if not isinstance(w.get("version"), int) or isinstance(w.get("version"), bool) or w["version"] < 1:
+            problems.append(f"{where}: say which version of the picture it shows, in a whole number: a later one is not shown by itself")
+        problems += [f"{where}: a picture asks for its own data, so it has no {k}" for k in w if k not in ("kind", "title", "grid", "picture", "version")
+                     and k in WIDGET_KEYS and w[k] not in (None, "", [], False)]
+    else:
+        problems += [f"{where}: {k} is for a picture" for k in ("picture", "version") if w.get(k) is not None]
     sort = w.get("sort")
     if sort is not None and (not isinstance(sort, str) or not sort):
         problems.append(f"{where}: sort is the path of the field the rows are ordered by")
@@ -536,7 +554,8 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
              "board_columns": own_columns, "order": order, "sections": sections,
              "sections_where": sections_where, "unsectioned": unsectioned, "quick": quick, "days": w.get("days"), "window": w.get("window"),
              "stack": bool(w.get("stack")), "guide": bool(w.get("guide")), "kept": w.get("kept"),
-             "start": w.get("start"), "end": w.get("end"), "date": w.get("date"), "add": add, "empty": empty, "progress": progress,
+             "start": w.get("start"), "end": w.get("end"), "date": w.get("date"),
+             "picture": w.get("picture"), "version": w.get("version"), "add": add, "empty": empty, "progress": progress,
              "every_kind": every, "edit": edit}, problems)
 
 
@@ -1084,7 +1103,7 @@ TOP = ("id", "title", "summary", "of", "period", "lead", "nav", "roles", "defaul
 WIDGET_KEYS = ("kind", "title", "source", "type", "via", "workflow", "role", "status", "where", "rows", "measure", "x",
                "series", "columns", "group_by", "lanes", "stack", "days", "window", "kept", "guide", "sort", "descending", "limit",
                "links", "grid", "column", "order", "sections", "unsectioned", "quick", "start", "end", "date", "add", "empty",
-               "progress", "every_kind", "edit")
+               "progress", "every_kind", "edit", "picture", "version")
 def _prefix(source: str | None) -> str:
     return "row." if source in ("items", "runs", "signatures") else "record."
 
@@ -1155,6 +1174,8 @@ def to_text(doc: dict) -> str:
         for k in WIDGET_KEYS + tuple(x for x in w if x not in WIDGET_KEYS and x != "remark"):
             v = w.get(k)
             if v is None or v == "" or v == [] or (k in ("descending", "stack", "guide", "every_kind", "edit") and not v):
+                continue
+            if kind == "picture" and k in WIDGET_KEYS and k not in ("kind", "title", "grid", "picture", "version"):
                 continue
             if k == "source" and (v == "records" or kind == "links"):
                 continue
@@ -2128,6 +2149,22 @@ def _nothing_of(w: dict, why: str) -> dict:
     return {**w, **nothing, "groups": {}, "value": _value, "refused": True}
 
 
+def _picture(hub, member: dict, w: dict) -> dict:
+    """A picture on a view: the record as it was at the widget's version (``rec``), its data to be answered for the viewer by whoever shows it.
+    ``absent``: they may not open it, and then nothing is shown in its place, not even that there is something."""
+    from . import pictures
+    rec = pictures.at_version(hub, member, w["picture"], w["version"])
+    return {**w, "title": w["title"] or (hub.title(rec) if rec else ""), "note": None, "total": 0, "rows": [], "value": _value, "rec": rec,
+            "absent": rec is None}
+
+
+def shows_nothing(hub, member: dict, view: View) -> bool:
+    """Whether a view is pictures alone, none of which ``member`` may open: it is not offered to them, as a tab or in the sidebar."""
+    from . import pictures
+    return bool(view.widgets) and all(w["kind"] == "picture" for w in view.widgets) and not any(
+        pictures.is_there(hub, member, w["picture"], w["version"]) for w in view.widgets)
+
+
 def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[int, list[int]] | None = None,
             months: dict[int, date] | None = None) -> list[dict]:
     """Each widget computed for the member. A view of one record over a period is computed for ``ctx``
@@ -2138,7 +2175,8 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
     if view.of and not ctx.get("of"):
         vt = hub.record_type(view.of)
         label = schema.mid_sentence(vt.label if vt else view.of)
-        return [{**w, "note": f"it is of one {label}: open it from that {label}'s page", "total": 0, "rows": [],
+        return [_picture(hub, member, w) if w["kind"] == "picture" else
+                {**w, "note": f"it is of one {label}: open it from that {label}'s page", "total": 0, "rows": [],
                  "value": _value} if w["kind"] != "links" else
                 {**w, "note": None, "total": len(w["links"]), "rows": [], "value": _value} for w in view.widgets]
     out = []
@@ -2148,6 +2186,9 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             w = {**w, "place": n, "first": (months or {}).get(n) or hub.engine.now().date().replace(day=1)}
         if w["kind"] == "links":
             out.append({**w, "note": None, "total": len(w["links"]), "rows": [], "value": _value})
+            continue
+        if w["kind"] == "picture":
+            out.append(_picture(hub, member, w))
             continue
         seen = views_access.seen_by(hub, member, w, ctx)
         if seen.note:

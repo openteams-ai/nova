@@ -14,7 +14,7 @@ import json
 from html import escape as e
 
 from .. import any_record, person_paths
-from .. import finished
+from .. import finished, pictures
 from .. import remarks
 from .. import schema
 from .. import views as viewmod
@@ -34,7 +34,7 @@ class DashboardPages:
         R("GET", r"/api/places", self.api_places)
 
     # ------------------------------------------------------------------------------------------ what it offers
-    def _dashboard_catalog(self) -> dict:
+    def _dashboard_catalog(self, me: dict | None = None) -> dict:
         hub = self.hub
         types, theirs = [], person_paths.known(hub.record_type)
         for tid, rt in sorted(hub.record_types().items(), key=lambda kv: kv[1].label.lower()):
@@ -90,9 +90,18 @@ class DashboardPages:
         pages += [{"label": t["plural"] or t["label"], "href": f"/records/{t['id']}"} for t in types if not t.get("kinds")]
         pages += [{"label": "Inbox", "href": "/"}, {"label": "Board", "href": "/board"},
                   {"label": "Start work", "href": "/start"}, {"label": "Runs", "href": "/runs"}]
-        return {"types": types, "workflows": flows, "roles": roles, "pages": pages}
+        return {"types": types, "workflows": flows, "roles": roles, "pages": pages, "pictures": self._pictures(me) if me else []}
 
-    PLACES = 20
+    def _pictures(self, me: dict) -> list[dict]:
+        """The pictures ``me`` may open, the last changed first, each with the version it is at: what a widget keeps."""
+        hub = self.hub
+        kinds = [t for t in hub.concrete([pictures.PICTURE]) if hub.may_read(me, t)]
+        recs = hub.search_records(me, kinds, limit=self.PICTURES) if kinds else []
+        hub.note_list(me, recs, how="search", what="pictures")
+        return [{"ref": ref, "label": " ".join(x for x in ((r.get("meta") or {}).get("key"), hub.title(r)) if x), "version": hub.record_version(ref)}
+                for r in recs for ref in [f"{r['resourceType']}/{r['id']}"]]
+
+    PLACES, PICTURES = 20, 200
 
     def api_places(self, req):
         """``GET /api/places?type=Task&q=...``: the places a record of ``type`` may be kept in, right there or further up (``Record``:
@@ -167,7 +176,7 @@ class DashboardPages:
                                              problems=list(problems or []) + exc.problems)
         for w, g in zip(doc["widget"], viewmod.placed(doc["widget"])):
             w["grid"] = g
-        boot = json.dumps({"doc": doc, "spec": viewmod.editor_spec(), "catalog": self._dashboard_catalog(),
+        boot = json.dumps({"doc": doc, "spec": viewmod.editor_spec(), "catalog": self._dashboard_catalog(req["me"]),
                            "locked_id": bool(did), "problems": problems or []}, default=str).replace("</", "<\\/")
         probs = ('<div class="flash error" role="alert"><p>It was not proposed. Fix these first:</p><ul>'
                  + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
@@ -269,6 +278,8 @@ class DashboardPages:
             w = viewmod.compute(hub, me, viewmod.View(id="draft", title="draft", widgets=[one]))[0]
         except Exception as exc:  # noqa: BLE001 - a draft that cannot be shown says why
             return {"problems": [f"cannot be shown yet: {getattr(exc, 'problems', None) or exc}"]}
+        if w.get("absent"):
+            return {"problems": ["there is no such picture that you may open, or no such version of it"], "where": where}
         return {"total": w["total"], "note": w["note"], "where": where,
                 "html": self.view_widget(req, me, w, live=False)}
 

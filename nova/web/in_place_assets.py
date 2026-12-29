@@ -46,7 +46,7 @@ IN_PLACE_JS = r"""
     const res = await fetch(location.href, { credentials: "same-origin" });
     const fresh = res.ok ? new DOMParser().parseFromString(await res.text(), "text/html").querySelectorAll("[data-ip-area]") : [];
     const mine = document.querySelectorAll("[data-ip-area]");
-    if (fresh.length !== mine.length) { location.reload(); return; }
+    if (fresh.length !== mine.length || [...fresh].some((f) => f.querySelector("[data-picture]"))) { location.reload(); return; }
     const typed = window.PH.keepTyped(), at = [...document.querySelectorAll("[data-ip-area] :is(.board, .tablewrap)")].map((b) => b.scrollLeft);
     mine.forEach((m, i) => { const f = document.adoptNode(fresh[i]); m.replaceWith(f); window.PH.wire(f); });
     document.querySelectorAll("[data-ip-area] :is(.board, .tablewrap)").forEach((b, i) => { b.scrollLeft = at[i] || 0; });

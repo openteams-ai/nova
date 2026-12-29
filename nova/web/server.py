@@ -6060,10 +6060,10 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
         if shown:  # a view of them, over its period, in place of the file (which is not opened)
             body = (self.subject_banner(me, ref, heading=True) + tabs + f"<h2>{e(shown.title)}</h2>"
                     + (f"<p class='muted'>{e(shown.summary)}</p>" if shown.summary else "")
-                    + self.view_of_html(req, me, shown, ref, keep={"view": shown.id}))
-            return self.layout(req, f"{shown.title}: {self.hub.short_title(p)}", body, heading=False,
-                               crumbs=[(f"/{sc['path']}", sc["plural"]),
-                                       (here, self.hub.short_title(p)), (None, shown.title)])
+                    + self.view_of_html(req, me, shown, ref, keep={"view": shown.id}) + self.picture_scripts(req))
+            return self.pictured(req, self.layout(req, f"{shown.title}: {self.hub.short_title(p)}", body, heading=False,
+                                                  crumbs=[(f"/{sc['path']}", sc["plural"]),
+                                                          (here, self.hub.short_title(p)), (None, shown.title)]))
         chart = self.hub.file_of(me, ref)  # the view of the whole file, as the access report counts it
         sections, rail, hidden = self.owner_sections(me, ref)
         parts = [self.subject_banner(me, ref, heading=True), self.upcoming_section(me, ref), sections]

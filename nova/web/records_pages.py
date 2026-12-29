@@ -4135,6 +4135,7 @@ class RecordPages:
         # a picture of data; a page shown again after a refusal has its data alone, and starts no frame
         again = error or kept or (req.get("_work") or {}).get("error")
         pictured = rt.is_a(pictures.PICTURE) and not gone_whole and not retired
+        req["_again"], req["_pictured"] = bool(again), pictured   # (a view of pictures on one of its tabs says so too)
         if pictured:
             content.append(self.picture_html(me, rt, face, ref, live=not again))
         # a record with no file yet gets a box saying so (a page's text is its content); who it waits for is said once,
@@ -4228,14 +4229,10 @@ class RecordPages:
         watching = (f' data-files-watch="/records/{e(rtype)}/{e(rid)}/files-stamp" '
                     f'data-files-stamp="{e(self.files_stamp(me, ref))}"') if watch else ""
         body = (refused + head_ + withheld + f'<div class="rec-page" id="content"{watching}>{content}</div>' + work + tabbed
-                + comments + (self.picture_scripts() if pictured and not again else ""))
+                + comments + ("" if again else self.picture_scripts(req)))
         heading = unsaid(hub.short_title(rec), [*states, *said]) if is_page else heading
         page = self.layout(req, heading, body, subnav=nav, frame=frame(heading, edit_btn))
-        if pictured and not again:
-            from . import prefix as prefixmod
-            from .viewport import around   # (imports this module)
-            return around(page, prefixmod.taken(req["headers"]))
-        return page
+        return page if again else self.pictured(req, page)
 
     @staticmethod
     def _outward(link) -> str:
@@ -5150,11 +5147,12 @@ class RecordPages:
         if v.of:  # a view of one record: which one, and over what days
             out.append(self.view_of_html(req, me, v, req["query"].get("of") or None))
         else:
-            out.append(self.view_widgets(req, me, v))
+            out.append(self.view_widgets(req, me, v) or "<p class='muted'>There is nothing here that you may see.</p>")
         owner = me["kind"] == "person" and hub.is_policy_owner(me)
         tree = next((w.get("type") for w in v.widgets if w.get("kind") == "tree"), None) if hasattr(v, "widgets") else None
-        return self.layout(req, v.title, "".join(out), subnav=self.navigator(me, tree) if tree else "",
-                           actions=f'<a class="btn" href="/define/views/{e(vid)}">Change this view</a>' if owner and not v.generated else "")
+        return self.pictured(req, self.layout(
+            req, v.title, "".join(out) + self.picture_scripts(req), subnav=self.navigator(me, tree) if tree else "",
+            actions=f'<a class="btn" href="/define/views/{e(vid)}">Change this view</a>' if owner and not v.generated else ""))
 
     def view_of_html(self, req, me, v, ref: str | None, *, keep: dict | None = None) -> str:
         """A view of one record over a period: on the record's page (``keep``: what its address keeps, the tab),
@@ -5201,6 +5199,9 @@ class RecordPages:
                                    views_calendar.chosen(req["query"], v) if live else None)
         # with values changed or records added in place, all of it is drawn again after: its counts, order and sums follow
         area = '<div data-ip-area>{}</div>' if live and any(w.get("edit") or w.get("add") for w in computed) else "{}"
+        computed = [w for w in computed if not w.get("absent")]   # a picture they may not open leaves no box, and no gap
+        if live and any(w["kind"] == "picture" for w in computed):
+            req["_pictured"] = True   # the page needs what draws them (``pictured``)
         if not any(w.get("grid") for w in computed):
             return area.format("".join(self.view_widget(req, me, w, v.title, live=live) for w in computed))
         cells, spots = [], viewmod.placed(computed)
@@ -5217,6 +5218,8 @@ class RecordPages:
         """One computed widget (``views.compute``) as HTML."""
         from .. import views as viewmod
         hub = self.hub
+        if w["kind"] == "picture":
+            return self.picture_tile(me, w, fallback, live=live and not req.get("_again")) if w["rec"] else ""
         head = f"<h2>{e(w['title'] or fallback)} <span class='badge'>{e(str(w.get('measured') or w['total']))}</span></h2>"
         if w["note"]:
             if w.get("refused"):  # no number either; the chips stay, to switch off the one that asked

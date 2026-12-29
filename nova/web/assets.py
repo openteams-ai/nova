@@ -6883,7 +6883,7 @@ function dashEditor(root) {
   const typeOf = (w) => cat.types.find((t) => t.id === w.type);
   // the types a widget may be of: "any type of record" only for the kinds of widget it is for (its kinds)
   const typesFor = (w) => cat.types.filter((t) => !t.kinds || t.kinds.includes(w.kind));
-  const src = (w) => (w.kind === "links" ? null : w.source || "records");
+  const src = (w) => (["links", "picture"].includes(w.kind) ? null : w.source || "records");
   const fieldsOf = (w) => (src(w) === "records" ? (typeOf(w) || { fields: [] }).fields : spec.row_fields[src(w)] || []);
   // columns, group_by and sort name a record type's field by its name; a filter reads the stored path
   const colKey = (w, f) => (src(w) === "records" ? f.name : f.path);
@@ -6927,7 +6927,7 @@ function dashEditor(root) {
   }
 
   // ---- the palette
-  const glyph = { count: "123", table: "▤", list: "☰", board: "▥", chart: "▮▮", line: "∿", tree: "⌥", links: "↗" };
+  const glyph = { count: "123", table: "▤", list: "☰", board: "▥", chart: "▮▮", line: "∿", tree: "⌥", links: "↗", picture: "◔" };
   const pal = $("dz-palette");
   for (const [k, ks] of Object.entries(spec.kinds)) {
     if (ks.palette === false) continue;  // written in the view's text (a history chart's window)
@@ -6974,10 +6974,11 @@ function dashEditor(root) {
       if (f) w.date = colKey(w, f); else delete w.date;
     }
     if (w.kind === "links" && !(w.links || []).length) w.links = cat.pages.length ? [{ ...cat.pages[0] }] : [{ label: "Inbox", href: "/" }];
+    if (w.kind === "picture" && !w.picture && cat.pictures.length) { w.picture = cat.pictures[0].ref; w.version = cat.pictures[0].version; }
   }
   function add(kind, at) {
     const ks = spec.kinds[kind], [gw, gh] = ks.size;
-    const w = { kind, title: ks.label === "Number" ? "How many" : ks.label };
+    const w = { kind, title: { count: "How many", picture: "" }[kind] ?? ks.label };
     w.grid = at ? { x: Math.min(Math.max(0, at.x), COLS - gw), y: Math.max(0, at.y), w: gw, h: gh }
       : { x: 0, y: bottom(), w: gw, h: gh };
     defaults(w);
@@ -7191,7 +7192,8 @@ function dashEditor(root) {
       w.kind = v;
       const allowed = spec.kinds[v].sources;
       if (allowed.length && !allowed.includes(src(w) || "records")) w.source = allowed[0];
-      if (v === "links") for (const k of ["source", "type", "workflow", "role", "status", "where", "filter", "columns", "group_by", "lanes", "sort", "descending", "limit", "rows", "measure", "x", "series", "start", "end", "date"]) delete w[k];
+      if (v !== "picture") { delete w.picture; delete w.version; } else { w.title = ""; delete w.links; delete w.empty; }
+      if (v === "links" || v === "picture") for (const k of ["source", "type", "workflow", "role", "status", "where", "filter", "columns", "group_by", "lanes", "sort", "descending", "limit", "rows", "measure", "x", "series", "start", "end", "date"]) delete w[k];
       for (const k of ["group_by", "lanes", "columns", "edit", "add", "sort", "limit", "rows", "measure", "x", "series", "start", "end", "date"]) if (!has(w, k)) delete w[k];
       if (!has(w, "sort")) delete w.descending;
       if (w.kind !== "board") delete w.column;  // a board's own columns (written in the text) go with it
@@ -7200,6 +7202,7 @@ function dashEditor(root) {
       changed(); drawCanvas(); drawPanel();
     }, undefined), ks.about));
     if (w.kind === "links") return linksPanel(w);
+    if (w.kind === "picture") return picturePanel(w);
     if (ks.sources.length > 1) {
       panel.append(field("Shows", select_(ks.sources.map((k) => [k, spec.sources[k]]), s, (v) => {
         for (const k of ["type", "workflow", "role", "status", "where", "filter", "columns", "edit", "add", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end", "date"]) delete w[k];
@@ -7572,6 +7575,20 @@ function dashEditor(root) {
     placePanel(w);
   }
 
+  function picturePanel(w) {
+    const now = cat.pictures.find((p) => p.ref === w.picture), known = cat.pictures.map((p) => [p.ref, p.label]);
+    if (w.picture && !now) known.unshift([w.picture, w.picture]);  // one the person who changes the view may not open stays as it is
+    if (!known.length) panel.append(el("p", { class: "muted" }, "There is no picture that you may open yet."));
+    else panel.append(field("Picture", select_(known, w.picture, (v) => {
+      const p = cat.pictures.find((x) => x.ref === v);
+      if (p) { w.picture = p.ref; w.version = p.version; changed(); drawCanvas(); drawPanel(); }
+    }), "Its own title is used unless you give one. Whoever may not open it sees nothing here."));
+    if (w.version) panel.append(el("p", { class: "muted" }, `The view shows version ${w.version}: a later change to the picture is not shown until the view is changed.`));
+    if (now && now.version !== w.version) panel.append(el("button", { type: "button", class: "secondary", id: "dz-newest",
+      onclick: () => { w.version = now.version; changed(); drawCanvas(); drawPanel(); } }, `Show version ${now.version}, the newest`));
+    placePanel(w);
+  }
+
   // ---- drafts: the text, the checks and the preview, from the hub
   function clean() { return JSON.parse(JSON.stringify(doc)); }
   async function post(body) {
@@ -7611,7 +7628,7 @@ function dashEditor(root) {
         total.textContent = ""; v.classList.add("bad");
       } else {
         body.innerHTML = p.html;  // the server's HTML, escaped there
-        total.textContent = w.kind === "links" ? "" : String(p.total);
+        total.textContent = ["links", "picture"].includes(w.kind) ? "" : String(p.total);
         v.classList.remove("bad");
       }
     });

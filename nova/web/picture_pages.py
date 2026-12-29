@@ -13,12 +13,14 @@ from decimal import Decimal
 from .. import decimals, drawings, pictures, schema
 from .. import views_query as vq
 from ..data_request import RECORD, Answer, Column
+from . import prefix as prefixmod
 from . import viewport
 from .charts import line_chart
 from .drawing_pages import MODEL
 
 e = html.escape
 MAX_BARS = 60
+STILL = "Its drawing does not run on this page."
 UNSAID = "Some records may not be shown."
 NOTHING = '<p class="muted">Nothing here that you may read.</p>'
 PANES = (("picture", "Picture"), ("data", "Data"), ("code", "Code"))
@@ -63,7 +65,7 @@ class PicturePages:
         chart = chart_html(got.answers[0], got.chart, title) if got.chart and not got.why else ""
         runs = live and got.code is not None and not got.why
         drawn = '<div data-box><noscript><p class="muted">A drawing needs JavaScript.</p></noscript></div>' if runs else chart or (
-            f'<p class="muted">{e(got.why or "No chart or drawing is chosen for it: its data is under Data.")}</p>')
+            f'<p class="muted">{e(got.why or (STILL if got.code else "No chart or drawing is chosen for it: its data is under Data."))}</p>')
         said = [UNSAID]
         if got.code is not None and got.code.by_model:
             said.append("A model wrote the code that draws it.")
@@ -81,10 +83,23 @@ class PicturePages:
                 + "".join(f'<div data-pane="{p}">{panes[p]}</div>' for p, _ in PANES)
                 + f'<p class="muted small">{e(" ".join(said))}</p>{given}</section>')
 
+    def picture_tile(self, me: dict, w: dict, fallback: str, *, live: bool = True) -> str:
+        """A picture as a widget of a view (``views.compute``): as it was at the widget's version, its data answered for ``me`` now."""
+        ref = w["picture"]
+        return (f'<div class="section"><h2><a href="{e(self.record_href(ref))}">{e(w["title"] or fallback)}</a></h2>'
+                + self.picture_html(me, self.hub.record_type(ref.partition("/")[0]), w["rec"], ref, live=live) + "</div>")
+
     @staticmethod
-    def picture_scripts() -> str:
-        """What a page with a picture on it ends with."""
+    def picture_scripts(req: dict | None = None) -> str:
+        """What a page with pictures on it ends with, once. ``req``: only where the page showed one."""
+        if req is not None and not req.get("_pictured"):
+            return ""
         return f'<script src="{viewport.SCRIPT_PATH}" defer></script><script>{PICTURE_JS}</script>'
+
+    @staticmethod
+    def pictured(req: dict, page: str):
+        """The page, with the policy that keeps its frames in (``viewport.around``) where it showed a picture."""
+        return viewport.around(page, prefixmod.taken(req["headers"])) if req.get("_pictured") else page
 
     def _picture_data(self, answers: list[Answer]) -> str:
         out, row = [], 0
