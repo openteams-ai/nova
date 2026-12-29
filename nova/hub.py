@@ -8427,11 +8427,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return lc["in_use"] if rec and self._in_force_for(member, rec) else None
 
     def hand_links(self, member: dict, ref: str) -> dict[str, list[str]]:
-        """The links made by hand from this record that the member may read, by rel: {rel: [Type/id]}."""
-        out: dict[str, list[str]] = {}
+        """The links made by hand from this record to those the member may open, by rel: {rel: [Type/id]}. What it leaves out is what
+        ``linked`` does, from the other end."""
+        out, reach = {}, self.reach(member)
         for r in self.db.links.find({"from_ref": ref, "hand": True}, sort=[("rel", ASC), ("to_ref", ASC)]):
             rt = self.record_type(r["to_ref"].split("/")[0])
-            if rt and self.listed(member, "view", r["to_ref"]):
+            if rt and self.may(member, "view", r["to_ref"], reach=reach):
                 out.setdefault(r["rel"], []).append(r["to_ref"])
         return out
 

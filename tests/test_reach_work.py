@@ -718,6 +718,20 @@ def test_the_web_and_api_routes_for_a_link_refuse_a_record_out_of_reach(hub, ser
     assert call(server, "POST", f"/api/records/{ref}/link", tk, body={"rel": "relates", "to": w["a"]})[0] == 200
 
 
+def test_a_linked_record_is_listed_as_any_other_is(hub, server):
+    """``hand_links``: the links from a record name what the reader may open, for the API and on its page, as the links to it do."""
+    w, liam, amara = _linked_world(hub)
+    for to in (w["b"], w["c"]):
+        hub.link(amara, w["a"], "relates", to)
+    assert hub.hand_links(amara, w["a"]) == {"relates": sorted([w["b"], w["c"]])}
+    assert hub.hand_links(liam, w["a"]) == {"relates": [w["c"]]}
+    for who, there in (("amara", True), ("liam", False)):
+        code, out = call(server, "GET", f"/api/records/{w['a']}/links", token(hub, who))
+        assert code == 200 and w["c"] in out and (w["b"] in out) is there, out
+        code, page = call(server, "GET", f"/records/{w['a']}?tab=links", token(hub, who))
+        assert code == 200 and w["c"] in page and (w["b"] in page) is there
+
+
 def test_the_title_endpoint_checks_reach_before_it_compares_the_title(hub, server):
     """api_record_title: a non-member gets the same refusal for the exact title and for another, so titles cannot be
     guessed one at a time; a member's save still works, and an unchanged title writes nothing."""
