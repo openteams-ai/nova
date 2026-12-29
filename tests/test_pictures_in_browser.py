@@ -120,3 +120,16 @@ def test_code_that_fails_in_the_prompt_box_goes_back_to_the_agent_by_itself(hub,
         assert "putting the code right" in look("until(() => document.querySelector('[data-asked]')).then((p) => p.textContent)")
     [second] = [r for r in hub.db.runs.find({"workflow_id": "picture-request"}) if r["id"] != run["id"]]
     assert second["ctx"]["picture"]["failed"] == {"kind": "TypeError", "line": 2}
+
+
+def test_what_came_of_the_words_is_saved_under_a_title_that_can_be_read_whole(hub, monkeypatch):
+    from test_prompt_box import DRAWN as BOXES
+    from test_prompt_box import Box
+    box = Box(hub, monkeypatch)
+    run = box.ask("Boxes")
+    box.works({**BOXES, "title": "Each open job of the workshop, by who does it"})
+    with opened(hub, "liam", f"/records/{box.open}/draw?asked={run['id']}") as (_, _, look):
+        at = "document.querySelector('input[name=title]')"
+        assert look(f"[{at}.value.length, {at}.scrollWidth <= {at}.clientWidth]") == [45, True]
+        field, save = look(f"[{at}, document.querySelector('button[value=save]')].map((x) => x.getBoundingClientRect().toJSON())")
+        assert save["top"] >= field["bottom"] and save["left"] == field["left"]

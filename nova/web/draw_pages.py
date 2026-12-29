@@ -111,9 +111,9 @@ class DrawPages:
         changes = ref.partition("/")[0] == may[0]
         which = f'<input type="hidden" name="kind" value="{e(may[0])}">' if len(may) == 1 else (
             '<label>Keep it as<select name="kind">' + "".join(f'<option value="{e(t)}">{e(hub.record_type(t).label)}</option>' for t in may) + "</select></label>")
-        save = (f'<form method="post" class="filters"><input type="hidden" name="after" value="{e(run["id"])}">{which}'
+        save = (f'<form method="post" class="stack"><input type="hidden" name="after" value="{e(run["id"])}">{which}'
                 f'<label>Title <input name="title" value="{e(rec["title"])}" required maxlength="200"></label>'
-                f'<button class="primary" name="do" value="save">{"Save the change" if changes else "Save"}</button></form>')
+                f'<div class="filters"><button class="primary" name="do" value="save">{"Save the change" if changes else "Save"}</button></div></form>')
         if code is not None:
             save += '<p class="muted small">Others see only its data until a policy owner approves the code.</p>'
         return shown + again + save, self.picture_scripts() + (f"<script>{FAILED_JS}</script>" if again else ""), runs
