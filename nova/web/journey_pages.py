@@ -143,10 +143,8 @@ class JourneyPages:
             how = f'<span class="jr-how muted small">{e(words)}'
             if ent.get("by") and ent["by"]["kind"] != "automatic":
                 how += f' by {e(ent["by"]["name"])}'
-            if ent.get("from"):
-                how += f' from {self.record_link(ent["from"])}'
-                if ent.get("label"):
-                    how += f' (“{e(ent["label"])}”)'
+            if ent.get("from") and ent.get("label"):
+                how += f' from {self.record_link(ent["from"])} (“{e(ent["label"])}”)'
             elif ent.get("work"):
                 how += f' with “{e(ent["work"])}”'
             if ent.get("said"):

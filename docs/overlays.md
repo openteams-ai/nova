@@ -2110,7 +2110,8 @@ workflow); the refusal names each.
 **Each record by itself while the package is made** (contract 1.186). A package may name some of its editable states in `own_workflows`
 (`"own_workflows": ["drafting"]`). In one of them what is below follows its own workflows, as it does when the package let go: each record
 is worked on, sent, approved and moved by itself, and records are still added, changed and taken out. When the package moves on to a state
-that governs, the work open on each stops, and the record stays in the state it is in; back again, each is taken up from there. With the
+that governs, the work open on each stops, and the record stays in the state it is in; back again, each is taken up from there (its History
+says why it stopped to a reader who may open the package). With the
 gate `under-finished` on the package's approval ([workflows.md](workflows.md)), the package goes on only once every record in it is
 finished. A kind of a package keeps its parent's holds and may say `own_workflows` alone of its own, `[]` for none, as one does whose own
 workflow moves its records together.

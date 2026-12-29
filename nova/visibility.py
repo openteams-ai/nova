@@ -1082,6 +1082,10 @@ class Viewer:
             classes = set(data["classes"])
             if not self.may_read_classes(classes) and "reason" in data:
                 hidden = self.missing(classes)
+        elif action == "run.stopped" and data.get("reason") and not self._is_owner():
+            from .elsewhere import Elsewhere   # (it reads this module)
+            if Elsewhere(self.hub, self.me, str((self.run(ev["run_id"]) or {}).get("record") or ""), self.reach()).set_apart([ev]):
+                ev = {**ev, "data": {k: v for k, v in data.items() if k != "reason"}}   # it tells of another record (its package)
         elif action.startswith("outbox.") and data.get("classes"):  # a connector's reason, a by-hand note
             classes = set(data["classes"])
             if not self.may_read_classes(classes) and any(k in data for k in ("note", "reason", "reference")):

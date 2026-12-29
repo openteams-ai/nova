@@ -35,7 +35,7 @@ from datetime import datetime, timezone
 from . import clock, retrievals
 from . import schema, visibility
 from .activity import _action, _has, laps_of, said_of
-from .elsewhere import Elsewhere
+from .elsewhere import Elsewhere, why_of
 from .states import ARRIVE, FAILED, moved_by
 from .store import ASC
 
@@ -551,16 +551,20 @@ class _Journey:
             made = first.get("run")
             came = run0 is not None and made is not None and made in (
                 run0["id"], ((run0.get("ctx") or {}).get("run") or {}).get("parent"))
-            if by and by["kind"] == "automatic" and came and run0.get("started_by"):
-                by = self.who(run0["started_by"]) or by  # a workflow made it: who asked for the work says more
-            origin = self.hub.engine.started_by(run0) if came else None
-            if origin and not self.others.known(origin["ref"]):
-                origin = None  # work on a record the viewer may not open started it: they are told nothing of it
             # the work of another record made it (a template's made its package and all in it): which work, and what it says it did
-            work = self.others.making(first.get("run"), first["seq"]) or {}
+            work = self.others.making(made, first["seq"]) or {}
+            origin = self.hub.engine.started_by(run0) if came else None
+            apart = origin and not (self.others.known(origin["ref"]) and (origin["label"] or work))
+            if apart:
+                origin = None  # work on a record the viewer may not open started it, or work that names one: they are told nothing of it
+            if by and by["kind"] == "automatic" and came and not apart and run0.get("started_by"):
+                by = self.who(run0["started_by"]) or by  # a workflow made it: who asked for the work says more
             if by and by["kind"] == "automatic" and work.get("by"):
                 by = self.who(work["by"]) or by
-            entered = {"how": "started" if origin else first["kind"], "by": by, "label": (origin or {}).get("label"),
+            # made by that work itself, as a template's makes a document: that is how it came, whether or not work of its own began with it
+            # (a package may leave what it holds to its own workflows). ``started``: a way out of the other's work, which has a name
+            how = "started" if origin and origin["label"] else first["kind"]
+            entered = {"how": how, "by": by, "label": (origin or {}).get("label"),
                        "from": (origin or {}).get("ref"), "work": work.get("work"), "said": work.get("said")}
         state0 = first["state"] if first is not None and self.lc else None
         at0 = first["at"] if first is not None else (run0 or {}).get("created_at")
@@ -705,6 +709,7 @@ class _Journey:
                                                 "comment": c.get("comment"),
                                                 **({"placed": 1} if c.get("placed") else {})}))
         seen_wf: dict = {}
+        apart = self.others.set_apart([e for e in self.events if e["action"].startswith("run.")])   # nobody is named there, nor why
         for run in self.runs:
             wf = self.wfs.get(run["id"])
             title = str(run.get("title") or "").split(": ", 1)[0] or "the work"
@@ -716,12 +721,11 @@ class _Journey:
                     continue
                 what = {"run.started": "began", "run.completed": "finished", "run.cancelled": "cancelled",
                         "run.stopped": "stopped"}[e["action"]]
-                why = (e.get("data") or {}).get("reason") or (e.get("data") or {}).get("why")
-                by = self.who(e["actor"], e.get("actor_kind")) if what != "finished" else None
+                by = self.who(e["actor"], e.get("actor_kind")) if what != "finished" and e["seq"] not in apart else None
                 self.stage_at(stages, e["seq"])["_lines"].append((e["seq"], {
                     "kind": "note", "what": what, "title": title, "at": e["at"],
                     "by": by if by and by["kind"] != "automatic" else None,
-                    "why": why if isinstance(why, str) else None, "again": again + 1 if again else None}))
+                    "why": None if e["seq"] in apart else why_of(e), "again": again + 1 if again else None}))
             if wf is None:
                 continue
             for step in wf.steps:

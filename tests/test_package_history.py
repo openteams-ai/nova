@@ -13,9 +13,12 @@ import pytest
 
 import station
 from conftest import M, item_for, tree_org
-from dmstree import decide, doc, folder, link, package, pdf, proposal_template, read, ref, release, space, status, target, use
+from dmstree import (decide, doc, folder, link, open_run, package, pdf, proposal_template, read, ref, release, release_document, space, status,
+                     take_off_gate, target, use)
 from nova import export, mcp
 from nova.hub import Invalid
+from nova.store import RUNS_OLDEST
+from nova.visibility import Viewer
 from nova.web.server import App
 from station import firm  # noqa: F401 - the fixture
 from test_dms_packages import a_package, send
@@ -129,12 +132,21 @@ def approve(h, p: dict) -> None:
     decide(h, p["package"], "approve", workflow="dms-package")
 
 
-def test_a_document_tells_each_move_its_package_made_with_its_note_and_what_its_signature_covers(dms):
+def sends_as_it_is(h, p: dict, who: str = "sam") -> None:
+    """The package sent for review with its documents as they are, drafts too."""
+    h.update_record(M(h, who), p["package"], {"status": "review"})
+
+
+@pytest.mark.parametrize("together", [False, True], ids=["each released by itself first", "released with the package"])
+def test_a_document_tells_each_move_its_package_made_with_its_note_and_what_its_signature_covers(dms, together):
     h = dms
     p = a_package(h)
-    send(h, p)
+    if together:                                                       # an organization whose package releases what it holds
+        take_off_gate(h, "dms-package")
+    sends = sends_as_it_is if together else send
+    sends(h, p)
     back(h, p, "Detail is missing a section")
-    send(h, p)
+    sends(h, p)
     approve(h, p)
     name = f"{h.key_of(p['package'])} March review"
     for d in (p["one"], p["two"]):                                     # at its top, and in a folder of it
@@ -148,7 +160,8 @@ def test_a_document_tells_each_move_its_package_made_with_its_note_and_what_its_
         assert lines[1][1]["move"]["note"]["by"]["id"] == "amara"
         assert [ln["covers"] for _, ln in lines] == [False, False, False, True, False]
         assert lines[3][1]["move"]["signed"]["meaning"] == SIGNED and lines[3][1]["move"]["signed"]["by"]["id"] == "amara"
-        assert [stage for stage, _ in lines] == ["Draft"] * 4 + ["Released"]   # approving it released the document, then the package
+        # each move stands in the stage the document was in then: released before the package was sent, or by its approval, the package last
+        assert [stage for stage, _ in lines] == (["Draft"] * 4 + ["Released"] if together else ["Released"] * 5)
         assert status(h, d) == "released"
         times = [ln["at"] for st in h.record_journey(M(h, "sam"), d)["stages"] for ln in st["lines"] if ln["kind"] != "work"]
         assert times == sorted(times)
@@ -239,15 +252,16 @@ def test_the_list_filters_what_came_through_the_package_like_any_other_change(dm
 
 # ------------------------------------------------------------------ who may not open the package
 def taken_out(h) -> tuple[dict, list[str]]:
-    """A package in a space only Rana and Amara may see, returned with a note, approved and released; one of its documents then moved
-    to a space open to all. And every word that would tell Noor, who may read that document, of the package."""
-    board = h.create_record(M(h, "rana"), "DocumentSpace", {"name": "Board papers", "private": True, "people": ["rana", "amara"]})
+    """A package in a space only Rana and Amara may see, returned with a note, approved and released, with the document in it; that one
+    then moved to a space open to all. And every word that would tell Noor, who may read that document, of the package."""
+    take_off_gate(h, "dms-package")                                    # so what was done to the document was done by the package
+    board = h.create_record(M(h, "rana"), "Space", {**h.space_defaults("Space"), "name": "Board papers", "private": True, "people": ["rana", "amara"]})
     pkg = ref(package(h, "Merger plans", board, "rana"))
     d = ref(doc(h, "rana", "Site plan", pkg, ("Site plan.pdf", pdf("plan"))))
     p = {"package": pkg, "one": d}
-    send(h, p, "rana")
+    sends_as_it_is(h, p, "rana")
     back(h, p, "The price is wrong")
-    send(h, p, "rana")
+    sends_as_it_is(h, p, "rana")
     approve(h, p)
     h.place(M(h, "rana"), d, ref(space(h, "Open plans")))
     assert h.read_record(M(h, "noor"), d)["title"] == "Site plan" and h.kept_from(M(h, "noor"), pkg)
@@ -276,30 +290,82 @@ def test_who_may_not_open_the_package_finds_nothing_of_it_in_the_file(dms):
     assert {r["Actor"] for r in sheet(h, "noor", p["one"], actor="automations")} == {"Nova"}   # its release, by no workflow and after no one
 
 
+def packages_shut_to(h, monkeypatch, who: str) -> None:
+    """``who`` may read documents and not packages, by their groups."""
+    may = h.may_read
+    monkeypatch.setattr(h, "may_read", lambda m, t: may(m, t) and not (t == "DocumentPackage" and (m or {}).get("id") == who))
+
+
 def test_who_may_not_open_the_package_sees_no_count_change_when_it_moves(dms, monkeypatch, frozen_clock):
     """In its place in the package, for a reader whose groups may read documents and not packages: the History, what it counts and the
-    mark that says it changed are the same to the letter before the package moves and after."""
+    mark that says it changed are the same to the letter before the package moves and after. (A package that moves its documents
+    itself, ``own_workflows: []``, so its moves do nothing to them until it releases them.)"""
     h = dms
-    may = h.may_read
-    monkeypatch.setattr(h, "may_read", lambda m, t: may(m, t) and not (t == "DocumentPackage" and (m or {}).get("id") == "noor"))
+    packages_shut_to(h, monkeypatch, "noor")
+    monkeypatch.setattr(h, "package_governs", lambda prt, state: h.package_hold(prt, state) != "let_go")
+    take_off_gate(h, "dms-package")
     p = a_package(h)
 
     def seen(who: str) -> list:
         return [panel(h, who, p["one"]), panel(h, who, p["one"], hv="stages"), export.history(h, M(h, who), p["one"], {}).body,
                 h.record_journey_token(M(h, who), p["one"]), h.record_journey_token(M(h, who), p["one"], thinking=False)]
     before, theirs = seen("noor"), seen("sam")
-    send(h, p)
+    sends_as_it_is(h, p)
     back(h, p, "Detail is missing a section")
     assert seen("noor") == before
     after = seen("sam")
     assert not [n for n, (a, b) in enumerate(zip(theirs, after)) if a == b]   # who may open it is told, and the page fetches it again
     assert "1 entry." in text(before[0]) and "3 entries." in text(after[0]) and "3 changes marked" in after[0]
-    send(h, p)
+    sends_as_it_is(h, p)
     approve(h, p)                                                      # what it then did to the document itself is told, as Nova's
     moved, = sheet(h, "noor", p["one"], kind="move")
     assert (moved["Actor"], moved["Initial value"], moved["End value"]) == ("Nova", "Draft", "Released")
     assert not [w for w in ("March", "Release a document package", "Amara", "ackage") for x in seen("noor")[:3] if w in str(x)]
     assert sheet(h, "sam", p["one"], kind="move")[0]["Actor"] == "the Release a document package workflow after Amara Okafor’s move"
+
+
+@pytest.mark.parametrize("released", [False, True], ids=["a draft", "released by itself"])
+def test_a_document_s_own_work_that_waits_for_its_package_says_why_only_to_who_may_open_that(dms, monkeypatch, released):
+    """A package sent for review stops the own work of each document in it, and picks it up when it is returned. That the work stopped and
+    began again is the document's; why, and whose move it was, is the package's."""
+    h = dms
+    p = a_package(h)
+    d, key = p["one"], h.key_of(p["package"])
+    if released:
+        release_document(h, d, "rana")
+    first = open_run(h, "dms-document", d)
+    sends_as_it_is(h, p)
+    back(h, p, "Detail is missing a section")
+    again = open_run(h, "dms-document", d)
+    assert first["id"] != again["id"]
+    packages_shut_to(h, monkeypatch, "noor")
+
+    def notes(who: str) -> list[tuple]:
+        return [(ln["what"], (ln["by"] or {}).get("id"), ln["why"]) for st in h.record_journey(M(h, who), d)["stages"] for ln in st["lines"]
+                if ln["kind"] == "note"]
+
+    def track(who: str) -> list[dict]:
+        return Viewer(h, M(h, who)).events(h.track.list(run_id=first["id"], limit=500))
+
+    def seen(who: str) -> list[str]:
+        return [panel(h, who, d), panel(h, who, d, hv="stages"), export.history(h, M(h, who), d, {}).body.decode("utf-8-sig"),
+                json.dumps(h.record_activity(M(h, who), d), default=str), json.dumps(h.record_journey(M(h, who), d), default=str),
+                json.dumps(track(who), default=str)]
+    why = f"{key} is in review: the work on what it holds waits while it is"
+    assert notes("sam")[-2:] == [("stopped", "sam", why), ("began", None, None)]
+    assert notes("noor") == [*notes("sam")[:-2], ("stopped", None, None), ("began", None, None)]   # each is told, and no more
+    assert not [w for w in (key, "Amara") if not any(w in x for x in seen("sam"))]
+    words = (key, p["package"], "March", "what it holds", "Amara", "ackage")
+    assert not [(n, w) for n, x in enumerate(seen("noor")) for w in words if w in x]
+    assert [e["action"] for e in track("noor")] == [e["action"] for e in track("sam")]
+    h.engine.stop(M(h, "rana"), again["id"], f"{key} was withdrawn: no longer needed", None)   # said by its words alone
+    assert notes("noor")[-1] == ("stopped", None, None) and notes("sam")[-1] == ("stopped", "rana", f"{key} was withdrawn: no longer needed")
+    sends_as_it_is(h, p)
+    back(h, p, "Once more")
+    at = h.db.events.max("seq", {"subject": p["package"]})
+    h.engine.stop(M(h, "rana"), open_run(h, "dms-document", d)["id"], "it waits", at)          # known by what set it going alone
+    assert notes("noor")[-1] == ("stopped", None, None) and notes("sam")[-1] == ("stopped", "rana", "it waits")
+    assert not [(n, w) for n, x in enumerate(seen("noor")) for w in (*words, "it waits") if w in x]
 
 
 def test_who_may_not_open_the_package_is_told_nothing_of_it_by_the_api_a_tool_or_the_record_s_page(dms):
@@ -329,7 +395,7 @@ def test_who_may_not_open_the_package_is_told_nothing_of_it_by_the_api_a_tool_or
     versions = json.loads(asked("noor")[f"/api/records/{d}/history"])
     assert {(v["actor"], v["run_id"]) for v in versions} == {("rana", None), ("hub", None)} and not [v for v in versions if "via" in v]
     whole = json.loads(asked("rana")[f"/api/records/{d}/history"])     # who may open it is told which work wrote each
-    assert {v["run_id"] for v in whole} & set(work) and "workflow:dms-package@v1" in {v["actor"] for v in whole}
+    assert {v["run_id"] for v in whole} & set(work) and any(v["actor"].startswith("workflow:dms-package@") for v in whole)
 
 
 def test_the_work_that_started_a_record_is_not_said_to_who_may_not_open_what_that_work_was_on(hub, monkeypatch):
@@ -337,16 +403,18 @@ def test_the_work_that_started_a_record_is_not_said_to_who_may_not_open_what_tha
     from conftest import follow_up_run
     from tests.test_workshop_records import _flagged_review
     run, result = _flagged_review(hub, "call-customer", "please call")
-    made = follow_up_run(hub, run)["record"]
+    follow = follow_up_run(hub, run)
+    made = follow["record"]
+    hub.db.runs.set(follow["id"], {"started_by": "liam"})              # whoever set it going themselves is said with it, and only with it
 
     def first() -> tuple:
         got = hub.record_journey(M(hub, "amara"), made)["stages"][0]["entered"]
         how, = re.findall(r'<span class="jr-how[^>]*>(.*?)</span></summary>', panel(hub, "amara", made, hv="stages"), re.S)[:1]
-        return got["how"], got["from"], got["label"], text(how)
-    assert first()[:3] == ("started", result, "Call the customer") and "(“Call the customer”)" in first()[3]
+        return got["how"], got["from"], got["label"], text(how), (got["by"] or {}).get("id")
+    assert first()[:3] == ("started", result, "Call the customer") and "(“Call the customer”)" in first()[3] and first()[4] == "liam"
     may, kind = hub.may_read, result.split("/")[0]
     monkeypatch.setattr(hub, "may_read", lambda m, t: may(m, t) and not (t == kind and (m or {}).get("id") == "amara"))
-    assert first()[:3] == ("created", None, None) and first()[3].startswith("created") and " from " not in first()[3]
+    assert first()[:4] == ("created", None, None, "created") and first()[4] != "liam"
 
 
 # ------------------------------------------------------------------ what made it, and who wrote it
@@ -373,14 +441,17 @@ def test_a_document_made_from_a_template_says_first_which_one_and_its_revision(d
 
 def test_who_may_not_open_the_package_is_not_told_what_made_the_document_with_it(dms):
     h = dms
+    take_off_gate(h, "dms-package")
     t = proposal_template(h)
     release(h, t["template"])
-    board = h.create_record(M(h, "rana"), "DocumentSpace", {"name": "Board papers", "private": True, "people": ["rana", "amara"]})
+    board = h.create_record(M(h, "rana"), "Space", {**h.space_defaults("Space"), "name": "Board papers", "private": True, "people": ["rana", "amara"]})
     _, made = use(h, t["template"], "Merger plans", where=board, keeper="rana", who="rana")
     d = next(r for r, x in h.records.read_many(h.owned_below(made["package"])).items() if x["title"] == "Annex A")
-    send(h, made, "rana")
+    sends_as_it_is(h, made, "rana")
     approve(h, made)
     h.place(M(h, "rana"), d, ref(space(h, "Open plans")))
+    own = h.db.runs.find({"record": d}, sort=RUNS_OLDEST)[0]
+    h.db.runs.set(own["id"], {"started_by": "rana"})                   # as when its own work was begun by whoever made the package
     assert start_of(h, "rana", d)[0]["said"] == made["summary"]
     assert h.may_know_of(M(h, "noor"), t["template"]) and not h.may_know_of(M(h, "noor"), made["package"])   # the template is no secret
     began, how, row = start_of(h, "noor", d)

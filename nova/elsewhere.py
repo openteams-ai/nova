@@ -10,6 +10,14 @@ from . import keylinks, retrievals, schema, visibility
 from .activity import said_of
 from .store import ASC
 
+
+def why_of(ev: dict) -> str | None:
+    """Why work ended, as its event says it, or None."""
+    data = ev.get("data") or {}
+    why = data.get("reason") or data.get("why")
+    return why if isinstance(why, str) else None
+
+
 class Elsewhere:
     """What one viewer may be told, on the page of the record ``ref``, of what happened to other records, whose work may have
     written this one. One build of a history asks here; each record, run and member is read once."""
@@ -76,6 +84,15 @@ class Elsewhere:
                      and isinstance(e.get("cause"), int) and e["cause"] < s and not self.member(e["actor"])}
             at.update(going)
         return {v: e if (e := events[s]) and self.member(e["actor"]) and self.event_known(e) else None for v, s in at.items()}
+
+    def set_apart(self, ends: list[dict]) -> set[int]:
+        """Of the events ``ends``, which say that work on this record began or ended, those that something done to a record the viewer may not
+        open set going, by seq (its package was sent for review, so the work on what it holds waits until it is back): that the work
+        began or stopped is told, and neither who did that nor why. Known by the event that caused it, or by what its reason names."""
+        want = {e["cause"] for e in ends if isinstance(e.get("cause"), int)}
+        causes = {e["seq"]: e for e in self.hub.db.events.find({"seq": {"$in": sorted(want)}}, fields=["seq", "subject", "run_id"])} if want else {}
+        return {e["seq"] for e in ends if (c := causes.get(e.get("cause"))) and not self.event_known(c)
+                or (why := why_of(e)) and not all(self.known(r) for r in self.named(None, why))}
 
     def making(self, run_id, seq: int) -> dict | None:
         """What the work of another record says of this one, which it made (the write at ``seq``, by its run ``run_id``): ``{"by", "work",

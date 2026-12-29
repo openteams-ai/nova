@@ -18,6 +18,7 @@ import re
 from . import acting
 from . import expr, gates, schema, visibility
 from . import fields as fieldmod
+from .elsewhere import Elsewhere, why_of
 from .journey import _Journey
 from .store import ASC, DESC, RUNS_NEWEST
 
@@ -1104,8 +1105,9 @@ class MovesMixin:
         acts = ["run.started", "run.completed", "run.cancelled", "run.stopped", "step.activated", "step.done",
                 "step.skipped", "step.waiting", "step.failed", "item.completed", "gate.decided", "action.ran",
                 "item.claimed", "item.released", "item.escalated", "item.taken_over", "item.passed_on", "item.overdue"]
-        out = []
-        for e in self.db.events.find({"run_id": {"$in": list(runs)}, "action": {"$in": acts}}, sort=[("seq", ASC)]):
+        out, events = [], self.db.events.find({"run_id": {"$in": list(runs)}, "action": {"$in": acts}}, sort=[("seq", ASC)])
+        apart = Elsewhere(self, viewer, ref).set_apart([e for e in events if e["action"].startswith("run.")])   # nobody is named there, nor why
+        for e in events:
             if before is not None and e["seq"] >= before:
                 continue
             run = runs[e["run_id"]]
@@ -1115,10 +1117,9 @@ class MovesMixin:
             if act.startswith("run."):
                 done = {"run.started": "started", "run.completed": "finished", "run.cancelled": "cancelled",
                         "run.stopped": "stopped"}[act]
-                why = (e.get("data") or {}).get("reason") or (e.get("data") or {}).get("why")
-                out.append((e["seq"], {"at": e["at"], "who": who(e["actor"]) if act != "run.completed" else "",
-                                       "text": f"'{title}' {done}" + (f": {why}" if why and isinstance(why, str)
-                                                                       else "")}))
+                why = None if e["seq"] in apart else why_of(e)
+                out.append((e["seq"], {"at": e["at"], "who": who(e["actor"]) if act != "run.completed" and e["seq"] not in apart else "",
+                                       "text": f"'{title}' {done}" + (f": {why}" if why else "")}))
                 continue
             sid = (e.get("data") or {}).get("step")
             step = None
