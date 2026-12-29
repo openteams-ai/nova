@@ -57,6 +57,11 @@ class Asks(gates.GatesMixin):
     def __init__(self):
         job = job_type(field=[*FIELDS, *MORE])
         self.job = schema.parse(json.dumps({k: v for k, v in job.items() if k not in ("workflow", "lifecycle", "part_of")}))
+        self.key_asked: list = []
+
+    def key_for(self, member, groups):   # the organization's key: nobody here holds it
+        self.key_asked.append((member["id"], groups))
+        return False
 
     def record_type(self, t):
         return self.job
@@ -108,8 +113,10 @@ def test_a_field_may_name_the_group():
     word = "only someone in the group named in Team makes this move"
     assert hub.says(gate, team="shipwright") == hub.says(gate) == hub.says(gate, team=EVERYONE) == (word, True)
     either = {**gate, "groups": ["yard-lead"]}
-    assert hub.says(either) is hub.says(either, "bo", team="shipwright") is None
+    hub.key_asked.clear()
+    assert hub.says(either) is hub.says(either, "bo", team="shipwright") is None and hub.key_asked == []   # a group of theirs is enough
     assert hub.says(either, "bo") == ("only the Yard lead group or someone in the group named in Team makes this move", True)
+    assert hub.key_asked == [("bo", ["yard-lead"])]
 
 
 def test_only_a_person_by_their_own_hand():

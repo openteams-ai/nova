@@ -751,10 +751,12 @@ def _named_in(q: _Asked, x: dict):
 def _in_group(q: _Asked, x: dict):
     from .hub import EVERYONE
     mine, groups, fields = q.hub.roles_of(q.who["id"]), x.get("groups") or [], x.get("fields") or []
-    if {EVERYONE, *mine} & set(groups) or q.hub.key_for(q.who, groups):
+    if {EVERYONE, *mine} & set(groups):
         return True
     known = {w.casefold() for g in mine for w in (g, q.hub.role(g)["name"])} if fields else set()   # a field says a group by its id or its name
     if any(isinstance(v, str) and v.strip().casefold() in known for n in fields for v in _held(q.before, q.rt.field(n))):
+        return True
+    if q.hub.key_for(q.who, groups):   # the organization's key, last: its use is told only where it was needed
         return True
     labels = q.named(fields) if fields else None
     if fields and labels is None:
