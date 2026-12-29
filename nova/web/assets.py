@@ -1277,6 +1277,7 @@ ICONS = {
                 '<path d="M10 6h5.5a2 2 0 0 1 2 2v4M15 9.5l2.5 2.5L20 9.5"/>',
     "shown": '<rect x="3" y="4" width="18" height="13" rx="1.5"/><path d="M12 17v4M8 21h8M8.5 10.5l2.5 2.5 4.5-5"/>',
     "permitted": '<rect x="5" y="10" width="14" height="10" rx="1.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3M9.5 15l2 2 3.5-4"/>',
+    "locked": '<rect x="5" y="10" width="14" height="10" rx="1.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',   # (a limit on who may see it)
     "sliders": '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
 }
 
@@ -4062,6 +4063,7 @@ function formModal() {
     formTabs(body);
     kindFields(body);
     slotPickers(body);
+    pickLists(body);
     grids(body);
     body.querySelectorAll("[data-modal-close]").forEach((a) => a.addEventListener("click", (ev) => { ev.preventDefault(); close(); }));
     body.querySelectorAll("[data-modal-keep]").forEach((b) => b.addEventListener("click", (ev) => { ev.preventDefault(); tryClose(); }));
@@ -8090,7 +8092,7 @@ RECPHONE_CSS = r"""
 .record :is(.rl-more,.wfs-how,.kv-foot details,.hist-stages,.in-force-file)>summary{position:relative;z-index:1;padding-block:14px;margin-block:-14px}
 /* where such links stand under each other, their lines are as far apart */
 .record table.rec-details>tbody>tr:has(>td :is(a,button))>:is(th,td),.record .rec-tab table.history-table td:has(a),.record .rec-tab ul.plain>li:has(>a){padding-block:12px}
-.record .work-row>summary{min-height:44px;box-sizing:border-box}.record .thread details>summary{padding-block:14px}
+.record :is(.work-row,details.section)>summary{min-height:44px;box-sizing:border-box;padding-block:12px}.record .thread details>summary{padding-block:14px}
 /* a row of a list is pressed anywhere: its link covers it, and what else is in it is over that */
 .held-rows tbody tr{position:relative;min-height:44px;box-sizing:border-box}.held-rows .c-name>a:first-of-type::after{content:"";position:absolute;inset:0}
 .held-rows :is(details,form,.c-when a,.c-state a){position:relative;z-index:1}.held-rows .c-name:has(>.peek){padding-right:44px}
@@ -8774,6 +8776,11 @@ JS = JS + STATE_MENU_JS
 from .under_assets import UNDER_CSS, UNDER_JS  # noqa: E402
 CSS = CSS + UNDER_CSS
 JS = JS + UNDER_JS
+
+# who may see and change a record (``limit_pages.py``)
+from .limit_assets import LIMIT_CSS, LIMIT_JS  # noqa: E402
+CSS = CSS + LIMIT_CSS
+JS = JS + LIMIT_JS
 
 # the settings' columns (``settings_pages.py``)
 from .settings_assets import SETTINGS_CSS, SETTINGS_JS  # noqa: E402

@@ -149,6 +149,7 @@ from .passes import PassPages
 from .add_here import AddHere
 from .in_place import InPlace
 from .learn_pages import LearnPages
+from .limit_pages import LimitPages
 from .live_pages import LivePages
 from .action_pages import ActionPages
 from .draw_pages import DrawPages
@@ -214,7 +215,7 @@ def _json(obj) -> bytes:
 # ================================================================================================== the app
 class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationPages, PermissionPages, UsedPages, PicturePages, FlowDetails,
-          SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages):
+          SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages, LimitPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
         # Whether a gateway in front of Nova signs people in, by the name people know it by ("" when Nova does): Tapas's
@@ -366,6 +367,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         self.record_routes(R)
         self.assignee_routes(R)
         self.reporter_routes(R)
+        self.limit_routes(R)
         self.space_list_routes(R)
         self.deletion_routes(R)
         self.shipped_routes(R)

@@ -943,7 +943,7 @@ class RecordType:
 # it with (``hooks.segments``).
 SLUG = re.compile(r"[a-z][a-z0-9-]*")
 RESERVED_SEGMENTS = frozenset({"new", "export", "edit", "move", "sign", "attach", "override", "files", "workflow",
-                               "reschedule", "everything", "link", "unlink", "links", "drop-revision", "take-back"})
+                               "reschedule", "everything", "link", "unlink", "links", "drop-revision", "take-back", "limits"})
 
 
 LANGUAGES = ("javascript",)   # what a text field may say it is written in (``language``): code, shown and edited as code

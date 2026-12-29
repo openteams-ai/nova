@@ -46,7 +46,7 @@ _STEP_ACTIONS = ["run.started", "run.completed", "run.cancelled", "run.stopped",
                  "item.taken_over", "item.passed_on", "item.overdue"]
 _OWN_ACTIONS = ["record.created", "record.updated", "record.transitioned", "record.signed", "record.moved", "record.rekeyed",
                 "record.placed", "record.deleted", "record.restored", "record.assigned", "record.reported", "record.stayed",
-                "record.listed", "record.unlisted", "record.drafts"]
+                "record.listed", "record.unlisted", "record.drafts", "limit.set", "limit.changed", "limit.lifted", "limit.opened"]
 _GOING = ("queued", "running")
 LIVE_FOR = 600  # seconds an agent's open work, or a message waiting to be sent, keeps the page asking for news
 THINKING_FOR = 300  # seconds thinking that has not ended may go unwritten (the model is writing its answer) before

@@ -96,13 +96,13 @@ def test_what_is_done_now_and_then_is_in_the_menu_and_each_of_it_opens(hub):
     got = menu(head)
     # (its open step is an agent's: there is nobody it could be given to, so it is not offered. Amara ended the visit and the agent has not
     # begun, so she may take it back: #602)
-    assert list(got) == ["Move to another time", "Follow", "View workflow", "What I can’t do here, and why",
+    assert list(got) == ["Move to another time", "Follow", "View workflow", "Who may see this", "What I can’t do here, and why",
                          "Sign this version", "Export", "Who opened this", "Take back", "Entered in error", "Delete"]
     assert head.index("menu-end") < head.index("Take back") < head.index("Entered in error")   # last, apart: what undoes it or sets it aside
     page = ask(hub, "GET", App(hub).record_href(at))[2]
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     assert "Entered in error" not in strip and "View workflow" not in strip    # and each is said once
-    for name in ("Move to another time", "View workflow", "What I can’t do here, and why", "Export", "Take back", "Delete"):
+    for name in ("Move to another time", "View workflow", "Who may see this", "What I can’t do here, and why", "Export", "Take back", "Delete"):
         code, _, dialog = ask(hub, "GET", html.unescape(got[name]))
         assert code == 200 and "data-modal-body" in dialog, name
     ask(hub, "POST", got["Follow"], {"_back": f"/records/{at}"})

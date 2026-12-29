@@ -53,8 +53,11 @@ class RecordHead:
         path = "".join(f'<li><a href="{e(href)}"{f" title={chr(34)}{e(tip)}{chr(34)}" if tip else ""}{" aria-current=page" if here else ""}>'
                        f'{e(words)}</a></li>' for href, words, tip, here in self.record_path(me, rt, rec, ref))
         from .records_pages import keep_dates
+        head, limited = f"<h1>{keep_dates(title)}</h1>", self.limit_word(me, rt, ref)
+        if limited:
+            head = f'<div class="rec-title">{head}{limited}</div>'
         return (f'<nav class="crumbs" aria-label="Where it is kept"><ol>{path}</ol></nav>'
-                f'<div class="pagehead"><h1>{keep_dates(title)}</h1>{f"<div class=actions>{actions}</div>" if actions else ""}</div>'
+                f'<div class="pagehead">{head}{f"<div class=actions>{actions}</div>" if actions else ""}</div>'
                 f'{line}{warnings}')
 
     # ------------------------------------------------------------------------------------------ the path
@@ -203,6 +206,7 @@ class RecordHead:
         more.append(self.follow_button(me, ref))
         if rt.stages:
             more.append(f'<a class="wfs-view" href="{url}/workflow" data-modal>View workflow</a>')
+        more.append(self.limit_link(rt, ref))
         if parts["quiet"]:
             more.append(f'<a class="rw-not" href="{url}/not-allowed" data-modal>What I can’t do here, and why…</a>')
         if sign:   # (once someone has, the Signatures tab is there)

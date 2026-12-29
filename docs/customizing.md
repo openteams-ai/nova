@@ -855,6 +855,12 @@ Setting a limit makes no new version, and a signature on the record still holds.
 record that is moved keeps its own limit, leaves the ones above its old place and comes under those above the new one. When nobody left
 on a limit can sign in, the organization's owner can put a person on it, with a reason, and the policy owners are told.
 
+It is set on the record's own page: **Who may see this…** in its "…" menu, which everyone who may open the record can read. It says who
+sees the record now: by name once something limits it, else by the groups that the permission specification lets in. Two questions are
+answered there, who may see it and who may change it, each with everyone who may, or with only the people and groups picked. Before
+anything is saved it says who no longer sees the record, who newly does, and whose open work on it goes back to its group. Whoever may not
+limit the record reads there who may. A record that something limits says so beside its title, with a lock: "Limited to 4 people".
+
 **What somebody who is kept out had to do there goes to others,** at once, whether a limit was set or changed, the record was moved under
 one, or they left a group that is on one:
 

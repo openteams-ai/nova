@@ -37,6 +37,7 @@ import re
 
 from . import decimals, keep, keylinks, package_history, schema, visibility
 from .elsewhere import Elsewhere
+from .limits import CHANGE
 from .store import ASC
 
 NONE = "—"
@@ -52,6 +53,9 @@ LONG_AT = 120    # a value is long past this many characters, or when it runs ov
 ACTORS = [("people", "People", "person"), ("agents", "Agents", "agent"), ("services", "Services", "service"),
           ("automations", "Automations", "automation")]
 FILTERS = ("actor", "kind", "from", "to", "order")
+# what is done with who may see a record, or change it (``nova/limits.py``)
+LIMIT_WORDS = {"limit.set": "Limited who may {} it", "limit.changed": "Changed who may {} it", "limit.lifted": "Lifted the limit on who may {} it",
+               "limit.opened": "Put on the list of who may {} it, as nobody on it could sign in"}
 
 
 def arrange(rows: list[dict], asked: dict, zone) -> list[list[dict]]:
@@ -262,7 +266,7 @@ def _files_of(b, rec, f) -> list[dict]:
 class HistoryMixin:
     # The sources of rows, in the order they are read: each is a method that takes the build and returns rows. A source
     # an extension adds (what an agent read, say) is added here and reads the same build.
-    HISTORY_SOURCES = ("_history_writes", "_history_signatures", "_history_package", "_history_comments")
+    HISTORY_SOURCES = ("_history_writes", "_history_signatures", "_history_limits", "_history_package", "_history_comments")
 
     def history_rows(self, viewer: dict, ref: str) -> list[dict]:
         """Every row of ``ref``'s history as ``viewer`` may read it, oldest first (a write's rows in the order its group
@@ -459,6 +463,27 @@ class HistoryMixin:
                              sub=1 if c else 0, kind="signature", change=f"Signed “{s['meaning']}”", after=tail,
                              note=s.get("comment") or "", run=s.get("run"), signature={"seq": s["seq"], "by": s["by"], "version": s.get("version"),
                                                                     "current": bool(s.get("current")), "valid": bool(s.get("valid"))}))
+        return out
+
+    # ------------------------------------------------------------------------------------------ who may see and change it
+    def _history_limits(self, b) -> list[dict]:
+        """Each limit set on the record itself, changed and lifted (``nova/limits.py``; no version of the record), with who was on it
+        before and after, and why. One on what the record is kept in is told in the history of that."""
+        from .hub import _and
+        out = []
+        for e in self.db.events.find({"subject": {"$in": self.refs_of(b.ref)}, "action": {"$in": list(LIMIT_WORDS)}}, sort=[("seq", ASC)]):
+            d, seeing = e.get("data") or {}, (e.get("data") or {}).get("kind") != CHANGE
+
+            def named(on: dict | None) -> str:
+                if not on:
+                    return "Everyone who may"
+                groups = [b.reads.named_by(g)[1] for g in on.get("groups") or []]
+                return _and([*sorted(groups, key=str.casefold), *sorted((b.reads.member_name(m) for m in on.get("people") or []), key=str.casefold)])
+
+            opened = e["action"] == "limit.opened"   # (somebody put on it by the organization's owner, as nobody on it could sign in)
+            out.append(b.row(seq=e["seq"], group=e["seq"], at=e["at"], actor=b.actor(e["actor"]), version=None, sub=0, kind="field",
+                             change=LIMIT_WORDS[e["action"]].format("see" if seeing else "change"), before="" if opened else named(d.get("was")),
+                             after=b.reads.member_name(d["person"]) if opened else named(None if e["action"] == "limit.lifted" else d), note=d.get("why") or ""))
         return out
 
     # ------------------------------------------------------------------------------------------ what its package did
