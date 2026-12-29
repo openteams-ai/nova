@@ -120,6 +120,15 @@ def test_at_the_top_it_goes_to_whoever_set_it_going_and_last_to_the_owner(desk):
     assert not hub.may_read(M(hub, "rana"), "Errand") and has(hub, errand(hub, by=NOVA)) == "amara"   # the owner reads no errands
 
 
+def test_what_a_workflows_step_makes_goes_to_whoever_set_the_workflow_going(desk):
+    """A step's write names no cause, only its run: whose act started that run is found from it."""
+    hub = desk
+    walked(hub, work("price"), under_way=work("fetch"))
+    run = run_on(hub, errand(hub, by="noor"), "errand-flow")
+    made = hub.create_record(NOVA, "Errand", {"summary": "Order more gloves"}, run_id=run["id"])
+    assert has(hub, f"Errand/{made['id']}") == "noor"
+
+
 def test_it_stays_with_them_through_every_edit_move_and_change_of_kind(desk):
     hub = desk
     in_force(hub, {"id": "LongErrand", "label": "Long errand", "extends": "Errand"})
@@ -288,15 +297,21 @@ def test_a_step_that_gives_someone_the_work_gives_them_the_record(desk):
     assert not any(t.startswith("Given to") for t in said)                         # the step's own line says it, once
 
 
-def test_work_of_another_workflow_and_a_field_of_the_type_are_left_alone(desk):
+def test_a_step_leaves_a_field_that_says_who_has_it_alone(desk):
     hub = desk
     walked(hub, work("price"), under_way=work("fetch"), doc=BY_FIELD)
     r = errand(hub, helper="liam")
     hub.engine.claim(M(hub, "noor"), item_for(hub, run_on(hub, r, "errand-flow"), "price"))
     assert has(hub, r) == "liam"                                                   # the field says who has it, whoever does a step
+
+
+def test_work_of_another_workflow_leaves_it_with_whoever_has_it(desk):
+    hub = desk
+    walked(hub, work("price"), under_way=work("fetch"))
     plain = errand(hub)
     head = HEAD.replace("pieces-flow", "look").replace("Writeup", "Errand").replace('to = "draft"', 'to = "looking"')
     approved(hub, "look", head + state("looking", work("see", 'assign_to = "liam"\n')) + state("looked") + edge("seen", "looking", "looked"))
+    set_access(hub, "look", start=["workshop-technician"])
     hub.engine.start(M(hub, "amara"), "look", record=plain)
     assert hub.db.items.exists({"assignee": "liam", "step_id": "see"}) and has(hub, plain) == "amara"
 
