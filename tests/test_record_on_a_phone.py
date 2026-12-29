@@ -9,7 +9,7 @@ from conftest import M, tree_org, visit_run
 from dmstree import doc, folder, pdf, ref, space
 from nova.live import live_of
 from nova.web.server import App
-from test_record_head import KEYS, site  # noqa: F401
+from test_record_head import KEYS, UNTIL, site  # noqa: F401
 from test_web import _ellen
 
 # What can be pressed in the page's own part and is lower than 44 px: how far up and down from its middle a finger still finds it (its middle's own px and a rounded edge aside). A link
@@ -72,6 +72,19 @@ def test_on_a_phone_nothing_runs_off_the_side_and_what_is_pressed_is_44_px_high(
                     run(f"document.querySelectorAll('main .rec-menu > summary')[{menu}].click()")
                     items = run("[...document.querySelectorAll('main .rec-menu[open] > ul :is(a, button)')].map((n) => { const b = n.getBoundingClientRect(); return [n.textContent.trim(), Math.round(b.height), b.left >= 0 && b.right <= innerWidth]; })")
                     assert items and all(h >= 44 and seen for _, h, seen in items), (name, items)
+
+
+@pytest.mark.integration   # a browser
+def test_on_a_phone_what_is_pressed_in_the_forms_a_record_opens_is_44_px_high(pages, site):  # noqa: F811
+    who, at = pages["customer"]
+    with chrome_tab(f"{site}{at}", cookie=("nova_as", who), window=(390, 844)) as (_, _, run):
+        for menu, item in ((".rec-add", "Hazard"), (".rec-menu:not(.rec-add)", "Export")):
+            run(f"""(() => {{ const m = document.querySelector('main {menu}'); m.open = true;
+                [...m.querySelectorAll('a, button')].find((n) => n.textContent.trim() === {json.dumps(item)}).click(); }})()""")
+            assert run(UNTIL % "document.querySelector('dialog.form-modal[open] .fm-body :is(form, ul.pick)')"), item
+            assert run("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), item
+            assert run(SMALL.replace('"main ', '"dialog[open] ').replace(", main ", ", dialog[open] ")) == [], item
+            run("document.querySelector('dialog[open] .fm-close').click()")
 
 
 @pytest.mark.integration   # a browser

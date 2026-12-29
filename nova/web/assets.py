@@ -8114,6 +8114,9 @@ RECPHONE_CSS = r"""
 .record table.under td:not(.t) a{position:relative;z-index:1;display:inline-flex;align-items:center;min-height:44px}
 .record table.under .under-fold{position:absolute;z-index:1;top:0;left:calc(var(--lvl,0)*16px - 10px);width:44px;height:44px;margin:0}
 .c-new:not(:focus-within):has(textarea:placeholder-shown):not(:has(.c-on:not([hidden]))) textarea{height:44px;padding-block:11px}
+/* and the forms its moves and its menu open */
+dialog.form-modal :is(.btn,button,select,label.radio,input:not([type=checkbox],[type=radio],[type=hidden])):not(.ng *){min-height:44px}
+dialog.form-modal label.radio:has(>input.opt-input){justify-content:center}dialog.form-modal .fm-close{width:44px;height:44px}
 }
 """
 CSS = CSS + RECPHONE_CSS
