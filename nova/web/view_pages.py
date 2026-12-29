@@ -152,4 +152,3 @@ class ViewPages:
     def views_waiting_new(self) -> list[str]:
         """The views that are none yet: a first version that waited for approval when views became records."""
         return sorted({w["view_id"] for w in self.hub.waiting_view_changes()} - set(self.hub._def_ids("view")))
-
