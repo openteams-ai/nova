@@ -365,7 +365,7 @@ class UpgradesMixin:
                     [((kind, did), problems)] = wrong.items()
                     raise Invalid(f"the {kind} {did} would have problems", problems)
                 raise Invalid(f"{name[:1].lower()}{name[1:]} is not put into force: its definitions would have problems",
-                              [f"{kind} {did}: {p}" for (kind, did), ps in wrong.items() for p in ps])
+                              [specifications.reason(f"{kind} {did}: ", p) for (kind, did), ps in wrong.items() for p in ps])
             waits.update({k: f"it does not fit with what the organization has of its own: {v[0]}" for k, v in misfits.items()})
             changed = [d for d in changed if d[:2] not in misfits]
 
@@ -376,8 +376,7 @@ class UpgradesMixin:
 
     def _only_as_given(self, problems: list[str]) -> bool:
         """Whether all that is wrong is what a specification of the organization's spaces gives a type (``nova/specifications.py``)."""
-        names = {specifications.called(self, g["by"]) for g in [*specifications.workflows_given(self), *specifications.screens_given(self)]}
-        return bool(names) and all(any(n in p for n in names) for p in problems)
+        return bool(problems) and all(isinstance(p, specifications.Reason) for p in problems)
 
     def _unread_under(self, src: str, coming: set, problems: list[str]) -> list[str]:
         """Why record types that are none of the version's (``coming``) could not be read under the type as ``src`` has it, when that
