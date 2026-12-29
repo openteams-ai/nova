@@ -71,6 +71,9 @@ What follows from them:
   workflows and shared screens (`docs/overlays.md`) are picked from what the organization has. It is checked each time it is saved: a type is one a space may hold and is listed once; a type kept only in
   records of another type (a comment on a boat) is listed with one that holds it; a workflow is in force, about that type, and fits its states; a screen names only
   fields the type has, and one for a new record asks for every field it needs.
+- **A new space like one there is**: **New space like this one**, in the "…" menu of a space's page, opens the form with the specifications that
+  space is set up by. Nothing else of it is taken over: its records, its people and what it lists stay its own. The two then share the
+  specifications, so a change of one reaches both; give either another one to part them.
 - **The space's page says how it works**: each of its specifications by name, with what it says in the version the space follows. A
   specification's page lists the spaces that use it; one the reader may not open is counted, not named.
 - **It counts once it is approved.** Send it for review; a policy owner who did not write it approves it, and is shown the spaces it

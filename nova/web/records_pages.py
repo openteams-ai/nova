@@ -2539,8 +2539,10 @@ class RecordPages:
             crumbs = [(href, self.hub.short_title(o)), (f"{href}#part-{rtype}", rt.plural), (None, "Add")]
         seed = self._reversal_seed(me, rt, q, seed, kept)
         seed = self._seed_from_links(me, rt, seed, kept)
+        seed, like = self._seed_like(me, rt, seed, kept, q)
         seed = self._seed_defaults(me, rt, seed, kept, q)
         start = f' It starts as <b>{e(lc["initial"])}</b>.' if lc and lc.get("initial") else ""
+        start += f" It starts with the specifications of <b>{e(like)}</b>." if like else ""
         place = self._form_place(me, rt, seed, kept)
         own += f'<input type="hidden" name="_in" value="{e(place)}">' if rt.owner else ""
         files = self._new_files_html(rt, me, kept, self._kept_in(rt, place))
@@ -2579,6 +2581,30 @@ class RecordPages:
                     if not f.get("required"):
                         copy = schema.put(copy, f["path"], None)
         return {**{k: v for k, v in copy.items() if v is not None}, **(seed or {}), "resourceType": rt.id}
+
+    def _seed_like(self, me, rt, seed: dict | None, kept: dict | None, q: dict) -> tuple[dict | None, str]:
+        """A space made like another one (``?like=<its reference>``, from that one's menu): the form starts with the specifications that one is
+        set up by, as far as each still counts, and with nothing else of it. Also what the other is called; nothing for one the reader may
+        not open."""
+        got = q.get("like")
+        if kept is not None or not isinstance(got, str) or got.partition("/")[0] not in self.hub.space_types():
+            return seed, ""
+        try:
+            other = self.hub.read_record(me, got)
+        except (Invalid, Denied, HubError):
+            return seed, ""
+        took, theirs = False, self.hub.record_type(got.partition("/")[0])
+        for kind, f in specifications.fields_of(rt).items():
+            ref = specifications.named(theirs, other, kind)
+            if ref and specifications.says(self.hub, ref) and visibility.may_field(self.hub, me, f, write=True):
+                seed, took = schema.put({"resourceType": rt.id, **(seed or {})}, f["path"], {"reference": ref}), True
+        return seed, self.hub.title(other) if took else ""
+
+    def like_link(self, me, rt, ref: str) -> str:
+        """On a space's page: another space that works like it, for whoever may make one."""
+        if not specifications.fields_of(rt) or not self._may_create(me, rt.id):
+            return ""
+        return f'<a href="/records/{e(rt.id)}/new?kind={e(rt.id)}&amp;like={e(urllib.parse.quote(ref, safe=""))}" data-modal>New {e(self._lower(rt.label))} like this one…</a>'
 
     def _seed_defaults(self, me, rt, seed: dict | None, kept: dict | None, q: dict) -> dict | None:
         """What a field says its new record's form starts with (``default``): "today", the organization's today, in a date

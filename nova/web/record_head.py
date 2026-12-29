@@ -207,6 +207,7 @@ class RecordHead:
             more.append(f'<a class="rw-not" href="{url}/not-allowed" data-modal>What I can’t do here, and why…</a>')
         if sign:   # (once someone has, the Signatures tab is there)
             more.append('<a href="?tab=signatures#tabs">Sign this version…</a>')
+        more.append(self.like_link(me, rt, ref))
         more.append(f'<a href="{url}/export" data-modal>Export</a>')
         more.append(self.reported_link(me, ref))
         if change_kind:
