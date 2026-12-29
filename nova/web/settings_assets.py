@@ -85,7 +85,7 @@ SETTINGS_JS = r"""
     const list = there.closest("[data-pick-list][hidden]"), at = list ? list.nextElementSibling : there.disabled && there.closest(".field") || there;
     for (let d = at.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
     const takes = "input:not([type=hidden]):not(:disabled),select,textarea,button", field = at.matches(takes) ? at :
-      at.matches("fieldset,.pick") && at.querySelector(takes) || at;
+      at.matches("fieldset,.pick") && at.querySelector(list ? ".pick-in input" : takes) || at;   // (in a box, what is chosen comes first, each with a button that takes it off)
     if (field === at && !at.matches(takes)) at.tabIndex = -1;
     document.querySelectorAll(".set-here").forEach((x) => x.classList.remove("set-here"));
     at.classList.add("set-here");

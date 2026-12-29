@@ -243,6 +243,10 @@ def test_what_takes_no_keyboard_itself_opens_with_it_on_what_does(everything, mo
         # no hosted model can be reached here: there is none to choose, and the row says why
         assert go("/settings/data-location#setting-model_spec", holds("f.matches('.field') && f.querySelector('#setting-model_spec:disabled')"))
         assert run(ON)[2]
+        # and with one given already: in the search, not on the button that takes it off
+        everything.hub.db.set_setting(everything.hub.AGENT_FRAMES, [{"name": "house-words", "version": "1"}])
+        assert go("/settings/frames#setting-frame-house-words", holds("f.labels && f.labels[0].textContent === 'Frames given'"))
+        assert run("document.activeElement.closest('.pick').querySelector('.pick-chips button').ariaLabel").startswith("Take off house-words")
 
 
 def test_the_rail_has_a_link_to_the_search_and_its_page_a_box(hub):
