@@ -24,7 +24,7 @@ def listening(event="record.created:Customer", wid="greet-new", title="Greet the
                             {"name": "contact", "label": "How we greet", "type": "text", "required": True}],
         "start": {"to": "greeting"},
         "state": [{"id": "greeting", "work": [{"id": "greet", "title": "Greet", "kind": "task",
-                                               "fields": [{"name": "said", "type": "text"}]}]}, {"id": "done"}],
+                                               "fields": [{"name": "said", "type": "text"}]}]}, {"id": "done", "terminal": True}],
         "edge": [{"id": "greeted", "from": "greeting", "to": "done"}], **more})
 
 

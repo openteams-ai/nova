@@ -29,6 +29,7 @@
   "lifecycle": {
     "field": "status",
     "initial": "open",
+    "terminal": ["closed"],
     "transition": [
       {
         "from": ["open"],

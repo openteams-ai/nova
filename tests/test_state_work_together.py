@@ -49,6 +49,7 @@ from = "agree"
 to = "done"
 [[state]]
 id = "done"
+terminal = true
 '''
 
 
@@ -244,6 +245,7 @@ from = "review"
 to = "checking"
 [[state]]
 id = "done"
+terminal = true
 '''
 
 

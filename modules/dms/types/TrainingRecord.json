@@ -118,6 +118,7 @@
     "field": "status",
     "initial": "assigned",
     "final": ["completed", "withdrawn"],
+    "terminal": ["withdrawn"],
     "labels": {
       "overdue": "Overdue",
       "withdrawn": "Withdrawn"

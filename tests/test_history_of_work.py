@@ -210,6 +210,7 @@ name = "status"
 type = "choice"
 choices = ["packed", "checked"]
 [lifecycle]
+terminal = ["checked"]
 field = "status"
 initial = "packed"
 [[lifecycle.transition]]
@@ -246,6 +247,7 @@ from = "sealing"
 to = "sealed"
 [[state]]
 id = "sealed"
+terminal = true
 '''
 CLOSE = '''id = "close-parcel"
 title = "Close a parcel"

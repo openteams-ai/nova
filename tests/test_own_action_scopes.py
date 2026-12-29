@@ -28,7 +28,7 @@ def flow(wid, params):
     return json.dumps({"id": wid, "title": f"Copy {wid}", "record": "Audit", "trigger": {},
                        "start": {"to": "done", "do": [{"id": "tidy", "title": "Copy", "action": "own.tidy",
                                                        "on_fail": "failed", "params": params}]},
-                       "state": [{"id": "done", "label": "Done"}, {"id": "failed", "label": "Failed"}]})
+                       "state": [{"id": "done", "label": "Done", "terminal": True}, {"id": "failed", "label": "Failed", "terminal": True}]})
 
 
 def started(hub, wid, ref, **params):

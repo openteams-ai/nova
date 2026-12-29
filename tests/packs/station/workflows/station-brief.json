@@ -168,7 +168,8 @@
     {
       "id": "released",
       "label": "Closed",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

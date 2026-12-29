@@ -60,6 +60,7 @@ to = "draft"
 id = "done"
 label = "Done"
 tone = "done"
+terminal = true
 '''
 
 

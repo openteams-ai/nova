@@ -12,7 +12,7 @@ GREET = ('id = "greet-then-wrap"\ntitle = "Greet a new customer, then wrap up"\n
          '[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "wrapping"\n[[state]]\nid = "wrapping"\n'
          '[[state.work]]\nid = "wrap"\ntitle = "Wrap up"\nkind = "task"\n'
          '[[state.work.fields]]\nname = "tidy"\ntype = "boolean"\n'
-         '[[edge]]\nid = "wrapped"\nfrom = "wrapping"\nto = "done"\n[[state]]\nid = "done"\n')
+         '[[edge]]\nid = "wrapped"\nfrom = "wrapping"\nto = "done"\n[[state]]\nid = "done"\nterminal = true\n')
 BODY = {"name": [{"given": ["Ada"], "family": "Lane"}], "birthDate": "1990-02-03", "gender": "female"}
 
 

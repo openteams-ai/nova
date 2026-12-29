@@ -71,6 +71,7 @@ to = "finished"
 [[state]]
 id = "finished"
 label = "Finished"
+terminal = true
 '''
 
 

@@ -25,6 +25,7 @@ name = "status"
 type = "choice"
 choices = ["todo", "doing"]
 [lifecycle]
+terminal = ["doing"]
 field = "status"
 initial = "todo"
 [[lifecycle.transition]]

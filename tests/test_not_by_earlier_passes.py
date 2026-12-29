@@ -67,6 +67,7 @@ to = "draft"
 id = "done"
 label = "Done"
 tone = "done"
+terminal = true
 '''
 
 WRITERS = ("ana", "bea", "cy", "di")

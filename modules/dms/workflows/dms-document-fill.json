@@ -70,7 +70,8 @@
     {
       "id": "filled",
       "label": "Filled in",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

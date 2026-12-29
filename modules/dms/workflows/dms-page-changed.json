@@ -74,12 +74,14 @@
     {
       "id": "in-step",
       "label": "Updated",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "left-as-it-is",
       "label": "No change needed",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

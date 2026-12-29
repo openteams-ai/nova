@@ -122,6 +122,7 @@
       "id": "released",
       "label": "Released",
       "tone": "done",
+      "terminal": true,
       "work": [
         {
           "remark": "until: revised, sent back (a CAPA), proposed for retirement, or its review asks",
@@ -165,13 +166,15 @@
       "remark": "tone: waiting, so its badge is muted: nobody follows it any more",
       "id": "superseded",
       "label": "Superseded",
-      "tone": "waiting"
+      "tone": "waiting",
+      "terminal": true
     },
     {
       "remark": "a draft never released, put aside by hand (Discard draft): no run walks it, and nothing leaves it",
       "id": "discarded",
       "label": "Discarded",
-      "tone": "ended"
+      "tone": "ended",
+      "terminal": true
     }
   ],
   "edge": [

@@ -483,7 +483,7 @@ FORM_CHECK = ('id = "dms-form-check"\ntitle = "Check a form"\nrecord = "Form"\n'
               '[start]\nto = "checking"\n[[state]]\nid = "checking"\n'
               '[[state.work]]\nid = "check"\nkind = "task"\n'
               '[[state.work.fields]]\nname = "note"\ntype = "text"\n'
-              '[[edge]]\nid = "checked"\nfrom = "checking"\nto = "checked"\n[[state]]\nid = "checked"\n')
+              '[[edge]]\nid = "checked"\nfrom = "checking"\nto = "checked"\n[[state]]\nid = "checked"\nterminal = true\n')
 
 
 def test_an_upgrade_retires_a_type_the_module_no_longer_ships_and_the_workflow_about_it(hub, tmp_path, monkeypatch):
@@ -595,7 +595,7 @@ OLD_CHECK = ('id = "dms-old-check"\ntitle = "Check a document the old way"\nreco
              '[start]\nto = "checking"\n[[state]]\nid = "checking"\n'
              '[[state.work]]\nid = "check"\nkind = "task"\n'
              '[[state.work.fields]]\nname = "note"\ntype = "text"\n'
-             '[[edge]]\nid = "checked"\nfrom = "checking"\nto = "checked"\n[[state]]\nid = "checked"\n')
+             '[[edge]]\nid = "checked"\nfrom = "checking"\nto = "checked"\n[[state]]\nid = "checked"\nterminal = true\n')
 CARRY = '''
 
 def carry_on(hub, actor):

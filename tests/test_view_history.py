@@ -49,6 +49,7 @@ name = "status"
 type = "choice"
 choices = ["waiting", "moving", "delivered"]
 [lifecycle]
+terminal = ["delivered"]
 field = "status"
 initial = "waiting"
 [[lifecycle.transition]]

@@ -39,8 +39,8 @@ FLOW = {
                    "fields": [{"name": "hours", "type": "number"}]}]},
         {"id": "checking", "label": "Being checked", "tone": "attention",
          "work": [{"id": "check", "title": "Check the work", "kind": "gate", "meaning": "I checked the work"}]},
-        {"id": "passed", "label": "Passed the check", "tone": "done"},
-        {"id": "failed-check", "label": "Failed the check", "tone": "ended"},
+        {"id": "passed", "label": "Passed the check", "tone": "done", "terminal": True},
+        {"id": "failed-check", "label": "Failed the check", "tone": "ended", "terminal": True},
     ],
     "edge": [
         {"id": "estimated", "from": "estimating", "to": "working"},

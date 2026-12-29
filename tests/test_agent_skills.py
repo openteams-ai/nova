@@ -25,14 +25,14 @@ CHECK = {
     "state": [{"id": "checking", "work": [{
         "id": "check", "title": "Check it", "kind": "gate", "signer": "any",
         "agent_criteria": "input.kind == 'routine'", "skill": "job-estimate", "risk": "low",
-        "meaning": "I confirm the check", "context": ["input.kind"]}]}, {"id": "checked"}],
+        "meaning": "I confirm the check", "context": ["input.kind"]}]}, {"id": "checked", "terminal": True}],
     "edge": [{"id": "ok", "from": "checking", "to": "checked"}, {"id": "not-ok", "from": "checking", "to": "checked"}]}
 ESTIMATE = {
     "id": "yard-estimate", "title": "Yard estimate", "record": "Job",
     "start": {"to": "estimating"},
     "state": [{"id": "estimating", "work": [{
         "id": "estimate", "title": "Estimate it", "kind": "task", "skill": "job-estimate",
-        "risk": "low", "not_by": ["run"]}]}, {"id": "estimated"}],
+        "risk": "low", "not_by": ["run"]}]}, {"id": "estimated", "terminal": True}],
     "edge": [{"id": "estimated", "from": "estimating", "to": "estimated"}]}
 # Who starts each and who takes its exits (the groups that held the step's role): they are the organization's lists now.
 CHECK_ACCESS = {"start": ["dock-office"], "exits": {"ok": ["shipwright"], "not-ok": ["shipwright"]}}

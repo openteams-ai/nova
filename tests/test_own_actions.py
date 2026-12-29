@@ -84,7 +84,7 @@ NOTE = {"id": "Note", "scheme": "workshop-service", "label": "Note",
                   {"name": "closed_by", "type": "member"}, {"name": "code", "type": "string", "key_code": True,
                                                             "required": True},
                   {"name": "lines", "type": "list", "path": "lines.*.text"}],
-        "lifecycle": {"field": "status", "initial": "open", "states": ["open", "closed"],
+        "lifecycle": {"terminal": ["closed"], "field": "status", "initial": "open", "states": ["open", "closed"],
                       "transition": [{"from": ["open"], "to": "closed", "stamp": ["closed_by"]}]},
         "number": {"field": "number", "pattern": "N-{seq:04}"}}
 
@@ -242,7 +242,7 @@ def workflow(**over):
     doc = {"id": "own-run", "title": "Run an own action", "record": "Customer", "trigger": {},
            "start": {"to": "done", "do": [{"id": "tidy", "title": "Tidy", "action": "own.tidy", "on_fail": "failed",
                                            "params": {"by": "{{run.started_by}}", "note": "hello"}}]},
-           "state": [{"id": "done", "label": "Done"}, {"id": "failed", "label": "Failed"}]}
+           "state": [{"id": "done", "label": "Done", "terminal": True}, {"id": "failed", "label": "Failed", "terminal": True}]}
     doc.update(over)
     return json.dumps(doc)
 
@@ -690,7 +690,7 @@ def visit_flow(note, by="{{run.started_by}}", context=("record:workshop-service"
            "input": [{"name": "asked", "type": "string"}], "start": {"to": "looking"},
            "state": [{"id": "looking", "label": "Looking", "work": [
                {"id": "look", "title": "Look", "kind": "task", "context": list(context),
-                "fields": [{"name": "found", "type": "text"}]}]}, {"id": "done", "label": "Done"}],
+                "fields": [{"name": "found", "type": "text"}]}]}, {"id": "done", "label": "Done", "terminal": True}],
            "edge": [{"id": "ok", "from": "looking", "to": "done", "label": "Go on", "do": [
                {"id": "tidy", "title": "Tidy", "action": "own.tidy", "params": {"by": by, "note": note}}]}]}
     doc.update(over)

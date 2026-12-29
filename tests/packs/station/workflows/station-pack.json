@@ -165,22 +165,26 @@
     {
       "id": "accepted",
       "label": "Accepted",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "declined",
       "label": "Declined",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "withdrawn-after",
       "label": "Withdrawn after it was released",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "withdrawn",
       "label": "Withdrawn",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

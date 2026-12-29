@@ -295,7 +295,7 @@ def test_what_a_module_added_is_not_the_operations_to_change(two):
 
 def test_a_remark_stays_when_the_workflow_editor_writes_the_diagram_back():
     from nova.web.workflow_editor import editor_text
-    model = {"id": "w", "title": "W", "remark": "why", "state": [{"id": "a", "label": "A", "remark": "first"}],
+    model = {"id": "w", "title": "W", "remark": "why", "state": [{"id": "a", "label": "A", "remark": "first", "terminal": True}],
              "edge": []}
     doc = remarks.raw(editor_text(model))
     assert list(doc)[0] == "remark" and doc["state"][0]["remark"] == "first"
@@ -315,7 +315,7 @@ def test_a_bpmn_diagram_carries_the_remarks_and_gives_them_back():
                         "state": [{"id": "a", "label": "A", "remark": "first", "work": [
                             {"id": "do-it", "title": "Do it", "kind": "task",
                              "fields": [{"name": "note", "label": "Note", "type": "text"}]}]},
-                                  {"id": "b", "label": "B", "tone": "done"}],
+                                  {"id": "b", "label": "B", "tone": "done", "terminal": True}],
                         "edge": [{"id": "done", "label": "Done", "from": "a", "to": "b"}]})
     out = bpmn.import_bpmn(bpmn.export_bpmn(wf))
     doc = remarks.raw(out.source)

@@ -277,6 +277,7 @@
     "field": "status",
     "initial": "drafting",
     "final": ["superseded"],
+    "terminal": ["superseded"],
     "abandoned": {
       "drafting": "drafting",
       "in-force": "in-force"

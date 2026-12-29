@@ -248,7 +248,8 @@
     {
       "id": "done",
       "label": "Done",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

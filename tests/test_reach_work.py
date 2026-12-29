@@ -99,6 +99,7 @@ to = "done"
 id = "done"
 label = "Done"
 tone = "done"
+terminal = true
 '''
 SORT = '''id = "job-sort"
 title = "Sort a job"
@@ -126,6 +127,7 @@ to = "done"
 id = "done"
 label = "Done"
 tone = "done"
+terminal = true
 '''
 
 

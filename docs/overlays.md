@@ -1600,6 +1600,27 @@ space (dms 88) that lists a group is reached by it, and one that lists none stay
   groups and fields), no implicit reach for a policy owner or admin (name the group), no default reach for agents. The
   track page is the auditor's and is not limited by it.
 
+### Where the work is finished
+
+A type says in which states the work on a record is finished (core contract 1.116):
+
+```json
+{
+  "lifecycle": {
+    "field": "status",
+    "initial": "open",
+    "terminal": ["done", "dropped"]
+  }
+}
+```
+
+A type with a workflow of its own leaves this to the workflow (`"terminal": true` on a state,
+[workflows.md](workflows.md)), and lists only the values that workflow has no state for. It may list one the workflow has and
+marks, for a kind under it whose own workflow lacks that state; one the workflow has and does not mark is refused. Every state that records come to and no move leaves is listed: a new version of a
+type that leaves one out is refused, by name, unless a workflow it does not name walks its records (an abstract type, whose kinds have the
+workflows; a type with `abandoned` and no `workflow` yet). A type in force since before this goes on as it was, and its states no move leaves count as listed. A type under another may list more states than its parent, never fewer. The mark locks nothing: a record in a terminal state may be changed, or moved on and be open again, unless the state is also `locked`
+or `final`.
+
 ### Sign-off that holds
 
 A state can be **final**: once a record is in it, nothing changes it, not a person, its workflow, an overlay or module upgrade or a

@@ -17,7 +17,7 @@ def _utc(*a):
 
 TOP = 'id = "t"\ntitle = "T"\nrecord = "Customer"\n'
 # a wait as the work of a state of its own (its keys follow), with the edge out of it written first
-STEP = ('[start]\nto = "waiting"\n[[state]]\nid = "done"\n[[edge]]\nid = "waited"\nfrom = "waiting"\nto = "done"\n'
+STEP = ('[start]\nto = "waiting"\n[[state]]\nid = "done"\nterminal = true\n[[edge]]\nid = "waited"\nfrom = "waiting"\nto = "done"\n'
         '[[state]]\nid = "waiting"\n[[state.work]]\nid = "w"\ntitle = "W"\nkind = "wait"\n')
 HEAD = TOP + STEP
 
@@ -50,7 +50,7 @@ def _walk(*works):
         nxt = f"at-{works[i + 1][0]}" if i + 1 < len(works) else "done"
         out += (f'[[state]]\nid = "at-{wid}"\n[[state.work]]\nid = "{wid}"\ntitle = "{wid.title()}"\n{body}'
                 f'[[edge]]\nid = "{wid}-done"\nfrom = "at-{wid}"\nto = "{nxt}"\n')
-    return out + '[[state]]\nid = "done"\n'
+    return out + '[[state]]\nid = "done"\nterminal = true\n'
 
 
 TASK = 'kind = "task"\n[[state.work.fields]]\nname = "done"\ntype = "boolean"\n'
@@ -196,7 +196,7 @@ CHASE = ('[start]\nto = "chasing"\n[[state]]\nid = "chasing"\n[[state.work]]\nid
          '[[state]]\nid = "calling"\n[[state.work]]\nid = "call"\ntitle = "Call"\n' + TASK +
          '[[edge]]\nid = "called"\nfrom = "calling"\nto = "done"\n'
          '[[state]]\nid = "filing"\n[[state.work]]\nid = "file"\ntitle = "File"\n' + TASK +
-         '[[edge]]\nid = "filed"\nfrom = "filing"\nto = "done"\n[[state]]\nid = "done"\n')
+         '[[edge]]\nid = "filed"\nfrom = "filing"\nto = "done"\n[[state]]\nid = "done"\nterminal = true\n')
 READY = '[[input]]\nname = "ready"\ntype = "boolean"\n'
 
 

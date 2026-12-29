@@ -32,7 +32,7 @@ JOB = {
             {"name": "grade", "type": "choice", "choices": ["a", "b"]},
         ]},
     ],
-    "lifecycle": {"field": "status", "initial": "open", "locked": ["done"], "transition": [
+    "lifecycle": {"terminal": ["done"], "field": "status", "initial": "open", "locked": ["done"], "transition": [
         {"from": ["open"], "to": "doing", "label": "Start it"},
         {"from": ["doing"], "to": "done", "label": "Finish it"},
     ]},
@@ -244,7 +244,7 @@ def test_a_choice_default_must_be_one_of_the_choices_and_the_state_field_takes_n
     assert any("a choice field (one of its choices)" in p for p in exc.value.problems)
     state = {"id": "Box", "scheme": "documents", "key": "BOX",
              "field": [{"name": "status", "type": "choice", "choices": ["a", "b"], "default": "a"}],
-             "lifecycle": {"field": "status", "initial": "a", "transition": [{"from": ["a"], "to": "b"}]}}
+             "lifecycle": {"terminal": ["b"], "field": "status", "initial": "a", "transition": [{"from": ["a"], "to": "b"}]}}
     with pytest.raises(DefinitionError) as exc:
         schema.parse(remarks.dumps(state))
     assert any("takes no default" in p for p in exc.value.problems)
@@ -406,7 +406,7 @@ def test_a_new_create_screen_leaves_out_the_state():
     job = {"id": "Job", "scheme": "documents", "key": "JOB", "field": [
         {"name": "title", "required": True}, {"name": "note"},
         {"name": "status", "type": "choice", "choices": ["open", "done"], "required": True}],
-        "lifecycle": {"field": "status", "initial": "open", "transition": [{"from": ["open"], "to": "done"}]}}
+        "lifecycle": {"terminal": ["done"], "field": "status", "initial": "open", "transition": [{"from": ["open"], "to": "done"}]}}
     parent = schema.parse(remarks.dumps(job))
     rush = {"id": "Rush", "extends": "Job", "field": [{"name": "why", "required": True}, {"name": "note", "required": True}]}
     for doc, above, want in ((job, None, ["title"]), (rush, parent, ["title", "why", "note"])):

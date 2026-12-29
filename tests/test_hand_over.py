@@ -37,7 +37,7 @@ FLOW = {"id": "{d}ticket", "title": "A ticket", "summary": "Read by the agent, a
                   {"id": "answering", "label": "Answering", "tone": "active", "work": [
                       {"id": "answer", "title": "Answer it", "kind": "task", "persons_only": True,
                        "fields": [{"name": "note", "type": "text"}]}]},
-                  {"id": "done", "label": "Done", "tone": "done"}],
+                  {"id": "done", "label": "Done", "tone": "done", "terminal": True}],
         "edge": [{"id": "read-it", "from": "reading", "to": "answering", "do": [
                       {"id": "count", "title": "Count it", "action": "{c}count", "params": {"by": 1}}]},
                  {"id": "answered", "from": "answering", "to": "done", "do": [
@@ -76,7 +76,7 @@ AGAIN = {"id": "north-weekly", "title": "Every week", "summary": "Looks at the d
          "start": {"to": "looking", "label": "Look"},
          "state": [{"id": "looking", "label": "Looking", "tone": "active", "work": [
                        {"id": "look", "title": "Look at the desk", "kind": "task", "skill": "{d}read", "risk": "low"}]},
-                   {"id": "looked", "label": "Looked at", "tone": "done"}],
+                   {"id": "looked", "label": "Looked at", "tone": "done", "terminal": True}],
          "edge": [{"id": "looked-at", "from": "looking", "to": "looked"}]}
 OLD, NEW = {"d": "north-desk-", "c": "north.desk-", "u": "north-1-desk-"}, {"d": "desk-", "c": "desk.", "u": "desk-1-"}
 HAND_OVER = [{"to": "rooms", "types": ["Room"]},

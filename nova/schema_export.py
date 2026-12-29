@@ -58,7 +58,7 @@ def _type() -> dict:
     transition = _table(k["transition"], {"from": {"type": ["string", "array"]}, "label": TEXT,
                                           "drop": {"type": "boolean"}}, closed=True)
     lifecycle = _table(k["lifecycle"], {"transition": _list(transition), "final": _list({"type": "string"}),
-                                        "gone": _list({"type": "string"}),
+                                        "gone": _list({"type": "string"}), "terminal": _list({"type": "string"}),
                                         "edit_by": {"type": "object"}, "comment_by": {"type": "object"}, "obsolete": {"type": "object"},
                                         "states": _list({"type": "string"}), "labels": {"type": "object"},
                                         "tones": {"type": "object"}}, closed=True)
@@ -86,7 +86,7 @@ def _workflow() -> dict:
     save = _table(k["save"], {"params": {"type": "object"}}, closed=True)
     work = _table(k["work"], {"instructions": TEXT, "fields": {"type": "array"}, "subtasks": {"type": "string"}, "save": save}, closed=True)
     auto = _table(k["automation"], {"params": {"type": "object"}}, closed=True)
-    state = _table({"id", "label", "tone", "help", "work", "in_order", "remark"}, {"work": _list(work), "id": {"type": "string"}, "in_order": {"type": "boolean"}},
+    state = _table({"id", "label", "tone", "help", "work", "in_order", "terminal", "remark"}, {"work": _list(work), "id": {"type": "string"}, "in_order": {"type": "boolean"}, "terminal": {"type": "boolean"}},
                    closed=False)
     edge = _table({"id", "label", "from", "to", "when", "do", "help", "outcome", "remark"}, {"do": _list(auto)}, closed=False)
     root = {"trigger": _table(k["trigger"], closed=True),

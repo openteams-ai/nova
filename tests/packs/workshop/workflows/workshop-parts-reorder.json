@@ -244,12 +244,14 @@
     {
       "id": "active",
       "label": "Ordered",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "cancelled",
       "label": "Closed",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

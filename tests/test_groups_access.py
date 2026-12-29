@@ -33,7 +33,7 @@ LOGBOOK = {
     "field": [{"name": "note", "label": "Note", "type": "string", "required": True},
               {"name": "state", "label": "State", "type": "choice", "choices": ["open", "closed", "set-aside"],
                "required": True}],
-    "lifecycle": {"field": "state", "initial": "open", "gone": ["set-aside"],
+    "lifecycle": {"terminal": ["set-aside"], "field": "state", "initial": "open", "gone": ["set-aside"],
                   "transition": [{"from": ["open"], "to": "closed", "label": "Close"},
                                  {"from": ["open", "closed"], "to": "set-aside", "label": "Put aside"}]},
 }

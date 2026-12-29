@@ -57,7 +57,8 @@
     {
       "id": "answered",
       "label": "Answered",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "not-sent",
@@ -84,7 +85,8 @@
     {
       "id": "handled-by-hand",
       "label": "Handled by a person",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

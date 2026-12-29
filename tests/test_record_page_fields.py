@@ -343,6 +343,7 @@ name = "status"
 type = "choice"
 choices = ["planned", "in-progress"]
 [lifecycle]
+terminal = ["in-progress"]
 field = "status"
 initial = "planned"
 [[lifecycle.transition]]
@@ -667,8 +668,10 @@ from = "review"
 to = "rejected"
 [[state]]
 id = "approved"
+terminal = true
 [[state]]
 id = "rejected"
+terminal = true
 '''
 
 

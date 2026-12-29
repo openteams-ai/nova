@@ -39,6 +39,7 @@ name = "stage"
 type = "choice"
 choices = ["open", "waiting", "done"]
 [lifecycle]
+terminal = ["done"]
 field = "stage"
 initial = "open"
 final = ["done"]
@@ -120,6 +121,7 @@ name = "stage"
 type = "choice"
 choices = ["open", "closed"]
 [lifecycle]
+terminal = ["closed"]
 field = "stage"
 initial = "open"
 final = ["closed"]

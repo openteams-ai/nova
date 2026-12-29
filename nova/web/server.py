@@ -7428,7 +7428,8 @@ NEW_WORKFLOW = r'''{
     },
     {
       "id": "closed",
-      "label": "Closed"
+      "label": "Closed",
+      "terminal": true
     }
   ],
   "edge": [

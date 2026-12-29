@@ -217,6 +217,7 @@ to = "closed"
 id = "closed"
 label = "Closed"
 tone = "done"
+terminal = true
 """)
     out.group, out.start = role, (start,)
     return out

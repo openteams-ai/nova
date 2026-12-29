@@ -32,6 +32,7 @@ name = "status"
 type = "choice"
 choices = ["open", "review", "done"]
 [lifecycle]
+terminal = ["done"]
 field = "status"
 initial = "open"
 final = ["done"]

@@ -86,12 +86,14 @@
     {
       "id": "active",
       "label": "In force",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "refused",
       "label": "Refused",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

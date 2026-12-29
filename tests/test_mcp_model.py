@@ -31,7 +31,7 @@ def _type(tid, scheme, fields, **more):
 def _workflow(wid, record, work, **more):
     return {"id": wid, "title": wid, "record": record, "summary": wid, "start": {"to": "open"},
             "state": [{"id": "open", "label": "Open", "tone": "active", "work": work},
-                      {"id": "done", "label": "Done", "tone": "done"}],
+                      {"id": "done", "label": "Done", "tone": "done", "terminal": True}],
             "edge": [{"id": f"{wid}-done", "from": "open", "to": "done"}], **more}
 
 
@@ -87,7 +87,7 @@ def _posting(tid, work, later=None, **edge):
     states = [{"id": "open", "label": "Open", "tone": "active", "work": work}]
     if later:  # a stop between the task and the move
         states.append({"id": "cooling", "label": "Cooling", "tone": "waiting", "work": [later]})
-    states.append({"id": "done", "label": "Done", "tone": "done"})
+    states.append({"id": "done", "label": "Done", "tone": "done", "terminal": True})
     stops = [s["id"] for s in states]
     edges = [{"id": f"{wid}-{to}", "from": frm, "to": to} for frm, to in zip(stops, stops[1:])]
     edges[-1].update(label="Approve and post", **edge)

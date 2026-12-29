@@ -301,6 +301,9 @@ answer that becomes a record, an engine calling the API.
     # locked = ["final"]          # people change nothing but the state (its own workflow still writes it)
     # final = ["entered"]         # nothing changes it, no one (a workflow, an upgrade, a signature's move), and no move
                                   #   leaves it (``from = ["*"]`` does not match it); it is corrected by ``reverses``
+    # terminal = ["amended"]      # the work on a record is finished here. It says neither that nothing may change it (final) nor
+                                  #   that no move leaves it: one that is moved on is open again. A state no move leaves is
+                                  #   listed. A type with a workflow of its own lists only the values that workflow, or a kind's own, has no state for
     # gone = ["discarded"]        # a record put aside: locked, no move leaves it, and it is left out of trees, outlines,
                                   #   the navigator and a package's contents and counts; it is still a record (it opens
                                   #   by its link, its history shows, nothing deletes it)
@@ -433,7 +436,7 @@ definition is its parent's as in force, with what it says itself merged in.
 - Narrowed: the lifecycle's moves (``_lifecycle_narrowed``). A ``[lifecycle]`` of only ``transition`` and
   ``abandoned`` names moves of its parent's by their labels: a move it drops (``drop = true``), leaves to its workflow
   (``by = "workflow"``) or makes from fewer states (``from``) is so for its records, on their pages and boards; it may
-  say where cancelled work leaves a state the parent's ``abandoned`` leaves out, and hold back a move its own workflow
+  say where cancelled work leaves a state the parent's ``abandoned`` leaves out, list more ``terminal`` states, and hold back a move its own workflow
   makes with checks of its own (``_workflow_move_checked``). The states, locks and words stay.
 - Never inherited: id, label, plural and slug (each from its own id when it says none), and abstract.
 
@@ -794,6 +797,14 @@ class RecordType:
         """Whether a record in state ``st`` is final (``lifecycle.final``): nothing changes it or moves it again."""
         return st is not None and st in ((self.lifecycle or {}).get("final") or [])
 
+    def is_terminal(self, st) -> bool:
+        """Whether the work on a record in state ``st`` is finished: the one place that says so. The states are marked: by its
+        workflow (``"terminal": true`` on a state) and in ``lifecycle.terminal``. In a definition from before the mark, a state
+        with no way out counts until it is next changed (``lifecycle["unmarked"]``: those that count without being marked).
+        It is no lock (``is_final``), and a move may leave it: the record is then open again. ``st`` may be a state only the
+        workflow has (``Hub.stops_of``)."""
+        return st is not None and st in ((self.lifecycle or {}).get("terminal") or [])
+
 
 # A part's address is its owner's, then its slug and its id, to any depth (/clients/7f3a/visits/91c2/notes/44de).
 # A slug is never one of the words that follow a record's address for its own pages and actions, nor one a module's pages follow
@@ -817,7 +828,7 @@ KEYS = {
               "roles", "required_unless", "scale", "unit", "column", "min_rows", "max_rows", "from_file", "graph",
               "identifier", "agents", "people", "empty", "note", "key_code", "rank", "same", "default", "change_by",
               "back", "row_key", "office", "attach", "accept"},
-    "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "gone", "abandoned", "in_use",
+    "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "terminal", "gone", "abandoned", "in_use",
                   "labels", "tones", "edit_by", "comment_by", "obsolete"},
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
                    "check", "stamp", "today", "writes", "only_by", "drop"},
@@ -1722,8 +1733,20 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
             problems.append(f"lifecycle.in_use: {in_use!r} is not one of its states")
         revising = revising_states(states, trans, in_use, final)
         tones = _lifecycle_tones(lc.get("tones"), states, problems)
+        terminal = lc.get("terminal") or []  # the states in which the work on a record is finished
+        if not _strings(terminal):
+            problems.append("lifecycle.terminal: a list of its states")
+            terminal = []
+        for st in terminal:
+            if st not in states:
+                problems.append(f"lifecycle.terminal: {st!r} is not one of its states")
+        # one that no move leaves and that is not marked counts all the same: a type from before the mark. A new version
+        # marks it (``catalog.unmarked_problems``). The state a record starts in is never taken for an end.
+        unmarked = [st for st in states if st not in terminal and st != initial
+                    and not any(leaves({"final": final}, t, st) and t["to"] != st for t in trans)]
         lc = {"field": lf, "path": (fd or {}).get("path", lf), "states": states, "initial": initial, "tones": tones,
               "starts": list(starts), "transition": trans, "locked": locked, "final": final, "gone": gone,
+              "terminal": [st for st in states if st in terminal or st in unmarked], "unmarked": unmarked,
               "abandoned": abandoned, "in_use": in_use, "revising": revising, "labels": labels,
               "edit_by": edit_by, "comment_by": comment_by, "obsolete": obsolete}
     flag_tones = _flag_tones(doc.get("flag_tones"), bool(doc.get("flag")), problems)
@@ -3654,13 +3677,13 @@ def _instead_of_merged(theirs: dict, mine: dict) -> dict:
     return out
 
 
-NARROWS_LIFECYCLE = ("transition", "abandoned")  # what a type under another says of its parent's lifecycle
+NARROWS_LIFECYCLE = ("transition", "abandoned", "terminal")  # what a type under another says of its parent's lifecycle
 NARROWS_MOVE = ("label", "drop", "by", "from")  # what it says of one of its parent's moves
 
 
 def _narrows_lifecycle(v) -> bool:
     """Whether a type under another says a lifecycle that narrows its parent's (``_lifecycle_narrowed``), not one of
-    its own: only its moves and where cancelled work leaves a record."""
+    its own: only its moves, where cancelled work leaves a record and where the work is finished besides."""
     return isinstance(v, dict) and bool(v) and all(k in NARROWS_LIFECYCLE for k in v)
 
 
@@ -3690,7 +3713,8 @@ def _lifecycle_narrowed(parent: RecordType, theirs: dict, mine: dict) -> tuple[d
     may drop it (``drop``: true: a kind whose records never make that move is not offered it), leave it to its
     workflow (``by``: "workflow": no person makes it by hand) or make it from fewer of the states (``from``). It may
     say where cancelled work leaves a record in a state the parent's ``abandoned`` does not name (one only a
-    workflow leaves once its moves by hand are dropped); never another place for one the parent names.
+    workflow leaves once its moves by hand are dropped); never another place for one the parent names. It may list more
+    states in which the work is finished (``terminal``), beside its parent's.
 
     It may also hold back a move its own workflow makes (``_workflow_move_checked``): a row the parent has no move of,
     ``by``: "workflow", in the words of the workflow's edge, with ``from``, ``to`` and the ``check`` (or ``requires``)
@@ -3778,6 +3802,10 @@ def _lifecycle_narrowed(parent: RecordType, theirs: dict, mine: dict) -> tuple[d
                     problems.append(f"lifecycle.abandoned: {st!r} is {who}'s ({st!r} = {had[st]!r}): a type under it "
                                     f"names a state it leaves out, never another place for one")
             out["abandoned"] = {**had, **{st: to for st, to in ab.items() if st not in had}}
+    if "terminal" in mine:  # its parent's and these: a state it alone leaves no move out of
+        had = theirs.get("terminal")
+        ok = _strings(mine["terminal"]) and _strings(had or [])
+        out["terminal"] = list(dict.fromkeys([*(had or []), *mine["terminal"]])) if ok else mine["terminal"]
     return out, problems
 
 

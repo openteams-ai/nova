@@ -64,6 +64,7 @@ name = "status"
 type = "choice"
 choices = ["open", "old"]
 [lifecycle]
+terminal = ["old"]
 field = "status"
 initial = "open"
 [[lifecycle.transition]]

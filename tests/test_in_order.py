@@ -88,7 +88,7 @@ def test_a_save_that_fails_leaves_what_comes_after_it_and_going_back_starts_with
 
 def test_a_new_run_that_goes_back_to_it_does_all_of_its_work(hub, go):
     """Sent back from review, the record has a new run, in which no way in was ever taken: every sub-task is still done, and a script that failed is tried again."""
-    flow = (FLOW.replace(state("review"), state("mending", task("mend", script=False)) + state("review", task("read", script=False)) + '[[state]]\nid = "done"\nlabel = "Done"\n')
+    flow = (FLOW.replace(state("review"), state("mending", task("mend", script=False)) + state("review", task("read", script=False)) + '[[state]]\nid = "done"\nlabel = "Done"\nterminal = true\n')
             .replace('to = "draft"\n', 'to = "piling"\n', 1).replace('id = "draft"\n', 'id = "piling"\n', 1).replace('from = "draft"\nto = "review"', 'from = "piling"\nto = "draft"')
             .replace('id = "mending"\n', 'id = "draft"\n', 1)
             + edge("back", "draft", "piling") + edge("on", "draft", "review") + edge("return", "review", "draft") + edge("file", "review", "done"))

@@ -61,7 +61,8 @@
     {
       "id": "completed",
       "label": "Read and understood",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

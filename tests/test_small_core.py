@@ -254,7 +254,7 @@ ERRAND_WORKFLOW = json.dumps({
     "state": [{"id": "open", "label": "Open", "tone": "active",
                "work": [{"id": "look", "title": "Look at it", "kind": "task",
                          "fields": [{"name": "note", "type": "text"}]}]},
-              {"id": "done", "label": "Done", "tone": "done"}],
+              {"id": "done", "label": "Done", "tone": "done", "terminal": True}],
     "edge": [{"id": "looked", "from": "open", "to": "done",
               "do": [{"id": "say", "title": "Say what it was", "action": "yard.say",
                       "params": {"by": "una", "who": "finn"}}]}]})

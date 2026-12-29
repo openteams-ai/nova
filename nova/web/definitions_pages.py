@@ -31,7 +31,8 @@ HELP = {
     "type": ('<li><code>"field"</code>: a list of tables with <code>name</code>, <code>label</code>, <code>type</code> '
              '(text, number, date, datetime, choice, member, reference...), <code>required</code>, <code>choices</code>.</li>'
              '<li><code>"lifecycle"</code>: <code>field</code>, <code>initial</code>, <code>locked</code> (states in which '
-             'people change nothing but the state), <code>abandoned</code> (where a record goes if the work moving it '
+             'people change nothing but the state), <code>terminal</code> (states in which the work on a record is '
+             'finished), <code>abandoned</code> (where a record goes if the work moving it '
              'is cancelled: a move of its own, with no transition written for it) and '
              '<code>"transition"</code>, a list with <code>from</code>, <code>to</code>, <code>label</code>, '
              '<code>asks</code> and <code>requires</code> for the moves people make by hand. The moves a type\'s own '
@@ -915,7 +916,7 @@ FIELD_FORM = ("name", "label", "type", "required", "choices", "target", "help", 
               "column", "min_rows", "max_rows")
 COLUMN_FORM = ("name", "label", "type", "required", "choices", "scale")
 CHECK_FORM = ("when", "must", "message")
-LC_FORM = ("field", "states", "initial", "locked", "transition")
+LC_FORM = ("field", "states", "initial", "locked", "terminal", "transition")
 TR_FORM = ("from", "to", "by", "label", "requires")
 SCREEN_FORM = ("id", "on", "tab", "fields", "label")
 
@@ -1005,6 +1006,7 @@ def not_for_form(doc: dict) -> list[str]:
               *((f"field {f.get('name')}: column", f, "column") for f in fields),
               *((f"screen {x.get('id')}: tab", x, "tab") for x in screens)]
     lists = [("lifecycle.states", lc, "states"), ("lifecycle.locked", lc, "locked"),
+             ("lifecycle.terminal", lc, "terminal"),
              *((f"field {f.get('name')}: choices", f, "choices") for f in fields),
              *((f"field {f.get('name')}: column {c.get('name')}: choices", c, "choices") for f in fields for c in of(f, "column")),
              *((f"lifecycle.transition to {t.get('to')!r}: requires", t, "requires") for t in moves),
@@ -1095,6 +1097,8 @@ def doc_from_form(f: dict) -> dict:
             lc["initial"] = s("lc.initial")
         if _many(f, "lc.locked"):
             lc["locked"] = _many(f, "lc.locked")
+        if _many(f, "lc.terminal"):
+            lc["terminal"] = _many(f, "lc.terminal")
         for k, v in _json(_one(f, "lc.more")).items():
             lc.setdefault(k, v)
         moves = []
@@ -1290,7 +1294,8 @@ def apply_op(doc: dict, verb: str, arg: str, parent=None) -> bool:
                 st = {"name": "status", "type": "choice", "choices": ["open", "done"]}
                 doc["field"] = fields + [st]
             states = list(st.get("choices") or ["open", "done"])
-            doc["lifecycle"] = {"field": "status", "initial": states[0]}
+            doc["lifecycle"] = {"field": "status", "initial": states[0],
+                                **({"terminal": ["done"]} if states == ["open", "done"] else {})}
             if st.get("type") != "choice":
                 doc["lifecycle"]["states"] = states
             if len(states) > 1:
@@ -1380,7 +1385,7 @@ def locate(problem: str, doc: dict) -> str | None:
             i = next((k for k, t in enumerate(moves) if m.group(1) == t.get("to") or m.group(1) in (
                 [t["from"]] if isinstance(t.get("from"), str) else t.get("from") or [])), None)
             return f"b-tr{i}" if i is not None else "b-lc"
-        for k in ("initial", "field", "states", "locked"):
+        for k in ("initial", "field", "states", "locked", "terminal"):
             if problem.startswith(f"lifecycle.{k}") or (k == "states" and "list its states" in problem):
                 return f"b-lc-{k}"
         return "b-lc"
@@ -1817,6 +1822,8 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                     + text("b-lc-add", "lc.add", "Add states", "", help_="Separate them with commas.")
                     + chips("b-lc-locked", "lc.locked", "Locked in", st_opts, lc.get("locked") or [],
                             help_="States in which people change nothing but the state.")
+                    + chips("b-lc-terminal", "lc.terminal", "Finished in", st_opts, lc.get("terminal") or [],
+                            help_="States in which the work on a record is finished. One that no move leaves is ticked.")
                     + more("lc.more", lc, LC_FORM) + '</fieldset>')
         if ends:
             form.append(_ends_note(ends))

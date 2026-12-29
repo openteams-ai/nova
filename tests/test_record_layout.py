@@ -30,6 +30,7 @@ name = "status"
 type = "choice"
 choices = ["draft", "review", "published", "dropped"]
 [lifecycle]
+terminal = ["published", "dropped"]
 field = "status"
 initial = "draft"
 [[lifecycle.transition]]
@@ -414,7 +415,7 @@ def test_a_record_whose_only_way_on_is_back_does_not_say_it_ends_there(hub, serv
     """"Ends here" is said at an end, not where the one way on is back to the stage it came from."""
     flow = BRIEF.split('[[lifecycle.transition]]\nfrom = ["review"]\nto = "published"', 1)[0]    # the review only goes back
     assert flow != BRIEF
-    _in_force(hub, flow.replace(', "published", "dropped"]', "]"))
+    _in_force(hub, flow.replace('terminal = ["published", "dropped"]\n', "").replace(', "published", "dropped"]', "]"))
     jo = M(hub, "jo")
     ref = f"Brief/{hub.create_record(jo, 'Brief', {'title': 'Rota'})['id']}"
     hub.move_record(jo, ref, "review")

@@ -27,6 +27,7 @@ from . import type_changes
 from . import views as viewmod
 from . import views_history, views_query, web_access
 from .pack import parse_skill
+from .states import end_states, terminal_states
 from .store import ASC, DESC
 from .workflows import DefinitionError, no_comments
 
@@ -52,7 +53,8 @@ def lifecycle_fit(rt: schema.RecordType, wf) -> list[str]:
       keeps it);
     - a value that only the workflow moves a record out of, over the type's moves and the workflow's edges
       together, says in ``abandoned`` where the record goes if that work is cancelled (itself, if it stays): the
-      check a type makes of its own moves alone (``schema._parse``) cannot see the edges."""
+      check a type makes of its own moves alone (``schema._parse``) cannot see the edges;
+    - a state the type lists in ``lifecycle.terminal`` and the workflow has is one the workflow marks ``terminal`` too."""
     lc, shape = rt.lifecycle, getattr(wf, "shape", None) or {}
     if not lc or not shape.get("states"):
         return []
@@ -74,6 +76,11 @@ def lifecycle_fit(rt: schema.RecordType, wf) -> list[str]:
         problems += [f"lifecycle.transition to {t['to']!r}: the {wf.id} workflow already moves a record from {f!r} "
                      f"to {t['to']!r} (its edge {made[f, t['to']]}); leave it out"
                      for f in t["from"] if (f, t["to"]) in made]
+    # a workflow from before the mark says nothing of it, so there is nothing to disagree with
+    finished = set(terminal_states(shape)) if any(s.get("terminal") for s in shape["states"]) else set()
+    problems += [f"lifecycle.terminal: {st!r} is a state of the {wf.id} workflow, which does not say that the work is finished "
+                 f"there: mark it in the workflow (\"terminal\": true), or leave it out here"
+                 for st in lc["terminal"] if finished and st in has - finished and st not in lc["unmarked"]]
     final = lc.get("final") or []
     closing = (rt.closing or {}).get("states") or []
     for e in shape.get("edges") or []:  # nothing moves a record out of a final state, its own workflow included
@@ -582,8 +589,22 @@ class CatalogMixin:
             base.lifecycle = rt.bare_lifecycle or rt.lifecycle
             base.on_version = run["version"]
             on = self._with_workflow_moves(base, None)
-            self._defs[key] = (rt, on if on is not base else rt)
+            self._defs[key] = (rt, self._marked_since(on, rt) if on is not base else rt)
         return self._defs[key][1]
+
+    def _marked_since(self, on, rt):
+        """The type on an older version of its workflow (``on``). When that version is from before its states said where the work
+        is finished (``terminal``), a state the version in force (``rt``'s) has too says it as that one does: a record is not less
+        finished than others for having begun on an earlier version."""
+        old, now = self._own_workflow(on), self._own_workflow(rt)
+        if old is None or now is None or any(st.get("terminal") for st in old.shape["states"]):
+            return on
+        import copy
+        both = {st["id"] for st in now.shape["states"]}
+        theirs, own = rt.lifecycle["terminal"], on.lifecycle["terminal"]
+        on = copy.copy(on)   # the one it was made from is kept, and used, without them
+        on.lifecycle = {**on.lifecycle, "terminal": [s for s in dict.fromkeys([*theirs, *own]) if s in (theirs if s in both else own)]}
+        return on
 
     def _running_version(self, wid: str, ref: str) -> int | None:
         """The version of workflow ``wid`` the record ``ref``'s running run began on, or None when none is running. In a
@@ -731,6 +752,14 @@ class CatalogMixin:
             named = {st["id"] for st in wf.shape["states"] if st.get("label")}  # in the kind's workflow's own words
             lc["statuses"] = {s: family.status_label(s) for s in states
                               if s in named and family.status_label(s) != labels.get(s)}
+        # where the work is finished: its workflow says it of its own states, the type of the values the workflow has no
+        # state for. What the type lists counts beside a workflow from before the mark (else ``lifecycle_fit`` has them agree).
+        walked = {st["id"]: st for st in wf.shape["states"]}
+        ends = set(terminal_states(wf.shape))
+        own = [s for s in lc["unmarked"] if s not in walked]
+        lc["terminal"] = [s for s in lc["terminal"] if s not in lc["unmarked"] or s in own]
+        lc.update(terminal=[s for s in dict.fromkeys([*states, *walked]) if s in ends or s in lc["terminal"]],
+                  unmarked=[*own, *[s for s in end_states(wf.shape) if not walked[s].get("terminal")]])
         lc.update(transition=moves, labels=labels, tones=tones,
                   # a workflow starting on the record again (its entry) is no way back into use
                   revising=schema.revising_states(states, [t for t in moves if not t.get("entry")], lc.get("in_use"),
@@ -2086,7 +2115,34 @@ class CatalogMixin:
         if kind == "action":
             from . import actions as actionsmod
             return actionsmod.check_definition(self, source)
-        return self._def_parse(kind, source, self)
+        d = self._def_parse(kind, source, self)
+        if kind == "type" and not legacy:
+            problems = self.unmarked_problems(d)
+            if problems:
+                raise DefinitionError(problems)
+        return d
+
+    def unmarked_problems(self, rt: schema.RecordType) -> list[str]:
+        """The states of a type that no move leaves and that it does not say the work is finished in: a new version is refused
+        for them; one in force is read as if it said so (``RecordType.is_terminal``). A state a workflow of the type has is
+        that workflow's to mark (``Hub.check_workflow``). Nor is one asked whose states a workflow it does not name (yet) walks:
+        an abstract type (its kinds' workflows), and one that says where stopped work leaves its records (``abandoned``). Nor of a
+        value no record of it comes to: one of its parent's that its own workflow does not have."""
+        lc = rt.lifecycle or {}
+        left = lc.get("unmarked") or []
+        if not left or rt.abstract or (lc["abandoned"] and not rt.workflow):
+            return []
+        wids = [(rt.workflow or {}).get("id"), *(self._scope_choices(rt, {rt.id: rt})[0] if schema.scope_of(rt) else [])]
+        for wid in filter(None, wids):
+            wf = self._active_workflow(wid)
+            if wf is None:   # not in force: that is said elsewhere, and what it will say of its states is not known
+                return []
+            walked = {st["id"] for st in (wf.shape or {}).get("states", [])}
+            left = [st for st in left if st not in walked]
+        led_to = {*(t["to"] for t in lc["transition"]), *lc["starts"], *(to for st, to in lc["abandoned"].items() if to != st)}
+        left = [st for st in left if st in led_to]
+        return [f"lifecycle.terminal: no move leaves {st!r}: list it here, for the work on a record is finished there, or give it a "
+                f"move out" for st in left]
 
     def with_module_additions(self, kind: str, source: str) -> str:
         """The organization's text for a definition with what modules added to the one in force put back after it;

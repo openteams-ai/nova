@@ -43,6 +43,7 @@ from = "to-call"
 to = "called-back"
 [[state]]
 id = "called-back"
+terminal = true
 '''
 
 

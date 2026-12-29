@@ -66,12 +66,14 @@
     {
       "id": "review-confirmed",
       "label": "Reviewed: still right",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     },
     {
       "id": "revision-asked",
       "label": "Revision asked for",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

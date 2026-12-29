@@ -31,7 +31,7 @@ ENTRY = {
         {"name": "code", "label": "Gate code", "type": "string", "scheme": "private-logbooks"},
         {"name": "state", "label": "State", "type": "choice", "choices": ["open", "review", "closed"], "required": True},
     ],
-    "lifecycle": {"field": "state", "initial": "open",
+    "lifecycle": {"terminal": ["closed"], "field": "state", "initial": "open",
                   "labels": {"open": "Open", "review": "In review", "closed": "Closed"},
                   "transition": [{"from": ["open"], "to": "review", "label": "Send for review", "comment": True, "asks": ["weather"]},
                                  {"from": ["review"], "to": "closed", "label": "Close", "sign": "Approved by the mate"},

@@ -258,7 +258,7 @@ def test_a_web_agents_write_is_let_through_only_while_the_entry_says_so(quay):
 FLOW = {"id": "sheet-swap", "title": "Swap on request", "record": "Sheet", "start": {"to": "asking"},
         "state": [{"id": "asking", "label": "Asking",
                    "work": [{"id": "ask", "title": "Ask for the swap", "kind": "task", "fields": [{"name": "note", "type": "text"}]}]},
-                  {"id": "swapped", "label": "Swapped", "tone": "done"}],
+                  {"id": "swapped", "label": "Swapped", "tone": "done", "terminal": True}],
         "edge": [{"id": "asked", "from": "asking", "to": "swapped",
                   "do": [{"id": "edit", "title": "Have the agent swap them", "action": "agent_edit",
                           "params": {"agent": AGENT, "instructions": "Swap the two names."}}]}]}

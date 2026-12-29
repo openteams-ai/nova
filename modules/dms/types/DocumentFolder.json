@@ -70,6 +70,7 @@
   "lifecycle": {
     "field": "status",
     "initial": "active",
+    "terminal": ["removed"],
     "gone": ["removed"],
     "transition": [
       {

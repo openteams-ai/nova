@@ -84,7 +84,7 @@ def _desk_dir() -> str:
                   {"id": "check", "label": "To check", "tone": "attention", "work": [{
                        "id": "look", "title": "Look at the digest", "kind": "task", "persons_only": True,
                        "context": ["read"], "fields": [{"name": "ok", "type": "text", "required": False}]}]},
-                  {"id": "done", "label": "Done", "tone": "done"}],
+                  {"id": "done", "label": "Done", "tone": "done", "terminal": True}],
         "edge": [{"id": "read-done", "from": "reading", "to": "check"}, {"id": "checked", "from": "check", "to": "done"}]}))
     DESK = str(d)
     return DESK
@@ -130,7 +130,7 @@ def flow(extra: str, kind: str = "task") -> str:
     return json.dumps({"id": "look", "title": "Look", "summary": "x", "record": "Thing", "start": {"to": "open"},
                        "state": [{"id": "open", "label": "Open", "work": [{"id": "look", "title": "Look", "kind": kind, "skill": "s",
                                                                            **json.loads("{" + extra + "}")}]},
-                                 {"id": "closed", "label": "Closed"}],
+                                 {"id": "closed", "label": "Closed", "terminal": True}],
                        "edge": [{"id": "done", "from": "open", "to": "closed"}]})
 
 

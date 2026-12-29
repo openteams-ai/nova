@@ -209,6 +209,7 @@
     "remark": "Its reorder cancelled, wherever it had got to, the request is closed.",
     "field": "status",
     "initial": "draft",
+    "terminal": ["entered-in-error"],
     "abandoned": {
       "draft": "cancelled",
       "preparing": "cancelled",

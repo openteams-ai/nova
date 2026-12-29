@@ -22,7 +22,7 @@ def edge(eid, a, b, when=""):
 
 
 HEAD = 'id = "loops-flow"\ntitle = "Loops"\nrecord = "Writeup"\n[start]\nto = "draft"\n'
-END = '[[state]]\nid = "review"\nlabel = "In review"\n'
+END = '[[state]]\nid = "review"\nlabel = "In review"\nterminal = true\n'
 
 # one loop: scoring > next > scoring. again=True adds a second, from finishing back to checking, before scoring
 def nested(again):
@@ -121,7 +121,7 @@ AUTO = {"one", "two", "three"}
 
 
 def flow():
-    out = HEAD + "".join(state(s, "automation" if s in AUTO else "task", f"w-{s}") for s in EDGES) + '[[state]]\nid = "review"\nlabel = "In review"\n'
+    out = HEAD + "".join(state(s, "automation" if s in AUTO else "task", f"w-{s}") for s in EDGES) + '[[state]]\nid = "review"\nlabel = "In review"\nterminal = true\n'
     return out + "".join(edge(f"{a}-{b}", a, b) for a, bs in EDGES.items() for b in bs)
 
 
@@ -181,7 +181,7 @@ def test_a_record_sent_back_can_go_on_back_to_a_state_its_new_run_was_never_in(h
     """Sent back from review, the record is taken up by a new run in the state it was sent to. A loop from there to an earlier state sets that state's
     work going, though nothing in this run ever led into it."""
     flow = (HEAD.replace('to = "draft"', 'to = "filling"') + state("filling", "task", "fill") + state("scoring", "task", "score") + state("draft", "task", "finish")
-            + state("review", "task", "read") + '[[state]]\nid = "filed"\nlabel = "Filed"\n'
+            + state("review", "task", "read") + '[[state]]\nid = "filed"\nlabel = "Filed"\nterminal = true\n'
             + edge("filled", "filling", "scoring") + edge("scored", "scoring", "draft") + edge("send", "draft", "review") + edge("again", "draft", "scoring")
             + edge("back", "review", "draft") + edge("file", "review", "filed"))
     ref, run, who = begin(hub, flow, TYPE.split("[[lifecycle.transition]]")[0])   # its moves are the workflow's edges
@@ -210,7 +210,7 @@ def test_the_history_does_not_say_work_was_not_needed_where_the_record_did_not_c
     """Work whose own ``when`` did not hold is told as not needed in the round the record was there, and not again in a round it did not come."""
     extra = '[[state.work]]\nid = "extra"\ntitle = "Do extra"\nkind = "task"\nwhen = "false"\n[[state.work.fields]]\nname = "note"\ntype = "text"\n'
     flow = (HEAD + state("draft", "task", "write") + state("sorting", "task", "sort") + state("both", "task", "blend") + state("mixing", "task", "mix") + extra
-            + '[[state]]\nid = "filed"\nlabel = "Filed"\n' + edge("to-sort", "draft", "sorting") + edge("to-mix", "draft", "mixing") + edge("blend", "sorting", "both")
+            + '[[state]]\nid = "filed"\nlabel = "Filed"\nterminal = true\n' + edge("to-sort", "draft", "sorting") + edge("to-mix", "draft", "mixing") + edge("blend", "sorting", "both")
             + edge("file", "sorting", "filed") + edge("blended", "both", "mixing") + edge("again", "mixing", "sorting"))
     ref, run, who = begin(hub, flow)
     hub.engine.complete(who, item_for(hub, run, "write"), {"note": "x", "outcome": "to-mix"})

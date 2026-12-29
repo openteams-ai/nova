@@ -104,6 +104,7 @@
     "remark": "locked: a signed note changes only by amending it",
     "field": "status",
     "initial": "preliminary",
+    "terminal": ["entered-in-error"],
     "locked": ["final", "entered-in-error"],
     "transition": [
       {

@@ -72,7 +72,7 @@ def test_an_organization_whose_own_workflow_is_such_a_one_is_not_set_up(tmp_path
     def asked(path):
         doc = {"id": "vessel-look", "title": "Look at a vessel", "record": "Vessel", "trigger": {"event": "record.updated:Vessel"},
                "input": [WHY], "start": {"to": "look"}, "state": [
-                   {"id": "look", "work": [{"id": "look", "title": "Look", "fields": [{"name": "seen", "type": "text"}]}]}, {"id": "seen"}],
+                   {"id": "look", "work": [{"id": "look", "title": "Look", "fields": [{"name": "seen", "type": "text"}]}]}, {"id": "seen", "terminal": True}],
                "edge": [{"id": "done", "from": "look", "to": "seen"}]}
         (path / "workflows" / "vessel-look.json").write_text(json.dumps(doc))
     words = problems_of(lambda: a_yard(tmp_path, monkeypatch, lambda doc: None, asked))

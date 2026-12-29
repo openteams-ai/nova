@@ -48,7 +48,8 @@
     {
       "id": "booked",
       "label": "Booked",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

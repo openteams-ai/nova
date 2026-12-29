@@ -105,6 +105,7 @@
     "remark": "abandoned: its work cancelled: the charge is too",
     "field": "status",
     "initial": "planned",
+    "terminal": ["entered-in-error"],
     "abandoned": {
       "planned": "aborted",
       "coded": "aborted"

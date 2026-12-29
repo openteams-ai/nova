@@ -44,6 +44,7 @@ to = "done"
 id = "done"
 label = "Done"
 tone = "done"
+terminal = true
 """
 # who starts the flow and who takes its exit: the organization's lists (a module names no group)
 ACCESS = """

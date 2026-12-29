@@ -107,6 +107,7 @@
       "id": "released",
       "label": "Released",
       "tone": "done",
+      "terminal": true,
       "work": [
         {
           "id": "in-force",
@@ -146,7 +147,8 @@
     {
       "id": "withdrawn",
       "label": "Withdrawn",
-      "tone": "done"
+      "tone": "done",
+      "terminal": true
     }
   ],
   "edge": [

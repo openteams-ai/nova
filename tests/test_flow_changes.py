@@ -17,7 +17,7 @@ OLD = {
     "state": [
         {"id": "shelf", "label": "On the shelf", "work": [{"id": "hand-over", "title": "Hand it over", "kind": "task"}]},
         {"id": "out", "label": "Lent out", "work": [{"id": "take-back", "title": "Take it back", "due": "2d"}]},
-        {"id": "back", "label": "Returned"},
+        {"id": "back", "label": "Returned", "terminal": True},
     ],
     "edge": [
         {"id": "lend", "label": "Lend", "from": "shelf", "to": "out", "do": [{"id": "log", "title": "Log it", "action": "record.comment"}]},
@@ -103,7 +103,7 @@ def test_order_is_a_change_only_where_it_runs_and_remarks_never():
     assert lines == ["Changed: the automations on the way a record enters run in a different order."]
     auto = {"id": "a", "title": "A", "start": {"to": "s"}, "state": [
         {"id": "s", "label": "Sorting", "work": [{"id": "w1", "kind": "automation"}, {"id": "w2", "kind": "wait"}]},
-        {"id": "t"}], "edge": [{"id": "one", "from": "s", "to": "t", "when": "true"}, {"id": "two", "from": "s", "to": "t"}]}
+        {"id": "t", "terminal": True}], "edge": [{"id": "one", "from": "s", "to": "t", "when": "true"}, {"id": "two", "from": "s", "to": "t"}]}
     turned = json.loads(json.dumps(auto))
     turned["state"][0]["work"].reverse()
     turned["edge"].reverse()

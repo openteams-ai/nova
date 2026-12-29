@@ -55,6 +55,7 @@ name = "ok"
 type = "boolean"
 [[state]]
 id = "sealed"
+terminal = true
 '''
 
 
@@ -153,6 +154,7 @@ from = "sealing"
 to = "sealed"
 [[state]]
 id = "sealed"
+terminal = true
 '''
 
 

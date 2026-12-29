@@ -254,6 +254,7 @@ from = "check"
 to = "write"
 [[state]]
 id = "done"
+terminal = true
 '''
 
 
