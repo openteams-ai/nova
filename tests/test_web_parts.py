@@ -48,8 +48,8 @@ class Web:
 
 @pytest.fixture
 def web(monkeypatch):
-    fake = Web()
-    monkeypatch.setattr(web_access, "_lazy", lambda name: fake)
+    fake, real = Web(), web_access._lazy
+    monkeypatch.setattr(web_access, "_lazy", lambda name: fake if name in ("internet", "mcp_client") else real(name))   # (Nova's own modules)
     web_access.forget_tools()
     yield fake
     web_access.forget_tools()
