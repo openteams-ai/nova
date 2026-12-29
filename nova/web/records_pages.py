@@ -3580,8 +3580,7 @@ class RecordPages:
         if not got:
             return ""
         def said(name, sc):
-            by_space = specifications.screen_of(hub, rt, name, stored)
-            sid, title = by_space or rt.shared_screens.get(name), e(sc.title or name)
+            (sid, by_space), title = hub.shared_screen_of(rt, name, stored), e(sc.title or name)
             named = f'<a href="/define/screens/{e(sid)}">{title}</a>' if sid else title
             return f"<li>{e(name)}: {named}{' <span class=muted>(chosen by its space)</span>' if by_space else ''}</li>"
         return f"<tr><th>Screens</th><td><ul class='plain'>{''.join(said(n, sc) for n, sc in got.items())}</ul></td></tr>"

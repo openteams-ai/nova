@@ -2113,11 +2113,17 @@ class CatalogMixin:
         says there is none. ``rt``: the record's type, or the type of one about to be made. ``rec``: the record, or as much
         as is known of one about to be made (what it is kept in): the screen specification of its space may give its type another screen
         there (``specifications.screen_of``). Without it, the type's own."""
-        sid = (specifications.screen_of(self, rt, name, rec) if rec is not None else None) or rt.shared_screens.get(name)
+        sid, _ = self.shared_screen_of(rt, name, rec)
         if sid is None:
             return rt.own_screen(name)
         sc = self.screen(sid)
         return screensmod.as_shown(rt, name, sc) if sc is not None else None
+
+    def shared_screen_of(self, rt, name: str, rec: dict | None = None) -> tuple[str | None, bool]:
+        """The shared screen that has this name on this record, by its id (None when the type draws its own, or none has the name), and
+        whether the record's space chose it."""
+        by_space = specifications.screen_of(self, rt, name, rec) if rec is not None else None
+        return by_space or rt.shared_screens.get(name), bool(by_space)
 
     def screens_of(self, rt, rec: dict | None = None) -> dict[str, schema.Screen]:
         """A record's screens by name, the actions first (``screen_for``)."""

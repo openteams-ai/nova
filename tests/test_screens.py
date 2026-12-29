@@ -291,7 +291,8 @@ def shown(hub, app, rtype) -> dict:
     out["asked"] = type_changes._form(rt, hub.screen_for)
     if rec:
         page = app.page_record({"me": me, "query": {}, "path": f"/records/{rtype}/{rec['id']}", "headers": {}}, rtype, rec["id"])
-        out["page"] = re.findall(r"<table class='kv'>.*?</table>", str(page), re.S)[:1]
+        # (but for the row that names its screens to a policy owner, with a link to one that is shared)
+        out["page"] = re.findall(r"<table class='kv'>.*?</table>", re.sub(r"<tr><th>Screens</th>.*?</tr>", "", str(page), flags=re.S), re.S)[:1]
         out["export"] = export.record_rows(hub, me, rt, rec)
     return out
 
