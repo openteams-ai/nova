@@ -16,7 +16,7 @@ import json
 import urllib.parse
 from datetime import timedelta
 
-from .. import clock, history, keep, schema
+from .. import clock, history, keep, schema, visibility
 from ..hub import Denied, Invalid, NotFound
 from ..live import COMMENT_EDGES, COMMENT_SHAPE, live_fields, live_of, names
 from .. import markup
@@ -720,6 +720,8 @@ class LivePages:
                 continue
             x = schema.get(va["data"], schema.locate(va["data"], f["path"], f.get("with")))
             y = schema.get(vb["data"], schema.locate(vb["data"], f["path"], f.get("with")))
+            if f.get("type") in ("table", "object"):   # (a change in a row, or in a link, that the reader is not shown is none)
+                x, y = ([visibility.without_closed(hub, me, f, v, reads.reach) for v in vs] for vs in (x, y))
             if x == y:
                 continue
             any_change = True

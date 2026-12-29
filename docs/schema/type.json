@@ -134,6 +134,7 @@
           "required_unless": {},
           "roles": {},
           "row_key": {},
+          "row_link": {},
           "same": {},
           "scale": {},
           "scheme": {},

@@ -727,6 +727,19 @@ is kept. A reference field may say how it reads from the record it names, `"back
 page lists, under those words, the records naming it there that the reader may read (each with how many of the
 records under it are done, and none of those listed again under it), above a page's text and in a record's main
 column; and the record naming it shows the field's label and that record, by its key and title, beside its title.
+
+A row of a table is about each record it refers to. Whoever may not open that record is not shown the row, only that there is one
+more. Where the row is about something else and only links to the record, its reference column says `"row_link": true`:
+
+```json
+{ "name": "submission", "type": "reference", "target": ["Submission"], "row_link": true }
+```
+
+(a list of topics, each with the submission that came of it). The row then stays for them, without the link, and nothing says there
+is one: on the record's page and in its history, and, in a table only a workflow writes, in a list, an export, the API, a search and
+a chat's tool. Only a table's reference column can say it. Another column that refers to a record they may not open still takes the
+row out.
+
 A type can extend one of the core's base types
 (`"extends": "Subject"` for whoever the organization serves, `"extends": "Booking"` for something on the calendar,
 `"extends": "Page"` for a page of formatted text in a tree of pages), so the core's pages and every module work with it.

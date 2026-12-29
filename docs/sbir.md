@@ -525,8 +525,8 @@ It is one page so that a topic is on it once: as its submission once it has one,
 | Closed topics | A line for each batch, with how many of its topics have closed |
 
 Days are counted in the organization's time zone. A person sees what they may read and nothing of the rest, not even in a number: a topic
-whose submission they may not read is an open topic like any other, as its batch has it. The page has no button, writes nothing and asks no
-agent. It reads the batches' own copy of the topics, never a Word file.
+whose submission they may not read is an open topic like any other, as its batch has it: the batch's row is theirs without the link to the
+submission. The page has no button, writes nothing and asks no agent. It reads the batches' own copy of the topics, never a Word file.
 
 ## Known limits
 

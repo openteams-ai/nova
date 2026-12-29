@@ -1185,7 +1185,9 @@ It names no record type. Each type that uses it says which of its names mean it,
 - **A table's row about a record the reader may not open** (it refers to it, or holds its `Type/id` in a text column) is left out of the
   record's page, which counts them under the table, and of its history. A table (or an object's lists) only a workflow writes is without
   it wherever the record is read: a list, an export, the API, a chat's tool. A search doesn't find the record by
-  what they say. `meta.rows_left_out` says how many, by field; a record sent back as it was read keeps them (core 1.164).
+  what they say. `meta.rows_left_out` says how many, by field; a record sent back as it was read keeps them (core 1.164). A column that
+  says `"row_link": true` only links to its record: there the row stays, without the link
+  ([customizing.md](customizing.md#a-record-type), core 1.218).
 - **A screen holds no data and gives no access.** A field the reader may not read is not on it, and how a field is asked
   (`required`, `help`, its choices) stays with the field. A base field (a booking's `reason`) is shown as the field of the type
   that holds it.

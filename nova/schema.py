@@ -942,7 +942,7 @@ KEYS = {
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
               "roles", "required_unless", "scale", "unit", "column", "min_rows", "max_rows", "from_file", "graph",
               "identifier", "agents", "people", "empty", "note", "key_code", "rank", "section", "same", "default", "change_by",
-              "back", "row_key", "office", "attach", "accept", "language", "self_change"},
+              "back", "row_key", "row_link", "office", "attach", "accept", "language", "self_change"},
     "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "terminal", "gone", "abandoned", "in_use",
                   "labels", "tones", "progress", "edit_by", "comment_by", "obsolete", "drop_revision"},
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
@@ -967,7 +967,7 @@ KEYS = {
                 "request_inputs"},
 }
 FIELD_BOOLS = ("required", "list", "show", "advanced", "fact", "match", "live", "pin", "identifier", "agents",
-               "people", "note", "key_code", "rank", "section", "row_key", "office", "attach", "self_change")
+               "people", "note", "key_code", "rank", "section", "row_key", "row_link", "office", "attach", "self_change")
 # A key that is another table's word for what this one calls something else, and is nowhere near it in spelling: a
 # screen lists its ``fields``; a move ``asks`` for them.
 OTHER_WORD = {"transition": {"fields": "asks"}}
@@ -1126,6 +1126,8 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
         problems += [f"{where}: {k} is for a table field" for k in ("column", "min_rows", "max_rows") if k in raw]
     if raw.get("row_key") is not None and table is None:
         problems.append(f"{where}: row_key is for a column of a table: a row of the grid left without it is dropped")
+    if raw.get("row_link") is not None and (table is None or typ != "reference"):
+        problems.append(f"{where}: row_link is for a column of a table that refers to a record: whoever may not open that record has the row without it")
     for k in FIELD_BOOLS:
         if k == "show" and isinstance(raw.get(k), str):  # shown on a record only while a condition holds of it
             try:
@@ -1341,7 +1343,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
          "attach": raw.get("attach") is not False,
          "accept": (sorted({x.lower().lstrip(".") for x in raw["accept"]})
                     if typ == "attachment" and isinstance(raw.get("accept"), list) else []),
-         "key_code": raw.get("key_code") is True, "row_key": raw.get("row_key") is True and table is not None,
+         "key_code": raw.get("key_code") is True, "row_key": raw.get("row_key") is True and table is not None, "row_link": raw.get("row_link") is True and table is not None,
          "agents": raw.get("agents") is True, "people": raw.get("people") is True, "rank": raw.get("rank") is True, "section": raw.get("section") is True,
          "same": raw["same"].strip() if isinstance(raw.get("same"), str) and raw["same"].strip() else None,
          "empty": str(raw.get("empty") or "").strip() or None, "note": raw.get("note") is True,

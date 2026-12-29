@@ -309,8 +309,9 @@
           "label": "Submission",
           "type": "reference",
           "target": ["SbirPackage"],
+          "row_link": true,
           "by": "workflow",
-          "help": "the submission made for the topic when the batch was accepted"
+          "help": "the submission made for the topic when the batch was accepted; the row is about the topic, so whoever may not open the submission has the row without it"
         },
         {
           "name": "agency",

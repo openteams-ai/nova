@@ -7639,8 +7639,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return out
 
     def _found_by_rows_unseen(self, member: dict | None, kin: list[str] | None, text: str) -> set[str]:
-        """The records that hold the words ``text`` only in rows about a record the member may not open: they are handed out without
-        those (``visibility.redact``), so a search and its count do not find them by what those say. Nobody else's search reads more."""
+        """The records that hold the words ``text`` only in rows about a record the member may not open, or in a link to one: they are handed
+        out without those (``visibility.redact``), so a search and its count do not find them by what those say. Nobody else's search reads more."""
         if visibility._sees_all(member) or not hasattr(self.records, "reindex"):
             return set()
         types = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types()
@@ -7649,8 +7649,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return set()
         from .records import has_words
         self._search_ready(types)
-        found = self.redact_all(member, self.records.search(kin, text=text, limit=None, reach=where))
-        return {f"{r['resourceType']}/{r['id']}" for r in found if schema.rows_left_out(r) and not has_words(r, text)}
+        found = self.records.search(kin, text=text, limit=None, reach=where)
+        return {f"{r['resourceType']}/{r['id']}" for was, r in zip(found, self.redact_all(member, found))
+                if not has_words(r, text) and not visibility.rows_whole(self.record_type_for_reading(was["resourceType"]), was, r)}
 
     def _reach_arg(self, member: dict | None, types, aside: bool = False) -> dict:
         """``{"reach": <condition>}`` for a call to the store's search, or nothing: what a member's own listing adds, their

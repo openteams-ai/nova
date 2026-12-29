@@ -166,18 +166,44 @@ def redact(hub, member: dict | None, rec: dict | None, *, reach=None, hidden: li
 
 
 # ---------------------------------------------------------------- the rows of a table about a record the member may not open
-def row_closed(hub, member: dict | None, cols: list[dict], row, reach=None) -> bool:
-    """Whether a table's row is about a record the member may not open, since its words are about that record: one it refers to, or
-    names whole (``Type/id``) in a text column. The one question for every place that shows a table's rows."""
-    if _sees_all(member) or not isinstance(row, dict):
-        return False
-    return any(_closed(hub, member, x, reach) for c in cols for v in schema.get(row, schema.locate(row, c["path"], c.get("with")))
-               for x in (v if isinstance(v, list) else [v]) if isinstance(x, str) or c["type"] == "reference")
+def row_shown(cols: list[dict], row: dict, shut) -> dict | None:
+    """A table's row as it is shown to someone who may not open the records for which ``shut(ref)`` is true. None where the row is about one
+    of these (:func:`row_refs`), since its words are about that record; else the row, without the cell of a column that only links to one
+    (``row_link``), and with nothing that says there is one. The one question for every place that shows a table's rows."""
+    if any(shut(ref) for ref in row_refs(cols, row)):
+        return None
+    gone = {c["path"] for c in cols if c.get("row_link") and (ref := _named(schema.first(row, c["path"]))) and shut(ref)}
+    return {k: v for k, v in row.items() if k not in gone} if gone else row
+
+
+def row_refs(cols: list[dict], row: dict) -> list[str]:
+    """The records a table's row is about: what it refers to, or names whole (``Type/id``) in a text column, but for a column that says
+    the row only links to its record (``row_link``)."""
+    return [ref for c in cols if not c.get("row_link") for v in schema.get(row, c["path"])
+            if (isinstance(v, str) or c["type"] == "reference") and (ref := _named(v))]
+
+
+def rows_shown(hub, member: dict | None, cols: list[dict], rows: list, reach=None) -> list:
+    """A table's rows as the member is shown them (:func:`row_shown`)."""
+    if _sees_all(member):
+        return rows
+    known: dict[str, bool] = {}
+
+    def shut(ref: str) -> bool:
+        if ref not in known:
+            known[ref] = _closed(hub, member, ref, reach)
+        return known[ref]
+    return [shown for row in rows if isinstance(row, dict) and (shown := row_shown(cols, row, shut)) is not None]
+
+
+def _named(value) -> str | None:
+    """The record ``value`` is a reference to, or is the whole ``Type/id`` of."""
+    return schema.ref_of(value) if isinstance(value, dict) else value if isinstance(value, str) and schema.REF_TEXT.fullmatch(value) else None
 
 
 def _closed(hub, member: dict | None, value, reach) -> bool:
     """Whether ``value`` is a reference, or a text that is one's ``Type/id``, to a record the member may not open."""
-    ref = schema.ref_of(value) if isinstance(value, dict) else value if isinstance(value, str) and schema.REF_TEXT.fullmatch(value) else None
+    ref = _named(value)
     kind = ref.partition("/")[0] if ref else ""
     return bool(kind) and kind not in hub.member_types() and hub.record_type(kind) is not None and (
         member is None or not hub.may_read(member, kind) or hub.kept_from(member, ref, reach=reach))
@@ -190,11 +216,11 @@ def _noted(rt) -> list[dict]:
 
 
 def without_closed(hub, member: dict | None, f: dict, value, reach) -> tuple:
-    """A field's value without the rows about a record the member may not open, and how many went. An object's rows are the items of the
-    lists it holds, however deep, each asked by the values beside each other in it."""
+    """A field's value without the rows about a record the member may not open, and how many went; a row that stays is without a link to one
+    (:func:`rows_shown`). An object's rows are the items of the lists it holds, however deep, each asked by the values beside each other in it."""
     if f["type"] == "table":
-        kept = [r for r in value if not row_closed(hub, member, f.get("columns") or [], r, reach)] if isinstance(value, list) else value
-        return kept, len(value) - len(kept) if kept != value else 0
+        kept = rows_shown(hub, member, f.get("columns") or [], value, reach) if isinstance(value, list) else value
+        return kept, len(value) - len(kept) if isinstance(value, list) else 0
     gone = 0
 
     def walk(v):
@@ -211,13 +237,15 @@ def without_closed(hub, member: dict | None, f: dict, value, reach) -> tuple:
 
 def _open_rows(hub, member: dict | None, rt, rec: dict, reach) -> dict:
     """``rec`` without the rows about a record the member may not open, in what only a workflow writes; ``meta.rows_left_out`` says
-    how many, by field, so that what is handed out is never silently less."""
+    how many, by field, so that what is handed out is never silently less. (A link left out of a row that stays is not said.)"""
     left = {}
     for f in [] if _sees_all(member) else _noted(rt):
-        kept, gone = without_closed(hub, member, f, schema.first(rec, f["path"]), reach)
+        value = schema.first(rec, f["path"])
+        kept, gone = without_closed(hub, member, f, value, reach)
+        if kept != value:
+            rec = schema.put(rec, f["path"], kept)
         if gone:
             left[f["name"]] = gone
-            rec = schema.put(rec, f["path"], kept)
     return {**rec, "meta": {**(rec.get("meta") or {}), "rows_left_out": {**schema.rows_left_out(rec), **left}}} if left else rec
 
 
@@ -226,6 +254,11 @@ def rows_where(types: dict) -> dict | None:
     when no type has such a field."""
     some = [{"type": t, "$or": [{f"data.{f['path']}": {"$nin": [None, [], {}]}} for f in fs]} for t, rt in types.items() if (fs := _noted(rt))]
     return {"$or": some} if some else None
+
+
+def rows_whole(rt, rec: dict, shown: dict) -> bool:
+    """Whether ``shown``, the stored ``rec`` as somebody is handed it, holds all that ``rec`` does in what only a workflow writes."""
+    return all(schema.first(rec, f["path"]) == schema.first(shown, f["path"]) for f in _noted(rt))
 
 
 def rows_put_back(hub, member: dict | None, rt, before: dict, after: dict) -> dict:

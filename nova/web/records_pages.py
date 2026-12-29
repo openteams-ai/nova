@@ -763,13 +763,13 @@ class RecordPages:
         ``col-mid``. A cell whose whole value is a web address is marked ``url``, so it may break anywhere (it has no
         spaces to wrap at), and one whose whole value is a short key, id or date is marked ``tok``, so it stays on one line. Each cell carries its column's label (``data-label``) for a phone, where a row is stacked.
         A row about a record the reader may not open is left out, since its words are about that record, and counted with the
-        ``left`` ones the record was handed out without (``visibility.row_closed``)."""
+        ``left`` ones the record was handed out without (``visibility.rows_shown``, which leaves a link to one out of a row that stays)."""
         if not isinstance(rows, list):
             return self._plain_html(rows)
         cols = f["columns"]
         every = [row for row in rows if isinstance(row, dict)]
         me = self.reader()
-        rows = [row for row in every if not visibility.row_closed(self.hub, me, cols, row, self.reach_of(me) if me else None)]
+        rows = visibility.rows_shown(self.hub, me, cols, every, self.reach_of(me) if me else None)
         kept = left + len(every) - len(rows)
         said = (f'<p class="muted small">{kept} row{" is about a record" if kept == 1 else "s are about records"} you may not open, '
                 f'and {"is" if kept == 1 else "are"} not shown.</p>') if kept else ""
