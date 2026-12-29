@@ -62,6 +62,17 @@ def test_a_condition_asks_who_has_it_and_when_it_is_due(yard, where, found):
     assert set(names(shown(hub, "finn", where=f"{HERE} and ({where})"))) - {"Count the silver"} == found
 
 
+@pytest.mark.parametrize("query, found", [
+    ("due >= startOfMonth() AND due <= endOfMonth()", {"Sweep the slip", "Paint the bollards", "Settle the scrape", "High water", "Sound the slip"}),
+    ("due > endOfMonth()", set()),
+    ("due < startOfWeek() + 3d", {"Sound the slip"}),          # (that week's Monday is the 7th)
+    ("due in (today, 2026-12-11)", {"Sweep the slip", "Settle the scrape", "High water", "Paint the bollards"}),
+])
+def test_a_search_kept_in_a_view_asks_when_each_is_due_as_it_was_typed(yard, query, found):
+    hub, _ = yard
+    assert set(names(shown(hub, "finn", where=HERE, query=query))) == found
+
+
 def test_a_list_is_ordered_by_when_each_is_due_and_those_with_no_date_come_last(yard):
     hub, _ = yard
     for down in (False, True):

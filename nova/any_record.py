@@ -358,7 +358,7 @@ class _Condition(query._Compiler):
             return ("cmp", "==", ("path", "record.$column"), ("lit", n[1]))
         if n[0] in ("cmp", "empty") and (n[2] if n[0] == "cmp" else n[1])[1] == "due":
             due = ("path", "record.$due")
-            return ("cmp", n[1], due, n[3]) if n[0] == "cmp" else ("cmp", "==", due, ("lit", None))
+            return ("cmp", n[1], due, self.rewrite(n[3])) if n[0] == "cmp" else ("cmp", "==", due, ("lit", None))
         return self.kept(n[1]) if n[0] == "kept" else super().rewrite(n)
 
     def _type(self, text: str, at: int):
