@@ -1494,8 +1494,9 @@ workflow are two fields of one record, and a record moved to another client take
   any of this is refused in words, as is a type's own.
 - **A record keeps the workflow it was given** (`records.workflow`, also in its `meta.workflow`): its scope's choice
   when it was made, else the default. `Hub.type_for(type, record)` is the type as that record has it, with the moves of
-  its workflow; every page, tool and check that has the record at hand reads it so. A type with no `from` is its own
-  `type_for`, and nothing about it changes. A record made before its type had `from` follows the default until its
+  its workflow; every page, tool and check that has the record at hand reads it so. (So does a record of a type with no
+  `from`: it keeps the workflow its type named when it was made, [workflows.md](workflows.md#which-workflow-walks-a-record).)
+  A record made before its type had `from` follows the default until its
   scope's choice is applied when its type's workflows are next walked.
 - **A hand-over** happens when a scope's choice changes (each record pointing at it that follows another workflow),
   or a record's reference moves it to a scope that chooses another (where that scope also has another code, the record

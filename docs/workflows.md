@@ -601,12 +601,21 @@ workflow is about to say itself comes off the type first.
 A record type names its workflow (`"workflow": "<id>"`). The workflow may be about the type or one above it: one whose
 `record` is an abstract type walks the records of every type under it, and starts on each as it is made.
 
+**A record carries its workflow from when it is made** (`records.workflow`, also in its `meta.workflow`). When its type
+names another workflow later, or none, only the records made from then on follow that; those there are keep theirs, with
+its moves, its open work and the `when` and `again` the type gave it, and their pages, lists and boards show its states
+(`Hub.type_for`). What is kept is which workflow, not which version: a new version of it is theirs too, and a run under way
+finishes on the version it began on. A record made before records carried one is given the workflow it follows when Nova
+opens, with no new version and nothing in its History; until then it reads as following its type's. A workflow that records
+follow is not retired. If a module's upgrade takes one away, its open work stops and its records follow their type's. An
+export of the whole organization carries each record's workflow; a CSV, Word or Excel file does not, so a record made by an
+import is given its type's, and one an import changes keeps its own.
+
 A type may leave the choice to a **scope record**: `"workflow": { "id": "<default>", "from": "<reference field>.<choice
 field>" }`. The reference field names the scope; its choice field lists the workflows its records may follow. Each is
 written as states and edges, uses only values of the type's state field, starts where the type starts, and fits the
 type (`catalog.lifecycle_fit`); a state two of them share has the same label and tone in both. A record is given the
-one its scope holds when it is made (else the default) and keeps it (`records.workflow`): its moves, its run and its
-page are that workflow's (`Hub.type_for`). When its scope chooses another, or it moves to a scope that does, it is
+one its scope holds when it is made (else the default). When its scope chooses another, or it moves to a scope that does, it is
 **handed over**: the old run stops (`run.stopped`, with the reason), and the new workflow starts where the record is,
 in its state, with that state's work (`Engine.start(..., at_state=...)`: what leads into the state is not run). A new
 workflow with no state for where the record is refuses the change, naming the state. A write that does both, moves the

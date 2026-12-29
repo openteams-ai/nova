@@ -1685,8 +1685,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if self._active_row(kind, did) is None:
                     continue
                 runs = self.db.runs.count({"workflow_id": did, "status": "running"}) if kind == "workflow" else 0
-                held = self.db.records.count({"workflow": did}) if kind == "workflow" else \
-                    (self.db.records.count({"type": did}) if kind == "type" else 0)
+                # the records whose scope chose it go on with it; the others follow their type's once their run is over
+                held = self.db.records.count({"type": did} if kind == "type" else {
+                    "workflow": did, "type": {"$in": [rt.id for rt in self.from_types()]}}) if kind in ("type", "workflow") else 0
                 said = []
                 if runs:
                     said.append(f"{runs} run{'' if runs == 1 else 's'} under way")
@@ -1855,7 +1856,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.db.records.delete({"_id": ref})  # first: what the new record keeps (its id, key, number) is free
             if not into:
                 self._check_id_free(rt, new_id, actor)
-            follows = self._chosen_workflow(rt, {"resourceType": rtype, **body})
+            follows = self._workflow_as_converted(rt, old_rt, before, {"resourceType": rtype, **body}, into)
             pin = {**({"workflow": follows} if follows else {}),
                    **({"kept": before["meta"]["kept"]} if (before.get("meta") or {}).get("kept") else {})}  # the mark stays
             kept_links = (self.db.records.get(ref) or {}).get("links_kept")
@@ -3908,8 +3909,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for what was approved the version in force before it is proposed again (``roll_back``), for a policy owner to
         approve as any change: the type first, then the workflow it no longer names. The module's code stays at the
         version upgraded to (code goes back by upgrading to the older module). Runs the newer versions started go on
-        as they are; once the type in force stops naming a workflow its open runs on the type's records stop
-        (``_release_runs``), and the older workflow starts as it did."""
+        as they are, for a record keeps the workflow it was made with; the older workflow starts as it did on new ones."""
         if actor.get("kind") != "person":
             raise Denied("a module upgrade is rolled back by a person")
         self.require(actor, "policy_owner", "organization:main", "roll back module upgrades")
@@ -3937,21 +3937,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.track.append(actor, "module.rolled_back", f"module:{name}", data={
             "module": name, "upgrade": up["seq"], "withdrawn": withdrawn, "proposed": proposed, "reason": reason})
         return {"module": name, "withdrawn": withdrawn, "proposed": proposed}
-
-    def _release_runs(self, actor: dict, before, cause: int | None) -> int:
-        """A record type approved that no longer names the workflow it named (or names another): that workflow's open
-        runs on records of the type are stopped (``run.stopped``), so no record is walked by a workflow its type
-        does not name; the sweep after the approval (``walk_unwalked``) starts the one it names now."""
-        old = (before.workflow or {}).get("id") if before is not None else None
-        now = self.record_type(before.id) if before is not None else None
-        if not old or (now is not None and (now.workflow or {}).get("id") == old):
-            return 0
-        n = 0
-        for r in self.db.runs.find({"workflow_id": old, "status": "running",
-                                    "record": self.family_rx(before.id)}, fields=["id"]):
-            self.engine.stop(actor, r["id"], f"the {before.label} record type no longer names this workflow", cause)
-            n += 1
-        return n
 
     def uninstall_module(self, actor: dict, name: str, reason: str = "") -> dict:
         """Ask to take a module out. Like every retirement it takes two people: a second policy owner approves it
@@ -9747,11 +9732,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise RuntimeError("the sweep runs in batches, each its own transaction: call this outside one")
         member = {"id": "hub", "kind": "automation", "name": "Nova"}
         started: dict[str, int] = {}
+        self.give_workflows()
         for rt in self.record_types().values():
             owner = (rt.workflow or {}).get("id")
             if not owner or not rt.lifecycle or self.record_workflow(rt) != owner:
                 continue
             chosen = [owner, *(self._scope_choices(rt, {})[0] if schema.scope_of(rt) else [])]  # the scope's too
+            chosen += sorted(self.carried_workflows(rt) - set(chosen))  # and each its records go on with
             mark = ";".join(f"{w}@{self.workflow(w)[1]['version']}" for w in dict.fromkeys(chosen)
                             if self._active_workflow(w) is not None)
             if (self.db.get_setting(self.WALKED) or {}).get(rt.id) == mark:
@@ -9772,7 +9759,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                             else:
                                 self.records.pin(rt.id, rec["id"], owner)
                             rec = self.records.read(rt.id, rec["id"])
-                        n += self._pick_up(self.type_for(rt, rec), f"{rt.id}/{rec['id']}", rec, member, None)
+                        as_is = self.type_for(rt, rec)
+                        if (rec.get("meta") or {}).get("workflow") not in (None, as_is.workflow["id"]):
+                            self.records.pin(rt.id, rec["id"], as_is.workflow["id"])  # the one it carried was taken away
+                        if self.record_workflow(as_is) == as_is.workflow["id"]:
+                            n += self._pick_up(as_is, f"{rt.id}/{rec['id']}", rec, member, None)
                     return n
                 got = self.db.atomic(batch)
                 if got:
@@ -10000,7 +9991,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                parent: str | None = None, origin: dict | None = None) -> None:
         """The workflow a new record's type names starts about it. Creating the record was the permission (no starter
         role is asked again); a workflow that is not installed yet (a pack still installing) is noted, not fatal."""
-        rt = self.type_for(rt, rec)  # the workflow its scope chose, when its type's is chosen by one
+        rt = self.type_for(rt, rec)  # with the workflow it was given
         wid = schema.starts_workflow(rt, rec)
         if not wid or self._governed(rt, rec):
             return
@@ -10019,12 +10010,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     # ------------------------------------------------------------------ a record's workflow chosen by its scope record
     def _chosen_workflow(self, rt, rec: dict) -> str | None:
-        """The workflow the scope record of ``rec`` chooses for it (``workflow.from``): the one its choice field holds,
-        else the type's default, when the record names no scope, the scope has no choice or holds one it no longer
-        lists. None for a type whose workflow is not chosen by a scope."""
+        """The workflow a new record of ``rt`` is given, and carries from then on: the one its type names, or, where a scope
+        record chooses (``workflow.from``), the one that record's choice field holds, else the type's default, when the
+        record names no scope, the scope has no choice or holds one it no longer lists. None for a type that names none,
+        and in a store of another kind, which keeps none (its records follow what their type names)."""
         scope = schema.scope_of(rt)
         if not scope:
-            return None
+            return (rt.workflow or {}).get("id") if hasattr(self.records, "give_workflow") else None
         default = rt.workflow.get("default") or rt.workflow["id"]
         if rt.workflow.get("owner"):  # the nearest owner up the chain that lists workflows chooses
             return self._owner_workflow_choice(rt, rec) or default
@@ -10035,6 +10027,30 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return default
         value = schema.first(self.records.read(*ref.split("/", 1)), field["path"])
         return value if isinstance(value, str) and value in (field.get("choices") or []) else default
+
+    def _workflow_as_converted(self, rt, old_rt, before: dict, after: dict, into) -> str | None:
+        """The workflow a record converted into one of ``rt`` is given: its new type's, as any new record's is, but where its old
+        type names the same one it keeps what it carries, and the record it becomes part of (``into``) keeps its own."""
+        if schema.scope_of(rt):
+            return self._chosen_workflow(rt, after)
+        if into:
+            return None
+        carried = (before.get("meta") or {}).get("workflow")
+        same = old_rt is not None and not schema.scope_of(old_rt) and (old_rt.workflow or {}).get("id") == (rt.workflow or {}).get("id")
+        return carried if carried and same else self._chosen_workflow(rt, after)
+
+    def give_workflows(self, tid: str | None = None) -> int:
+        """Give each record that holds no workflow the one its type names now, which it follows already: those made before
+        records held one, and those made while their type named none. No new version, and nothing on the track: the record says
+        nothing different. Run when the hub opens and after an approval (``walk_unwalked``), and for ``tid`` and the types under
+        it before another version of that type is in force, so what is there keeps what it follows. A type whose workflow a
+        scope record chooses is the sweep's (``walk_unwalked``). How many were given one."""
+        if not hasattr(self.records, "give_workflow"):
+            return 0
+        types = self.record_types()
+        return sum(self.records.give_workflow(t, rt.workflow["id"])
+                   for t, rt in ([(x, types.get(x)) for x in self.family(tid)] if tid else list(types.items()))
+                   if rt is not None and rt.workflow and not schema.scope_of(rt))
 
     def _handing_over(self, rt, before: dict, after: dict) -> tuple[str, str] | None:
         """(the workflow ``before`` follows, the one its scope chooses for ``after``) for a record whose type's
@@ -10464,8 +10480,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 return self.redact(member, before)
             self._check_said_why(rt, moved, after, comment, member, run_id)
             # a store replaces the record: store what was validated
+            follows = handed[1] if handed else self._chosen_workflow(rt, after)  # its type's, when the one it carried was taken away
             rec = self.records.update(rtype, rid, after, **({"key": rekey[1]} if rekey else {}),
-                                      **({"workflow": handed[1]} if handed else {}))
+                                      **({"workflow": follows} if follows else {}))
             # a person's own write is them acting on what a model changed (not a drag to a place, nor a comment in a file)
             if member.get("kind") == "person" and not acting.cause() and not placed and _commented is None:
                 self.records.person_acted(ref)
@@ -13125,6 +13142,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if rt is None or not any(s.state in rt.states() for s in wf.steps if s.state):
             return []
         named = (rt.workflow or {}).get("id")
+        n = self.db.records.count({"type": {"$in": self.family(rt.id)}, "workflow": wf.id})
+        if n:  # the type named it once: they go on with it
+            return [f"{n} {schema.mid_sentence(rt.plural if n != 1 else rt.label)} made with it follow{'s' if n == 1 else ''} it; new ones follow "
+                    + (f"the {named} workflow." if named else "no workflow.")]
         return [f"Warning: it moves {schema.a_an(schema.mid_sentence(rt.label))}, and the {rt.label} record type in force "
                 + (f"names the {named} workflow for that, not this one" if named else "names no workflow for that")
                 + f"; its first move would be refused and the work would stick there. Propose the {rt.label} record "

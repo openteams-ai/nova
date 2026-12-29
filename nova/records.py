@@ -170,7 +170,7 @@ class LocalRecordStore:
         """A new record. It is given its key here (ENG-12: its type's key and the next number in that type, never
         reused), in the transaction of the write that makes it: a write undone gives its number back. ``key``: the
         key it keeps instead (a record moved to another type of its family, which shares its key and counter).
-        ``workflow``: the workflow it follows, when its type's is chosen by a scope record (``Hub.type_for``).
+        ``workflow``: the workflow it follows from now on (``Hub.type_for``), whatever its type names later.
         ``kept``: the mark of a record converted from one made of a kept answer (``mark_kept``), carried over; data
         never sets it. ``version``: the number it is made at, when its history goes on from earlier versions (a record
         whose kind was changed: ``Hub.convert_record``)."""
@@ -221,6 +221,11 @@ class LocalRecordStore:
         """The workflow a record follows from now on, with no new version: the record says nothing different."""
         self.db.records.update({"_id": f"{rtype}/{rid}"},
                                {"$set": {"workflow": workflow, "data.meta.workflow": workflow}})
+
+    def give_workflow(self, rtype: str, workflow: str) -> int:
+        """Give every record of ``rtype`` that holds no workflow this one, as ``pin`` does. How many were given it."""
+        return self.db.records.update({"type": rtype, "workflow": None},
+                                      {"$set": {"workflow": workflow, "data.meta.workflow": workflow}}, many=True)
 
     def mark_kept(self, rtype: str, rid: str, mark: dict) -> bool:
         """Mark a record as made of an agent's kept words (``meta.kept``: ``{by, at, outside}``, ``nova/keep.py``). Only

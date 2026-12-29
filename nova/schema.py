@@ -353,18 +353,25 @@ own workflow makes (one made from outside its own run: another workflow's, or a 
 from a value its workflow has no state for, and for a move it attaches ``asks``, ``requires``, ``sign``, ``stamp``,
 ``confirm`` or a ``check`` to: an edge making that move keeps what the row says.
 
+**A record carries its workflow from creation** (``records.workflow``, in its ``meta.workflow`` too): the id, never a
+version, so a new version of that workflow is its own as ever. A type that names another workflow later, or none, changes
+only the records made from then on: those there are keep theirs, its open work goes on, and ``Hub.type_for(type, record)`` is
+the type as that record has it, with the ``when`` and ``again`` the type gave that workflow while it named it. A record that
+holds none (made before records held one, or while its type named none) follows the workflow its type names, and is given it
+by the hub, with no new version (``Hub.give_workflows``). A workflow its records follow is not retired; where a module or an
+overlay takes one away, a record with no run of it under way follows its type's again.
+
 A type may leave the choice of that workflow to a scope record: ``workflow = { id = "<default>", from =
 "<reference field>.<choice field>" }``. The reference field names the scope record (a client), and its choice field
 lists the workflows the records pointing at it may follow (``choices = ["engagement-simple", "engagement-review"]``).
 Each choice, and the default, must be an approved workflow about the type, written as states and edges, that uses only
 values of the type's state field, starts where the type starts and fits it (``catalog.lifecycle_fit``); a state two of
-them share has the same label and tone in both. A record keeps the workflow it was given (``records.workflow``, in its
-``meta.workflow`` too). ``Hub.type_for(type, record)`` is the type as that record has it: the moves of the workflow it
-follows. When its scope record chooses another workflow, or the record moves to a scope that does, its open run is
-stopped (with the reason on the track), it is given the new workflow, and that starts where the record is (``Hub._hand_over``);
+them share has the same label and tone in both. A record is given the one chosen for it when it is
+made. When its scope record chooses another workflow, or the record moves to a scope that does, its open run is stopped
+(with the reason on the track), it is given the new workflow, and that starts where the record is (``Hub._hand_over``);
 a type keyed from the same scope (``key = { from }``) also keys the record anew in that write: both happen, or neither.
 It is refused, in words, when the new workflow has no state for where the record is. A workflow a scope lists, or a
-record follows, is not retired. A type with no ``from`` is as it was.
+record follows, is not retired.
 
 A path may use ``*`` for every item of a list (``participant.*.actor``).
 
@@ -631,6 +638,8 @@ class RecordType:
     bare_lifecycle: dict | None = None  # its lifecycle before its workflow's moves were merged in (``_with_workflow_moves``)
     on_version: int | None = None  # the version of its workflow whose moves it has, when that is not the one in force: a record's
     #   run finishes on the version it started on (``Hub.type_for``)
+    as_named: RecordType | None = field(default=None, repr=False, compare=False)  # for the type as a record that carries another
+    #   workflow has it (``Hub.type_for``): the type itself, with the workflow it names
     unique: list[list[str]] = field(default_factory=list)  # keys (field names) no two of its records share (_check_unique)
     number: dict | None = None  # [number]: {field, path, pattern, date (a field's name, or None), when, scope,
     #   scope_path}: _check_number

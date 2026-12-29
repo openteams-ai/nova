@@ -418,12 +418,11 @@ def test_an_upgrade_hands_documents_over_type_first_and_work_under_way_keeps_its
     assert nxt["version"] == new and nxt["ctx"]["run"]["previous"] == old["id"]
 
 
-def test_rolling_back_an_approved_upgrade_proposes_the_earlier_versions_and_stops_the_newer_runs(hub, earlier_dms):
+def test_rolling_back_an_approved_upgrade_proposes_the_earlier_versions_and_the_newer_runs_go_on(hub, earlier_dms):
     """Rule: rolling back a module upgrade whose definitions were approved proposes again what was in force before
-    them (``Hub.roll_back_module``), for another policy owner to approve as any change; nothing stops until then.
-    Once the type in force no longer names the workflow, that workflow's open runs on the type's records are stopped
-    (``Hub._release_runs``: ``run.stopped`` on the track), and the earlier workflow, approved again, starts itself
-    as it did."""
+    them (``Hub.roll_back_module``), for another policy owner to approve as any change. A document made in between
+    keeps the workflow it was made with, and its open run goes on, once the type in force no longer names it (#577);
+    the earlier workflow, approved again, starts itself on new ones as it did."""
     rana, amara = M(hub, "rana"), M(hub, "amara")
     proposed = earlier_dms()
     hub.approve(amara, "type", "Document", proposed[("type", "Document")])
@@ -446,11 +445,9 @@ def test_rolling_back_an_approved_upgrade_proposes_the_earlier_versions_and_stop
     with pytest.raises(Denied):  # whoever rolled it back does not also approve
         hub.approve(rana, "type", "Document", got[("type", "Document")])
     hub.approve(amara, "type", "Document", got[("type", "Document")])
-    assert hub.engine.run(walk["id"])["status"] == "cancelled"  # its type no longer names it
-    stopped = hub.db.events.find_one({"action": "run.stopped", "run_id": walk["id"]})
-    assert stopped and "no longer names this workflow" in stopped["data"]["reason"]
-    assert not [i for i in items_of(hub, walk) if i["status"] in ("open", "claimed", "waiting")]
     hub.approve_workflow(amara, "dms-document", got[("workflow", "dms-document")])
+    assert hub.engine.run(walk["id"])["status"] == "running"  # its type no longer names it: the document still follows it
+    assert hub.db.records.get(ref)["workflow"] == "dms-document" and _versions(hub, "dms-document", ref) == [walk["version"]]
     assert not hub.record_type("Document").workflow  # its type starts nothing: its own event does, as before
     assert _versions(hub, "dms-document", _document(hub, "Interim")) == [got[("workflow", "dms-document")]]
 

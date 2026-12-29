@@ -41,8 +41,8 @@ workflow state the record's own field has no value for; ``runs.picks`` the peopl
 (its reference) and counts the changes it tells of in ``items.repeats``, one open notice for each follower and record. ``items.n`` is the item's number in order of creation: work on a
 record shows its record's key, work on no record the organization's code and ``n`` (HFM-12).
 ``records.key`` is the record's key (ENG-12), kept in its data too (``meta.key``); a record of a type in another
-store has none. ``records.workflow`` is the workflow a record follows when its type's is chosen by a scope
-record (``workflow.from``), kept in its data too (``meta.workflow``); a record of any other type has none. A record made
+store has none. ``records.workflow`` is the workflow a record follows, by id, given when it is made and kept in its data too
+(``meta.workflow``); a record of a type that names none, or in another store, has none. A record made
 of an agent's kept words has ``meta.kept`` (``{by, at, outside}``): written by the core alone, carried by every version.
 ``records.by_model`` is the model client that changed the record (or set going what did), until a person writes it or
 tries its failed step again; a wait ending, a scheduled sweep or work a later write starts does not put such a record
@@ -233,7 +233,7 @@ INDEXES = {
                 ("scope", "updated_at"),   # what falls under a scope record (nova/reach.py): a list a member reaches
                 "scope_members",           # the scope records a member is in: one indexed read per scope type
                 "scope_roles",             # the scope records that list a role of the member's
-                ("type", "workflow"),   # the workflows a type's records follow: a list's status picker (list_states)
+                ("type", "workflow"),   # the workflows a type's records follow (carried_workflows, give_workflow, list_states)
                 "words",
                 ("search_parts.c", "search_parts.w"),
                 {"fields": ["key"], "unique": True, "partial": {"key": {"$type": "string"}}},

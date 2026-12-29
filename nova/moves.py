@@ -27,7 +27,7 @@ class MovesMixin:
     def open_step(self, rt, ref: str):
         """The open person's step (a task or a decision) of the run of the type's own workflow walking ``ref``:
         (run, workflow, step, item), or None."""
-        rt = self.type_at(rt, ref)  # the workflow its scope chose, when its type's is chosen by one
+        rt = self.type_at(rt, ref)  # with the workflow it follows
         owner = (rt.workflow or {}).get("id")
         if not owner:
             return None

@@ -4706,8 +4706,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                                           f"Propose both changes the type to name it, and one approval puts the two in force."}
         now = self.hub._workflow_in_force(other)
         named = now.title if now else other
-        return {"both": True, "says": f"The {rt.label} record type names another workflow, {named}. If you propose both, {records} "
-                                      f"follow this one instead, and any open work of {named} on them stops when it is approved."}
+        return {"both": True, "says": f"The {rt.label} record type names another workflow, {named}. If you propose both, new {records} "
+                                      f"follow this one instead. Those made before keep {named}, and its open work on them goes on."}
 
     def _with_its_type(self, source: str) -> list[dict]:
         """The workflow's text and its record type's, changed to name it, as ``Hub.propose_together`` takes them. Only the id of
