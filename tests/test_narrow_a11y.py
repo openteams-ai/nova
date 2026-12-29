@@ -246,7 +246,7 @@ def test_the_page_draws_a_search_icon_the_rail_names_and_the_navigators_button(n
     sam = token(hub, "sam")
     page = call(srv, "GET", "/", sam)[1]
     assert 'class="search-icon"' in page and 'aria-label="Search people, records and work, or open a key"' in page
-    links = re.findall(r'<a class="nav[^"]*" href="[^"]*"[^>]*>', page)
+    links = re.findall(r'<a class="nav(?: on)?" href="[^"]*"[^>]*>', page)   # (the "+" beside Setup isn't on the rail)
     assert links and page.count('<span class="nav-t">') >= len(links)   # the rail has no words on screen: each link keeps its name in a span
     doc = hub.records.search("Document", limit=None)[0]
     two = call(srv, "GET", f"/records/Document/{doc['id']}", sam)[1]

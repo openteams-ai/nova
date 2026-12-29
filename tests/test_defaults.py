@@ -190,7 +190,7 @@ def test_the_defaults_are_kept_while_the_types_stand(yard):  # noqa: F811
     assert defaults.generate(hub) is defaults.generate(hub)
 
 
-def test_a_generated_list_a_written_view_limits_to_other_roles_is_left_out_of_the_sidebar(yard):  # noqa: F811
+def test_a_generated_list_a_written_view_limits_to_other_roles_is_left_out_of_the_sidebar(yard, at_a_page):  # noqa: F811
     """Undo: drop ``roled_away`` from ``App._sidebar_views``: mel (dock office) is shown the survey list again, which
     the yard's own view (shipwrights only) is the organization's way of listing."""
     hub, _ = yard
@@ -210,7 +210,7 @@ def test_a_generated_list_a_written_view_limits_to_other_roles_is_left_out_of_th
     assert 'href="/views/base-survey-list"' not in page
 
 
-def test_start_offers_a_new_record_of_a_type_only_to_who_finds_it_in_the_sidebar(yard):  # noqa: F811
+def test_start_offers_a_new_record_of_a_type_only_to_who_finds_it_in_the_sidebar(yard, at_a_page):  # noqa: F811
     """The same rule for both. Undo: ``and side.listed(t)`` in ``RecordPages._start_types``."""
     hub, _ = yard
     app, mel, una = _app(hub), hub.member("mel"), hub.member("una")

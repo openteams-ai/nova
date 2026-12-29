@@ -35,6 +35,9 @@ class Desk(DefinitionPages):
         return rt is not None and rt.is_a(of)
 
     # what the page asks of the server
+    def then_approved(self, me) -> str:
+        return "Saving is a proposal."
+
     def form(self, req) -> dict:
         return req["form"]
 

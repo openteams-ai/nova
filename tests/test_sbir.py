@@ -3509,7 +3509,7 @@ def test_the_sidebar_s_views_are_the_modules_and_no_generated_view_repeats_one(f
     for left_out in ("base-sbirbatch-list", "base-sbirpackage-list", "base-page-tree", "base-document-list"):      # documents hang under their space: its page browses them
         assert left_out in listed and left_out not in shown and firm.view(left_out).generated
     # someone with none of the SBIR roles is not offered the generated SBIR lists (the written views are for those roles)
-    firm._create_member(lee, {"id": "olivia2", "kind": "person", "name": "Olivia Two", "roles": ["director"]})
+    firm._create_member(lee, {"id": "olivia2", "kind": "person", "name": "Olivia Two", "roles": ["document-controller"]})
     outsider = {v.title for v in app._sidebar_views(firm.member("olivia2"))}
     assert not {"SBIR batches", "SBIR submissions"} & outsider
     tok = token(firm, "priya")

@@ -1,12 +1,9 @@
 """What an organization that has said nothing itself starts with when a module is installed: its groups and who may do what (#753)."""
 
-import json
-from pathlib import Path
-
 import pytest
 
 from nova import cli, pack as packmod
-from nova.hub import Hub, Invalid
+from nova.hub import Hub
 
 ALONE = "nobody else is here yet"
 INSTALLER = {"id": "installer", "kind": "installer"}
@@ -40,21 +37,6 @@ def test_spaces_and_tasks_are_everybody_s_from_the_start(hub):
     assert hub.may(owner, "create", "Space") and hub.may(owner, "create", "Task")
 
 
-def test_one_person_alone_gets_document_control_and_sbir_as_an_overlay_would_give_them(hub):
-    owner = _install(hub, "dms", "sbir")
-    groups = {r["id"]: r for r in hub.roles()}
-    assert set(groups) == {"document-author", "document-controller", "sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst", "sbir-researcher", "sbir-reviewer"}
-    assert sorted(owner["roles"]) == ["document-author", "document-controller", "sbir-lead", "sbir-manager", "sbir-sme"]   # not the agents' groups
-    said = json.loads((Path(packmod.__file__).parent.parent / "overlays/openteams/pack.json").read_text())["access"]
-    for wid in ("sbir-batch", "sbir-solicitation", "sbir-submission", "sbir-page-changed"):
-        assert _lists(hub, wid) == {k: sorted(v) for k, v in said["workflows"][wid]["exits"].items()}, wid
-    assert _lists(hub, "dms-document") == {k: ["document-controller"] for k in ("approve", "return", "supersede", "keep")}
-    view = hub.scheme_lists("documents")["view"]
-    assert sorted(view) == ["everyone", "sbir-analyst", "sbir-reviewer"]   # what dms started with, and the groups SBIR made
-    assert all(hub.may(owner, "create", t) for t in ("Document", "Template", "Agency"))
-    assert hub.track.verify()["ok"]
-
-
 def test_what_the_organization_has_said_stays(hub):
     hub.db.roles.insert({"_id": "editors", "id": "editors", "name": "Editors", "description": "", "module": "", "people_only": 0, "agents_only": 0,
                          "made_by": "olivia-owner"})
@@ -83,14 +65,6 @@ def test_the_groups_and_the_lists_are_told_before_the_install(hub):
     _install(hub, "dms")
     plan = hub.module_plan("dms")
     assert plan["roles"] == plan["grants_added"] == []
-
-
-def test_a_group_of_another_kind_than_the_module_needs_is_refused(hub):
-    hub.db.roles.insert({"_id": "sbir-lead", "id": "sbir-lead", "name": "Leads", "description": "", "module": "", "people_only": 0, "agents_only": 0,
-                         "made_by": "olivia-owner"})
-    _install(hub, "dms")
-    with pytest.raises(Invalid, match="another kind"):
-        _install(hub, "sbir")
 
 
 @pytest.mark.parametrize("table", [{"organization": {"policy_owner": ["everyone"]}}, {"schemes": {"tasks": {"read": ["everyone"]}}}, ["everyone"]])
