@@ -359,6 +359,21 @@ def test_the_id_of_one_is_of_its_space_alone(spaces):  # noqa: F811
     assert json.loads(h.view_file(M(h, "rana"), tabs(manual)[1]))["id"] == "board"
 
 
+def test_a_refused_save_of_a_new_one_opens_the_editor_again_for_the_same_space(spaces):  # noqa: F811
+    """Sam makes views in a space and none for the whole organization: what is wrong is said over what was written, in both editors."""
+    h, manual, _ = spaces
+    h.set_roles(M(h, "rana"), "sam", ["document-controller"])
+    app, space = App(h, dev=True), f'name="space" value="{manual}"'
+    bad = json.dumps({"id": "more", "title": "More", "widget": [{**TABLE, "columns": ["nothing"]}]})
+    for path in ("/define/views/design", "/define/views/propose"):
+        code, said = post(app, path, "sam", source=bad, space=manual)
+        assert code == 422 and "It was not saved" in said and space in said and "nothing" in said
+    code, said = post(app, "/define/views/design-from-text", "sam", source=bad, space=manual)   # from the text to the canvas
+    assert code == 200 and space in said and 'id="dash-editor"' in said
+    code, said = post(app, "/define/views/design", "liam", source=bad, space=manual)   # who only reads the space is told who may
+    assert code == 403 and "is made and changed by those who may edit the space" in said
+
+
 def test_the_text_of_one_is_checked_as_it_stands_in_its_space(spaces):  # noqa: F811
     h, manual, _ = spaces
     app, vid = App(h, dev=True), tabs(manual)[0]

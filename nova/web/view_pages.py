@@ -350,8 +350,13 @@ class ViewPages:
         if did:
             v = self.hub.view_as_written(did) or self.hub.view(did)
             return v.space if v else None
-        space = str(req["query"].get("space") or (req.get("_form") or {}).get("space") or "")
-        if space and (space.partition("/")[0] not in self.hub.space_types() or self.hub.view_change_refusal(req["me"], space, "create")):
+        sent = self.form(req) if req["method"] == "POST" else {}   # (a save that was refused opens its editor again, for the same space)
+        space = str(req["query"].get("space") or sent.get("space") or "")
+        known = space.partition("/")[0] in self.hub.space_types() and not space.endswith("/") and "/" in space
+        why = self.hub.view_change_refusal(req["me"], space, "create") if known else None
+        if sent and why and self.hub._may_open_space(req["me"], space):   # a save by someone who may read the space: why it is refused
+            raise Denied(why[:1].upper() + why[1:] + ".")
+        if space and (why or not known):
             raise NotFound("That space is not there, or you may not edit it.")
         return space or None
 
