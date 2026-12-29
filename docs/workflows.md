@@ -2070,6 +2070,17 @@ A `block` that is a python or engine block is an automation. A prompt block is a
 | `prompt` | an injected prompt that becomes the agent's instructions; the answer is checked against the block's outputs. An agent takes it only if its profile lists the block (or the skill the block `extends`) | anyone, agents included |
 | `external` | runs on an automation engine under Nova (`"engine": "webhook"` or `"kestra"`, `target` = what to run there). The engine sees the inputs only | people only |
 
+- **What a step gives must be of the kind the input takes** (core contract 1.123; one table, `nova/kinds.py`, for a
+  block's inputs and an action's parameters). It is checked when the workflow is proposed: `"n": "{{record.title}}"` for a
+  number is refused, naming the step, the input and what the value is.
+  - A text takes what reads as one: a number, a date, a choice, a person, a record. A number takes a number or an amount, a
+    date a date or a date and time, a list a list or a long text (one item to a line). A choice must allow every value the
+    other choice may be.
+  - A value that may be empty is refused for a block's (or an own action's) required input: make the field or the start
+    form's input required, give the block's input a `default`, or say `"when": "record.due != null"` on the step.
+  - What an action answers, and what a step reads from the item it is at (`for_each`), can't be known then: it is judged
+    when it runs. So is a value inside `set` or `data`.
+  - A workflow already in force runs as it did; its next version is checked.
 - **What Python code may use** (a python block's and an own action's alike; `check_code` in `nova/sandbox.py`). Check names
   each line that uses something else, and the code is checked again each time it is loaded and run.
   - Imports only from the list the editor shows, and a module only as `module.name`.

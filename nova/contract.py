@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.133"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.134"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -181,6 +181,7 @@ CORE_CONTRACT = "1.133"  # 1.1: a decimal field (exact text) and a table field (
 # 1.131: a type under another may narrow a field of the core base that none of its parents writes (a Bug under Task under ``Page`` relabels ``keeper``, #571), held to what holds for any field it narrows (``schema._narrows``); before, it was refused. A field a type narrows stands where its parent has it (``RecordType.base_last``), and a type may point a reference it narrows at itself before it is in force.
 # 1.132: a type's signature may be a power's (``power``: "policy_owner") in place of groups: the move that names it approves the record by the rules a definition is approved by (``Hub.approve_record``, #511). A reference may point at ``Drawing``, the type of the code pictures are drawn with, which Nova makes where a type points at it (``nova/drawings.py``).
 # 1.133: the base type ``Visualization``, a picture of data (``nova/pictures.py``): a type under it says what owns its pictures, and gives no page of its own. A text field may say it holds code (``language``: "javascript"): it is shown and edited as code (#511).
+# 1.134: a workflow that gives a block or an action a value of the wrong kind for its input (a title for a number) is refused when it is proposed or approved (``nova/kinds.py``, #597), and so is one that may be empty for a block's or an own action's required input. One in force since before is read and runs as it did.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

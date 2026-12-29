@@ -31,6 +31,7 @@ from . import filetext
 from . import frames
 from . import handover
 from . import keylinks
+from . import kinds
 from . import markup
 from . import definitions, hooks, remarks
 from . import schema
@@ -12545,6 +12546,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             problems += [p for p in leads_back(wf.shape or {}) if p not in problems]
             problems += self._own_id_problems(wf.id)
             problems += [p for p in (wf.shape or {}).get("unmarked") or [] if p not in problems]   # where the work is finished
+            problems += [p for p in self._value_problems(wf, approving=approving) if p not in problems]
         problems += [p for p in self._state_problems(wf) if p not in problems]
         problems += [p for p in self._field_problems(wf) if p not in problems]
         problems += [p for p in self.gate_problems(wf) if p not in problems]
@@ -12880,6 +12882,22 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 problems += [f"{where}: {s.action}: {p}" for p in actionsmod.param_flows(self, a, wf, s, rt)]
         return problems
 
+    def _block_to_check(self, bid: str, approving: bool) -> blockmod.Block | None:
+        """The block a workflow being checked names: its version in force, else (not when ``approving``) the newest one
+        proposed; None when there is neither."""
+        try:
+            return self.block(bid)[0]
+        except NotFound:
+            pending = None if approving else self.db.block_versions.find_one({"block_id": bid, "status": "proposed"},
+                                                                             sort=[("version", DESC)])
+            return blockmod.parse(pending["source"], None) if pending else None
+
+    def _value_problems(self, wf: wfmod.Workflow, *, approving: bool) -> list[str]:
+        """What a step gives a block or an action that is of the wrong kind for it (``kinds.problems``)."""
+        return kinds.problems(wf, rt=self.record_type(wf.record) if wf.record else None, skills=self.skills_now(),
+                              block_of=lambda bid: self._block_to_check(bid, approving),
+                              params_of=lambda action: self.pack.action_param_specs(action)[0])
+
     def _block_problems(self, wf: wfmod.Workflow, *, approving: bool) -> list[str]:
         problems = []
         ids = {s.id for s in wf.steps}
@@ -12887,16 +12905,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not s.block:
                 continue
             where = f"step {s.id}"
-            try:
-                b, _ = self.block(s.block)
-            except NotFound:
-                pending = self.db.block_versions.find_one({"block_id": s.block, "status": "proposed"},
-                                                          sort=[("version", DESC)])
-                if approving or not pending:
-                    known = ", ".join(self.db.block_versions.distinct("block_id", {"status": "active"})) or "none yet"
-                    problems.append(f"{where}: there is no approved block {s.block!r} (blocks: {known})")
-                    continue
-                b = blockmod.parse(pending["source"], None)
+            b = self._block_to_check(s.block, approving)
+            if b is None:
+                known = ", ".join(self.db.block_versions.distinct("block_id", {"status": "active"})) or "none yet"
+                problems.append(f"{where}: there is no approved block {s.block!r} (blocks: {known})")
+                continue
             if b.step_kind != s.kind:
                 problems.append(f"{where}: the {b.runtime} block {b.id!r} is used by {schema.a_an(b.step_kind)} step, not {schema.a_an(s.kind)}")
             names = {f["name"] for f in b.inputs}
