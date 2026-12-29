@@ -10136,7 +10136,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             follows = self._chosen_workflow(rt, {"resourceType": rtype, **data})  # its scope's choice, kept with it
             rank = self.last_under(rt, data)   # last, where somebody has put its parent's records in order
             rec = self.records.create(rtype, data, **({"workflow": follows} if follows else {}),
-                                      **self._with_first(rt, {"resourceType": rtype, **data}, member, cause),
+                                      **self._with_first(rt, {"resourceType": rtype, **data}, member, cause, run_id),
                                       **({"rank": rank} if rank else {}))
             for blob in named:
                 self.db.note_file(blob, records=f"{rtype}/{rec['id']}")
@@ -10661,7 +10661,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             follows = handed[1] if handed else self._chosen_workflow(rt, after) if rt.workflow else None
             rec = self.records.update(rtype, rid, after, **({"key": rekey[1]} if rekey else {}),
                                       **({"workflow": follows} if follows else {}),
-                                      **({} if self.assignee_of(before) else self._with_first(rt, after, member, cause)),
+                                      **({} if self.assignee_of(before) else self._with_first(rt, after, member, cause, run_id)),
                                       **({} if kept_at(rt, after) == kept_at(rt, before) else {"rank": self.last_under(rt, after)}))
             # a person's own write is them acting on what a model changed (not a drag to a place, nor a comment in a file)
             if member.get("kind") == "person" and not acting.cause() and not placed and _commented is None:
