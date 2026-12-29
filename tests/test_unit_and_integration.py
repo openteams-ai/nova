@@ -22,7 +22,8 @@ def test_a_test_that_opens_no_database_is_given_none():
 def test_the_database_a_test_names_is_handed_out_when_a_store_opens_it():
     from nova.store import Store
     st = Store(database=os.environ["NOVA_DATABASE_NAME"])
-    assert used() == [conftest._ASIDE] and st.collections() == []
+    assert used() == [conftest._ASIDE]
+    assert not [c for c in st.collections() if st[c].count({})]   # empty: an earlier test of this process may have left the collections
     Store(database=os.environ["NOVA_DATABASE_NAME"])
     assert used() == [conftest._ASIDE]                           # once, however often it is opened
 
