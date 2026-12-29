@@ -20,6 +20,7 @@ import re
 import threading
 
 from . import acting
+from . import any_record
 from . import definitions, gates, hooks, ids, remarks
 from . import defaults, expr, schema
 from . import reach as reachmod
@@ -1800,6 +1801,9 @@ class CatalogMixin:
                 if w["source"] == "signatures":
                     problems.append(f"widget {w['title'] or i + 1}: {schema.a_an(label)} is not a record work is about, so it "
                                     f"has no sign-offs of its own to show")
+                elif any_record.is_any(w):
+                    problems.append(f"widget {w['title'] or i + 1}: {schema.a_an(label)} is not a record work is about, so a widget "
+                                    f"of records of any type has none of its own to show: name one type, and say via")
                 elif w["source"] == "records" and not w.get("via"):
                     problems.append(f"widget {w['title'] or i + 1}: {schema.a_an(label)} is not a record work is about, so a "
                                     f"widget of records reaches them through a field that points at it: say via = "
@@ -1811,7 +1815,9 @@ class CatalogMixin:
             where = f"widget {w['title'] or i + 1}"
             worked = views_query.computed(self, w)  # its numbers worked out in the database: every path resolved
             hist = w["kind"] == "history"           # its own: every path resolved by views_history
-            if w["source"] in ("records", "signatures") and w["type"] and w["type"] not in types:
+            if any_record.is_any(w):
+                problems += any_record.problems(self, w, where)
+            elif w["source"] in ("records", "signatures") and w["type"] and w["type"] not in types:
                 problems.append(f"{where}: there is no record type {w['type']!r}")
             elif w["source"] == "records" and w["type"]:
                 rt = self.record_type(w["type"])

@@ -2319,7 +2319,7 @@ every kind of widget says the same of it, so a list, its number and its chart ag
 |---|---|
 | `kind` | `count` a number; `table`, `list`; `board` a column per value; `chart` a bar per value; `line` a number over time; `history` a count or total on each day of a window; `tree` an outline of a type with a parent; `timeline` records as bars over time; `links` places to go |
 | `source` | `records` (the default), `items`, `runs` or `signatures` |
-| `type` | the record type (for records: required; for sign-offs: those on that type, else on every type the reader may read) |
+| `type` | the record type (for records: required, and `"Record"` is records of any type, below; for sign-offs: those on that type, else on every type the reader may read) |
 | `where` | a condition over `record` (records) or `row` (the rest) |
 | `columns`, `sort`, `descending`, `limit` | a table's or list's columns (a column's heading is its `label`, else the field's own label, else its path in words), its order, and at most how many rows (25, up to 1000). A choice sorts in the order its field lists its values (a lifecycle's in the lifecycle's), never alphabetically; the rows with no value come last |
 | `edit` | `true`, for a table or list of records: a value is changed where it is read, by whoever may change it (see Change in place, below). Left out, the list only shows |
@@ -2534,6 +2534,49 @@ version was signed and what changed after it, as the record's Signatures tab doe
 Lines changed"; `Hub.signed_covers`). A chart or line of sign-offs counts
 them (`"group_by": "by"`, `"x": "at:month"`). The newest 5000 are read, and a record withheld from the reader as a
 whole is left out, with a note saying how many.
+
+### Records of any type: `Record`
+
+A number, a table or a list with `"type": "Record"` holds records of every type the reader may read (core contract 1.121):
+
+```json
+{
+  "widget": [
+    {
+      "kind": "table",
+      "title": "Changed this week",
+      "type": "Record",
+      "where": "record.type in ['Task', 'Document'] and record.state != 'done' and record.updated >= today - 7d",
+      "columns": ["title", "type", "state", "place", "updated"],
+      "sort": "updated",
+      "descending": true
+    }
+  ]
+}
+```
+
+Types share no field that is sure to mean the same in each, so it reads what every record has, by the names
+advanced search uses:
+
+| Name | Is | In a condition | Orders a list | A column |
+|---|---|---|---|---|
+| `title` | what the record is called | no | no | yes |
+| `type` | its type, by its label | `==`, `!=`, `in`; a type takes in those under it | yes | yes |
+| `state` | where it is in its own workflow, in that workflow's words | `==`, `!=`, `in`; by its name or its words, in any type that has it | no | yes |
+| `place` | the record it is kept in | no | no | yes |
+| `key` | its key | `==`, `!=`, `in` | yes | shown before the name |
+| `updated` | when it last changed | `==`, `!=`, `<`, `<=`, `>`, `>=`; a day is the whole of that day in the organization's time zone | yes | yes |
+
+With no `columns` it shows the name, the type and the status. Each row is read by its own type and opens its own record.
+A list with no `type` column says the type beside the name. Any other field, and what reads one (`via`, `measure`, `rows`,
+`order`, `sections`, `edit`), is refused when the view is saved: name the type for those.
+
+A record of a type the reader may not read, or out of their reach, is in no row and no number, and nothing says that it was
+left out. The same view may hold fewer records for one person than for another.
+In a view of one subject (`of`), it holds the records about that subject, whatever their type.
+
+The database finds, orders and counts the records, as it does for an advanced search and within the same time
+(`search_seconds`). A widget that takes longer says so in place of its rows.
 
 ### A history chart
 

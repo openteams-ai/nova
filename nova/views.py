@@ -46,6 +46,8 @@ own notes):
 - ``source``: ``items``, ``runs`` or ``records`` (``signatures``: sign-offs, below). Items and runs are of a ``workflow``;
   ``status`` is, for items, open claimed waiting held done cancelled, and for runs running completed cancelled; ``role``
   (items) limits them to work for that role.
+- ``type`` (records): the record type, with those under it; ``Record`` is records of any type (a number, a table or a list:
+  ``nova/any_record.py``), whose columns and condition read what every record has.
 - ``columns`` (a table): for items, ``record`` (the record the work walks, by its key and title), ``held_by`` (by name,
   else "anyone in" its role) and ``due_at`` (in the organization's zone); ``work`` is the step it is at. None given:
   work, record, held_by. For records, field paths or ``{"label", "path"}`` objects.
@@ -250,6 +252,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from . import acting
+from . import any_record
 from . import remarks
 from . import expr
 from . import schema
@@ -343,6 +346,8 @@ def shown_columns(w: dict) -> list[dict]:
     The first names the row and opens it."""
     if w.get("columns"):
         return w["columns"]
+    if any_record.is_any(w):
+        return any_record.COLUMNS
     return ITEM_COLUMNS if w.get("source") == "items" else [{"label": "Title", "path": "title"}]
 
 
@@ -2067,6 +2072,10 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             out.append({**w, **nothing, "groups": {}, "value": _value, "refused": True})
             continue
         w = seen.widget
+        if any_record.is_any(w):  # records of any type: found, ordered and counted in the database
+            out.append(any_record.compute(hub, member, w, ctx, seen))
+            hub.note_list(member, out[-1]["rows"], how="view", what=f"view:{view.id}")
+            continue
         recs: dict = {}
         if w["source"] == "signatures":
             rows, note, recs = signature_rows(hub, member, w, ctx)

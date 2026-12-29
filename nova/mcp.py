@@ -1252,7 +1252,7 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
 
 def _row(hub, w: dict, r: dict) -> dict:
     if w["source"] == "records":
-        rt = hub.record_type(w["type"])
+        rt = hub.record_type(r.get("resourceType") or "") or hub.record_type(w["type"])  # a widget may be of several types
         return _summary(hub, rt, r) if rt else {"ref": f"{w['type']}/{r.get('id')}"}
     if w["source"] == "items":
         return {k: r.get(k) for k in ("id", "title", "kind", "status", "role", "run_title", "record")}
