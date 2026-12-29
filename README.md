@@ -405,7 +405,10 @@ optional and off until you point Nova at a Collabora server; nothing about it is
   text and notes of the slides) and has no text for the older formats. `.docx`, OpenDocument, PDF and plain text are
   always read by Nova. A file over 25 MB is not sent, a conversion that takes over 60 seconds or fails is logged (the
   extension only) and the file is read by Nova when it can be, and a file that had no words is tried again after five
-  minutes.
+  minutes, or after an hour when it was the time that ran out (a stuck conversion holds up the files behind it). A file
+  whose words could not be read says so on its record, with **Try again**. A Word file that ends in a table is sent with
+  an empty paragraph after it, as Word writes one (Collabora's conversion to text never ends without it); the file Nova
+  keeps is not touched.
 - **Filling Word templates.** The same connection lists and fills the fill-in fields (content controls) of a `.docx`
   (`/cool/extract-document-structure`, `/cool/transform-document-structure`): document control's templates use it
   (`docs/dms.md`). Without Collabora set up, filling a template is refused in words.

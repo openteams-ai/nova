@@ -209,6 +209,7 @@ class RecordPages:
         R("POST", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/repin", self.post_repin)
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/files/(?P<blob>[0-9a-f]{64})", self.get_file)
         R("GET", r"/api/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/files/(?P<blob>[0-9a-f]{64})", self.get_file)
+        R("POST", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/files/(?P<blob>[0-9a-f]{64})/read", self.post_read_file)
         R("POST", r"/api/files/(?P<rtype>[A-Za-z][\w]*)", self.api_add_file)
         R("GET", r"/api/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/signatures", self.api_signatures)
         R("POST", r"/api/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/signatures", self.api_sign)
@@ -3505,7 +3506,7 @@ class RecordPages:
             for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with"))):
                 for a in (v if isinstance(v, list) else [v]):
                     if isinstance(a, dict) and re.fullmatch(r"[0-9a-f]{64}", str(a.get("blob") or "")):
-                        out.append(self._file_slot(rec, a))
+                        out.append(self._file_slot(rec, a) + self._unread_html(rec, a))
         if not out and waiting is not None and main is not None:
             who = (f'<p>{waiting}</p>' if waiting else
                    '<p class="muted">Whoever may edit it attaches the file with Attach, on the Details tab below.</p>'
@@ -3520,6 +3521,17 @@ class RecordPages:
         not edited)."""
         lc = rt.lifecycle
         return self.hub.may_write(me, rt.id) and not (lc and schema.first(rec, lc["path"]) in lc.get("locked", []))
+
+    def _unread_html(self, rec: dict, a: dict) -> str:
+        """Under a file whose words could not be read when they were last asked for: that, when, and Try again."""
+        note = self.hub.unread(a)
+        if not note:
+            return ""
+        at = (f"/records/{urllib.parse.quote(str(rec.get('resourceType', '')))}/{urllib.parse.quote(rec['id'])}"
+              f"/files/{a['blob']}/read")
+        return (f'<form method="post" action="{e(at)}" class="rec-file-unread"><p class="muted">Its words could not be read, so '
+                f"search and agents don't see them. Last tried {e(clock.shown(note['at'], self.hub.engine.zone()))}.</p>"
+                f'<button class="btn secondary small">Try again</button></form>')
 
     def _file_slot(self, rec: dict, a: dict) -> str:
         """One file of the record, shown (``files_html``)."""
@@ -5006,6 +5018,13 @@ class RecordPages:
         data, meta = self.hub.read_file(req["me"], f"{rtype}/{rid}", blob)
         data, meta = self.hub.mark_obsolete(f"{rtype}/{rid}", data, meta)   # out of use: marked OBSOLETE, as it is downloaded
         return file_response(data, meta)
+
+    def post_read_file(self, req, rtype, rid, blob):
+        """"Try again" on a file whose words could not be read: it is read now (at most a minute), and the record then
+        says so no longer, or when it was last tried."""
+        ref = f"{rtype}/{rid}"
+        self.hub.read_again(req["me"], ref, blob)
+        raise self._redirect(self.record_href(ref))
 
     def api_add_file(self, req, rtype):
         """The file is the request body; its name in ``X-Filename`` (URL-encoded) and its type in Content-Type.
