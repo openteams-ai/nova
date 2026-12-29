@@ -137,7 +137,7 @@ def test_a_director_deletes_nothing_in_a_private_space_that_does_not_list_them(f
     """The Delete lists widen no reach: the SBIR spaces are private and list the SBIR groups alone, so what is in them is not there
     for a director who holds none of those (a question for the owner, #231)."""
     emma, writer = director(firm), firm.member("priya")
-    space = firm.create_record(writer, "Space", {"name": "Kept apart (invented)", "private": True, "reach_roles": ["sbir-lead"]})
+    space = firm.create_record(writer, "Space", {**firm.space_defaults("Space"), "name": "Kept apart (invented)", "private": True, "reach_roles": ["sbir-lead"]})
     folder = firm.create_record(writer, "DocumentFolder", {"title": "Plans (invented)", "owned_by": {"reference": f"Space/{space['id']}"}})
     for ref in (f"DocumentFolder/{folder['id']}", f"Space/{space['id']}"):
         assert firm.kept_from(emma, ref)

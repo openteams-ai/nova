@@ -1036,7 +1036,7 @@ def upgrade_spaces(hub, actor):
         if "space" not in home:
             found = next((r for r in hub.records.search("Space", limit=None) if r.get("name") == SPACE_NAME), None)
             made = found or hub.create_record(actor, "Space", {
-                "name": SPACE_NAME, "description": "Every controlled document that was kept before spaces."})
+                **hub.space_defaults("Space"), "name": SPACE_NAME, "description": "Every controlled document that was kept before spaces."})
             home["space"] = f"Space/{made['id']}"
             home["made"] = [] if found else [home["space"]]
             home["folders"] = {r.get("title"): f"DocumentFolder/{r['id']}"

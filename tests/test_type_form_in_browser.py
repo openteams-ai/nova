@@ -78,7 +78,7 @@ def opened(hub, window=(1440, 1000)):   # wide enough that the tree beside the s
 
 def test_a_job_kept_in_a_space_or_under_another_job_is_made_in_the_form_and_dragged_back_to_the_space(hub):
     tree_org(hub)
-    space = hub.create_record(M(hub, "rana"), "Space", {"name": "Yard"})
+    space = hub.create_record(M(hub, "rana"), "Space", {**hub.space_defaults("Space"), "name": "Yard"})
     with opened(hub) as page:
         page.fill("t.id", "Job")
         page.fill("t.label", "Job")

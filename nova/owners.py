@@ -696,6 +696,16 @@ class OwnersMixin:
                     grew = True
         return kinds
 
+    def kept_in_spaces(self) -> dict[str, str]:
+        """The concrete types whose records some space holds, at any depth (``outline_kinds`` of every space type), each with its label,
+        in the order of the labels: those a space is set up with, so not one that only a workflow makes. Worked out once for the
+        definitions as they are: a specification's list of types is read from it with every reading of the types (``kept-types``)."""
+        def work():
+            types = self.record_types()
+            kept = {k for s in self.space_types() for k in self.outline_kinds(s) if not types[k].made_by}
+            return {t: types[t].label for t in sorted(kept, key=lambda t: types[t].label.casefold())}
+        return self._worked_out(("kept in spaces",), work)
+
     def side_tree_types(self) -> frozenset:
         """The types a side tree draws (``navigator``), so a record of one is moved by its row there: those in the tree of a type
         whose ``navigator`` names the tops, kept (at any depth) in one of its spaces where it has some."""

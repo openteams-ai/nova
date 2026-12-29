@@ -74,7 +74,7 @@ def test_start_lists_only_what_can_be_started_from_it_with_each_description_whol
 
 def test_a_space_that_takes_no_sbir_batch_is_not_offered_one_by_its_folders_plus(firm, web):
     priya = firm.member("priya")
-    manual = firm.create_record(priya, "Space", {"name": "Quality manual"})
+    manual = firm.create_record(priya, "Space", {**firm.space_defaults("Space"), "name": "Quality manual"})
     mref = f"Space/{manual['id']}"
     procedures = firm.create_record(priya, "DocumentFolder", {"title": "Procedures", "owned_by": {"reference": mref}})
     pref = f"DocumentFolder/{procedures['id']}"

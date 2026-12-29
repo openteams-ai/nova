@@ -90,8 +90,8 @@ def _build(tmp: Path) -> dict:
     # an earlier load linked the owner's name to one of the seed's people
     hub.db.members.set("rana", {"external_id": OWNER})
     hub.track.append(installer, "member.linked_at_seed", "member:rana", data={"tapas_id": OWNER})
-    policies = hub.create_record(rana, "Space", {"name": "Policies"})
-    private = hub.create_record(rana, "Space", {"name": "Private", "private": True, "people": ["jo", "rana"]})
+    policies = hub.create_record(rana, "Space", {**hub.space_defaults("Space"), "name": "Policies"})
+    private = hub.create_record(rana, "Space", {**hub.space_defaults("Space"), "name": "Private", "private": True, "people": ["jo", "rana"]})
 
     def make(who, title, where=policies, **more):
         return ref(doc(hub, who, title, where, ("Doc.pdf", real_pdf()), **more))

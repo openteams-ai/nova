@@ -66,7 +66,7 @@ class Walk:
             if r.get("name") == space_name:
                 return r
         return hub.create_record(self.approver, "Space", {
-            "name": space_name, "description": "Folders of documents loaded from a folder; each document is in its folder."})
+            **hub.space_defaults("Space"), "name": space_name, "description": "Folders of documents loaded from a folder; each document is in its folder."})
 
     def folder_of(self, space, parts: tuple[str, ...], made: dict) -> str | None:
         """The document folder of a folder (made with its parents, once), as a ref; None for the folder the load started in."""

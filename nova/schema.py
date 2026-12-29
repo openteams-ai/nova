@@ -4274,16 +4274,19 @@ def provided_problems(rt: RecordType, rec: dict, before: dict | None) -> list[st
     (its provider not there, or failing), it takes what it is given."""
     out = []
 
-    def values(r):
-        return [str(x) for v in (get(r, f["path"]) if r else []) for x in (v if isinstance(v, list) else [v])
-                if x not in (None, "")]
+    def values(r, c):
+        held = [x for v in (get(r, f["path"]) if r else []) for x in (v if isinstance(v, list) else [v])]
+        if c is not f:   # a table's column: its value in each row
+            held = [x.get(c["name"]) for x in held if isinstance(x, dict)]
+        return [str(x) for x in held if x not in (None, "")]
     for f in rt.fields:
-        if f["type"] != "choice" or not f.get("choices_from") or not f.get("choices"):
-            continue
-        had, offered = set(values(before)), [str(c) for c in f["choices"]]
-        for x in values(rec):
-            if x not in had and x not in offered:
-                out.append(f"{f['label']}: {x[:30]!r} is not one of {', '.join(offered)}")
+        for c in (f, *f.get("columns", ())):
+            if c["type"] != "choice" or not c.get("choices_from") or not c.get("choices"):
+                continue
+            had, offered = set(values(before, c)), [str(x) for x in c["choices"]]
+            for x in dict.fromkeys(values(rec, c)):
+                if x not in had and x not in offered:
+                    out.append(f"{c['label']}: {x[:30]!r} is not one of {', '.join(offered)}")
     return out
 
 

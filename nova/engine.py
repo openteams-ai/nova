@@ -1075,7 +1075,18 @@ def prov_groups(engine, run, step, member):
     return hub._row_once(("groups provided",), read)   # a request reads them once: every record write asks for its type
 
 
-CORE_PROVIDERS = {"free-slots": prov_free_slots, "members": prov_members, "groups": prov_groups}
+def prov_kept_types(engine, run, step, member):
+    """The types of record a space may hold, each by its label."""
+    return [{"value": t, "label": label} for t, label in engine.hub.kept_in_spaces().items()]
+
+
+def prov_kept_workflows(engine, run, step, member):
+    """The workflows a record in a space may follow, each by its title and the type it is about."""
+    return engine.hub.kept_workflows()
+
+
+CORE_PROVIDERS = {"free-slots": prov_free_slots, "members": prov_members, "groups": prov_groups, "kept-types": prov_kept_types,
+                  "kept-workflows": prov_kept_workflows}
 
 
 # urgent work first, then what is due soonest, then the oldest

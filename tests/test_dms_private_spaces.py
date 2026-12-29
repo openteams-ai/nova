@@ -37,7 +37,7 @@ def fill(hub, space) -> dict:
 
 
 def make_space(hub, name="Site plans", who="rana", **more) -> dict:
-    return hub.create_record(M(hub, who), "Space", {"name": name, **more})
+    return hub.create_record(M(hub, who), "Space", {**hub.space_defaults("Space"), "name": name, **more})
 
 
 def listed(hub, who) -> set[str]:

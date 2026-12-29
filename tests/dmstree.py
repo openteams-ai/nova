@@ -92,7 +92,7 @@ def build_dms(h) -> None:
 
 
 def space(h, name="Templates") -> dict:
-    return h.create_record(M(h, "rana"), "Space", {"name": name})
+    return h.create_record(M(h, "rana"), "Space", {**h.space_defaults("Space"), "name": name})
 
 
 def folder(h, who: str, title: str, owner) -> dict:

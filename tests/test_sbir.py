@@ -72,8 +72,8 @@ def firm_of(monkeypatch, pack=ORG):
             raise AssertionError(f"{exc}: {exc.problems}") from None
         h._create_member(h.member("priya"), {"id": "jacob", "kind": "person", "name": "Jacob Martin", "roles": []})   # holds nothing of it
         h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["sbir-review", "sbir-dossier", "sbir-fill"]}})
-        h.create_record(h.member("priya"), "Space", {"name": "SBIR Documents", "private": True, "reach_roles": ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]})   # the private space the SBIR records live in
-        home = h.create_record(h.member("priya"), "Space", {"name": COMPANY})   # an open space, with the company's own document
+        h.create_record(h.member("priya"), "Space", {**h.space_defaults("Space"), "name": "SBIR Documents", "private": True, "reach_roles": ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]})   # the private space the SBIR records live in
+        home = h.create_record(h.member("priya"), "Space", {**h.space_defaults("Space"), "name": COMPANY})   # an open space, with the company's own document
         make_doc(h, h.member("priya"), {"title": HANDBOOK, "words": "How the team works: weekly planning, review before release.",
                                         "keeper": "priya", "owned_by": {"reference": f"Space/{home['id']}"}})
     h = snapshot_hub("sbir:firm" if pack == ORG else f"sbir:firm:{Path(pack).name}", str(pack), build)
@@ -3085,7 +3085,7 @@ def test_a_member_without_an_sbir_role_sees_neither_the_space_nor_the_batch_nor_
 
 def test_a_private_space_of_another_kind_stays_private_to_the_sbir_roles(firm):
     """Owner decision D5 (2026-12-10): the SBIR roles reach the SBIR space because that space lists them, not every private space."""
-    quality = firm.create_record(firm.member("priya"), "Space", {"name": "Quality manual", "private": True, "people": ["jacob", "priya"]})
+    quality = firm.create_record(firm.member("priya"), "Space", {**firm.space_defaults("Space"), "name": "Quality manual", "private": True, "people": ["jacob", "priya"]})
     ref = ref_of("Space", quality)
     for who in ("daniel", "ethan", "chloe", AGENT):   # managers, SMEs and the analyst: no SBIR role is a key to it
         assert firm.reach(firm.member(who)).keeps_from(ref), who
@@ -3680,7 +3680,7 @@ def test_a_group_that_is_not_there_is_refused_on_a_space_in_words(firm):
     assert "Groups that may see it: there is no group 'sbir-wizard': choose from the groups the organization has" in got.value.problems
     assert not any("role" in p for p in got.value.problems)   # the hub's message and the groups provider's both say group
     with pytest.raises(Invalid) as got:
-        firm.create_record(priya, "Space", {"name": "Wizards", "private": True, "reach_roles": ["sbir-wizard"]})
+        firm.create_record(priya, "Space", {**firm.space_defaults("Space"), "name": "Wizards", "private": True, "reach_roles": ["sbir-wizard"]})
     assert any("there is no group 'sbir-wizard'" in p for p in got.value.problems)
     assert read(firm, ref)["reach_roles"] == SBIR_FOUR
     firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "director"]})   # a group the organization has is fine

@@ -439,7 +439,7 @@ def test_records_of_a_type_the_form_keeps_in_a_space_or_under_its_own_kind_are_m
     assert code == 303
     hub.approve(M(hub, "amara"), "type", "Chore", hub.definition_versions("type", "Chore")[0]["version"])
     assert moves_by_place(hub, hub.record_type("Chore"))
-    space = f"Space/{hub.create_record(me, 'Space', {'name': 'Yard'})['id']}"
+    space = f"Space/{hub.create_record(me, 'Space', {'name': 'Yard', **hub.space_defaults('Space')})['id']}"
     top = hub.create_record(me, "Chore", {"title": "Paint", "owned_by": {"reference": space}})
     low = hub.create_record(me, "Chore", {"title": "Sand", "owned_by": {"reference": f"Chore/{top['id']}"}})
     hub.place(me, f"Chore/{low['id']}", space)

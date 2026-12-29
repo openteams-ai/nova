@@ -93,7 +93,7 @@ def ensure_space(hub, actor, cfg: dict, owner: str = "", which: str = "space") -
     name = cfg[which]
     if re.fullmatch(r"[A-Z]+-\d+", name):
         raise ValueError(f"The SBIR {'template ' if templates else ''}space named under Settings, SBIR work, is {name!r}, a key that is not there: name the space by its name, or make it")
-    return hub.create_record(actor, "Space", {"name": name[:100], "description": TEMPLATES_SPACE_LINE if templates else SPACE_LINE, "private": True,
+    return hub.create_record(actor, "Space", {**hub.space_defaults("Space"), "name": name[:100], "description": TEMPLATES_SPACE_LINE if templates else SPACE_LINE, "private": True,
                                                       **({"reach_roles": roles} if hub.record_type("Space").field("reach_roles") else {}),
                                                       **({"holds_templates": True} if templates and hub.record_type("Space").field("holds_templates") else {})})
 

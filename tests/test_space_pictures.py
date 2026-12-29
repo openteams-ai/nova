@@ -40,7 +40,7 @@ class Spaces:
             self.make("Errand", by="amara", title=title, owned_by=at(space))
 
     def make(self, kind: str, *, by: str = "rana", **data) -> str:
-        r = self.hub.create_record(M(self.hub, by), kind, data)
+        r = self.hub.create_record(M(self.hub, by), kind, {**(self.hub.space_defaults(kind) if kind == "Space" else {}), **data})
         return f"{r['resourceType']}/{r['id']}"
 
     def picture(self, space: str, *, by: str = "rana", **more) -> str:

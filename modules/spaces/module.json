@@ -7,11 +7,15 @@
     "2: the type SpacePicture, a picture of what a space holds (#511)."
   ],
   "module": {
-    "requires_core": "1.172",
+    "requires_core": "1.176",
     "id": "spaces",
     "name": "Spaces",
-    "version": "2",
-    "changes": "A space holds pictures: charts and drawings of what is kept in it, each worked out for whoever looks.",
+    "version": "3",
+    "changes": [
+      "3: a space says how it works (#577), by a record specification (which types of record it offers) and a workflow specification (which workflow each follows), records that spaces share and a policy owner approves. A new space is not made without them: its form starts with Standard, which is every type on its usual workflow. A space made before is given Standard when this version is in force, so nothing changes for it.",
+      "2: a space holds pictures: charts and drawings of what is kept in it, each worked out for whoever looks.",
+      "1: spaces are a module of their own, which every organization has: a space is where work of any kind is kept, not documents alone."
+    ],
     "summary": "A space is what an organization keeps its work in: a project, a department, a manual. It may be private to the people it lists.",
     "shortcuts": ["Space"]
   },

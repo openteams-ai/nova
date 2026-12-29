@@ -29,6 +29,35 @@ place for all of them.
   taken off, sees nothing of it, and the open work they had there goes back to be given to someone else. A record moved into the space
   takes what it holds with it.
 
+## How a space works: its specifications
+
+A space is set up by **specifications**. Each says one thing about how a space works, and is a record of its own, so many spaces can
+share one, and two spaces can share one and differ in another:
+
+| Specification | It says |
+|---|---|
+| **Record specification** (`RecordSpecification`) | which types of record the space offers, and in which order: every type a space may hold, or only those listed |
+| **Workflow specification** (`WorkflowSpecification`) | which workflow each type of record follows in the space; a type it does not list follows its usual workflow |
+
+Every space has one of each: the form asks for them, and a space is not saved without them.
+
+> A space keeps them now, and what is offered in a space, and the workflow a new record there starts on, are still what the types say.
+> That spaces follow them is the next step of [#577](https://github.com/openteams-ai/nova/issues/577).
+
+- **Standard** is the specification of each kind that Nova brings: every type a space may hold, each on its usual workflow. It names no
+  types, so those of a module installed later are in it already. The form for a new space starts with it. A space made before there were
+  specifications was given it, so it works as it did.
+- **To make one**, open **Record specifications** or **Workflow specifications**, and choose **New**. Types and workflows are picked from
+  what the organization has. It is checked each time it is saved: a type is one a space may hold and is listed once; a type kept only in
+  records of another type (a comment on a boat) is listed with one that holds it; a workflow is in force, about that type, and fits its states.
+- **It counts once it is approved.** Send it for review; a policy owner who did not write it approves it. A change is a new version: the
+  spaces go on with the one in force until the change is approved, and then all of them have it. Only one in force can be chosen for a space.
+- **One that a space uses is not retired or deleted**: give its spaces another one first.
+- **Who chooses a space's specifications** is who may edit the space (the Edit list of `spaces`).
+
+Code that makes a space (an action, an upgrade, a script) gives it the standard ones: `hub.create_record(actor, "Space",
+{**hub.space_defaults("Space"), "name": "Harbour"})`.
+
 ## Pictures of what a space holds
 
 A `SpacePicture` (key `PIC`) is a chart or a drawing of what is kept in a space, in the outline beside the rest of it; the sidebar has no list

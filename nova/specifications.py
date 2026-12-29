@@ -1,9 +1,9 @@
 """Specifications: what a space is set up by, as records that spaces share (#577). Jira's schemes, as records.
 
-A specification says one thing about how a space works, for as many spaces as point at it: which types of record it offers, say, or
-which workflow each type follows in it. Each kind is a type of its own and a row of :data:`KINDS`, and a space points at
-one of each, so a space may share one and differ in another. A kind that is added is a row there and a field on the space's type:
-nothing else here names one, and :func:`keep` gives it to the spaces there are.
+A specification says one thing about how a space works, for as many spaces as point at it: which types of record it offers (a
+``RecordSpecification``), which workflow each type follows in it (a ``WorkflowSpecification``). Each kind is a type of its own and a row
+of :data:`KINDS`, and a space points at one of each, so a space may share one and differ in another. A kind that is added is a row there
+and a field on the space's type: nothing else here names one, and :func:`keep` gives it to the spaces there are.
 
 * **Which one a space uses** is answered in one place: :func:`followed`, for a space, for a record kept anywhere in one
   (:func:`space_of`), and for a record in no space, which follows the kind's default (:func:`default`). What that one says now is
@@ -15,8 +15,9 @@ nothing else here names one, and :func:`keep` gives it to the spaces there are.
   core finds them by what they point at, never by their name. Only one in force is chosen, and one a space uses is not retired
   or deleted.
 * **Standard** (:data:`STANDARD`) is Nova's own first one of each kind. It says that a space works as the organization works without
-  any. A space made before there were specifications of the kind is given it (:func:`keep`), so nothing changes for it, and the form
-  for a new space starts with it.
+  any: every type a space may hold, each on its usual workflow. A space made before there were specifications of the kind is given it
+  (:func:`keep`), so nothing changes for it, and the form for a new space starts with it. It says so by rule and lists no types, so a
+  module that is installed later is in it already.
 
 The types are Nova's own, made once a type of spaces points at one (:func:`keep`).
 """
@@ -31,12 +32,15 @@ SCHEME = "specifications"
 OPEN = approved.opened(SCHEME)
 APPROVED = "I approve this specification for the spaces that use it"
 STANDARD = "standard"   # the id of Nova's own first one of each kind
+EVERY, LISTED = "every", "listed"
+MAX_ROWS = 200
 
 
 @dataclass(frozen=True)
 class Kind:
     """A kind of specification. ``keys``: what its records are keyed by, the first no other type here has. ``fields``: what one says,
-    beside its name and what it is for. ``problems``: what is wrong with one as it would be written, in words. ``standard``: what Nova's own first one says, worked out when it is made (``standard(hub)``)."""
+    beside its name and what it is for. ``problems``: what is wrong with one as it would be written, in words. ``standard``: what
+    Nova's own first one says, worked out when it is made (``standard(hub)``)."""
     type: str
     keys: tuple[str, ...]
     label: str
@@ -63,7 +67,76 @@ class Kind:
         })
 
 
-KINDS: dict[str, Kind] = {}   # by the id of its type
+# ------------------------------------------------------------------------------------------------ what each kind says
+def _rows(rec: dict, name: str) -> list[dict]:
+    return [r for r in rec.get(name) or [] if isinstance(r, dict) and r.get("type")]
+
+
+def _twice(hub, rows: list[dict]) -> list[str]:
+    ids = [r["type"] for r in rows]
+    return [f"{label(hub, t)} is listed twice" for t in dict.fromkeys(ids) if ids.count(t) > 1]
+
+
+def label(hub, tid: str) -> str:
+    rt = hub.record_type(tid)
+    return rt.label if rt is not None else tid
+
+
+def _records_problems(hub, rec: dict) -> list[str]:
+    """Each type is one a space may hold, and each can be kept somewhere: right in a space, or in a record of a type that is offered."""
+    rows = _rows(rec, "types")
+    out, kept = _twice(hub, rows), set(hub.kept_in_spaces())
+    out += [f"{label(hub, r['type'])} is not a type of record a space may hold" for r in rows if r["type"] not in kept]
+    if rec.get("offers") != LISTED or out:
+        return out
+    if not rows:
+        return ["say which types a space offers: list one at least"]
+    spaces, listed = hub.space_types(), [r["type"] for r in rows]
+    placed = {t for t in listed if _held_by(hub, t, spaces)}
+    while more := {t for t in listed if t not in placed and _held_by(hub, t, placed)}:
+        placed |= more
+    for t in listed:
+        if t not in placed:
+            homes = [x for x in hub.concrete(hub.record_type(t).owner["target"]) if x in kept and x != t]
+            out.append(f"{label(hub, t)} is kept in {schema.a_an(schema.mid_sentence(' or '.join(label(hub, x) for x in homes)))}, "
+                       f"which it does not list: list that too, or leave {label(hub, t)} out")
+    return out
+
+
+def _held_by(hub, tid: str, holders) -> bool:
+    return any(hub.is_a(h, x) for h in holders for x in hub.record_type(tid).owner["target"])
+
+
+def _workflows_problems(hub, rec: dict) -> list[str]:
+    """Each row gives a type a space may hold a workflow in force that is about that type and fits it, as the type's own does."""
+    rows = _rows(rec, "workflows")
+    out, kept = _twice(hub, rows), set(hub.kept_in_spaces())
+    for r in rows:
+        t, wid = r["type"], r.get("workflow")
+        if t not in kept:
+            out.append(f"{label(hub, t)} is not a type of record a space may hold")
+        elif schema.scope_of(hub.record_type(t)):
+            out.append(f"{label(hub, t)} takes its workflow from the record that owns it, so a specification does not say one for it")
+        else:
+            out += [f"{label(hub, t)}: {p}" for p in hub.other_workflow_problems(t, wid)]
+    return out
+
+
+KINDS: dict[str, Kind] = {k.type: k for k in (
+    Kind("RecordSpecification", ("RSPEC", "RSPC", "RSPX"), "Record specification", "Which types of record a space offers.", (
+        {"name": "offers", "type": "choice", "label": "Offers", "required": True, "choices": [EVERY, LISTED], "default": LISTED,
+         "labels": {EVERY: "Every type a space may hold", LISTED: "Only the types listed"}},
+        {"name": "types", "type": "table", "label": "Types", "max_rows": MAX_ROWS,
+         "help": "in the order they are offered; where it offers every type, those listed come first",
+         "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True}]},
+    ), _records_problems, lambda hub: {"about": "Every type of record a space may hold.", "offers": EVERY}, 920),
+    Kind("WorkflowSpecification", ("WSPEC", "WSPC", "WSPX"), "Workflow specification", "Which workflow each type of record follows in a space.", (
+        {"name": "workflows", "type": "table", "label": "Workflows", "max_rows": MAX_ROWS,
+         "help": "a type that is not listed follows its usual workflow",
+         "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True},
+                    {"name": "workflow", "type": "choice", "label": "Workflow", "choices_from": "kept-workflows", "required": True}]},
+    ), _workflows_problems, lambda hub: {"about": "Every type of record on its usual workflow."}, 921),
+)}
 
 
 # ------------------------------------------------------------------------------------------------ a space and its specifications

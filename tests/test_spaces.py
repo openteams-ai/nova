@@ -24,7 +24,7 @@ def test_an_organization_that_requires_no_module_has_spaces_and_says_who_makes_o
     assert hub.space_types() == ["Space"] and hub.outline_kinds("Space") == ["SpacePicture"]
     assert hub.may_read(M(hub, "liam"), "Space") and not hub.allowed(M(hub, "liam"), "create", ("type", "Space"))   # by its lists
     hub.authz.write([("group:document-controller", "member", member_ref("rana"))])
-    made = hub.create_record(M(hub, "rana"), "Space", {"name": "Spring open house", "description": "What we plan for it."})
+    made = hub.create_record(M(hub, "rana"), "Space", {**hub.space_defaults("Space"), "name": "Spring open house", "description": "What we plan for it."})
     assert hub.key_of(f"Space/{made['id']}") == "SPACE-1"
     assert [n["rec"]["name"] for n in hub.outline(M(hub, "liam"), "Space")] == ["Spring open house"]
     page = _get(hub, "liam", "/records/Space")

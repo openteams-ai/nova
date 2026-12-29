@@ -59,8 +59,8 @@ def install_with_people(hub, name: str = NAME):
 def spaces(h) -> str:
     """The private records space and the open one with one ordinary document in it: the open space's ref."""
     priya = h.member("priya")
-    home = h.create_record(priya, "Space", {"name": COMPANY})   # made first: a document with no place goes here
-    h.create_record(priya, "Space", {"name": SECRET, "private": True, "reach_roles": [LEAD, MANAGER, MEMBER, AGENT]})
+    home = h.create_record(priya, "Space", {**h.space_defaults("Space"), "name": COMPANY})   # made first: a document with no place goes here
+    h.create_record(priya, "Space", {**h.space_defaults("Space"), "name": SECRET, "private": True, "reach_roles": [LEAD, MANAGER, MEMBER, AGENT]})
     make_doc(h, priya, {"title": HANDBOOK, "words": "How the team works: weekly planning, review before release.",
                         "keeper": "priya", "owned_by": {"reference": f"Space/{home['id']}"}})
     return f"Space/{home['id']}"

@@ -373,7 +373,7 @@ def forget(hub, *refs):
 
 def test_records_from_before_are_given_whoever_they_name_or_made_them_or_has_what_is_above(tree):
     h = tree
-    where = h.create_record(M(h, "amara"), "Space", {"name": "Manual"})
+    where = h.create_record(M(h, "amara"), "Space", {**h.space_defaults("Space"), "name": "Manual"})
     top = h.create_record(NOVA, "DocumentFolder", {"title": "One", "owned_by": ref(where)})
     deep = h.create_record(NOVA, "DocumentFolder", {"title": "Two", "owned_by": ref(top), "parent": ref(top)})
     named = doc(h, "sam", "Hand washing", where, keeper="liam")

@@ -13,7 +13,7 @@ import old_spaces
 from builders import sbir as ob
 from conftest import M, workshop_overlay
 from dmstree import doc, folder, ref
-from nova import drawings, pictures, remarks
+from nova import drawings, pictures, remarks, schema, specifications
 from nova import pack as packmod
 from nova.hub import Denied, Hub, member_ref
 from sbir_people import add_people
@@ -53,6 +53,27 @@ def organization(tmp_path, overlay, then=None):
     return Hub(tmp_path / "state")
 
 
+def as_was(said):
+    """What is said of records, without the one thing the upgrade gives a space: Nova's standard specifications (#577), any other of which
+    would still be here, and the version that gave it them."""
+    if isinstance(said, list):
+        return [as_was(x) for x in said]
+    if not isinstance(said, dict):
+        return said
+    space = str(said.get("resourceType")).endswith("Space")
+    return {k: as_was(v) for k, v in said.items() if not space or k != "meta" and v not in STANDARD}
+
+
+STANDARD = [{"reference": f"{k}/{specifications.STANDARD}"} for k in specifications.KINDS]
+
+
+def standard(h) -> bool:
+    """Whether every space is set up by the standard specification of each kind."""
+    rt = h.record_type("Space")
+    return all(specifications.named(rt, s, k) == schema.ref_of(v) for s in h.records.search("Space", limit=None)
+               for k, v in zip(specifications.KINDS, STANDARD))
+
+
 def seen(h, spaces: str) -> str:
     """What each member sees of what document control keeps, and what a list and the tree of the spaces give them, as text."""
     out = {}
@@ -63,7 +84,7 @@ def seen(h, spaces: str) -> str:
             except Denied as no:
                 out[f"{m['id']} {t}"] = str(no)
         out[f"{m['id']} outline"] = h.outline(m, spaces)
-    return json.dumps(out, default=str)
+    return json.dumps(as_was(out), default=str)
 
 
 def might(h) -> dict:
@@ -76,6 +97,16 @@ def might(h) -> dict:
         out[who] = [a for a in may if not a.startswith(("type:SpacePicture:", "type:Drawing:"))]
     h.authz.delete([t for t in h.authz.read(relation="member") if t[2].startswith("member:probe:")])
     return out
+
+
+def but_specifications(h, may: dict) -> dict:
+    """``might`` without the types the upgrade brings, the specifications (#577), of which it is said here who has them: every person reads
+    and writes one, for what makes it count is its approval, and no agent and no service does."""
+    of_one = lambda x: x.split(":")[1] in specifications.KINDS   # noqa: E731
+    for who, x in may.items():
+        person = who.startswith("probe:") or h.member(who)["kind"] == "person"
+        assert {y for y in x if of_one(y)} == {f"type:{k}:{a}" for k in specifications.KINDS for a in ("view", "create", "edit", "move") if person}, who
+    return {who: [y for y in x if not of_one(y)] for who, x in may.items()}
 
 
 def called_now(text: str) -> str:
@@ -129,15 +160,15 @@ def test_the_document_spaces_are_spaces_where_they_are_and_everyone_sees_what_th
 
     h = Hub(tmp_path / "state")
     assert h.pack_problem is None and h.module_problems == {} and h.verify()["problems"] == [] and h.scope_problems() == []
-    assert seen(h, "Space") == called_now(was)
+    assert seen(h, "Space") == called_now(was) and standard(h)
     now = [r.replace("DocumentSpace/", "Space/") for r in every]
     assert [h.key_of(r) for r in now] == keys and not h.db.records.exists({"type": "DocumentSpace"})
-    assert {who: sorted(x) for who, x in json.loads(called_now(could)).items()} == might(h)
+    assert {who: sorted(x) for who, x in json.loads(called_now(could)).items()} == but_specifications(h, might(h))
     board = [r.replace("DocumentSpace/", "Space/") for r in refs["Board papers"].values()]
     if not private:   # it can be marked private from now on, and is so at once
         h.update_record(M(h, "rana"), board[0], {"private": True, "people": ["rana", "liam"], "reach_roles": ["workshop-billing"]})
     assert [sees(h, who, board) for who in ("rana", "liam", "sam", "amara", "noor")] == [True, True, True, False, False]
-    assert h.key_of(ref(h.create_record(M(h, "rana"), "Space", {"name": "New"}))) == "SPACE-1"
+    assert h.key_of(ref(h.create_record(M(h, "rana"), "Space", {**h.space_defaults("Space"), "name": "New"}))) == "SPACE-1"
     for p in out["proposed"]:   # what the other types say of spaces waits for a second policy owner, as any changed definition
         if p["kind"] == "workflow":
             h.approve_workflow(M(h, "amara"), p["id"], p["version"])
@@ -203,7 +234,7 @@ def test_pictures_of_the_organization_s_own_go_on_drawing_what_they_drew(tmp_pat
         assert drawn(hub, kind) == json.loads(called_now(json.dumps(was)))
         assert hub.verify()["problems"] == [] and hub.scope_problems() == []
     assert hub.pack_problem is None and hub.module_problems == {}
-    assert {who: sorted(x) for who, x in json.loads(called_now(could)).items()} == might(h)
+    assert {who: sorted(x) for who, x in json.loads(called_now(could)).items()} == but_specifications(h, might(h))
 
 
 def test_an_sbir_organization_goes_on_with_its_batch_in_its_private_space(tmp_path, nova):
@@ -228,9 +259,9 @@ def test_an_sbir_organization_goes_on_with_its_batch_in_its_private_space(tmp_pa
 
     h = at_work(Hub(tmp_path / "state"))
     assert h.module_version("sbir") == packmod.load_module("sbir", run_code=False).version and h.verify()["problems"] == []
-    assert seen(h, "Space") == called_now(was)
-    assert {who: sorted(x) for who, x in json.loads(called_now(could)).items()} == might(h)
-    bare = lambda s: {k: v for k, v in s.items() if k not in ("meta", "resourceType")}   # noqa: E731
+    assert seen(h, "Space") == called_now(was) and standard(h)
+    assert {who: sorted(x) for who, x in json.loads(called_now(could)).items()} == but_specifications(h, might(h))
+    bare = lambda s: {k: v for k, v in as_was(s).items() if k not in ("meta", "resourceType")}   # noqa: E731
     assert {s["name"]: bare(s) for s in h.records.search("Space", limit=None)} == {n: bare(s) for n, s in spaces.items()}
     assert {x["id"]: x["step_id"] for x in h.db.items.find({"run_id": run["id"], "status": "open"})} == at and at
     h.engine._now = datetime(2027, 1, 1, 9, 0)

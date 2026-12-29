@@ -13,7 +13,7 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
 def _space(hub, name="Manual"):
-    return hub.create_record(M(hub, "rana"), "Space", {"name": name})
+    return hub.create_record(M(hub, "rana"), "Space", {**hub.space_defaults("Space"), "name": name})
 
 
 def _folder(hub, actor, title, owner, parent=None):
@@ -108,7 +108,7 @@ def test_controllers_make_spaces_and_writers_make_folders_and_nobody_else_makes_
     hub.set_roles(rana, "sam", sam["roles"] + ["document-author"])    # an author who is no controller
     sam = M(hub, "sam")
     with pytest.raises(Denied):
-        hub.create_record(sam, "Space", {"name": "Mine"})
+        hub.create_record(sam, "Space", {**hub.space_defaults("Space"), "name": "Mine"})
     space = _space(hub)
     sref = f"Space/{space['id']}"
     with pytest.raises(Denied):    # nor renames one
@@ -124,7 +124,7 @@ def test_controllers_make_spaces_and_writers_make_folders_and_nobody_else_makes_
     with pytest.raises(Denied):
         hub.create_record(liam, "DocumentFolder", {"title": "Mine", "owned_by": {"reference": sref}})
     with pytest.raises(Denied):
-        hub.create_record(liam, "Space", {"name": "Mine"})
+        hub.create_record(liam, "Space", {**hub.space_defaults("Space"), "name": "Mine"})
     assert hub.may_read(liam, "Space")      # everyone reads where documents are kept
 
 

@@ -79,7 +79,7 @@ def test_a_folder_and_a_space_say_what_they_hold(dms, server):
     assert "Technical volume" in holds and "Cost volume" not in holds    # not what is in another folder
     space_page = _page(server, h, "sam", t["where"])
     assert "<h2 id='contents-h'>Contents " in space_page and "Proposal pack" in space_page
-    empty = h.create_record(h.member("rana"), "Space", {"name": "Empty shelf"})
+    empty = h.create_record(h.member("rana"), "Space", {**h.space_defaults("Space"), "name": "Empty shelf"})
     assert "Nothing in it yet." in _page(server, h, "sam", f"Space/{empty['id']}")
 
 

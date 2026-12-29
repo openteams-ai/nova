@@ -35,6 +35,7 @@ def modules(root: Path, *, private: bool = True) -> Path:
     said = remarks.raw((now / "spaces" / "types" / "Space.json").read_text())
     said = {**said, "id": "DocumentSpace", "key": "DSPACE", "label": "Document space", "plural": "Document spaces", "scheme": "document-spaces"}
     del said["space"]
+    said["field"] = [f for f in said["field"] if not f["name"].endswith("_specification")]   # (none before spaces were set up by any, #577)
     if not private:
         del said["members"], said["check"]
         said["field"] = [f for f in said["field"] if f["name"] in ("name", "description")]

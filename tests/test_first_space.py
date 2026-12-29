@@ -66,7 +66,7 @@ def test_the_first_owner_however_made_is_in_every_group_a_person_may_be_in_and_m
     told = hub.db.events.find_one({"action": "member.owner_first"})
     assert told["actor_kind"] == "installer" and sorted(told["data"]["roles"]) == EVERY_GROUP
     assert hub.records.search("Space", limit=None) == []
-    space = hub.create_record(owner, "Space", {"name": "Field manual"})
+    space = hub.create_record(owner, "Space", {**hub.space_defaults("Space"), "name": "Field manual"})
     assert hub.records.read("Space", space["id"])["name"] == "Field manual"
     with pytest.raises(Denied, match="nobody changes their own groups"):   # as ever: they were put there, and can't do it themselves
         hub.set_roles(owner, owner["id"], ["director"])
@@ -149,7 +149,7 @@ def test_whoever_may_make_a_space_sees_the_button_and_what_one_is_for_in_the_con
         said = content(page(org, "cara", path))
         assert "<p>No spaces yet.</p>" in said and SUMMARY in said and NEW in said, path
         assert "Only the" not in said and "Pick something" not in said and "New document folder" not in said, path
-    org.create_record(org.member("cara"), "Space", {"name": "Field manual"})
+    org.create_record(org.member("cara"), "Space", {**org.space_defaults("Space"), "name": "Field manual"})
     said = content(page(org, "cara"))   # with one in it the page is as it was
     assert "Pick something in the tree." in said and NEW not in said and SUMMARY not in said
 
@@ -201,7 +201,7 @@ def test_spaces_that_are_private_to_others_read_exactly_as_none(org):
     paths = ("/records/Space", "/records/DocumentFolder")
     before = {(who, p): drawn(who, p) for who in ("noor", "maya") for p in paths}
     cara = org.member("cara")
-    space = org.create_record(cara, "Space", {"name": "Salvage plans", "private": True, "people": ["cara"]})
+    space = org.create_record(cara, "Space", {**org.space_defaults("Space"), "name": "Salvage plans", "private": True, "people": ["cara"]})
     owner = {"reference": f"Space/{space['id']}"}
     org.create_record(cara, "DocumentFolder", {"title": "Wrecks", "owned_by": owner})
     assert "Salvage plans" in page(org, "cara") and "Pick something in the tree." in page(org, "cara")
@@ -217,7 +217,7 @@ def test_someone_who_reads_spaces_but_not_what_is_kept_in_them_is_told_the_same(
     assert f"{WHO} To be put in the group, ask " in content(page(org, "noor"))
     html = page(org, "cara")
     assert SUMMARY in content(html) and html.count(NEW) == 1 and NEW in content(html)   # not a second one at the top of the page
-    org.create_record(org.member("cara"), "Space", {"name": "Field manual"})
+    org.create_record(org.member("cara"), "Space", {**org.space_defaults("Space"), "name": "Field manual"})
     html = page(org, "cara")
     assert html.count(NEW) == 1 and "tree-empty" not in html   # with one there, the button is at the top as before
 

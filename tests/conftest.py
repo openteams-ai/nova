@@ -961,7 +961,7 @@ def a_document_space(hub) -> str:
     if found:
         return f"Space/{found[0]['id']}"
     made = hub.create_record({"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}, "Space",
-                             {"name": "Controlled documents"})
+                             {**hub.space_defaults("Space"), "name": "Controlled documents"})
     return f"Space/{made['id']}"
 
 

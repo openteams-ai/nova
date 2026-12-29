@@ -121,7 +121,7 @@ def test_a_place_typed_by_its_path_is_found_when_there_are_too_many_to_list(tree
 
 def test_a_place_the_person_may_not_read_is_neither_offered_nor_named(tree, server):
     h, at = tree
-    shut = ref(h.create_record(M(h, "rana"), "Space", {"name": "Vault", "private": True, "people": ["rana"]}))
+    shut = ref(h.create_record(M(h, "rana"), "Space", {**h.space_defaults("Space"), "name": "Vault", "private": True, "people": ["rana"]}))
     inside = ref(errand(h, "Count the silver", shut))
     page = form(server, h, "/records/Errand/new", "sam")
     got = options(page, "owned_by")

@@ -688,7 +688,7 @@ def test_update_does_not_take_a_place_and_move_to_place_moves_with_no_new_versio
     assert set(jo["move_to_place"]["inputSchema"]["required"]) == {"ref", "to"}
     one = a_document_space(hub)
     two = hub.create_record({"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}, "Space",
-                            {"name": "Second"})
+                            {**hub.space_defaults("Space"), "name": "Second"})
     made = call(hub, "dms", "jo", "create_document", {"title": "Hand hygiene", "owned_by": one})["structuredContent"]
     version = made["version"]
     asked = call(hub, "dms", "jo", "update_document", {"id": made["ref"].split("/")[1], "version": version, "owned_by": f"Space/{two['id']}"})

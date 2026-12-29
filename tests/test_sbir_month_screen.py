@@ -246,7 +246,7 @@ def test_a_withdrawn_submission_says_why_in_grey_and_leaves_the_page_a_month_aft
 # -------------------------------------------------------------------------------------------------------- who sees what
 def apart(h, *refs):
     """The records moved to another private space, which only Daniel is in."""
-    home = h.create_record(h.member("priya"), "Space", {"name": "Management only", "private": True, "people": ["daniel", "priya"]})
+    home = h.create_record(h.member("priya"), "Space", {**h.space_defaults("Space"), "name": "Management only", "private": True, "people": ["daniel", "priya"]})
     for ref in refs:
         h.place(h.member("priya"), ref, f"Space/{home['id']}")
 

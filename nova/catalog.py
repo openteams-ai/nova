@@ -590,6 +590,8 @@ class CatalogMixin:
             if rt is None and version is None and tid in self.type_renames():
                 return self.record_type(self.type_renames()[tid])  # a module renamed it: what still says the old id means this
             return rt
+        if self._choices_asked():   # read without its lists, for a provider that is working one out: not what the request goes on with
+            return read()
         return self._row_once(("record type", tid, version), read)   # a page asks for the same type many times: once a request
 
     def _record_type_of(self, tid: str, version: int | None, row: dict | None, ever_defined):
@@ -621,7 +623,7 @@ class CatalogMixin:
         choices a provider gives. ``row``: the stored version it was read from (None: text that is not stored)."""
         if rt.workflow and rt.lifecycle:
             rt = self._with_workflow_moves(rt, row)
-        if any(f.get("choices_from") for f in rt.fields):
+        if any(c.get("choices_from") for f in rt.fields for c in (f, *f.get("columns", ()))):
             rt = self._with_provided_choices(rt)
         return self._asking(rt)
 
@@ -981,34 +983,48 @@ class CatalogMixin:
         return merged
 
     def _with_provided_choices(self, rt):
-        """A choice field whose choices a provider of the pack's gives (``choices_from``): its choices and their words
+        """A choice field, or a table's column, whose choices a provider of the pack's gives (``choices_from``): its choices and their words
         are the provider's list (``[{value, label}]``) as the organization has it now, asked with no run, step or member.
         So a form offers them, a new value outside them is refused (``schema.provided_problems``: one kept from before
         stays), and every page says a value by its words. A provider that is not there (its code not running) or
-        fails gives none: the field then takes what it is given, and the log says why."""
+        fails gives none: the field then takes what it is given, and the log says why.
+        A provider may read the types itself (which of them a space may hold): it is given them without their lists, for a list that is
+        being worked out is not asked for again in the middle of it. That would never end, and the ``except`` below would hide it."""
         import copy
-        got = {}
-        for f in rt.fields:
-            name = f.get("choices_from")
-            if not name:
-                continue
+        if self._choices_asked():
+            return rt
+        got, asking = {}, self.__dict__.setdefault("_asking_choices", threading.local())
+        for name in dict.fromkeys(c["choices_from"] for f in rt.fields for c in (f, *f.get("columns", ())) if c.get("choices_from")):
             from .engine import CORE_PROVIDERS
             fn = CORE_PROVIDERS.get(name) or (self.pack.providers if self.pack else {}).get(name)
             engine = getattr(self, "engine", None)  # not yet, while the hub is being made: none for now
+            asking.now = True
             try:
                 items = list(fn(engine, {}, None, None) or []) if fn and engine is not None else []
             except Exception as exc:  # noqa: BLE001 - a page never fails on it
-                logging.getLogger(__name__).warning("%s: %s: provider %r failed: %s", rt.id, f["name"], name, exc)
+                logging.getLogger(__name__).warning("%s: provider %r failed: %s", rt.id, name, exc)
                 items = []
-            got[f["name"]] = tuple((str(c["value"]), str(c.get("label") or c["value"])) if isinstance(c, dict)
-                                   else (str(c), str(c)) for c in items if c not in (None, ""))
+            finally:
+                asking.now = False
+            got[name] = tuple((str(c["value"]), str(c.get("label") or c["value"])) if isinstance(c, dict)
+                              else (str(c), str(c)) for c in items if c not in (None, ""))
+
+        def given(f):
+            if f.get("columns"):
+                return {**f, "columns": [given(c) for c in f["columns"]]}
+            if not f.get("choices_from"):
+                return f
+            offered = got[f["choices_from"]]
+            return {**f, "choices": [v for v, _ in offered], "labels": {v: w for v, w in offered if w != v}}
         def work():  # the type it was made from is kept beside it: its id is never another's
             merged = copy.copy(rt)
-            merged.fields = [{**f, "choices": [v for v, _ in got[f["name"]]],
-                              "labels": {v: w for v, w in got[f["name"]] if w != v}} if f["name"] in got else f
-                             for f in rt.fields]
+            merged.fields = [given(f) for f in rt.fields]
             return rt, merged
         return self._worked_out(("type+choices", id(rt), tuple(sorted(got.items()))), work)[1]
+
+    def _choices_asked(self) -> bool:
+        """Whether a provider is working a list of choices out in this thread now (``_with_provided_choices``)."""
+        return getattr(self.__dict__.get("_asking_choices"), "now", False)
 
     def record_type_for_reading(self, tid: str) -> schema.RecordType | None:
         """The type to read a record by: the active one, else the last version before it was retired."""
@@ -1523,9 +1539,10 @@ class CatalogMixin:
             if [r for r in (f.get("change_by") or {}).get("roles", []) if r not in roles]:
                 problems.append(f"field {f['name']}: change_by: there is no group "
                                 f"{', '.join(repr(r) for r in f['change_by']['roles'] if r not in roles)}")
-            name = f.get("choices_from")
             from .engine import CORE_PROVIDERS
-            if name and self.pack and name not in self.pack.providers and name not in CORE_PROVIDERS:
+            for name in [c["choices_from"] for c in (f, *f.get("columns", ())) if c.get("choices_from")]:
+                if not self.pack or name in self.pack.providers or name in CORE_PROVIDERS:
+                    continue
                 problems.append(f"field {f['name']}: choices_from: there is no provider {name!r} (a pack's pack.py "
                                 f"PROVIDERS: {', '.join(sorted(self.pack.providers)) or 'none'})")
         known = self.type_ids() | {rt.id} | self.member_types() | set(schema.bases()) | {schema.ROOT, DRAWING_TYPE, *specifications.KINDS}   # (the last are made once a type points at one)
@@ -1733,6 +1750,45 @@ class CatalogMixin:
         return [f"workflow {wf.id} {p}: add the state to the type first, or in the same change"
                 for p in self.stray_states(rt, wf)]
 
+    def _unlike(self, rt, wf) -> list[str]:
+        """Why a workflow cannot walk the records of a type that names another one, each as what follows "the workflow X": it is about
+        another type, is not written as states and edges, or its states are not the type's. ``rt``: the type as written."""
+        shape = getattr(wf, "shape", None) or {}
+        if not wf.record or not rt.is_a(wf.record):
+            return [f"is about {wf.record or 'nothing'}, not {rt.id}"]
+        if not shape.get("states"):
+            return ["is not written as states and edges"]
+        start, first = (shape.get("start") or {}).get("to"), (rt.lifecycle or {}).get("initial")
+        return self.stray_states(rt, wf) + ([] if start == first else [
+            f"starts a record in {start!r}, where {schema.a_an(schema.mid_sentence(rt.label))} starts in {first!r}"])
+
+    def other_workflow_problems(self, tid: str, wid: str | None) -> list[str]:
+        """What is wrong with giving records of the type ``tid`` the workflow ``wid`` in place of the one the type names, in words: it is
+        in force and about the type, its states are the type's and it starts where the type starts, and it fits the type as the type's
+        own does (``lifecycle_fit``)."""
+        rt = self._def_get("type", tid)   # as written, without its own workflow's moves
+        if rt is None or not rt.lifecycle:
+            return ["its records have no states for a workflow to move them through"]
+        wf = self._active_workflow(wid) if wid else None
+        if wf is None:
+            return [f"there is no workflow {wid!r} in force" if wid else "say which workflow it follows"]
+        return [f"the workflow {wf.title} {p}" for p in self._unlike(rt, wf)] or \
+            [f"the workflow {wf.title}: {p}" for p in lifecycle_fit(rt, wf)]
+
+    def kept_workflows(self) -> list[dict]:
+        """The workflows a record in a space may follow, as choices (``{value, label}``): each in force that some type kept in a space
+        could name as its own, said with the type it is about."""
+        def work():
+            out = []
+            for wid in sorted(self.db.workflow_versions.distinct("workflow_id", {"status": "active"})):
+                wf = self._active_workflow(wid)
+                if wf is not None and wf.record and any(self.is_a(t, wf.record) and not self.other_workflow_problems(t, wid)
+                                                        for t in self.kept_in_spaces()):
+                    about = self.record_type(wf.record)
+                    out.append({"value": wid, "label": f"{wf.title} ({about.label if about else wf.record})"})
+            return sorted(out, key=lambda c: c["label"].casefold())
+        return self._worked_out(("kept workflows",), work)
+
     def _from_problems(self, rt, scopes: dict | None = None) -> list[str]:
         """What is wrong with the workflows a type's scope record chooses between (``workflow.from``), in words:
         each one the scope lists, and the type's default, is an approved workflow about the type, written as states
@@ -1745,7 +1801,6 @@ class CatalogMixin:
             return ["workflow.from: a scope record chooses the workflow only in Nova's own store, not in a store of another kind"]
         ids, problems = self._scope_choices(rt, scopes or {})
         default = rt.workflow["id"]
-        lc = rt.lifecycle or {}
         seen: dict[str, tuple] = {}  # state -> ((label, tone), the first workflow that says it so)
         for wid in dict.fromkeys([default, *ids]):
             wf = self._active_workflow(wid)
@@ -1755,21 +1810,12 @@ class CatalogMixin:
                     problems.append(f"{where} is not approved" + ("" if wid == default else
                                                                   ": a scope lists only workflows in force"))
                 continue
-            shape = getattr(wf, "shape", None) or {}
-            if not wf.record or not rt.is_a(wf.record):
-                problems.append(f"{where} is about {wf.record or 'nothing'}, not {rt.id}")
-                continue
-            if not shape.get("states"):
-                problems.append(f"{where} is not written as states and edges")
-                continue
-            problems += [f"{where} {p}" for p in self.stray_states(rt, wf)]
-            start = (shape.get("start") or {}).get("to")
-            if start != lc.get("initial"):
-                problems.append(f"{where} starts a record in {start!r}, where {schema.a_an(schema.mid_sentence(rt.label))} starts in "
-                                f"{lc.get('initial')!r}")
+            problems += [f"{where} {p}" for p in self._unlike(rt, wf)]
+            if not rt.is_a(wf.record or "") or not (wf.shape or {}).get("states"):
+                continue   # nothing more to compare
             if wid != default:  # the default's fit is checked as the type's own workflow
                 problems += [f"workflow {wid}: {p}" for p in lifecycle_fit(rt, wf)]
-            for st in shape["states"]:
+            for st in wf.shape["states"]:
                 words = (st.get("label") or "", st.get("tone") or "")
                 prior = seen.setdefault(st["id"], (words, wid))
                 if prior[0] != words:

@@ -875,6 +875,8 @@ class RecordPages:
                 opts = ([(str(x), self._choice_label(c, x)) for x in c["choices"]] if c["type"] == "choice" else
                         [(m["id"], m["name"]) for m in self.member_choices(c, v)])
                 cur = "" if v is None else str(v).removeprefix("member:")
+                if cur and c.get("choices_from") and cur not in [o for o, _ in opts]:   # one the list no longer gives: kept as it is
+                    opts.append((cur, cur))
                 return (f'<select name="{e(n)}"{lab}><option value=""></option>' + "".join(
                     f'<option value="{e(o)}"{" selected" if o == cur else ""}>{e(lbl)}</option>' for o, lbl in opts)
                         + "</select>")

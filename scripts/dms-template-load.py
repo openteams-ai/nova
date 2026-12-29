@@ -180,7 +180,7 @@ def load(hub, folder, starter_id: str, release_by_id: str | None = None, title: 
         space = next((r for r in hub.records.search("Space", limit=None) if r.get("name") == space_name), None)
         if space is None:
             space = hub.create_record(releaser or starter, "Space", {
-                "name": space_name, "description": "Templates: folders of documents released as one."})
+                **hub.space_defaults("Space"), "name": space_name, "description": "Templates: folders of documents released as one."})
             say(f"made the space {_ref('Space', space)}")
         tpl = hub.create_record(starter, rtype, {"title": title, "keeper": starter["id"], **extra,
                                                  "owned_by": {"reference": _ref("Space", space)}})
