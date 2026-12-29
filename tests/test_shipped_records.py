@@ -113,6 +113,23 @@ def test_what_a_module_ships_is_a_record_once_it_is_installed(hub):
     assert made["actor"] == "hub"   # Nova's own act: nobody gains a right to it by installing the module
 
 
+def test_one_shipped_in_a_later_state_is_made_there_as_its_file_says(tmp_path, modules):
+    """The move there asks nobody, so a file may name the state (nova/begins_at.py); what it asks for is asked of a person's own."""
+    kind = modules / "yard" / "types" / "Checklist.json"
+    doc = json.loads(kind.read_text())
+    write(kind, {**doc, "field": [*doc["field"], {"name": "status", "type": "choice", "choices": ["draft", "agreed"]},
+                                  {"name": "agreed_on", "label": "Agreed on", "type": "date"}],
+                 "lifecycle": {"field": "status", "initial": "draft",
+                               "transition": [{"from": ["*"], "to": "agreed", "label": "Agree", "requires": ["agreed_on"]}]}})
+    launch(modules, status="agreed")
+    d = the_yard(tmp_path)
+    h = Hub(tmp_path / "state", pack=str(d))
+    h.install(str(d))
+    assert the(h)["status"] == "agreed" and the(h, "Checklist/yard-first")["status"] == "draft"
+    with pytest.raises(Invalid, match="to move a checklist to agreed, fill in Agreed on"):
+        h.create_record(M(h, "lee"), "Checklist", {"name": "Mine", "status": "agreed"})
+
+
 def test_opening_the_hub_again_writes_nothing(tmp_path, hub):
     before = hub.db.events.count({})
     again = Hub(tmp_path / "state")

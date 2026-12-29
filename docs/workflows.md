@@ -588,8 +588,10 @@ list keeps out stays out.
 - They are asked once, before the edge's `do`. What those automations then write is not asked over, nor is a second try of one that failed.
 - When Nova takes a way out by itself and a gate refuses, the record stays where it is, and the step is shown as failed with the
   reason. **Try again** asks once more. The edge's `on_fail` is not followed: the way out was never taken.
-- They are not asked when a record is made in a state, when a deleted record is restored, and when a record is converted or an
-  organization upgraded: none of these takes a way out.
+- A record made in a state other than its first is asked those of the way out from its first state to that one, as if it had taken it
+  ([a record made in another state](#moving-the-record-on-its-page)).
+- They are not asked when a deleted record is restored, and when a record is converted or an organization upgraded: none of these takes
+  a way out.
 
 **In the workflow editor.** Select a way out: its form has "Who may take it, and when". It starts with the groups of the access list
 (the way out's own, or the record type's Move list) and with what the record type itself asks of that move, because all of these have to
@@ -1264,6 +1266,19 @@ definition is approved, and by the same rules: a policy owner, never whoever wro
 could act as them (their sponsor, whoever issued them a credential). The policy owners who may approve it are told when the record gets
 there, it waits among their approvals on Home, and the organization's owner may approve their own alone, with a reason, which the
 signature says. It is given by the move and never on its own, and only a person gives it.
+
+**A record made in another state.** A record starts in its lifecycle's `initial` state. A person may also make one in a state its lifecycle
+lists in `starts`, and nothing is asked for that. One made in any other state is asked all that the move there asks, whoever makes it (a
+person, a service, an agent, a workflow's step) and however (the API, an import of rows):
+
+- The move is one that leads there from any state (`"from": ["*"]`). Whoever makes the record needs to be on the Move list (the Delete
+  list, for a state that puts it aside) and in its `only_by`. Its gates, its checks and what it `requires` must hold, and it stamps the
+  record. A workflow's step is asked what a workflow's own move is.
+- A signed move is refused: a record is made in its first state, and signed once it is there.
+- Where no move leads there from any state, a person is refused. A workflow's step may still make a record there (work that was done
+  before the record was), unless every move there is signed.
+
+What a module ships, and what an upgrade writes, is brought in as it is.
 
 **A move that asks for nothing is made at once**, on the press of its button on the record's page or the drop of its card on
 a board, with no dialog and no "Are you sure?". The page stays where it was. A move opens its dialog, and is made when that is

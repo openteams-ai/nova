@@ -10324,8 +10324,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def create_record(self, member: dict, rtype: str, data: dict, *, cause: int | None = None,
                       run_id: str | None = None, overbook: str | None = None, start_workflow: bool = True,
                       inputs: dict | None = None, origin: dict | None = None, imported: dict | None = None,
-                      authors: list[str] | None = None) -> dict:
-        """``authors``: whose writing the record is made from (a workflow that makes a copy of what they wrote names
+                      authors: list[str] | None = None, as_it_was: bool = False) -> dict:
+        """A record made in a state other than its first, and not one its lifecycle ``starts``, is asked all the move that leads there
+        asks (``_made_by_move``, ``_ask_move``), whoever makes it. ``as_it_was``: it is not, for it is what Nova itself writes, as somebody
+        else said it already (what a module ships); no request and no workflow ever gives it.
+
+        ``authors``: whose writing the record is made from (a workflow that makes a copy of what they wrote names
         them), kept on its first version beside whoever made it, so a two-person rule over it still counts them (a name that is no member is left out).
 
         ``overbook``: for a booking, why it is booked over another one (a member the type lets do so); it is kept
@@ -10356,28 +10360,22 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         data = schema.with_references_held(rt, data)  # its references held as {reference}, whoever wrote them
         data = self.owner_follows_parent(rt, None, data)  # a page under a page is owned by it
         data = self._fill_from_files(rt, None, data, self._file_words(rt, data))
-        lc = rt.lifecycle
-        if lc:
+        lc, made = rt.lifecycle, None   # ``made``: the move that leads to the state it is made in, which is asked of whoever makes it
+        if lc and lc.get("initial"):
             st = schema.first(data, lc["path"])
-            if st is None and lc.get("initial"):
+            if st is None:
                 data = schema.put(data, lc["path"], lc["initial"])
-            elif st is not None and lc.get("initial") and st != lc["initial"] and member.get("kind") != "automation" \
-                    and st not in lc.get("starts", []):
-                # people start a record where its lifecycle starts; an automation (a workflow step, an import, a
-                # module's own code) may write one in any of its states
-                t = rt.transition(None, st)
-                if t is None:
-                    raise Invalid(f"a new {schema.mid_sentence(rt.label)} starts as {schema.mid_sentence(rt.state_label(lc['initial']))}, "
-                                  f"not {schema.mid_sentence(rt.state_label(st))}")
-                if t["by"] == "workflow" and not self._by_workflow(member, run_id):
-                    raise Denied(f"only a workflow makes {schema.a_an(schema.mid_sentence(rt.label))} "
-                                 f"{schema.mid_sentence(rt.state_label(st))}")
+            elif st != lc["initial"] and st not in (lc.get("starts") or ()) and not as_it_was and not getattr(self, "_upgrading", False):
+                follows = self._chosen_workflow(rt, {"resourceType": rtype, **data})   # its moves are those of the workflow it will follow
+                made = self._made_by_move(member, self.type_for(rt, {"resourceType": rtype, **data, "meta": {"workflow": follows}}), st, run_id)
         self._check_number_kept(rt, None, data)
         if member.get("kind") != "automation":  # an import brings a record in as it was; nobody else stamps one
             self._check_stamps_kept(rt, {}, data)
         self._workflow_fields(rt, member, run_id, {}, data)
         self._moved_fields(rt, member, run_id, {}, data)
         data = visibility.guard_write(self, member, rt, None, data)  # a field of a class they may not write
+        if made and not any(schema.first(data, rt.field(n)["path"]) for n in made.get("stamp", ())):   # (what a workflow brings with its own keeps them)
+            data = self.stamped(rt, made, data, member)
         over = overbook.strip() if overbook and overbook.strip() and rt.is_a("Booking") else None
         if over and self.may_overbook(member, rt):
             data = self._overbooked(rt, data, over)
@@ -10420,6 +10418,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                    data={"subject": self.subject_of(rec), "summary": self.title_for_the_record(rec),
                                          **({"key": rec["meta"]["key"]} if (rec.get("meta") or {}).get("key") else {}),
                                          **({"import": imported} if imported else {})})
+            if made:   # asked of the record as it is kept, its writer with it, before anything follows from it: refused, none of it was
+                its = self.type_for(rt, rec)
+                self._ask_move(member, its, f"{rtype}/{rec['id']}", made, schema.put(dict(rec), lc["path"], lc["initial"]), rec, dict, run_id=run_id)
+                self._check_said_why(its, (lc["initial"], born), rec, None, member, run_id)
             if clashes:
                 ev = self._note_overbook(member, rt, f"{rtype}/{rec['id']}", clashes, over, cause=ev, run_id=run_id)
             self.engine.on_record("created", rt, rec, None, member, ev)
@@ -10433,6 +10435,25 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if rt.members:  # a scope record its maker may not be listed in yet is still what they wrote: shown to them whole
             return visibility.redact(self, member, rec, reach=self.reach({"id": member["id"], "kind": "automation"}))
         return self.redact(member, rec)  # what they wrote, as they may read it
+
+    def _made_by_move(self, member: dict, rt, state: str, run_id: str | None) -> dict | None:
+        """The move that leads to ``state`` from wherever a record is, for a record made there instead of in its first state: what it asks is
+        asked of the new record (``_ask_move``). Refused, in words, where there is none, where only a workflow makes it, and where it is signed:
+        nobody has signed what is not there yet. A workflow, or code of a module's own, may make one in a state that only moves from
+        some other state lead to (work done elsewhere, brought in where it got to), and none of those is asked, for it was in none of
+        their states; but not where every one of them is signed."""
+        t, by_flow = rt.transition(None, state), self._by_workflow(member, run_id)
+        label, first = schema.mid_sentence(rt.label), schema.mid_sentence(rt.state_label(rt.lifecycle["initial"]))
+        there = schema.mid_sentence(rt.state_label(state))
+        ways = [t] if t else [x for x in rt.lifecycle["transition"] if x["to"] == state]
+        if ways and all(x.get("sign") for x in ways) and (t or by_flow):
+            raise Denied(f"a new {label} starts as {first}, not {there}: it is moved there by {ways[0]['label']!r}, which is signed "
+                         f"{ways[0]['sign']!r} by the person who moves it")
+        if t is None and (member.get("kind") != "automation"):
+            raise Invalid(f"a new {label} starts as {first}, not {there}")
+        if t and t["by"] == "workflow" and not by_flow:
+            raise Denied(f"only a workflow makes {schema.a_an(label)} {there}")
+        return t
 
     def _start_record_workflow(self, member: dict, rt, rec: dict, cause: int, inputs: dict | None, *,
                                parent: str | None = None, origin: dict | None = None) -> None:
@@ -10690,6 +10711,57 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             v.get("actor") == member["id"] and set(v.get("authors") or [member["id"]]) <= held
             and str(v.get("comment") or "").startswith(edited_by) for v in later)
 
+    def _ask_move(self, member: dict, rt, ref: str, t: dict, before: dict, after: dict, stamp, *, run_id: str | None = None,
+                  along: tuple | None = None, signature: int | None = None, asked: bool = False, comment: str | None = None) -> dict:
+        """What the move ``t`` asks of whoever puts a record in the state it leads to, whichever way they do: a move by hand, a
+        workflow's, a plain write of the state (``update_record``), or a record made there (``create_record``: ``before`` is then the
+        record as it would stand in its first state). ``after``: the record as it would be; ``stamp``: gives it as the move stamps it,
+        which is returned, for its checks read that. Refused in words. Who makes a record there by hand is asked all a move by hand
+        is (``move_refusal``: its groups), unless ``asked``: a write of a record that is there already."""
+        old, new = schema.first(before, rt.lifecycle["path"]), t["to"]
+        upgrading = getattr(self, "_upgrading", False)
+        by_hand = member.get("kind") != "automation" and run_id is None and not upgrading   # a workflow's own move and Nova's are not limited to some people
+        self.require_gates(member, rt, ref, before, after, run_id, along)
+        why = self.state_move_refusal(rt, ref, t, after, run_id) if signature is None else None
+        if why is None and by_hand:
+            why = self.only_by_refusal(member, rt, t, before)
+        if why is None and new in (rt.lifecycle.get("gone") or []) and signature is None and run_id is None \
+                and member.get("kind") != "automation" and not self.may_on(member, rt, before, "delete"):
+            # put aside: the Delete list's, whichever way the move is written (its page, the API, a tool)
+            why = self._who_words("delete", rt.data_class, f"putting {schema.with_article(schema.mid_sentence(rt.label))} aside")
+        if why is None and signature is None and acting.reads_as_model(member) \
+                and not self._by_workflow(member, run_id) \
+                and self.state_move_waited_on(rt, ref, after, new) == "moves":
+            # a state the open work lists in ``moves`` is a person's to move it to, by hand
+            why = (f"moving it to {schema.mid_sentence(rt.state_label(new))} while its work is open is a person's "
+                   f"to do, by hand")
+        if why:
+            raise Denied(why)
+        early = self.move_not_open_yet(rt, t, before, member, run_id)
+        if early:
+            raise Invalid(early)
+        # the move's own rule (a transition's requires), whoever makes it: a person, a workflow, a signature
+        why = self.move_requires_refusal(rt, t, after)
+        if why:
+            raise Invalid(why)
+        after = stamp(after)  # before its checks read them
+        why = self.move_check_refusal(rt, ref, t, after, member=member)  # the move's own checks, whoever makes it
+        if why:
+            raise Invalid(why)
+        if rt.package and not upgrading:  # waits on work open below; needs its signature
+            why = self.package_move_refusal(member, rt, ref, after, new, signature=signature, signs=t.get("sign"))
+            if why:
+                raise Invalid(why)
+        self._move_signed(rt, t, signature)
+        if signature is None:  # a signature is a person's own act
+            self._no_model_into_force(rt, old, new)
+            if by_hand and not asked:
+                if why := self.move_refusal(member, rt, ref, after, t):
+                    raise Denied(why)
+                if why := self.setup_comment_refusal(rt, t, comment):
+                    raise Invalid(why)
+        return after
+
     def _no_model_into_force(self, rt, old, new) -> None:
         """A model never puts anything into force (``nova/acting.py``). Held here, where a record's state is written,
         so it holds however the write was reached: by the model's own call or by anything that call set going (the
@@ -10873,42 +10945,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     if t["by"] == "workflow" and not self._by_workflow(member, run_id) and _signature is None:
                         raise Denied(f"only a workflow moves {schema.a_an(schema.mid_sentence(rt.label))} to "
                                      f"{schema.mid_sentence(rt.state_label(new))}")
-                    self.require_gates(member, rt, ref, before, after, run_id, _along)
-                    why = self.state_move_refusal(rt, ref, t, after, run_id) if _signature is None else None
-                    if why is None and member.get("kind") != "automation" and not getattr(self, "_upgrading", False) \
-                            and run_id is None:  # a workflow's own move and Nova's are not limited to some people
-                        why = self.only_by_refusal(member, rt, t, before)
-                    if why is None and new in (rt.lifecycle.get("gone") or []) and _signature is None and run_id is None \
-                            and member.get("kind") != "automation" and not self.may_on(member, rt, before, "delete"):
-                        # put aside: the Delete list's, whichever way the move is written (its page, the API, a tool)
-                        why = self._who_words("delete", rt.data_class, f"putting {schema.with_article(schema.mid_sentence(rt.label))} aside")
-                    if why is None and _signature is None and acting.reads_as_model(member) \
-                            and not self._by_workflow(member, run_id) \
-                            and self.state_move_waited_on(rt, ref, after, new) == "moves":
-                        # a state the open work lists in ``moves`` is a person's to move it to, by hand
-                        why = (f"moving it to {schema.mid_sentence(rt.state_label(new))} while its work is open is a person's "
-                               f"to do, by hand")
-                    if why:
-                        raise Denied(why)
-                    early = self.move_not_open_yet(rt, t, before, member, run_id)
-                    if early:
-                        raise Invalid(early)
-                    # the move's own rule (a transition's requires), whoever makes it: a person, a workflow, a signature
-                    why = self.move_requires_refusal(rt, t, after)
-                    if why:
-                        raise Invalid(why)
-                    after = self.stamped(rt, t, after, _mover or member, _stamp_at)  # before its checks read them
-                    why = self.move_check_refusal(rt, ref, t, after, member=member)  # the move's own checks, whoever makes it
-                    if why:
-                        raise Invalid(why)
-                    if rt.package and not getattr(self, "_upgrading", False):  # waits on work open below; needs its signature
-                        why = self.package_move_refusal(member, rt, ref, after, new, signature=_signature,
-                                                        signs=t.get("sign"))
-                        if why:
-                            raise Invalid(why)
-                    self._move_signed(rt, t, _signature)
-                    if _signature is None:  # a signature is a person's own act
-                        self._no_model_into_force(rt, old, new)
+                    after = self._ask_move(
+                        member, rt, ref, t, before, after, lambda rec: self.stamped(rt, t, rec, _mover or member, _stamp_at),
+                        run_id=run_id, along=_along, signature=_signature, asked=True)
                     moved = (old, new)
             clashes, over = [], None
             if rt.is_a("Booking"):

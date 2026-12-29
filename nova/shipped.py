@@ -236,7 +236,7 @@ class ShippedRecordsMixin:
             whole = self._with_added(text, added)
             if why := begins_at.refusal(self, rt, {"resourceType": rtype, "id": rid, **whole}):
                 raise Invalid(why)
-            self.create_record(NOVA, rtype, {**whole, "id": rid}, cause=cause)
+            self.create_record(NOVA, rtype, {**whole, "id": rid}, cause=cause, as_it_was=True)   # (what is asked on the way there was looked at just now)
             rec = self.records.read(rtype, rid)
             self._note_shipped(row, {**now, "took": text, "added": added, "content": self._said_by_record(rt, rec), "aside": None})
             return "made"
