@@ -115,19 +115,20 @@ def step(sid, action=None, context=(), warn=None):
     return SimpleNamespace(id=sid, action=action, context=list(context), warn=warn, subtasks=None)
 
 
-def flow(*steps, start_guard=None, on_cancel=()):
-    return SimpleNamespace(id="tide-round", start_guard=start_guard, on_cancel=list(on_cancel), steps=list(steps))
+def flow(*steps, start_guard=None, start_note=None, on_cancel=()):
+    return SimpleNamespace(id="tide-round", start_guard=start_guard, start_note=start_note, on_cancel=list(on_cancel), steps=list(steps))
 
 
 def test_a_start_guard_a_warning_and_a_cancel_step_are_looked_at_too(installed, monkeypatch):
     state, _ = installed
     hub = Hub(state)
     wf = flow(step("read", context=["provider:members", "provider:tide-table", "record:station-data"], warn="tide-warning"),
-              step("write", action="record.update"), start_guard="tide.start",
+              step("write", action="record.update"), start_guard="tide.start", start_note="tide.note",
               on_cancel=[step("tell", action="tide.tell")])
     monkeypatch.setattr(hub, "workflows", lambda: [{"workflow": wf}])
     assert hub.names_not_given() == [
         "the tide-round workflow, its start: there is no guard 'tide.start'",
+        "the tide-round workflow, its start: there is no guard 'tide.note'",
         "the tide-round workflow, on_cancel tell: there is no action 'tide.tell'",
         "the tide-round workflow, step read: there is no provider 'tide-table'",
         "the tide-round workflow, step read: there is no provider 'tide-warning'"]
