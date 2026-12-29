@@ -4583,7 +4583,8 @@ const typed = (n) => [...n.querySelectorAll("input, textarea, select")].some((x)
 // When the record itself has moved on, the page's forms are left as they are and a status line offers the page as it
 // is now, so nothing typed is lost. Without the script: the section's Refresh link.
 function liveSections(root) {
-  const first = [...root.querySelectorAll("section[data-live][id], div[data-live][id]")].filter((s) => !s.dataset.wired);
+  const live = "section[data-live][id], div[data-live][id]";
+  const first = [...(root.matches && root.matches(live) ? [root] : []), ...root.querySelectorAll(live)].filter((s) => !s.dataset.wired);
   first.forEach((s) => { s.dataset.wired = "1"; });
   if (!first.length) return;
   const say = el("div", { class: "visually-hidden", role: "status", "aria-live": "polite" });
@@ -4683,15 +4684,16 @@ function liveSections(root) {
 // A record page that frames an office file (#content[data-files-watch]) redraws itself when a save changes the file,
 // whether the save is this person's or another's: it asks for the files' stamp every 4 s while the tab is shown (304
 // while nothing changed; every 15 s after ten quiet minutes), and on a new one fetches the page and swaps the parts that
-// say something of the file: the module cards, the tabs and the open tab, and each file's head line. The frame itself is
+// say something of the file: the module cards, the tabs and the open tab, the comment threads (a question asked in the file, and the
+// mark of the agent it is for), and each file's head line. The frame itself is
 // never touched. A part the person is in (focus, something typed or chosen) or one keeping itself current (data-live)
-// is left and tried again; what was opened stays open.
+// is left and tried again, but for threads that do, which say the news themselves; what was opened stays open.
 function redrawOnSave() {
   const box = document.querySelector("[data-files-watch]");
   if (!box) return;
   const say = el("div", { class: "visually-hidden", role: "status", "aria-live": "polite" });
   document.body.appendChild(say);
-  const parts = (root) => [root.querySelector("[data-redraw-cards]"), root.querySelector("#tabs"), root.querySelector(".rec-tab"),
+  const parts = (root) => [root.querySelector("[data-redraw-cards]"), root.querySelector("#tabs"), root.querySelector(".rec-tab"), root.querySelector("#threads"),
     ...root.querySelectorAll("figure[data-doc] > .rec-file-head")];
   const words = (d) => ((d.querySelector("summary") || d).textContent || "").replace(/\d+/g, "#").trim();
   let tag = box.dataset.filesStamp, fresh = null, left = new Set(), news = Date.now(), timer = 0, asking = false;
@@ -4699,13 +4701,14 @@ function redrawOnSave() {
     const now = parts(document), next = parts(fresh);
     left.forEach((i) => {
       const a = now[i], b = next[i];
-      if (!a || !b) { left.delete(i); return; }
+      if (!a || !b || a.dataset.live) { left.delete(i); return; }
       if (a.contains(document.activeElement) || typed(a) || a.querySelector("[data-live]")) return;
       const open = new Map([...a.querySelectorAll("details")].map((d) => [words(d), d.open]));
       b.querySelectorAll("details").forEach((d) => { if (open.has(words(d))) d.open = open.get(words(d)); });
       const node = document.importNode(b, true);
       a.replaceWith(node);
       wire(node);  // its forms work as they did at load
+      if (window.PH.said) window.PH.said(node);
       left.delete(i);
     });
     if (!left.size) fresh = null;

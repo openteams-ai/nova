@@ -16,6 +16,7 @@ from nova.hub import member_ref
 from nova.live import Live
 from nova.web.server import App, make_handler
 from test_journey import _pat, _visit
+from test_office import _save, docs, mock_cool  # noqa: F401 - docs and mock_cool are fixtures
 from test_package_folder import binder, leaf, make, ref, start, under, yard  # noqa: F401 - yard is a fixture
 from test_record_head import ask, words
 from test_web import token
@@ -301,6 +302,25 @@ def test_a_thread_being_answered_waits_with_its_news_while_a_reply_is_typed_in_i
         said = run(f"{box}.value='';" + UNTIL % ("document.querySelector('#threads').textContent.includes('The front desk does.')", "#threads"))
         assert "The front desk does." in said and "Queued for the" not in said
         assert run("document.querySelector('#threads .c-reply').open") is True    # what was opened stays open
+
+
+@pytest.mark.integration   # a browser
+def test_a_question_asked_in_the_open_file_has_its_mark_once_the_file_is_saved_and_then_follows_the_agent(docs, mock_cool, served, monkeypatch):  # noqa: F811
+    hub, at, blob = docs
+    hub.authz.write([("scheme:documents", "viewer", member_ref("scribe-agent"))])
+    hub._live = Live(hub)
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    monkeypatch.setenv("NOVA_WOPI_BASE", "http://hub.test")
+    hub.note_worker("scribe-agent")
+    with chrome_tab(served(hub) + App(hub, dev=True).record_href(at), cookie=("nova_as", "rana"), window=(1280, 900)) as (_, _, run):
+        assert run("!!document.querySelector('[data-files-watch]')&&!document.querySelector('#threads .aw-mark')")
+        hub._live.comment(M(hub, "rana"), at, "@scribe-agent who signs visitors in?")
+        row = hub.db.mentions.find_one({"ref": at, "member": "scribe-agent"})
+        hub.db.mentions.set(row["id"], {"anchor": "file:file:7", "field": "file", "file": "Visitors.odt"})
+        assert _save(hub.editor, hub, at, blob, "typed")[0] == 200
+        assert "Asked in Visitors.odt: Queued for the" in run(UNTIL % ("document.querySelector('#threads .aw-mark')", "#threads"))
+        hub._live.mentions.reply(M(hub, "scribe-agent"), row["id"], "The front desk does.")
+        assert "Queued for the" not in run(UNTIL % ("!document.querySelector('#threads .aw-mark')", "#threads"))
 
 
 @pytest.mark.integration   # a browser
