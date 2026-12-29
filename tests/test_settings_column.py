@@ -48,13 +48,13 @@ def test_the_settings_sidebar_folds_and_is_made_wider_apart_from_the_works(hub):
     wider = "document.querySelector('.col-resizer[data-col=side]').dispatchEvent(new KeyboardEvent('keydown'," \
             " {key: 'ArrowRight', shiftKey: true, bubbles: true}))"
     with tab(hub, "/settings", 1440) as (run, go):
-        assert run(SIDE) == {"nav": "Settings", "wide": 240, "rail": False, "kept": []}
+        assert run(SIDE) == {"nav": "Settings", "wide": 280, "rail": False, "kept": []}
         run(wider)
-        assert run(SIDE)["wide"] == 304
-        assert go("/", SIDE) == {"nav": "Main", "wide": 240, "rail": False, "kept": ["nova.cols./.settings.side"]}
+        assert run(SIDE)["wide"] == 344
+        assert go("/", SIDE) == {"nav": "Main", "wide": 280, "rail": False, "kept": ["nova.cols./.settings.side"]}
         run(fold)                                                      # the work's is folded, the settings' stays as it was
         assert run(SIDE)["rail"] and run(SIDE)["wide"] == 56
-        assert go("/workflows", SIDE) == {"nav": "Settings", "wide": 304, "rail": False,
+        assert go("/workflows", SIDE) == {"nav": "Settings", "wide": 344, "rail": False,
                                           "kept": ["nova.cols./.settings.side", "nova.cols./.side.hidden"]}
         run(fold)
         assert run(SIDE)["wide"] == 56

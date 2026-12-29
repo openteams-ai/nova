@@ -1,6 +1,6 @@
 """The end walk's layout findings (2026-12-11): a record page never scrolls sideways (long values wrap), the workflow strip
 reads in order at every width, a narrow Spaces page has no blank gap, the workflow and block pages have no side
-column (their details come below the content), the sidebar has a heading only where it has links, and a Location option
+column (their details come below the content), the first column has no heading but the spaces', and a Location option
 does not start with a lone "…"."""
 
 import re
@@ -9,6 +9,7 @@ from conftest import M
 from nova import schema
 from nova.web.assets import CSS, JS
 from nova.web.server import NO_SUBJECT, App
+from panel_yard import entries, marked, said
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
@@ -51,21 +52,23 @@ def test_the_workflow_page_and_the_block_page_have_no_side_column_their_details_
         assert page.index('<aside class="details below">') > page.index("<h2>Versions</h2>") > 0, path   # below the content
 
 
-def _sidebar(hub, monkeypatch, subjects, booking):
+def _sidebar(hub, monkeypatch, subjects, booking, path="/"):
     app = App(hub, dev=False)
     monkeypatch.setattr(hub.pack, "subjects", subjects)
     monkeypatch.setattr(hub, "of_base", lambda base: ["Booking"] if booking else [])
-    return app._sidebar({"path": "/", "query": {}}, M(hub, "rana"))
+    return app._sidebar({"path": path, "query": {}}, M(hub, "rana"))
 
 
-def test_the_sidebar_has_an_organization_heading_only_when_there_are_links_under_it(hub, monkeypatch):
+def test_the_first_column_is_your_work_and_the_spaces_whatever_else_the_organization_keeps(hub, monkeypatch):
+    """A type with pages of its own is a line under "Not in a space", and the calendar is a tab of Your work: no entry and no heading beside them."""
+    alone = (["Your work"], ["Spaces"])
+    column = lambda side: (entries(side), [said(x) for x in re.findall(r'<div class="sec[^"]*">(.*?)</div>', side, re.S)])   # noqa: E731
     bare = _sidebar(hub, monkeypatch, [], False)
-    assert "Organization</div>" not in bare and '<div class="sec">Work</div>' in bare
-    listed = _sidebar(hub, monkeypatch, [dict(NO_SUBJECT, type="Client", plural="Clients", path="clients")], False)
-    under = listed.split('<div class="sec">Organization</div>', 1)[1].split('<div class="sec">', 1)[0]
-    assert '<a class="nav' in under and 'href="/clients"' in under
-    calendar = _sidebar(hub, monkeypatch, [], True)          # only the calendar: the heading is there for it
-    assert re.search(r'<div class="sec">Organization</div>\s*<a class="nav[^>]*href="/schedule"', calendar)
+    assert column(bare) == alone and 'href="/customers"' not in bare
+    listed = _sidebar(hub, monkeypatch, [dict(NO_SUBJECT, type="Customer", plural="Customers", path="customers")], False, "/customers")
+    assert column(listed) == alone and marked(listed) == ["/customers"] and listed.index("Not in a space</span>") < listed.index('href="/customers"')
+    calendar = _sidebar(hub, monkeypatch, [], True, "/schedule")
+    assert column(calendar) == alone and "/schedule" not in calendar and '<a class="nav on" href="/" aria-current="page">' in calendar
 
 
 def test_a_place_the_member_may_not_read_above_is_left_out_of_a_location_option_not_shown_as_a_lone_ellipsis():

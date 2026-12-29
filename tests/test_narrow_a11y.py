@@ -12,7 +12,9 @@ from html.parser import HTMLParser
 from notes import notes  # noqa: F401 - a fixture: dms and its test data, with a few notes
 from test_web import call, server, token  # noqa: F401 - server is a fixture the notes use
 from chrome_helper import chrome_say, find_chrome as _chrome
+from panel_yard import marked
 from test_page_editor import _run_in_chrome
+from test_page_tree import pages  # noqa: F401 - a fixture: two kinds of page in one tree
 from nova.web import assets
 from nova.web.server import App
 
@@ -107,7 +109,7 @@ def test_every_size_corner_and_breakpoint_comes_from_the_tokens():
 @pytest.mark.integration   # a browser
 def test_the_sidebar_is_icons_in_the_middle_and_the_navigator_starts_folded_below_1366():
     boot = assets.COLS_BOOT
-    assert f"w<={assets.RAIL_MAX}" in boot.replace(" ", "") and f"w<{assets.TREE_MIN}" in boot and "@RAIL@" not in boot
+    assert f"w<=(HAS_NAV?{assets.RAIL_MAX}:{assets.RAIL_ALONE})" in boot.replace(" ", "") and f"w<{assets.TREE_MIN}" in boot and "@RAIL@" not in boot and "@ALONE@" not in boot
     assert "html.side-icons .side a.nav" in CSS and "font-size:0" in CSS
     assert "html.side-icons .col-resizer" not in CSS, "the rail keeps its resizer: dragging it wider gives the full sidebar"
     # what a person chose, kept, wins over the default; a default is not kept at all
@@ -115,7 +117,7 @@ def test_the_sidebar_is_icons_in_the_middle_and_the_navigator_starts_folded_belo
     if _chrome():
         out = _run_in_chrome("""
           var boot = %s, rows = [];
-          [[1000, null], [1000, "0"], [1500, null], [1500, "1"], [800, null]].forEach(function (c) {
+          [[1000, null], [1000, "0"], [1300, null], [1301, null], [1500, null], [1500, "1"], [800, null]].forEach(function (c) {
             localStorage.clear();
             if (c[1] !== null) localStorage.setItem("nova.cols./.nav.hidden", c[1]);
             Object.defineProperty(document.documentElement, "clientWidth", { value: c[0], configurable: true });
@@ -126,11 +128,11 @@ def test_the_sidebar_is_icons_in_the_middle_and_the_navigator_starts_folded_belo
           });
           document.getElementById("out").textContent = JSON.stringify(rows);
         """ % json.dumps(re.sub(r"HAS_NAV=@HASNAV@", "HAS_NAV=true", boot)))
-        assert json.loads(out) == [[True, True, "56px"], [True, False, "56px"], [False, False, "240px"],
-                                   [False, True, "240px"], [False, True, "240px"]]
+        assert json.loads(out) == [[True, True, "56px"], [True, False, "56px"], [True, True, "56px"], [False, True, "280px"], [False, False, "280px"],
+                                   [False, True, "280px"], [False, True, "280px"]]
 
 
-_SIDE_PAGE = """<!doctype html><meta charset=utf-8><style>body{margin:0}</style><body><script>var W = 1280;
+_SIDE_PAGE = """<!doctype html><meta charset=utf-8><style>body{margin:0}</style><body><script>var W = 1000;
 Object.defineProperty(document.documentElement, "clientWidth", { get: function () { return W; }, configurable: true });
 %s</script>
 <div class="shell"><aside class="side" id="side"></aside><div class="col-resizer" data-col="side" tabindex="0"></div>
@@ -147,7 +149,7 @@ function key(k) { H.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles
 function resize(w) { W = w; window.dispatchEvent(new Event("resize")); }
 function drag(xs) {
   var f = function (t, x) { H.dispatchEvent(new PointerEvent(t, { pointerId: 1, button: 0, clientX: x, bubbles: true })); };
-  f("pointerdown", 240); xs.forEach(function (x) { f("pointermove", x); look("drag " + x); }); f("pointerup", xs[xs.length - 1]);
+  f("pointerdown", 280); xs.forEach(function (x) { f("pointermove", x); look("drag " + x); }); f("pointerup", xs[xs.length - 1]);
 }
 """
 
@@ -177,7 +179,7 @@ def test_the_sidebar_is_a_rail_or_full_by_its_own_state_and_width_not_the_window
     # the first paint: a kept choice wins over the window's default; the old ".hidden" key ("1") still means the narrow form
     out = _run_in_chrome("""
       var boot = %s, rows = [];
-      [[1000, null, null], [1000, "0", null], [1000, "0", 300], [1500, null, null], [1500, null, 300], [1500, "1", null],
+      [[1000, null, null], [1023, null, null], [1024, null, null], [1000, "0", null], [1000, "0", 300], [1500, null, null], [1500, null, 300], [1500, "1", null],
        [1500, "1", 300], [1500, "0", null], [800, "1", null]].forEach(function (c) {
         localStorage.clear();
         if (c[1] !== null) localStorage.setItem("nova.cols./.side.hidden", c[1]);
@@ -190,12 +192,13 @@ def test_the_sidebar_is_a_rail_or_full_by_its_own_state_and_width_not_the_window
       });
       document.getElementById("out").textContent = JSON.stringify(rows);
     """ % json.dumps(assets.COLS_BOOT.replace("@HASNAV@", "false")))
-    assert json.loads(out) == [[True, "56px"], [False, "240px"], [False, "300px"], [False, "240px"], [False, "300px"], [True, "56px"],
-                               [True, "56px"], [False, "240px"], [False, "56px"]]    # (800: the menu drawer, never the rail; its width is unused)
-    # the button: the rail by default at 1280, full by the button, the rail again; the choice and the width are kept
+    # (with no second column beside it, the panel of the spaces has its words from a small laptop's width on: 1024)
+    assert json.loads(out) == [[True, "56px"], [True, "56px"], [False, "280px"], [False, "280px"], [False, "300px"], [False, "280px"], [False, "300px"], [True, "56px"],
+                               [True, "56px"], [False, "280px"], [False, "56px"]]    # (800: the menu drawer, never the rail; its width is unused)
+    # the button: the rail by default at 1000, full by the button, the rail again; the choice and the width are kept
     got = _side_in_chrome("""
       look("start"); B.click(); look("widened"); B.click(); look("collapsed"); key("ArrowRight"); look("key widens");
-      key("ArrowLeft"); key("ArrowLeft"); key("ArrowLeft"); look("steps"); key("ArrowLeft"); look("under the least");
+      for (var i = 0; i < 6; i++) key("ArrowLeft"); look("steps"); key("ArrowLeft"); look("under the least");
       key("ArrowRight"); look("back at the kept width"); key("Enter"); look("default");
       resize(1500); look("1500"); B.click(); look("1500 collapsed"); resize(1000); look("1000 kept"); key("Enter"); look("1000 default");
       resize(1500); B.click(); B.click(); look("1500 default again");
@@ -205,18 +208,18 @@ def test_the_sidebar_is_a_rail_or_full_by_its_own_state_and_width_not_the_window
       drag([200, 150, 119]); look("rail by a different drag"); key("End"); look("end");
     """)
     rail, full = "Widen the sidebar", "Collapse the sidebar"
-    assert got["start"] == [True, "56px", rail, "false", "56", None, None]              # the window's default at 1280
-    assert got["widened"] == [False, "240px", full, "true", "240", "0", None]           # the button gives the full look
+    assert got["start"] == [True, "56px", rail, "false", "56", None, None]              # the window's default at 1000
+    assert got["widened"] == [False, "280px", full, "true", "280", "0", None]           # the button gives the full look
     assert got["collapsed"] == [True, "56px", rail, "false", "56", None, None]          # and the rail again (the default: not kept)
-    assert got["key widens"] == [False, "240px", full, "true", "240", "0", None]        # a key on the rail's resizer widens it
-    assert got["steps"][:2] == [False, "192px"] and got["steps"][4:] == ["192", "0", "192"]   # steps narrow the full sidebar...
+    assert got["key widens"] == [False, "280px", full, "true", "280", "0", None]        # a key on the rail's resizer widens it
+    assert got["steps"][:2] == [False, "184px"] and got["steps"][4:] == ["184", "0", "184"]   # steps narrow the full sidebar...
     assert got["under the least"][:2] == [True, "56px"]                                 # ...under its least width it is the rail
-    assert got["back at the kept width"][:2] == [False, "192px"]                        # and widening gives the last full width
+    assert got["back at the kept width"][:2] == [False, "184px"]                        # and widening gives the last full width
     assert got["default"][:2] == [True, "56px"] and got["default"][5:] == [None, None]  # Enter: the default, nothing kept
-    assert got["1500"][:2] == [False, "240px"] and got["1500 collapsed"] == [True, "56px", rail, "false", "56", "1", None]
+    assert got["1500"][:2] == [False, "280px"] and got["1500 collapsed"] == [True, "56px", rail, "false", "56", "1", None]
     assert got["1000 kept"][:2] == [True, "56px"]                                       # a kept choice wins over the window
     assert got["1000 default"][:2] == [True, "56px"] and got["1000 default"][5] is None
-    assert got["1500 default again"][:2] == [False, "240px"]
+    assert got["1500 default again"][:2] == [False, "280px"]
     # a drag: under the snap point (120) it is the rail while dragging and when it ends, past it the full look at that width
     assert got["drag 100"][:2] == [True, "56px"] and got["drag 300"][:2] == [False, "300px"] and got["drag 60"][:2] == [True, "56px"]
     assert got["dragged narrow"][5:] == ["1", None]                                     # kept: the rail; the width before the drag (the default) stays
@@ -241,17 +244,26 @@ def test_a_phone_gets_search_stacked_rows_and_boards_that_scroll_by_column():
     assert 'c.setAttribute("data-label", names[j])' in js and 'head.classList.add("stack-head")' in js and "colSpan > 1" in js
 
 
-def test_the_page_draws_a_search_icon_the_rail_names_and_the_navigators_button(notes):  # noqa: F811
+def test_the_page_draws_a_search_icon_and_the_rail_names(notes):  # noqa: F811
     hub, srv = notes
     sam = token(hub, "sam")
     page = call(srv, "GET", "/", sam)[1]
     assert 'class="search-icon"' in page and 'aria-label="Search people, records and work, or open a key"' in page
-    links = re.findall(r'<a class="nav(?: on)?" href="[^"]*"[^>]*>', page)   # (the "+" beside Setup isn't on the rail)
+    links = re.findall(r'<a class="nav(?: on)?" href="[^"]*"[^>]*>', page)   # (a line of the spaces keeps its name too: below)
     assert links and page.count('<span class="nav-t">') >= len(links)   # the rail has no words on screen: each link keeps its name in a span
+
+
+def test_the_navigators_button_says_what_it_is_beside_a_tree_that_no_space_holds_and_only_there(notes, pages):  # noqa: F811
+    """What spaces hold is in the left panel: a second column that repeats it isn't drawn, nor its button."""
+    button = r'<button type="button" class="pane-toggle" data-col="nav"[^>]*>.*?<span class="pane-name" aria-hidden="true">Navigator</span></button>'
+    h, ids = pages
+    code, _, tree = App(h, dev=True).handle("GET", f"/records/{ids['home']}", {"cookie": "nova_as=bo", "sec-fetch-site": "same-origin"}, b"")
+    assert code == 200 and re.search(button, tree.decode(), re.S) and '<nav class="subnav"' in tree.decode()
+    hub, srv = notes
     doc = hub.records.search("Document", limit=None)[0]
-    two = call(srv, "GET", f"/records/Document/{doc['id']}", sam)[1]
-    assert re.search(r'<button type="button" class="pane-toggle" data-col="nav"[^>]*>.*?<span class="pane-name" aria-hidden="true">'
-                     r'Navigator</span></button>', two, re.S)
+    kept = call(srv, "GET", f"/records/Document/{doc['id']}", token(hub, "sam"))[1]
+    assert 'data-col="side"' in kept and 'data-col="nav"' not in kept and '<nav class="subnav"' not in kept
+    assert marked(kept) == [f"/records/Document/{doc['id']}"]
 
 
 def test_the_all_work_filters_have_labels(notes):  # noqa: F811
@@ -404,7 +416,9 @@ class _Said(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
-        if tag == "a":
+        if tag == "a" and a["href"] in self.said:   # (what a closed line holds "Open its page" in, for a browser without the script)
+            self.href = None
+        elif tag == "a":
             self.href, self.open = a["href"], []
             self.said[self.href] = a.get("aria-label") or ""
         elif self.href:
@@ -424,13 +438,13 @@ class _Said(HTMLParser):
 def test_a_screen_reader_says_each_links_full_name_and_never_its_monogram(notes):  # noqa: F811
     hub, srv = notes
     app, rana = App(hub, dev=False), hub.member("rana")
-    side = app._sidebar({"path": "/records", "query": {}}, rana)
+    side = app._sidebar({"path": "/", "query": {}}, rana)
     said = _Said(side).said
-    names = {f"/records/{t}": hub.record_type(t).plural for t in app.shortcuts(rana)} | {"/records": "All records"} | {
-        f"/views/{v.id}": v.title for v in app._sidebar_views(rana)}
-    assert {h: said[h] for h in names} == names and len(names) > 5
+    spaces = {n.id: hub.title(n.rec) for n in hub.panel(rana).spaces}
+    names = {"/": "Your work", **{f"/records/{ref}": name for ref, name in spaces.items()}}
+    assert {h: said[h] for h in names} == names and len(names) > 4 and "Setup" in names.values()
     tags = re.findall(r'<span class="mono" aria-hidden="true">([^<]+)</span>', side)
-    assert len(tags) == len(names) == len(set(tags)), tags           # each of them has a monogram, and no two the same
+    assert len(tags) == len(spaces) - 1 == len(set(tags)), tags      # each space has a monogram, no two the same; Setup and Your work have icons of their own
 
 
 def test_the_law_line_is_at_the_foot_of_the_page_when_the_sidebar_is_a_rail():
