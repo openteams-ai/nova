@@ -1020,6 +1020,8 @@ _SAID = pytest.StashKey()       # what it says of them
 
 
 def pytest_configure(config):
+    if USES and (config.getoption("-k") or config.getoption("-m") or any("::" in a or a.endswith(".py") for a in config.args)):
+        raise pytest.UsageError("a record is of every test there is: --record goes without the names of files or tests, -k and -m")
     if config.getoption("--changed", False):
         try:
             config.stash[_CHOICE] = uses.choice(config.getoption("--since"))
