@@ -882,7 +882,8 @@ managers", "Ask an analyst to call the client"):
   where the file would be refused them, as a draft's to a reader given only the version in force); a field row links to
   Compare, the two versions side by side, their values in the same words. "Export this history (CSV)"
   (`/records/T/id/history.csv`, `export.history`) gives the same rows with the form's filters and order, whole values and
-  no difference, "Hidden" where the reader may not read, a cell a spreadsheet would read as a formula quoted; the export
+  no difference, "Hidden" where the reader may not read, a cell a spreadsheet would read as a formula quoted, the work that made the
+  record beside "Created"; the export
   is on the track like a trace's. Above the table a band draws the stages the record has been in, each segment as wide as
   the time it was there (never under a small least width) with a tick for each change, shaped by its kind (a diamond for
   its making, a circle for a field, a triangle for a move, a square for a signature, a cross for a file, a ring for a

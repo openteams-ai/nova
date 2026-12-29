@@ -603,7 +603,12 @@ def history(hub, member, ref: str, query: dict | None = None) -> Export:
 
     def whole(r: dict, side: str) -> str:
         return r[f"full_{side}"] or ("" if r[side] == hist.NONE else r[side])
-    out = [[when(r["at"]), hist.actor_line(r["actor"]), r["actor"]["kind"], r["kind"], r["change"], whole(r, "before"), whole(r, "after"),
+
+    def change(r: dict) -> str:
+        """The change; of the record's making, with the work that made it, as the tab says under it."""
+        made = "; ".join(x["said"] for x in r.get("ran") or [] if x.get("said")) if r["kind"] == "created" else ""
+        return r["change"] + (f": {made}" if made else "")
+    out = [[when(r["at"]), hist.actor_line(r["actor"]), r["actor"]["kind"], r["kind"], change(r), whole(r, "before"), whole(r, "after"),
             r["group"], r["note"]] for g in hist.arrange(rows, asked, zone) for r in g]
     _log(hub, member, [ref], "csv", what=ref, data={"history": True, "rows": len(out), **{k: v for k, v in asked.items() if v}})
     return Export(csv_bytes(HISTORY_COLUMNS, out), "csv", safe_filename(f"{rtype}-{rid}-history", FORMATS["csv"][2]), 1, 0)

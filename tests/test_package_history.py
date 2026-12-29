@@ -504,7 +504,9 @@ def test_a_document_made_from_a_template_says_first_which_one_and_its_revision(d
     assert (began["by"]["id"], began["work"]) == ("sam", "Use this template")
     assert how == f"created by Sam Comeau with “Use this template”: {made['summary']}"
     assert made["summary"] in row and "Sam Comeau" in row
-    assert start_of(h, "sam", ref(doc(h, "sam", "By hand", space(h, "Plain"))))[1] == "created by Sam Comeau"   # no work made this one
+    by_hand = ref(doc(h, "sam", "By hand", space(h, "Plain")))         # no work made this one
+    assert start_of(h, "sam", by_hand)[1] == "created by Sam Comeau"
+    assert [[r["Change"] for r in sheet(h, "sam", d, kind="created")][-1] for d in (deep, by_hand)] == [f"Created: {made['summary']}", "Created"]
 
 
 def test_who_may_not_open_the_package_is_not_told_what_made_the_document_with_it(dms):
