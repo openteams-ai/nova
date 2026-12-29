@@ -3495,34 +3495,36 @@ def test_a_submission_carries_its_agency_when_the_topic_names_one_the_organizati
     assert two["agency"] != "Department of Energy" and not two.get("agency_record")    # the NSF is not kept here: left blank
 
 
-# ---- the sidebar's Views: each thing once
+# ---- the organization's views, and what the left panel lists
 
-def test_the_sidebar_s_views_are_the_modules_and_no_generated_view_repeats_one(firm, web):
-    """Rule: a generated view (a list of a type, the outline of a family of pages) is left out of the sidebar where a
-    written view the person sees already shows its type, and the outline of a family is never listed (a record page's
-    navigator column is it); a left-out view still opens by its address and by its id."""
-    from nova.web.server import App
+def test_the_modules_views_are_there_for_their_groups_and_the_left_panel_lists_each_kind_once_and_no_view(firm, web):
+    """Rule: a view a module brings is there for the groups it is for, and the lists and the outline the base organization generates are there by
+    their addresses for everybody. No view of the whole organization is a line of the left panel: a kind is under its space, or in none."""
     assert "dms" in firm.installed_modules()      # the organization brings document control
-    app = App(firm, dev=False)
     lee = firm.member("priya")
-    assert [v.title for v in app._sidebar_views(lee)] == ["Documents", "SBIR batches", "SBIR solicitation profiles", "SBIR submissions", "Watched pages", "Solicitation pages"]
-    listed = {v.id for v in firm.views_for(lee)}      # the views a person has, before the sidebar leaves any out
-    shown = {v.id for v in app._sidebar_views(lee)}
-    for left_out in ("base-sbirbatch-list", "base-sbirpackage-list", "base-page-tree", "base-document-list"):      # documents hang under their space: its page browses them
-        assert left_out in listed and left_out not in shown and firm.view(left_out).generated
-    # someone with none of the SBIR roles is not offered the generated SBIR lists (the written views are for those roles)
+    written = lambda who: {v.title: v.id for v in firm.views_for(firm.member(who)) if not v.generated}   # noqa: E731
+    assert list(written("priya")) == ["Documents", "SBIR batches", "SBIR solicitation profiles", "SBIR submissions"]
+    listed, tok = {v.id for v in firm.views_for(lee)}, token(firm, "priya")
+    for generated in ("base-sbirbatch-list", "base-sbirpackage-list", "base-page-tree", "base-document-list"):
+        assert generated in listed and firm.view(generated).generated and call(web, "GET", f"/views/{generated}", tok)[0] == 200
+    # someone in none of the SBIR groups has none of the views written for those: not among theirs, not by the address, not in Setup's list
     firm._create_member(lee, {"id": "olivia2", "kind": "person", "name": "Olivia Two", "roles": ["document-controller"]})
-    outsider = {v.title for v in app._sidebar_views(firm.member("olivia2"))}
-    assert not {"SBIR batches", "SBIR submissions"} & outsider
-    tok = token(firm, "priya")
-    assert call(web, "GET", "/views/base-page-tree", tok)[0] == 200
-    side = call(web, "GET", "/", tok)[1]
-    assert 'href="/views/dms-documents"' in side and 'href="/views/base-page-tree"' not in side
+    for title in ("SBIR batches", "SBIR submissions"):
+        vid = written("priya")[title]
+        assert title not in written("olivia2")
+        for who, there in (("priya", True), ("olivia2", False)):
+            assert (call(web, "GET", f"/views/{vid}", token(firm, who))[0] == 200) is there
+            code, page = call(web, "GET", f"/records/{firm.view_type()}", token(firm, who))
+            assert code == 200 and (f"{firm.view_type()}/{vid}\"" in page) is there
+    assert [firm.record_type(t).plural for t in firm.panel_elsewhere(lee)] == ["Agencies", "SBIR solicitation profiles", "Watched pages"]   # (a solicitation page is a watched page)
+    page, part = call(web, "GET", "/", tok)[1], call(web, "GET", "/panel/in?node=-", tok)[1]
+    side = re.search(r'<aside class="side".*?</aside>', page, re.S)[0] + part
+    assert "/views/" not in side and side.count('href="/records/Agency"') == 1
     # this organization leaves training out of document control: no Training view, and no list of training records either
-    assert "dms-training" not in side and "trainingrecord" not in side.lower() and "Training" not in side
+    assert "trainingrecord" not in side.lower() and "Training" not in side and "Training" not in written("priya")
     assert firm.view("dms-training") is None and firm.view("base-trainingrecord-list") is None
-    assert 'href="/records/Space"' in side and 'href="/records/Document"' not in side    # one entry for the documents: its spaces
-    assert call(web, "GET", "/records/Document", tok)[0] == 200 and call(web, "GET", "/views/base-document-list", tok)[0] == 200
+    assert 'href="/records/Space"' in side and 'href="/records/Document"' not in side    # the documents are under their spaces
+    assert call(web, "GET", "/records/Document", tok)[0] == 200
 
 
 def test_the_accept_dialog_says_what_the_move_makes_and_a_submitted_form_says_it_is_working(firm, web):
