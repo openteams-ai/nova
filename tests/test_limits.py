@@ -614,6 +614,28 @@ def test_where_nobody_ever_set_a_limit_nothing_is_asked_of_any(yard):
         assert h.kept_from(jo, at["top"]) and asked
 
 
+def test_where_nobody_ever_set_a_limit_a_change_of_groups_asks_for_none(yard):
+    """Neither who may give a group, nor what somebody who leaves one could open, looks for limits; from the first one on both do."""
+    h, at = yard
+    asked, find = [], type(h.db.records).find
+
+    def seen(self, flt=None, *a, **k):
+        if any(str(f).startswith("limits.") for f in flt or {}):
+            asked.append(flt)
+        return find(self, flt, *a, **k)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(type(h.db.records), "find", seen)
+        h.beyond_roles(M(h, "sam"))
+        h.left_groups(M(h, "sam"), "jo", ["document-author"])
+        assert asked == []
+        h.set_limit(M(h, "sam"), at["top"], SEE, people=["sam"])
+        asked.clear()
+        h.beyond_roles(M(h, "sam"))
+        assert len(asked) == 2
+        h.left_groups(M(h, "sam"), "jo", ["document-author"])
+        assert len(asked) == 4
+
+
 def test_a_limit_that_came_by_another_way_is_found_as_nova_opens(yard):
     h, at = yard
     h.set_limit(M(h, "sam"), at["top"], SEE, people=["sam"])

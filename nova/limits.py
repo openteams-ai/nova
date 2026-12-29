@@ -519,7 +519,10 @@ class LimitsMixin:
     def limited_groups_beyond(self, actor: dict) -> set[str]:
         """The groups that a limit of either kind names on a record ``actor`` may not open, or, for one on changing it, may not change by
         that limit: whoever is given one of them can do there what ``actor`` can't (``Hub.beyond_roles``)."""
-        out, reach = set(), self.reach(actor)
+        out = set()
+        if not ever(self):
+            return out
+        reach = self.reach(actor)
         for kind in KINDS:
             for row in self.db.records.find({f"limits.{kind}.at": {"$exists": True}}, fields=["limits"]):
                 named = set(row["limits"][kind]["groups"])

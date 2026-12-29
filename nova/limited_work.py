@@ -153,7 +153,7 @@ class LimitedWorkMixin:
 
     def left_groups(self, actor: dict, mid: str, groups: Iterable[str], cause: int | None = None) -> None:
         """A member is in these groups no more: what a limit names one of them for, they may be kept out of now."""
-        for kind in (limits.SEE, limits.CHANGE):
+        for kind in (limits.SEE, limits.CHANGE) if limits.ever(self) else ():
             on = [r["_id"] for r in self.db.records.find({f"limits.{kind}.groups": {"$in": sorted(groups)}}, fields=["_id"])]
             if on:
                 self.work_goes_back(actor, limits.covered(self, on) if kind == limits.SEE else set(on), kind=kind, only=[mid], cause=cause)
