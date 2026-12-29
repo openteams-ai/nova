@@ -181,6 +181,21 @@ A screen specification has a table, **Left panel**: a row for each section, from
 - **An organization from before** has Standard's structure from its next start on, with nothing for anybody to do.
 - **Setup** follows no specification: Nova gives its structure (`nova/space_panel.py`).
 
+### What a person does to their own left panel
+
+What the panel lists, and in which order, is the space's. A person folds and pins, and both are theirs alone: they change nobody else's panel,
+and they are on no track.
+
+- **Fold and open.** A line that a person opened or folded is so on every page, wherever they sign in.
+- **Pin.** The pin on the line of a space or a view puts it at the top of the panel, under **Pinned**; the same button takes it down. It is there when the
+  pointer is on the line, or the keyboard. **Pin to the left panel** does the same in the "…" menu of a space's page and on a view's own page, also
+  without a mouse. A view of the whole organization is pinned from its page.
+- **The order is the one they were pinned in**, the last one last. A pinned space opens where it stands and is not listed a second time below; a pinned
+  view is a line that leads to it, and stays listed under its space too. Two views of the same name say which space each is of.
+- **At most 20.**
+- **A pin opens nothing.** A space or a view that the person may no longer open is not in their panel, pinned or not, and nothing says so; when they
+  may open it again, it is back where they pinned it.
+
 ## Pictures of what a space holds
 
 A `SpacePicture` (key `PIC`) is a chart or a drawing of what is kept in a space, in the outline beside the rest of it; no list of its own
