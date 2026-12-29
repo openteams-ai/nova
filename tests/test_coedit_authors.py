@@ -13,7 +13,7 @@ import zipfile
 import pytest
 
 from conftest import M
-from dmslib import coedit as ce, filecomments
+from dmslib import coedit as ce, filecomments, lib
 
 from test_coedit import AGENT, NEW, OLD, PERSON, events, replace, stage, versions  # noqa: F401 - stage is a fixture
 from test_coedit_blank import MARK, person_saves, plan  # noqa: F401 - plan is a fixture
@@ -25,6 +25,7 @@ from test_file_comment_store import _thread
 from test_office import _call, _open, docs, mock_cool  # noqa: F401 - fixtures
 from test_office_comments import _notices
 from nova import filetext
+from nova.hub import Invalid
 
 
 def closed(w, ref):
@@ -35,8 +36,23 @@ def closed(w, ref):
         time.sleep(0.2)
 
 
-def approves(hub, ref, who) -> bool:
-    """The draft is sent for review: whether ``who`` may approve it."""
+def settled(hub, w, ref):
+    """rana accepts what is tracked in the file, in the editor, and saves it: no agent's change is open any more."""
+    person = view(w, hub, ref, "rana")
+    try:
+        person.send_uno(".uno:AcceptAllTrackedChanges")
+        person_saves(w, person, ref)
+    finally:
+        person.leave()
+    closed(w, ref)
+
+
+def approves(hub, w, ref, who) -> bool:
+    """The draft is sent for review, once a person has settled what an agent changed in it: whether ``who`` may approve it."""
+    if lib.openchanges.changes_in(words_of(hub, ref), "docx"):
+        with pytest.raises(Invalid, match="tracked change.* an agent made .* open in its file"):
+            hub.update_record(M(hub, "rana"), ref, {"status": "review"})
+        settled(hub, w, ref)
     hub.update_record(M(hub, "rana"), ref, {"status": "review"})
     ok, why = hub.engine.eligibility(M(hub, who), approval(hub, ref))
     assert ok or "does not also approve" in why, why
@@ -99,7 +115,7 @@ def test_only_someone_with_unsaved_changes_is_made_an_author_by_an_agents_save(d
     assert last["saved"] == f"version {last['version']}" + ("" if typed or act != "reply" else ", comments only")
     assert (M(hub, "amara")["name"] in last["actor"]["authors"]) is typed
     assert ("amara" in hub.revision_authors(ref)) is typed
-    assert approves(hub, ref, "amara") is not typed
+    assert approves(hub, w, ref, "amara") is not typed
 
 
 @pytest.mark.parametrize("act", ["reply", "fill", "edit"])
@@ -122,7 +138,7 @@ def test_what_a_person_types_after_the_seat_has_read_the_session_is_theirs_too(d
     finally:
         person.leave()
     closed(w, ref)
-    assert "amara" in hub.revision_authors(ref) and not approves(hub, ref, "amara")
+    assert "amara" in hub.revision_authors(ref) and not approves(hub, w, ref, "amara")
 
 
 @pytest.mark.parametrize("typed", [True, False])
