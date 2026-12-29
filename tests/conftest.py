@@ -726,6 +726,7 @@ def snapshot_hub(key: str, pack: str, build, modules=(), *, result: bool = False
         def make():
             h = Hub(None, pack=pack)
             out.append(build(h))
+            h.db.agent_workers.delete({})  # no test starts with a worker seen: how long ago the build ran would tell in it
             return _snapshot(h), copy.deepcopy(out[0])
         got, made = _shared(key, make)
         if made:  # the database holds what was built: the test is given a new Hub over it, as every other test is
@@ -751,6 +752,7 @@ def snapshot_onto(h, key: str, build, modules=()):
 
     def make():
         out.append(build(h))
+        h.db.agent_workers.delete({})  # (as above)
         return _snapshot(h), copy.deepcopy(out[0])
     got, made = _shared(key, make)
     if made:  # ``h`` is the hub that built it, with warm caches and its modules already in: as a copy's hub is, but cooled

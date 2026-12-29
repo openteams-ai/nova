@@ -10,19 +10,62 @@ person's work (:meth:`HolderWords.given_work`), each once.
 """
 from __future__ import annotations
 
+import re
 from html import escape as e
 
 OPEN = ("open", "claimed", "held", "waiting")
 
 SPIN = '<span class="jr-spin" aria-hidden="true"></span> '  # turning while something is going on that no one here is doing
-GOING = {"queued": "Queued", "running": "Working on it"}
+_STILL = ('<svg class="aw-still" viewBox="0 0 24 24" aria-hidden="true">', '</svg> ')
+GOING = {"queued": "Queued", "running": "Working on it"}   # beside the name of who has it
+STILL = {"done": '<path d="M5 12.5l4.5 4.5L19 7.5"/>', "passed": '<circle cx="12" cy="8" r="4"/><path d="M4.5 20c1-4 4-6 7.5-6s6.5 2 7.5 6"/>',
+         "failed": '<path d="M12 4L3 20h18zM12 10v4.5M12 17v.5"/>', "no-worker": '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.5l3.5 2"/>'}
 
 
-def agent_work_mark(state: str, words: str = "") -> str:
-    """The mark of work an agent or an automation has: the icon that turns while it is ``queued`` or ``running``, then which of
-    the two it is, always in words (``words``: the page's own), so the icon is never the only sign of it. It stands still where
-    the reader asked for less motion (the style sheet)."""
-    return f'<span class="aw-mark">{SPIN}{e(words or GOING[state])}</span>'
+def names_an_agent(name: str) -> bool:
+    """Whether a member's own name already says it is an agent (the word "agent" on its own, any case), so a line
+    naming it need not add ", an agent,"."""
+    return re.search(r"\bagent\b", name or "", re.I) is not None
+
+
+def the_agent(name: str) -> str:
+    """An agent in a sentence: "the Sales agent" for one whose name says what it is, else its name alone."""
+    return f"the {name}" if names_an_agent(name) else name
+
+
+def work_words(state: str, agent: str = "", why: str = "") -> str:
+    """What is said of work an agent has, in the one way every page says it (``Hub.agent_work_state``). ``agent``: its name;
+    ``why``: its own reason, for work it passed on or could not do, cut to a line; for ``no-worker``, that it is not for want of a
+    worker that the work stands still."""
+    who = the_agent(agent)
+    first = who[:1].upper() + who[1:]
+    why = " ".join((why or "").split())
+    why = f"{why[:160].rstrip()}…" if len(why) > 160 else why.rstrip(".")
+    said = {"queued": f"Queued for {who}" if who else "Queued", "running": f"{first} is working on it" if who else "Working on it",
+            "done": f"Done by {who}" if who else "Done", "passed": "Passed to people",
+            "failed": f"{first} could not do it" if who else "It could not be done",
+            "no-worker": f"Waiting: {who} cannot work now" if why else "Waiting: no agent worker is running"}[state]
+    return f"{said}: {why}" if why and state in ("passed", "failed") else said
+
+
+def agent_work_mark(state: str, agent: str = "", *, why: str = "", words: str = "", compact: bool = False) -> str:
+    """The one mark of work an agent or an automation has: an icon, then which state it is in, always in words
+    (``work_words``, or ``words``: the page's own), so the icon is never the only sign of it. Only ``queued`` and ``running``
+    turn, and not where the reader asked for less motion (the style sheet); done, passed to people, failed and no worker stand
+    still. ``compact``, for a tile or a row that has no room: the words are the icon's tooltip and a screen reader's."""
+    said = e(words or work_words(state, agent, why))
+    icon = SPIN if state in ("queued", "running") else STILL[state].join(_STILL)
+    if compact:
+        return f'<span class="aw-mark aw-{state}" title="{said}">{icon.strip()}<span class="visually-hidden">{said}</span></span>'
+    return f'<span class="aw-mark aw-{state}">{icon}{said}</span>'
+
+
+def live_attrs(html: str, url: str) -> str:
+    """What makes a part of a page (``html``) keep itself current, by the marks in it (the script's ``liveSections``): ``url``, where
+    it alone is fetched from, while a mark in it turns (``data-busy``: asked for sooner) or says that work waits for a worker. Nothing
+    when nothing in it will change by itself."""
+    turns = 'class="jr-spin"' in html
+    return f' data-live="{e(url)}"' + (" data-busy" if turns else "") if turns or 'aw-no-worker"' in html else ""
 
 
 def holder(item: dict) -> dict:
@@ -110,16 +153,28 @@ class HolderWords:
             return self._agent_of_role(h["role"]) or f"anyone in {self._holder_role(h['role'])}"
         return "nobody yet"
 
-    def holder_html(self, item: dict, *, avatar: bool = True) -> str:
-        """For a details list or a table cell: the avatar and name, or what the work waits for."""
+    def holder_html(self, item: dict, *, avatar: bool = True, mark: bool = False) -> str:
+        """For a details list or a table cell: the avatar and name, or what the work waits for. ``mark``: and the mark of what an
+        agent has of it, in a part of a page that keeps itself current (``live_attrs``), for a step the reader may see."""
         h = holder(item)
+        does = self.work_mark(item, compact=True) if mark and h["how"] != "done" else ""   # (finished: said beside the name)
+        does = does and f" {does}"
         if h["member"]:
             how = {"given": ' <span class="muted">(has not taken it yet)</span>',
                    "done": ' <span class="muted">finished it</span>'}.get(h["how"], "")
-            return (self.who(h["member"]) if avatar else e(self.member_name(h["member"]) or h["member"])) + how
+            return (self.who(h["member"]) if avatar else e(self.member_name(h["member"]) or h["member"])) + how + does
         if h["role"]:
-            return f'<span class="muted">Waiting for</span> {e(self._agent_of_role(h["role"]) or self._holder_role(h["role"]))}'
+            return f'<span class="muted">Waiting for</span> {e(self._agent_of_role(h["role"]) or self._holder_role(h["role"]))}{does}'
         return '<span class="muted">Nobody yet</span>'
+
+    def work_mark(self, item: dict, *, compact: bool = False, why: bool = True, only=None) -> str:
+        """``agent_work_mark`` of a piece of work the reader may see, or "" when no agent has anything of it. ``why``: with the words
+        an agent gave, where the page does not have them already; ``only``: the states to mark."""
+        st = self.hub.agent_work_state({**item, "id": item.get("id") or item.get("_id")})
+        if st is None or only and st["state"] not in only:
+            return ""
+        said = st["why"] if why or st["state"] == "no-worker" else ""
+        return agent_work_mark(st["state"], self.member_name(st["agent"]) or st["agent"], why=said, compact=compact)
 
     def holder_refusal(self, me: dict, item: dict, why: str) -> str:
         """A refusal's words that name who holds the work, when it is someone else: "it is assigned to someone

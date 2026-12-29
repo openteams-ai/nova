@@ -21,6 +21,7 @@ from .. import states as statesmod
 from .. import workflows as wfmod
 from ..states import made_by_workflow
 from ..visibility import Viewer
+from .holder import agent_work_mark, live_attrs
 
 e = html.escape
 
@@ -161,15 +162,22 @@ class WorkPanel:
             out.append("</section>")
             if block:
                 out = ['<section class="side-block">' + "".join(out) + "</section>"]
-        runs = [(r, w) for r, w in self.open_runs(me, ref) if own or r.get("record") != ref]
-        if runs:
-            viewer = Viewer(self.hub, me)
-            cards = "".join(self.run_card(me, run, wf, viewer, ref) for run, wf in runs)
-            work = (f'<section class="wp-work" aria-labelledby="wp-work-h"><h2 id="wp-work-h">Open work '
-                    f'<span class="count">{len(runs)}</span></h2>{cards}</section>')
+        if work := self.open_work_html(me, ref, own=own):
             out.append(f'<section class="side-block">{work}</section>' if block else work)
         out.append(self.family_panel(me, ref, block=block, skip=skip))
         return "".join(out)
+
+    def open_work_html(self, me, ref: str, *, own: bool) -> str:
+        """The open work about the record, a card each (empty when there is none), which keeps itself current while an agent or an
+        automation has some of it (``page_record_open_work``). ``own``: as ``work_panel`` has it."""
+        runs = [(r, w) for r, w in self.open_runs(me, ref) if own or r.get("record") != ref]
+        if not runs:
+            return ""
+        viewer = Viewer(self.hub, me)
+        cards = "".join(self.run_card(me, run, wf, viewer, ref) for run, wf in runs)
+        live = live_attrs(cards, f"/records/{ref}/open-work{'?own=1' if own else ''}")
+        return (f'<section class="wp-work" id="open-work" aria-labelledby="wp-work-h"{live}><h2 id="wp-work-h">Open work '
+                f'<span class="count">{len(runs)}</span></h2>{cards}</section>')
 
     # ---------------------------------------------------------------------------- sub-records and their parent
     def family_panel(self, me, ref: str, *, block: bool = False, skip=frozenset()) -> str:
@@ -240,14 +248,16 @@ class WorkPanel:
             return ""
         what = schema.mid_sentence(rt.label) if rt is not None else "record"
         rows.sort(key=lambda r: r[:2])
-        return (f'<section class="children started-from" aria-labelledby="started-from-h"><h2 id="started-from-h">'
-                f'Started from this {e(what)} <span class="count">{len(rows)}</span></h2><ul class="plain">'
-                + "".join(r[2] for r in rows) + "</ul></section>")
+        lines = "".join(r[2] for r in rows)
+        return (f'<section class="children started-from" id="started-from" aria-labelledby="started-from-h"'
+                f'{live_attrs(lines, f"/records/{ref}/started-from")}><h2 id="started-from-h">'
+                f'Started from this {e(what)} <span class="count">{len(rows)}</span></h2><ul class="plain">{lines}</ul></section>')
 
-    def _child_work(self, run: dict, viewer, state_shown: bool = False) -> tuple[str, tuple]:
+    def _child_work(self, run: dict, viewer, state_shown: bool = False, *, marks: bool = True) -> tuple[str, tuple]:
         """Where a sub-record's own work is, in words, and its rank in the list: stuck first, then urgent, then due
         soonest (overdue before due); one with no work of its own after those, finished last. A record whose state is
-        shown beside it says nothing of its finished run: "Done" after "Won't do" would contradict the state."""
+        shown beside it says nothing of its finished run: "Done" after "Won't do" would contradict the state. ``marks``: with the
+        turning mark of what an agent or an automation has of it, for a part of a page that keeps itself current (``live_attrs``)."""
         if not run:
             return "", (3, "")
         if run.get("status") == "completed":
@@ -268,11 +278,13 @@ class WorkPanel:
                         if (sst or {}).get("state") in ("queued", "running")), None)
             if job is not None:  # a job a worker runs: it will go on by itself
                 shown = wf is not None and viewer.step_state(wf, run, job) is not None
-                return (f'<span class="loz inprogress">Under way: '
-                        f'{e(wf.step(job).title if shown else "a step you may not see")}</span>'), (2, "")
+                title = wf.step(job).title if shown else "a step you may not see"
+                state = run["steps"][job]["state"]
+                return (agent_work_mark(state, words=f"{STEP_WORDS[state]}: {title}") if marks else
+                        f'<span class="loz inprogress">Under way: {e(title)}</span>'), (2, "")
             return '<span class="muted">waiting</span>', (3, "")
         it = min(live, key=lambda i: (i.get("priority") != "urgent", i.get("due_at") or "~"))
-        return self._holder(it) + self._urgency(it), (1 if it.get("priority") == "urgent" else 2, it.get("due_at") or "~")
+        return self._holder(it, mark=marks and self.may_see_item(viewer.me, it, run)) + self._urgency(it), (1 if it.get("priority") == "urgent" else 2, it.get("due_at") or "~")
 
     def _family_link(self, ref: str, rec: dict | None = None, me: dict | None = None) -> str:
         """A link to a parent or sub-record this member was checked for already, named by its title (a stub's, when
@@ -283,8 +295,15 @@ class WorkPanel:
         name = self.hub.short_title(rec) if rec else ref
         return f'{self.key_tag_of(rec, name)}<a href="{e(self.record_href(ref))}">{e(name)}</a>'
 
-    def _holder(self, item: dict) -> str:
-        """Who holds a piece of work, in words: the member who took it or it was given to, else its role."""
+    def _holder(self, item: dict, mark: bool = True) -> str:
+        """Who holds a piece of work, in words: the member who took it or it was given to, else its role; and the mark of what an
+        agent has of it (``mark``: not for a step the reader may not see)."""
+        if mark and (does := self.work_mark(item, only=("queued", "running"))):
+            return does   # it says who
+        does = self.work_mark(item) if mark else ""
+        return self._held_by(item) + (f" {does}" if does else "")
+
+    def _held_by(self, item: dict) -> str:
         who = item.get("claimed_by") or item.get("assignee")
         if who:
             return f"with {self.who(who)}"
@@ -399,7 +418,7 @@ class WorkPanel:
             if sst.get("state") == "failed":
                 bits.append('<span class="loz removed">Stopped</span>')
             if item and item.get("status") in ("open", "claimed", "held"):
-                bits.append(self._holder(item) + self._urgency(item))
+                bits.append(self._holder(item, mark=False) + self._urgency(item))
             elif s.role and sst.get("state") != "waiting":
                 bits.append(f'<span class="muted">for</span> {e(self._role_name(s.role))}')
             out.append(f'<li>{" ".join(bits)}</li>')
@@ -442,7 +461,7 @@ class WorkPanel:
             elif sst.get("state") == "waiting":
                 bits.append('<span class="muted">waiting</span>')
             elif sst.get("state") in ("queued", "running"):
-                bits.append(f'<span class="loz inprogress">{e(STEP_WORDS[sst["state"]])}</span>')
+                bits.append(agent_work_mark(sst["state"], words=STEP_WORDS[sst["state"]]))
             each = ([k for k in (self.hub.db.items.get(i) for i in sst.get("each") or []) if k]
                     if s.for_each and sst.get("state") == "active" else [])
             if each:  # done once per person: each person's piece, with them, not the role the step names

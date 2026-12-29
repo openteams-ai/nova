@@ -67,7 +67,7 @@ def _seconds(a, b) -> int | None:
 class JourneyMixin:
     def record_journey_token(self, viewer: dict, ref: str, *, thinking: bool = True) -> str:
         """What changes whenever the journey could: the last event of the runs about the record (their steps, their
-        messages), the last write of the record itself (a view is not one) and who is asking. Cheap: nothing is
+        messages), the last write of the record itself (a view is not one), whose workers run and who is asking. Cheap: nothing is
         built, so a page that asks again and again is answered from a few index reads. ``thinking=False``: for a page
         that shows no thinking (the list of changes), which a model's next words do not change."""
         ids = [r["id"] for r in self.db.runs.find({"record": ref}, fields=["id"])]
@@ -77,7 +77,7 @@ class JourneyMixin:
         b = self.db.events.max("seq", {"subject": {"$in": self.refs_of(ref)}, "action": {"$in": _OWN_ACTIONS}, **upto},
                                default=0)
         c = self.db.thoughts.max("tick", {"run_id": {"$in": ids}}, default=0) if ids and not upto and thinking else 0  # a model thinking
-        return hashlib.sha256(f"{viewer.get('id')}|{ref}|{a}|{b}|{c}".encode()).hexdigest()[:24]
+        return hashlib.sha256(f"{viewer.get('id')}|{ref}|{a}|{b}|{c}|{self.workers_now()}".encode()).hexdigest()[:24]
 
     def record_journey(self, viewer: dict, ref: str) -> dict:
         """The record's journey as ``{"stages", "live", "busy", "going", "token"}``, oldest stage first::
@@ -878,8 +878,8 @@ class _Journey:
 
     def agents_at(self, items: list[dict], evs: list[dict]) -> dict | None:
         """What agents have of a piece of open work (``items``: the ones of it the viewer may see; ``evs``: its events): running,
-        by those who took it, since they did; else queued, for those whose queue it is in, since it was last put there; else
-        None, when it waits for people."""
+        by those who took it, since they did; else queued, for those whose queue it is in, since it was last put there; either is
+        no-worker while none of them moves it (``why``: ``Hub.worker_halted``); else None, when it waits for people."""
         at = [i["claimed_by"] for i in items if i.get("status") == "claimed"]
         by = [w for w in map(self.who, dict.fromkeys(at)) if w and w["kind"] == "agent"]
         state, since = "running", ("item.claimed",)
@@ -890,7 +890,9 @@ class _Journey:
         if not by:
             return None
         last = next((e for e in reversed(evs) if e["action"] in since), evs[0] if evs else None)
-        return {"state": state, "by": by, "since": last["at"] if last else None}
+        halted = [self.hub.worker_halted(w["id"]) for w in by]
+        still = {"state": "no-worker", "why": halted[0]} if None not in halted else {}
+        return {"state": state, "by": by, "since": last["at"] if last else None, **still}
 
     @staticmethod
     def handover_of(ev: dict) -> str | None:

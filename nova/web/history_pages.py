@@ -21,7 +21,7 @@ from .. import clock
 from ..history import ACTORS, FILTERS, NONE, arrange, row_diff, was_cut
 from ..schema import human as schema_human
 from . import history_band
-from .holder import agent_work_mark
+from .holder import GOING, agent_work_mark
 from .journey_pages import span_words
 
 e = html.escape
@@ -133,7 +133,7 @@ class HistoryPages:
             '<span class="who"><span class="av automation" title="automation">⚙</span><span class="badge automation">automation</span></span>')
         since = f'<span class="muted">Since</span> {self._at(g["since"])}' if g["since"] else "Now"
         return (f'<tbody class="hist-group hist-now"><tr><td class="hist-date">{since}</td><td class="hist-actor">{who}</td>'
-                f'<td class="hist-change"><span class="hist-kind">{agent_work_mark(g["state"])}</span> <b>{e(g["title"])}</b></td>'
+                f'<td class="hist-change"><span class="hist-kind">{agent_work_mark(g["state"], why=g.get("why", ""), words=GOING.get(g["state"], ""))}</span> <b>{e(g["title"])}</b></td>'
                 f'<td class="hist-before"></td><td class="hist-after"></td></tr></tbody>')
 
     # ------------------------------------------------------------------------------------------ the stage band

@@ -14,13 +14,15 @@ from __future__ import annotations
 import html
 import json
 import urllib.parse
+from datetime import timedelta
 
-from .. import history, keep, schema
+from .. import clock, history, keep, schema
 from ..hub import Denied, Invalid, NotFound
 from ..live import COMMENT_EDGES, COMMENT_SHAPE, live_fields, live_of, names
 from .. import markup
 from .. import decimals
 from . import source_words
+from .holder import agent_work_mark, live_attrs
 
 e = html.escape
 T = r"(?P<rtype>[A-Za-z][\w]*)"
@@ -269,24 +271,10 @@ class LivePages:
 
     # ------------------------------------------------------------------ comments
     def _comments_panel(self, me, rt, rec, ref) -> str:
-        """The comments on a page-layout record, all in one section below its text: the open threads on words (each
-        shows its words, and links up to them), then those on the whole page (a workflow's send-back note is one),
-        those resolved folded away, and the box to start one. Nothing stands beside the text."""
-        cs = self.live.comments(me, ref)  # a thread stored on a file reads as a comment on the record
-        plain = " ".join(markup.plain(v, 10 ** 7) for f in rt.fields if f["type"] == "markdown"
-                         for v in schema.get(rec, f["path"]) if isinstance(v, str))
+        """The comments on a page-layout record, all in one section below its text: the threads (``threads_html``), and the box
+        to start one. Nothing stands beside the text."""
         url = f"/records/{e(rt.id)}/{e(rec['id'])}"
-        may_write = self.hub.may_write(me, rt.id)
-        closed = self.hub.deleted_mark(rec) is not None   # deleted: no comment is made on it until it is restored
-
-        def threads(some):
-            return ('<ul class="plain threads">' + "".join(
-                self._thread_html(me, c, ref=ref, url=url, may_write=may_write, plain=plain, closed=closed) for c in some) + "</ul>")
-        opened = [c for c in cs if not c["resolved"]]
-        done = [c for c in cs if c["resolved"]]
-        on_text = [c for c in opened if c["quote"] and not c.get("file")]
-        on_page = [c for c in opened if not (c["quote"] and not c.get("file"))]
-        new = "" if closed else (
+        new = "" if self.hub.deleted_mark(rec) is not None else (   # deleted: no comment is made on it until it is restored
                f'<form method="post" action="{url}/comments" class="stack c-new" id="c-new">'
                f'<input type="hidden" name="quote" value=""><input type="hidden" name="before" value="">'
                f'<input type="hidden" name="after" value="">'
@@ -298,49 +286,86 @@ class LivePages:
                f'<button type="button" class="secondary" data-c-cancel hidden>Comment on the whole page instead</button>'
                f'</div></form>')
         return ('<section class="page-comments" id="comments" aria-labelledby="c-page-h"><h2 id="c-page-h">Comments</h2>'
-                + (threads(on_text + on_page) if opened else "")
-                + ('<p class="muted c-none">No comments yet.' + ("" if closed else " Select words in the text and choose Comment, or write "
-                                                                 "below.") + '</p>' if not cs else "")
-                + (f'<details><summary>Resolved ({len(done)})</summary>{threads(done)}</details>' if done else "")
-                + new + '</section>')
+                + self.threads_html(me, rt, rec, ref) + new + '</section>')
 
     def comments_section(self, me, rt, rec, ref) -> str:
-        """The comments on any record's page that has no live text, all in one section headed "Comments": the open
-        threads on the record, oldest first, those resolved folded away, and one form to start one. A comment is
-        always on the record, never on a file it holds, so the form asks nothing but the words (and ``@``). A thread
-        stored before that, on a file, is shown as a comment on the record with a muted line saying which file it was
-        about. For a person who may read the record: anyone who reads it may comment, and mention a person or an agent."""
-        from .. import visibility
-        if me.get("kind") != "person" or (visibility.withheld(rec) or {}).get("whole"):
+        """The comments on any record's page that has no live text, all in one section headed "Comments": the threads
+        (``threads_html``), and one form to start one. A comment is always on the record, never on a file it holds, so the form
+        asks nothing but the words (and ``@``). For a person who may read the record: anyone who reads it may comment, and
+        mention a person or an agent."""
+        said = self.threads_html(me, rt, rec, ref)
+        if not said:
             return ""
-        try:
-            items = self.live.comments(me, ref)
-        except (Denied, NotFound):
-            return ""
-        plain = " ".join(markup.plain(v, 10 ** 7) for f in rt.fields if f["type"] == "markdown"
-                         for v in schema.get(rec, f["path"]) if isinstance(v, str))
-        url = f"/records/{e(rt.id)}/{e(rec['id'])}"
-        may_write = self.hub.may_write(me, rt.id)
-        closed = self.hub.deleted_mark(rec) is not None   # deleted: no comment is made on it until it is restored
-
-        def threads(some):
-            return ('<ul class="plain threads">' + "".join(
-                self._thread_html(me, c, ref=ref, url=url, may_write=may_write, plain=plain, closed=closed) for c in some) + "</ul>")
-        opened = [c for c in items if not c["resolved"]]
-        done = [c for c in items if c["resolved"]]
-        form = "" if closed else (
-                f'<form method="post" action="{url}/comments" class="stack c-new">'
+        form = "" if self.hub.deleted_mark(rec) is not None else (
+                f'<form method="post" action="/records/{e(rt.id)}/{e(rec["id"])}/comments" class="stack c-new">'
                 f'<label>Comment<textarea name="body" rows="3" required data-at="{e(ref)}" '
                 f'aria-describedby="c-rec-help"></textarea></label><small id="c-rec-help">'
                 f'{e(self.mention_help(ref, "record"))}</small>'
                 f'<div class="filters"><button class="secondary">Comment</button></div></form>')
         return ('<section class="page-comments record-comments" id="comments" '
-                'aria-labelledby="c-rec-h"><h2 id="c-rec-h">Comments</h2>'
-                + self._held_replies_html(ref)
+                f'aria-labelledby="c-rec-h"><h2 id="c-rec-h">Comments</h2>{said}{form}</section>')
+
+    def threads_html(self, me, rt, rec, ref) -> str:
+        """What was said on a record: the open threads, oldest first, then those resolved, folded away. On a page with live text
+        the threads on its words come first (each shows its words, and links up to them), then those on the whole page (a workflow's
+        send-back note is one). A thread stored on a file, before a comment was always on the record, is shown as a comment on the record
+        with a muted line saying which file it was about. A question an agent has says how far it is, with its thread, or first of
+        all when it was asked in a file or in the text (``_asked``); while one is open the threads keep themselves current
+        (``page_record_threads``). Empty for whoever may not read them."""
+        from .. import visibility
+        on_page = rt.layout == "page" and bool(live_fields(rt))
+        if not on_page:
+            if me.get("kind") != "person" or (visibility.withheld(rec) or {}).get("whole"):
+                return ""
+            try:
+                cs = self.live.comments(me, ref)
+            except (Denied, NotFound):
+                return ""
+        else:
+            cs = self.live.comments(me, ref)  # a thread stored on a file reads as a comment on the record
+        plain = " ".join(markup.plain(v, 10 ** 7) for f in rt.fields if f["type"] == "markdown"
+                         for v in schema.get(rec, f["path"]) if isinstance(v, str))
+        url = f"/records/{e(rt.id)}/{e(rec['id'])}"
+        may_write = self.hub.may_write(me, rt.id)
+        closed = self.hub.deleted_mark(rec) is not None   # deleted: no comment is made on it until it is restored
+        asked, loose = self._asked(me, ref, cs)
+
+        def threads(some):
+            return ('<ul class="plain threads">' + "".join(
+                self._thread_html(me, c, ref=ref, url=url, may_write=may_write, plain=plain, closed=closed,
+                                  asked=asked.get(c["id"], "")) for c in some) + "</ul>")
+        opened = [c for c in cs if not c["resolved"]]
+        done = [c for c in cs if c["resolved"]]
+        if on_page:
+            opened.sort(key=lambda c: not (c["quote"] and not c.get("file")))
+        none = "Select words in the text and choose Comment, or write below." if on_page else "Write one below."
+        said = (("" if on_page else self._held_replies_html(ref)) + loose
                 + (threads(opened) if opened else "")
-                + (f'<p class="muted c-none">No comments yet.{" Write one below." if form else ""}</p>' if not items else "")
-                + (f'<details><summary>Resolved ({len(done)})</summary>{threads(done)}</details>' if done else "")
-                + form + '</section>')
+                + (f'<p class="muted c-none">No comments yet.{"" if closed else " " + none}</p>' if not cs else "")
+                + (f'<details><summary>Resolved ({len(done)})</summary>{threads(done)}</details>' if done else ""))
+        return f'<div id="threads"{live_attrs(said, f"/records/{ref}/threads")}>{said}</div>'
+
+    PUT_ASIDE_FOR = 14  # days it is said that an agent put aside what it was asked in a file or in the text
+
+    def _asked(self, me, ref: str, cs: list[dict]) -> tuple[dict[str, str], str]:
+        """The marks of what agents were asked on the record and have not answered (``Hub.mention_state``): by the thread it was
+        asked in, and a list of the rest (asked in a file or in the text). One an agent put aside is said until a person says
+        something after it in the thread. A question on a field ``me`` may not read is not told of."""
+        said = {c["id"]: max((r["at"] for r in c["replies"] if not r.get("agent")), default="") for c in cs}
+        since = (clock.instant() - timedelta(days=self.PUT_ASIDE_FOR)).strftime("%Y-%m-%d")
+        by, loose = {}, []
+        for row in self.hub.db.mentions.find({"ref": ref, "kind": "agent", "answered": False}, sort=[("at", 1), ("_id", 1)]):
+            at = row.get("anchor") or ""
+            aside = row["declined_at"] if row.get("declined") else ""
+            if aside and aside < said.get(at, since) or self.mentions.field_hidden(me, row) or (st := self.hub.mention_state(row)) is None:
+                continue
+            mark = agent_work_mark(st["state"], self._member_name(st["agent"]), why=st["why"])
+            if at in said:
+                by[at] = f'{by.get(at, "")} {mark}'
+            else:
+                where = f'in {e(row["file"])}' if row.get("file") else "in the text"
+                loose.append(f'<li><span class="muted">Asked {where}:</span> {mark}</li>')
+        return by, f'<ul class="plain c-asked">{"".join(loose)}</ul>' if loose else ""
 
     def _held_replies_html(self, ref: str) -> str:
         """The answers an agent gave to comments inside a file that are not in the file yet (it is open, or could not take
@@ -389,8 +414,9 @@ class LivePages:
             head = '<p class="muted">Suggested change to the text, waiting for a person to accept it:</p>'
         return f'<div class="c-sug" aria-label="Suggested change">{head}{change}{act}</div>'
 
-    def _thread_html(self, me, c, *, ref, url, may_write, plain="", back="", closed=False) -> str:
-        """One comment thread: its quote, the comment, replies (an agent's marked), suggestions and the forms.
+    def _thread_html(self, me, c, *, ref, url, may_write, plain="", back="", closed=False, asked="") -> str:
+        """One comment thread: its quote, the comment, replies (an agent's marked), suggestions and the forms. ``asked``: the
+        marks of the agents it asks (``_asked``), said beside its state while it is open.
         ``back``: where its forms return to (the record page when empty). A thread stored on a file (before a comment
         was always on the record) says which file it was about, in a muted line first, and its quote is only words.
         ``closed``: the record is deleted, so the thread is only read."""
@@ -424,7 +450,7 @@ class LivePages:
                 + (f'<p class="muted c-deleted">{e(self.live.DELETED_WORDS)} {loz}</p>' if c.get("deleted") else
                    f'<p class="c-by">{self.who(c["by"])}{self._agent_mark(c)} <span class="muted">'
                    f'{self._at(c["at"])}</span>'
-                   f' {loz}'
+                   f' {loz}{"" if c["resolved"] else asked}'
                    f'{" <span class=loz>kept from an agent</span>" if c.get("kept") else ""}</p>'
                    # an answer kept from an agent is its markdown: read as formatted text, as a page is (the "@"s in
                    # it stay words); a person's comment is plain text
