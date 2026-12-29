@@ -21,7 +21,7 @@ UNDER_JS = r"""
       history.replaceState(history.state, "", a.href);
       const now = fold(ref);
       if (now) now.focus({ preventScroll: true });
-    } catch (err) { location.href = a.href; }
+    } catch (err) { NovaPfx.go(a.href); }
   }
   document.addEventListener("click", (ev) => {
     const a = ev.target.closest && ev.target.closest("a[data-under]");
