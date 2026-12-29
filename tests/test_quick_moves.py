@@ -350,6 +350,25 @@ def test_in_a_browser_a_quick_move_draws_the_same_page_again_as_it_was_left_and_
 
 
 @pytest.mark.integration   # a browser
+def test_in_a_browser_a_dialog_that_asks_for_nothing_opens_on_its_own_button_and_a_list_on_its_first_line():
+    """Enter on "Start" starts. The way back beside it had the focus, so Enter went back to the list."""
+    page = drawn('<a href="/start" data-modal>Start work</a>', """
+        const at = () => document.activeElement && document.activeElement.textContent;
+        document.querySelector("a[data-modal]").click();
+        await until(() => at() === "Review the month" || at() === "File the month");
+        const list = at();
+        document.activeElement.click();
+        await until(() => document.querySelector("dialog.form-modal form") && document.activeElement.closest("dialog.form-modal form"));
+        document.getElementById("out").textContent = JSON.stringify([list, at()]);""")
+    lines = '<a href="/start/review" data-modal>Review the month</a><a href="/start/file" data-modal>File the month</a>'
+    form = ('<form method="post" action="/start"><input type="hidden" name="_workflow" value="review"><button class="primary">Start</button>'
+            '<a class="btn secondary" href="/start" data-modal-close>Cancel</a><a class="btn subtle back" href="/start" data-modal>Back</a></form>')
+    dialog = "<!doctype html><body><main><h1>Start work</h1><div data-modal-body>%s</div></main></body>"
+    got, _ = in_browser({"/records/Errand/e1": page, "/start": dialog % lines, "/start/review": dialog % form}, {}, "/records/Errand/e1")
+    assert got == ["Review the month", "Start"], got
+
+
+@pytest.mark.integration   # a browser
 def test_in_a_browser_a_card_whose_move_now_asks_for_something_goes_back_and_its_dialog_opens_over_the_board():
     moves = json.dumps({"going": {"how": "post", "label": "Start it"}}).replace('"', "&quot;")
     board = (f'<div class="board"><section class="col" data-col="waiting"><header><span class="n">1</span></header>'

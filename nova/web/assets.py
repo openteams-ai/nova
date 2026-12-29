@@ -4075,7 +4075,9 @@ function formModal() {
     if (alert) { alert.tabIndex = -1; alert.focus(); return; }
     const answer = body.querySelector("[data-read-first]");  // an answer to what was just asked: read before the form under it
     if (answer) { answer.focus(); return; }
-    const first = body.querySelector("input:not([type=hidden]):not([disabled]), select, textarea, [contenteditable=true], a[data-modal]");
+    let first = body.querySelector("input:not([type=hidden]):not([disabled]), select, textarea, [contenteditable=true], a[data-modal]");
+    // a form that asks for nothing: its own button, not the way back beside it
+    if (first && first.matches("a[data-modal]")) first = (first.closest("form") && first.closest("form").querySelector("button.primary")) || first;
     if (first) first.focus();
   }
   function extract(text) {
