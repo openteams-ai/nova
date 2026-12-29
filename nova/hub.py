@@ -5223,7 +5223,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def takes_work(self, member: dict, step, role: str | None = None) -> bool:
         """Whether the member may take a step's work: it is for them (:meth:`holds_work`), or they hold the organization's key."""
-        return self.holds_work(member, step, role) or self.key_opens(member, "taker", f"exit:{step.workflow}/{step.id}")
+        return self.holds_work(member, step, role) or self.key_takes(member, step)
+
+    def key_takes(self, member: dict, step) -> bool:
+        """Whether the organization's key lets the member take a step's work, whoever its exits name."""
+        return self.key_opens(member, "taker", f"exit:{step.workflow}/{step.id}")
 
     def takes_exit(self, member: dict, step, role: str | None, edge: str) -> bool:
         """Whether the member takes one exit out of a step's state: the groups that take it (``exit_takers``), or the organization's key."""

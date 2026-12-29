@@ -5414,7 +5414,7 @@ class Engine:
             return
         if not item["role"] and item["kind"] in ("task", "gate") \
                 and (is_agent and not (item["assignee"] and shownmod.is_shown(self.run(item["run_id"]))) or item["assignee"] != member["id"]) \
-                and not (not is_agent and not item["assignee"] and (hub.everyone_alone_takes(step := self.step_of(item)[2]) or self._takes(member, step))):
+                and not (not is_agent and not item["assignee"] and (hub.everyone_alone_takes(step := self.step_of(item)[2]) or hub.key_takes(member, step))):
             # no role: no group may take it, or it is one person's own work (a step with no way out to take), done
             # by them alone; nobody takes it in their place
             yield ("it is one person's own work: only they do it" if item["assignee"]

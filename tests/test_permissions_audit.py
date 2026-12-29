@@ -176,7 +176,7 @@ def test_nothing_goes_by_the_scheme_a_type_names():
 # who asks the organization's key (nova/org_key.py), beside that file: where the lists' own answer is no, and nowhere else. (module, function): why there
 KEYED = {
     ("nova/hub.py", "can"): "each question a list answers ends there",
-    ("nova/hub.py", "takes_work"): "the groups that take a step's work, which a step may name itself",
+    ("nova/hub.py", "key_takes"): "the groups that take a step's work, which a step may name itself",
     ("nova/hub.py", "takes_exit"): "the groups that take one way out of it",
     ("nova/gates.py", "_in_group"): "a gate that names groups",
     ("nova/setup_flow.py", "setup_move_refusal"): "a move of Setup's workflow that names groups",
