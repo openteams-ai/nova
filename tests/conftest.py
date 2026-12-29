@@ -1109,12 +1109,14 @@ def off_the_list(hub, monkeypatch, types, *who: str, act: str = "view") -> None:
     """From now on ``who`` (everyone, when nobody is named) may not ``act`` on a record of ``types``, as if their groups were not on that
     list. What else they may do stays as it is."""
     from nova import permissions
-    may, no = hub.may, permissions.Answer((permissions.Step(permissions.LIST, False),))
+    by_list = hub._by_list   # (what ``Hub.may``, ``listed`` and ``those`` all ask)
 
-    def asked(member, action, what, **kw):
-        out = action == act and permissions.about(what)[0] in types and (not who or (member or {}).get("id") in who)
-        return no if out else may(member, action, what, **kw)
-    monkeypatch.setattr(hub, "may", asked)
+    def asked(member, action, rtype, *more):
+        if action == act and rtype in types and (not who or (member or {}).get("id") in who):
+            yield permissions.Step(permissions.LIST, False)
+        else:
+            yield from by_list(member, action, rtype, *more)
+    monkeypatch.setattr(hub, "_by_list", asked)
 
 
 def give_workflow_to(hub, wid, group, *, start=True, **who):

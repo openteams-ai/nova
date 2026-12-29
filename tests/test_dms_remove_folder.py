@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from conftest import M, item_for, tree_org
+from conftest import M, item_for, off_the_list, tree_org
 from dmstree import (decide, doc, folder, from_folder, lib, link, package, proposal_template, read, ref, release, release_contents,
                      space, status, template, tree_of, use)
 from nova import mcp
@@ -164,18 +164,17 @@ def test_a_draft_package_loses_an_empty_folder_and_a_released_one_does_not(dms):
     assert why(h, b) == f"{h.key_of(p)} is released: a folder is removed only while what it is in is a draft."
 
 
-def test_only_who_is_on_the_delete_list_removes_a_folder_by_any_way_of_writing_it_and_need_not_be_on_the_move_list(dms):
+def test_only_who_is_on_the_delete_list_removes_a_folder_by_any_way_of_writing_it_and_need_not_be_on_the_move_list(dms, monkeypatch):
     h = dms
     t = layout(h)
     assert "for the" in why(h, t["final"], "liam")   # he reads documents and writes none
-    delete, move = h.may_delete, h.may_move
-    h.may_delete = lambda member, rtype: member["id"] != "sam" and delete(member, rtype)   # sam moves and edits, and is not on Delete
-    assert why(h, t["final"]).startswith("putting a document folder aside is for the")
-    with pytest.raises(Denied) as no:   # the API's and the tools' way: an edit of the status
-        h.update_record(M(h, "sam"), t["final"], {"status": "removed"}, comment="Not needed")
-    assert "for the" in str(no.value) and read(h, t["final"])["status"] == "active"
-    h.may_delete = delete
-    h.may_move = lambda member, rtype: member["id"] != "sam" and move(member, rtype)   # on Delete, and not on Move
+    with monkeypatch.context() as now:
+        off_the_list(h, now, {"DocumentFolder"}, "sam", act="delete")   # sam moves and edits, and is not on Delete
+        assert why(h, t["final"]).startswith("putting a document folder aside is for the")
+        with pytest.raises(Denied) as no:   # the API's and the tools' way: an edit of the status
+            h.update_record(M(h, "sam"), t["final"], {"status": "removed"}, comment="Not needed")
+        assert "for the" in str(no.value) and read(h, t["final"])["status"] == "active"
+    off_the_list(h, monkeypatch, {"DocumentFolder"}, "sam", act="move")   # on Delete, and not on Move
     assert h.update_record(M(h, "sam"), t["final"], {"status": "removed"}, comment="Not needed")["status"] == "removed"
 
 
