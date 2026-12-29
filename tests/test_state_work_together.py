@@ -171,8 +171,8 @@ def test_the_first_task_a_person_holds_asks_when_the_first_is_withdrawn_and_the_
 
 
 def test_work_once_per_person_names_only_the_holders_the_reader_may_see(yard, monkeypatch):  # noqa: F811
-    """What the record's page lists side by side counts a piece the reader may not see; History and the run card
-    named every holder before. Now they count it, as the side-by-side list does."""
+    """What the record's page lists side by side counts a piece the reader may not see; History and "Waiting now" on the
+    page of the record the work is about count it too, and name nobody for it."""
     from nova import visibility
     from nova.web.server import App
     hub, _ = yard
@@ -187,7 +187,8 @@ def test_work_once_per_person_names_only_the_holders_the_reader_may_see(yard, mo
     assert [[p["name"] for p in ln["people"]] for ln in lines] == [["Una Falk"]] and lines[0]["unseen"] == 1
     said = app._work_html(lines[0])
     assert "Una Falk and 1 piece of work you may not see (2 of 2 still to do)" in said and "Finn" not in said
-    card = app.work_panel(hub.member("una"), f"Holder/{holder}")   # the run's card, beside the record
+    monkeypatch.setattr(app, "open_runs", lambda me, ref: [(hub.engine.run(run["id"]), hub.workflow("side-seen")[0])])
+    card = app.waiting_now(hub.member("una"), "Holder/another")   # the page of the record it is about
     assert "2 of 2 still to do" in card and "1 piece of work you may not see" in card and "Finn Corkum" not in card
 
 

@@ -48,9 +48,9 @@ def test_a_space_a_folder_a_template_and_a_package_each_list_what_they_hold_in_a
     for who_, r, held in (("rana", t["where"], "Proposal pack"), ("sam", t["vol2"], "Cost volume"),
                           ("sam", t["template"], "Cover letter"), ("sam", ref(pkg), inside["title"])):
         content = _content(_page(server, h, who_, r))
-        table = content.split("<section class='children contents'", 1)[1].split("</section>", 1)[0]
-        assert "<table>" in table and held in table and "<th scope='col'>Type</th>" in table, r
-        assert table.count(held) >= 1 and "Contents <span class='count'>" in table
+        table = content.split('<section class="contents held"', 1)[1].split("</section>", 1)[0]
+        assert '<table class="held-rows' in table and held in table and '<span class="visually-hidden">Type</span></th>' in table, r
+        assert 'Contents <span class="count">' in table
 
 
 def test_the_step_the_viewer_does_is_under_the_content_and_the_header_has_no_status(dms, server):
@@ -109,14 +109,14 @@ def test_the_linked_tab_lists_each_record_once_under_contains_or_by_the_links_na
     assert "<h2>Contains</h2>" in panel and panel.count(">Technical volume</a>") == 1 and panel.count(">Annexes</a>") == 1
 
 
-def test_every_tab_that_lists_things_has_its_count(dms, server):
+def test_every_tab_that_lists_things_has_its_count_and_an_empty_one_is_no_tab(dms, server):
     h = dms
     t = proposal_template(h)
     page = _page(server, h, "sam", t["tech"])
     tabs = page.split('<nav class="tabs"', 1)[1].split("</nav>", 1)[0]
     labels = re.findall(r">([^<]+)</a>", tabs)
-    assert labels[0] == "Details" and all(re.search(r" \(\d+\)$", x) for x in labels[1:5]), labels
-    assert "Linked (1)" in labels                                  # its folder
+    assert labels[0] == "Details" and all(re.search(r"\w [1-9]\d*$", x) for x in labels[1:]), labels
+    assert "Linked 1" in labels and not any(x.startswith("Signatures") for x in labels)   # its folder; nobody signed it
     comments = page.split('id="comments"', 1)[1]
     assert "<h2" in page and "textarea" in comments
 

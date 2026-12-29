@@ -2,6 +2,7 @@
 same owner only when the link says so), a link may refuse records in some states, each side of a link shows it in the
 link's own words with its state and an Unlink that asks first, a widget's ``via`` and a check's ``linked`` read hand
 links, and a back section offers a New with the reference filled in, never on an ended owner."""
+import re
 import tomllib
 import urllib.parse
 from types import SimpleNamespace
@@ -232,8 +233,8 @@ def test_a_link_row_shows_the_target_s_state_and_unlink_asks_first(boat):
     h.link(una, ids["defect"], "fixed-by", ids["open"])
     try:
         code, page = get(app, page_of(ids["defect"]))
-        row = page.split('class="hand-links"', 1)[1].split("</section>", 1)[0].split("Fixed by", 1)[1]
-        assert "Refit the bearing" in row and "loz" in row and "data-confirm" in row and "Unlink" in row
+        row = page.split('class="hand-link held"', 1)[1].split("</section>", 1)[0].split("Fixed by", 1)[1]
+        assert "Refit the bearing" in row and "loz" in row.split('class="c-state"', 1)[1] and "data-confirm" in row and "Unlink" in row
     finally:
         h.unlink(una, ids["defect"], "fixed-by", ids["open"])
 
@@ -318,9 +319,10 @@ def test_a_back_section_offers_new_with_the_reference_filled_in_unless_its_owner
     h, ids, app, una = boat
     code, page = get(app, page_of(ids["open"]))
     q = urllib.parse.quote(ids["open"])
-    assert "Inspections" in page and f"/records/Inspection/new?repair={q}" in page and "+ New inspection" in page
+    offers = r'href="/records/Inspection/new\?repair=[^"]*" data-modal[^>]*>(?:Add i|I)nspection</a>'   # in the header's "Add"
+    assert re.search(offers, page) and f"/records/Inspection/new?repair={q}" in page
     code, page = get(app, page_of(ids["done"]))                                   # a repair that is done
-    assert "+ New inspection" not in page
+    assert code == 200 and not re.search(offers, page) and "/records/Inspection/new" not in page
 
 
 # ------------------------------------------------------------------------------------ the review's list fixes

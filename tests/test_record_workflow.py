@@ -168,7 +168,7 @@ def test_the_same_request_twice_is_refused_but_a_new_concern_is_its_own_screened
     assert chest["steps"]["screen"]["state"] == "done"
     assert _status(hub, chest["record"]) == "callback" and _status(hub, hub.engine.run(first["id"])["record"]) == \
         "reading"
-    # the customer's chart keeps both pieces of work, each with its own item
+    # the customer's page keeps both pieces of work, each with its own item
     runs = list(hub.db.runs.find({"workflow_id": "workshop-appointment-request", "subject": pat, "status": "running"}))
     assert {r["id"] for r in runs} >= {first["id"], chest["id"]}
     assert len({r["item"] for r in runs}) == len(runs)
@@ -176,8 +176,8 @@ def test_the_same_request_twice_is_refused_but_a_new_concern_is_its_own_screened
     app = App(hub, dev=False)
     assistant = M(hub, "noor")
     app._local.me = assistant
-    panel = app.work_panel(assistant, pat, rt=hub.record_type("Customer"), st=None)
-    assert panel.count('class="wcard"') >= 2  # two separate pieces of work on the chart, not one
+    panel = app.waiting_now(assistant, pat)
+    assert panel.count('<td class="c-name"') >= 2  # two separate pieces of work on the page, not one
     assert "Urgent" in panel  # the urgent one is marked urgent there
     # once the first is closed, the same words again are a new request
     hub.engine.cancel(jo, first["id"], "asked twice")
@@ -662,13 +662,15 @@ def test_the_record_page_says_who_holds_it_what_is_next_and_when_it_is_due_even_
     amara, jo = M(hub, "amara"), M(hub, "jo")
     run, ref = _to_the_visit(hub, amara)
     app = App(hub, dev=False)
-    app._local.me = jo
     app._local.me = amara  # the service steps are the service team's to see
-    panel = app.work_panel(amara, ref, rt=hub.record_type("Visit"), st="in-progress")
-    app._local.me = jo
+    pat = hub.engine.run(run["id"])["subject"]
+    req = {"me": amara, "query": {"tab": "work"}, "path": f"/records/{ref}"}
+    panel = app.work_rows(req, amara, ref, [hub.engine.run(run["id"])])  # its Work tab
     assert "End the visit" in panel and "is told" in panel  # who, and who hears when it is late
     assert "Due" in panel or "due within" in panel
-    assert ">Next<" in panel  # what comes after it
+    assert ">Next:<" in panel  # what comes after it
+    now = app.waiting_now(amara, pat)  # and on the customer's page: the step, who has it, and when it is due
+    assert "End the visit" in now and "Your turn" in now and "Due" in now
     # a step that stopped keeps saying who is fixing it, and why it stopped
     other = hub.engine.start(jo, "workshop-appointment-request", record=_pat(hub, "MacLeod"), inputs={
         "reason": "a form for work", "kind": "forms", "slot": "2027-03-09T14:00|amara"})
@@ -681,8 +683,9 @@ def test_the_record_page_says_who_holds_it_what_is_next_and_when_it_is_due_even_
     hub.update_record(jo, vref, {"status": "noshow"})
     assert hub.engine.run(other["id"])["steps"]["tell-missed"]["state"] == "failed"
     app._local.me = amara
-    panel = app.work_panel(amara, vref, rt=hub.record_type("Visit"), st="noshow")
-    assert "Stopped" in panel and "being fixed by" in panel and "the portal is down" in panel
+    panel = app.waiting_now(amara, hub.engine.run(other["id"])["subject"])
+    row = next(r for r in panel.split("<tr") if "Stopped" in r)
+    assert "Being fixed by" in row and "the portal is down" in row
     assert "tell-missed" not in panel  # step titles, never step ids
 
 
@@ -713,12 +716,12 @@ def test_the_front_desk_sees_where_a_visit_is_on_the_chart_but_not_the_service_s
     pat = hub.engine.run(run["id"])["subject"]
     app = App(hub, dev=False)
     chart = app.page_record({"me": jo, "query": {}, "path": "/records/" + pat}, *pat.split("/", 1))
-    now = chart[chart.index('class="wnow"'):]
-    now = now[:now.index("</div>")]
-    assert "At a step you may not see" in now and "Edit the note" not in now and "needs access to" not in now
+    rows = chart.split('id="waiting-now"', 1)[1].split("</section>", 1)[0].split("<tr")
+    now = next(r for r in rows if hub.key_of(ref) in r)
+    assert "A step you may not see" in now and "Edit the note" not in chart and "needs access to" not in chart
     assert "Technician" in now  # who holds it (the role, until someone takes it)
     assert "Due" in now or "Overdue" in now
-    assert ">Note being edited<" in chart  # the visit's state, on its card
+    assert ">Note being edited<" in chart  # the visit's state, in its row of the customer's visits
     mine = app.page_record({"me": amara, "query": {}, "path": "/records/" + pat}, *pat.split("/", 1))
     assert "Edit the note" in mine
 

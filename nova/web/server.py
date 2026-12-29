@@ -136,6 +136,7 @@ from .model_picks import model_options
 from .picture_pages import PicturePages
 from .module_pages import ModulePages
 from .record_head import RecordHead
+from .record_held import RecordHeld
 from .record_work import RecordWork
 from .records_pages import REQ, Download, RecordPages, a_an, file_response, keep_dates, lines_html, multipart
 from .history_pages import HistoryPages
@@ -183,7 +184,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordHead, RecordHeld, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, DrawingPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -5912,9 +5913,10 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         of_views = {v.id: v for v in self.hub.record_views(me, st)}  # the views of one of them: a tab each
         shown = of_views.get(req["query"].get("view") or "")
         here = f"/{sc['path']}/{pid}"
+        listed = [v for v in of_views.values() if v is shown or not v.generated]  # (one Nova makes up is of a list of the file)
         tabs = ('<nav class="tabs" aria-label="Views">' + f'<a href="{e(here)}"{"" if shown else " aria-current=page"}>'
                 f'File</a>' + "".join(f'<a href="?view={e(v.id)}"{" aria-current=page" if v is shown else ""}>'
-                                      f'{e(v.title)}</a>' for v in of_views.values()) + "</nav>") if of_views else ""
+                                      f'{e(v.title)}</a>' for v in listed) + "</nav>") if listed else ""
         if shown:  # a view of them, over its period, in place of the file (which is not opened)
             body = (self.subject_banner(me, ref, heading=True) + tabs + f"<h2>{e(shown.title)}</h2>"
                     + (f"<p class='muted'>{e(shown.summary)}</p>" if shown.summary else "")
@@ -5923,7 +5925,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                                crumbs=[(f"/{sc['path']}", sc["plural"]),
                                        (here, self.hub.short_title(p)), (None, shown.title)])
         chart = self.hub.file_of(me, ref)  # the view of the whole file, as the access report counts it
-        sections, rail, hidden = self.owner_sections(me, ref)
+        sections, rail, hidden, adds, _, held = self.owner_sections(me, ref)
         parts = [self.subject_banner(me, ref, heading=True), self.upcoming_section(me, ref), sections]
         if not sections:
             parts.append("<p class='muted'>Nothing recorded yet.</p>")
@@ -5938,27 +5940,21 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         if self.hub.is_policy_owner(me):
             tools += (f'<a class="btn secondary" href="/access?subject={urllib.parse.quote(ref)}">'
                       f'Who opened or changed this file</a>')
-        parts.insert(1, f'<div class="file-tools" role="group" aria-label="This file">{tools}</div>')
+        parts.insert(1, f'<div class="file-tools" role="group" aria-label="This file">{self.add_control([*adds, *self.booking_adds(me, ref)])}{tools}</div>')
         parts.append(self.comments_section(me, self.hub.record_type(st), p, ref))
         runs = self.hub.engine.runs(record=ref, member=me)
-        parts.append(f"<h2 id='work'>Work about this {e(word)}</h2>" + (
-            "<table>" + "".join(f'<tr><td><a href="{e(self.run_href(r))}">{e(self.hub.run_title(req["me"], r))}</a></td><td>{self._loz(self.RUN_STATUS, r["status"])}</td>'
-                                f'<td class="muted">{self._at(r["created_at"])}</td></tr>' for r in runs)
-            + "</table>" if runs else "<p class='muted'>None.</p>"))
+        if runs:
+            parts.append(f"<h2 id='work'>Work about this {e(word)}</h2><table>" + "".join(f'<tr><td><a href="{e(self.run_href(r))}">{e(self.hub.run_title(req["me"], r))}</a></td><td>{self._loz(self.RUN_STATUS, r["status"])}</td>'
+                                f'<td class="muted">{self._at(r["created_at"])}</td></tr>' for r in runs) + "</table>")
         starts = self.start_buttons(me, st, ref)
         if starts:  # the work a person starts about this client: one button each, its form in the dialog
             parts.insert(2, f"<div id='start-work' class='starts' role='group' aria-label='Start work'>{starts}</div>")
-        extra = [("work", f"About this {word}", len(runs))]
-        # below the chart, the full width: the work under way about them, as cards (finished work is in the list above)
-        panel = self.work_panel(me, ref)
+        extra = [("work", f"About this {word}", len(runs))] if runs else []
         # urgent work about them goes directly under the banner, at every width: never below the fold of the chart
         about = self.hub.engine.runs(mentions=ref, status="running", limit=200, member=me)  # its results' reviews too
         band = self._urgent_band(me, self._record_urgent(me, ref, about), here=f"/{sc['path']}/{pid}", about=ref,
                                  records=self.urgent_records(me, ref))
-        body = parts[0] + band + tabs + "".join(parts[1:])
-        if panel:
-            body += f'<div class="wp-inline wp-below" role="region" aria-label="Open work">{panel}</div>'
-
+        body = parts[0] + band + tabs + self.waiting_now(me, ref, held) + "".join(parts[1:]) + self.family_panel(me, ref)
         return self.layout(req, self.hub.short_title(p), body, heading=False,
                            crumbs=[(f"/{sc['path']}", sc["plural"]), (None, self.hub.short_title(p))],
                            subnav=self.owner_rail(self.hub.short_title(p), rail, extra, label=sc["label"]))

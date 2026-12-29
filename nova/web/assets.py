@@ -380,7 +380,7 @@ background:linear-gradient(to right,var(--cover) 30%,transparent) left center/40
 linear-gradient(to left,var(--cover) 30%,transparent) right center/40px 100% no-repeat local,
 radial-gradient(farthest-side at 0 50%,rgba(0,0,0,.35),transparent) left center/12px 100% no-repeat scroll,
 radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.35),transparent) right center/12px 100% no-repeat scroll}
-.card .tablewrap,.chart-section .tablewrap,.dash-cell .tablewrap,.details .tablewrap{--cover:var(--raised)}
+.card .tablewrap,.dash-cell .tablewrap,.details .tablewrap{--cover:var(--raised)}
 .tablewrap::-webkit-scrollbar{height:8px}.tablewrap::-webkit-scrollbar-thumb{background:var(--control-border);border-radius:var(--radius-sm)}
 @media print{.tablewrap{background:none;overflow:visible}}
 .obsolete-mark{display:none}
@@ -494,7 +494,6 @@ margin:0;padding:8px 12px;background:var(--raised);border-radius:var(--radius);b
 .tile[draggable=true],[data-ranked] .rank-row[draggable=true]{position:relative}
 .tile[draggable=true]::before,[data-ranked] .rank-row[draggable=true]::before{content:"";position:absolute;right:6px;top:8px;width:10px;height:16px;pointer-events:none;background:radial-gradient(circle,var(--subtle) 1.4px,transparent 1.8px) 0 0/5px 6px}
 [data-ranked] .rank-row[draggable=true]{padding-left:20px}[data-ranked] .rank-row[draggable=true]::before{right:auto;left:5px;top:50%;margin-top:-8px}
-.chart-section .via{font-size:12px;font-weight:400;color:var(--subtle);margin-left:4px}
 .issue-side ul.followers{margin:0;padding:0}.issue-side ul.followers li{margin:0 0 2px}
 .rank-sec{margin:0 0 16px}.rank-h{font-size:14px;margin:12px 0 4px}
 .rank-items:empty{min-height:34px;border:1px dashed var(--border);border-radius:var(--radius)}
@@ -546,12 +545,8 @@ ul.tree.cols li.tree-head>span:first-of-type{flex:1 1 auto}ul.tree.cols .tree-cs
   ul.tree.cols .tree-c.none{display:none}
   ul.tree.cols .tree-c .vh{position:static;width:auto;height:auto;clip:auto;overflow:visible}}
 ul.toc li.l2{padding-left:12px}ul.toc li.l3,ul.toc li.l4{padding-left:24px}
-section.children h2{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-section.back-links{margin:0 0 16px}section.back-links li{padding:2px 0}
 .back-progress{display:inline-flex;gap:6px;align-items:center;color:var(--subtle);font-size:13px;margin-left:8px}
 .back-progress progress{width:80px;height:6px}
-section.hand-links h3{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:12px 0 4px}
-section.hand-links li{display:flex;gap:8px;align-items:center}section.hand-links form.inline{margin:0;display:inline}
 table.kv th{width:1%;white-space:nowrap;padding:4px 12px 4px 0;border:0;vertical-align:top;font-size:14px;line-height:20px;
 font-weight:400;color:var(--subtlest)}
 table.kv td{padding:4px 12px 4px 0;color:var(--fg);font-weight:500;overflow-wrap:anywhere;min-width:0}
@@ -610,26 +605,6 @@ background:var(--danger);color:var(--danger-on);font-weight:700}
 .alert-banner::before{content:"!";content:"!" / "";flex:none;display:grid;place-items:center;width:20px;height:20px;
 border-radius:var(--radius);background:var(--danger-on);color:var(--danger);font-weight:700}
 .alert-banner a{color:inherit;text-decoration:underline}
-.chart-section{background:var(--raised);border-radius:var(--radius);box-shadow:var(--shadow-raised);margin:0 0 16px}
-.chart-section>header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--border)}
-.chart-section>header h2,.chart-section>header h3{margin:0;flex:1}
-.chart-section>.body{padding:12px 16px}
-.chart-section>table,.chart-section>.tablewrap{margin:0}
-.chart-section>.tablewrap{padding:0 8px 8px}.chart-section>table{width:calc(100% - 16px);margin:0 8px 8px}
-.chart-section>.empty,.chart-section>p{margin:0}
-.chart-section>p{padding:12px 16px}
-.chart-section{scroll-margin-top:72px}
-.chart-section>header .btn{flex:none}
-.count-badge{display:inline-block;vertical-align:middle;margin-left:4px;font-size:12px;line-height:16px;font-weight:600;
-padding:0 8px;border-radius:8px;background:var(--neutral);color:var(--fg)}
-table.parts{width:100%}table.parts td.t>a{font-weight:500}
-table.parts td.t{width:100%;overflow-wrap:anywhere}table.parts th:not(:first-child){white-space:nowrap}
-.chart-section.empty-part>header{border-bottom:0}.chart-section>header .none{flex:none;font-size:14px}
-@media (max-width:600px){table.parts,table.parts tbody{display:block}table.parts tr:first-child{display:none}
-table.parts tr{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)}
-table.parts td{display:block;border:0;padding:0}table.parts td.t{flex:1 1 100%;white-space:normal}
-table.parts td:empty{display:none}.chart-section>header{flex-wrap:wrap}}
-table.parts td.nowrap{white-space:nowrap}
 details.peek{display:inline}details.peek>summary{display:inline-block;list-style:none;cursor:pointer;margin-left:6px;
 padding:0 4px;border-radius:var(--radius);color:var(--subtlest);font-size:12px}
 details.peek>summary::-webkit-details-marker{display:none}
@@ -637,7 +612,6 @@ details.peek>summary::before{content:"\25B8"}details.peek[open]>summary::before{
 details.peek>summary:hover{background:var(--neutral-hover);color:var(--fg)}
 details.peek[open]>:not(summary){display:block;margin:8px 0 4px;padding:8px 12px;border-left:2px solid var(--border);
 font-weight:400;white-space:normal}
-h2.links-head{margin:32px 0 12px}.issue .chart-section{margin-top:16px}
 .owner-rail a{display:flex;align-items:center;gap:8px}
 .owner-rail .count{margin-left:auto;font-size:12px;line-height:16px;background:var(--neutral);color:var(--fg);border-radius:8px;
 padding:0 8px;min-width:24px;text-align:center}
@@ -908,30 +882,6 @@ color:var(--subtle)}.col>header .col-name{font-size:14px;line-height:20px;color:
 .details dl{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px 8px;margin:12px 0}
 .details dt{color:var(--subtle);font-weight:600}.details dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .details h3{margin:12px 0 0;color:var(--fg)}
-/* ---- the record's side panel: its lifecycle, then the open work about it (a card per run) */
-.issue-side section>h2:first-child{margin-top:0}
-.issue-side .count,.wp-inline .count{font-size:12px;line-height:16px;background:var(--neutral);color:var(--fg);border-radius:8px;padding:0 6px;margin-left:4px;letter-spacing:0}
-.wf-link{font-size:14px}
-.wp-status .side-actions{margin-top:8px}
-.wcard{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);padding:8px 12px;margin:0 0 8px;box-shadow:var(--shadow-raised,none)}
-.wcard-head a{font-weight:600}
-.wnow{display:grid;grid-template-columns:40px minmax(0,1fr);gap:4px;margin:6px 0;font-size:14px}
-.wnow .k{color:var(--subtle);font-size:12px;font-weight:600;padding-top:2px}
-.wnow li{margin:0 0 2px;overflow-wrap:anywhere}
-.wstrip{display:flex;gap:2px;list-style:none;padding:0;margin:8px 0 4px}
-.wstrip .seg{flex:1;height:6px;border-radius:2px;background:var(--neutral);min-width:4px}
-.wstrip .seg.done{background:var(--loz-success-fg)}
-.wstrip .seg.now{background:var(--brand)}
-.wstrip .seg.maybe{background:transparent;border:1px dashed var(--border)}
-.wstrip .seg.hidden{background:repeating-linear-gradient(45deg,var(--neutral),var(--neutral) 3px,transparent 3px,transparent 6px);flex:2}
-.wsteps summary{font-size:12px;color:var(--subtle);cursor:pointer}
-.wsteps ol{margin:4px 0 0;font-size:13px}.wsteps li{padding:2px 0}
-.sw{display:inline-block;min-width:64px;font-size:11px;font-weight:700;text-transform:uppercase;color:var(--subtle)}
-.sw.done{color:var(--loz-success-fg)}.sw.now{color:var(--selected-fg)}
-.wp-mine{display:block;text-align:center;margin-top:8px}
-.wp-inline{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px;margin:8px 0 16px}
-.wp-inline section{display:contents}.wp-inline section>h2{grid-column:1/-1;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);margin:0}
-.wp-below{margin-top:24px}
 /* ---- the workflow editor's graph: states, the automations on the way, ways out */
 .wf-canvas{min-height:160px;overflow:hidden}
 .wf-view .wf-canvas{max-height:min(80vh,760px)}  /* a tall diagram scrolls down and across inside its own box: its scrollbars are in reach */
@@ -3672,16 +3622,16 @@ function quickMoves(modal) {
 // A record's "…" menu closes on Escape (back on its button), on a press outside it, and when what it opens is a dialog: the
 // button then has the focus, so that closing the dialog comes back to it.
 function recordMenu() {
-  const menu = document.querySelector("details.rec-menu");
-  if (!menu) return;
-  const button = menu.querySelector("summary");
-  const shut = () => { menu.open = false; button.focus(); };
-  menu.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && menu.open) { ev.preventDefault(); shut(); } });
-  document.addEventListener("click", (ev) => {
-    if (!menu.open) return;
-    if (!menu.contains(ev.target)) menu.open = false;
-    else if (ev.target.closest("a[data-modal]")) shut();
-  }, true);
+  document.querySelectorAll("details.rec-menu").forEach((menu) => {
+    const button = menu.querySelector("summary");
+    const shut = () => { menu.open = false; button.focus(); };
+    menu.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && menu.open) { ev.preventDefault(); shut(); } });
+    document.addEventListener("click", (ev) => {
+      if (!menu.open) return;
+      if (!menu.contains(ev.target)) menu.open = false;
+      else if (ev.target.closest("a[data-modal]")) shut();
+    }, true);
+  });
 }
 
 // A form in a dialog over the page, like Create in an issue tracker: a link marked data-modal loads its page and
@@ -7578,7 +7528,6 @@ RECWORK_CSS = r"""
 .rw-scratch .scratch-text{border-left:3px solid var(--line-2);padding-left:12px;margin:4px 0 8px;overflow-wrap:anywhere}
 .cancel-work>summary{cursor:pointer;color:var(--subtle);font-size:13px}
 .sign-move{border-left:3px solid var(--line-2);padding-left:12px}
-.wp-lifecycle{margin:0 0 12px}
 ol.timeline{list-style:none;padding:0;margin:0}
 ol.timeline li{padding:6px 0;border-bottom:1px solid var(--line)}
 .tl-at{display:inline-block;min-width:9em;font-size:13px}
@@ -7749,11 +7698,9 @@ ol.wfs-stages{margin:12px 0}
 .doc-wrap:not(.active)::after{content:"Click to work in the document";position:absolute;right:12px;bottom:12px;padding:2px 8px;border-radius:var(--radius-sm);background:var(--sunken);border:1px solid var(--border);font-size:var(--fs-1,12px);color:var(--subtle);pointer-events:none}
 .in-force-file{border:1px solid var(--border);border-radius:var(--radius-sm);padding:6px 12px}.in-force-file>summary{cursor:pointer;color:var(--subtle);font-size:var(--fs-2,14px)}.in-force-file[open]>summary{margin-bottom:8px}
 [data-redraw-cards]:empty{display:none}
-.rec-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;align-items:start}
-.rec-cards>section{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px 16px;min-width:0}
-.rec-cards>section>*:first-child{margin-top:0}.rec-cards>section>:last-child{margin-bottom:0}
-.rec-cards h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);margin:0 0 4px}
-.rec-cards .count{font-size:12px;line-height:16px;background:var(--neutral);color:var(--fg);border-radius:8px;padding:0 6px;margin-left:4px;letter-spacing:0}
+.rec-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px 24px;align-items:start}
+.rec-cards>section{min-width:0}.rec-cards>section>*:first-child{margin-top:0}.rec-cards>section>:last-child{margin-bottom:0}
+.rec-cards h2{margin:0 0 4px;font-size:16px;line-height:20px;font-weight:600}
 #tabs{scroll-margin-top:72px}
 .rec-tab{margin:0 0 24px}
 dl.facts{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0}dl.facts dt{color:var(--subtle);font-size:12px;margin-top:6px}dl.facts dt:first-child{margin-top:0}dl.facts dd{margin:0;overflow-wrap:anywhere}
@@ -7778,11 +7725,11 @@ RECHEAD_CSS = r"""
 .rl-more>summary:hover{color:var(--fg)}.rl-more[open]{flex-basis:100%}
 .rl-rest{display:flex;flex-wrap:wrap;gap:4px 24px;margin:4px 0 0}.rl-rest>div{display:inline-flex;gap:4px;min-width:0}.rl-rest dd{margin:0;overflow-wrap:anywhere}
 .rec-alert{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:8px 0 0}
-.record .pagehead~.restriction{margin:12px 0 0}
-.record :is(.wf-strip,.rec-line,.rec-alert,.pagehead)+*{margin-top:16px}
+.record .pagehead~.restriction{margin:12px 0 0}.record .rec-page:empty{margin:0 0 24px}
+.record :is(.wf-strip,.rec-line,.rec-alert,.pagehead,.waiting-now)+*{margin-top:16px}
 /* a badge is a pill in plain words; a state that needs nothing is plain text, on a record's page only */
-.record :is(.loz,.flag,.risk-low,.risk-medium,.risk-high,.flag-normal,.flag-abnormal,.flag-critical,.badge){padding:0 8px;border-radius:999px;font-weight:500;text-transform:none;letter-spacing:0}
-.record :is(.loz:not(.moved,.wait,.removed,.bad,.bold),.flag-normal){display:inline;padding:0;background:none;color:inherit;font-size:inherit;line-height:inherit;font-weight:400;vertical-align:baseline}
+:is(.record,.held) :is(.loz,.flag,.risk-low,.risk-medium,.risk-high,.flag-normal,.flag-abnormal,.flag-critical,.badge){padding:0 8px;border-radius:999px;font-weight:500;text-transform:none;letter-spacing:0}
+:is(.record,.held) :is(.loz:not(.moved,.wait,.removed,.bad,.bold),.flag-normal){display:inline;padding:0;background:none;color:inherit;font-size:inherit;line-height:inherit;font-weight:400;vertical-align:baseline}
 .record :is(button.secondary,.btn.secondary,button:not([class])){background:var(--surface);color:var(--fg)}
 .record :is(button.secondary,.btn.secondary,button:not([class])):hover{background:var(--sunken)}
 details.rec-menu>ul{width:264px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--border),var(--shadow-overlay)}
@@ -7797,10 +7744,34 @@ details.rec-menu ul li.menu-end{margin-top:4px;padding-top:4px;border-top:1px so
 .record nav.tabs a[aria-current]{color:var(--fg);border-bottom-color:var(--brand)}
 .why-not li{padding:8px 0}.why-not li+li{border-top:1px solid var(--border)}
 @media (max-width:640px){.record .pagehead h1{font-size:24px;line-height:28px}
-.record .pagehead .actions:has(>:not(.rec-menu)){width:100%}.record .pagehead .actions>:not(.rec-menu){flex:1 1 0}
-.record .pagehead .actions :is(.btn,summary){min-height:44px}.rec-menu>summary{width:44px;padding-inline:0;justify-content:center}}
+.record .pagehead .actions:has(>:is(:not(.rec-menu),.rec-add)){width:100%}.record .pagehead .actions>:is(:not(.rec-menu),.rec-add){flex:1 1 0}
+.record .pagehead .actions :is(.btn,summary){min-height:44px}.rec-menu:not(.rec-add)>summary{width:44px;padding-inline:0;justify-content:center}.rec-add>summary{width:100%;justify-content:center}}
 """
 CSS = CSS + RECHEAD_CSS
+
+# the records it holds (``record_held.py``): lists with no box, whose date and state stand in the same two columns all down the page
+RECHELD_CSS = r"""
+.held{margin:0;scroll-margin-top:72px}.held :is(h2,h3){margin:0;padding:0 0 4px;font-size:16px;line-height:20px;font-weight:600}
+.held h3{font-size:14px}.held .count{font-weight:400;color:var(--subtle)}.held .via{margin-left:4px;font-size:12px;line-height:16px;font-weight:400}
+.held-rows{table-layout:fixed;margin:0}.held-rows col.c-when{width:24%}.held-rows col.c-state{width:18%}
+.held-rows thead th{height:0;padding:0;border:0}.held-rows td{padding:8px 16px 8px 0;overflow-wrap:anywhere}.held-rows td:last-child{padding-right:0}
+.held-rows tbody tr+tr>td{border-top:1px solid var(--border)}.held-rows :is(.c-when,.c-state){color:var(--subtle)}
+.held-rows tbody tr:hover>td{background:none}.held-rows tbody tr:hover .c-name>a{text-decoration:underline}
+.held-rows .c-name :is(.flag,.loz){margin-left:4px}.held-rows form.inline{margin:0 0 0 8px;display:inline}
+.held+p{margin:4px 0 0}.held>p{margin:4px 0 0}.held .blocked{margin:8px 0 0}
+#main>.held{margin:16px 0 24px}
+.links-head{margin:0;font-size:16px;line-height:20px;font-weight:600}
+/* what waits for someone now: the grey of the workflow strip, or, under a strip, a list like the others */
+.waiting-now{padding:12px 16px 4px;border-radius:8px;background:var(--header)}.wf-strip~.waiting-now{padding:0;background:none}
+.waiting-now .badge.due{display:inline;padding:0;background:none;font-size:inherit;line-height:inherit;font-weight:400;color:inherit}
+.file-tools .rec-add>ul{left:0;right:auto}
+.rec-add>summary::after{content:"\25BE";content:"\25BE" / "";margin-left:8px}
+@media (max-width:640px){main table.held-rows:not(.kv):not(.stacked){display:block;overflow:visible;white-space:normal}
+.held-rows tbody{display:block}.held-rows thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.held-rows tbody tr{display:flex;flex-wrap:wrap;gap:0 16px;padding:8px 0}.held-rows tbody tr+tr{border-top:1px solid var(--border)}
+.held-rows tbody tr>td,.held-rows tbody tr+tr>td{width:auto;padding:0;border:0}.held-rows td.c-name{flex:1 1 100%}.held-rows td:empty{display:none}}
+"""
+CSS = CSS + RECHELD_CSS
 
 STRUCTURE_CSS = """
 .st-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}

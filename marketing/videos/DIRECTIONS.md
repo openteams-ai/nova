@@ -120,8 +120,8 @@ Record page (`/CMP-3`, or `/records/Complaint/<id>`):
 Who is signed in changes the page. Kayla, who logged the complaint, sees no step or moves while the agent holds
 triage; Omar, after it, sees "Decide reportability…". Check a target as the person the scene signs in as.
 
-Side panels on a record page that work walks through (a device's `/DEV-1`): the open work on other records is
-`css=section.wp-work`, one card in it `css=article.wcard`, or a card by its text (`"late: Management is told"`).
+On a record page that work walks through (a device's `/DEV-1`), the open work on other records is `css=#waiting-now`, and one row
+of it `css=#waiting-now tbody tr`, or a row by its text. Who is told when it is late is on the record's Work tab.
 
 Dialogs (a move, a decision):
 

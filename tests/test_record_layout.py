@@ -182,7 +182,7 @@ def test_the_page_is_one_column_the_tabs_are_at_the_bottom_and_land_on_themselve
     assert page.index('class="wf-strip"') < page.index('id="content"') < page.index('<nav class="tabs"')
     tabs = page.split('<nav class="tabs"', 1)[1].split("</nav>", 1)[0]
     labels = re.findall(r">([^<]+)</a>", tabs)
-    assert labels[:5] == ["Details", "Signatures (0)", "Linked (0)", "History (1)", "Work (0)"]  # a count on each that lists
+    assert labels == ["Details", "History 1"]  # one that lists has its count, and one with nothing in it is no tab
     assert 'href="?tab=history#tabs"' in tabs and 'href="?tab=details#tabs"' in tabs
     assert re.search(r'href="\?tab=details#tabs" aria-current=page>Details<', tabs)  # the default
     assert "Text" in page.split('id="content"', 1)[1].split('<nav class="tabs"', 1)[0]
@@ -190,10 +190,12 @@ def test_the_page_is_one_column_the_tabs_are_at_the_bottom_and_land_on_themselve
     other = call(server, "GET", f"/records/{ref}?tab=history", tok)[1]
     assert other.split('<nav class="tabs"', 1)[0].split('id="content"', 1)[1] == \
         page.split('<nav class="tabs"', 1)[0].split('id="content"', 1)[1]
-    assert re.search(r'href="\?tab=history#tabs" aria-current=page>History \(\d+\)<', other)
+    assert re.search(r'href="\?tab=history#tabs" aria-current=page>History \d+<', other)
     # a tab's count is said once, on the tab: the heading of its panel is its plain name
-    work = call(server, "GET", f"/records/{ref}?tab=work", tok)[1]
-    assert work.count("Work (0)") == 1 and '<h2 class="visually-hidden">Work</h2>' in work
+    assert other.count("History 1") == 1 and '<h2 class="visually-hidden">History</h2>' in other
+    # a tab that is not listed still opens at its address (a link kept from before)
+    links = call(server, "GET", f"/records/{ref}?tab=links", tok)[1]
+    assert re.search(r'href="\?tab=links#tabs" aria-current=page>Linked<', links) and '<h2 class="visually-hidden">Linked</h2>' in links
 
 
 def test_the_details_tab_is_one_table_of_the_fields_and_the_records_facts_with_no_cards(hub, server):
@@ -212,7 +214,7 @@ def test_the_details_tab_is_one_table_of_the_fields_and_the_records_facts_with_n
     assert "<th>Kept with</th>" not in panel and "<th>Version</th>" not in panel
     assert "No one follows it yet." in panel and "<th>Type</th><td>Brief</td>" in panel
     assert "rec-fact" not in tab and "<h2>Signatures</h2>" not in tab and "/follow" not in tab   # Follow is in the header only
-    assert re.search(r">Signatures \(1\)</a>", page)  # the count is on the tab, which has the signatures
+    assert re.search(r">Signatures 1</a>", page)  # the count is on the tab, which has the signatures
 
 
 def test_the_recap_of_what_a_move_ran_is_in_the_history_tab_and_not_above_the_content(hub, server):

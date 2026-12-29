@@ -511,13 +511,13 @@ def test_a_new_question_is_its_own_message_but_the_same_one_twice_is_one(hub):
     urgent = hub.engine.run(hub.engine.start(jo, "workshop-customer-question", record=pat, inputs={
         "question": "Heavy smoke or fire since this morning"})["id"])
     assert urgent["record"] != hub.engine.run(first["id"])["record"] and urgent["ctx"]["screen"]["red_flag"] is True
-    # the customer's chart shows every open message, the urgent one marked as such
+    # the customer's page says what waits on each open message, the urgent one marked as such and first
     from nova.web.server import App
     app = App(hub, dev=False)
     noor = M(hub, "noor")
     app._local.me = noor
-    panel = app.work_panel(noor, pat, rt=hub.record_type("Customer"), st=None)
-    assert "Urgent" in panel and panel.count('class="wcard"') >= 2
+    panel = app.waiting_now(noor, pat)
+    assert "Urgent" in panel and panel.count('<td class="c-name"') >= 2
 
 
 @pytest.mark.parametrize("action,want", [("reached-the-customer", ["to-call", "not-reached", "answered", "closed"]),

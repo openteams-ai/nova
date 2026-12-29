@@ -283,8 +283,14 @@ def test_a_record_that_says_when_it_takes_new_work_offers_to_add_under_it_only_t
     made = _folders(hub)
     _kind(hub, FOLDER.replace('parent = "up"\n', 'parent = "up"\nadds_when = "record.name != \'Closed\'"\n', 1), "Binder")
     closed = hub.create_record(M(hub, "amara"), "Binder", {"name": "Closed", "up": {"reference": made["Root"]}})
-    offer = lambda ref: _page(server, hub, "amara", f"/records/{ref}").count("Add a binder under this one")  # noqa: E731
+    offer = lambda ref: _page(server, hub, "amara", f"/records/{ref}").count('href="/records/Binder/new?parent=')  # noqa: E731
     assert offer(made["Alpha"]) == 1
     assert offer(f"Binder/{closed['id']}") == 0
     page = _page(server, hub, "amara", f"/records/Binder/{closed['id']}")
-    assert "Under this binder" in page and "Nothing under this yet." in page  # what is under it is still said
+    assert "Under this binder" not in page  # nothing is under it: no empty list
+    full = hub.create_record(M(hub, "amara"), "Binder", {"name": "Closing", "up": {"reference": made["Root"]}})
+    hub.create_record(M(hub, "amara"), "Binder", {"name": "Kept in it", "up": {"reference": f"Binder/{full['id']}"}})
+    hub.update_record(M(hub, "amara"), f"Binder/{full['id']}", {"name": "Closed"})
+    assert offer(f"Binder/{full['id']}") == 0
+    held = _page(server, hub, "amara", f"/records/Binder/{full['id']}").split("Under this binder", 1)[1].split("</section>", 1)[0]
+    assert "Kept in it" in held  # what is under it is still listed

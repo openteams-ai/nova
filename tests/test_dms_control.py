@@ -163,7 +163,7 @@ def test_the_signatures_tab_counts_every_row_and_names_the_revision_each_approva
                                                   *d.split("/", 1)))
     page = tab()
     rows = re.findall(r"<tr><td>.*?</tr>", page, re.S)
-    assert len(rows) == 2 and "Signatures (2)" in page                                # the count is the rows
+    assert len(rows) == 2 and ">Signatures 2</a>" in page                                # the count is the rows
     assert [re.findall(r"<td>(\d+)</td><td>", r)[0] for r in rows] == ["2", "1"]       # newest first: revision 2, then revision 1
 
 

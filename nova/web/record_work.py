@@ -68,8 +68,8 @@ class RecordWork:
     def work_rows(self, req, me, ref: str, runs: list[dict]) -> str:
         """The Work tab: each piece of work about the record, a row that opens (``<details id="work-<its item>">``, which
         an address ending ``#work-<item>`` opens: every link to work lands here): its status and when it began, then,
-        for work still going, where it is now, who holds it and when it is due, and, for whoever it is waiting on, the
-        way to do it (the open work at the top of the page). Work about another record says so and opens that
+        for work still going, where it is now, who holds it and when it is due, who is told when it is late, what comes next,
+        and, for whoever it is waiting on, the way to do it (the open work at the top of the page). Work about another record says so and opens that
         record's Work tab. What the member may not see of a step is said, not shown."""
         hub, eng = self.hub, self.hub.engine
         rows = []
@@ -95,6 +95,10 @@ class RecordWork:
                 elif step is not None and self.may_see_item(me, item, r):
                     body.append(f'<p><span class="muted">Now:</span> <b>{e(step.title)}</b> <span class="muted">·</span> '
                                 f'{self.holder_html(item)}{self._urgency(item)}</p>')
+                    if step.escalate_to:
+                        body.append(f'<p class="muted">Late: {e(self._role_name(step.escalate_to))} is told.</p>')
+                    if ahead := self.comes_next(me, r, wf, step):
+                        body.append(f'<p><span class="muted">Next:</span> {e("; ".join(ahead))}</p>')
                     if item["kind"] in ("task", "gate") and eng.eligibility(me, item)[0]:
                         body.append('<p><a class="btn primary" href="#work">Do it: it is at the top of this page</a></p>')
                 else:
