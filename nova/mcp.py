@@ -665,7 +665,7 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                             + (f" (must be filled: {', '.join(must)})" if must else "")
                             + (" (finishes the open task)" if t in edges else "")
                             + (" (cannot be taken back)" if mcp_moves.for_good(rt, t) else ""))
-            mfields = [f for f in fs if any(f["name"] in t["asks"] for t in hand) and f["name"] not in mcp_moves.ARGUMENTS]
+            mfields = [f for f in fs if any(f["name"] in t["asks"] for t in moves if t in hand or t.get("screens")) and f["name"] not in mcp_moves.ARGUMENTS]
             mprops, _ = _fields_props(hub, mfields, all_optional=True)
             mprops = {"id": ID_PROP, "version": VERSION_PROP, **mprops, **mcp_moves.properties(rt, hand, edges),
                       "comment": {"type": "string", "description": "why (kept when the move asks for one)"}}

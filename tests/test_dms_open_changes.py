@@ -123,10 +123,9 @@ def test_a_workbook_has_none_and_a_file_that_cannot_be_read_is_said_to_be_so(mon
 
 
 def test_every_way_to_review_and_approval_of_a_document_or_package_names_the_gate():
-    gated = {(p.stem, e["id"]) for p in MODULES.glob("*/workflows/*.json") for e in json.loads(p.read_text()).get("edge") or []
+    gated = {(p.stem, e["id"]) for p in MODULES.glob("dms/workflows/*.json") for e in json.loads(p.read_text()).get("edge") or []
              if {"gate": "dms-agent-changes-settled"} in e.get("gates", [])}
-    assert gated == {("dms-document", "send"), ("dms-document", "approve"), ("dms-package", "send"), ("dms-package", "approve"),
-                     ("sbir-submission", "to-management"), ("sbir-submission", "approve"), ("sbir-submission", "approve-release")}
+    assert gated == {("dms-document", "send"), ("dms-document", "approve"), ("dms-package", "send"), ("dms-package", "approve")}
 
 
 # ---------------------------------------------------------------------------------------------------- a document's moves

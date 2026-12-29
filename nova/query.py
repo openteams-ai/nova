@@ -56,6 +56,7 @@ from typing import NamedTuple
 
 from . import expr
 from . import listing
+from . import owners
 from . import schema
 from . import views_query as vq
 from . import visibility
@@ -67,7 +68,6 @@ MAX_LIST = 100
 MAX_QUERY = 4000       # characters of a query
 MAX_CONDITIONS = 100
 MAX_DEPTH = 20         # brackets one inside another
-MAX_FOLDER_RECORDS = 5000
 NOT_YET = {"state_changed": "when a record entered its state is not in the language yet",
            "created": "when a record was first made is not in the language yet"}
 KEYWORDS = {"and", "or", "not", "in", "is", "empty", "order", "by", "asc", "desc", "under", "folder"}
@@ -98,7 +98,7 @@ class QueryError(ValueError):
 
 
 class TooMany(QueryError):
-    """What a place holds is more than a query looks through (:data:`MAX_FOLDER_RECORDS`)."""
+    """A place has more places below it than a query walks through (``owners.MAX_PLACES``)."""
 
 
 @dataclass
@@ -431,26 +431,15 @@ def place_of(hub, member, text: str) -> str:
     return reader._record(text, listed=True)
 
 
-def below(hub, member, ref: str, direct: bool = False) -> tuple[list[str], list[str]]:
-    """Everything kept under the record ``ref``, of any type and at any depth (``direct``: what it holds itself): the
-    addresses of what is there, and of what its lifecycle put aside. Found through the owner chain a level at a time, through
-    what ``member`` may open only: a folder closed to them, or deleted, is not walked past. Raises :class:`TooMany`."""
-    reach = hub.reach(member)
-    found: dict[str, None] = {}
-    aside: dict[str, None] = {}
-    layer = [ref]
-    while layer:
-        layer = [r for r in hub.owned_by_any(layer) if r not in found
-                 and hub.may_read(member, r.split("/", 1)[0]) and not reach.keeps_from(r)]
-        gone = hub.gone_among(layer)
-        aside.update((r, None) for r in layer if r in gone)
-        layer = [r for r in layer if r not in gone]
-        found.update(dict.fromkeys(layer))
-        if len(found) > MAX_FOLDER_RECORDS:
-            raise TooMany(f"holds more than {MAX_FOLDER_RECORDS} records: say a folder further down")
-        if direct:
-            break
-    return list(found), list(aside)
+def below(hub, member, ref: str, direct: bool = False) -> frozenset[str]:
+    """The place ``ref`` and, unless ``direct``, every place anywhere below it that ``member`` may open (``Hub.places_under``), by the
+    names a record's own field gives them: what is kept in one of these is under ``ref``. Raises :class:`TooMany`."""
+    if direct:
+        return hub.place_names(member, [ref])
+    got = hub.places_under(member, [ref])
+    if got is None:
+        raise TooMany(f"has more than {owners.MAX_PLACES:,} places below it: say a folder further down")
+    return got
 
 
 class _Info:
@@ -466,11 +455,10 @@ class _Compiler:
         self.today = hub.engine.now().date()
         self.scope = [self._type(t, at) for t, at in q.types]
         self.cols: dict[str, listing.Columns] = {}
-        self.exprs: dict[str, object] = {"type": "$type", "key": "$key", "updated": "$updated_at", "$id": "$_id"}
+        self.exprs: dict[str, object] = {"type": "$type", "key": "$key", "updated": "$updated_at"}
         self.infos: dict[str, _Info] = {}
         self.hops: set[str] = set()
         self.joins: list = []
-        self.folders: list[tuple[list, list]] = []   # for each folder asked for: what it holds, and what of it is put aside
 
     # ---- types
     def _type(self, text: str, at: int):
@@ -812,14 +800,32 @@ class _Compiler:
     def folder(self, n):
         mode, text, at = n[1], n[2], n[3]
         try:
-            found, aside = below(self.hub, self.member, place_of(self.hub, self.member, text), direct=mode == "in")
+            names = below(self.hub, self.member, place_of(self.hub, self.member, text), direct=mode == "in")
         except listing._Bad as exc:
             raise QueryError(f"folder: {exc}", at) from None
         except TooMany as exc:
             raise QueryError(f"{text!r} {exc.message}", at) from None
-        held = [("lit", r) for r in found]
-        self.folders.append((held, [("lit", r) for r in aside]))
-        return ("cmp", "in", ("path", "record.$id"), ("list", held))
+        return self.kept(names)
+
+    def kept(self, names):
+        """The condition that a record is kept in one of the places ``names`` (None: in none at all), read from its own field for
+        where it is kept, by its type. One whose field the reader may not read says to them that it is kept nowhere."""
+        if "$place" not in self.exprs:
+            said: dict[str, list] = {}   # each way a type says it: most say it in the one field, so the database tries few
+            for t in self.placed():
+                rt = self.hub.record_type(t)
+                f = rt.field(rt.owner["field"]) if rt is not None and rt.owner else None
+                if f is not None and not self.columns(rt).hidden(f):
+                    e = self.columns(rt).column(f)(f["path"])
+                    said.setdefault(repr(e), [e, []])[1].append(t)
+            self.exprs["$place"] = {"$switch": {"branches": [{"case": {"$in": ["$type", ts]}, "then": e} for e, ts in said.values()],
+                                                "default": None}} if said else None
+        at = ("path", "record.$place")
+        return ("cmp", "==", at, ("lit", None)) if names is None else ("cmp", "in", at, ("lit", names))
+
+    def placed(self) -> list[str]:
+        """The types of the records that are asked where they are kept."""
+        return list(dict.fromkeys(k for t in ([r.id for r in self.scope] or self.readable_types()) for k in self.hub.family(t)))
 
     # ---- what is put aside
     def put_aside(self) -> dict[str, dict]:
@@ -934,8 +940,8 @@ def _on_day(sym: str, left, day):
     return ("cmp", sym, left, day)
 
 
-def compile(hub, member, q: Query | str, place: tuple | None = None, *, by=None) -> Compiled:  # noqa: A001 - the module's own verb
-    """``q`` as the database reads it for ``member``. ``place``: only of what is kept there (:func:`below`), beside what the
+def compile(hub, member, q: Query | str, place: frozenset | None = None, *, by=None) -> Compiled:  # noqa: A001 - the module's own verb
+    """``q`` as the database reads it for ``member``. ``place``: only of what is kept in one of these (:func:`below`), beside what the
     query says, and still without what a pattern under it holds. ``by``: the compiler, when it isn't a query a person typed (a
     view's widget: ``nova/any_record.py``). Raises :class:`QueryError`."""
     q = parse(q) if isinstance(q, str) else q
@@ -946,8 +952,6 @@ def compile(hub, member, q: Query | str, place: tuple | None = None, *, by=None)
     if node is not None:
         put_aside = c.put_aside()
         asked = c.names_aside(node, {s for lc in put_aside.values() for s in lc["gone"]})
-        for held, aside in c.folders if asked else ():
-            held += aside
         where = vq.Where(c.today.isoformat(), lambda path: c.exprs[path], fixed={"me": member["id"]})
         try:
             match = where.cond(node)
@@ -966,7 +970,7 @@ def compile(hub, member, q: Query | str, place: tuple | None = None, *, by=None)
         out = {"$not": [{"$in": ["$_id", {"$literal": held}]}]}
         match = {"$and": [match, out]} if match is not None else out
     if place is not None:
-        there = {"$in": ["$_id", {"$literal": [*place[0], *(place[1] if asked else ())]}]}
+        there = vq.Where(c.today.isoformat(), lambda path: c.exprs[path]).cond(c.kept(place))
         match = {"$and": [match, there]} if match is not None else there
     return Compiled(kin, match, order, words, c.joins or None, c.scope, bool(asked), c)
 
@@ -988,7 +992,7 @@ def seconds(ms: int) -> str:
 
 
 def run(hub, member, q: Query | str, *, limit: int = 50, offset: int = 0, max_ms: int | None = None,
-        place: tuple | None = None, most: int = MAX_LIMIT) -> Result:
+        place: frozenset | None = None, most: int = MAX_LIMIT) -> Result:
     """The page of records ``q`` finds for ``member`` (as they may see them) and how many there are in all. ``limit`` is
     at most ``most`` (``notes`` says when it was cut). ``place``: see :func:`compile`. ``max_ms``: the longest the database may work on the page,
     and again on the total; the organization's setting (``Hub.search_ms``) unless one is given. Raises :class:`QueryError`,

@@ -1067,7 +1067,8 @@ speak of the records that are there. A record that still names a deleted one is 
 (`owner.name`) or by its key, as a view has it.
 
 **Limits.** A page shows 50 records (200 at most over MCP). A query follows at most 3 references, has at most 100
-conditions and 4000 characters, and a list of values at most 100. A folder condition reads at most 5000 records. The database
+conditions and 4000 characters, and a list of values at most 100. A folder may hold any number of records; with
+more than 20,000 places below it (records that may hold others) the query is refused, and asks for a folder further down. The database
 works for at most `search_seconds` (2, unless the organization sets it) on the page and as long again on the total: when
 only the total takes longer, the page keeps its rows and says there is no total. Export has the first 200 records, with the
 columns shown; every record of a type is a policy owner's export, from its list.
@@ -1106,7 +1107,7 @@ time for whoever looks.
   and then there is no picture for them. A record named by a reference that they may not open is "A record you may not read", and
   several of them are one group. What a template holds is not counted.
 - **Limits.** A picture has at most 5 requests, and each gives at most 1,000 records or 1,000 groups; when there are more, the answer
-  says so. A place that holds more than 5,000 records is refused. The database works for at most `search_seconds` on each.
+  says so. A place may hold any number of records; one with more than 20,000 places below it (records that may hold others) is refused. The database works for at most `search_seconds` on each.
 
 ### A picture of your data, and the drawing it is drawn with
 

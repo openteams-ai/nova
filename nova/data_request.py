@@ -33,7 +33,7 @@ from dataclasses import dataclass, field as dfield
 from datetime import date
 from decimal import Decimal
 
-from . import clock, listing, query, schema, visibility
+from . import clock, listing, owners, query, schema, visibility
 from . import views_query as vq
 from .query import QueryError, TooCostly
 
@@ -329,8 +329,8 @@ def run(hub, member, requests: list[Request], here: str | None) -> list[Answer]:
     return out
 
 
-def _place(hub, member, place: str, here: str | None, walked: dict) -> tuple | None:
-    """What is kept in the place asked for (``query.below``), walked once for all the requests about it; None: everywhere."""
+def _place(hub, member, place: str, here: str | None, walked: dict) -> frozenset | None:
+    """The place asked for and those below it (``query.below``), walked once for all the requests about it; None: everywhere."""
     if place == EVERYWHERE:
         return None
     try:
@@ -342,7 +342,7 @@ def _place(hub, member, place: str, here: str | None, walked: dict) -> tuple | N
     except listing._Bad:
         raise _Refused(NO_PLACE) from None
     except query.TooMany:
-        raise _Refused(f"the place it is about holds more than {query.MAX_FOLDER_RECORDS:,} records: choose a place further down") from None
+        raise _Refused(f"the place it is about has more than {owners.MAX_PLACES:,} places below it: choose one further down") from None
     return walked[ref]
 
 

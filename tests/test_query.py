@@ -8,7 +8,7 @@ import re
 import pytest
 
 from conftest import M
-from nova import query
+from nova import owners, query
 from nova.query import QueryError
 from test_listing import CHORE, DOSSIER, _in_force, _lockbox, _customers, chores, firms, sealed  # noqa: F401 - fixtures
 from test_reach_reads import _set_up
@@ -528,6 +528,32 @@ def test_in_folder_keeps_what_a_record_holds_and_under_what_is_below_it_at_any_d
     message, pos = refused(hub, 'under "Nowhere"')
     assert message.startswith("folder: no record is called 'Nowhere'") and pos == 6
     assert refused(hub, 'under "Binder"')[0].startswith("folder: ")  # a name that more than one (or none) has
+
+
+def test_a_place_may_hold_any_number_of_records_and_only_the_places_below_it_are_counted(hub, monkeypatch):
+    leaf = SHEET.replace("Sheet", "Leaf").replace('["Binder", "Leaf"]', '["Binder"]')   # it holds nothing itself
+    for src, tid in ((BINDER, "Binder"), (SHEET, "Sheet"), (leaf, "Leaf")):
+        _in_force(hub, src, tid)
+    amara = M(hub, "amara")
+    one = f"Binder/{hub.create_record(amara, 'Binder', {'name': 'Binder one'})['id']}"
+    for n in range(4):
+        hub.create_record(amara, "Leaf", {"title": f"leaf {n}", "owned_by": {"reference": one}})
+    monkeypatch.setattr(owners, "MAX_PLACES", 1)
+    assert found(hub, 'under "Binder one"') == ["leaf 0", "leaf 1", "leaf 2", "leaf 3"]
+    hub.create_record(amara, "Sheet", {"title": "s1", "owned_by": {"reference": one}})
+    assert refused(hub, 'type = Leaf AND under "Binder one"') == ("'Binder one' has more than 1 places below it: say a folder further down", 22)
+    assert len(found(hub, 'in folder "Binder one"')) == 5   # what it holds itself asks for no walk
+
+
+def test_where_a_record_is_kept_finds_nothing_for_who_may_not_read_that_field(hub):
+    apart = SHEET + '[[field]]\nname = "owned_by"\ntype = "reference"\ntarget = ["Binder", "Sheet"]\nscheme = "workshop-service"\n'
+    _in_force(hub, BINDER, "Binder")
+    _in_force(hub, apart, "Sheet")
+    one = f"Binder/{hub.create_record(M(hub, 'amara'), 'Binder', {'name': 'Binder one'})['id']}"
+    hub.create_record(M(hub, "amara"), "Sheet", {"title": "s1", "owned_by": {"reference": one}})
+    assert found(hub, "type = Sheet", who="jo") == ["s1"]   # the sheet itself they read
+    for how in ("under", "in folder"):
+        assert found(hub, f'{how} "Binder one"') == ["s1"] and found(hub, f'{how} "Binder one"', who="jo") == []
 
 
 # ------------------------------------------------------------------------------------------------- cost and lists of types

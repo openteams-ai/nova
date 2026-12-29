@@ -484,6 +484,9 @@ class Step:
     # what a person is warned of before doing a task or deciding (``warn``: a data provider's name; its words are
     # shown in the step's dialog and never refuse it)
     warn: str | None = None
+    # the screen of its record that whoever ends the work fills in, whichever way it ends (its name on the record: ``Hub.screen_for``);
+    # a way out may give one of its own (``screen`` on the edge)
+    screen: str | None = None
     # who takes the step's work is not written on it: it is the groups that take the exits out of its state, which the
     # organization's ``access`` lists and a person may change. A step read by a hub is given that hub's way of finding
     # them (``Hub.work_takers``), a step read from files the pack's (``Pack.step_takers``); read alone, it has none.
@@ -594,7 +597,7 @@ def parse(source: str, catalog=None) -> Workflow:
         problems.append("id: give the workflow an id of lower-case letters, digits and dashes (not 'new')")
     if not doc.get("title"):
         problems.append("title: give the workflow a title")
-    from .states import placed, unknown
+    from .states import placed, screen_name, unknown
     problems += unknown("workflow", doc, "workflow", ("steps",))  # steps: refused below, in words of its own
     trig = doc.get("trigger", {}) or {}
     if not isinstance(trig, dict):
@@ -784,6 +787,17 @@ def parse(source: str, catalog=None) -> Workflow:
                 problems.append(f"{where}: warn is for a person's step (a task or a decision)")
             else:
                 step.warn = raw["warn"].strip()
+        if (screen := screen_name(raw, where, problems)) is not None:
+            if kind == "gate":
+                problems.append(f"{where}: screen: a decision signs the record as it was read: ask the screen on the work before it, or on a "
+                                f"way out that is not signed (unsigned)")
+            elif kind != "task":
+                problems.append(f"{where}: screen is for a task: nobody fills one in here")
+            elif raw.get("for_each") or raw.get("subtasks"):
+                problems.append(f"{where}: screen: the work is done more than once (for_each, subtasks), and a record has one value for "
+                                f"each of its fields")
+            else:
+                step.screen = screen
         step.sources_for = str(raw["sources_for"]).strip() or None if isinstance(raw.get("sources_for"), str) else None
         if "sources_for" in raw and (not step.sources_for or not step.sources):
             problems.append(f"{where}: sources_for is the member the sources are searched for, as a template "
@@ -977,7 +991,9 @@ def parse(source: str, catalog=None) -> Workflow:
         if kind == "automation" and not step.action and not step.block and not step.state and not step.route:
             problems.append(f"{where}: an automation names its action or block")
         if kind == "task" and not step.fields and not step.fields_from and not step.skill and not step.block \
-                and not step.outcomes and not (step.on_edge and step.persons_only):   # a person's move of the record asks for nothing
+                and not step.outcomes and not step.screen and not (step.on_edge and step.persons_only) \
+                and not any(e.get("screen") for e in (shape or {}).get("edges") or [] if e["from"] == step.at_state):
+            # (a person's move of the record asks for nothing; a screen of the record, on the work or on its one way out, is what it asks)
             problems.append(f"{where}: a task needs fields (what it produces), outcomes, a skill, or a prompt block (a state's only "
                             f"work with one way on may do without, when only people do it: \"persons_only\": true)")
         if kind == "task" and step.outcomes:

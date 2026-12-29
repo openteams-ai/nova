@@ -180,12 +180,14 @@ def test_a_name_means_one_screen_and_is_written_one_way(change, says):
         schema.parse(json.dumps({**LOAN, **change}))
 
 
-def test_a_move_still_opens_only_a_screen_of_the_types_own():
+def test_a_move_opens_a_screen_the_type_has_its_own_or_shared():
     doc = but(LOAN, field=[*LOAN["field"], {"name": "status", "type": "choice", "choices": ["out", "lost"]}],
               screens={"lost": "desk-intake"},
-              lifecycle={"field": "status", "initial": "out", "transition": [{"from": ["out"], "to": "lost", "screen": "lost"}]})
-    with pytest.raises(DefinitionError, match="there is no screen 'lost' of its own"):
-        schema.parse(json.dumps(doc))
+              lifecycle={"field": "status", "initial": "out", "terminal": ["lost"],
+                         "transition": [{"from": ["out"], "to": "lost", "screen": "lost"}]})
+    assert schema.parse(json.dumps(doc)).lifecycle["transition"][0]["screen"] == "lost"
+    with pytest.raises(DefinitionError, match="there is no screen 'lost'"):
+        schema.parse(json.dumps(but(doc, screens={})))
 
 
 # ---------------------------------------------------------------------------------------------------------- change control

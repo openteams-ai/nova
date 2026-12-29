@@ -171,7 +171,7 @@ def _by_hand(hub, member, rt, ref, before, t, a, seq, batch) -> None:
 
 
 def _by_task(hub, member, ref, before, way, a, seq, batch) -> None:
-    from .mcp import _mark_run
+    from .mcp import _mark_run, _values
     if str((before.get("meta") or {}).get("versionId", "")) != str(a["version"]):  # (a move by hand asks the same itself)
         raise Conflict(f"{ref} changed since version {a['version']}: read it again, then make your change")
     t, step, run, item, eng = way["t"], way["step"], way["run"], way["item"], hub.engine
@@ -181,12 +181,18 @@ def _by_task(hub, member, ref, before, way, a, seq, batch) -> None:
              for f in eng.fields_for(step, run, member, item) if f["name"] != "outcome" and fieldmod.asked(f, outcome)]
     names, rows = mcp_names.Names(hub, member, batch), []
     answer = _answer(names, tasks, a, t["label"], rows)
+    rt = hub.type_for(hub.record_type(ref.split("/", 1)[0]), before)
+    asks = [f for tab in (eng.screen_view(member, run, step, outcome) or {"tabs": []})["tabs"] for f in tab["fields"]]
+    given = [f["name"] for f in asks if f["name"] in a and f["name"] not in ARGUMENTS]   # what the record's own screen asks, by its fields
+    after = _values(rt, a, {k: v for k, v in before.items() if k != "meta"}, only=given)
+    rows += [_field_row(f, f["name"]) for f in asks if f.get("required") is True and fieldmod.blank(schema.first(after, f["path"]))]
     needed = eng.assignments_needed(run, step, outcome, member)
     picks = _picks(names, needed, a.get("assign"), t["label"], rows, required=member.get("kind") == "person")
     names.done()
     if rows:
         raise Missing(t["label"], rows)
-    it = eng.complete(member, item["id"], {**answer, **({"outcome": outcome} if outcome else {})}, assign=picks,
+    typed = {"record": {f["name"]: schema.first(after, f["path"]) for f in asks if f["name"] in given}} if asks else {}
+    it = eng.complete(member, item["id"], {**answer, **({"outcome": outcome} if outcome else {}), **typed}, assign=picks,
                       assign_required=member.get("kind") == "person", cause=seq)
     _mark_run(hub, member, eng.run(it["run_id"]))
 
