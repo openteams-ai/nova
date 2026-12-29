@@ -1,0 +1,13 @@
+{
+  "remark": "What this module adds to a space: the code its tasks are numbered by. Nobody has to think of one, and a space from before this module has its code with its first task.",
+  "field": [
+    {
+      "name": "code",
+      "label": "Code",
+      "key_code": true,
+      "made_from": "name",
+      "max_length": 8,
+      "help": "what the numbers of its tasks start with (WEB for WEB-12); left empty, it is made from the name; it stays once a task has it"
+    }
+  ]
+}

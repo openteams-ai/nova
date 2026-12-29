@@ -1,0 +1,25 @@
+{
+  "remark": [
+    "Tasks: what has to be done, kept in a space or under another task, to any depth. It needs the core and spaces, and no other module, and knows",
+    "nothing about any one organization. How a space's tasks move is said by the space (its workflow specification), not here.",
+    "It holds no document and signs no record but its own: work that ends in a document is a task beside the document, or the document's own workflow.",
+    "1: Task and Section, a workflow of three stages and one with a review, and a notice the morning after a task was due."
+  ],
+  "module": {
+    "requires_core": "1.159",
+    "id": "tasks",
+    "name": "Tasks",
+    "version": "1",
+    "changes": "1: tasks, in a space or under another task: a title is enough to make one, two moves finish it, and in a space that asks for it someone else approves what was done.",
+    "summary": "What has to be done, by whom and by when: tasks in a space or under another task, to any depth, each with a number of its space's.",
+    "requires": ["spaces>=2"],
+    "shortcuts": ["Task"]
+  },
+  "schemes": [
+    {
+      "id": "tasks",
+      "name": "Tasks",
+      "description": "The tasks and the sections of a space. View, Create and Edit are for whoever works in the spaces; Move is for whoever may start, finish and approve a task; Delete for whoever may put one aside."
+    }
+  ]
+}

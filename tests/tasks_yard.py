@@ -1,0 +1,77 @@
+"""The neutral boatyard (``tests/packs/neutral``) with the module ``tasks`` in it, for that module's tests. Everybody at the yard works
+in its spaces; Una and Finn lead it and are its policy owners, Bo is a shipwright, Mel works in the dock office. All invented."""
+import json
+import shutil
+
+from conftest import M, snapshot_hub
+from gates_yard import as_written, write
+from nova import approved, specifications
+from nova import pack as packmod
+from test_core_is_neutral import NEUTRAL
+
+EVERY = {a: ["everyone"] for a in ("view", "create", "edit", "delete", "move")}
+
+
+def a_yard(tmp_path_factory, monkeypatch, *, edit=None, key="tasks-yard"):
+    """The yard, installed; ``edit`` changes its pack.json first (then with a ``key`` of its own)."""
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    top = tmp_path_factory.getbasetemp() / key
+    path = top / "yard"
+    if not path.exists():
+        shutil.copytree(NEUTRAL, path)
+        shutil.rmtree(path / "views")
+        doc = json.loads((path / "pack.json").read_text())
+        doc.pop("portal")
+        doc["requires"] = ["tasks"]
+        doc["access"]["schemes"].update(spaces=dict(EVERY), tasks=dict(EVERY))
+        if edit:
+            edit(doc)
+        write(path / "pack.json", doc)
+        shutil.copytree(packmod.MODULES_DIR / "tasks", top / "tasks", ignore=shutil.ignore_patterns("__pycache__"))
+    return snapshot_hub(as_written(key, top), str(path), lambda h: h.install(str(path)) and None)   # (the module as it is now, in the name)
+
+
+def space(hub, name="Website", who="mel", **says) -> str:
+    return f"Space/{hub.create_record(M(hub, who), 'Space', {**hub.space_defaults('Space'), 'name': name, **says})['id']}"
+
+
+def reviewed(hub, name="Website", workflow="tasks-review", **says) -> str:
+    """A space whose tasks someone else approves: a workflow specification of the yard's says so."""
+    kind = specifications.WORKFLOWS
+    spec = f"{kind}/{hub.create_record(M(hub, 'finn'), kind, {'name': 'With review', 'workflows': [{'type': 'Task', 'workflow': workflow}]})['id']}"
+    hub.move_record(M(hub, "finn"), spec, approved.REVIEW)
+    hub.approve_record(M(hub, "una"), spec, approved.IN_FORCE)
+    return space(hub, name, workflow_specification={"reference": spec}, **says)
+
+
+def task(hub, place, title="Fit the cleats", who="bo", **says) -> str:
+    return f"Task/{hub.create_record(M(hub, who), 'Task', {'title': title, 'owned_by': {'reference': place}, **says})['id']}"
+
+
+def stored(hub, ref) -> dict:
+    return hub.records.read(*ref.split("/", 1))
+
+
+def status(hub, ref) -> str:
+    return stored(hub, ref)["status"]
+
+
+def has(hub, ref) -> str:
+    return stored(hub, ref)["meta"]["assignee"]
+
+
+def work(hub, ref) -> dict:
+    """The one piece of work open on the task."""
+    (run,) = hub.db.runs.find({"record": ref, "status": "running"})
+    (item,) = hub.db.items.find({"run_id": run["id"], "status": {"$in": ["open", "claimed"]}, "kind": {"$in": ["task", "gate"]}})
+    return item
+
+
+def go(hub, who, ref, *ways, comment="") -> None:
+    """``who`` takes each way out in turn, as the buttons of the task's page do."""
+    for way in ways:
+        item = work(hub, ref)
+        if item["kind"] == "gate":
+            hub.engine.decide(M(hub, who), item["id"], way, comment)
+        else:
+            hub.engine.complete(M(hub, who), item["id"], {"outcome": way})

@@ -1,0 +1,152 @@
+{
+  "remark": [
+    "The way of a task in a space where someone looks at what was done: the same, with a review before it is done.",
+    "review: approving is a person's signature, never of whoever did the work (gates); sending it back is not signed and says why.",
+    "back-to: whoever reviews it has it meanwhile; approved or sent back, it is with whoever did the work again, if they are still here (or_stay)."
+  ],
+  "id": "tasks-review",
+  "title": "Task with review",
+  "summary": "To do, in progress, in review, done: someone other than whoever did the work approves it.",
+  "record": "Task",
+  "start": {
+    "to": "to-do"
+  },
+  "state": [
+    {
+      "id": "to-do",
+      "label": "To do",
+      "tone": "waiting",
+      "work": [
+        {
+          "id": "waits",
+          "title": "Start it",
+          "kind": "task",
+          "assign_to": "{{record.meta.assignee}}"
+        }
+      ]
+    },
+    {
+      "id": "in-progress",
+      "label": "In progress",
+      "tone": "active",
+      "work": [
+        {
+          "id": "do",
+          "title": "Do it",
+          "kind": "task",
+          "assign_to": "{{record.meta.assignee}}"
+        }
+      ]
+    },
+    {
+      "id": "in-review",
+      "label": "In review",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "review",
+          "title": "Review it",
+          "kind": "gate",
+          "signer": "person",
+          "meaning": "I looked at this work, and it is done",
+          "unsigned": ["send-back"],
+          "say_why": ["send-back"],
+          "gates": [
+            {
+              "gate": "not-earlier",
+              "work": ["do"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "label": "Done",
+      "tone": "done",
+      "terminal": true
+    },
+    {
+      "id": "wont-do",
+      "label": "Won't do",
+      "tone": "ended",
+      "terminal": true
+    }
+  ],
+  "edge": [
+    {
+      "id": "begin",
+      "label": "Start",
+      "from": "to-do",
+      "to": "in-progress"
+    },
+    {
+      "id": "send",
+      "label": "Send for review",
+      "from": "in-progress",
+      "to": "in-review",
+      "gates": [
+        {
+          "gate": "under-finished"
+        }
+      ]
+    },
+    {
+      "id": "approve",
+      "label": "Approve",
+      "from": "in-review",
+      "to": "done",
+      "gates": [
+        {
+          "gate": "under-finished"
+        }
+      ],
+      "do": [
+        {
+          "id": "approved-to",
+          "title": "Give it back to whoever did it",
+          "action": "record.assign",
+          "params": {
+            "to": "{{do.by}}",
+            "or_stay": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "send-back",
+      "label": "Send back",
+      "from": "in-review",
+      "to": "in-progress",
+      "do": [
+        {
+          "id": "back-to",
+          "title": "Give it back to whoever did it",
+          "action": "record.assign",
+          "params": {
+            "to": "{{do.by}}",
+            "or_stay": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "put-back",
+      "label": "Back to to do",
+      "from": "in-progress",
+      "to": "to-do"
+    },
+    {
+      "id": "drop",
+      "label": "Won't do",
+      "from": "to-do",
+      "to": "wont-do"
+    },
+    {
+      "id": "stop",
+      "label": "Won't do",
+      "from": "in-progress",
+      "to": "wont-do"
+    }
+  ]
+}

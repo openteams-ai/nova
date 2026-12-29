@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 AS_IT_WAS = {
     "dms-document/approve": (["record.editors", "record.revised_by", "revise"], False), "dms-document/retire": (["record.proposed_by"], False),
     "dms-package/approve": (["record.editors"], False), "dms-template/approve": (["record.editors"], False)}
+SINCE = {"tasks-review/review": (["do"], False)}   # and of those that were written with gates from the start
 
 
 def kept_off(module: str) -> dict:
@@ -37,7 +38,7 @@ def kept_off(module: str) -> dict:
 def test_the_shipped_workflows_are_written_with_gates_and_keep_the_same_people_off_the_same_work():
     """Every module's but those that say theirs in a ``test_<module>_gates.py`` of their own."""
     modules = [d.name for d in ROOT.glob("modules/*") if not (ROOT / "tests" / f"test_{d.name}_gates.py").exists()]
-    assert "dms" in modules and {k: v for m in modules for k, v in kept_off(m).items()} == AS_IT_WAS
+    assert "dms" in modules and {k: v for m in modules for k, v in kept_off(m).items()} == {**AS_IT_WAS, **SINCE}
 
 
 def a_flow(**check) -> dict:

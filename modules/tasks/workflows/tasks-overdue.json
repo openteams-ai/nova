@@ -1,0 +1,25 @@
+{
+  "remark": [
+    "A sweep, started by the clock: the task's own workflow goes on waiting for whoever has it. Its start only acts, so the run ends at once.",
+    "where: each due date once (overdue_told holds the one they were told about)"
+  ],
+  "id": "tasks-overdue",
+  "title": "A task past its due date",
+  "summary": "The morning after a task was due and is not finished, whoever has it is told, once.",
+  "record": "Task",
+  "trigger": {
+    "schedule": "daily 06:30",
+    "for_each": "Task",
+    "where": "record.status != 'done' and record.status != 'wont-do' and record.due != null and record.due < run.today and record.overdue_told != record.due"
+  },
+  "start": {
+    "label": "Past its due date",
+    "do": [
+      {
+        "id": "tell",
+        "title": "Tell whoever has it",
+        "action": "tasks.tell-overdue"
+      }
+    ]
+  }
+}

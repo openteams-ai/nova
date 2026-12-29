@@ -538,6 +538,9 @@ page; `docs/overlays.md`). These ship in `modules/`:
 
 - **spaces**, which every organization has (the base organization requires it): a **space** is what an organization keeps its work in, a project,
   a department, a manual. It may be private to the people and groups it lists. What a space holds, the other modules say ([docs/spaces.md](docs/spaces.md)).
+- **tasks**: what has to be done, in a space or under another task, to any depth, each numbered by its space (`WEB-12`). A task goes from
+  To do to Done in two presses, or through a review by someone other than whoever did it, as the space says. Whoever has one that is past
+  its date is told once. It needs spaces, and not document control ([docs/tasks.md](docs/tasks.md)).
 - **dms**, document control: every controlled document (policies, SOPs, forms).
   - **A page in the page tree:** a `Document` extends the core's `Page` (title, body, parent, keeper), so it sits in the
     one tree with every other kind of page and is linked by `[[Title]]`. dms needs the core and spaces.

@@ -1,0 +1,25 @@
+{
+  "remark": [
+    "A section: a heading the people of a space put its tasks under, named as they like. It says where a task is listed and nothing of how far it is: that is the task's status.",
+    "hidden: it is a part of its space, found on the space's page and in the lists of its tasks."
+  ],
+  "id": "Section",
+  "extends": "Record",
+  "owner": ["Space"],
+  "hidden": true,
+  "key": "SECT",
+  "label": "Section",
+  "plural": "Sections",
+  "scheme": "tasks",
+  "title": "{name}",
+  "order": 21,
+  "summary": "A heading in a space's list of tasks.",
+  "field": [
+    {
+      "name": "name",
+      "label": "Name",
+      "required": true,
+      "max_length": 100
+    }
+  ]
+}

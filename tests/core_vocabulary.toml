@@ -20,6 +20,8 @@ hand = [
 documents = "office documents, which the core stores and opens"
 Document = "an office document, as a file format"
 spaces = "blank characters, and the records of any type that says it is one (its `space` key): the core never means the module of that name"
+tasks = "pieces of work a workflow gives to someone (a step of the kind `task`), and what a chat model is given to do: the core never means the module of that name"
+Task = "a workflow's step of that kind, as people read it, and the type the examples of a query and of a view are written with"
 
 # Words a page of the neutral organization still shows, and the step that takes each out.
 [rendered]
