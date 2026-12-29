@@ -250,7 +250,7 @@ class AssigneesMixin:
             raise Invalid(f"{self.member(has)['name']} has the work on it now, \u201c{self.engine.what(item)}\u201d, and it goes with "
                           f"the record. {why}.")
         if may and fits:
-            self.engine.take_over(member, item["id"], "The record was given to them", to=to)
+            self.engine.take_over(member, item["id"], f"the record is with {self.member(to)['name']} now", to=to, with_record=True)
 
     def _give(self, actor: dict, ref: str, rec: dict, to: str, *, cause: int | None = None, run_id: str | None = None,
               tell: bool = True) -> int:

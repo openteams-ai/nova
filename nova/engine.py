@@ -6102,11 +6102,12 @@ class Engine:
                 out.append(m)
         return out
 
-    def take_over(self, member: dict, item_id: str, note: str = "", to: str | None = None) -> dict:
+    def take_over(self, member: dict, item_id: str, note: str = "", to: str | None = None, *, with_record: bool = False) -> dict:
         """Take work off whoever has it, or give work waiting in the queue to a named person. ``to`` names the person it
         goes to (who must be able to do the step), or "queue" for anyone who can (work in someone's hands only);
         without it, overdue work is claimed by this member when they may do it, else it goes back to the queue (a
-        manager reassigns restricted work, never does it)."""
+        manager reassigns restricted work, never does it). ``with_record``: it goes with its record, which was given to ``to``. ``note``
+        says that to whoever had it; nobody wrote a reason, so none is on the work, nor said to whoever has it now."""
         from .hub import Denied, Invalid
         if self.item(item_id)["kind"] == "notice":
             return self.take_over_from_notice(member, item_id, note)
@@ -6136,8 +6137,8 @@ class Engine:
             else:
                 ok, _ = self.eligibility(member, free)
                 status, claimed, assignee = ("claimed", member["id"], member["id"]) if ok else ("open", None, None)
-            self.hub.db.items.set(item_id, {"status": status, "claimed_by": claimed, "assignee": assignee, "note": note,
-                                            "updated_at": utcnow()})
+            self.hub.db.items.set(item_id, {"status": status, "claimed_by": claimed, "assignee": assignee,
+                                            "note": "" if with_record else note, "updated_at": utcnow()})
             seq = self.hub.track.append(member, "item.taken_over", f"item:{item_id}", run_id=item["run_id"],
                                         cause=item["cause"], data={"from": before, "to": claimed or assignee,
                                                                    "claimed": bool(claimed), "note": note,
@@ -6152,7 +6153,7 @@ class Engine:
                                assignee=before, cause=None)
             if assignee and assignee != member["id"]:  # the person it is given to is told, and follows the record
                 run, _, step = self.step_of(item)
-                self.told_of_work(run, step, assignee, f"{member['name']} gave you \u201c{self.what(item)}\u201d: {note}",
+                self.told_of_work(run, step, assignee, f"{member['name']} gave you \u201c{self.what(item)}\u201d" + ("." if with_record else f": {note}"),
                                   cause=seq, by=member)
         return self.item(item_id)
 

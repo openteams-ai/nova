@@ -330,6 +330,12 @@ def test_the_work_goes_with_the_record_or_neither_does(desk):
     hub.assign(amara, r, "liam")
     assert has(hub, r) == "liam" == hub.engine.holder(hub.engine.item(price))
     assert given(hub, r)[-1] == ("amara", "noor", "liam") and len(given(hub, r)) == 2
+    # nobody wrote a reason: none is on the work or in Liam's notice, and Noor's says where it went
+    assert hub.engine.item(price)["note"] == ""
+    told = {who: [i["title"] for i in hub.db["items"].find({"kind": "notice", "assignee": who})] for who in ("liam", "noor")}
+    name = {who: M(hub, who)["name"] for who in ("amara", "liam")}
+    what = hub.engine.what(hub.engine.item(price))
+    assert f"{name['amara']} gave you \u201c{what}\u201d." in told["liam"] and f"{name['amara']} moved \"{what}\" off you: the record is with {name['liam']} now" in told["noor"], told
 
 
 # ------------------------------------------------------------------------------------------------- someone leaves
