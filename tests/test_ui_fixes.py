@@ -191,7 +191,8 @@ def _rows_table(columns, rows):
     from nova.web.records_pages import RecordPages
 
     class Pages(RecordPages):
-        hub = None
+        class hub:   # rows that name no record: nobody's reach is asked for
+            reach = staticmethod(lambda member: None)
 
         def _choice_label(self, f, item):
             return str(item)
