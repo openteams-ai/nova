@@ -282,7 +282,7 @@ def test_one_made_as_any_record_is_has_an_id_of_its_title_and_opens(hub):
 
 
 def test_views_are_made_on_their_page_and_not_from_start(hub):
-    """As the sidebar lists none (``SidebarTypes.elsewhere``)."""
+    """They are made in Setup (``SidebarTypes.elsewhere``)."""
     app, lee = App(hub, dev=True), M(hub, "lee")
     offered = {t for t, _, _ in app._start_types(lee)}
     assert hub.may_create(lee, "View") and "View" not in offered and "Checklist" in offered
@@ -593,27 +593,42 @@ def test_who_edits_a_space_and_is_no_policy_owner_makes_views_there_and_none_for
     assert "?edit=1" not in record and "/records/View/whole/delete" not in record and "Change this view" not in record
 
 
-def test_a_space_s_views_are_in_nobodys_sidebar_and_cost_it_no_more_reads(spaces, monkeypatch):
+def test_a_space_s_views_are_none_of_the_organization_s_and_cost_who_has_the_space_closed_no_more_reads(spaces, monkeypatch):
     h, manual, _ = spaces
-    rana, app = M(h, "rana"), App(h, dev=True)
+    rana = M(h, "rana")
     assert not {"docs-0", "docs-1"} & {v.id for v in h.views_for(rana)} and not {"docs-0", "docs-1"} & set(h._def_ids("view"))
+    monkeypatch.setattr("nova.restrictions._TTL", 3600.0)   # (read again every other second, else)
 
     def reads() -> int:
         n, coll = [], type(h.db.records)
         with monkeypatch.context() as m:
-            for name in ("find", "find_one", "get"):
+            for name in ("find", "find_one", "get", "aggregate"):
                 real = getattr(coll, name)
                 m.setattr(coll, name, lambda self, *a, _real=real, **k: (n.append(1), _real(self, *a, **k))[1])
             h._defs_reset()
-            app._sidebar_views(rana)
+            h.views_for(rana)
+            assert "docs-0" not in str(h.panel(rana))
         return len(n)
+    reads()
     before = reads()
     template = h.db.records.get("View/docs-0")
     h.db.records.insert_many([{**template, "_id": f"View/more-{i}", "id": f"more-{i}", "key": None, "kn": None, "data": {
         **template["data"], "id": f"more-{i}"}} for i in range(1000)]) if hasattr(h.db.records, "insert_many") else [
         h.db.records.insert({**template, "_id": f"View/more-{i}", "id": f"more-{i}", "key": f"MORE-{i}", "kn": i,
                              "data": {**template["data"], "id": f"more-{i}"}}) for i in range(200)]
-    assert reads() == before
+    assert reads() == before > 0
+
+
+def test_a_space_s_views_are_under_it_in_the_left_panel_of_who_may_open_it(spaces):
+    h, manual, hidden = spaces
+    for who in ("rana", "liam"):
+        h.panel_fold(M(h, who), [manual, hidden])
+    under = lambda who: {h.title(s.rec): [n.view.title for heading, lines in s.parts or () for n in lines if n.what == "view" and not n.view.generated]   # noqa: E731
+                         for s in h.panel(M(h, who)).spaces if s.id in (manual, hidden)}
+    assert under("rana") == {"Manual": ["Documents of Manual"], "Hidden plans": ["Documents of Hidden plans"]}
+    assert under("liam") == {"Manual": ["Documents of Manual"]}
+    said = get(App(h, dev=True), "/", "liam")[1]
+    assert "Documents of Manual" in said and "Hidden plans" not in said
 
 
 def test_a_view_is_of_a_space_that_is_one_and_opens_with_it_when_it_is_shut(spaces):

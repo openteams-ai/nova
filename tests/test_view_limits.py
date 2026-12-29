@@ -86,7 +86,7 @@ def ways(h, who, vid) -> dict[str, bool]:
             return False
     return {"its page": get(app, f"/views/{vid}", who)[0] == 200, "its versions": get(app, f"/define/views/{vid}", who)[0] == 200,
             "its record": reads(lambda: h.read_record(me, ref)), "a file of it": reads(lambda: h.view_file(me, vid)),
-            "the sidebar": v in h.views_for(me), "a link to it": found("/views/start", v.title) or found("/views/start", "The hands"),
+            "the views they have": v in h.views_for(me), "Setup's list of views": found(f"/records/{h.view_type()}", v.title), "a link to it": found("/views/start", v.title) or found("/views/start", "The hands"),
             "the Views page": found("/define/views", v.title), "a setting": vid in {x.href.rpartition("/")[2] for x in app.settings_held(me, "/define/views")},
             "a search": vid in {r["id"] for r in h.search_records(me, "View", limit=None)}, "a chat's tool": f"view_{mcp.slug(vid)}" in {
                 t["name"] for t in mcp.tools(h, "organization", me)},
@@ -224,8 +224,6 @@ def test_every_place_gives_the_same_answer(yard):
     for who, may in (("ada", True), ("lee", True), ("noa", False)):
         got = ways(yard, who, "for-hands")
         assert got == dict.fromkeys(got, may), who
-    app = App(yard, dev=True)
-    assert "For your groups" in get(app, "/views/start", "ada")[1] and "For your groups" not in get(app, "/views/start", "noa")[1]
     # and whoever is put on it or taken off it, in the same moment
     lee = M(yard, "lee")
     yard.set_limit(lee, "View/for-hands", SEE, people=["noa"], groups=["yard-lead"])
