@@ -8,6 +8,7 @@ import json
 
 import pytest
 
+from nova import schema
 from test_sbir import (NOON, attach, batches, decide, firm, item_for, read, ref_of, refused, run_of, sbir_gov, settings_with,  # noqa: F401
                                   to_load)  # noqa: F401  (firm: the test organization's hub)
 
@@ -145,9 +146,13 @@ def test_the_snake_case_csv_and_the_json_shapes_still_read(firm):
 
 def test_the_lead_loads_the_website_s_file_and_its_topics_land_in_the_batch(firm, monkeypatch):
     ref = to_load(firm, monkeypatch, agencies=["NSF", "DOE", "DOD"])
+    kind = firm.record_type("SbirBatch")
+    why = lambda: schema.shows(kind, kind.field("fetch_error"), read(firm, ref))   # noqa: E731
+    assert why()                                                 # why the topics were not read, and what to do about it
     attach(firm, ref, website_csv(), name="topics.csv")
     decide(firm, "priya", ref, "sbir-batch", "load", "loaded")
     b = read(firm, ref)
+    assert b["fetch_error"] and not why()                        # done: the page no longer asks for the file, and the record keeps it
     assert b["topic_count"] == 7 and len(b["topics"]) == 7
     assert sorted((r["agency"], r["topic_number"]) for r in b["topics"] if r["topic_number"] == "T-100") == [("DOE", "T-100"), ("NSF", "T-100")]
     assert {r["close_date"] for r in b["topics"]} == {"2027-01-20", "2027-02-03", "2027-03-10", "2027-06-02"}

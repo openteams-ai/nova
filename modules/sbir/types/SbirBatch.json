@@ -372,7 +372,7 @@
       "label": "Why the topics were not read",
       "type": "text",
       "by": "workflow",
-      "show": true,
+      "show": "record.fetch_error != null and record.snapshot == null",
       "help": "what SBIR.gov's website and its public API each said, when neither could be read three times in a row: attach the month's export instead"
     },
     {
