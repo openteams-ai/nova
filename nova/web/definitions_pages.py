@@ -14,7 +14,7 @@ import re
 import urllib.parse
 from html import escape as e
 
-from .. import remarks
+from .. import actions, blocks, remarks
 from .. import schema
 from .. import views as viewmod
 from .. import decimals
@@ -93,6 +93,7 @@ class DefinitionPages:
         R("GET", rf"/define/{k}/(?P<did>[\w-]+)/edit", self.page_definition_edit)
         R("POST", rf"/define/{k}/(?P<did>[\w-]+)/(?P<ver>\d{{1,9}})/(?P<verb>approve|withdraw|rollback)",
           self.post_definition_verb)
+        R("POST", r"/define/together", self.post_join)
         R("GET", r"/define/together/(?P<tid>[\w-]+)", self.page_together)
         R("POST", r"/define/together/(?P<tid>[\w-]+)/(?P<verb>approve|withdraw)", self.post_together)
         R("POST", r"/define/(?P<kinds>types|screens|views|skills|gates|workflows|blocks|actions)/(?P<did>[\w-]+)/"
@@ -241,7 +242,7 @@ class DefinitionPages:
                 # below the table, not in it: a form in a table's cell does not fold to a phone's width
                 proposals.append(f'<div class="card"><h3>Before you approve v{v["version"]}</h3>{chat}'
                                  f'{self._proposed_text(kind, v, active, was, self._impact_notes(impact))}'
-                                 f'<div class="filters">{buttons}</div></div>')
+                                 f'<div class="filters">{buttons}</div>{self._join_form(me, kind, v)}</div>')
             back = ""
             if owner and v["status"] == "retired":
                 back = (f'<form method="post" action="/define/{kinds}/{e(did)}/{v["version"]}/rollback" class="inline">'
@@ -304,6 +305,32 @@ class DefinitionPages:
                 f'<p>It was proposed together with {e(self.hub._others_together(kind, v))}. They come into force together, or '
                 f'not at all.</p><p><a class="btn" href="/define/together/{e(v["together"])}">See the whole change</a></p></div>')
 
+    def _join_form(self, me: dict, kind: str, v: dict) -> str:
+        """On a waiting version, for who proposed it: their other waiting changes, to have them approved as one with it. Empty when there
+        are none, and for everybody else."""
+        others = self.hub.joinable(me, kind, v)
+        if not others:
+            return ""
+        of = lambda k, r: f"{k}:{r[self.hub.KINDS[k][1]]}@{r['version']}"  # noqa: E731
+        boxes = "".join(f'<label class="check"><input type="checkbox" name="with.{e(of(k, r))}"> '
+                        f'{e(schema.sentence(self.hub._together_name(k, r)))}, v{r["version"]}</label>' for k, r in others)
+        return (f'<details class="join"><summary>Approve it together with other changes</summary><form method="post" action="/define/together">'
+                f'<input type="hidden" name="this" value="{e(of(kind, v))}"><fieldset><legend>Your other changes that wait</legend>{boxes}</fieldset>'
+                f'<p class="muted">They then come into force together, or not at all.</p><button class="secondary">Make them one change</button></form></details>')
+
+    def post_join(self, req):
+        f = self.form(req)
+
+        from ..hub import Invalid
+
+        def read(said: str) -> tuple[str, str, int]:
+            m = re.fullmatch(r"([a-z]+):([\w-]+)@(\d{1,9})", said)
+            if not m:
+                raise Invalid("choose what it is approved together with")
+            return m.group(1), m.group(2), int(m.group(3))
+        out = self.hub.join_together(req["me"], [read(f.get("this", "")), *(read(k[5:]) for k in f if k.startswith("with."))])
+        raise self._redirect(f"/define/together/{out['together']}")
+
     def page_together(self, req, tid):
         """Definitions proposed as one change (``Hub.propose_together``): what each changes, worked out and drawn as if all of
         them were in force, and one decision for the whole."""
@@ -314,7 +341,8 @@ class DefinitionPages:
             raise NotFound("there is no such proposed change")
         first = rows[0][1]
         head = (f'<p>Proposed by {self.who(first["author"])} on {self._at(first["created_at"])}. One approval puts all of it '
-                f'in force, or none of it.</p>' + (f'<p>Note: {e(first["note"])}</p>' if first["note"] else ""))
+                f'in force, or none of it.</p>'
+                + (f'<p>Note: {e(first["note"])}</p>' if first["note"] and len({r["note"] for _, r in rows}) == 1 else ""))
         waits = first["status"] == "proposed"   # they are approved, declined and replaced all at once
         body = head + (self._undecided(me, tid, rows) if waits else self._decided(rows))
         return self.layout(req, f"A change to {hub.names_together(tid)}", body, crumbs=[("/", "Your work")],
@@ -324,7 +352,7 @@ class DefinitionPages:
         """The change while it waits: the chat's line, each definition, then the decision."""
         hub = self.hub
         parts = [(kind, row[hub.KINDS[kind][1]], row) for kind, row in rows]
-        drawn, unfit = self._worked_out(parts)
+        drawn, unfit = self._worked_out(parts)   # (each says its own note there, where they are not all the same)
         chat = next(filter(None, (self.from_chat_note(k, d, r["version"], r["author"]) for k, d, r in parts)), "")
         names = {(kind, did): e(schema.sentence(hub._together_name(kind, row))) for kind, did, row in parts}
         links = "".join(f'<li><a href="#{e(kind)}-{e(did)}">{name}</a></li>' for (kind, did), name in names.items())
@@ -351,13 +379,14 @@ class DefinitionPages:
         if kept and pack is hub.pack:   # another one is other code: a module installed, an overlay upgraded
             return kept
         # what is in force, read before the others stand in for it
-        versions = [hub.versions(did) if kind == "workflow" else hub.definition_versions(kind, did) for kind, did, _ in parts]
+        versions = [{"workflow": hub.versions, "block": hub.block_versions, "action": hub.action_versions}[kind](did)
+                    if kind in ("workflow", "block", "action") else hub.definition_versions(kind, did) for kind, did, _ in parts]
         was = {did: hub.record_type(did) for kind, did, _ in parts if kind == "type"}
-        drawn, wrong = [], []
+        drawn, wrong, notes = [], [], len({row["note"] for _, _, row in parts})
 
         def draw(checked):
             wrong.extend(x for x in checked if x["problems"] or x["broken"])
-            drawn.extend(self._one_of_set(kind, did, row, seen, was.get(did), got, bool(wrong))
+            drawn.extend(self._one_of_set(kind, did, row, seen, was.get(did), got, bool(wrong), said=notes > 1)
                          for (kind, did, row), seen, got in zip(parts, versions, checked, strict=True))
         hub.check_together([{"kind": kind, "id": did, "source": row["source"]} for kind, did, row in parts], draw)
         out = "".join(drawn), bool(wrong)
@@ -385,10 +414,10 @@ class DefinitionPages:
         said = json.dumps([texts, written, db.records.count(records), last.get("updated_at"), members], sort_keys=True, default=str)
         return hashlib.sha256(said.encode()).hexdigest()
 
-    def _one_of_set(self, kind: str, did: str, row: dict, versions: list[dict], was, got: dict, unfit: bool) -> str:
+    def _one_of_set(self, kind: str, did: str, row: dict, versions: list[dict], was, got: dict, unfit: bool, said: bool) -> str:
         """One definition of the change, drawn while all of them stand as if in force. ``got``: what ``Hub.check_together`` said
         of it; ``unfit``: something is wrong with one of them, so what this one changes may not have been worked out;
-        ``versions`` and ``was``: its versions, and the record type in force, from before."""
+        ``versions`` and ``was``: its versions, and the record type in force, from before; ``said``: its own note is said here."""
         active = next((x for x in versions if x["status"] == "active"), None)
         wrong = [*got["problems"], *got["broken"]]
         if wrong:
@@ -399,9 +428,20 @@ class DefinitionPages:
         else:
             impact = self._impact_list(got["impact"]) if kind == "workflow" else self._impact_notes(got["impact"])
         drawn = (self._proposed_flow(row, versions, impact, f"set-{did}") if kind == "workflow" else
-                 self._proposed_text(kind, row, active, was if active else None, impact))
+                 self._code_of(kind, row) + self._proposed_text(kind, row, active, was if active else None, impact))
+        note = f'<p>Note: {e(row["note"])}</p>' if said and row["note"] else ""
         return (f'<section class="section" id="{e(kind)}-{e(did)}"><h2>{e(schema.sentence(self.hub._together_name(kind, row)))}</h2>'
-                f'{drawn}</section>')
+                f'{note}{drawn}</section>')
+
+    def _code_of(self, kind: str, row: dict) -> str:
+        """What a proposed block or own action does, whole, for that is what Approve signs. "" for another kind, and for a text that
+        cannot be read: what is wrong with it is said below."""
+        try:
+            if kind == "action":
+                return self._action_body(actions.parse(row["source"]))
+            return self._block_runs(blocks.parse(row["source"], self.hub.pack)) if kind == "block" else ""
+        except DefinitionError:
+            return ""
 
     def _decide_together(self, me: dict, tid: str, row: dict, stopped: bool) -> str:
         """One Approve and one Decline for the whole change; in place of Approve, why this person or anyone may not. ``row``: one
@@ -441,8 +481,8 @@ class DefinitionPages:
             why = ev["data"].get("reason")
             said = (f'<p>{"Withdrawn" if ev["actor"] == row["author"] else "Declined"} by {self.who(ev["actor"])}'
                     f'{": " + e(why) if why else ""}. None of it came into force.</p>')
-        pages = {"type": "/define/types/", "screen": "/define/screens/", "view": "/define/views/", "workflow": "/workflows/"}
-        links = "".join(f'<li><a href="{pages[k]}{e(r[hub.KINDS[k][1]])}#v{r["version"]}">'
+        page = lambda k: f"/define/{hub.PAGES[k][0]}/" if k in hub.PAGES else f"/{k}s/"  # noqa: E731
+        links = "".join(f'<li><a href="{page(k)}{e(r[hub.KINDS[k][1]])}#v{r["version"]}">'
                         f'{e(schema.sentence(hub._together_name(k, r)))}</a>, v{r["version"]}</li>' for k, r in rows)
         return f'<div class="card" role="status">{said}<ul>{links}</ul></div>'
 

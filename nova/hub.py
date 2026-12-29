@@ -12818,6 +12818,24 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                              + (f": {note}" if note else "") + f". A policy owner who did not write it approves it, or "
                              f"declines it, on its page.", href, waits=f"{kind}:{did}@{version}")
 
+    def _check_writer(self, kind: str, actor: dict, did: str, source: str) -> None:
+        """Whether this member may write a text of this kind at all, alone or with others (``propose_together``): code is written by a
+        person, for model output is data, and what an agent is told to do is not its own to rewrite."""
+        try:
+            said = remarks.raw(source) if kind == "block" else {}
+        except remarks.TextError:
+            said = {}
+        if actor.get("kind") != "person" and kind == "action":
+            raise Denied("code is written by a person: an agent never proposes an action")
+        if actor.get("kind") != "person" and kind == "block" and (runs := said.get("runtime", "python")) != "prompt":
+            raise Denied(f"only a person may propose {schema.a_an(str(runs))} block: agents never write code or engine calls")
+        if kind in ("skill", "block") and actor.get("kind") == "agent":
+            mine = (self.db.members.get(actor["id"]) or actor).get("profile", {}).get("skills", [])
+            extends = said.get("extends")   # a prompt block is also what its profile lists when it extends a skill the agent has
+            if did in mine or (extends and extends in mine):
+                raise Denied(f"{actor.get('name') or actor['id']} takes the {kind} {did!r} on its own profile, so it "
+                             f"does not propose a change to it: a person does, and another policy owner approves it")
+
     def _propose_edit(self, kind: str, actor: dict, did: str, source: str, note: str, module: str | None = None,
                       extra: dict | None = None, based_on: int | None = None, shortcut: bool = True) -> dict:
         """What an edit through the editors, the builder, the canvas or the canvas comes to: a proposal for a
@@ -12826,15 +12844,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         a version of its own (``<kind>.remarked``, on the track), as an upgrade's remarks are. A proposal already waiting for
         approval is not passed over this way: it would be left behind. ``shortcut=False`` never takes that way: a change
         a model wrote (from the chat) always waits for a second policy owner, whoever made it."""
-        if kind in ("skill", "block") and actor.get("kind") == "agent":
-            mine = (self.db.members.get(actor["id"]) or actor).get("profile", {}).get("skills", [])
-            try:  # a prompt block is also what its profile lists when it extends a skill the agent has
-                extends = remarks.raw(source).get("extends") if kind == "block" else None
-            except remarks.TextError:
-                extends = None
-            if did in mine or (extends and extends in mine):  # what an agent is told to do is not its own to rewrite
-                raise Denied(f"{actor.get('name') or actor['id']} takes the {kind} {did!r} on its own profile, so it "
-                             f"does not propose a change to it: a person does, and another policy owner approves it")
+        self._check_writer(kind, actor, did, source)
         row = self._active_row(kind, did)
         written = self._written(source)
         table, col = self.KINDS[kind]
@@ -12937,6 +12947,25 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """What the notices of a proposed version say waits (``_tell_approvers``): one proposed together with others has one
         notice with them."""
         return f"together:{row['together']}" if row.get("together") else f"{kind}:{row[self.KINDS[kind][1]]}@{row['version']}"
+
+    def _signs(self, kind: str, row: dict, d, meaning: str = "", others: str = "") -> tuple[str, dict]:
+        """What approving a proposed version signs, in words, and what its event says besides. ``d``: its text, read; ``others``: what it is
+        approved together with, in words. Code is named by its digest whichever way it is approved. For an own action the words are
+        always these, and a ``meaning`` the approver gives is added to them as their own note."""
+        whole = f", together with {others}" if others else ""
+        name = f"I approve version {row['version']} of {self._together_name(kind, row)}"
+        if kind == "block":
+            what = {"python": "its Python code", "prompt": "its prompt", "external": f"its call to {d.engine}"}[d.runtime]
+            return (meaning or f"{name}, including {what}{whole}",
+                    {"runtime": d.runtime, "code_sha256": d.code_sha256} if d.code else {"runtime": d.runtime})
+        if kind == "action":
+            flows = actionsmod.class_flows(self, d)["listed"]
+            return (f"{name}, including its Python code (sha256 {d.code_sha256}) and the writes it declares: {d.writes_in_words()}"
+                    + (f"; and these flows to other readers: {'; '.join(flows)}" if flows else "") + whole
+                    + (f". My note: {meaning.strip()}" if meaning.strip() else ""),
+                    {"code_sha256": d.code_sha256, "writes": d.declared_writes(), "flows": flows})
+        unread = web_access.unread_in(d, self.pack) if kind == "workflow" else []
+        return meaning or f"{name}{whole}", {"unread": unread} if unread else {}
 
     def _activate(self, kind: str, actor: dict, did: str, version: int, row: dict, meaning: str, extra=None,
                   together: dict | None = None) -> None:
@@ -13564,8 +13593,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             b = blockmod.parse(source, self.pack)
         except wfmod.DefinitionError as exc:
             raise Invalid("the block has problems", exc.problems) from None
-        if actor.get("kind") != "person" and b.runtime != "prompt":
-            raise Denied(f"only a person may propose {schema.a_an(b.runtime)} block: agents never write code or engine calls")
+        self._check_writer("block", actor, b.id, source)   # before its types are said
         if wrong := blockmod.types(b).said:
             raise Invalid("the block has problems", wrong)
         return self._propose_edit("block", actor, b.id, source, note)
@@ -13578,13 +13606,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("the block no longer validates", exc.problems) from None
         if wrong := blockmod.types(b).said:
             raise Invalid("the types in the block's code do not hold", wrong)
-        what = {"python": "its Python code", "prompt": "its prompt", "external": f"its call to {b.engine}"}[b.runtime]
-        meaning = meaning or f"I approve version {version} of the {b.title} block, including {what}"
+        said, extra = self._signs("block", row, b, meaning)
         with self._definitions_change():
             if broken := self._block_breaks(b, actor):
                 raise Invalid("approving this block would break workflows the organization runs", broken)
-            self._activate("block", actor, bid, version, row, meaning,
-                           extra={"runtime": b.runtime, "code_sha256": b.code_sha256} if b.code else {"runtime": b.runtime})
+            self._activate("block", actor, bid, version, row, said, extra=extra)
         return {"block_id": bid, "version": version}
 
     def _block_breaks(self, b: blockmod.Block, member: dict | None) -> list[str]:
@@ -13649,8 +13675,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         owner approves it (``approve_action``)."""
         if actor.get("status") != "active":
             raise Denied("an inactive member cannot propose changes")
-        if actor.get("kind") != "person":
-            raise Denied("code is written by a person: an agent never proposes an action")
+        self._check_writer("action", actor, "", source)   # before its code is read
         a = self.check_action(source)
         return self._propose_edit("action", actor, a.id, source, note)
 
@@ -13664,16 +13689,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             a = actionsmod.check_definition(self, row["source"])
         except wfmod.DefinitionError as exc:
             raise Invalid("the action no longer validates", exc.problems) from None
-        flows = actionsmod.class_flows(self, a)["listed"]
-        said = (f"I approve version {version} of the {a.title} action, including its Python code "
-                f"(sha256 {a.code_sha256}) and the writes it declares: {a.writes_in_words()}"
-                + (f"; and these flows to other readers: {'; '.join(flows)}" if flows else ""))
-        if meaning.strip():
-            said += f". My note: {meaning.strip()}"
+        said, extra = self._signs("action", row, a, meaning)
         held = self._workflows_broken_by("action", aid)  # what is already wrong with them: not this change's to answer for
         with self._definitions_change():
-            self._activate("action", actor, aid, version, row, said,
-                           extra={"code_sha256": a.code_sha256, "writes": a.declared_writes(), "flows": flows})
+            self._activate("action", actor, aid, version, row, said, extra=extra)
             if broken := [p for p in self._workflows_broken_by("action", aid) if p not in held]:
                 raise Invalid("approving this action would break workflows the organization runs", broken)
         return {"action_id": aid, "version": version}
@@ -13687,11 +13706,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def block_impact(self, bid: str, version: int, member: dict | None = None) -> list[str]:
         """What approving this block version changes, for the approver (``member``) to read."""
-        new, _ = self.block(bid, version)
         try:
             old, _ = self.block(bid)
         except NotFound:
             old = None
+        new = self.block(bid, version)[0]
+        stopped = [*blockmod.types(new).said, *self._block_breaks(new, member)]   # (of several approved as one, ``check_together`` says it)
+        return [*(f"It can't be approved as it is: {p}." for p in stopped), *self.block_impact_of(old, new)]
+
+    def block_impact_of(self, old: blockmod.Block | None, new: blockmod.Block) -> list[str]:
+        """What a block ``new`` (parsed; not necessarily stored) would change from ``old`` (the one in force, or None for a new one)."""
         notes = []
         if new.runtime == "python" and (not old or old.code != new.code):
             notes.append("This version changes Python code. It will run on this organization's data in the sandbox: "
@@ -13704,15 +13728,25 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                          f"where the organization must.")
         if new.protocol and (not old or not old.protocol or old.protocol.names != new.protocol.names):
             notes.append(f"It is given {_and(new.protocol.names)} of the record a workflow uses it on, and nothing else of the record.")
-        types = blockmod.types(new)
-        notes += [f"It can't be approved as it is: {p}." for p in [*types.said, *self._block_breaks(new, member)]]
-        if types.unchecked:
-            notes.append(types.unchecked)
+        if unchecked := blockmod.types(new).unchecked:
+            notes.append(unchecked)
         if old and [f["name"] for f in old.inputs] != [f["name"] for f in new.inputs]:
             notes.append("Its inputs change: workflows that use it may need new params.")
-        users = self.block_users(bid)
+        users = self.block_users(new.id)
         if users:
             notes.append("New runs of these workflows will use it: " + ", ".join(w.title for w in users) + ".")
+        return notes
+
+    def action_impact_of(self, old: actionsmod.Action | None, new: actionsmod.Action) -> list[str]:
+        """What an own action ``new`` (parsed; not necessarily stored) would change from ``old`` (the one in force, or None for a new
+        one), beside what it writes and where that flows, which its page says."""
+        notes = []
+        if old is None or old.code != new.code:
+            notes.append("This version changes Python code. It will run on this organization's data in the sandbox: read every line.")
+        if old is not None and old.declared_writes() != new.declared_writes():
+            notes.append(f"What it writes changes. Until now: {old.writes_in_words()}.")
+        if users := [w["workflow"].title for w in self.workflows() if any(s.action == new.key for s in w["workflow"].steps)]:
+            notes.append(f"New runs of these workflows will use it: {', '.join(users)}.")
         return notes
 
     def _sync_starters(self, wf: wfmod.Workflow) -> None:
