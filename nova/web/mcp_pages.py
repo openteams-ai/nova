@@ -30,6 +30,7 @@ from ..hub import Denied, Invalid, NotFound
 from .. import decimals
 from ..integrations import oidc
 from . import prefix as prefixmod
+from . import settings_fields
 
 e = html.escape
 JSON = {"Content-Type": "application/json"}
@@ -246,7 +247,7 @@ class McpPages:
                                f'{self.member_name(req_["by"])} asked to let {self._who_may(req_, inline=True)} '
                                f'connect, because: {e(req_["reason"])}</p><div class="mcp-btns">{btns}</div></div>')
             if owner and not s.get("unavailable"):
-                manage.append(self._manage_form(s, req_ or s["policy"] or {}, home))
+                manage.append(self._manage_form(s, req_ or s["policy"] or {}, home, first=not manage))
         sent = self._hosted_sentences()  # the one exception to "stays in the organization", from models.hosted
         away = f" Except: {e(' '.join(sent))}" if sent else ""
         warn = (f'<div class="flash warning" role="note"><p><b>Data stays in {e(home or "the organization")}.</b>{away} An MCP client '
@@ -275,8 +276,10 @@ class McpPages:
             body += "<p class='muted'>A policy owner decides who may connect, and a second one approves.</p>"
         return self.layout(req, "Connections (MCP)", body, crumbs=[("/settings", "Settings"), (None, "Connections")])
 
-    def _manage_form(self, s: dict, pol: dict, home: str) -> str:
+    def _manage_form(self, s: dict, pol: dict, home: str, first: bool = False) -> str:
         sid = e(s["id"])
+        has = settings_fields.by_key(settings_fields.CONNECTIONS)
+        at = lambda k: f' id="{has[k].id}"' if first else ""  # noqa: E731 - the first server's: where the search opens
         roles = "".join(
             f'<label class="radio multi"><input type="checkbox" class="opt-input" name="roles" value="{e(r["id"])}"'
             f'{" checked" if r["id"] in pol.get("roles", []) else ""}> {e(r["name"])}</label>' for r in self.hub.roles())
@@ -296,12 +299,10 @@ class McpPages:
         return (f'<details class="card"><summary><b>{e(s["name"])}</b> · '
                 f'{"on" if s["enabled"] else "off"}</summary>'
                 f'<form method="post" action="/settings/connections/{sid}/ask">'
-                f'<fieldset class="choices options"><legend>Groups that may connect</legend>{roles}</fieldset>'
-                f'<fieldset class="choices options"><legend>Members who may connect</legend>{members}</fieldset>'
-                f'<label>Clients (AI apps or programs) that may connect <small class="help">one per line: name | '
-                f'where it sends what it reads (where its model runs). No client connects until it is named here.'
-                f'</small>'
-                f'<textarea name="clients" rows="2">{e(clients)}</textarea></label>'
+                f'<fieldset class="choices options"{at("connect_groups")}><legend>{e(has["connect_groups"].label)}</legend>{roles}</fieldset>'
+                f'<fieldset class="choices options"{at("connect_members")}><legend>{e(has["connect_members"].label)}</legend>{members}</fieldset>'
+                f'<label>{e(has["connect_clients"].label)} <small class="help">{e(has["connect_clients"].help)}</small>'
+                f'<textarea name="clients"{at("connect_clients")} rows="2">{e(clients)}</textarea></label>'
                 f'<label>Why *<input name="reason" required value="{e(pol.get("reason", ""))}"></label>'
                 f'<label class="radio multi"><input type="checkbox" class="opt-input" name="acknowledged" value="1" '
                 f'required> I checked where each client above sends what it reads, and any outside {where} is '
@@ -314,6 +315,7 @@ class McpPages:
             return ("<div class='section'><h2>Connect a client</h2><p class='muted'>No server is switched on for you "
                     "(or for an agent you sponsor) yet.</p></div>")
         sample = next((s for s in reachable if s["id"] != mcp.CORE), reachable[0])
+        has = settings_fields.by_key(settings_fields.CONNECTIONS)
         who = "".join(f'<option value="{e(m["id"])}">{e(m["name"])}{" (you)" if i == 0 else ""}</option>'
                       for i, m in enumerate(everyone))
         names = {}
@@ -333,9 +335,9 @@ class McpPages:
                 "the one client it names, from those the policy owners named for the server; any other is "
                 "refused there. An API token is not for an AI app: it is for the organization's own programs.</p>"
                 '<form method="post" action="/settings/connections/token" class="card">'
-                f'<label>For<select name="member">{who}</select></label>'
-                f'<fieldset class="choices options"><legend>Servers</legend>{boxes}</fieldset>'
-                f'<label>The AI app or program *<select name="client" required>{apps}</select></label>'
+                f'<label>{e(has["token_member"].label)}<select name="member" id="{has["token_member"].id}">{who}</select></label>'
+                f'<fieldset class="choices options" id="{has["token_servers"].id}"><legend>{e(has["token_servers"].label)}</legend>{boxes}</fieldset>'
+                f'<label>{e(has["token_client"].label)} *<select name="client" id="{has["token_client"].id}" required>{apps}</select></label>'
                 '<button>Issue an MCP token</button></form>'
                 "<p>Then, over HTTP:</p>"
                 f"<pre>{e(json.dumps(http_cfg, indent=2, default=decimals.jsonable))}</pre>"

@@ -45,6 +45,11 @@ Blocks, Actions, Skills, Modules, Team) shows it in a second column beside the p
 waits for approval is marked *waiting*. The workflow editor needs the width, so the list starts folded there. On a phone the list
 is behind a button above the page.
 
+**Search settings**, at the top of the sidebar, finds a setting by its name or by what is said of it (*Time zone*, *Exports are
+made as*) and opens its page with the keyboard on that field. It also finds the workflows, record types, views, blocks, actions,
+skills, modules, groups and people by name. It shows only what you may open, says where each result is, and shows no setting's
+value. The box in the top bar searches the records and the work, as before.
+
 | Page | Path | What you change there |
 |---|---|---|
 | Organization | `/settings` | the organization's name, contact details and time zone: Settings opens on it. A policy owner changes them; everyone else reads them. It also shows the overlay it runs and why each module is here (the overlay requires it, or another module needs it), and, under "About this organization", what it is built from |

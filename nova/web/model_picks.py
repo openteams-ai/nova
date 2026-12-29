@@ -99,10 +99,12 @@ def hosted_choices(hub) -> list[dict]:
     return out
 
 
-def hosted_field(choices: list[dict], hid: str, *, exclude: str = "", current: str = "") -> tuple[str, bool]:
+def hosted_field(choices: list[dict], hid: str, *, exclude: str = "", current: str = "", label: str = "Model",
+                 at: str = "") -> tuple[str, bool]:
     """The Model field of a form that proposes a hosted model, from :func:`hosted_choices`, and whether there is one to choose
     (else the select is disabled, with why under it, and the form's button is to be). ``exclude``: the model being replaced.
-    ``current``: what was chosen on a form shown again. ``hid`` is the id of the line under it."""
+    ``current``: what was chosen on a form shown again. ``hid`` is the id of the line under it, ``at`` its own
+    (where the search of the settings opens)."""
     groups, why = "", []
     for h in choices:
         rows = [r for r in h["models"] if r["spec"] != exclude]
@@ -111,10 +113,11 @@ def hosted_field(choices: list[dict], hid: str, *, exclude: str = "", current: s
                 f'<option value="{e(r["spec"])}"{" selected" if r["spec"] == current else ""}>{e(_label(r))}</option>' for r in rows])
         else:
             why.append(h["why"] or f"{h['provider']} lists no other model for this key")
-    control = (f'<select name="spec" required aria-describedby="{hid}"><option value="">Choose a model</option>{groups}</select>'
-               if groups else f'<select name="spec" disabled aria-describedby="{hid}"><option>No model to choose</option></select>')
+    own = f' id="{at}"' if at else ""
+    control = (f'<select name="spec"{own} required aria-describedby="{hid}"><option value="">Choose a model</option>{groups}</select>'
+               if groups else f'<select name="spec"{own} disabled aria-describedby="{hid}"><option>No model to choose</option></select>')
     says = ". ".join([*(["The models this server's keys reach now"] if groups else []), *why])
-    return f'<div class="field"><label>Model{control}</label><small id="{hid}" class="help">{e(says)}.</small></div>', bool(groups)
+    return f'<div class="field"><label>{e(label)}{control}</label><small id="{hid}" class="help">{e(says)}.</small></div>', bool(groups)
 
 
 def check_hosted(hub, spec: str) -> None:
