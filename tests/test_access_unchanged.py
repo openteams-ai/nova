@@ -9,11 +9,14 @@ from pathlib import Path
 import pytest
 
 import access_matrix as am
+from nova import approved, specifications
 
 ROOT = Path(__file__).resolve().parent.parent
 BEFORE = Path(__file__).parent / "access_before"
 # kinds of record, and the workflows watching a page adds, that came after the tables were made: not in them, and not a change
 NEWER = ("type:UserGroup:", "type:Member:",   # #627: the members' records, which every person may view
+         # #577: what a space is set up by. Any person writes one, and it counts once a policy owner who did not write it approves it
+         "type:RecordSpecification:", "type:WorkflowSpecification:", "type:ScreenSpecification:",
          "type:Drawing:", "type:SpacePicture:",   # #511: a picture of what a space holds, and the code one is drawn with
          "type:WatchedPage:", "exit:dms-page-changed/", "exit:dms-page-unreadable/",
          "type:SolicitationPage:", "workflow:dms-check-page-now:",   # #162: a solicitation's page, a kind of watched page, its watchers may check it now
@@ -47,11 +50,32 @@ def test_what_each_member_may_do_is_what_it_was(case, tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     before = {who: sorted(map(as_called_now, may)) for who, may in json.loads((BEFORE / f"{case}.json").read_text()).items()}
     there = any(a.startswith("type:Space:") for may in before.values() for a in may)   # without document control there were no spaces
-    table = am.case_matrix(ROOT, case, tmp_path)
+    hubs = []
+    table = am.case_matrix(ROOT, case, tmp_path, then=hubs.append)
     same_as_before(table, before, NEWER if there else (*NEWER, "type:Space:"))
     of = lambda may, kind: [a.replace(kind, "") for a in may if a.startswith(kind)]  # noqa: E731
     for who, may in table.items():   # a picture is made, seen and changed by whoever may do the same with the space it is kept in
         assert of(may, "type:SpacePicture:") == of(may, "type:Space:"), who
+    specified(hubs[0], table)
+
+
+def specified(hub, table: dict) -> None:
+    """Where there are spaces, every person reads, writes and sends for review what one is set up by, nobody deletes one, and no agent or
+    service has a part in it. Only a policy owner puts one into force: each move there is signed, and the signature is theirs."""
+    spaces = hub.record_type("Space") is not None
+    members = {m["id"]: m for m in hub.members()}
+    for kind in specifications.KINDS:
+        rt = hub.record_type(kind)
+        assert (rt is not None) == spaces, kind
+        for who, may in table.items():
+            person = who not in members or members[who]["kind"] == "person"   # (a group's probe is one, and no member)
+            may_now = [a.rpartition(":")[2] for a in may if a.startswith(f"type:{kind}:")]
+            assert may_now == (["create", "edit", "move", "view"] if spaces and person else []), (who, kind)
+            if spaces and who in members:
+                approves = hub.power_refusal(members[who], rt.signature(specifications.APPROVED), f"{kind}/{specifications.STANDARD}") is None
+                assert approves == ("organization:policy_owner" in may), (who, kind)
+        if spaces:
+            assert {t.get("sign") for t in rt.lifecycle["transition"] if t["to"] == approved.IN_FORCE} == {specifications.APPROVED}, kind
 
 
 def test_every_case_has_its_table():
