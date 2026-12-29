@@ -236,25 +236,34 @@ class OutboxMixin:
                 return to_rec
         return run["record"] if run else to_rec
 
+    def message_from(self, row: dict) -> list[str]:
+        """The records a message's words may come from: whose it is (``message_about``), and the one its work is about, which is another
+        when it is sent to a subject."""
+        run = self.db.runs.find_one({"_id": row["run_id"]}, fields=["record"]) if row.get("run_id") else None
+        return list(dict.fromkeys(ref for ref in (self.message_about(row), (run or {}).get("record")) if ref))
+
+    def _message_kept_by(self, member: dict, row: dict) -> str | None:
+        """The record that keeps this message from the member, or None (``message_restricted``)."""
+        if row.get("recipient") == f"member:{member.get('id')}":
+            # addressed to them by name: a directive does not keep it from them, but a scope they are not in does
+            return next((ref for ref in self.message_from(row) if visibility.kept_by_reach(self, member, ref)), None)
+        if member.get("kind") == "service" and self.can(member, "sender", f"channel:{row['channel']}"):
+            return None
+        return next((ref for ref in self.message_from(row) if self.kept_from(member, ref, reaching=True)), None)
+
     def message_restricted(self, member: dict, row: dict) -> bool:
-        """Whether a subject's directive (a lockbox) keeps this message from the member: it is about a file the
-        directive withholds from them. A message quotes that file, so it is kept from whoever the file is kept from,
-        wherever it is listed. Two are not kept out: whoever the message is addressed to by name (a role's message
+        """Whether a subject's directive (a lockbox), a scope or a limit keeps this message from the member: its words may come from a
+        record that is withheld from them (``message_from``). A message quotes that record, so it is kept from whoever the record is kept
+        from, wherever it is listed. Two are not kept out: whoever the message is addressed to by name (a role's message
         about such a file is split when queued, and those it is kept from get wording that says nothing), and the
         connector that carries it on a channel it was granted (it delivers the message to whom it is for; data
         classes still limit it)."""
-        about = self.message_about(row)
-        if row.get("recipient") == f"member:{member.get('id')}":
-            # addressed to them by name: a directive does not keep it from them, but a scope they are not in does
-            return visibility.kept_by_reach(self, member, about)
-        if member.get("kind") == "service" and self.can(member, "sender", f"channel:{row['channel']}"):
-            return False
-        return self.kept_from(member, about, reaching=True)
+        return self._message_kept_by(member, row) is not None
 
     def message_kept_note(self, row: dict, member: dict | None = None) -> str:
         """What is said in place of a message a directive keeps from the reader (``Information withheld at the
         client's request``)."""
-        about = self.message_about(row)
+        about = (self._message_kept_by(member, row) if member is not None else None) or self.message_about(row)
         if member is not None and visibility.kept_by_reach(self, member, about):
             return visibility.reach_note(self, member, about)
         return self.restrictions.note(self.restrictions.subject_of_ref(about) or about)
@@ -265,8 +274,13 @@ class OutboxMixin:
         return not self.message_missing(member, row) and not self.message_restricted(member, row)
 
     def message_missing(self, member: dict, row: dict) -> list[str]:
-        """The access classes a message's words come from that the member does not read, in the space of the record it is about."""
-        return sorted(c for c in self.message_classes_of(row) if not self.reads_class(member, c, self.message_about(row)))
+        """The access classes a message's words come from that the member does not read, each in the space of the record its words are of:
+        the one the work is about, and the one it is sent to where that record holds such words itself (its address, say)."""
+        about, *work = self.message_from(row) or [None]
+        rt = self.record_type_for_reading(about.split("/", 1)[0]) if work else None
+        held = {rt.data_class, *(f["data_class"] for f in rt.classed_fields)} if rt else set()
+        return sorted(c for c in self.message_classes_of(row)
+                      if not all(self.reads_class(member, c, ref) for ref in ([about] if not work or c in held else []) + work))
 
     def _message(self, oid) -> dict:
         from .hub import NotFound

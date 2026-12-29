@@ -2055,6 +2055,9 @@ In the workflow, `files` is an attachment field's value: one file or a list:
   message's. A reader of the message must read all of them.
 - **The client's directives still apply.** The message is about the record its work was about, not the outside
   party. A directive on that client's file keeps the message from whomever it keeps the file from.
+- **Who reads a message to a client.** Its words come from the client's record and from the one its work is about, so it is
+  read by whoever may open both: a private space, or a limit on who may see that record, keeps the message from
+  everyone it keeps the record from. The connector that carries it on its channel still delivers it.
 
 ### An agent that reads outside words
 

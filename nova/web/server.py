@@ -7690,7 +7690,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                     if r.get("note") and readable else "")
             body.append(f'<tr id="msg-{r["id"]}"><td class="muted">{self._at(r["at"])}</td>'
                         f'<td>{e(r["channel"])}</td><td>{self._recipient_html(me, r)}</td><td>{words}</td>'
-                        f'<td>{"<a href=" + e(self.run_href(r["run_id"])) + ">the work</a>" if r["run_id"] else ""}</td>'
+                        f'<td>{"<a href=" + e(self.run_href(r["run_id"])) + ">the work</a>" if r["run_id"] and not kept else ""}</td>'
                         f'<td>{self._message_status(r)}{note}{self._deliver_form(me, r)}</td></tr>')
         body = "".join(body)
         return self.layout(req, "Outbox", flash + "<p class='muted'>Messages the organization has queued to send (portal, "

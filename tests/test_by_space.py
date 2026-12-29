@@ -436,6 +436,23 @@ def test_what_an_own_action_makes_is_where_the_same_specification_holds(two):
         made(shed)
 
 
+def test_a_message_from_work_in_a_space_is_read_by_who_reads_there_whoever_it_is_sent_to(two, monkeypatch):
+    """A customer is in no space; what is written to them in the work on a quote is read by who may read that quote, and what is taken from the
+    customer's own record by who may read that too."""
+    h, yard, shed = two
+    customer, sam, rows = f"Customer/{h.records.search('Customer', limit=1)[0]['id']}", M(h, "sam"), {}
+    for who, at in (("jo", shed), ("sam", yard)):
+        h.db.runs.insert({"_id": f"run {at}", "id": f"run {at}", "record": quote(h, who, at, "Zephyr")})
+        rows[at] = {"id": at, "channel": "message", "recipient": customer, "run_id": f"run {at}", "classes": ["workshop-billing"]}
+        assert h.message_about(rows[at]) == customer
+    assert h.may_read_message(sam, rows[yard]) and not h.may_read_message(sam, rows[shed])
+    assert h.message_missing(sam, rows[shed]) == ["workshop-billing"]
+    asked, kept = set(), h.db.runs.get(f"run {shed}")["record"]
+    monkeypatch.setattr(h, "reads_class", lambda member, cls, where=None, **k: asked.add((cls, where)) or True)
+    h.message_missing(sam, {**rows[shed], "classes": ["workshop-billing", "workshop-demographics"]})   # (the second is what a customer's record is in)
+    assert asked == {("workshop-billing", kept), ("workshop-demographics", kept), ("workshop-demographics", customer)}
+
+
 # ------------------------------------------------------------------------------------------------ what a list costs
 @pytest.fixture
 def database(monkeypatch):

@@ -472,6 +472,17 @@ def test_the_mention_picker_offers_only_people_in_reach(hub):
         mentions_of(hub).check(amara, w["b"], "ask @liam")
 
 
+def _queued(hub, to: str, run: dict) -> dict:
+    """A message waiting to be sent to ``to``, from the work of ``run``."""
+    oid = hub.db.next_seq("outbox")
+    row = {"_id": oid, "id": oid, "at": "2026-12-02T00:00:00Z", "channel": "message", "recipient": to,
+           "subject": "Paint", "body": "Paint the shed", "run_id": run["id"], "sent_by": "amara", "status": "queued",
+           "classes": ["workshop-service"], "claimed_by": None, "claimed_at": None, "done_at": None, "done_by": None,
+           "note": "", "escalated": 0, "purpose": None, "address": None, "files": []}
+    hub.db.outbox.insert(row)
+    return row
+
+
 def test_a_message_about_a_record_out_of_reach_is_withheld_whoever_it_is_addressed_to(hub):
     """A message quotes its record: it is kept from a member out of the record's scope, the one it is addressed to by
     name included, and the words said in its place name no scope; a role's message is split when it is queued so that
@@ -480,16 +491,31 @@ def test_a_message_about_a_record_out_of_reach_is_withheld_whoever_it_is_address
     w = _world(hub)
     amara, liam, kim = M(hub, "amara"), M(hub, "liam"), M(hub, "kim")
     run, _ = _item(hub, amara, w["b"])
-    oid = hub.db.next_seq("outbox")
-    row = {"_id": oid, "id": oid, "at": "2026-12-02T00:00:00Z", "channel": "message", "recipient": "member:liam",
-           "subject": "Paint", "body": "Paint the shed", "run_id": run["id"], "sent_by": "amara", "status": "queued",
-           "classes": ["workshop-service"], "claimed_by": None, "claimed_at": None, "done_at": None, "done_by": None,
-           "note": "", "escalated": 0, "purpose": None, "address": None, "files": []}
-    hub.db.outbox.insert(row)
+    row = _queued(hub, "member:liam", run)
     assert hub.message_restricted(liam, row) and not hub.message_restricted(kim, row)
     assert "Paint the shed" not in hub.message_kept_note(row, liam) and "Beta" not in hub.message_kept_note(row, liam)
     marks = _split_for_directive(hub, hub.engine.run(run["id"]), "role:workshop-technician")
     assert {m["id"]: k for m, k in marks} == {"amara": None, "liam": "reach", "kim": None}
+
+
+def test_a_message_to_a_customer_is_withheld_with_the_record_its_work_is_about(hub):
+    """What is written to a customer quotes the record the work is about too: whoever that record is kept from reads the message nowhere, though
+    they may open the customer's own. The outbox says why, by the record that keeps it, and names neither the record nor its team."""
+    from test_access_page import _get
+    w = _world(hub)
+    amara, liam, kim = M(hub, "amara"), M(hub, "liam"), M(hub, "kim")
+    customer = f"Customer/{hub.records.search('Customer', limit=1)[0]['id']}"
+    of_beta, of_none = _queued(hub, customer, _item(hub, amara, w["b"])[0]), _queued(hub, customer, {"id": None})
+    assert hub.message_about(of_beta) == customer and not hub.kept_from(liam, customer)
+    assert [hub.may_read_message(m, of_beta) for m in (kim, amara, liam)] == [True, True, False]
+    assert all(hub.may_read_message(m, of_none) for m in (kim, amara, liam))   # of no other work: whoever reads the customer's reads it
+    assert hub.message_kept_note(of_beta, liam) == "You are not a member of this team" and not hub.may_deliver_by_hand(liam, of_beta)
+    row = lambda who: _get(hub, who, "/outbox")[2].decode().split(f'id="msg-{of_beta["id"]}"', 1)[1].split("</tr>", 1)[0]   # noqa: E731
+    assert "Paint the shed" in row("kim") and "You are not a member of this team" in row("liam")
+    assert not [x for x in ("Paint the shed", "Beta", w["b"]) if x in row("liam")]
+    service = next(m for m in hub.members() if m["kind"] == "service" and m["status"] == "active")
+    hub.grant_channel(M(hub, "rana"), service["id"], "message")
+    assert not hub.message_restricted(M(hub, service["id"]), of_beta)   # who carries it on its channel still can
 
 
 def test_a_view_of_work_does_not_list_work_about_a_record_out_of_reach(hub):
