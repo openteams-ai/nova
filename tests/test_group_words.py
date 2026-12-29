@@ -233,4 +233,4 @@ def test_a_refused_start_and_a_refused_create_name_who_may(tmp_path, monkeypatch
     assert str(e.value) == f"Bo Zwicker may not start {title}: only Dock office, Online desk or Yard lead may"
     with pytest.raises(Denied) as e:                                   # vic only views logbooks
         hub.create_record(M(hub, "vic"), "Logbook", {"note": "x", "state": "open"})
-    assert "may not" in str(e.value) and "only Can all or Can edit may" in str(e.value)
+    assert str(e.value) == "Vic Hart may not make logbook entries: only Can all or Can create may"   # the Create list's groups, and no other's
