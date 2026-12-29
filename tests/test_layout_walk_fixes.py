@@ -201,15 +201,14 @@ def test_while_the_document_is_saved_before_a_move_the_pressed_button_and_the_pa
 def test_the_sidebar_is_stacked_above_the_page_content_so_a_rail_flyout_is_not_painted_over_by_a_board():
     """The sidebar is sticky (a stacking context at level 0); a board after it in the markup is positioned and painted over its
     flyout ("Do" showing, the rest under the Draft column). On wide screens it has its own z-index: at least the resizers' (6, which
-    come after it and must still paint over its edge), below the pane buttons' (7), the ribbon's (10) and the top bar's (20)."""
+    come after it and must still paint over its edge), below the pane buttons' (7) and the top bar's (20)."""
     def z(selector: str, css: str = CSS) -> int:
         return int(re.search(r"z-index:(\d+)", _rule(css, selector)).group(1))
 
     wide = CSS.split("@media (min-width:901px){", 1)[1].split("@media (max-width:900px)", 1)[0]
     side = z(".side", wide)
     assert z(".col-resizer", wide) <= side < z(".pane-tab", wide)
-    ribbon = int(re.search(r"\.ribbon\{position:sticky;[^}]*z-index:(\d+)", CSS).group(1))
-    assert side < ribbon < z(".top")
+    assert side < z(".top")
     # under 900 px the sidebar is a fixed overlay above everything it covers, and stays at 30
     narrow = CSS.split("@media (max-width:900px){", 1)[1]
     assert re.search(r"\.side\{display:none;position:fixed;[^}]*z-index:30", narrow)

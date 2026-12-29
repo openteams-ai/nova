@@ -183,7 +183,7 @@ def test_agents_run_from_the_command_line_answer_in_the_file_too(web, monkeypatc
     monkeypatch.setattr(cli, "build_hub", lambda args: hub)
     monkeypatch.setattr(runner, "run_all_local", lambda h, **kw: got.update(
         mentions_of(h).reply(M(h, AGENT), row["id"], REPLY)) or 1)
-    cli.cmd_agents_run(SimpleNamespace(url=None, agent=None, once=True))
+    cli.cmd_agents_run(SimpleNamespace(url=None, agent=None, once=True, interval=5.0))
     assert got.get("in_file") is True, got.get("body")
     assert len(_in_file(hub, ref)[1]) == 1
 

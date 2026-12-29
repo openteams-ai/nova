@@ -957,14 +957,70 @@ def follow_up_run(hub, run):
     return fu
 
 
-def pytest_collection_modifyitems(config, items):
-    """NOVA_SHARD=i/n keeps every n-th test from the i-th: scripts/test-parallel.sh runs n shards at once."""
+# NOVA_SHARD=i/n runs the i-th of n parts of the tests asked for (scripts/test-parallel.sh and ci-shards.sh run them side by
+# side). A part is given whole files, so it loads only those and prepares only the organizations they use; a file with more
+# than its share of the tests is cut into runs of neighbouring tests. Which part has what follows from the names and the
+# number of tests written in each file alone, so every part works out the same division.
+_PIECES: dict = {}   # test file -> (the pieces this part runs, in how many the file is cut), where it is cut
+
+
+def _divide(weights: dict, n: int) -> list[dict]:
+    """``weights`` ({file: number of tests}) over ``n`` parts, as even as they get: for each part ``{file: ({piece}, pieces)}``."""
+    share = max(1.0, sum(weights.values()) / n)
+    pieces = []
+    for f, w in weights.items():
+        cut = min(max(w, 1), -int(-w // share) or 1)
+        pieces += [(w / cut, f, k, cut) for k in range(cut)]
+    parts, load = [{} for _ in range(n)], [0.0] * n
+    for w, f, k, cut in sorted(pieces, key=lambda x: (-x[0], x[1], x[2])):
+        at = min(range(n), key=lambda p: (load[p], p))
+        load[at] += w
+        parts[at].setdefault(f, (set(), cut))[0].add(k)
+    return parts
+
+
+def _files_asked(args) -> dict | None:
+    """``{file: number of tests written in it}`` of the files and directories pytest was given; None when it was given
+    single tests, which are divided one by one."""
+    found = {}
+    for a in args:
+        p = Path(a).resolve()
+        if "::" in a or not p.exists():
+            return None
+        for f in sorted(p.rglob("test_*.py")) if p.is_dir() else [p]:
+            found[str(f)] = len(re.findall(r"^\s*(?:async )?def test_", f.read_text(encoding="utf-8"), re.M))
+    return dict(sorted(found.items()))
+
+
+def _shard() -> tuple[int, int] | None:
     shard = os.environ.get("NOVA_SHARD")
     if not shard:
-        return
+        return None
     i, n = (int(x) for x in shard.split("/"))
-    keep = [t for k, t in enumerate(items) if k % n == i]
-    config.hook.pytest_deselected(items=[t for t in items if t not in keep])
+    return i, n
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection(session):
+    if (shard := _shard()) and (files := _files_asked(session.config.args)):
+        mine = _divide(files, shard[1])[shard[0]]
+        _PIECES.update(mine or {next(iter(files)): (set(), 1)})  # nothing for this part: a file, and none of its tests
+        session.config.args = list(_PIECES)
+
+
+def pytest_collection_modifyitems(config, items):
+    if not (shard := _shard()):
+        return
+    if _PIECES:
+        theirs: dict = {}
+        for t in items:
+            theirs.setdefault(str(t.path), []).append(t)
+        keep = [t for f, tests in theirs.items() for k in sorted(_PIECES[f][0])
+                for t in tests[k * len(tests) // _PIECES[f][1]:(k + 1) * len(tests) // _PIECES[f][1]]]
+    else:
+        keep = items[shard[0]::shard[1]]
+    kept = set(map(id, keep))
+    config.hook.pytest_deselected(items=[t for t in items if id(t) not in kept])
     items[:] = keep
 
 

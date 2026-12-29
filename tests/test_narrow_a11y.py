@@ -77,7 +77,7 @@ def test_no_pill_or_diagram_label_is_faded_with_opacity():
 
 def test_a_focused_thing_is_never_under_the_sticky_bar():
     assert re.search(r"html\{scroll-padding-top:72px\}", CSS)           # the 56 px bar and a gap
-    assert re.search(r"html:has\(\.ribbon\)\{scroll-padding-top:\d+px\}", CSS)   # the settings' ribbon under it, on a phone
+    # the settings have no bar of their own under it on a phone: tests/test_settings_column.py focuses a field there
 
 
 def test_the_waiting_mark_shows_on_any_surface_and_differs_in_shape():

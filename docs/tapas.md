@@ -121,7 +121,8 @@ Nova serves `/.well-known/oauth-protected-resource` (RFC 9728) naming `NOVA_MCP_
   relation gives it nothing. In openteams the SBIR batches and submissions (the private SBIR document space, reached only
   through the three people-only SBIR groups) are never read from the chat, because their text comes from strangers.
 - What it writes is marked as an agent's words, so a later reader gets it framed as content.
-- A move that puts a record into force is not offered, and is refused, as for agents. It is also refused where a call
+- A move that puts a record into force, a signed one and a decision are not offered, and are refused with the link to the
+  record's page, where the person makes them: a chat sends for review and gives the link. It is also refused where a call
   would set it going (a task whose finishing moves the record on, a workflow that does so at once): the whole call is
   undone. Where it would follow later, from a queued job or a wait the clock ends, the step stops there for a person to
   try again.
@@ -131,6 +132,14 @@ Nova serves `/.well-known/oauth-protected-resource` (RFC 9728) naming `NOVA_MCP_
   later write starts or walks on (a trigger, the record's own workflow) do not put that record into force: the step
   stops, as above, and a policy owner tries it again. It is remembered for the record itself only: a model's change to
   another record that a wait or a sweep's condition reads is not.
+- People and records go by name ("give ENG-12 to Sarah"). When two fit, nothing is written and both are given back for the
+  chat to ask which; a person or a record the model may not see is never named (README, "MCP").
+- A plan of several changes is one call (`change_several`), so the person confirms once: all of them are saved, or none.
+- A move that needs something first (who does the next work, a field) changes nothing and says exactly what is missing, so
+  the chat asks once.
+- A chat comments on a record for the person (`add_comment`) and tells people by name. The page says a chat wrote it, and
+  an agent named in it, or already in the thread, is not set to work: a person asks one, on the page.
+- A module's ready-made prompts are offered by a client that shows MCP prompts. Plain sentences work without them.
 - A server admits a model on the groups it holds: one turned on only for a `people_only` group does not let it in.
 - Each call and each change it causes is on the track with `via: "model"` and the client.
 

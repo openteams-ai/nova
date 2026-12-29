@@ -187,6 +187,34 @@ def test_the_values_are_written_in_the_cells_own_styles_and_nothing_else_changes
     assert root is not None
 
 
+HOURS = {4: [s("Task", "A4"), s("Hours", "B4")], 5: [blank("A5"), blank("B5")], 9: [s("Total", "A9"), '<c r="B9"><f>SUM(B5:B8)</f></c>']}
+
+
+def hours_book() -> bytes:
+    """A workbook whose hours stand in cells of the General format, under a total of them."""
+    return book([("fill_labor", "Labor!$A$5:$B$8")], labor=HOURS)
+
+
+def test_a_number_given_as_text_in_a_general_cell_is_a_number_so_a_total_counts_it(lib):
+    out = lib.xlsx_fill.fill(hours_book(), {"labor": [["Scan the files", "40"], ["Name them", "+7.5"], ["Take back", "-2"], ["Check", " 0.25 "]]})
+    assert [cell(out, S2, f"B{r}") for r in (5, 6, 7, 8)] == [
+        '<c r="B5"><v>40</v></c>', '<c r="B6"><v>7.5</v></c>', '<c r="B7"><v>-2</v></c>', '<c r="B8"><v>0.25</v></c>']   # no text is left for SUM to skip
+    assert lib.xlsx_fill.field_words(out)["labor"].startswith("Scan the files | 40 | Name them | 7.5")   # read back as it was given
+
+
+@pytest.mark.parametrize("words", ["007", "-05", "00.5", "1234567890123456", "0.1234567890123456", "1,200", "$40", "12%", "1e5", "1.2.3", "40 hours", "+", "."])
+def test_a_text_that_is_no_plain_number_stays_the_text_it_was_in_a_general_cell(lib, words):
+    """A code with a leading zero, a number longer than a spreadsheet keeps, and anything but digits, a sign and one decimal point."""
+    got = cell(lib.xlsx_fill.fill(book(), {"client": words}), S1, "B2")
+    assert got == f'<c r="B2" t="inlineStr"><is><t xml:space="preserve">{words}</t></is></c>'
+
+
+def test_the_longest_number_a_spreadsheet_keeps_is_a_number_and_a_cell_of_the_text_format_keeps_every_number_as_text(lib):
+    assert cell(lib.xlsx_fill.fill(book(), {"client": "123456789012345"}), S1, "B2") == '<c r="B2"><v>123456789012345</v></c>'
+    as_text = book(inputs={2: [s("Client", "A2"), blank("B2", 3)]})
+    assert ">40</t>" in cell(lib.xlsx_fill.fill(as_text, {"client": "40"}), S1, "B2")
+
+
 def test_a_missing_row_and_cell_are_made_in_order_and_the_dimension_grows(lib):
     out = lib.xlsx_fill.fill(book(inputs={1: [s("Engagement inputs", "A1")], 2: [s("Client", "A2")],
                                           3: [s("Rate", "A3")], 4: [s("Start", "A4")]}),
@@ -457,3 +485,13 @@ def test_a_real_collabora_recalculates_a_filled_workbook(lib, monkeypatch):
     assert "<v>42</v>" in part(out, "xl/worksheets/sheet1.xml")  # B3*2, calculated where it was empty
     again = lib.xlsx_fill.read_fields(out)
     assert {f["alias"] for f in again["fields"]} >= {"client", "rate", "start", "labor"}  # the names and the table survive
+
+
+@pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
+def test_a_real_collabora_adds_up_hours_given_as_text(lib, monkeypatch):
+    for k in ("NOVA_COLLABORA_URL", "NOVA_COLLABORA_DISCOVERY_URL"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", REAL)
+    cool.reset_conversion()
+    out = lib.xlsx_fill.recalculate(None, lib.xlsx_fill.fill(hours_book(), {"labor": [["Scan", "40"], ["Name", "8"], ["Check", "2.5"]]}))
+    assert "<v>50.5</v>" in cell(out, S2, "B9")

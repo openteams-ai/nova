@@ -738,7 +738,8 @@ def test_a_web_agent_s_token_may_call_the_routes_of_a_step_it_holds_and_no_other
     hub = Held(True)
     for verb in ("claim", "complete", "release", "thinking", "model", "internet"):
         assert hub.web_route_ok(BOT, "POST", f"/api/items/i-1/{verb}")
-    for method, path in (("POST", "/api/items/i-1/acknowledge"), ("POST", "/api/items/i-1/decide"),
+    assert hub.web_route_ok(BOT, "POST", "/api/me/alive")  # that its own worker is running: nothing of the organization's
+    for method, path in (("POST", "/api/items/i-1/acknowledge"), ("POST", "/api/me/alive/more"), ("POST", "/api/items/i-1/decide"),
                          ("POST", "/api/items/i-1/take-over"), ("POST", "/api/items/i-1/claim/more"),
                          ("PATCH", "/api/items/i-1/claim"), ("POST", "/api/records/Document"), ("POST", "/api/runs"),
                          ("POST", "/api/members/bot/roles")):

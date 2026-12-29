@@ -98,7 +98,7 @@ def test_a_set_logo_is_in_the_mark_and_served_with_its_headers(hub, app):
     again = app.handle("GET", "/organization/logo", {**jo, "if-none-match": f'"{sha}"'}, b"")
     assert again[0] == 304 and again[2] == b""
     assert app.handle("GET", "/organization/logo", {}, b"")[0] in (401, 403, 303)   # for members only
-    # the settings pages (their own shell) show it too, and the settings page offers to replace or remove it
+    # the settings pages show it too, and the settings page offers to replace or remove it
     page = app.handle("GET", "/settings/organization", rana, b"")[2].decode()
     assert img in page and "Remove the logo" in page and "Replace the logo" in page
 
