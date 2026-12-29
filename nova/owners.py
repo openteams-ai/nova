@@ -201,7 +201,7 @@ class OwnersMixin:
         layer = self._places_there(member, refs)
         seen = dict.fromkeys(layer)
         while layer and kinds:
-            names, below = [n for r in layer for n in self._names_of(r)], {}
+            names, below = [n for r in layer for n in self._names_at(r)], {}
             for i in range(0, len(names), 1000):
                 for row in self.db.links.find({"to_ref": {"$in": names[i:i + 1000]}, "rel": {"$in": sorted(set(owned.values()))},
                                                "from_ref": {"$regex": f"^({'|'.join(map(re.escape, kinds))})/"}}, fields=["from_ref", "rel"]):
@@ -211,11 +211,11 @@ class OwnersMixin:
             seen.update(dict.fromkeys(layer))
             if len(seen) > MAX_PLACES:
                 return None
-        return frozenset(n for r in seen for n in self._names_of(r))
+        return frozenset(n for r in seen for n in self._names_at(r))
 
     def place_names(self, member: dict, refs) -> frozenset[str]:
         """The places among ``refs`` that ``member`` may open, by every name an owner field may give each."""
-        return frozenset(n for r in self._places_there(member, refs) for n in self._names_of(r))
+        return frozenset(n for r in self._places_there(member, refs) for n in self._names_at(r))
 
     def _places_there(self, member: dict, refs) -> list[str]:
         """Those of ``refs`` that are there and open to the member, each as the record it names is stored."""
@@ -226,7 +226,7 @@ class OwnersMixin:
         shut = views_access.closed(self, member, refs) | self.gone_among(refs)
         return [r for r in refs if r not in shut]
 
-    def _names_of(self, ref: str) -> list[str]:
+    def _names_at(self, ref: str) -> list[str]:
         """A record's reference by its own type, and by each type above it: a field may name it by any."""
         t, _, rid = ref.partition("/")
         rt = self.record_type_for_reading(t)

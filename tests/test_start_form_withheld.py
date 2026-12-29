@@ -293,7 +293,7 @@ def test_work_that_takes_the_whole_answer_of_work_given_the_input_is_kept_so_too
                                                         "fields": [{"name": "found", "type": "text"}]}]},
         {"id": "reading", "label": "Reading", "work": [{"id": "read", "title": "Read it", "kind": "task", "context": ["look"],
                                                         "fields": [{"name": "got", "type": "text"}]}]},
-        {"id": "done", "label": "Done"}], edge=[{"id": "ok", "from": "looking", "to": "reading", "label": "Go on"},
+        {"id": "done", "label": "Done", "terminal": True}], edge=[{"id": "ok", "from": "looking", "to": "reading", "label": "Go on"},
                                                 {"id": "out", "from": "reading", "to": "done", "label": "Done"}]))
     in_force(hub, json.dumps(doc))
     both = ["workshop-front-desk", "workshop-technician"]
@@ -320,7 +320,7 @@ def test_the_answer_of_work_given_the_input_goes_on_with_the_item_only_to_who_ma
         {"id": "looking", "label": "Looking", "work": [
             {"id": "look", "title": "Look", "kind": "task", "fields": [{**text, "default": "{{input.%s}}" % name}]}]},
         {"id": "reading", "label": "Reading", "work": [{"id": "read", "title": "Read it", "kind": "task", "fields": [text]}]},
-        {"id": "done", "label": "Done"}], edge=[{"id": "ok", "from": "looking", "to": "reading", "label": "Go on"},
+        {"id": "done", "label": "Done", "terminal": True}], edge=[{"id": "ok", "from": "looking", "to": "reading", "label": "Go on"},
                                                 {"id": "out", "from": "reading", "to": "done", "label": "Done"}]))
     both = ["workshop-front-desk", "workshop-technician"]
     set_access(hub, "own-weigh", start=both, exits={"ok": both, "out": both})
@@ -339,7 +339,7 @@ def test_the_answer_of_work_given_the_input_goes_on_with_the_item_only_to_who_ma
 
 def test_a_wait_given_the_input_says_nothing_of_the_value_when_it_fails(hub):
     doc = json.loads(form(state=[{"id": "looking", "label": "Looking", "work": [
-        {"id": "hold", "title": "Hold", "kind": "wait", "at": "{{input.why}}"}]}, {"id": "done", "label": "Done"}]))
+        {"id": "hold", "title": "Hold", "kind": "wait", "at": "{{input.why}}"}]}, {"id": "done", "label": "Done", "terminal": True}]))
     doc["edge"][0]["do"] = []
     in_force(hub, json.dumps(doc))
     set_access(hub, "own-weigh", start=["workshop-technician"])

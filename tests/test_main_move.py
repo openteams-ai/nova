@@ -88,7 +88,7 @@ def test_a_workflow_says_the_main_way_once_for_each_state_and_as_true_or_false()
 
 KITE = {"id": "Kite", "scheme": "workshop-visits", "title": "{title}",
         "field": [{"name": "title", "required": True}, {"name": "status", "type": "choice", "choices": ["planned", "built", "flown", "shown", "torn", "aside"]}],
-        "lifecycle": {"field": "status", "initial": "planned", "gone": ["aside"], "transition": []}}
+        "lifecycle": {"field": "status", "initial": "planned", "gone": ["aside"], "terminal": ["flown", "shown", "aside"], "transition": []}}
 
 
 def kite(moves, **top):

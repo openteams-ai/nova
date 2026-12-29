@@ -76,6 +76,7 @@ choices = ["todo", "doing", "done"]
 [lifecycle]
 field = "status"
 initial = "todo"
+terminal = ["done"]
 [[lifecycle.transition]]
 from = ["todo"]
 to = "doing"

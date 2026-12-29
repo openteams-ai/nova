@@ -25,7 +25,9 @@ def errand(tid="Errand", states=STATES, ways=WAYS, **lifecycle):
             "field": [{"name": "what", "label": "What", "type": "string", "required": True},
                       {"name": "reason", "label": "Reason", "type": "text"},
                       {"name": "status", "label": "Status", "type": "choice", "choices": states}],
-            "lifecycle": {"field": "status", "initial": states[0], "transition": ways, **lifecycle}}
+            "lifecycle": {"field": "status", "initial": states[0], "transition": ways, "terminal": [
+                s for s in states if any(w["to"] == s for w in ways) and not any(s in w["from"] or "*" in w["from"] and w["to"] != s for w in ways)],
+                          **lifecycle}}
 
 
 def starters(server, who):  # noqa: F811

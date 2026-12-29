@@ -85,6 +85,7 @@ type = "markdown"
 field = "status"
 initial = "todo"
 gone = ["dropped"]
+terminal = ["done", "dropped"]
 labels = { todo = "To do" }
 [[lifecycle.transition]]
 from = ["todo"]

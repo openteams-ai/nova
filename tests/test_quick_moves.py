@@ -44,6 +44,7 @@ meaning = "Checked"
 field = "status"
 initial = "waiting"
 gone = ["aside"]
+terminal = ["filed", "parked", "noted", "put-off", "sent", "aside"]
 abandoned = { "waiting" = "waiting", "going" = "going" }
 {moves}
 [[lifecycle.transition]]

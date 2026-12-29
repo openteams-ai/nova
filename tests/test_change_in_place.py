@@ -66,6 +66,7 @@ field = "status"
 initial = "todo"
 locked = ["checked"]
 final = ["closed"]
+terminal = ["closed"]
 [[lifecycle.transition]]
 from = ["todo"]
 to = "checked"

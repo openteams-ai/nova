@@ -142,7 +142,7 @@ def test_what_only_a_move_gives_is_not_on_a_shared_form_but_is_on_the_page(hub):
     put(hub, "screen", but(DESK, tab=[{"fields": ["item", "why"]}]))
     moved = but(LOAN, field=[*LOAN["field"], {"name": "why", "label": "Why", "type": "text", "by": "move"},
                              {"name": "status", "label": "Status", "type": "choice", "choices": ["out", "lost"]}],
-                lifecycle={"field": "status", "initial": "out",
+                lifecycle={"field": "status", "initial": "out", "terminal": ["lost"],
                            "transition": [{"from": ["out"], "to": "lost", "asks": ["why"]}]})
     says = "why of Tool loan is \"by\": \"move\", given only by the move that asks for it, not on its {} screen, Desk intake"
     assert refused(hub, "type", moved) == [says.format("create"), says.format("edit")]

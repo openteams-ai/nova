@@ -291,7 +291,7 @@ def test_a_watch_that_was_put_aside_is_not_read(dms, site):
     h = dms
     doc_ = json.loads((Path(__file__).parent.parent / "modules" / "dms" / "types" / "WatchedPage.json").read_text())
     doc_["field"].append({"name": "kept", "label": "Kept", "type": "choice", "choices": ["watched", "set-aside"]})
-    doc_["lifecycle"] = {"field": "kept", "initial": "watched", "gone": ["set-aside"],
+    doc_["lifecycle"] = {"field": "kept", "initial": "watched", "gone": ["set-aside"], "terminal": ["set-aside"],
                          "transition": [{"from": ["watched"], "to": "set-aside", "label": "Put aside"}]}
     h.approve(M(h, "amara"), "type", "WatchedPage", h.propose("type", M(h, "rana"), json.dumps(doc_), "may be put aside")["version"])
     w, other = watch(h, site), watch(h, site, title="Another page")

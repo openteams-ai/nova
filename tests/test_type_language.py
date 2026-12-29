@@ -811,7 +811,7 @@ def test_a_type_under_another_is_read_the_same_while_others_read_it_in_other_thr
 # ------------------------------------------------------------------------------------------ the core's Page base
 PAGE = 'id = "Memo"\nextends = "Page"\nscheme = "workshop-service"\n'
 PAGE_STATUS = ('[[field]]\nname = "status"\ntype = "choice"\nchoices = ["live", "gone"]\n[lifecycle]\nfield = "status"\n'
-               'initial = "live"\n[[lifecycle.transition]]\nfrom = ["live"]\nto = "gone"\n')
+               'initial = "live"\nterminal = ["gone"]\n[[lifecycle.transition]]\nfrom = ["live"]\nto = "gone"\n')
 
 
 def test_a_type_under_the_page_base_has_its_tree_its_text_and_its_layout():

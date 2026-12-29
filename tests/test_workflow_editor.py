@@ -32,7 +32,7 @@ MODEL = {
         {"id": "deciding", "label": "To decide", "work": [
             {"id": "decide", "title": "Decide", "kind": "gate", "signer": "person",
              "meaning": "I approve this"}]},
-        {"id": "closed", "label": "Closed", "tone": "done", "work": []},
+        {"id": "closed", "label": "Closed", "tone": "done", "terminal": True, "work": []},
     ],
     "edge": [
         {"id": "checked", "label": "Checked", "from": "checking", "to": "sorting", "when": "", "do": []},
@@ -173,7 +173,9 @@ def test_a_state_added_between_two_others_passes_check(hub, server):  # noqa: F8
          "fields": [{"name": "seen", "type": "boolean", "required": True}]}]})
     model["edge"] = [{"id": "send", "label": "Send", "from": "draft", "to": "state-1"},
                      {"id": "onward", "label": "Onward", "from": "state-1", "to": "review"},
-                     {"id": "back", "label": "Send it back", "from": "review", "to": "draft"}]
+                     {"id": "back", "label": "Send it back", "from": "review", "to": "draft"},
+                     {"id": "ready", "label": "It is ready", "from": "review", "to": "done"}]
+    model["state"].append({"id": "done", "label": "Done", "terminal": True})
     res = json.loads(call(server, "POST", "/api/workflows/check", token(hub, "jo"), body={"model": model})[1])
     assert res["ok"], res["problems"]
     assert "function place(" in JS and "place(e);" in JS   # the editor moves it after the state its first way comes from

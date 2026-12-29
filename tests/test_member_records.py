@@ -276,7 +276,7 @@ def test_an_own_action_and_a_workflows_step_reach_no_account_either(hub):
     approved(hub, json.dumps(doc))
     flow = {"id": "promote-all", "title": "Promote", "record": MEMBER_TYPE, "trigger": {},
             "start": {"to": "done", "do": [{"id": "go", "title": "Promote", "action": "own.promote", "on_fail": "failed"}]},
-            "state": [{"id": "done", "label": "Done"}, {"id": "failed", "label": "Failed"}]}
+            "state": [{"id": "done", "label": "Done", "terminal": True}, {"id": "failed", "label": "Failed", "terminal": True}]}
     hub.approve_workflow(M(hub, "rana"), "promote-all", hub.propose_workflow(jo, json.dumps(flow), "own")["version"])
     set_access(hub, "promote-all", start=["workshop-front-desk"])
     run = hub.engine.run(hub.engine.start(jo, "promote-all", record=f"{MEMBER_TYPE}/jo")["id"])
