@@ -595,6 +595,23 @@ def test_what_the_organization_says_of_the_type_stays_said(tmp_path, mods):
     assert h.create_record(lee, "Room", {"name": "New"})["meta"]["key"] == "RM-1"
 
 
+def test_the_records_the_new_versions_ship_are_made_and_change_nobody_s_reach(tmp_path, mods):
+    """They come with the module that hands over and with the one that goes along, and are nothing anybody had before."""
+    h = organization(tmp_path)
+    refs = fill(h)
+    was = may(h, refs.values())
+    to_two(mods)
+    for mid, ref, said in (("files", "Room/files-hall", {"name": "Hall"}), ("tags", "Tag/tags-first", {"word": "First"})):
+        at = mods / mid / "records" / f"{ref}.json"
+        at.parent.mkdir(parents=True)
+        at.write_text(remarks.dumps(said))
+    assert upgrade(h)["along"] == ["tags"]
+    assert may(h, [now(r) for r in refs.values()]) == {(who, now(ref)): x for (who, ref), x in was.items()}
+    assert {r["_id"]: r["waiting"] for r in h.db.shipped_records.find({})} == {"Room/files-hall": None, "Tag/tags-first": None}
+    for ref in ("Room/files-hall", "Tag/tags-first"):
+        assert h.records.read(*ref.split("/"))["meta"]["versionId"] == "1"
+
+
 def test_one_signed_before_as_the_new_type_stays_signed(tmp_path, mods):
     h = organization(tmp_path)
     refs = fill(h)

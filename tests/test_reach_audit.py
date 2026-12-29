@@ -42,6 +42,8 @@ MODULES = {
                      "sorts what its caller has read for the member",
     "nova/following.py": "who follows a record: existence and the fields that name followers; a follower out of "
                          "reach is dropped by Mentions.may_see before anyone is told",
+    "nova/shipped.py": "the records a module ships: Nova itself reads one to write it anew, put it aside or put it back at an install, "
+                       "an upgrade or a way back. What a person sees or takes of one's newer text is asked of read_record first",
     "nova/outbox.py": "a message's address and consent are read for the message's own record; what is shown of a "
                       "message is asked of message_restricted (reach and directive)",
 }

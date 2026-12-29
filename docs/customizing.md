@@ -1259,6 +1259,7 @@ modules/visitors/
   skills/*.json      skills
   blocks/*.json      blocks
   prompts/*.json     ready-made prompts for a person's chat (below)
+  records/<Type>/*.json  records it brings with it (below)
   pack.py            optional Python: actions, guards, stand-in answers
 ```
 
@@ -1366,6 +1367,40 @@ prompts lists them; in any other chat the person writes the sentence. A module s
 - The id starts with the module's id. An overlay's prompt of the same id replaces the module's.
 - A prompt gives no access and runs nothing. The chat then calls the same tools, by the same rules, as for any sentence.
 - It is reviewed and put into force with the module's other files.
+
+### Records a module brings
+
+A module can bring records, such as the checklists everyone starts from. Each is a file with the record's fields, in a folder
+named after its type. The file's name is the record's id, and starts with the module's id:
+
+```
+records/Checklist/visitors-arrival.json
+```
+
+```json
+{"name": "When a visitor arrives", "steps": [{"what": "Give them a badge"}, {"what": "Tell their host"}]}
+```
+
+Once the module is installed it is a record like any other: people read it, change it, comment on it and delete it, by its
+type's own lists. A module can bring records of its own types and of the types of the modules it requires. A field may point at
+another record the module brings, never at one of the organization's.
+
+**When the module is upgraded**, and its new version says something else:
+
+- A record nobody changed here takes the new text at once, as a new version.
+- A record changed here stays as it is. Its page says the module has a newer text; **See the differences** shows them, and whoever
+  may edit the record takes the new text or keeps theirs.
+- A record deleted here isn't made again.
+- A record the new version is without is put aside, if nobody changed it. If somebody did, it stays as the organization's own.
+- One that needs a field or a type still waiting for approval is written once that is approved. Until then the module's page
+  says which, and why.
+
+**When the module is removed** its records are put aside, unless something is kept in one or work is open on it. They are in the list
+of deleted records, where they can be restored, and come back if the module is installed again.
+
+Another module can add rows to a list of such a record, in `extends/records/<Type>/<id>.json` (`{"steps": [{"what": "Take a
+photo"}]}`). The rows are put on whatever the record says at the time, and leave with the module that added them. An overlay
+brings records the same way; its file stands over a module's of the same id.
 
 ### Ship a module on its own
 

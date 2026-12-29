@@ -1,0 +1,384 @@
+"""Records a module ships (#554): a file of the module that is a record of the organization once it is installed.
+
+``records/<Type>/<id>.json`` in a module, a connector or an overlay holds the fields of one record of ``Type``; its name is the
+record's id (a module's starts with ``<module id>-``)::
+
+    records/Checklist/yard-before-launch.json      {"name": "Before a launch", "steps": [{"what": "Check the slip"}]}
+
+``extends/records/<Type>/<id>.json`` adds rows to a list of a record another part ships (``{"steps": [{...}]}``).
+
+What the files say is carried out by ``ShippedRecordsMixin.keep_shipped``: after an install, an upgrade, a removal, an approval and
+when the hub opens. It works from the files in force and from what it wrote before, so running it again changes nothing, and
+one that could not be done yet (the type it needs is still proposed) is done the next time.
+
+* A record that isn't there is made. One that nobody changed here takes the module's new text at once, as a new version.
+* One that was changed here stays as it is: its page offers the module's newer text beside it (``shipped_offer``), and someone who
+  may edit the record takes it (``take_shipped``) or says to keep theirs (``keep_ours``).
+* One that was deleted here isn't made again.
+* What another module adds to it is put on whatever it says now, and is taken out when that module goes.
+* One the module's new version no longer has is put aside if nobody changed it here, and is the organization's own if somebody did.
+* When its module is removed the record is put aside, whoever changed it; it comes back with the module, or by hand.
+
+``shipped_records`` keeps, for each, what was offered last (``text``), what the record last took of that (``took``), and what the record
+said right after (``content``): a record is unchanged here while it still says that. Nova writes them, never whoever
+installed the module: nobody gains a right to these records by installing something.
+
+``nova/view_records.py`` ships views the same way."""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+
+from . import schema
+from .db import utcnow
+from .people import is_member_type
+
+NOVA = {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}
+
+
+def canonical(x) -> str:
+    return json.dumps(x, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
+def with_rows(data: dict, fragment: dict) -> dict:
+    """``data`` with a fragment's rows after those of each list it names."""
+    out = dict(data)
+    for k, rows in fragment.items():
+        out[k] = [*(out.get(k) or []), *copy.deepcopy(rows)]
+    return out
+
+
+def without_rows(data: dict, fragment: dict) -> dict:
+    """``data`` without a fragment's rows, each taken out once and only as it was put in: a row changed here since stays."""
+    out = dict(data)
+    for k, rows in fragment.items():
+        have = list(out.get(k) or [])
+        for row in rows:
+            at = next((i for i in range(len(have) - 1, -1, -1) if canonical(have[i]) == canonical(row)), None)
+            if at is not None:
+                have.pop(at)
+        if have:
+            out[k] = have
+        else:
+            out.pop(k, None)
+    return out
+
+
+class ShippedRecordsMixin:
+    SHIPPED_SEEN = "shipped_records_seen"   # setting: what the files in force said when it was last carried out
+
+    # ------------------------------------------------------------------ what the files say
+    def _shipping_parts(self) -> list[tuple[str, object]]:
+        """``[(part id, its Pack)]`` of the parts whose files are in force here, in the order they were put in: each module after
+        those it builds on, the connectors, and the organization's own overlay ("") last."""
+        have = set(self.installed_modules())
+        out = [(m.id, m) for m in self._after_what_they_build_on(self.pack.modules) if m.id in have]
+        attached = set(self.db.get_setting("connectors", []) or [])
+        return [*out, *((c.id, c) for c in self.pack.connectors if c.id in attached), ("", self.pack)]
+
+    def _shipped_text(self) -> dict[str, dict]:
+        """``{ref: {"module", "version", "text", "added": {part: rows}}}`` of what the files in force ship. The organization's own
+        file stands over a module's of the same id; two modules that ship one are refused (``clash``)."""
+        out: dict[str, dict] = {}
+        parts = self._shipping_parts()
+        for pid, part in parts:
+            for ref, text in part.record_sources.items():
+                held = out.get(ref)
+                clash = held["module"] if held and pid else ""
+                out[ref] = {**(held if clash else {"module": pid, "version": part.version, "text": text}), "added": {},
+                            **({"clash": pid} if clash else {})}
+        for pid, part in parts:
+            for ref, rows in part.record_additions.items():
+                if ref in out:
+                    out[ref]["added"][pid] = rows
+        return out
+
+    def _said_by_record(self, rt, rec: dict) -> dict:
+        """What a record says, as a file could: its fields, without what Nova or its lifecycle keeps in it."""
+        kept = self.own_standing(rt)
+        return {k: v for k, v in (rec or {}).items() if k not in ("resourceType", "id", "meta") and k not in kept}
+
+    def own_standing(self, rt) -> set[str]:
+        """The top-level keys of a record of ``rt`` that say where it stands, not what somebody wrote in it: its place in its
+        lifecycle, what only workflows and moves set, its number and where it is listed. Putting back an older
+        version keeps them as they are, and so does a module's new text."""
+        paths = [rt.lifecycle["path"]] if rt.lifecycle else []
+        stamps = schema.stamped(rt)
+        paths += [f["path"] for f in rt.fields if f.get("by") in ("workflow", "move") or f["name"] in stamps]
+        paths += schema.listed_paths(rt)
+        paths += [rt.number["path"]] if rt.number else []
+        return {p.split(".")[0] for p in paths}
+
+    # ------------------------------------------------------------------ carrying it out
+    def keep_shipped(self, *, strict: bool | str = False, cause: int | None = None) -> dict:
+        """Bring the records the parts in force ship to what their files say, as the top of this module has it. ``strict``: an
+        install (True: of the organization; a module's id: of that one), where one that is refused refuses the whole; else it
+        is left waiting, with why, and tried again the next time. Returns ``{"made", "updated", "aside", "waiting"}``: lists of references."""
+        out: dict[str, list] = {"made": [], "updated": [], "aside": [], "waiting": []}
+        if not self.pack or self.db.get_setting("pack") is None:
+            return out
+        want, loaded = self._shipped_text(), {p for p, _ in self._shipping_parts()}
+        installed = {*self.installed_modules(), *(self.db.get_setting("connectors", []) or []), ""}
+        mark = hashlib.sha256(canonical([want, sorted(loaded), sorted(installed)]).encode()).hexdigest()
+        if not strict and self.db.get_setting(self.SHIPPED_SEEN) == mark and not self.db.shipped_records.exists({"waiting": {"$ne": None}}):
+            return out
+        with self.db:
+            rows = {r["_id"]: r for r in self.db.shipped_records.find({})}
+            for ref, w in self._those_named_first(want):
+                must = strict is True or bool(strict) and strict in (w["module"], w.get("clash"), *w["added"])
+                self._shipped_step(ref, w["module"], out, must, lambda ref=ref, w=w: self._ship_one(ref, w, rows.get(ref), cause))
+            for ref, row in sorted(rows.items()):
+                if ref in want or row["module"] in installed and row["module"] not in loaded:
+                    continue   # (its module is installed and does not run here: nothing is known of its files)
+                gone = row["module"] not in installed
+                self._shipped_step(ref, row["module"], out, False, lambda ref=ref, row=row, gone=gone: self._unship(ref, row, gone, cause))
+            self.db.set_setting(self.SHIPPED_SEEN, mark)
+        return out
+
+    def _shipped_step(self, ref: str, module: str, out: dict, strict: bool, step) -> None:
+        """One record, all or none of it. What is refused refuses the install that asked (``strict``), else waits with why."""
+        from .hub import HubError, Invalid
+        try:
+            with self.db:
+                did = step()
+        except (HubError, ValueError) as exc:
+            why = "; ".join(getattr(exc, "problems", None) or []) or str(exc)
+            if strict:
+                raise Invalid(f"the record {ref} that {self._ships_words(module)} brings has problems", [why]) from None
+            row = self.db.shipped_records.get(ref) or {"_id": ref, "module": module, "at": utcnow()}
+            self.db.shipped_records.replace({**self.SHIPPED_EMPTY, **row, "waiting": why[:1000]})
+            did = "waiting"
+        if did:
+            out[did].append(ref)
+
+    SHIPPED_EMPTY = {"version": "", "text": None, "took": None, "content": None, "added": {}, "aside": None, "before": None,
+                     "waiting": None}
+
+    def _ships_words(self, module: str) -> str:
+        return f"the {module} module" if module else "the organization's own files"
+
+    def _those_named_first(self, want: dict) -> list[tuple[str, dict]]:
+        """What the files ship, each after those of them it points at (a reference points at a record that exists)."""
+        out, busy = [], set()
+
+        def put(ref):
+            if ref in busy:
+                return
+            busy.add(ref)
+            rt = self.record_type(ref.split("/", 1)[0])
+            for _, to in schema.links(rt, {"resourceType": rt.id, **(want[ref]["text"] or {})}) if rt is not None else []:
+                if to in want:
+                    put(to)
+            out.append((ref, want[ref]))
+        for ref in sorted(want):
+            put(ref)
+        return out
+
+    def _ship_one(self, ref: str, w: dict, row: dict | None, cause: int | None) -> str | None:
+        """One record a part in force ships. Returns the list of ``keep_shipped`` it goes on, None when nothing was written."""
+        from .hub import Invalid
+        rtype, rid = ref.split("/", 1)
+        if w.get("clash"):
+            raise Invalid(f"{self._ships_words(w['module'])} ships it already: {self._ships_words(w['clash'])} cannot ship another")
+        rt = self.record_type(rtype)
+        if rt is None or rt.abstract or is_member_type(rt):
+            raise Invalid(f"there is no record type {rtype} here a module can ship a record of")
+        text, added = w["text"], {p: r for p, r in w["added"].items() if r}
+        for part, rows in added.items():
+            if bad := [k for k in rows if not isinstance(text.get(k, []), list)]:
+                raise Invalid(f"{self._ships_words(part)} adds to {', '.join(bad)}, which is not a list")
+        now = {**self.SHIPPED_EMPTY, **(row or {}), "_id": ref, "module": w["module"], "version": w["version"], "text": text,
+               "waiting": None}
+        rec = self.records.read(rtype, rid)
+        if rec is None and row is not None and row["content"] is not None:
+            return self._note_shipped(row, now)   # (it is another kind's now: a person converted it, and it is theirs)
+        if rec is None:
+            whole = self._with_added(text, added)
+            self.create_record(NOVA, rtype, {**whole, "id": rid}, cause=cause)
+            rec = self.records.read(rtype, rid)
+            self._note_shipped(row, {**now, "took": text, "added": added, "content": self._said_by_record(rt, rec), "aside": None})
+            return "made"
+        if now["aside"]:   # put aside with its module, which is back
+            if (self.deleted_mark(rec) or {}).get("by") == NOVA["id"]:
+                self._shipped_back(rt, ref, rec, w["module"], cause)
+                rec = self.records.read(rtype, rid)
+            now["aside"] = None
+        if self.is_gone(rec, rt):
+            return self._note_shipped(row, now)   # deleted here: it stays so, and has the newer text to offer once restored
+        says = self._said_by_record(rt, rec)
+        own = says
+        for rows in now["added"].values():
+            own = without_rows(own, rows)
+        same_here = now["content"] is not None and canonical(says) == canonical(now["content"])
+        fresh = same_here and canonical(text) != canonical(now["took"])
+        if fresh:
+            after = {**{k: None for k in now["took"] or {}}, **self._with_added(text, added)}
+        elif canonical(added) != canonical(now["added"]):
+            after = {**{k: None for k in own if k not in says}, **{k: None for rows in now["added"].values() for k in rows},
+                     **self._with_added(own, added)}
+        else:
+            return self._note_shipped(row, now)
+        before = str((rec.get("meta") or {}).get("versionId", ""))
+        self.update_record(NOVA, ref, after, cause=cause, comment=f"From {self._ships_words(w['module'])}, version {w['version']}",
+                           wrote={"shipped": w["module"], "version": w["version"]})
+        rec = self.records.read(rtype, rid)
+        now["added"] = added
+        if fresh:
+            now.update(took=text, before={"version": before, "of": w["version"], "wrote": rec["meta"]["versionId"], "took": now["took"]})
+        if same_here:
+            now["content"] = self._said_by_record(rt, rec)
+        self._note_shipped(row, now)
+        return "updated"
+
+    @staticmethod
+    def _with_added(text: dict, added: dict) -> dict:
+        for rows in added.values():
+            text = with_rows(text, rows)
+        return text
+
+    def _note_shipped(self, row: dict | None, now: dict) -> None:
+        if row is None or {k: v for k, v in row.items() if k != "at"} != {k: v for k, v in now.items() if k != "at"}:
+            self.db.shipped_records.replace({**now, "at": utcnow()})
+
+    def _unship(self, ref: str, row: dict, removed: bool, cause: int | None) -> str | None:
+        """A record its module ships no more: the module was ``removed``, or its new version is without it."""
+        from .hub import Invalid
+        rtype, rid = ref.split("/", 1)
+        rt, rec = self.record_type(rtype), self.records.read(rtype, rid)
+        if rt is None or rec is None or self.is_gone(rec, rt):
+            if not removed and rt is not None:
+                self.db.shipped_records.delete({"_id": ref})
+            return None   # (its type left with the module, and its records stay to be read; or it was deleted here)
+        says = canonical(self._said_by_record(rt, rec))
+        if not removed and says != canonical(row["content"]):
+            self.db.shipped_records.delete({"_id": ref})   # changed here: the organization's own from now on
+            return None
+        why = f"The {row['module']} module was removed" if removed else f"{self._ships_words(row['module']).capitalize()} no longer has it"
+        try:
+            self._check_deletable(NOVA, rt, ref, rec)
+        except Invalid:   # something is kept in it, or work is open on it: it stays, as the organization's own
+            self.db.shipped_records.delete({"_id": ref})
+            return None
+        self.records.set_deleted(rtype, rid, {"at": utcnow(), "by": NOVA["id"], "why": why})
+        self._out_of_indexes(ref)
+        self.track.append(NOVA, "record.deleted", ref, cause=cause, data={"why": why, "version": (rec.get("meta") or {}).get("versionId"),
+                                                                          "shipped": row["module"]})
+        self._note_shipped(row, {**row, "aside": why, "waiting": None})
+        return "aside"
+
+    def _shipped_back(self, rt, ref: str, rec: dict, module: str, cause: int | None) -> None:
+        """The undoing of ``_unship``, by Nova: the record is in the lists again."""
+        self._check_restorable(NOVA, rt, rec)
+        said = self.deleted_said(rec, rt)
+        self.records.set_deleted(*ref.split("/", 1), None)
+        rec = self.records.read(*ref.split("/", 1))
+        self._back_in_indexes(rt, rec)
+        self.track.append(NOVA, "record.restored", ref, cause=cause, data={
+            "why": f"{self._ships_words(module).capitalize()} is back", "deleted_by": said["by"], "deleted_at": said["at"],
+            "deleted_because": said["why"]})
+
+    def shipped_after(self, cause: int | None = None) -> None:
+        """``keep_shipped`` after something else was done: what was done stands when it fails, and it is tried again at the next
+        approval or start."""
+        if self.db.in_transaction():
+            return
+        try:
+            self.keep_shipped(cause=cause)
+        except Exception as exc:  # noqa: BLE001
+            self.track.append(NOVA, "organization.records_failed", f"organization:{(self.pack.organization or {}).get('id', self.pack.id)}",
+                              data={"error": str(exc)[:500]})
+
+    # ------------------------------------------------------------------ what a module's page and a record's page say
+    def shipped_plan(self, m) -> list[str]:
+        """What putting the module ``m`` (as read from its files) in force does to the records it ships, a line for each that
+        something happens to."""
+        out = []
+        rows = {r["_id"]: r for r in self.db.shipped_records.find({"module": m.id})}
+        for ref, text in sorted(m.record_sources.items()):
+            row, (_, rec) = rows.get(ref), self.resolve_record(ref)
+            rt = self.record_type(ref.split("/", 1)[0])
+            if rec is None or row is None:
+                out.append(f"{ref}: " + ("made" if rec is None else "there already: it stays, and is offered the module's text"))
+            elif self.is_gone(rec):
+                if row["aside"]:
+                    out.append(f"{ref}: put back")
+            elif canonical(text) != canonical(row["text"]):
+                mine = rt is not None and canonical(self._said_by_record(rt, rec)) != canonical(row["content"])
+                out.append(f"{ref}: " + ("changed here: it stays, and is offered the new text" if mine else "takes the new text"))
+        for ref, row in sorted(rows.items()):
+            rt, rec = self.record_type(ref.split("/", 1)[0]), self.records.read(*ref.split("/", 1))
+            if ref not in m.record_sources and rt is not None and rec is not None and not self.is_gone(rec, rt):
+                mine = canonical(self._said_by_record(rt, rec)) != canonical(row["content"])
+                out.append(f"{ref}: no longer in it: " + ("changed here, so it stays as the organization's own" if mine else "put aside"))
+        return out
+
+    def shipped_waiting(self, module: str) -> list[tuple[str, str]]:
+        """``[(reference, why)]`` of the records of this part that could not be written yet."""
+        return [(r["_id"], r["waiting"]) for r in self.db.shipped_records.find({"module": module, "waiting": {"$ne": None}}, sort=[("_id", 1)])]
+
+    def shipped_from(self, ref: str) -> dict | None:
+        """``{"module", "version"}`` of the part whose files a record came from, None for one made here."""
+        row = self.db.shipped_records.get(ref)
+        return {"module": row["module"], "version": row["version"]} if row and row["text"] is not None else None
+
+    def shipped_offer(self, ref: str) -> dict | None:
+        """The newer text of the part that ships the record, which was changed here and so did not take it: ``{"module", "version",
+        "data"}`` (``data``: the fields as the record would have them, None for one it would lose), or None."""
+        row = self.db.shipped_records.get(ref)
+        if not row or row["aside"] or row["text"] is None or canonical(row["text"]) == canonical(row["took"]):
+            return None
+        rec = self.records.read(*ref.split("/", 1))
+        if rec is None or self.is_gone(rec):
+            return None
+        data = {**{k: None for k in row["took"] or {}}, **self._with_added(row["text"], row["added"])}
+        return {"module": row["module"], "version": row["version"], "data": data}
+
+    def take_shipped(self, member: dict, ref: str, expected_version: str | None = None) -> dict:
+        """Someone who may edit the record takes the text its module offers, in place of what was changed here."""
+        from .hub import Invalid
+        with self.db:
+            self.read_record(member, ref)   # (whether there is a newer text is nothing to tell who may not read it)
+            offer = self.shipped_offer(ref)
+            if offer is None:
+                raise Invalid("there is no newer text to take")
+            out = self.update_record(member, ref, offer["data"], expected_version=expected_version,
+                                     comment=f"Took version {offer['version']} of {self._ships_words(offer['module'])}")
+            row, rec = self.db.shipped_records.get(ref), self.records.read(*ref.split("/", 1))
+            self._note_shipped(row, {**row, "took": row["text"], "content": self._said_by_record(self._type(rec["resourceType"]), rec)})
+        return out
+
+    def keep_ours(self, member: dict, ref: str) -> None:
+        """Someone who may edit the record keeps it as it was changed here: this text of the module is not offered again."""
+        from .hub import Denied, Invalid
+        with self.db:
+            rec, offer = self.read_record(member, ref, raw=True), self.shipped_offer(ref)
+            rt = self.type_for(self._type(rec["resourceType"]), rec)
+            self.require_writer(member, rt, f"write {self.records_words(rt.id)}")
+            if why := self.edit_by_refusal(member, rt, ref, rec):
+                raise Denied(why)
+            if offer is None:
+                raise Invalid("there is no newer text to keep yours over")
+            row = self.db.shipped_records.get(ref)
+            self._note_shipped(row, {**row, "took": row["text"]})
+            self.track.append(member, "record.kept_ours", ref, data={"module": offer["module"], "version": offer["version"]})
+
+    # ------------------------------------------------------------------ going back
+    def _roll_back_shipped(self, name: str, version: str, cause: int | None) -> list[str]:
+        """The records the module's upgrade to ``version`` wrote, and nobody changed since, say again what they said before it."""
+        out = []
+        for row in self.db.shipped_records.find({"module": name}, sort=[("_id", 1)]):
+            ref, was = row["_id"], row["before"] or {}
+            rec = self.records.read(*ref.split("/", 1))
+            if was.get("of") != version or rec is None or self.is_gone(rec) or rec["meta"]["versionId"] != was["wrote"]:
+                continue
+            old = self.db.record_versions.get(f"{ref}@{was['version']}")
+            rt = self.record_type(ref.split("/", 1)[0])
+            if old is None or rt is None:
+                continue
+            says = self._said_by_record(rt, old["data"])
+            self.update_record(NOVA, ref, {**{k: None for k in self._said_by_record(rt, rec)}, **says}, cause=cause,
+                               comment=f"Back to what it said before version {version} of the {name} module")
+            self._note_shipped(row, {**row, "took": was["took"], "before": None})   # (the text it went back from is offered)
+            out.append(ref)
+        return out

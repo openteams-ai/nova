@@ -734,36 +734,8 @@ class LivePages:
                 + "</select></label>")
         out = [f'<form method="get" class="filters compare-picks" action="{url}/compare">{pick("a", a)}{pick("b", b)}'
                f'<button>Compare</button></form>']
-        any_change = False
-        reads, state = history._Reads(hub, me), (rt.lifecycle or {}).get("path")
-
-        def lines(rec, f) -> list[str]:
-            if f["path"] == state:
-                return [rt.state_label(v) for v in schema.get(rec, state) if v not in (None, "")]
-            return history.value_lines(hub, me, rec, {**f, "path": schema.locate(rec, f["path"], f.get("with"))}, rt, strict=True,
-                                       reads=reads)
-        for f in rt.fields:
-            if f.get("show", True) is False:
-                continue
-            x = schema.get(va["data"], schema.locate(va["data"], f["path"], f.get("with")))
-            y = schema.get(vb["data"], schema.locate(vb["data"], f["path"], f.get("with")))
-            if f.get("type") in ("table", "object"):   # (a change in a row, or in a link, that the reader is not shown is none)
-                x, y = ([visibility.without_closed(hub, me, f, v, reads.reach) for v in vs] for vs in (x, y))
-            if x == y:
-                continue
-            any_change = True
-            old, new = lines(va["data"], f), lines(vb["data"], f)
-            # word by word in what a person writes; any other value (a name, a choice, a date, a row of a table) is taken out and put in whole
-            by_line = (f.get("type") or "string") not in ("string", "text", "markdown") or len(old) > 1 or len(new) > 1
-            runs = history.row_diff({"long": True, "by_line": by_line, "full_before": "\n".join(old), "full_after": "\n".join(new)})
-            same = ""
-            if old == new:   # it reads the same: a file saved again under its name, say
-                same = ('<p class="muted small">Another file of the same name.</p>' if f.get("type") == "attachment"
-                        else '<p class="muted small">It is kept differently, and reads the same.</p>')
-            out.append(f'<section class="diff"><h2>{e(f["label"])}</h2>'
-                       f'<div class="diff-text">{self._diff_html(runs, by_line)}</div>{same}</section>')
-        if not any_change:
-            out.append("<p class='muted'>These two versions say the same.</p>")
+        diff = self.fields_diff(me, rt, va["data"], vb["data"])
+        out.append(diff or "<p class='muted'>These two versions say the same.</p>")
         out.insert(0, '<p class="muted diff-key">Taken out: <del>like this</del>. Put in: <ins>like this</ins>.</p>')
         if hub.may_write(me, rtype) and a != versions[0]["version"]:
             out.append(f'<form method="post" action="{url}/restore" class="card stack"><input type="hidden" '
@@ -774,6 +746,38 @@ class LivePages:
         return self.layout(req, f"Compare versions of {title}", "".join(out),
                            crumbs=[("/records", "Records"), (f"/records/{rtype}", rt.plural),
                                    (f"/records/{rtype}/{rid}", title), (None, "Compare versions")])
+
+    def fields_diff(self, me, rt, before: dict, after: dict) -> str:
+        """The fields that differ between two contents of a record, what was taken out and what was put in of each; "" when they
+        say the same."""
+        hub, out = self.hub, []
+        reads, state = history._Reads(hub, me), (rt.lifecycle or {}).get("path")
+
+        def lines(rec, f) -> list[str]:
+            if f["path"] == state:
+                return [rt.state_label(v) for v in schema.get(rec, state) if v not in (None, "")]
+            return history.value_lines(hub, me, rec, {**f, "path": schema.locate(rec, f["path"], f.get("with"))}, rt, strict=True,
+                                       reads=reads)
+        for f in rt.fields:
+            if f.get("show", True) is False:
+                continue
+            x = schema.get(before, schema.locate(before, f["path"], f.get("with")))
+            y = schema.get(after, schema.locate(after, f["path"], f.get("with")))
+            if f.get("type") in ("table", "object"):   # (a change in a row, or in a link, that the reader is not shown is none)
+                x, y = ([visibility.without_closed(hub, me, f, v, reads.reach) for v in vs] for vs in (x, y))
+            if x == y:
+                continue
+            old, new = lines(before, f), lines(after, f)
+            # word by word in what a person writes; any other value (a name, a choice, a date, a row of a table) is taken out and put in whole
+            by_line = (f.get("type") or "string") not in ("string", "text", "markdown") or len(old) > 1 or len(new) > 1
+            runs = history.row_diff({"long": True, "by_line": by_line, "full_before": "\n".join(old), "full_after": "\n".join(new)})
+            same = ""
+            if old == new:   # it reads the same: a file saved again under its name, say
+                same = ('<p class="muted small">Another file of the same name.</p>' if f.get("type") == "attachment"
+                        else '<p class="muted small">It is kept differently, and reads the same.</p>')
+            out.append(f'<section class="diff"><h2>{e(f["label"])}</h2>'
+                       f'<div class="diff-text">{self._diff_html(runs, by_line)}</div>{same}</section>')
+        return "".join(out)
 
     def post_restore(self, req, rtype, rid):
         f = self.form(req)

@@ -167,6 +167,11 @@ SHAPES = {
                                                                  "total pages cut note at"),
     "source_passages": ('"doc:n"', "doc ref n where text terms tf len"),
     # records
+    # the records the parts in force ship (nova/shipped.py). module: whose files ("": the organization's own); text: its
+    # fields as those files say them; took: the text the record last took; content: what it said right after; added: rows of
+    # other parts, {part: {field: [...]}}; aside: why it was put aside with its module; before: {version, of, wrote}, what an
+    # upgrade to version ``of`` wrote and the version before; waiting: why it could not be written yet
+    "shipped_records": ('"Type/id"', "module version text took content added aside before waiting at"),
     "records": ('"Type/id"', "type id key kn workflow assignee reporter number number_of subject scope scope_members scope_roles scope_closed data "
                              "version updated_at words search_parts ix by_model links_kept"),   # links_kept: a deleted one's links made by hand
     "record_versions": ('"Type/id@version"', "type id version data refs actor run_id via at comment comment_links authors commented"),

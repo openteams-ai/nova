@@ -128,6 +128,7 @@ from .people_pages import PeoplePages
 from .reporter_pages import ReporterPages
 from .space_list_pages import SpaceListPages
 from .deletion_pages import DeletionPages
+from .shipped_pages import ShippedPages
 from .pull_back_pages import PullBackPages
 from .under_pages import UnderPages
 from .revision_pages import RevisionPages
@@ -207,7 +208,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -362,6 +363,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         self.reporter_routes(R)
         self.space_list_routes(R)
         self.deletion_routes(R)
+        self.shipped_routes(R)
         self.revision_routes(R)
         self.pull_back_routes(R)
         self.dashboard_routes(R)
@@ -4296,7 +4298,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         "picture.not_drawn": "could not draw a picture that was asked for",
         "record.created": "created", "record.updated": "changed", "record.transitioned": "moved on",
         "record.signed": "signed", "record.attested": "attested", "record.viewed": "opened",
-        "record.deleted": "deleted", "record.restored": "restored", "record.placed": "put in order",
+        "record.deleted": "deleted", "record.restored": "restored", "record.placed": "put in order", "record.kept_ours": "kept the text as it was changed here",
         "record.listed": "added to another space", "record.unlisted": "took out of another space",
         "file.added": "added a file", "file.commented": "added comments in a file", "booking.overbooked": "overbooked a slot", "event.received": "received an event",
     }

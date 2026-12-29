@@ -295,7 +295,7 @@ class RetypeMixin:
         for coll, fields in (("links", ("from_ref", "to_ref")), ("mention_names", ("from_ref",)), ("mentions", ("ref",)),
                              ("follows", ("ref",)), ("space_lists", ("space", "ref", "section")), ("office_drafts", ("ref",)), ("file_comments", ("ref",)), ("office_replies", ("ref",)),
                              ("live_sessions", ("ref",)),
-                             ("live_comments", ("ref",)), ("source_docs", ("ref",)), ("source_passages", ("ref",)),
+                             ("live_comments", ("ref",)), ("shipped_records", ("_id",)), ("source_docs", ("ref",)), ("source_passages", ("ref",)),
                              ("portal_codes", ("record",)), ("portal_sessions", ("record",)),
                              ("live_ops", ("session",)), ("live_ended", ("_id",))):
             for row in db[coll].find({"$or": [{f: inside} for f in fields]}):

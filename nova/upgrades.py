@@ -165,6 +165,7 @@ class UpgradesMixin:
         out = change(self, actor, *args, **kw)
         self._in_step = True
         self._goes_through(self.run_pack_upgrades, actor)
+        self._goes_through(lambda _: self.keep_shipped(), actor)   # the records an overlay's and a connector's files ship
         self._goes_through(self.walk_unwalked, actor)
         if self.db.get_setting(self.FAILED) is not None:
             self.db.del_setting(self.FAILED)
