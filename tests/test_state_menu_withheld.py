@@ -9,7 +9,8 @@ import re
 import pytest
 
 from conftest import M
-from nova import schema
+from nova import acting, mcp_moves, schema
+from nova.hub import Denied
 from nova.web.server import App
 from test_rules import _lockbox
 from test_state_menu import _links
@@ -74,6 +75,34 @@ def test_the_menu_of_a_withheld_record_offers_nothing_and_says_it_is_withheld(hu
     assert code == 200 and "withheld at the customer's request" in htmllib.unescape(main).lower()
     assert not [w for w in ways if w in main] and "checked in" not in words(main) and "restricted" in words(page)
     assert "Start the visit" in menu("amara")[1]
+
+
+TOLD = ("checked in", "arrived", "start the visit", "mark triaged", "completed")
+
+
+@pytest.mark.parametrize("to", ["in-progress", "triaged", "finished", "nowhere"])
+def test_its_moves_own_dialog_says_only_that_it_is_withheld(hub, server, to):  # noqa: F811
+    ref, customer = arrived(hub)
+    keep_from_liam(hub, customer)
+    code, page = call(server, "GET", f"/records/{ref}/move?to={to}", token(hub, "liam"))
+    main = words(page.split("<main", 1)[-1])
+    assert code == 200 and "information withheld at the customer's request" in main and not [w for w in TOLD if w in main], main
+    code, page = call(server, "POST", f"/records/{ref}/move", token(hub, "liam"), form={"to": to, "_ask": "1", "_back": "/"})
+    main = words(page.split("<main", 1)[-1])
+    assert code == 403 and "information withheld at the customer's request" in main and not [w for w in TOLD if w in main], main
+    assert hub.records.read(*ref.split("/"))["status"] == "arrived"
+
+
+@pytest.mark.parametrize("to", ["in-progress", "finished"])
+def test_a_chat_is_told_no_more(hub, to):
+    ref, customer = arrived(hub)
+    keep_from_liam(hub, customer)
+    with acting.acting_for(hub, M(hub, "liam"), "desk") as me, pytest.raises(Denied) as no:
+        mcp_moves.move(hub, me, hub.record_type("Visit"), ref, hub.records.read(*ref.split("/")), {"to": to}, 1)
+    assert str(no.value).endswith("may not move this visit: information withheld at the customer's request")
+    with pytest.raises(Denied, match="information withheld"):
+        hub.move_record(M(hub, "liam"), ref, to)
+    assert hub.transition_screen(M(hub, "amara"), ref)["state"] == "arrived" and not hub.transition_screen(M(hub, "liam"), ref)["may_not"]
 
 
 def test_a_state_is_never_kept_in_a_scheme_of_its_own():

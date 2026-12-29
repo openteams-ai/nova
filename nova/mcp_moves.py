@@ -80,6 +80,7 @@ def move(hub, member: dict, rt, ref: str, before: dict, a: dict, seq: int, batch
     dropped in silence."""
     try:
         with hub.db:
+            hub.require_told(member, before)
             way = _way(hub, member, rt, ref, before, str(a["to"]).strip())
             if way["step"] is None:
                 _by_hand(hub, member, rt, ref, before, way["t"], a, seq, batch)

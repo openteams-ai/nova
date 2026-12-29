@@ -233,6 +233,14 @@ class MovesMixin:
         gone = visibility.withheld(visibility.redact(self, member, rec, reach=reach)) or {}
         return gone["note"] if gone.get("whole") else ""
 
+    def require_told(self, member: dict, rec: dict) -> None:
+        """A move of a record withheld from ``member`` is refused for that, before anything about where it is. (One under a scope they are
+        not in is refused where it is read or written, ``_require_reach``, and the track has that.)"""
+        from .hub import Denied
+        why = self.untold(member, rec)
+        if why and not self.reach(member).keeps_from(rec):
+            raise Denied(f"{member.get('name') or member.get('id')} may not move this {self._label_of(rec['resourceType'])}: {why[:1].lower()}{why[1:]}")
+
     def move_options(self, actor: dict, rt, ref: str, raw: dict, opened=None) -> list[dict]:
         """Each way out of where the record ``raw`` is now, as ``{"t", "why"}`` (``why``: in words, why ``actor`` may
         not make it now, else None), once per action: a move its workflow makes to one of several states along one
@@ -371,6 +379,9 @@ class MovesMixin:
         ``assign_required`` (a page's move) every one must be chosen. ``answer``: for a move that does the open step,
         what the person wrote for that step's own fields (``move_answers``), so one submit answers the task and moves
         the record. ``cause``: the track event that asked for it (an MCP call). Then ``_move_record``."""
+        kept = self.records.read(*ref.split("/", 1)) if "/" in ref else None
+        if kept:
+            self.require_told(actor, kept)
         picks = {}
         if assign is not None or assign_required:
             picks = self.engine.pick_problems(self.move_assignments(ref, to, actor, values), assign,
@@ -516,7 +527,8 @@ class MovesMixin:
         does), what it requires, the signature it asks for, whether it asks for anything
         at all before it is made (``asks_first``: ``move_asks``) and whether it is the forward move (the one the open
         step makes, else the first way on that is not a correction); and the moves out of where it is that they may
-        not make, each with why in words. A record whose module was removed has none: it is only read."""
+        not make, each with why in words. A record whose module was removed has none: it is only read. None of it of a record withheld
+        from them, but why (``untold``)."""
         rtype, _, rid = ref.partition("/")
         gone = self.record_type(rtype) is None and self.record_type_for_reading(rtype)
         rt = gone or self._type(rtype)
@@ -524,6 +536,9 @@ class MovesMixin:
         if not rt.lifecycle:
             return {"state": None, "state_label": "", "may": [], "may_not": []}
         raw = self.records.read(rtype, rid)
+        untold = self.untold(actor, raw)
+        if untold:
+            return {"state": None, "state_label": "", "may": [], "may_not": [], "untold": untold}
         rt = self.type_for(rt, raw)  # the moves of the workflow this record follows
         cur = rt.state_of(raw)
         if gone:

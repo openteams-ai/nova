@@ -4811,6 +4811,10 @@ class RecordPages:
         part = self.owner_crumbs(me, rt, rec)  # a part (a visit) sits under its owner (the client)
         crumbs = ([*part[:-1], (self.record_href(ref), hub.short_title(rec))] if part else
                   [*self.location_crumbs(me, rt, ref), (self.record_href(ref), hub.short_title(rec))])
+        if screen.get("untold"):
+            body = (f'<div data-modal-body><p>{e(screen["untold"])}.</p><div class="filters"><a class="btn secondary" href="{e(back or url)}" '
+                    f'data-modal-close>Back</a></div></div>')
+            return self.layout(req, "Move", body, crumbs=crumbs + [(None, "Move")])
         here = e(self._state_in_text(screen["state"], rt))
         if m is None:
             no = next((x for x in screen["may_not"] if x["to"] == to), None)
@@ -4970,6 +4974,7 @@ class RecordPages:
         if not rt.lifecycle:
             raise Invalid(f"{a_an(schema.mid_sentence(rt.label))} has no lifecycle")
         rec = hub.read_record(me, ref, stored=True)
+        hub.require_told(me, hub.records.read(rtype, rid) or rec)
         rt = hub.type_for(rt, rec)  # the moves of the workflow this record follows
         st, to = rt.state_of(rec), f.get("to", "")
         t = rt.transition(st, to)
