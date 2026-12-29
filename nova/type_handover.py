@@ -189,6 +189,21 @@ class TypeHandOverMixin:
                 g.schemes.update(x["schemes"])
         return g if g.types else None
 
+    def takes_a_type_over(self, m: packmod.Pack) -> bool:
+        """Whether an installed module has a version here, not in force yet, that hands a record type this organization has over to the module
+        ``m``. ``m`` is installed first, and who may do what comes with the type: lists of its own would not be the same."""
+        for mid in self.installed_modules():
+            if not self.db.type_versions.exists({"module": mid}):   # (an organization that is being made: its modules' types are not in yet)
+                continue
+            try:
+                offered = self.offered_module(mid)
+                given = offered and self.types_to_hand_over(packmod.load_module(str(offered.folder), run_code=False))
+            except (FileNotFoundError, ValueError):   # it does not read, so it is not upgraded to either
+                continue
+            if given and m.id in given.to.values():
+                return True
+        return False
+
     def hand_over_plan(self, m: packmod.Pack) -> dict:
         """For a module's plan, in words: what goes where (``handed_over``), the modules upgraded with it (``along``) and the
         organization's own code that names an old type and goes on as it is (``code_names``), for a person to look at."""

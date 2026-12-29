@@ -214,7 +214,7 @@ class AccessEditMixin:
         """What the organization starts with when the module ``m`` is installed: the groups it needs that are not here, and the lists of its
         ``starts_with`` that say something new here, whole, as ``(object, relation)`` to the groups. A list counts where the organization says
         nothing yet of that scheme or that workflow; where it does, only the groups made now are added to it, as nobody has said anything
-        about them."""
+        about them. No list at all for a module that takes a record type over from another (``takes_a_type_over``): they come with the type."""
         made = [g for g in m.needs_groups if not self.db.roles.exists({"_id": g["id"]})]
         new, said, lists = {g["id"] for g in made}, self.access_in_force(), {}
 
@@ -232,7 +232,7 @@ class AccessEditMixin:
             take(f"workflow:{wid}", "starter", spec.get("start") or [], ours)
             for edge, groups in (spec.get("exits") or {}).items():
                 take(f"exit:{wid}/{edge}", "taker", groups, ours)
-        return made, lists
+        return made, {} if lists and self.takes_a_type_over(m) else lists
 
     def _start_with(self, actor: dict, m, cause: int) -> None:
         """Make what ``started_with`` says, as the organization's own: its groups, and its lists as ones changed here are kept

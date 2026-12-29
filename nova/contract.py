@@ -296,6 +296,7 @@ CORE_CONTRACT = "1.244"  # 1.1: a decimal field (exact text) and a table field (
 #        name, kept, changed and exported as any other. Until it has a record or some work its first page, for whoever sets it up, is Setup. Setup is in everybody's sidebar.
 # 1.243: a module may say what an organization that has said nothing itself starts with (#753): ``[module] starts_with`` (``schemes`` and ``workflows``, as an overlay's ``access``), and the groups
 #        of its ``needs_groups`` that are not there are made with it. Both are the organization's own from then on. A list the organization has stays; to one, only a group made with the module is added.
+#        A module that is installed to take a type over from another one (``hand_over``) gives no lists: they come with the type.
 # 1.244: one person, at first the first owner, may hold the organization's key (#753, ``nova/org_key.py``): while they are signed in on a page themselves ``Hub.can``, and what ends there, is yes for them whatever a list of groups says, and never for a chat,
 #        a token, an own action, an automation or an agent. ``Hub.is_listed`` is what the lists alone say: who is told, counted or shown as being on one is asked there. What was done with the key has ``with_key: true`` in its event's data; ``Hub.key_holder()`` is who has it.
 #        An organization that is there already has no holder until ``nova owners key --give <member id>``; a seed carries none.

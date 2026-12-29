@@ -852,6 +852,8 @@ itself (core 1.243):
   installed is the organization's own: it changes on the Access tabs, and no later version of the module changes it.
 - A scheme or a workflow the organization has lists for keeps them. A group that is made with the module is added to those of them that
   name somebody already.
+- A module that is installed to take a record type over from another one ([below](#a-module-gives-one-of-its-types-to-another-module-hand_over-in-modulejson))
+  gives no lists. They come with the type, so everyone may do what they could before.
 - The groups it names are the module's `needs_groups`, those of the modules it requires, and `everyone`.
 - Whoever installs it is put in the new groups for people when they are the organization's owner and nobody else manages its members.
   Otherwise the groups start empty.
@@ -926,9 +928,10 @@ builds on (core contract 1.145):
 `types` and `schemes` say the id each had here and the id it has there. The version no longer ships either of them, and each later
 version goes on saying so: what was handed over once is not handed over again.
 
-**Order of work.** The receiving module is installed first (the upgrade is refused until it is). Then the module that gives is
-reviewed by one policy owner and upgraded by another, as any is. An installed module whose files name the old type and that has a
-newer version here is upgraded in the same go, and is reviewed first too; `nova module plan files` and the module's page say which.
+**Order of work.** The receiving module is installed first (the upgrade is refused until it is), without the lists it may start an
+organization with (`starts_with`, above). Then the module that gives is reviewed by one policy owner and
+upgraded by another, as any is. An installed module whose files name the old type and that has a newer version here is upgraded in
+the same go, and is reviewed first too; `nova module plan files` and the module's page say which.
 The overlay is not changed: what it says by the old names (its access lists, its words for the type) is read by the new ones.
 
 **What the upgrade does**, in one transaction, all of it or nothing:

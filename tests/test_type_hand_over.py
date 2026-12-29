@@ -373,6 +373,26 @@ def test_each_person_may_do_exactly_what_they_could(tmp_path, mods):
         h.read_record(M(h, "mia"), made(inner))
 
 
+def test_the_module_that_takes_it_over_gives_no_lists_of_its_own(tmp_path, mods):
+    """What a module starts an organization with (``starts_with``) is for one that has none: here the lists come with the dens."""
+    h = organization(tmp_path)
+    refs = fill(h)
+    was = may(h, refs.values())
+    rooms(mods)
+    f = mods / "rooms" / "module.json"
+    said = remarks.loads(f.read_text())
+    said["module"]["starts_with"] = {"schemes": {"rooms": {a: ["everyone"] for a in ACTIONS}}}
+    f.write_text(remarks.dumps(said))
+    assert ["scheme:rooms", "viewer", "group:everyone#member"] in h.module_plan("rooms")["grants_added"]   # nothing is handed over to it yet
+    files_two(mods)
+    tags(mods, 2, "Room")
+    assert h.module_plan("rooms")["grants_added"] == []
+    upgrade(h)
+    for hub in (h, Hub(tmp_path / "state")):
+        assert may(hub, [now(r) for r in refs.values()]) == {(who, now(ref)): x for (who, ref), x in was.items()}
+        assert not hub.access_local().get("schemes")
+
+
 def test_what_the_other_module_brought_beside_it_takes_the_lists_too(tmp_path, mods):
     """Nobody could do anything with a shelf, and there was none: whoever may do something with a room may do the same with one from then on."""
     h = organization(tmp_path)
