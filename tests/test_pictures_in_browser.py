@@ -71,6 +71,9 @@ def test_an_approved_drawing_is_drawn_and_a_shape_opens_its_record(plans):
         assert run(shown) == ["picture"]
         run("document.querySelector('.pic-tabs [value=data]').click()")
         assert run(shown) == ["data"] and "Gutter" in run("document.querySelector('.pic-data').innerText")
+        looks = run("Promise.all(document.getAnimations().map((a) => a.finished)).then(() => [...document.querySelectorAll('.pic-tabs button')]"
+                    ".map((b) => getComputedStyle(b).backgroundColor))")
+        assert looks[0] == looks[2] == "rgba(0, 0, 0, 0)" != looks[1]   # the one that is pressed is seen to be, and the border of the three is not covered
         run("document.querySelector('.pic-tabs [value=picture]').click()")
         to = run("document.querySelector('[data-row=\"1\"] a').href")
         run("window.went = null; document.addEventListener('click', (ev) => { const a = ev.target.closest('a'); if (a) { ev.preventDefault(); window.went = a.href; } }), 1")

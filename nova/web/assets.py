@@ -8025,8 +8025,8 @@ RECHEAD_CSS = r"""
 /* a badge is a pill in plain words; a state that needs nothing is plain text, on a record's page only */
 :is(.record,.held) :is(.loz,.flag,.risk-low,.risk-medium,.risk-high,.flag-normal,.flag-abnormal,.flag-critical,.badge){padding:0 8px;border-radius:999px;font-weight:500;text-transform:none;letter-spacing:0}
 :is(.record,.held) :is(.loz:not(.moved,.wait,.removed,.bad,.bold),.flag-normal){display:inline;padding:0;background:none;color:inherit;font-size:inherit;line-height:inherit;font-weight:400;vertical-align:baseline}
-.record :is(button.secondary,.btn.secondary,button:not([class])){background:var(--surface);color:var(--fg)}
-.record :is(button.secondary,.btn.secondary,button:not([class])):hover{background:var(--sunken)}
+.record :is(button.secondary,.btn.secondary,button:not([class],.dz-mode *)){background:var(--surface);color:var(--fg)}
+.record :is(button.secondary,.btn.secondary,button:not([class],.dz-mode *)):hover{background:var(--sunken)}
 details.rec-menu>ul{width:264px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--border),var(--shadow-overlay)}
 details.rec-menu ul{list-style:none;margin:0;padding:4px}details.rec-menu ul ul{padding:0}details.rec-menu ul li{margin:0;padding:0}
 .rec-menu li :is(a,.btn,button),details.rec-menu>ul .btn{display:block;width:100%;height:auto;min-height:0;margin:0;padding:6px 8px;border:0;border-radius:6px;
