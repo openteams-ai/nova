@@ -11,6 +11,7 @@ import pytest
 from conftest import M, tree_org
 from dmstree import doc, folder, in_force, link, package, ref, space
 from nova import acting, mcp
+from nova.hub import Denied
 from nova.web.server import App
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
@@ -85,6 +86,23 @@ class _as_they_are:
 
     def __exit__(self, *exc):
         return False
+
+
+def test_a_private_space_keeps_the_records_of_a_type_that_was_retired(places):  # noqa: F811
+    """They are read by the type's last version, and stay for who is in the space."""
+    hub, at = places
+    kept, key = quote(hub, at["folder"])
+    hub.update_record(M(hub, "rana"), at["space"], {"private": True, "people": ["rana"]})
+    asks = lambda who: (len(hub.search_records(M(hub, who), "Quote", limit=None)), hub.count_records(M(hub, who), "Quote"),   # noqa: E731
+                        key in json.dumps(mcp.call_tool(hub, "core", M(hub, who), "query_records", {"query": "type = Quote"})), hub.reach(M(hub, who)).keeps_from(kept))
+    before = {who: asks(who) for who in ("sam", "rana")}
+    assert before == {"sam": (0, 0, False, True), "rana": (1, 1, True, False)}
+    hub.retire(M(hub, "rana"), "type", "Quote", "not used any more")
+    hub.approve_retirement(M(hub, "amara"), "type", "Quote")
+    assert {who: asks(who)[:2] + asks(who)[3:] for who in before} == {"sam": (0, 0, True), "rana": (1, 1, False)}
+    assert hub.read_record(M(hub, "rana"), kept)["title"].startswith(WORDS)
+    with pytest.raises(Denied):
+        hub.read_record(M(hub, "sam"), kept)
 
 
 @pytest.mark.parametrize("kind", ["space", "folder", "package"])

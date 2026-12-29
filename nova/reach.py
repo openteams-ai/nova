@@ -63,8 +63,9 @@ class Plan:
 
 
 def plan_of(hub) -> Plan:
-    """The hub's :class:`Plan` (kept with its definitions, so a change of a type makes it anew)."""
-    return hub._worked_out(("reach plan",), lambda: _plan(hub.record_types(), hub.type_renames()))
+    """The hub's :class:`Plan` (kept with its definitions, so a change of a type makes it anew), with the types that were retired: what
+    is limited stays so."""
+    return hub._worked_out(("reach plan",), lambda: _plan(hub.record_types_for_reading(), hub.type_renames()))
 
 
 def plan_stamp(hub) -> str:
@@ -286,9 +287,10 @@ class Reach:
             return False
         if isinstance(ref_or_rec, str):
             t = ref_or_rec.partition("/")[0]
+            t = t if t in self.plan.scoped else self.hub.renamed_type(t)   # (history names a record by the ref it had then)
             if t not in self.plan.scoped or self._all_of(t):
                 return False
-            row = self.hub.db.records.get(ref_or_rec)
+            row = self.hub.row_of(ref_or_rec)
             if row is None:
                 return False
             scope = row["scope"] if "scope" in row else scope_ref(self.hub, row["data"], self.plan)

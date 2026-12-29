@@ -205,7 +205,7 @@ def _closed(hub, member: dict | None, value, reach) -> bool:
     """Whether ``value`` is a reference, or a text that is one's ``Type/id``, to a record the member may not open."""
     ref = _named(value)
     kind = ref.partition("/")[0] if ref else ""
-    return bool(kind) and kind not in hub.member_types() and hub.record_type(kind) is not None and (
+    return bool(kind) and kind not in hub.member_types() and hub.record_type_for_reading(kind) is not None and (
         member is None or not hub.may_read(member, kind) or hub.kept_from(member, ref, reach=reach))
 
 
@@ -316,6 +316,7 @@ def refs_named(hub, value) -> list[str]:
     looked for (no lookup of types is made per word). In the order first named."""
     from .reach import plan_of
     scoped = plan_of(hub).scoped
+    was = {old for old, new in hub.type_renames().items() if new in scoped} if scoped else ()   # what is history says the name it had
     out: dict[str, None] = {}
     if not scoped:
         return []
@@ -325,7 +326,7 @@ def refs_named(hub, value) -> list[str]:
             if "/" not in v:
                 return
             for m in _REF_IN_WORDS.finditer(v):
-                if m.group(1) in scoped:
+                if m.group(1) in scoped or m.group(1) in was:
                     out.setdefault(m.group(0).rstrip("._-"))
         elif isinstance(v, dict):
             for k, x in v.items():

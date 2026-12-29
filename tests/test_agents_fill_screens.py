@@ -229,7 +229,7 @@ def test_what_it_says_of_a_field_only_some_may_read_is_told_to_them_alone(hub, s
 
 def test_an_unapplied_answer_is_shown_without_a_field_its_reader_may_not_read():
     fields = {"rate": {"name": "rate", "data_class": "books"}, "due": {"name": "due"}}
-    hub = types.SimpleNamespace(record_type=lambda t: types.SimpleNamespace(field=fields.get), allowed=lambda m, verb, on: m["id"] == "una")
+    hub = types.SimpleNamespace(record_type_for_reading=lambda t: types.SimpleNamespace(field=fields.get), allowed=lambda m, verb, on: m["id"] == "una")
     of = lambda who, v: agent_screens.readable(hub, {"id": who, "kind": "person", "roles": []}, "Job/1", v)  # noqa: E731
     held = {"outcome": "pass", "record": {"rate": 40, "due": "2027-03-01"}, "left_empty": {"rate": "no word of it"}}
     draft = {"record.rate": 40, "record.due": "2027-03-01", "left_empty": ["record.rate: no word of it"]}

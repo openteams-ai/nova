@@ -125,6 +125,18 @@ class RetypeMixin:
                     frontier.append(old)
         return names
 
+    def row_of(self, ref: str) -> dict | None:
+        """The stored row of the record that has the ref ``ref``, or had it (``refs_of``, the other way round): before its type was
+        renamed, or its kind changed."""
+        t, _, rid = ref.partition("/")
+        row, now = self.db.records.get(ref), f"{self.renamed_type(t)}/{rid}"
+        if row is None and now != ref:
+            row = self.db.records.get(now)
+        if row is None and rid:   # (a changed kind keeps the id: few rows are looked at)
+            row = next((got for new in self._kind_changes() if new.partition("/")[2] == rid and ref in self.refs_of(new)
+                        and (got := self.db.records.get(new)) is not None), None)
+        return row
+
     def _kind_scope(self):
         """This thread's memo of the kind changes: ``[depth, the map or None]``."""
         local = self.__dict__.get("_kind_local")

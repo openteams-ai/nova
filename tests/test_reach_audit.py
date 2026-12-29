@@ -55,6 +55,7 @@ FUNCTIONS = {
     ("nova/history.py", "_files_to_open"): "reads the record only to ask whether a subject's directive masks its versions "
                                            "(``restrictions.mask``), as ``Hub._reads_file_in`` does; ``history_rows`` has already refused "
                                            "a viewer out of reach or without the type's scheme before any build, and only blob ids come back",
+    ("nova/retype.py", "row_of"): "the row of a record by a name it had, for reach itself (``Reach.keeps_from``), which reads its scope and says yes or no",
     ("nova/deletion.py", "gone_among"): "which of the refs given are put aside: only refs the caller already had come back, for it to leave out",
     ("nova/deletion.py", "gone_ids"): "the ids of the records put aside, for a chart to leave them out of its query; nothing of one is shown",
     ("nova/deletion.py", "delete_refusal"): "why a record is not deleted now, for its own page: every caller has read it as the member first "

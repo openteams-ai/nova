@@ -1857,7 +1857,7 @@ class Engine:
             return "It was deleted: no work is started on it unless it is restored first"
         if not hub.package_types():
             return None
-        rt = hub.record_type(record.split("/", 1)[0])
+        rt = hub.record_type_for_reading(record.split("/", 1)[0])
         rec = hub.records.read(*record.split("/", 1)) if rt is not None else None
         rt = hub.type_for(rt, rec) if rec is not None else None
         if rt is None or not rt.stages or schema.first(rec, rt.lifecycle["path"]) in rt.lifecycle.get("locked", []):

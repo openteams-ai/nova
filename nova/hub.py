@@ -7254,7 +7254,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         out = []
         for rec in recs:
             row = faces.get(f"{rec.get('resourceType')}/{rec.get('id')}") if rec else None
-            out.append(kept_where(self.record_type(rec["resourceType"]), {**row["data"], "meta": rec.get("meta")}, rec, listed=True)
+            out.append(kept_where(self.record_type_for_reading(rec["resourceType"]), {**row["data"], "meta": rec.get("meta")}, rec, listed=True)
                        if row else rec)
         return out
 
@@ -7268,7 +7268,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for rec in recs:
             t = (rec or {}).get("resourceType") or ""
             if t not in revised:
-                rt = self.record_type(t) if t else None
+                rt = self.record_type_for_reading(t) if t else None
                 lc = rt.lifecycle if rt else None
                 revised[t] = lc if lc and lc.get("in_use") and lc.get("revising") and not self.may_write(member, t) else None
             if revised[t] and schema.first(rec, revised[t]["path"]) in revised[t]["revising"]:
@@ -7282,7 +7282,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if member is None or member.get("kind") == "automation":
             return out
         for tid in kin:
-            rt = self.record_type(tid)
+            rt = self.record_type_for_reading(tid)
             lc = rt.lifecycle if rt else None
             if not lc or not lc.get("in_use") or not lc.get("revising") or self.may_write(member, tid):
                 continue
@@ -7295,7 +7295,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ``views_query.face_stages``: ``at``, the record a reference named). Nothing where no draft is kept from them."""
         from .views_query import face_stages
         faces = self.faces(member, kin)
-        where = {p for t in {ref.partition("/")[0] for ref in faces} for p in schema.place_paths(self.record_type(t))}
+        where = {p for t in {ref.partition("/")[0] for ref in faces} for p in schema.place_paths(self.record_type_for_reading(t))}
         return face_stages(self.db.record_versions.c.name, faces, at, sorted(where))
 
     def _refuse_reach(self, member: dict, ref: str, rtype: str, scope: str | None, what: str, words: str) -> None:
@@ -7588,7 +7588,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             frag = {"$and": [frag, of]} if frag else of
         if aside or not hasattr(self.records, "reindex"):
             return frag
-        types = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types()
+        types = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types_for_reading()
         asked = json.dumps(match, default=str) if match is not None else ""
         out = [{"type": t, f"data.{rt.lifecycle['path']}": {"$in": list(rt.lifecycle["gone"])}}
                for t, rt in types.items() if rt is not None and (rt.lifecycle or {}).get("gone")
@@ -7638,7 +7638,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return kin, {}
         extra: dict = {}
         if text:
-            types = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types()
+            types = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types_for_reading()
             guarded = {t for t, rt in types.items() if visibility.hidden_fields(self, member, rt)}
             if guarded:
                 self._search_ready(guarded)
@@ -7660,7 +7660,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         in is its revision in force (``faces``), and the words index is not believed where it holds more than they are
         shown (a draft's words, a file's kept from a hosted model, what a directive withholds): those records are read here.
         ``words`` False: of those, a draft's alone."""
-        kin = list(kin) if kin else [t for t in self.record_types() if member is None or self.may_read(member, t)]
+        kin = list(kin) if kin else [t for t in self.record_types_for_reading() if member is None or self.may_read(member, t)]
         swap = self.face_stages(member, kin)
         out: dict = {"joins": [*swap, *(joins or [])]} if swap or joins else {}
         if not text:
@@ -7746,7 +7746,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _search_words(self, member: dict, kin: list[str] | None, *, text: str, limit: int | None, subject: str | None,
                       field: str | None, since: str | None, until: str | None, offset: int,
                       listed: dict | None = None) -> list[dict]:
-        types = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types()
+        types = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types_for_reading()
         guarded = {t for t, rt in types.items() if visibility.hidden_fields(self, member, rt)}
         if guarded and hasattr(self.records, "reindex"):
             self._search_ready(guarded)
@@ -7872,7 +7872,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         named = None
         masked = self.restrictions.mask(member, self.records.read(rtype, rid))
         in_force = self.only_in_force_files(member, rtype, rid)  # a record being revised: readers get the released file
-        path = self.record_type(rtype).lifecycle["path"] if in_force else ""
+        path = self.record_type_for_reading(rtype).lifecycle["path"] if in_force else ""
         for v in self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", DESC)], fields=["data"]):
             if in_force and schema.first(v["data"], path) != in_force:
                 continue
@@ -7946,7 +7946,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if cur is None:
             return False
         masked = self.restrictions.mask(member, cur)
-        rt = self.record_type(rtype)
+        rt = self.record_type_for_reading(rtype)
         lc = (rt.lifecycle if rt else None) or {}
         in_force = lc.get("in_use") if self._in_force_for(member, cur) else None  # a revised record: its released files only
         for v in self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", DESC)], fields=["data"]):
@@ -8090,7 +8090,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not ref or "/" not in ref:
             return []
         rtype, rid = ref.split("/", 1)
-        rt, rec = self.record_type(rtype), self.records.read(rtype, rid)
+        rt, rec = self.record_type_for_reading(rtype), self.records.read(rtype, rid)
         if not rt or not rec:
             return []
         out: list[str] = []
@@ -8234,7 +8234,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """A file of a record that is out of use (``obsolete_state``), as it is downloaded: its name says OBSOLETE, and a
         PDF that can be stamped carries the word on every page (``filetext.stamp_pdf``). A record in use is untouched."""
         rtype, _, rid = ref.partition("/")
-        rt = self.record_type(rtype)
+        rt = self.record_type_for_reading(rtype)
         rec = self.records.read(rtype, rid) if rt and rt.lifecycle else None
         if not rec or not self.obsolete_state(self.type_for(rt, rec), rec):
             return data, meta
@@ -8314,7 +8314,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         what that version said (moved on from it with nothing changed, as a requirement verified after approval). What
         only a workflow writes (``by = "workflow"``: the verification a requirement stands by, the change that holds
         it) is the workflow's note on the record, not what was approved, so it is not compared."""
-        rt = self.record_type(ref.split("/", 1)[0])
+        rt = self.record_type_for_reading(ref.split("/", 1)[0])
         lc = rt.lifecycle if rt else None
         if not lc or not lc.get("in_use"):
             return None
@@ -8356,7 +8356,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         by_type: dict[str, list[dict]] = {}
         types: dict[str, schema.RecordType] = {}
         for rec in rows:
-            rt = self.record_type(rec.get("resourceType") or "")
+            rt = self.record_type_for_reading(rec.get("resourceType") or "")
             lc = rt.lifecycle if rt else None
             if lc and lc.get("in_use") and schema.first(rec, lc["path"]) in lc.get("revising", []):
                 by_type.setdefault(rt.id, []).append(rec)
@@ -8395,7 +8395,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def in_force_states(self, rows: list[dict]) -> dict[str, str]:
         """``{Type/id: the in_use state}`` for each of these records that is being revised while a version of it is in
         use (a released document with a draft revision): views count it where it is in use, as its page says it is."""
-        return {ref: self.record_type(ref.split("/", 1)[0]).lifecycle["in_use"] for ref in self.in_force_rows(rows)}
+        return {ref: self.record_type_for_reading(ref.split("/", 1)[0]).lifecycle["in_use"] for ref in self.in_force_rows(rows)}
 
     def in_force_refs(self, rtype: str) -> dict[str, str]:
         """``{Type/id: the in_use state}`` for every record of the type (and its kinds) that is being revised while a
@@ -8403,7 +8403,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         many (their versions are read a few hundred at a time). Nothing for a type with no ``in_use`` state."""
         out: dict[str, str] = {}
         for tid in self.family(rtype):
-            rt = self.record_type(tid)
+            rt = self.record_type_for_reading(tid)
             lc = rt.lifecycle if rt else None
             if not lc or not lc.get("in_use") or not lc.get("revising"):
                 continue
@@ -8430,7 +8430,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """While a record is revised, a member who has no part in the revision (``sees_draft``: they neither write the
         record nor have work on it) is given the files of the version in use, not the draft's: the in_use state whose
         versions' files they may read, or None (no such limit)."""
-        rt = self.record_type(rtype)
+        rt = self.record_type_for_reading(rtype)
         lc = rt.lifecycle if rt else None
         if not lc or not lc.get("in_use") or member.get("kind") == "automation":
             return None
@@ -11774,7 +11774,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 {k: v for k, v in after.items() if k != "meta"}:
             return
         owner = schema.ref_of(schema.first(after, rt.part_of["path"]))
-        ort = self.record_type(owner.split("/", 1)[0]) if owner else None
+        ort = self.record_type_for_reading(owner.split("/", 1)[0]) if owner else None
         if not ort or not any(rt.is_a(c) for c in ort.covers) or not ort.lifecycle:
             return
         rec = self.records.read(*owner.split("/", 1))
@@ -12184,7 +12184,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """The last date closed for ``rec`` (``[period]``): the latest ``through`` of the records that close its
         period, while they are in a state that closes it, within its scope. None: no period of it is closed."""
         p = rt.period
-        crt = self.record_type(p["closed_by"]) if p else None
+        crt = self.record_type_for_reading(p["closed_by"]) if p else None
         if not crt or not crt.closing:
             return None
         c = crt.closing

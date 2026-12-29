@@ -338,14 +338,15 @@ class OwnersMixin:
 
     # ------------------------------------------------------------------ a package: a folder that governs what is below it
     def package_types(self) -> dict:
-        """The record types that are packages (``[package]``), by id."""
-        return self._worked_out(("package types",), lambda: {t: rt for t, rt in self.record_types().items() if rt.package})
+        """The record types that are packages (``[package]``), by id, those that were retired too: a package holds what is below it
+        as it did."""
+        return self._worked_out(("package types",), lambda: {t: rt for t, rt in self.record_types_for_reading().items() if rt.package})
 
     def _package_content_types(self) -> frozenset:
         """The types of the records some package governs when below it (a type under a contents type is one too)."""
         def work():
             held = {c for rt in self.package_types().values() for c in rt.package["contents"]}
-            return frozenset(t for t, rt in self.record_types().items() if any(rt.is_a(c) for c in held))
+            return frozenset(t for t, rt in self.record_types_for_reading().items() if any(rt.is_a(c) for c in held))
         return self._worked_out(("package content types",), work)
 
     @staticmethod

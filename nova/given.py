@@ -105,7 +105,7 @@ class Given:
             return {}
         wholes = {ref: rec for ref, rec in hub.records.read_many(set(inside.values())).items()
                   if hub.assignee_of(rec) == member["id"] and hub.following.may_read(member, ref)
-                  and self.has_work(hub.type_for(hub.record_type(rec["resourceType"]), rec))}
+                  and self.has_work(hub.type_for(hub.record_type_for_reading(rec["resourceType"]), rec))}
         open_ = set(wholes) - hub.finished(list(wholes.values()))
         return {ref: package for ref, package in inside.items() if package in open_}
 

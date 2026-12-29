@@ -81,12 +81,16 @@ class Restrictions:
         self._over = {}
 
     # ------------------------------------------------------------------ what is in force
+    def _kinds(self) -> list[str]:
+        """The types a restriction is of, those that were retired too: one in force stays in force."""
+        return [t for t, rt in self.hub.record_types_for_reading().items() if rt.is_a(BASE) and not rt.abstract]
+
     def _load(self) -> dict[str, list[dict]]:
         now = time.monotonic()
         if now - self._at < _TTL:
             return self._by_subject
         hub = self.hub
-        types = hub.of_base(BASE) if BASE in schema.bases() else []
+        types = self._kinds()
         out: dict[str, list[dict]] = {}
         for t in types:
             for rec in hub.records.search(t, limit=None):
@@ -101,7 +105,7 @@ class Restrictions:
                 if d["classes"] or d["types"] or d["records"]:
                     out.setdefault(p["subject"], []).append(d)
         self._types, self._by_subject, self._rts, self._over = set(types), out, {}, {}
-        self._subjects = hub.subject_types() if out else set()
+        self._subjects = hub.subject_types(retired=True) if out else set()
         self._at = now
         return out
 
@@ -367,7 +371,7 @@ class Restrictions:
         for the server holder, rather than telling an excluded member."""
         hub = self.hub
         people = [m for m in hub.members("person") if m["status"] == "active" and m["id"] != member["id"]]
-        classes = {hub.class_of(t) for t in (hub.of_base(BASE) if BASE in schema.bases() else [])} - {None, ""}
+        classes = {hub.class_of(t) for t in self._kinds()} - {None, ""}
         everyone = self.of_subject(ds[0]["subject"]) if ds else []
         pools = ([m for m in people if any(hub.allowed(m, "edit", ("scheme", c)) for c in classes)],
                  [m for m in people if hub.is_policy_owner(m)],
@@ -383,7 +387,7 @@ class Restrictions:
         owners, else the member admins, shown who opened which file and when, never why."""
         hub = self.hub
         people = [m for m in hub.members("person") if m["status"] == "active" and m["id"] != member["id"]]
-        classes = {hub.class_of(t) for t in (hub.of_base(BASE) if BASE in schema.bases() else [])} - {None, ""}
+        classes = {hub.class_of(t) for t in self._kinds()} - {None, ""}
         for pool in ([m for m in people if any(hub.allowed(m, "edit", ("scheme", c)) for c in classes)],
                      [m for m in people if hub.is_policy_owner(m)],
                      [m for m in people if hub.can(m, "member_admin", "organization:main")]):

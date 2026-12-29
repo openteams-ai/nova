@@ -510,9 +510,9 @@ class CatalogMixin:
         """The organization's patterns for the number series of the types its modules bring (``[types.<Id>] number``)."""
         return getattr(self.pack, "type_numbers", None) or {}
 
-    def _def_parse(self, kind: str, source: str, catalog=None):
+    def _def_parse(self, kind: str, source: str, catalog=None, retired: bool = False):
         if kind == "type":  # under one of the hub's types: that type as in force (checked when it was approved)
-            parent = None if catalog is not None else self._parent_read(source)
+            parent = None if catalog is not None else self._parent_read(source, retired=retired)
             return schema.parse(source, catalog, parent=parent, numbers=self._type_numbers())
         if kind == "view":
             return viewmod.parse(source, catalog)
@@ -531,7 +531,8 @@ class CatalogMixin:
         if not row:
             return None
         did, sha = row[DEFINITIONS[kind][1]], self._sha(row["source"])
-        parent = self._parent_read(row["source"], did) if kind == "type" else None
+        how = {"retired": True} if row["status"] == "retired" else {}
+        parent = self._parent_read(row["source"], did, **how) if kind == "type" else None
         key = (kind, did, row["version"], sha) + ((parent.chain,) if parent is not None else ())
         if kind == "type" and did in self._type_numbers():
             key += (self._type_numbers()[did],)
@@ -539,7 +540,7 @@ class CatalogMixin:
         if key not in defs:
             if row["status"] in ("active", "retired"):
                 self._require_sealed(kind, row)
-            d = self._def_parse(kind, row["source"])
+            d = self._def_parse(kind, row["source"], **how)
             if kind == "type":  # its chain: itself, then its parent's (whose new version makes it anew)
                 d.chain = ((did, row["version"], sha),) + (parent.chain if parent is not None else ())
             defs[key] = d
@@ -555,8 +556,9 @@ class CatalogMixin:
             return ext if isinstance(ext, str) else None
         return self._worked_out(("extends", self._sha(source)), work)
 
-    def _parent_read(self, source: str, did: str | None = None) -> schema.RecordType | None:
-        """The type a type's text extends, as in force, when that is one of the hub's types (not a core base type);
+    def _parent_read(self, source: str, did: str | None = None, retired: bool = False) -> schema.RecordType | None:
+        """The type a type's text extends, as in force (for the text of a type that was ``retired``, by its last version when it was
+        retired too: the records of both are still read), when that is one of the hub's types (not a core base type);
         None when it extends none of them or that type cannot be read (the parse then says why). A chain that loops
         is never read round: the type met again cannot be read. What is being read is kept per thread: a request reading
         a type's parent is no reason for another, reading the same one, to find it unreadable."""
@@ -568,7 +570,7 @@ class CatalogMixin:
             return None
         resolving.add(ext)
         try:
-            return self.record_type(ext)
+            return self.record_type_for_reading(ext) if retired else self.record_type(ext)
         finally:
             resolving.discard(ext)
 
@@ -1071,6 +1073,26 @@ class CatalogMixin:
         row = self.db[table].find_one({col: tid, "status": "retired"}, sort=[("version", DESC)], fields=["version"])
         return self._def_get("type", tid, row["version"]) if row else None
 
+    def record_types_for_reading(self) -> dict[str, schema.RecordType]:
+        """Every type a record may be of: those in force, and each that was retired by its last version (``record_type_for_reading``). What
+        limits who sees or changes a record asks these: a type's records keep their limits when it is retired. One that can't be
+        read is left out, as none of its records can be read either."""
+        from .hub import HubError
+
+        def work():
+            out = self.record_types()
+            for t in self._def_ids("type", ("retired",)):
+                if t in out or t in self.type_renames():   # (a type that has another name now is the one of that name)
+                    continue
+                try:
+                    rt = self.record_type_for_reading(t)
+                except (DefinitionError, HubError):
+                    continue
+                if rt is not None:
+                    out[t] = rt
+            return out
+        return self._worked_out(("types for reading",), work)
+
     def record_types(self) -> dict[str, schema.RecordType]:
         """Every record type the organization uses now, by id, in the order lists show them. Worked out once for a request, as each one is
         (``record_type``): a page asks for all of them for each row it draws, and for each type a row offers. Apart from those, the types
@@ -1096,9 +1118,10 @@ class CatalogMixin:
     def type_ids(self) -> set[str]:
         return set(self.record_types())
 
-    def subject_types(self) -> set[str]:
-        """The types work is about: those under the core's Subject (or that say ``subject = true``)."""
-        rts = self.record_types()
+    def subject_types(self, retired: bool = False) -> set[str]:
+        """The types work is about: those under the core's Subject (or that say ``subject = true``). ``retired``: with those that were
+        retired, whose records are still somebody's file."""
+        rts = self.record_types_for_reading() if retired else self.record_types()
         out = {t for t, rt in rts.items() if rt.subject or rt.is_a("Subject")}
         if self.pack:
             out |= {sd["type"] for sd in self.pack.subjects if sd["type"] in rts}

@@ -162,7 +162,7 @@ def readable(hub, member: dict, record: str | None, answer):
     said of a field of the record that isn't theirs to read. The same object when nothing is left out."""
     if not isinstance(answer, dict):
         return answer
-    rt = hub.record_type(str(record or "").split("/", 1)[0])
+    rt = hub.record_type_for_reading(str(record or "").split("/", 1)[0])
     may = lambda n: rt is None or (f := rt.field(n)) is None or visibility.may_field(hub, member, f)  # noqa: E731
     nested = answer.get(ANSWER)
     if isinstance(nested, dict) and not all(map(may, nested)):
