@@ -144,8 +144,9 @@ class TapasMixin:
             changed = {k: {"from": row.get(k), "to": v} for k, v in said.items() if v and v != row.get(k)}
             if changed:
                 self.db.members.set(member["id"], {k: c["to"] for k, c in changed.items()})
-                self.track.append(member, "member.details_changed", f"member:{member['id']}",
-                                  data={"changed": changed, "by": "their sign-in"})
+                ev = self.track.append(member, "member.details_changed", f"member:{member['id']}",
+                                       data={"changed": changed, "by": "their sign-in"})
+                self._keep_member_record(member["id"], ev)
         return self.member(member["id"])
 
     def _linked_at_seed(self) -> frozenset:

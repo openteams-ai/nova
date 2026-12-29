@@ -118,6 +118,7 @@ from .deletion_pages import DeletionPages
 from .revision_pages import RevisionPages
 from . import flow_changes, settings_fields, source_words
 from ..groups import GROUP_TYPE
+from ..people import MEMBER_TYPE
 from .gateway_pages import GatewayPages
 from .tapas_pages import NotAdmitted, TapasPages
 from .calendar_pages import CalendarPages
@@ -2675,7 +2676,7 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
             return ""
         if (len([m for m in hub.members("person") if m["status"] == "active"]) > 1 or hub.db.runs.count({})
                 or hub.db.events.count({"action": "record.created",
-                                        "subject": {"$not": {"$regex": f"^{GROUP_TYPE}/"}}})):   # Nova's own group records are no use
+                                        "subject": {"$not": {"$regex": f"^({GROUP_TYPE}|{MEMBER_TYPE})/"}}})):   # the records Nova keeps itself are no use
             return ""
         return ('<section class="card get-set-up" aria-labelledby="set-up-h"><h2 id="set-up-h">Get set up</h2>'
                 '<p>This organization is new. Start here:</p><ul class="plain">'

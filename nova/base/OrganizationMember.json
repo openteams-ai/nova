@@ -1,0 +1,87 @@
+{
+  "remark": [
+    "Core base type: someone who works here: a person, an agent or a service. Nova keeps one record of the type under it",
+    "(``Member``) for each account, with the account's id (``nova/people.py``). The account stays the truth for signing in,",
+    "groups, access and switching off: a field ``by`` the account shows what the account says and is changed by nothing else.",
+    "The others are changed on the record, by whoever manages members; one that says ``self_change`` by its person too."
+  ],
+  "id": "OrganizationMember",
+  "label": "Member",
+  "abstract": true,
+  "extends": "Record",
+  "summary": "Someone who works here: a person, an agent or a service.",
+  "title": "{name}",
+  "layout": "record",
+  "field": [
+    {
+      "name": "name",
+      "label": "Name",
+      "type": "string",
+      "required": true,
+      "by": "account",
+      "help": "kept where people sign in"
+    },
+    {
+      "name": "kind",
+      "label": "Kind",
+      "type": "choice",
+      "choices": ["person", "agent", "service"],
+      "labels": {
+        "person": "Person",
+        "agent": "Agent",
+        "service": "Service"
+      },
+      "required": true,
+      "by": "account"
+    },
+    {
+      "name": "status",
+      "label": "Account",
+      "type": "choice",
+      "choices": ["active", "disabled"],
+      "labels": {
+        "active": "Switched on",
+        "disabled": "Switched off"
+      },
+      "tones": {
+        "active": "active",
+        "disabled": "ended"
+      },
+      "required": true,
+      "by": "account"
+    },
+    {
+      "name": "title",
+      "label": "Job title",
+      "type": "string",
+      "max_length": 200
+    },
+    {
+      "name": "email",
+      "label": "Email",
+      "type": "string",
+      "by": "account",
+      "help": "kept where people sign in"
+    },
+    {
+      "name": "phone",
+      "label": "Phone",
+      "type": "string",
+      "max_length": 60,
+      "self_change": true
+    },
+    {
+      "name": "manager",
+      "label": "Manager",
+      "type": "member",
+      "help": "who they report to; never changed by the person themselves"
+    },
+    {
+      "name": "sponsor",
+      "label": "Sponsor",
+      "type": "member",
+      "by": "account",
+      "help": "the person accountable for an agent or a service"
+    }
+  ]
+}
