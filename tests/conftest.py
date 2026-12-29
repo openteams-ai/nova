@@ -125,13 +125,16 @@ TEST_URI = os.environ.get("NOVA_TEST_DATABASE",
 # it uses is given one of this process's databases instead, and after the test each is put back as it was handed
 # out, in place: an empty one emptied, a prepared hub's (below) given back its documents. Its collections and
 # indexes are kept; no test sees what another left.
+# A database is made, checked and put back only for a test that uses one: the name in NOVA_DATABASE_NAME is set aside for
+# every test, but nothing is asked of the server until a Store opens it, or a process is started that is told the name.
 _PREFIX = f"pht{os.getpid()}"
 _RANDOM = re.compile(r"nova_[0-9a-f]{12}")
 _BARE = re.compile(r"ph_[0-9a-f]{12}")   # ``scratch_store``: a store with no hub's indexes, so never one of the pool's; dropped after the test
 _EMPTY_MD5 = "d41d8cd98f00b204e9800998ecf8427e"
 _DATABASES: set = set()   # every database this process made: dropped when it ends
 _BASELINE: dict = {}      # database -> (snapshot it is put back to, or None for empty; dbHash of that state)
-_TEST: dict = {}          # this test's: random name -> database given, "used" -> databases to put back
+_TEST: dict = {}          # this test's: "names" -> random name to database given, "used" -> databases to put back
+_ASIDE = f"{_PREFIX}_s0"  # the database NOVA_DATABASE_NAME names in every test, handed out when it is first used
 
 
 def _db(name: str):
@@ -242,8 +245,8 @@ def _take(name: str) -> str:
 
 
 def _scratch() -> str:
-    """An empty database for this test: the first of this process's not handed out yet."""
-    k = 0
+    """An empty database for this test: the first of this process's not handed out yet (never ``_ASIDE``)."""
+    k = 1
     while f"{_PREFIX}_s{k}" in _TEST["used"]:
         k += 1
     name = _take(f"{_PREFIX}_s{k}")
@@ -253,17 +256,38 @@ def _scratch() -> str:
 
 
 def _given(name: str) -> str:
-    """The database a test that asked for ``name`` gets: a new name (``nova_<random>``) is one of the pool's."""
-    if not _TEST or not _RANDOM.fullmatch(name):
+    """The database a test that asked for ``name`` gets: a new name (``nova_<random>``) is one of the pool's, and the one
+    set aside for it is handed out now, if it was not yet."""
+    if not _TEST:
+        return name
+    if name == _ASIDE and name not in _TEST["used"]:
+        _take(name)
+    if not _RANDOM.fullmatch(name):
         return name
     if name not in _TEST["names"]:
         _TEST["names"][name] = _TEST.pop("next", None) or _scratch()
     return _TEST["names"][name]
 
 
+def _told(event: str, args) -> None:
+    """A process this one starts may open the database NOVA_DATABASE_NAME names: it is handed out before it starts. One
+    whose environment does not name it (a sandbox block, a browser with one of its own) uses none."""
+    if event != "subprocess.Popen" or not _TEST or _ASIDE in _TEST["used"]:
+        return
+    _, argv, _, env = args
+    env = os.environ if env is None else env
+    if env.get("NOVA_DATABASE_NAME") == _ASIDE or (isinstance(argv, (list, tuple)) and _ASIDE in argv):
+        _take(_ASIDE)
+
+
+sys.addaudithook(_told)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _databases():
     yield
+    if not _DATABASES:  # no test opened one
+        return
     from nova.store import client_for
     for name in _DATABASES:
         client_for(TEST_URI).drop_database(name)
@@ -273,7 +297,7 @@ def _databases():
 def _database(monkeypatch, request):
     _TEST.update(names={}, used=[], bare=set())
     monkeypatch.setenv("NOVA_DATABASE", TEST_URI)
-    monkeypatch.setenv("NOVA_DATABASE_NAME", _scratch())  # the name itself: a subprocess opens it too
+    monkeypatch.setenv("NOVA_DATABASE_NAME", _ASIDE)  # the name itself: a subprocess opens it too
     import nova.store as st
     real = st.Store.__init__
 
@@ -957,6 +981,19 @@ def follow_up_run(hub, run):
     return fu
 
 
+_LEFT_OUT = pytest.StashKey()   # how many integration tests this run left out
+
+
+def pytest_terminal_summary(terminalreporter, config):
+    if (n := config.stash.get(_LEFT_OUT, 0)):
+        terminalreporter.write_line(f"{n} integration test{'s' if n > 1 else ''} left out: --integration runs them too")
+
+
+def pytest_addoption(parser):
+    parser.addoption("--integration", action="store_true",
+                     help="run the integration tests too (marked `integration`); without it only the unit tests run")
+
+
 # NOVA_SHARD=i/n runs the i-th of n parts of the tests asked for (scripts/test-parallel.sh and ci-shards.sh run them side by
 # side). A part is given whole files, so it loads only those and prepares only the organizations they use; a file with more
 # than its share of the tests is cut into runs of neighbouring tests. Which part has what follows from the names and the
@@ -1009,6 +1046,13 @@ def pytest_collection(session):
 
 
 def pytest_collection_modifyitems(config, items):
+    """The integration tests are left out unless ``--integration`` asks for them; then a part of a run keeps its own."""
+    if not config.getoption("--integration", True):
+        left = [t for t in items if t.get_closest_marker("integration")]
+        if left:
+            config.stash[_LEFT_OUT] = len(left)
+            config.hook.pytest_deselected(items=left)
+            items[:] = [t for t in items if not t.get_closest_marker("integration")]
     if not (shard := _shard()):
         return
     if _PIECES:
