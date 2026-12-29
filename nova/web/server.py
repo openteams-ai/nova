@@ -108,7 +108,7 @@ from .settings_pages import SettingsPages
 from .policy_pages import PolicyPages
 from .access_pages import AccessPages
 from .deletion_pages import DeletionPages
-from . import flow_changes, source_words
+from . import flow_changes, settings_fields, source_words
 from ..groups import GROUP_TYPE
 from .gateway_pages import GatewayPages
 from .tapas_pages import NotAdmitted, TapasPages
@@ -297,6 +297,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         R("GET", r"/team/new", self.page_team_new)
         R("GET", r"/settings", self.page_organization)   # the settings open on the organization
         R("GET", r"/settings/organization", self.page_organization)
+        R("GET", r"/settings/search", self.page_settings_search)
         R("GET", r"/settings/practice", self.page_practice_moved)  # the older address of the organization's settings
         R("POST", r"/settings/organization", self.post_organization)
         R("POST", r"/settings/organization/export", self.post_organization_export)
@@ -1245,23 +1246,25 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 'built from. None of this changes on a page: the base, each module and the overlay change when they are '
                 f'upgraded.</p><table class="kv">{table}</table></section>')
 
-    ORGANIZATION_FIELDS = (("name", "Name", "text", "what the organization is called, on every page and message"),
-                       ("code", "Short code", "text", "2 to 6 capital letters: the mark top left and the start of the "
-                                                       "key of work about no record; empty uses the name's initials"),
-                       ("phone", "Phone", "tel", ""), ("email", "Email", "email", "the organization's own address"),
-                       ("address", "Address", "textarea", ""), ("website", "Website", "url", "starting https://"),
-                       ("timezone", "Time zone", "text", "a name like America/Halifax: when the day starts and ends"))
-
     # posted by script and saved as a file (``assets.py``, ``data-download``); with no script, the form's own post
     EXPORT_CARD = (
-        '<section class="card settings stack organization-export" style="max-width:760px"><h2>Export everything</h2>'
-        '<p class="muted">Downloads the whole organization as one file: every record, document, draft, piece of work and '
-        'the track, as they are now. Loaded into a new, empty Nova, work carries on there. It holds everything people '
+        '<section class="card settings stack organization-export" style="max-width:760px"><h2>{label}</h2>'
+        '<p class="muted">{help} Loaded into a new, empty Nova, work carries on there. It holds everything people '
         'wrote, so keep it as you would the organization itself. Passphrases, tokens, sign-in codes and sessions are not '
         'in it: they are issued anew where it is loaded.</p>'
         '<form method="post" action="/settings/organization/export" class="filters" data-download>'
-        '<button class="primary">Export everything</button>'
+        '<button class="primary" id="{id}">{label}</button>'
         '<span class="muted" role="status" data-download-status></span></form></section>')
+
+    def _organization_settings(self, me) -> dict[str, settings_fields.Setting]:
+        """The organization's settings as ``me`` meets them on their page, by key (``settings_fields.ORGANIZATION``): the form, the
+        facts and the search of the settings hold these."""
+        gone = set() if self.hub.is_policy_owner(me) else {"logo", "export"}
+        if not self.signed_in_by:     # asked only where a gateway signs people in: elsewhere an admin adds everyone
+            gone.add("ask_to_join")
+        if not hooks.blank_kinds(self.hub.pack):   # (nothing here makes one)
+            gone.add("blank_kinds")
+        return {s.key: s for s in settings_fields.ORGANIZATION if s.key not in gone}
 
     def page_practice_moved(self, req):
         raise Redirect("/settings/organization")
@@ -1278,8 +1281,9 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         rows = "".join(f"<tr><th>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in fixed if v)
         mods = "".join(f'<tr><th scope="row">{e(name)} <span class="muted">({e(mid)})</span></th><td>{e(why)}</td></tr>'
                        for mid, (name, why) in self.module_reasons().items())
-        body = ((self._organization_form(p, kept, error, done) if self.hub.is_policy_owner(req["me"])
-                 else self._organization_facts(p)) +
+        has = self._organization_settings(req["me"])
+        body = ((self._organization_form(has, p, kept, error, done) if self.hub.is_policy_owner(req["me"])
+                 else self._organization_facts(has, p)) +
                 f'<section class="admin-group"><h2>Who the organization is</h2><p class="muted">From its overlay: these change '
                 f'only when a policy owner reviews an upgrade of it and another puts it into force.</p>'
                 f'<table class="kv">{rows}</table>'
@@ -1287,7 +1291,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                    if mods else "") + '</section>' + self._about_card())
         return self.layout(req, "Organization", body, crumbs=[(None, "Settings"), (None, "Organization")])
 
-    def _organization_facts(self, p: dict) -> str:
+    def _organization_facts(self, has: dict, p: dict) -> str:
         """What the form holds, as it is read by whoever may not change it."""
         hub = self.hub
         names = {r["id"]: r["name"] for r in hub.roles()}
@@ -1296,25 +1300,25 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         starts = {"start:" + w.id: f"Start {w.title or w.id}" for w in (x["workflow"] for x in hub.workflows())}
         types = {t.id: t.plural for t in hub.record_types().values()}
         shorts = [{**types, **starts}.get(x) for x in p.get("shortcuts") or []]
-        facts = [*((label, self._code() if k == "code" else p.get(k)) for k, label, *_ in self.ORGANIZATION_FIELDS),
-                 ("Hears when work is stuck", names.get(p.get("escalation_role"))),
-                 *([("Ask before joining", "yes" if p.get("ask_to_join") else "no")] if self.signed_in_by else []),
-                 ("Exports are made as", hub.OFFICE_FORMATS[hub.office_format()]), ("Blank files offered", ", ".join(blanks)),
-                 ("Longest one search may take", f"{hub.search_ms() // 1000} seconds"),
-                 ("Shortcuts", ", ".join(x for x in shorts if x))]
-        rows = "".join(f'<tr><th scope="row">{e(k)}</th><td>{e(v)}</td></tr>' for k, v in facts if v)
+        said = {"code": self._code(), "escalation_role": names.get(p.get("escalation_role")),
+                "ask_to_join": "yes" if p.get("ask_to_join") else "no", "office_format": hub.OFFICE_FORMATS[hub.office_format()],
+                "blank_kinds": ", ".join(blanks), "search_seconds": str(hub.search_ms() // 1000),
+                "shortcuts": ", ".join(x for x in shorts if x)}
+        value = lambda s: e(str((said.get(s.key) if s.key in said else p.get(s.key)) or "")) or '<span class="muted">not set</span>'
+        rows = "".join(f'<tr id="{s.id}"><th scope="row">{e(s.label)}</th><td>{value(s)}</td></tr>' for s in has.values())
         return ('<section class="admin-group"><h2>The organization</h2><p class="muted">A policy owner changes these, and what is '
                 'listed under View only: you may read them, and propose a change where a page offers one.</p>'
                 f'<table class="kv" id="organization-facts">{rows}</table></section>')
 
-    def _organization_form(self, p: dict, kept: dict | None, error: str, done: bool | str) -> str:
+    def _organization_form(self, has: dict, p: dict, kept: dict | None, error: str, done: bool | str) -> str:
         """The organization's settings in a form, and beside it the logo and the export: for its policy owners."""
         err = f'<div class="error" role="alert" tabindex="-1">{e(error)}</div>' if error else ""
         ok = (f'<div class="ok" role="status">{e(done) if isinstance(done, str) else "The organization&#x27;s settings are saved."}'
               f'</div>' if done else "")
         inputs = []
-        for k, label, kind, help_ in self.ORGANIZATION_FIELDS:
-            hid = f' aria-describedby="h-{k}"' if help_ else ""
+        for s in (s for s in has.values() if s.kind):
+            k, label, kind, help_ = s.key, s.label, s.kind, s.help
+            hid = f' id="{s.id}"' + (f' aria-describedby="h-{k}"' if help_ else "")
             hint = f'<small class="help" id="h-{k}">{e(help_)}</small>' if help_ else ""
             v = p.get(k) or ""
             ctl = (f'<textarea name="{k}" rows="3"{hid}>{e(v)}</textarea>' if kind == "textarea" else
@@ -1337,10 +1341,9 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         blanks = "".join(f'<label class="radio multi"><input type="checkbox" class="opt-input" name="blank_kinds" value="{e(k)}"'
                          f'{" checked" if k in ticked else ""}> <span>{e(lbl)} (.{e(k)})</span></label>'
                          for k, (lbl, _) in hooks.blank_kinds(self.hub.pack).items())
-        blanks = (f'<fieldset class="choices options"><legend>Blank files offered</legend>{blanks}</fieldset>'
-                  f'<small class="help">What a person may start a new document from, instead of attaching a file: only the kinds '
-                  f'a field accepts are offered there. A file of any kind is always taken by name, or attached already completed.'
-                  f'</small><input type="hidden" name="_blank_kinds" value="1">') if blanks else ""   # (nothing here makes one)
+        s = has.get("blank_kinds")
+        blanks = (f'<fieldset class="choices options" id="{s.id}"><legend>{e(s.label)}</legend>{blanks}</fieldset>'
+                  f'<small class="help">{e(s.help)}</small><input type="hidden" name="_blank_kinds" value="1">') if s else ""
         chosen = p.get("shortcuts") or []
         chip = lambda v, words: (f'<label class="radio multi"><input type="checkbox" class="opt-input" name="shortcuts" '
                                  f'value="{e(v)}"{" checked" if v in chosen else ""}> <span>{e(words)}</span></label>')
@@ -1348,59 +1351,56 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         starts = "".join(chip("start:" + w.id, w.title or w.id) for w in (x["workflow"] for x in self.hub.workflows()))
         logo = p.get("logo")
         logo_card = (
-            '<section class="card settings stack organization-logo" style="max-width:760px"><h2>Logo</h2>'
-            '<p class="muted">Shown in the mark top left of every page, in place of the short code. A PNG, JPEG, WebP or '
-            'SVG picture of at most 512 KB.</p>'
+            f'<section class="card settings stack organization-logo" style="max-width:760px"><h2>{e(has["logo"].part)}</h2>'
+            f'<p class="muted">{e(has["logo"].help)}</p>'
             + (f'<div class="logo-current"><span class="mark logo-img"><img src="/organization/logo?v='
                f'{e(logo["sha256"][:12])}" alt="The organization\'s logo" width="24" height="24"></span>'
                f'<span class="muted">Set by {e(self.member_name(logo.get("set_by")))}, {e(str(logo.get("set_at", ""))[:10])}'
                f'</span></div>' if logo else "")
             + '<form method="post" action="/settings/organization/logo" enctype="multipart/form-data" class="stack">'
-              f'<div class="field"><label>Logo file<input type="file" name="logo" required data-max-bytes="{self.hub.MAX_FILE}" '
+              f'<div class="field"><label>{e(has["logo"].label)}<input type="file" name="logo" id="{has["logo"].id}" required '
+              f'data-max-bytes="{self.hub.MAX_FILE}" '
               'accept="image/png,image/jpeg,image/webp,image/svg+xml"></label></div>'
               f'<div class="filters"><button class="primary">{"Replace the logo" if logo else "Upload the logo"}</button>'
               '</div></form>'
             + ('<form method="post" action="/settings/organization/logo" class="filters">'
                '<input type="hidden" name="remove" value="1"><button>Remove the logo</button></form>' if logo else "")
             + '</section>')
+        esc, fmt, search, short, export = (has[k] for k in ("escalation_role", "office_format", "search_seconds", "shortcuts", "export"))
         return (f'{ok}{err}<form method="post" action="/settings/organization" class="card settings stack" style="max-width:760px">'
                 f'<h2>The organization</h2>{"".join(inputs)}<datalist id="tz-list">{tzs}</datalist>'
-                f'<h2>When work is stuck</h2><div class="field"><label>Who hears<select name="escalation_role" '
-                f'aria-describedby="h-esc">{roles}</select></label><small class="help" id="h-esc">the group told when a '
-                f'step fails, is overdue with no one to escalate to, or a message cannot be sent</small></div>'
-                + self._joining_field((kept or p).get("ask_to_join")) +
-                f'<h2>Office files</h2><div class="field"><label>Exports are made as<select name="office_format" '
-                f'aria-describedby="h-office">{fmts}</select></label><small class="help" id="h-office">an exported '
-                f'record and an exported list are made as Word and Excel or as OpenDocument; a file already made stays as it is</small>'
+                f'<h2>{e(esc.part)}</h2><div class="field"><label>{e(esc.label)}<select name="escalation_role" id="{esc.id}" '
+                f'aria-describedby="h-esc">{roles}</select></label><small class="help" id="h-esc">{e(esc.help)}</small></div>'
+                + self._joining_field(has.get("ask_to_join"), (kept or p).get("ask_to_join")) +
+                f'<h2>{e(fmt.part)}</h2><div class="field"><label>{e(fmt.label)}<select name="office_format" id="{fmt.id}" '
+                f'aria-describedby="h-office">{fmts}</select></label><small class="help" id="h-office">{e(fmt.help)}</small>'
                 f'</div>{blanks}'
-                f'<h2>Advanced search</h2><div class="field"><label>Longest one search may take, in seconds<input '
+                f'<h2>{e(search.part)}</h2><div class="field"><label>{e(search.label)}<input id="{search.id}" '
                 f'type="number" name="search_seconds" min="1" max="{self.hub.SEARCH_SECONDS_MAX}" '
                 f'value="{e(str((kept or {}).get("search_seconds") or self.hub.search_ms() // 1000))}" '
-                f'aria-describedby="h-search"></label><small class="help" id="h-search">a query that needs longer stops, and '
-                f'says so. Empty: {self.hub.SEARCH_SECONDS} seconds</small></div>'
-                f'<h2>Shortcuts</h2><p class="muted">On the work sidebar and the top bar, for everyone who may use '
-                f'them. Modules add their own.</p><fieldset class="choices options"><legend>Records</legend>{chips}'
-                f'</fieldset>' + (f'<fieldset class="choices options"><legend>Start work</legend>{starts}</fieldset>'
+                f'aria-describedby="h-search"></label><small class="help" id="h-search">{e(search.help)}. Empty: '
+                f'{self.hub.SEARCH_SECONDS} seconds</small></div>'
+                f'<h2>{e(short.label)}</h2><p class="muted">{e(short.help)}</p>'
+                f'<fieldset class="choices options" id="{short.id}"><legend>{e(short.also[0])}</legend>{chips}'
+                f'</fieldset>' + (f'<fieldset class="choices options"><legend>{e(short.also[1])}</legend>{starts}</fieldset>'
                                   if starts else "")
                 + '<input type="hidden" name="_shortcuts" value="1"><div class="filters"><button class="primary">'
                 f'Save the organization\'s settings</button><a class="btn" href="/settings">Cancel</a></div></form>'
-                + logo_card + self.EXPORT_CARD)
+                + logo_card + self.EXPORT_CARD.format(label=e(export.label), help=e(export.help), id=export.id))
 
-    def _joining_field(self, asks) -> str:
-        """Whether someone new waits for an admin: asked only where a gateway signs people in (elsewhere an admin adds
-        everyone)."""
-        if not self.signed_in_by:
+    @staticmethod
+    def _joining_field(s: settings_fields.Setting | None, asks) -> str:
+        """Whether someone new waits for an admin (nothing, where it is not asked)."""
+        if s is None:
             return ""
-        return ('<h2>New people</h2><div class="field"><label class="radio multi"><input type="checkbox" class="opt-input" '
-                f'name="ask_to_join" value="1" aria-describedby="h-join"{" checked" if asks else ""}> <span>Ask before '
-                'joining</span></label><small class="help" id="h-join">Ticked, someone new waits on the Team page until a '
-                'member admin adds them. Not ticked, whoever can open Nova is a member from their first visit, with '
-                'the groups their sign-in gives them.</small></div>'
+        return (f'<h2>{e(s.part)}</h2><div class="field"><label class="radio multi"><input type="checkbox" class="opt-input" '
+                f'name="ask_to_join" id="{s.id}" value="1" aria-describedby="h-join"{" checked" if asks else ""}> '
+                f'<span>{e(s.label)}</span></label><small class="help" id="h-join">{e(s.help)}</small></div>'
                 '<input type="hidden" name="_ask_to_join" value="1">')
 
     def post_organization(self, req):
         f = self.form(req)
-        changes = {k: f.get(k, "") for k, *_ in self.ORGANIZATION_FIELDS}
+        changes = {s.key: f.get(s.key, "") for s in settings_fields.ORGANIZATION if s.kind}
         changes["escalation_role"] = f.get("escalation_role", "")
         if f.get("office_format"):
             changes["office_format"] = f["office_format"]
@@ -1605,7 +1605,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         # (Organization is lit on its own page only: a page the person may not open, or none that exists, lights nothing)
         hits = [h for _, links in groups for h, *_ in links if path == h or (h != "/settings" and path.startswith(h + "/"))]
         best = max(hits, key=len) if hits else None
-        parts = [self._side_link("/", "Back to work", "back")]   # a search of the settings goes under it (#588)
+        parts = [self._side_link("/", "Back to work", "back"),
+                 self.settings_search_box(str(req["query"].get("q") or "")[:200] if path == "/settings/search" else "", path == "/settings/search")]
         for i, (g, links) in enumerate(groups):
             parts.append(f'<div role="group" aria-labelledby="set-{i}"><div class="sec" id="set-{i}">{e(g)}</div>'
                          + "".join(self._side_link(h, w, ic, h == best, tip=d) for h, w, d, ic in links) + "</div>")

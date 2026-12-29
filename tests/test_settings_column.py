@@ -23,13 +23,13 @@ LIT = """(() => { const s = document.getElementById("side").getBoundingClientRec
 
 
 @contextlib.contextmanager
-def tab(h, path, width, height=900):
+def tab(h, path, width, height=900, who="rana"):
     """``go(path, script)`` opens a page in the tab and returns what ``run`` gives for a script in it; ``by``: the script that
-    opens it (a press of a link), in place of the address."""
+    opens it (a press of a link), in place of the address. ``who`` is signed in."""
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(h, dev=True)))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
-        with chrome_tab(f"http://127.0.0.1:{httpd.server_port}{path}", cookie=("nova_as", "rana"),
+        with chrome_tab(f"http://127.0.0.1:{httpd.server_port}{path}", cookie=("nova_as", who),
                         window=(width, height)) as (chrome, _, run):
             def go(to, script, by=None):
                 run(f"{by}; 0" if by else f"location.href = {to!r}")

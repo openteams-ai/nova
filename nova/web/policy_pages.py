@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html
 
+from . import settings_fields
 from .. import frames as framesmod
 from ..hub import Invalid, NotFound
 
@@ -104,12 +105,15 @@ class PolicyPages:
         from .server import Rendered
         raise Rendered(status, page(req, **kw))
 
-    def _setting_control(self, f: dict, value) -> str:
+    def _setting_control(self, f: dict, value, at: str = "") -> str:
+        """``at``: the id of its input (``settings_fields.Setting.id``)."""
         n, kind = f["name"], f["kind"]
-        hid = f' aria-describedby="h-{n}"' if f.get("help") else ""
+        hid = (f' id="{at}"' if at else "") + (f' aria-describedby="h-{n}"' if f.get("help") else "")
         req = " required" if f.get("required") else ""
         if kind == "yes_no":
-            return f'<label class="radio multi"><input type="checkbox" class="opt-input" name="{n}" value="1"{" checked" if value else ""}> {e(f["label"])}</label>'
+            hint = f'<small class="help" id="h-{n}">{e(f["help"])}</small>' if f.get("help") else ""
+            return (f'<div class="field"><label class="radio multi"><input type="checkbox" class="opt-input" name="{n}" value="1"{hid}'
+                    f'{" checked" if value else ""}> {e(f["label"])}</label>{hint}</div>')
         if kind == "number":
             lim = "".join(f' {k}="{f[k]}"' for k in ("min", "max") if f.get(k) is not None)
             ctl = f'<input name="{n}" type="number" step="any" value="{e("" if value is None else str(value))}"{lim}{hid}{req}>'
@@ -132,8 +136,9 @@ class PolicyPages:
 
     def _declared_form(self, key: str, action: str, current: dict, me, kept: dict | None = None) -> str:
         hub = self.hub
-        controls = "".join(self._setting_control(f, (kept or {}).get(f["name"], current.get(f["name"])))
-                           for f in hub.setting_fields(key))
+        group = hub.declared_groups()[key]
+        controls = "".join(self._setting_control(f, (kept or {}).get(f["name"], current.get(f["name"])),
+                                                 settings_fields.declared(group, f).id) for f in hub.setting_fields(key))
         if not self._owner(me):
             return ""
         return (f'<form method="post" action="{action}" class="card settings stack" style="max-width:760px">{controls}{NOTE}'
@@ -146,8 +151,10 @@ class PolicyPages:
             raise NotFound("this organization has no such settings")
         now = hub.organization.get(key)
         now = now if isinstance(now, dict) else {}
-        rows = "".join(f'<tr><th scope="row">{e(f["label"])}</th><td>{e(hub._setting_text(now.get(f["name"])) or "nothing")}</td></tr>'
-                       for f in g["fields"])
+        # (the search opens at a field's input, or at its row for whoever has no form)
+        at = lambda f: "" if self._owner(req["me"]) else f' id="{settings_fields.declared(g, f).id}"'
+        rows = "".join(f'<tr{at(f)}><th scope="row">{e(f["label"])}</th>'
+                       f'<td>{e(hub._setting_text(now.get(f["name"])) or "nothing")}</td></tr>' for f in g["fields"])
         body = (f'{self._flash(error, done, req)}<p class="muted">{e(g["description"])}</p>{self._view_only(req["me"])}'
                 f'{self._waiting(req, "setting", key)}<table class="kv">{rows}</table>'
                 + self._declared_form(key, f"/settings/declared/{key}", now, req["me"], kept))
@@ -173,14 +180,16 @@ class PolicyPages:
         """The list as a form: a card for each group of the sign-in, with the groups here to tick."""
         offered = [r for r in self.hub.roles() if not r.get("agents_only")]
         priv, out = self.hub.privileged_roles(), []
+        there, gives_ = settings_fields.SIGN_IN_GROUPS
         for i, (name, gives) in enumerate(rows):
             boxes = "".join(
                 f'<label class="radio multi"><input type="checkbox" class="opt-input" name="gives-{i}" value="{e(r["id"])}"'
                 f'{" checked" if r["id"] in gives else ""}> {e(r["name"])}'
                 f'{" <small>approves changes or manages members</small>" if r["id"] in priv else ""}</label>' for r in offered)
-            out.append(f'<div class="card stack"><div class="field"><label>Group where people sign in<input name="group-{i}" '
+            at = (lambda s: "" if i else f' id="{s.id}"')   # the first row's: where the search opens
+            out.append(f'<div class="card stack"><div class="field"><label>{e(there.label)}<input name="group-{i}"{at(there)} '
                        f'value="{e(name)}" maxlength="150" list="groups-seen" autocomplete="off"></label></div>'
-                       f'<fieldset class="choices options"><legend>{e("What " + name + " gives here" if name else "Gives here")}'
+                       f'<fieldset class="choices options"{at(gives_)}><legend>{e("What " + name + " gives here" if name else gives_.label)}'
                        f'</legend>{boxes}</fieldset></div>')
         return "".join(out)
 
@@ -204,7 +213,7 @@ class PolicyPages:
                 f'each of those gives them here, from their next visit; one that is not on it gives nothing. Who leaves a group '
                 f'there loses here what only it gave. Groups given to someone on their own page stay.</p>{self._view_only(me)}'
                 f'{self._waiting(req, "sign_in")}'
-                + (f'<table class="kv"><tr><th>Group where people sign in</th><th>Gives here</th></tr>{table}</table>' if now
+                + (f'<table class="kv"><tr>{"".join(f"<th>{e(s.label)}</th>" for s in settings_fields.SIGN_IN_GROUPS)}</tr>{table}</table>' if now
                    else '<p>No group gives anything yet.</p>') + form)
         return self.layout(req, "Groups from signing in", body, crumbs=[("/settings", "Settings"), (None, "Groups from signing in")])
 
@@ -240,16 +249,17 @@ class PolicyPages:
         owner = self._owner(me)
         org = hub.organization
         # the law
-        law = "".join(f'<div class="field"><label>{e(label)}<input name="{k}" maxlength="200" value="{e(kept.get(k, org.get(k) or ""))}">'
-                      f'</label></div>' for k, label in (("jurisdiction", "Jurisdiction"), ("privacy_law", "Privacy law"),
-                                                         ("data_residency", "Where the data stays")))
+        has = settings_fields.by_key(settings_fields.DATA_LOCATION)
+        laws = [has[k] for k in hub.ORGANIZATION_PROPOSED]
+        law = "".join(f'<div class="field"><label>{e(s.label)}<input name="{s.key}" id="{s.id}" maxlength="200" '
+                      f'value="{e(kept.get(s.key, org.get(s.key) or ""))}"></label></div>' for s in laws)
         law_form = (f'<form method="post" action="/settings/data-location/law" class="card settings stack" '
                     f'style="max-width:760px"><h2>The law the organization works under</h2><p class="muted">Shown on its pages '
                     f'and to anyone who asks where its data goes.</p>{law}{NOTE}<div class="filters"><button '
                     f'class="primary">Propose the change</button></div></form>' if owner else "")
-        law_now = "".join(f'<tr><th scope="row">{e(label)}</th><td>{e(str(org.get(k) or "") or "nothing")}</td></tr>'
-                          for k, label in (("jurisdiction", "Jurisdiction"), ("privacy_law", "Privacy law"),
-                                           ("data_residency", "Where the data stays")))
+        at = lambda s: "" if owner else f' id="{s.id}"'  # noqa: E731 - (an owner's is in the form)
+        law_now = "".join(f'<tr{at(s)}><th scope="row">{e(s.label)}</th>'
+                          f'<td>{e(str(org.get(s.key) or "") or "nothing")}</td></tr>' for s in laws)
         # models off the premises
         agents = [m for m in hub.members("agent") if m["status"] == "active"]
         listed, unlisted = [], []
@@ -279,9 +289,9 @@ class PolicyPages:
                               f'<form method="post" action="/settings/data-location/models" class="stack">'
                               f'<input type="hidden" name="agent" value="{e(m["id"])}">'
                               f'<input type="hidden" name="replaces" value="{e(spec)}">'
-                              f'<label>Model<input name="spec" required placeholder="anthropic/claude-opus-5-5"></label>'
+                              f'<label>{e(has["model_spec"].label)}<input name="spec" required placeholder="anthropic/claude-opus-5-5"></label>'
                               f'<label class="radio multi"><input type="checkbox" class="opt-input" name="files" value="1"> '
-                              f'It may also be given files</label>{NOTE}'
+                              f'{e(has["model_files"].label)}</label>{NOTE}'
                               f'<div class="filters"><button class="primary">Propose the replacement</button></div></form></details>')
                 listed.append(f'<tr><th scope="row">{e(m["name"])}</th><td>{e(spec)}</td><td>{e(what.get("provider", ""))}, '
                               f'{e(what.get("region", ""))}</td><td>{e(files)}</td><td>{e(src)}</td><td>{acts}</td></tr>')
@@ -304,11 +314,11 @@ class PolicyPages:
         add_model = (f'<form method="post" action="/settings/data-location/models" class="card settings stack" '
                      f'style="max-width:760px"><h3>Let an agent use a model off the premises</h3>'
                      f'<p class="muted">What the agent is given goes to the company that runs the model. {e(self._server_words())}</p>'
-                     f'<label>Agent<select name="agent" required>{agent_opts}</select></label>'
-                     f'<label>Model<input name="spec" required placeholder="anthropic/claude-opus-5-5" '
-                     f'value="{e(kept.get("spec", ""))}"></label>'
-                     f'<label class="radio multi"><input type="checkbox" class="opt-input" name="files" value="1"> It may also be '
-                     f'given files: their words, pictures and bytes go there too</label>{NOTE}'
+                     f'<label>{e(has["model_agent"].label)}<select name="agent" id="{has["model_agent"].id}" required>{agent_opts}</select></label>'
+                     f'<label>{e(has["model_spec"].label)}<input name="spec" id="{has["model_spec"].id}" required '
+                     f'placeholder="anthropic/claude-opus-5-5" value="{e(kept.get("spec", ""))}"></label>'
+                     f'<label class="radio multi"><input type="checkbox" class="opt-input" name="files" id="{has["model_files"].id}" '
+                     f'value="1"> {e(has["model_files"].label)}: {e(has["model_files"].help)}</label>{NOTE}'
                      f'<div class="filters"><button class="primary">Propose it</button></div></form>' if owner and agents else "")
         # internet
         net = getattr(hub.pack, "internet", None) or {}
@@ -319,12 +329,15 @@ class PolicyPages:
                             f'{e(a)}</label>' for a in allowed["now"])
             net_form = ('<form method="post" action="/settings/data-location/internet" class="card settings stack" '
                         'style="max-width:760px"><h3>Change the addresses agents may read</h3>'
-                        '<label>Add addresses<input name="add" placeholder="python.org, pypi.org"></label>'
-                        + (f'<fieldset class="choices options"><legend>Take away</legend>{drops}</fieldset>' if drops else "")
+                        f'<label>{e(has["internet_add"].label)}<input name="add" id="{has["internet_add"].id}" '
+                        f'placeholder="python.org, pypi.org"></label>'
+                        + (f'<fieldset class="choices options" id="{has["internet_drop"].id}"><legend>{e(has["internet_drop"].label)}'
+                           f'</legend>{drops}</fieldset>' if drops else "")
                         + f'{NOTE}<div class="filters"><button class="primary">Propose the change</button></div></form>')
         rows = []
-        for m in agents:
+        for i, m in enumerate(agents):
             st = hub.internet_agent(m["id"])
+            at = (lambda k: "" if i else f' id="{has[k].id}"')   # the first agent's: where the search opens
             change = ""
             if owner:
                 boxes = "".join(f'<label class="radio multi"><input type="checkbox" class="opt-input" name="tool" '
@@ -333,9 +346,10 @@ class PolicyPages:
                 change = (f'<details><summary>Change it</summary><form method="post" '
                           f'action="/settings/data-location/internet-agent" class="stack">'
                           f'<input type="hidden" name="agent" value="{e(m["id"])}">'
-                          f'<fieldset class="choices options"><legend>May read the internet with</legend>{boxes}</fieldset>'
+                          f'<fieldset class="choices options"{at("internet_tools")}><legend>{e(has["internet_tools"].label)}</legend>'
+                          f'{boxes}</fieldset>'
                           f'<label class="radio multi"><input type="checkbox" class="opt-input" name="comments" value="1"'
-                          f'{" checked" if st["comments"] else ""}> May answer a mention of it with a comment</label>'
+                          f'{at("internet_comments")}{" checked" if st["comments"] else ""}> {e(has["internet_comments"].label)}</label>'
                           f'{NOTE}<div class="filters"><button class="primary">Propose the change</button></div>'
                           f'</form></details>')
             rows.append(f'<tr><th scope="row">{e(m["name"])}</th>'
@@ -344,7 +358,7 @@ class PolicyPages:
                         f'<td>{"changed under Settings" if st["here"] else "the overlay\'s"}</td><td>{change}</td></tr>')
         net_rows = ((f'<p>An agent with internet access writes nothing in Nova but the draft of a step a person then decides. '
                      f'It reads only through the tools below.</p><div class="tablewrap"><table><thead><tr>'
-                     f'<th scope="col">Agent</th><th scope="col">May read the internet with</th>'
+                     f'<th scope="col">Agent</th><th scope="col">{e(has["internet_tools"].label)}</th>'
                      f'<th scope="col">May answer a mention</th><th scope="col">Set by</th><th scope="col"></th></tr></thead>'
                      f'<tbody>{"".join(rows)}</tbody></table></div>' if agents else "")
                     + (f'<p>They may read: {e(", ".join(allowed["now"])) or "any address their tools reach"}.</p>'
@@ -356,13 +370,13 @@ class PolicyPages:
                 f'{self._waiting(req, "setting", "data_residency")}{self._waiting(req, "hosted")}'
                 f'{self._waiting(req, "internet")}{self._waiting(req, "overlay")}'
                 f'<section class="admin-group"><h2>The law</h2><table class="kv">{law_now}</table></section>{law_form}'
-                f'<section class="admin-group"><h2>Models off the premises</h2>{"".join(unlisted)}'
+                f'<section class="admin-group"><h2 id="{has["models"].id}">{e(has["models"].label)}</h2>{"".join(unlisted)}'
                 f'<p class="muted">{e(self._server_words())}</p>'
                 + (f'<div class="tablewrap"><table><thead><tr><th scope="col">Agent</th><th scope="col">Model</th>'
                    f'<th scope="col">Run by</th><th scope="col">Files</th><th scope="col">Listed</th><th scope="col"></th>'
                    f'</tr></thead><tbody>{"".join(listed)}</tbody></table></div>' if listed else
                    '<p>No agent uses a model off the premises.</p>') + f'{add_model}</section>'
-                f'<section class="admin-group"><h2>Internet access</h2>{net_rows}{net_form}</section>')
+                f'<section class="admin-group"><h2 id="{has["internet"].id}">{e(has["internet"].label)}</h2>{net_rows}{net_form}</section>')
         return self.layout(req, "Where data goes", body, crumbs=[("/settings", "Settings"), (None, "Where data goes")])
 
     def post_data_location(self, req, what: str):
@@ -481,7 +495,8 @@ class PolicyPages:
                 f'<option value="{e(name)}@{e(v)}"{" selected" if chosen.get(name) == v else ""}>Version {e(v)}'
                 f'{" (" + words + ")" if words else ""}</option>' for v, words in versions)
             about = f'<small class="help">{e(there["description"])}</small>' if there and there["description"] else ""
-            out.append(f'<div class="field"><label>{e(name)}<select name="frame">{opts}</select></label>{about}</div>')
+            out.append(f'<div class="field"><label>{e(name)}<select name="frame" id="{settings_fields.frame(name).id}">{opts}</select>'
+                       f'</label>{about}</div>')
         return "".join(out) or '<p class="muted">The registry lists no Frame Nova may read.</p>'
 
     def frame_choices(self, f: dict, now: list[dict]) -> list[str]:
@@ -497,15 +512,16 @@ class PolicyPages:
     def _frames_table(self, me, refs: list[dict]) -> str:
         rows, may = [], self.hub.may_read_frames(me)
         for r in refs:
+            at = "" if self._owner(me) else f' id="{settings_fields.frame(r["name"]).id}"'   # (an owner's is in the form)
             try:
                 copy = framesmod.kept(self.hub.db, r)
             except framesmod.Broken as exc:
-                rows.append(f'<tr><th scope="row">{e(r["name"])}</th><td>{e(r["version"])}</td><td colspan="2"><span '
+                rows.append(f'<tr{at}><th scope="row">{e(r["name"])}</th><td>{e(r["version"])}</td><td colspan="2"><span '
                             f'class="error">{e(str(exc))}. No agent it is given to is given work until it is approved again or '
                             f'taken off the list.</span></td></tr>')
                 continue
             text = (f'<details><summary>Its text</summary><pre class="code">{e(copy["text"])}</pre></details>' if may else "")
-            rows.append(f'<tr><th scope="row">{e(r["name"])}</th><td>{e(r["version"])}</td><td>{copy["chars"]:,}</td>'
+            rows.append(f'<tr{at}><th scope="row">{e(r["name"])}</th><td>{e(r["version"])}</td><td>{copy["chars"]:,}</td>'
                         f'<td>{e(copy["description"])}{text}</td></tr>')
         return ('<div class="tablewrap"><table><thead><tr><th scope="col">Frame</th><th scope="col">Version</th>'
                 '<th scope="col">Characters</th><th scope="col">What it is</th></tr></thead><tbody>'

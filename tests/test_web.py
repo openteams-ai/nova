@@ -1702,10 +1702,10 @@ def test_the_settings_open_on_the_organization_a_form_for_its_policy_owners_and_
         for fact in (hub.organization["name"], "902-555-0100", "1 Harbour St", "America/Halifax", "Word and Excel", "PIPEDA",
                      "Who the organization is", "About this organization"):
             assert fact in own and fact in read, (path, fact)
-        said = dict(re.findall(r'<tr><th scope="row">([^<]*)</th><td>([^<]*)</td></tr>', read.split('id="organization-facts"', 1)[1]))
-        assert said["Hears when work is stuck"] == next(r["name"] for r in hub.roles() if r["id"] == "workshop-manager")
+        said = dict(re.findall(r'<tr id="setting-\w+"><th scope="row">([^<]*)</th><td>(?:<span class="muted">)?([^<]*)(?:</span>)?</td></tr>', read))
+        assert said["Who hears when work is stuck"] == next(r["name"] for r in hub.roles() if r["id"] == "workshop-manager")
         assert said["Shortcuts"] == f"{hub.record_type('Customer').plural}, Start {start}" and said["Short code"] == hub.organization_code()
-        assert said["Longest one search may take"] == "2 seconds" and "Email" not in said   # what is not set has no row
+        assert said["Longest one search may take, in seconds"] == "2" and said["Email"] == "not set"
     before = hub.organization
     for path, form in [("", {"name": "Taken over"}), ("", {"name": ""}), ("/logo", {"remove": "1"}), ("/logo", {}), ("/export", {})]:
         assert call(server, "POST", f"/settings/organization{path}", jo, form=form)[0] == 403, (path, form)

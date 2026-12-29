@@ -10,6 +10,27 @@ SETTINGS_CSS = r"""
 .set-nav a>.loz,.set-nav a>.small{flex:none}
 .set-none{margin:8px 16px;font-size:12px;line-height:16px}
 .set-none:empty{display:none}
+/* the search of the settings, at the top of their sidebar: while it has words, its results are there in place of the list; the rail
+   of icons has a link to its page instead */
+.set-search{margin:4px 8px 8px}
+.set-search input{width:100%;margin:0;box-sizing:border-box}
+.set-rail{display:none}
+html.side-icons .set-search{display:none}
+html.side-icons .set-rail{display:block}
+.set-found .sec{margin:12px 0 4px;padding:0}
+.set-found ul{list-style:none;margin:0 -8px;padding:0}
+.set-found a{display:block;padding:4px 8px;border-radius:var(--radius-md);color:var(--fg)}
+.set-found a:hover{background:var(--neutral);text-decoration:none}
+.set-found li .small{display:block;font-size:12px;line-height:16px}
+.set-found a.all{margin:4px -8px 0;color:var(--selected-fg,var(--brand))}
+.side.finding [role=group]{display:none}
+.set-page-search input{flex:1 1 280px;max-width:480px;margin:0}
+/* (the page of the results has a box of its own where the sidebar's is not in sight: the rail, and the menu of a phone) */
+@media (min-width:901px){html:not(.side-icons) .set-page-search{display:none}}
+.set-results li{padding:8px 0;border-bottom:1px solid var(--border)}
+/* the setting a result opened at, its label clear of the top bar */
+[id^=setting-]{scroll-margin-top:120px}
+.set-here{outline:2px solid var(--focus);outline-offset:2px;border-radius:var(--radius-sm)}
 """
 
 SETTINGS_JS = r"""
@@ -54,11 +75,61 @@ SETTINGS_JS = r"""
     });
     addEventListener("pagehide", () => keep(nav.dataset.list + ".find", from ? box.value.trim() : ""));
   }
+  const search = side && side.querySelector(".set-search");
+  if (search) searching(search);
+  // a result opens at a setting: the keyboard is on it (in its form, or its row for whoever only reads it)
+  function openAt() {
+    const id = decodeURIComponent(location.hash.slice(1)), at = id.startsWith("setting-") && document.getElementById(id);
+    if (!at) return;
+    for (let d = at.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+    const takes = "input:not([type=hidden]):not(:disabled),select,textarea,button", field = at.matches(takes) ? at :
+      at.matches("fieldset") && at.querySelector(takes) || at;
+    if (field === at && !at.matches(takes)) at.tabIndex = -1;
+    document.querySelectorAll(".set-here").forEach((x) => x.classList.remove("set-here"));
+    at.classList.add("set-here");
+    field.focus({ preventScroll: true });
+    at.scrollIntoView({ block: "center" });
+    field.addEventListener("blur", () => at.classList.remove("set-here"), { once: true });
+  }
+  addEventListener("hashchange", openAt);
+  openAt();
   cols.forEach(([col, name, lit]) => {
     col.scrollTop = Number(kept(name)) || 0;
     window.NovaInSight(col, col.querySelector(lit), col === nav ? 64 : 0);
     // (a column that is folded, or a menu that is shut, has no place to keep)
     addEventListener("pagehide", () => { if (col.scrollHeight > col.clientHeight && col.clientHeight) keep(name, String(Math.round(col.scrollTop))); });
   });
+  function searching(form) {
+    const box = form.querySelector("input"), menu = form.querySelector(".set-found"), links = () => [...menu.querySelectorAll("a")];
+    let timer = 0, asked = 0;
+    const show = (html) => { menu.innerHTML = html; menu.hidden = !html; side.classList.toggle("finding", !!html); };
+    const close = () => { clearTimeout(timer); asked++; show(""); };
+    async function look() {
+      const q = box.value.trim(), n = ++asked;
+      if (!q) { show(""); return; }
+      let text = "";
+      try {
+        const r = await fetch("/settings/search?part=1&q=" + encodeURIComponent(q), { credentials: "same-origin" });
+        if (r.ok) text = await r.text();
+      } catch (_) { /* Enter still searches */ }
+      if (n === asked) show(text);   // the server's own markup: what is in it escaped
+    }
+    box.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(look, 150); });
+    form.addEventListener("keydown", (ev) => {
+      if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.isComposing) return;
+      const all = links(), at = all.indexOf(ev.target);
+      if (ev.key === "Escape" && (box.value || !menu.hidden)) { box.value = ""; close(); box.focus(); }
+      else if (ev.key === "ArrowDown" && all[at + 1]) all[at + 1].focus();
+      else if (ev.key === "ArrowUp" && at >= 0) (all[at - 1] || box).focus();
+      else return;
+      ev.preventDefault();
+    });
+    menu.addEventListener("click", (ev) => {   // (one on this very page: nothing is loaded, so the list comes back here)
+      const a = ev.target.closest("a");
+      if (!a || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+      if (a.pathname + a.hash === location.pathname + location.hash) setTimeout(openAt);
+      box.value = ""; close();
+    });
+  }
 })();
 """
