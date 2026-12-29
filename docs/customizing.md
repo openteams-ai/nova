@@ -949,7 +949,7 @@ say, whatever it is ([Records of any type](overlays.md#records-of-any-type-recor
 
 Widget kinds are `count`, `table`, `list`, `board`, `chart`, `line`, `tree`, `timeline`, `calendar` and `links`. A chart with
 `"stack": true` is one bar split into its groups (a progress bar); a widget's `empty` is what it says with nothing to
-show, its `add` offers a create of that type naming the viewed record, and a timeline's `progress` says how much under
+show, its `add` ends it in a box that adds a record of that type by its title, and a timeline's `progress` says how much under
 each bar is done (see [Views](overlays.md#views)).
 
 ### Filtering and sorting a list

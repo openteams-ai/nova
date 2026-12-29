@@ -113,9 +113,9 @@ Other widgets, each shown as the widget object only::
       "add": "Task", "empty": "No tasks yet."
     }
 
-``columns`` are lined up on the right of each row, under their names (a state as its lozenge); ``add`` gives "Add a task":
-that type's create screen, its ``via`` field naming the viewed record; ``empty`` is what a widget with nothing to show
-says (else "Nothing yet.")::
+``columns`` are lined up on the right of each row, under their names (a state as its lozenge); ``add`` is a box at the end
+of the list, a section or a column that takes a title and Enter (``nova/web/add_here.py``), the viewed record named by the
+``via`` field, else where the new one is kept; ``empty`` is what a widget with nothing to show says (else "Nothing yet.")::
 
     {
       "kind": "timeline", "type": "Milestone", "start": "starts", "end": "due",
@@ -280,11 +280,11 @@ KINDS = {
     "count": {"label": "Number", "about": "How many records or items match, or a total of their values",
               "sources": SOURCES, "options": ["filter", "rows", "measure"], "size": [3, 2]},
     "table": {"label": "Table", "about": "Rows with the columns you choose", "sources": SOURCES,
-              "options": ["filter", "columns", "edit", "sort", "limit"], "size": [12, 4]},
+              "options": ["filter", "columns", "edit", "add", "sort", "limit"], "size": [12, 4]},
     "list": {"label": "List", "about": "A short list: each row's first column, the others beside it",
-             "sources": SOURCES, "options": ["filter", "columns", "edit", "sort", "limit"], "size": [6, 4]},
+             "sources": SOURCES, "options": ["filter", "columns", "edit", "add", "sort", "limit"], "size": [6, 4]},
     "board": {"label": "Board", "about": "A column per value, with a card per row", "sources": ("items", "runs", "records"),
-              "options": ["filter", "group_by", "lanes", "columns", "limit"], "size": [12, 5]},
+              "options": ["filter", "group_by", "lanes", "columns", "add", "limit"], "size": [12, 5]},
     "chart": {"label": "Bar chart", "about": "How many rows have each value, or a total for each", "sources": SOURCES,
               "options": ["filter", "rows", "group_by", "measure"], "size": [6, 4]},
     "line": {"label": "Line chart", "about": "A number by month, quarter or year", "sources": ("records", "signatures"),
@@ -295,7 +295,7 @@ KINDS = {
                 "day of a window", "sources": ("records",), "options": ["filter", "measure", "group_by"],
                 "size": [12, 4], "palette": False},
     "tree": {"label": "Tree", "about": "Records of a type with a parent, as an outline", "sources": ("records",),
-             "options": ["filter", "columns", "limit"], "size": [6, 5]},
+             "options": ["filter", "columns", "add", "limit"], "size": [6, 5]},
     "timeline": {"label": "Timeline", "about": "Records as bars from one date to another, in bands, with a line for today",
                  "sources": ("records",), "options": ["filter", "group_by", "start", "end", "limit"], "size": [12, 5]},
     "calendar": {"label": "Calendar", "about": "Records on the day a date of theirs falls on, a month at a time",
@@ -539,16 +539,16 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
 
 
 def _add_empty_progress(w: dict, kind: str, src, via, where: str, problems: list[str]):
-    """A widget's ``add`` (the type of record it offers to add, its ``via`` field naming the viewed record), its
+    """A widget's ``add`` (the type of record it offers to add: the viewed record is named by its ``via`` field, else is where
+    it is kept), its
     ``empty`` (what it says when it shows nothing) and a timeline's ``progress`` (how much of what is under each bar is
     done), as written; ``catalog.check_view`` resolves the types and fields."""
     add = w.get("add")
     if add is not None and (not isinstance(add, str) or not add):
         problems.append(f"{where}: add is the record type it offers to add (\"add\": \"Task\")")
         add = None
-    elif add is not None and not via:
-        problems.append(f"{where}: add is for a widget of records with via: the new record's via field names the "
-                        f"record the view is of")
+    elif add is not None and (src != "records" or kind not in ("table", "list", "board", "tree")):
+        problems.append(f"{where}: add is for a table, a list, a board or a tree of records")
         add = None
     empty = w.get("empty")
     if empty is not None and (not isinstance(empty, str) or not empty.strip()):

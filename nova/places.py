@@ -231,6 +231,15 @@ def may_hold(place_type, rt) -> bool:
     return bool(rt.owner) and any(place_type.is_a(x) for x in rt.owner["target"])
 
 
+def home_field(rt, place_type) -> dict | None:
+    """The field that says a new record of ``rt`` is kept in a record of ``place_type``: its owner, where that type may own one, else
+    its parent. None: it is kept in no such record."""
+    if may_hold(place_type, rt):
+        return rt.field(rt.owner["field"])
+    up = rt.field(rt.parent) if rt.parent else None
+    return up if up and any(place_type.is_a(x) for x in up.get("target") or ()) else None
+
+
 def not_a_place(rt, name: str) -> str:
     """The words for a place whose type never holds a record of ``rt`` (``may_hold``). ``name``: what the place is called."""
     return f"{name} is not a place {schema.a_an(schema.mid_sentence(rt.label))} may be kept in."

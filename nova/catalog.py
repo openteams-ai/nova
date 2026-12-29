@@ -22,7 +22,7 @@ import threading
 from . import acting
 from . import any_record
 from . import definitions, drawings, gates, hooks, ids, remarks
-from . import defaults, expr, schema
+from . import defaults, expr, places, schema
 from . import reach as reachmod
 from . import screens as screensmod
 from . import type_changes
@@ -2186,6 +2186,9 @@ class CatalogMixin:
                         why = views_query.via_problem(self.record_type, at, w["via"], v.of)
                         if why:
                             problems.append(f"{where}: add: {why}")
+                    elif v.of in types and not places.home_field(at, self.record_type(v.of)):
+                        problems.append(f"{where}: add: {schema.a_an(schema.mid_sentence(at.label))} is not kept in "
+                                        f"{schema.a_an(schema.mid_sentence(self.record_type(v.of).label))}: say with via which of its fields names it")
                 if rt and w["kind"] in ("board", "timeline") and w["group_by"] and w["group_by"].split(".")[0] in names:
                     try:
                         if views_query.resolve(self.record_type, rt, w["group_by"]).hop:

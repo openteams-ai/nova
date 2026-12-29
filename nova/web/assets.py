@@ -4055,14 +4055,17 @@ function boards(modal) {
     const doc = new DOMParser().parseFromString(text, "text/html");
     const fresh = doc.querySelectorAll("main .board"), mine = document.querySelectorAll("main .board");
     if (fresh.length !== mine.length) return false;
+    const typed = window.PH.keepTyped();
     mine.forEach((b, i) => {
       const at = b.scrollLeft, now = document.adoptNode(fresh[i]);
       b.replaceWith(now);
       now.scrollLeft = at;  // a wide board stays where it was scrolled to
     });
+    typed();
     return true;
   }
   const restOf = (col) => col.querySelector(":scope > .col-rest");  // "25 of 102 shown.", under a cut column's last card
+  const endOf = (col) => restOf(col) || col.querySelector(":scope > .aip");  // what stays below the cards
   function count(col, by, inHead) {  // a column with a limit says "4 of 3" and that it is over, as the server does; a card still goes in
     const key = col && col.dataset.col, lanes = col && col.closest(".lanes");
     if (!inHead && key && lanes) {  // with lanes the limit is the head's, over every lane
@@ -4089,7 +4092,7 @@ function boards(modal) {
     if (m.how === "screen") { modal.open(m.href, m.label, here); return; }
     const from = card.parentNode, next = card.nextSibling, target = colOf(card, to);
     const cols = colsOf(card), home = cols.find((c) => c.contains(card));
-    if (target) { target.insertBefore(card, restOf(target)); count(target, 1); count(home, -1); }
+    if (target) { target.insertBefore(card, endOf(target)); count(target, 1); count(home, -1); }
     card.classList.add("pending"); card.setAttribute("aria-busy", "true");
     live.textContent = "Moving…";
     const stay = () => {
@@ -4269,7 +4272,9 @@ function ranked(modal) {
     const doc = new DOMParser().parseFromString(text, "text/html");
     const fresh = doc.querySelectorAll("main [data-ranked]"), mine = document.querySelectorAll("main [data-ranked]");
     if (fresh.length !== mine.length) return false;
+    const typed = window.PH.keepTyped();
     mine.forEach((b, i) => b.replaceWith(document.adoptNode(fresh[i])));
+    typed();
     return true;
   }
   async function place(card, w, viaKeys) {
@@ -4279,7 +4284,7 @@ function ranked(modal) {
     if (w.slot.contains(card) && all[all.indexOf(card) + 1] === (w.next || undefined)) return;  // where it is
     const from = card.parentNode, next = card.nextSibling;
     const host = w.slot.querySelector("[data-items]") || w.slot;
-    host.insertBefore(card, w.next || host.querySelector(":scope > .col-rest"));
+    host.insertBefore(card, w.next || host.querySelector(":scope > .col-rest, :scope > .aip"));
     card.classList.add("pending"); card.setAttribute("aria-busy", "true");
     live.textContent = "Placing…";
     const data = new URLSearchParams();
@@ -7013,7 +7018,7 @@ function dashEditor(root) {
       const allowed = spec.kinds[v].sources;
       if (allowed.length && !allowed.includes(src(w) || "records")) w.source = allowed[0];
       if (v === "links") for (const k of ["source", "type", "workflow", "role", "status", "where", "filter", "columns", "group_by", "lanes", "sort", "descending", "limit", "rows", "measure", "x", "series", "start", "end", "date"]) delete w[k];
-      for (const k of ["group_by", "lanes", "columns", "edit", "sort", "limit", "rows", "measure", "x", "series", "start", "end", "date"]) if (!has(w, k)) delete w[k];
+      for (const k of ["group_by", "lanes", "columns", "edit", "add", "sort", "limit", "rows", "measure", "x", "series", "start", "end", "date"]) if (!has(w, k)) delete w[k];
       if (!has(w, "sort")) delete w.descending;
       if (w.kind !== "board") delete w.column;  // a board's own columns (written in the text) go with it
       if (w.kind === "board" && w.group_by && (bucketOf(w.group_by) || !fieldBy(w, w.group_by))) delete w.group_by;
@@ -7023,7 +7028,7 @@ function dashEditor(root) {
     if (w.kind === "links") return linksPanel(w);
     if (ks.sources.length > 1) {
       panel.append(field("Shows", select_(ks.sources.map((k) => [k, spec.sources[k]]), s, (v) => {
-        for (const k of ["type", "workflow", "role", "status", "where", "filter", "columns", "edit", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end", "date"]) delete w[k];
+        for (const k of ["type", "workflow", "role", "status", "where", "filter", "columns", "edit", "add", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end", "date"]) delete w[k];
         w.source = v === "records" ? undefined : v;
         if (v === "records") delete w.source;
         defaults(w); changed(); drawCanvas(); drawPanel();
@@ -7031,7 +7036,7 @@ function dashEditor(root) {
     }
     if (s === "records") {
       panel.append(field("Record type", select_(typesFor(w).map((t) => [t.id, t.label]), w.type, (v) => {
-        for (const k of ["where", "filter", "columns", "edit", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end", "date"]) delete w[k];
+        for (const k of ["where", "filter", "columns", "edit", "add", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end", "date"]) delete w[k];
         w.type = v; defaults(w); changed(); drawCanvas(); drawPanel();
       }, w.type ? undefined : "Choose a type")));
       const tables = (typeOf(w) || {}).tables || [];
@@ -7117,6 +7122,10 @@ function dashEditor(root) {
       el("label", { class: "radio dz-check" }, el("input", { type: "checkbox", id: "dz-edit", checked: !!w.edit,
         onchange: (ev) => set(w, "edit", ev.target.checked || undefined) }), "Change values in the list"),
       el("p", { class: "muted small" }, "By whoever may change them on the record's page. A status is changed by a move."));
+    if (has(w, "add") && s === "records" && (w.add || !(typeOf(w) || {}).kinds)) panel.append(  // (records of any type: which one is added is said in the text)
+      el("label", { class: "radio dz-check" }, el("input", { type: "checkbox", id: "dz-add", checked: !!w.add,
+        onchange: (ev) => set(w, "add", ev.target.checked ? w.type : undefined) }), "Add records here"),
+      el("p", { class: "muted small" }, "By typing a title at the end, for whoever may create one. If more is needed, only that is asked."));
     if (has(w, "sort")) {
       const fs = fieldsOf(w).filter((f) => f.sort ?? f.filter !== false);
       const box = el("div", { class: "dz-row" },
@@ -8492,6 +8501,10 @@ JS = JS + OUTLINE_JS
 from .in_place_assets import IN_PLACE_CSS, IN_PLACE_JS  # noqa: E402
 CSS = CSS + IN_PLACE_CSS
 JS = JS + IN_PLACE_JS
+
+from .add_here_assets import ADD_HERE_CSS, ADD_HERE_JS  # noqa: E402
+CSS = CSS + ADD_HERE_CSS
+JS = JS + ADD_HERE_JS
 
 # the settings' columns (``settings_pages.py``)
 from .settings_assets import SETTINGS_CSS, SETTINGS_JS  # noqa: E402
