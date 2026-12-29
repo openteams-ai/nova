@@ -34,7 +34,9 @@ import time
 
 import pytest
 
+import conftest
 from nova.web import assets
+from standin import NotInStandin
 
 
 def chrome_expected() -> bool:
@@ -50,6 +52,8 @@ def _unavailable(why: str):
 
 def find_chrome() -> str | None:
     """The headless Chrome to use (NOVA_TEST_CHROME first), or None; where one is expected and none is found, the test fails."""
+    if conftest.STANDIN:   # said also where there is no Chrome: the test would be skipped, and nobody told that it lacks the mark
+        raise NotInStandin("what a test with Chrome needs")
     named = os.environ.get("NOVA_TEST_CHROME")
     if named and not os.path.exists(named):
         pytest.fail(f"NOVA_TEST_CHROME names {named}, which is not there", pytrace=False)

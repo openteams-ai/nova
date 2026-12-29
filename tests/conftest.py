@@ -381,14 +381,14 @@ _OUTSIDE = re.compile(r"[\w.-]*chrom[\w.-]*|headless_shell|docker|helm", re.I)  
 def _told(event: str, args) -> None:
     """A process this one starts may open the database NOVA_DATABASE_NAME names: it is handed out before it starts. One
     whose environment does not name it (a sandbox block, a browser with one of its own) uses none."""
-    if event != "subprocess.Popen" or not _TEST:
+    if event != "subprocess.Popen":
         return
     program, argv, _, env = args
     if STANDIN:
         for part in (program, *(argv if isinstance(argv, (list, tuple)) else ())):   # (also one that another program starts)
             if _OUTSIDE.fullmatch(name := os.path.basename(str(part))):
-                raise standin.NotInStandin(f"what a test with {name} needs")
-    if _ASIDE in _TEST["used"]:
+                raise standin.NotInStandin(f"what a test with {name} needs")   # (also in a fixture of a whole file, before its first test)
+    if not _TEST or _ASIDE in _TEST["used"]:
         return
     env = os.environ if env is None else env
     if env.get("NOVA_DATABASE_NAME") == _ASIDE or (isinstance(argv, (list, tuple)) and _ASIDE in argv):

@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import chrome_helper
 import conftest
 import pymongo
 import pytest
@@ -128,6 +129,20 @@ def test_a_unit_test_starts_no_browser_docker_or_helm(monkeypatch):
             subprocess.run(["/opt/not-here/helm", "version"], check=False)
         with pytest.raises(standin.NotInStandin, match="what a test with chrome-headless-shell needs"):
             subprocess.run([sys.executable, "-c", "started by another program", "/opt/not-here/chrome-headless-shell"], check=False)
+    standin.NotInStandin.said.clear()
+
+
+def test_a_browser_is_refused_before_the_first_test_of_a_file_and_where_there_is_none(monkeypatch):
+    """A fixture of a whole file starts one before any test is under way, and a machine without one would only leave the test out."""
+    with monkeypatch.context() as m:
+        m.setattr(conftest, "STANDIN", standin.Client())
+        m.setattr(conftest, "_TEST", {})
+        with pytest.raises(standin.NotInStandin, match="what a test with chrome-headless-shell needs"):
+            subprocess.run(["/opt/not-here/chrome-headless-shell"], check=False)
+        m.setenv("PATH", "")
+        m.setenv("HOME", "/opt/not-here")
+        with pytest.raises(standin.NotInStandin, match="what a test with Chrome needs"):
+            chrome_helper.find_chrome()
     standin.NotInStandin.said.clear()
 
 
