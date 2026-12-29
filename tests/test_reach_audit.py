@@ -187,6 +187,9 @@ FUNCTIONS = {
                                                   "nothing of what it reads is said",
     ("nova/web/records_pages.py", "_record_moves"): "a card of a list or board already reached (search_records); the "
                                                    "raw copy is what the moves are worked out from, never shown",
+    ("nova/approved.py", "put"): "whether a record that Nova itself brings is there already; only the reference it was given comes back",
+    ("nova/specifications.py", "_give"): "Nova's own bookkeeping, as the hub: each space that names no specification is given the first one; "
+                                         "nothing is shown",
     ("nova/people.py", "_keep_member_record"): "Nova's own bookkeeping, as the hub: reads the member's record only to put it in step with "
                                               "their account; nothing is shown",
     ("nova/people.py", "sync_member_records"): "the same for every member, in one query: only ids come back",
