@@ -69,8 +69,9 @@ def site(monkeypatch):
 @pytest.fixture
 def dms(hub):
     tree_org(hub)
-    for wid in ("dms-page-changed", "dms-page-unreadable", "dms-check-page-now"):
+    for wid in ("dms-page-changed", "dms-page-unreadable"):
         give_workflow_to(hub, wid, "document-author")
+    assert hub.start_groups("dms-check-page-now") == ["document-author"]   # it came with the module: the overlay says nothing of this workflow
     return hub
 
 
