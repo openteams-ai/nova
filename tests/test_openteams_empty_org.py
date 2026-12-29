@@ -10,6 +10,7 @@ from test_sbir_empty_org import (  # noqa: F401 - the tests
     test_the_first_month_makes_both_spaces_and_a_plain_batch_document_for_the_one_lead,
     test_several_leads_and_none_named_by_the_setting_stops_the_clock_s_run_and_tells_the_owners,
     test_the_setting_names_the_one_of_several_leads_who_keeps_the_batch,
+    test_the_month_the_clock_opens_in_a_new_organization_is_its_first_owner_s,
     test_no_one_in_the_lead_group_stops_the_run_and_a_lead_added_later_opens_the_month,
     test_a_lead_who_starts_the_month_keeps_it_when_there_are_several_and_none_named,
     test_a_named_lead_who_is_not_in_the_group_is_no_lead,

@@ -639,6 +639,19 @@ class Viewer:
             self._by_event[etype] = classes, held
         return self._by_event[etype]
 
+    def _trigger_missing(self, ev: dict, data: dict) -> list[str]:
+        """The schemes the member lacks to be told what kept a workflow from starting on a record's event: the record's own,
+        and those of the inputs the record fills, in the version that did not start; ``[""]`` when that can't be read."""
+        try:
+            key = ("workflow", data["workflow"], data["version"])
+            if key not in self._wf:
+                self._wf[key] = self.hub.workflow(data["workflow"], data["version"])[0]
+            wf = self._wf[key]
+        except Exception:  # noqa: BLE001 - a version that is gone or unreadable: what it said is not shown
+            return [""]
+        own = self.hub.class_or_none(str(ev.get("subject") or "").split("/")[0])
+        return self.missing({*({own} if own else ()), *(c for cs in self.held(wf).values() for c in cs)})
+
     def held(self, wf: Workflow) -> dict[str, set[str]]:
         """``input_classes`` of the workflow, worked out once for this Viewer."""
         key = ("held", id(wf))
@@ -885,6 +898,12 @@ class Viewer:
                     kept := {n: m for n, cs in held.items() if (n in data or "refused" in data) and (m := self.missing(cs))}):
                 data = {**{k: v for k, v in data.items() if k not in kept and k != "refused"}, "hidden":
                         f"content needs access to: {', '.join(sorted({c for m in kept.values() for c in m}))}"}
+                ev = {**ev, "data": data}
+        elif action == "trigger.failed" and data.get("problems"):  # what the start form said of the record's values quotes them
+            if missing := self._trigger_missing(ev, data):
+                data = {**{k: v for k, v in data.items() if k != "problems"},
+                        "hidden": f"content needs access to: {', '.join(missing)}" if any(missing)
+                        else "content of a workflow whose version can't be read"}
                 ev = {**ev, "data": data}
         elif action in ("record.created", "record.updated"):
             rtype = (ev.get("subject") or "").split("/")[0]

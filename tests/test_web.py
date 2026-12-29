@@ -1389,7 +1389,7 @@ def test_a_kind_of_page_has_a_second_column_of_spaces_and_the_open_spaces_page_t
     # a page with pages under it is listed by its title, folded or not: only what is under it folds away
     how = pages["How we work"]
     folded = nav.split(f'<details data-id="Note/{how["id"]}"', 1)[1].split('</ul></details><details class="menu-pop ot-add">', 1)[0]
-    assert re.search(r'<summary class="ot-row">.*?<span class="ot-title">How we work</span>', folded, re.S)
+    assert re.search(r'<summary class="ot-row"[^>]*>.*?<span class="ot-title">How we work</span>', folded, re.S)
     assert title("Hand hygiene") in folded.split("</summary>", 1)[1]
     # the key comes before the title, as in the outline, so a page can still be told apart and found again; a space has none
     assert re.search(r'<span class="key">[A-Z]+-\d+</span> <span class="ot-title">How we work</span>', nav)
@@ -1433,9 +1433,9 @@ def test_start_work_picks_a_record_type_and_settings_live_in_the_organization_me
     assert 'href="/records/DocumentSpace"' in side                    # a module's shortcut is in the sidebar
     assert 'href="/start" data-modal accesskey="c"' in home
     code, page = call(server, "GET", "/settings", rana)
-    assert code == 200 and "Record types" in page and "Track" in page and 'class="admin-cards"' in page
+    assert code == 200 and "Record types" in page and "Track" in page and 'action="/settings/organization"' in page
     jo = call(server, "GET", "/settings", token(hub, "jo", by="jo"))[1]
-    assert "Record types" in jo and "/track" not in jo   # audit is for policy owners, in the ribbon and the cards
+    assert "Record types" in jo and "/track" not in jo   # audit is for policy owners
     reg = call(server, "GET", "/customers", token(hub, "jo"))[1]
     assert 'class="tabs form-tabs"' in reg                       # a screen in parts is tabs (the script shows one)
 
@@ -1623,15 +1623,20 @@ def test_short_choices_are_option_cards_and_a_yes_no_is_a_switch(hub):
     assert "label.radio:has(>input.opt-input:checked)" in css and "fieldset.options.decide label.radio{min-width:160px}" in css
 
 
-def _ribbon(page):
-    return page.split('<nav class="ribbon"')[1].split("</nav>")[0] if '<nav class="ribbon"' in page else None
+def _settings_column(page):
+    """The links of the settings, when the sidebar lists them; None when it lists the work."""
+    m = re.search(r'<aside class="side" id="side"><nav aria-label="Settings">(.*?)</nav>', page, re.S)
+    return m.group(1) if m else None
 
 
-def test_settings_are_a_screen_of_their_own_with_a_ribbon(hub, server):
-    """Settings change the whole screen: a slim bar with the way back to the work, and a ribbon, left, of every setup
-    item, the closest one lit. Work pages keep the work sidebar and have no ribbon."""
+def test_settings_pages_have_the_work_pages_shell_and_list_the_settings_in_its_sidebar(hub, server):
+    """A settings page is laid out as any other (one shell): the same top bar and a sidebar that folds, resizes and is a menu on
+    a phone. The sidebar lists the settings, the closest one lit, under the way back to the work. Work pages list the work."""
     rana = token(hub, "rana")
-    for path, lit in [("/settings", "/settings"), ("/team", "/team"), ("/team/new", "/team"), ("/team/jo", "/team"),
+    shell = ('<button type="button" class="menu-toggle"', 'class="avatar-menu organization-menu"', '<form class="search" action="/search"',
+             'href="/start" data-modal accesskey="c"', '<div class="shell', '<div class="col-resizer" data-col="side"',
+             '<button type="button" class="pane-toggle" data-col="side"', '<main id="main"')
+    for path, lit in [("/settings", "/settings"), ("/settings/organization", "/settings"), ("/team", "/team"), ("/team/new", "/team"), ("/team/jo", "/team"),
                       ("/modules", "/modules"), ("/workflows", "/workflows"), ("/workflows/workshop-customer-question", "/workflows"),
                       ("/define/types", "/define/types"), ("/define/types/Customer", "/define/types"),
                       ("/define/views", "/define/views"), ("/blocks", "/blocks"), ("/actions", "/actions"), ("/actions/new", "/actions"),
@@ -1639,30 +1644,32 @@ def test_settings_are_a_screen_of_their_own_with_a_ribbon(hub, server):
                       ("/track", "/track"), ("/access", "/access"), ("/outbox", "/outbox")]:
         code, page = call(server, "GET", path, rana)
         assert code == 200, (path, page[:300])
-        rib = _ribbon(page)
-        assert rib is not None and '<aside class="side"' not in page, path
-        assert rib.count('aria-current=page') == 1 and f'href="{lit}" aria-current=page' in rib, path
-        assert 'class="btn subtle back-to-work" href="/"' in page and "settings</span></a>" in page
-        assert "<main" in page and "data-modal" not in rib
+        side = _settings_column(page)
+        assert side is not None and page.count('<aside class="side"') == 1, path
+        assert side.count('aria-current="page"') == 1 and f'<a class="nav on" href="{lit}" aria-current="page"' in side, path
+        assert side.startswith('<a class="nav" href="/">') and side.split("</a>")[0].endswith("Back to work</span>"), path
+        assert all(part in page for part in shell), (path, [part for part in shell if part not in page])
+        assert "data-modal" not in side and "\x00" not in side
     pat = hub.records.search("Customer")[0]
     for path in ("/", "/records", f"/records/Customer/{pat['id']}", "/team/rana", "/me/settings"):
         code, page = call(server, "GET", path, rana)
-        assert code == 200 and '<aside class="side"' in page and _ribbon(page) is None, path
+        assert code == 200 and all(part in page for part in shell), path
+        assert '<aside class="side" id="side"><nav aria-label="Main">' in page and _settings_column(page) is None, path
     # a form opened in a dialog from a settings page still has its body to show
     assert "data-modal-body" in call(server, "GET", "/team/new", rana)[1]
 
 
-def test_the_ribbon_shows_a_member_only_what_they_may_use(hub, server):
+def test_the_settings_column_shows_a_member_only_what_they_may_use(hub, server):
     """A member who is not a policy owner sees the set up items, and no audit; the organization menu is small: the
-    organization, Settings and Home, the setup items being in the ribbon."""
+    organization, Settings and Home, the setup items being in the settings' own sidebar."""
     jo = token(hub, "jo")
     page = call(server, "GET", "/settings", jo)[1]
-    rib = _ribbon(page)
-    assert 'href="/team"' in rib and 'href="/define/types"' in rib and 'href="/workflows"' in rib
-    assert 'href="/track"' not in rib and 'href="/access"' not in rib   # Track and the access report: policy owners
-    sam = _ribbon(call(server, "GET", "/settings", token(hub, "sam"))[1])
+    side = _settings_column(page)
+    assert 'href="/team"' in side and 'href="/define/types"' in side and 'href="/workflows"' in side
+    assert 'href="/track"' not in side and 'href="/access"' not in side   # Track and the access report: policy owners
+    sam = _settings_column(call(server, "GET", "/settings", token(hub, "sam"))[1])
     assert 'href="/team"' in sam and "Audit" not in sam and 'href="/outbox"' not in sam
-    full = _ribbon(call(server, "GET", "/settings", token(hub, "rana"))[1])
+    full = _settings_column(call(server, "GET", "/settings", token(hub, "rana"))[1])
     assert 'href="/track"' in full and 'href="/access"' in full and "Audit" in full
     home = call(server, "GET", "/", jo)[1]
     menu = home.split('id="organization-menu"')[1].split("</div></div>")[0]
@@ -1679,15 +1686,38 @@ def test_the_older_address_of_the_organization_settings_page_goes_to_the_new_one
     assert exc.value.code == 303 and exc.value.headers["Location"] == "/settings/organization"
 
 
+def test_the_settings_open_on_the_organization_a_form_for_its_policy_owners_and_facts_for_everyone_else(hub, server):
+    """``/settings`` is the organization's page, and ``/settings/organization`` the same one. A policy owner has it in a form,
+    with the logo and the export; everyone else reads the same facts with no form, and what they send is refused."""
+    rana, jo = token(hub, "rana"), token(hub, "jo")
+    hub.set_organization(M(hub, "rana"), {"phone": "902-555-0100", "address": "1 Harbour St", "timezone": "America/Halifax",
+                                          "escalation_role": "workshop-manager", "shortcuts": ["Customer", "start:workshop-customer-question"]})
+    main = lambda page: html.unescape(page.split('<main id="main"', 1)[1])
+    start = hub.workflow("workshop-customer-question")[0].title
+    for path in ("/settings", "/settings/organization"):
+        own, read = (main(call(server, "GET", path, who)[1]) for who in (rana, jo))
+        for form in ("", "/logo", "/export"):
+            assert f'action="/settings/organization{form}"' in own, (path, form)
+        assert not re.search("<(form|input|select|textarea|button)", read), path
+        for fact in (hub.organization["name"], "902-555-0100", "1 Harbour St", "America/Halifax", "Word and Excel", "PIPEDA",
+                     "Who the organization is", "About this organization"):
+            assert fact in own and fact in read, (path, fact)
+        said = dict(re.findall(r'<tr><th scope="row">([^<]*)</th><td>([^<]*)</td></tr>', read.split('id="organization-facts"', 1)[1]))
+        assert said["Hears when work is stuck"] == next(r["name"] for r in hub.roles() if r["id"] == "workshop-manager")
+        assert said["Shortcuts"] == f"{hub.record_type('Customer').plural}, Start {start}" and said["Short code"] == hub.organization_code()
+        assert said["Longest one search may take"] == "2 seconds" and "Email" not in said   # what is not set has no row
+    before = hub.organization
+    for path, form in [("", {"name": "Taken over"}), ("", {"name": ""}), ("/logo", {"remove": "1"}), ("/logo", {}), ("/export", {})]:
+        assert call(server, "POST", f"/settings/organization{path}", jo, form=form)[0] == 403, (path, form)
+    assert hub.organization == before
+
+
 def test_a_policy_owner_changes_the_organization_on_its_settings_page(hub, server):
     """The organization's name, code, contact details, who hears when work is stuck and its shortcuts are a page in the
     settings for its policy owners; who the organization is (its law, where data stays) is shown and fixed."""
-    rana, jo = token(hub, "rana"), token(hub, "jo")
-    assert 'href="/settings/organization"' in _ribbon(call(server, "GET", "/settings", rana)[1])
-    assert 'href="/settings/organization"' not in _ribbon(call(server, "GET", "/settings", jo)[1])
-    assert call(server, "GET", "/settings/organization", jo)[0] == 403
+    rana = token(hub, "rana")
     page = html.unescape(call(server, "GET", "/settings/organization", rana)[1])
-    assert '<nav class="ribbon"' in page and "Who the organization is" in page and "PIPEDA" in page
+    assert _settings_column(page) and "Who the organization is" in page and "PIPEDA" in page
     assert 'name="data_residency"' not in page and 'name="privacy_law"' not in page
     form = {"name": "Fairhaven Repair Shop", "code": "HFH", "phone": "902-555-0100", "email": "front@example.org",
             "address": "1 Harbour St", "website": "https://example.org", "timezone": "America/Halifax",
@@ -2951,6 +2981,8 @@ def test_set_up_pages_a_member_may_not_change_are_marked_view_only(hub, server):
     assert 'href="/team"' in setup and 'href="/workflows"' not in setup
     assert 'href="/workflows"' in page.split("View only", 1)[1]
     owner = html.unescape(call(server, "GET", "/settings", token(hub, "rana"))[1])
+    for shown in (page, owner):   # the settings open on the organization: it is first for everyone, under the way back
+        assert re.findall('href="([^"]+)"', _settings_column(shown))[:3] == ["/", "/settings", "/team"]
     assert "View only" not in owner
 
 
@@ -3136,6 +3168,40 @@ def test_an_urgent_row_s_title_opens_the_record_its_work_is_on_and_does_not_name
     assert "Voltage 6.9 kPa" in head.split("u-value", 1)[1]  # the result its start named
 
 
+def _band(page):
+    """The Urgent band of a page, None when it has none."""
+    return page.split('class="urgent-band"', 1)[1].split("</section>", 1)[0] if 'class="urgent-band"' in page else None
+
+
+def test_urgent_shows_only_your_own_work_and_agrees_with_the_sidebar(hub, server):
+    """The red band is work the reader has or may take. Late work with a colleague is not in it, for someone in the
+    same group nor for whoever it was escalated to: the sidebar counts none, and one plain line under the band says how much is
+    late and with whom. The colleague who has it sees it in red, and no such line."""
+    eng = hub.engine
+    run, call_ = _critical_call_escalated(hub, times=1)
+    eng.claim(M(hub, "noor"), call_)
+    hub.db.items.set(call_, {"due_at": "2020-01-01T00:00:00Z"})  # past its time, on the wall clock too
+    hub.set_roles(M(hub, "rana"), "jo", [*M(hub, "jo")["roles"], eng.item(call_)["role"]])   # a colleague in the group
+    hub.approve_roles(M(hub, "amara"), "jo")
+    told = {m["id"] for m in hub.members("person") if m["status"] == "active" and any(
+        n["kind"] == "notice" and n.get("escalates") == call_ for n in eng.inbox(M(hub, m["id"])))}
+    assert told and "noor" not in told   # and whoever its lateness was escalated to
+
+    def side(page):
+        got = re.search(r'<span class="count urgent" title="(\d+) urgent">', page.split('class="side"', 1)[1].split("</nav>", 1)[0])
+        return int(got.group(1)) if got else 0
+
+    for who in sorted({"jo", *told}):
+        page = call(server, "GET", "/", token(hub, who))[1]
+        band = _band(page)
+        assert call_ not in (band or "") and side(page) == (band or "").count('class="u-row"'), who
+        line = page.split('class="section late-line"', 1)[1].split("</details>", 1)[0]
+        assert re.search(r"<summary>Late in your groups: \d+, with [^<]*Noor", line) and call_ in line, who
+    page = call(server, "GET", "/", token(hub, "noor"))[1]
+    assert call_ in _band(page) and side(page) == _band(page).count('class="u-row"') >= 1
+    assert "late-line" not in page.split('<main id="main"', 1)[1]
+
+
 def test_a_chart_shows_urgent_work_under_its_banner_at_every_width(hub, server):
     """The chart's urgent work sits directly under the banner in the page itself (no layout rule moves it down on a
     narrow screen), for anyone who may see the work, not only whom it was escalated to."""
@@ -3228,9 +3294,9 @@ def test_the_reassign_form_starts_on_nobody_and_refuses_a_post_that_chooses_no_o
 
 
 def test_an_urgent_row_takes_late_work_over_in_one_click_and_a_chart_row_names_only_the_work(hub, server):
-    """Late work someone still holds: whoever the escalation went to and who may take it over does so from the Urgent
-    row itself (the notice's own take-over, as on its page). On the customer's chart the row names the work, not the
-    customer again."""
+    """Late work someone still holds: whoever the escalation went to and who may take it over does so from the line of
+    late work under Urgent (the notice's own take-over, as on its page); it is not theirs, so it is not in the band. On
+    the customer's chart the row names the work, not the customer again."""
     from datetime import timedelta
     eng = hub.engine
     ref = _ellen(hub)
@@ -3249,8 +3315,10 @@ def test_an_urgent_row_takes_late_work_over_in_one_click_and_a_chart_row_names_o
     who = takers[0]
     (notice,) = [n for n in eng.inbox(who) if n["kind"] == "notice" and n.get("escalates") == call_]
     page = call(server, "GET", "/", token(hub, who["id"]))[1]
-    band = page.split('class="urgent-band"', 1)[1].split("</section>", 1)[0]
-    assert f'action="/items/{notice["id"]}/take-over"' in band and "Noor" in band
+    assert call_ not in (_band(page) or "")
+    line = page.split('class="section late-line"', 1)[1].split("</details>", 1)[0]
+    assert f'action="/items/{notice["id"]}/take-over"' in line
+    assert re.search(r"<summary>Late in your groups: 1, with Noor[^<]*</summary>", line)
     status, _ = call(server, "POST", f"/items/{notice['id']}/take-over", token(hub, who["id"]))
     assert status in (200, 303)
     assert eng.holder(eng.item(call_)) != "noor"

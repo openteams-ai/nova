@@ -260,4 +260,4 @@ also: Tapas puts all of this twin's apps in one namespace (`javo-apps`); the dat
 second network interface on the k3s container, where on AWS they are reached through a VPC; and the keyfile, the
 passwords and the single member are for a laptop.
 
-**A second policy owner.** The first owner holds only the director group and may approve alone: ask for the director group for another person on their page, then use "Approve alone, as the organization's owner" with a reason. `scripts/laptop-nova.sh owners recover --grant <member>` stays as the server holder's way when the owner is gone.
+**A second policy owner.** The first owner is in every group a person may be in, the director group among them, and may approve alone: ask for the director group for another person on their page, then use "Approve alone, as the organization's owner" with a reason. `scripts/laptop-nova.sh owners recover --grant <member>` stays as the server holder's way when the owner is gone.

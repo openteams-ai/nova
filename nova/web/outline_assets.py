@@ -51,6 +51,19 @@ color:var(--fg);text-decoration:none;outline:none}
 .ot-row .ot-lock{flex:none;margin-left:4px}
 .ot-n{flex:none;margin-left:auto;min-width:20px;padding:0 6px;box-sizing:border-box;border-radius:10px;background:var(--neutral);
 color:var(--subtle);font-size:11px;line-height:18px;font-weight:600;text-align:center}
+/* the buttons a row shows on hover lie over its end: every row keeps that much clear of its title all the time (by which
+   buttons it has: --ot-plus for the "+", --ot-move for that and those that move the row), so a title reads the same with
+   the pointer on it as without, and no row changes height under it. The room is an empty box at the end of the row, the
+   count beside it (it steps aside on hover); where a row is very narrow it takes no more than two fifths, so some of the
+   title is always left */
+.ot-node{--ot-plus:0px;--ot-move:0px}
+.ot-node:has(>.ot-add){--ot-plus:32px}
+.ot-node:has(>.ot-tools>*){--ot-move:62px}
+.ot-node:has(>.ot-tools>.ot-pick){--ot-move:84px}
+.ot-node:has(>.ot-tools>.ot-pick~.ot-away){--ot-move:114px}
+.ot-row::after{content:"";order:1;flex:none;margin-left:-4px;--room:min(max(var(--ot-plus),var(--ot-move)),40%);width:var(--room)}
+.ot-row:has(>.ot-n)::after{width:max(0px,var(--room) - 24px)}
+.ot-row>.ot-n{order:2}
 .ot-row .ot-dot+.ot-n,.ot-row .ot-name+.ot-n{margin-left:auto}
 .ot-row:has(.ot-dot,.ot-lock) .ot-n{margin-left:8px}.ot-row .ot-name+.ot-dot{margin-right:auto}
 .ot-empty{padding:6px 8px 6px 4px;color:var(--subtlest);font-size:13px;line-height:20px;font-style:italic}
@@ -71,7 +84,7 @@ color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--b
 .otree .ot-menu li{list-style:none}
 .otree .ot-menu a{display:block;padding:4px 8px;border-radius:var(--radius-sm);white-space:nowrap;color:var(--fg)}
 .otree .ot-menu a:hover{background:var(--neutral);text-decoration:none}
-@media (hover:none){.otree .ot-add{opacity:1}.otree .ot-row{padding-right:34px}}
+@media (hover:none){.otree .ot-add{opacity:1}}
 @media (max-width:640px){
   .ot-bar{padding-left:12px}.otree .ot-top{padding:4px}
   .ot-name{padding:3px 2px}
@@ -93,6 +106,12 @@ color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--b
 /* a column too narrow for a title and its key gives the room to the title (the tooltip keeps the key) */
 .otree.ot-nav{container-type:inline-size}
 @container (max-width:280px){.ot-nav .ot-name .key{display:none}}
+/* narrower still, the title comes before the buttons that move a row: with the pointer only the "+" shows (the row is still
+   dragged, and moved from its own page); the keyboard, and a selection under way, still show them */
+@container (max-width:240px){
+  .ot-nav .ot-row::after{--room:var(--ot-plus)}
+  .ot-nav:not(.ot-selecting) .ot-tools:not(:focus-within){opacity:0!important;pointer-events:none}
+}
 /* ---- a row dragged to another place (OUTLINE_JS): the grip shows on a row that may be moved; a place that takes it lights up,
    one that refuses it is dimmed (its reason is its tooltip and is said in the notice); the notice says what moved, with Undo */
 .ot-grip{flex:none;width:8px;height:14px;margin-left:-8px;opacity:0;cursor:grab;pointer-events:none;
@@ -131,7 +150,7 @@ dialog.ot-picker::backdrop{background:rgba(0,0,0,.35)}
 .ot-picker h2{margin:0 0 8px;font-size:16px;line-height:22px}.ot-picker input[type=search]{width:100%;box-sizing:border-box;margin:0 0 8px}
 .ot-picker select{width:100%;box-sizing:border-box}.ot-picker .ot-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
 .ot-note span.ot-line{display:block}
-@media (hover:none){.otree .ot-tools{opacity:1}.otree .ot-row{padding-right:90px}.ot-node:has(>.ot-tools>.ot-away)>details>.ot-row{padding-right:120px}}
+@media (hover:none){.otree .ot-tools{opacity:1}}
 .ot-still .ot-chev::before{transition:none}
 @media (prefers-reduced-motion:reduce){.ot-chev::before{transition:none}}
 """
@@ -220,9 +239,11 @@ OUTLINE_JS = r"""
       open().forEach((d) => { d.open = false; const s = d.querySelector("summary"); if (s) s.focus(); });
     });
   }
-  // ---- a row dragged to another place: a record is moved by dropping its row on a space or a folder (Hub.place: no new version).
-  // The server draws which rows may be moved (data-move, data-type) and which rows are places (data-place) with the types each
-  // refuses and why (data-refuses, from Places.problem); the page adds what the tree itself says (a place is never the row
+  // ---- a row dragged to another place: a record is moved by dropping its row on one that may hold it, a space, a folder or a record it
+  // may sit under (Hub.place: no new version).
+  // The server draws which rows may be moved (data-move, data-type) and which rows are places (data-place), with the types each
+  // takes (data-takes), those it refuses now and why (data-refuses, from Places.problem), and once on the tree the words for a
+  // place that never holds a type (data-not-a-place); the page adds what the tree itself says (a place is never the row
   // dragged or inside it). The drop is asked of the server, which checks again and answers in JSON: the path it is in now, or
   // why not. Another space asks first. After a move the tree is drawn again, and a notice says what moved, with Undo (a second move).
   let note = null, noteTimer = 0;
@@ -295,17 +316,21 @@ OUTLINE_JS = r"""
     const title = (el) => { const t = el.querySelector(".ot-title"); return t ? t.textContent.trim() : ""; };
     const placeOf = (src) => {   // the place a row is in now: the row of the place above it
       const up = src.closest("li.ot-node").parentElement.closest("li.ot-node");
-      const r = up && up.querySelector("[data-place]");
-      return r ? r.dataset.place : "";
+      const r = up && up.querySelector(".ot-row");   // its own row, the first in it: a row below it may be a place too
+      return (r && r.dataset.place) || "";
     };
     const pathOf = (r) => {   // a place as its path reads: Space › Folder › Folder
       const out = [];
       for (let li = r.closest("li.ot-node"); li; li = li.parentElement.closest("li.ot-node")) out.unshift(title(li.querySelector(".ot-row")));
       return out.join(" › ");
     };
+    const never = tree.dataset.notAPlace ? JSON.parse(tree.dataset.notAPlace) : {};
+    const takes = (src, place) => (place.dataset.takes || "").split(" ").includes(src.dataset.type);   // whether its type may ever hold it
+    const called = (place) => { const k = place.querySelector(".key"); return k ? k.textContent.trim() : title(place); };   // by its key, as the server names it
     function why(src, place) {   // why this place will not take the row ``src``, or ""
       const li = src.closest("li.ot-node");
       if (li && li.contains(place)) return "It cannot be put in itself or inside itself.";
+      if (!takes(src, place)) return (never[src.dataset.type] || "{place} does not take it.").replace("{place}", () => called(place));
       const refuses = place.dataset.refuses ? JSON.parse(place.dataset.refuses) : {};
       return refuses[src.dataset.type] || "";
     }
@@ -354,6 +379,10 @@ OUTLINE_JS = r"""
       });
       clearTimeout(hover);
     }
+    function reveal(t, to) {   // the place a row went to, open, with what it is in: a row that held nothing is drawn folded
+      const r = t && Array.from(t.querySelectorAll("[data-place]")).find((x) => x.dataset.place === to);
+      for (let d = r && r.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+    }
     async function move(refs, to) {   // each row moved and checked on its own (by the page, then by the server); what was refused is said
       const place = rows().find((r) => r.dataset.place === to);
       if (!place) return;
@@ -380,12 +409,14 @@ OUTLINE_JS = r"""
       picked.clear();
       if (!done.length) { if (refused.length) say(refused, true); return; }
       const fresh = await redraw(tree);
+      reveal(fresh, to);
       const lines = [done.length === 1 ? "Moved “" + (done[0].got.title || done[0].name) + "” to " + done[0].got.path + "."
                                        : "Moved " + done.length + " items to " + done[0].got.path + ".", ...refused];
       say(lines, refused.length > 0, async () => {
         const back = [], stuck = [];
         for (const d of done) { const r = await send(d.ref, d.got.from); if (r.ok) back.push(r); else stuck.push("“" + d.name + "” was not moved back: " + r.error); }
-        await redraw(fresh || tree);
+        const again = await redraw(fresh || tree);
+        done.forEach((d) => reveal(again, d.got.from));
         say([back.length === 1 ? "Moved “" + (back[0].title || done[0].name) + "” back to " + back[0].path + "."
                                : "Moved " + back.length + " items back.", ...stuck], stuck.length > 0);
       });
@@ -405,6 +436,7 @@ OUTLINE_JS = r"""
         const q = find.value.trim().toLowerCase();
         sel.textContent = "";
         rows().forEach((r) => {
+          if (!takes(src, r)) return;   // it can never go there: not in the list (one that refuses it for now is, with its reason)
           const o = document.createElement("option"), path = pathOf(r), no = why(src, r);
           if (q && !path.toLowerCase().includes(q)) return;
           o.value = r.dataset.place;

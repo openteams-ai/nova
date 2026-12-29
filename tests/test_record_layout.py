@@ -92,7 +92,7 @@ def test_the_strip_draws_the_stages_with_the_one_it_is_at_ringed_and_the_buttons
     now = strip.split('class="wfs-now"', 1)[1].split("</li>", 1)[0]
     assert 'aria-current="step"' in strip and "wfs-ring" in now and "Now: " in now
     review = item_of(strip, "Review")
-    assert f'<form method="post" action="/records/{ref}/move" class="inline">' in review  # the move's own button, on its stage
+    assert f'<form method="post" action="/records/{ref}/move" class="inline" data-quick>' in review  # the move's own button, on its stage
     assert 'name="to" value="review"' in review and ">Send for review" in review
     assert "Drop it" in strip.split('class="wfs-more"', 1)[1]  # a move to no stage shown has a group of its own
     assert f'href="/records/{ref}/workflow" data-modal>View workflow</a>' in strip

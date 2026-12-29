@@ -177,8 +177,8 @@ class Places:
         if place is None or pt is None or hub.deleted_mark(place):
             return "There is no such place."
         name = hub.key_of(ref) or hub.title(place) or ref
-        if rt is not None and rt.owner and not any(pt.is_a(x) for x in rt.owner["target"]):
-            return f"{name} is not a place {schema.a_an(schema.mid_sentence(rt.label))} may be kept in."
+        if rt is not None and rt.owner and not may_hold(pt, rt):
+            return not_a_place(rt, name)
         mine = f"{rec['resourceType']}/{rec['id']}" if rec and rec.get("id") and rec.get("resourceType") else None
         for src in (s for s in (source, mine) if s):
             if ref == src or src in self.chain(ref):
@@ -223,6 +223,37 @@ class Places:
         hub = self.hub
         who = hub.short_title(before) or "It"
         return f"{who} is kept in {hub.title(self.get(was)) or was}: it moves only within it."
+
+
+def may_hold(place_type, rt) -> bool:
+    """Whether a record of ``place_type`` may be the place a record of ``rt`` is kept in: one of the types that may own it, or a type
+    under one. The part of ``Places.problem`` that is the same for every record of the two types."""
+    return bool(rt.owner) and any(place_type.is_a(x) for x in rt.owner["target"])
+
+
+def not_a_place(rt, name: str) -> str:
+    """The words for a place whose type never holds a record of ``rt`` (``may_hold``). ``name``: what the place is called."""
+    return f"{name} is not a place {schema.a_an(schema.mid_sentence(rt.label))} may be kept in."
+
+
+def moves_by_place(hub, rt) -> bool:
+    """Whether a record of ``rt`` is moved to another place by ``Hub.place``: its owner and its parent are one place. It has both and is no
+    part of its owner, and its parent is its owner field itself, or names only types that may own it and kinds of folder, one of
+    them at least a type that may own it (every tree of folders, ``is_folder_tree``, and a type that sits under its own kind).
+    Read from the type; a type whose parent is not its owner is not one."""
+    if rt is None or not (rt.owner and rt.parent) or rt.part_of:
+        return False
+    if rt.parent == rt.owner["field"]:
+        return True
+    kinds = [hub.record_type(t) for t in hub.concrete((rt.field(rt.parent) or {}).get("target") or [])]
+    return all(k is not None and (may_hold(k, rt) or k.is_a("Folder")) for k in kinds) and any(may_hold(k, rt) for k in kinds)
+
+
+def kept_at(rt, rec: dict) -> str | None:
+    """Where a record is kept now, as its tree shows it: the record its parent names, else its owner. The two are one record or its
+    parent is empty (``Hub.owner_follows_parent``), unless a write gave it both and they differ."""
+    up = schema.ref_of(schema.first(rec, rt.parent)) if rt.parent else None
+    return up or (schema.ref_of(schema.first(rec, rt.owner["path"])) if rt.owner else None)
 
 
 def is_folder_tree(hub, rt) -> bool:

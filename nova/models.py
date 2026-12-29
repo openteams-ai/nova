@@ -19,8 +19,8 @@ and the organization names each such model, who runs it and where, and the agent
 provider whose key the server holds (Claude), by a second policy owner approving the agent's profile
 (:meth:`Hub.organization_hosted`; the profile's change is the reviewed decision). A model off the premises is refused
 unless both say so, for that agent; a profile naming one that is neither listed nor allowed to be asked for is refused
-when it is proposed. The profile form offers every model such a provider's own list names, and says why when it
-cannot be picked (:meth:`ModelGateway.offered`). Each call that sends a step off the premises is written on the track (``item.model_used``: the
+when it is proposed. The profile form offers the models the organization allows of those such a provider's own list
+names, and says why when none can be picked (:meth:`ModelGateway.offered`, ``nova/web/model_picks.py``). Each call that sends a step off the premises is written on the track (``item.model_used``: the
 model, who served it and where, the tokens it used, and the sizes in characters of the parts of what it was sent), so the
 organization can say what went where; a call to a model here is written the same way (``local``), with no residency to say.
 
@@ -1528,18 +1528,20 @@ class ModelGateway:
         self._asked[name] = (time.monotonic(), out)
         return out
 
-    def offered(self) -> dict:
-        """The models an agent's profile may be given now: ``{"models": [{spec, sees, label?, hosted?}], "unreached":
+    def offered(self, hosted_only: bool = False) -> dict:
+        """The models Nova can reach now, which its drop-downs are made from: ``{"models": [{spec, sees, label?, hosted?}], "unreached":
         {backend: why}, "hosted": [{backend, provider, why}]}``. ``sees`` says the model takes pictures (None: its
         server does not say). A server that does not answer offers nothing and says why; ``standin`` is always
         offered. What a server says is kept for ``OFFERED_FOR`` seconds, so a page is not held up asking.
 
         A hosted provider (Claude: its backend is ``external``) is asked only when the server allows models off the
-        premises and holds its key, and then every model its own list names is offered (``label``: its name for it),
+        premises and holds its key, and then every model its own list names is there (``label``: its name for it),
         each with ``hosted`` ({provider, region, agents}: the agents the organization lists it for, none for one it has not
-        yet listed; a person may ask for it, :meth:`hostable`). ``hosted`` says, for each such provider, why none
+        yet listed; a person may ask for it, :meth:`hostable`; an agent's profile form leaves it out). ``hosted`` says, for each such provider, why none
         is offered when none is (``why``), so a person is told, not left to wonder. A model off the premises behind
-        another server (an Ollama cloud model, a LiteLLM route) is offered only where the organization lists it."""
+        another server (an Ollama cloud model, a LiteLLM route) is offered only where the organization lists it.
+
+        ``hosted_only``: the hosted providers alone, so the servers here are not asked for a page that offers none of theirs."""
         listed: dict[str, dict] = {}
         for h in self.policy():   # a model may be in more than one entry, each for its own agents
             for spec in h["models"]:
@@ -1547,7 +1549,7 @@ class ModelGateway:
                 one["agents"] += [a for a in h["agents"] if a not in one["agents"]]
         models, unreached, hosted = [], {}, []
         for name, b in self.backends.items():
-            if not hasattr(b, "models"):
+            if not hasattr(b, "models") or (hosted_only and not getattr(b, "external", False)):
                 continue
             if getattr(b, "external", False):  # a provider off the premises: asked only when it may be used
                 provider = getattr(b, "provider", name.capitalize())

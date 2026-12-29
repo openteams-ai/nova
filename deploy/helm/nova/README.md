@@ -42,7 +42,7 @@ to sign in.
 
 **Who people are.** A person's first visit makes them a member, by their identity at Keycloak and never by a name or an
 email. Their name follows Keycloak, and so does their email if Keycloak has verified it. Someone switched off in Nova stays off.
-The one `owner` names is made a fresh install's first owner at their first visit. Until there is an owner nobody else gets
+The one `owner` names is made a fresh install's first owner at their first visit, in every group a person may be in. Until there is an owner nobody else gets
 in, so set it for a fresh install. Where the organization asks before joining, someone new waits on the Team page until a
 member admin adds them. In an organization that has people already, someone who signs in this way starts as a new member,
 without the groups or the history of the member they were. Whoever holds the server gives them their groups (`nova member
