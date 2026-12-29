@@ -128,12 +128,13 @@
       "32: the fill-in form is in words (a field's title, never its tag; what it holds or the template shows; where a value Nova filled",
       " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes."
     ],
-    "requires_core": "1.136",
+    "requires_core": "1.138",
     "id": "dms",
     "name": "Document control",
-    "version": "97",
+    "version": "98",
     "replaces": ["dms-review"],
     "changes": [
+      "98: a document or a package is not sent for review or approved while a tracked change an agent made is still open in its file (#491): the gate dms-agent-changes-settled on those ways out. The refusal says how many are open, and the record's page says how many and whose. A person's own open changes are shown and hold nothing back. A document already in review with one is returned, not approved. Work under way keeps the workflow it began on. No stored data changes. Needs core 1.138.",
       "97: who has a record (#553). Every record has an assignee now, and these name theirs by the field they had for it: a document, a template and a package their Owner, a watched page who looks after it, a training record who reads it. No stored data changes. Needs core 1.136.",
       "96: each state in which the work is finished says so (#602): Released, Superseded and Discarded of a document, Released and Withdrawn of a template and of a package, Removed of a folder, a training record that is read or withdrawn, and the ends of the module's other workflows. A released document that is revised is a draft again, and its work goes on as before. No move, right, work or stored data changes. Needs core 1.127.",
       "95: a revision opened by mistake can be dropped (#411). On the page of a draft of a document that was released, Drop this revision, for its owner and document controllers, asks why and puts the released revision back: its text, file and approval are as they were, the draft stays in the history, and the next revision takes the number this one had. The work on the draft ends, links made by hand since are as they were, and the new workflow dms-revision-dropped withdraws reading asked for it and pauses page watches made for it (the new action dms.close-dropped). Discard draft is no longer offered on such a draft, which it refused only after the reason was typed. No stored data changes. Needs core 1.125.",

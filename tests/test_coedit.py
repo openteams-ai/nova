@@ -15,7 +15,7 @@ import zipfile
 import pytest
 
 from conftest import M, make_doc, dms_org
-from dmslib import coedit as ce, collabora as cool, coolws, opened
+from dmslib import coedit as ce, collabora as cool, coolws, lib, opened
 from nova import office_write
 from nova.hub import Denied, Invalid, member_ref
 from nova.live import Live
@@ -187,6 +187,11 @@ def test_an_agent_replaces_words_as_a_tracked_change_and_the_version_is_its_own(
     assert "within two days" in re.search(r"<w:del\b.*?</w:del>", body, re.S).group(0)
     assert set(re.findall(r'w:author="([^"]*)"', body + doc["word/comments.xml"])) == {name}
     assert "The brief says same-day." in doc["word/comments.xml"]
+    # what an approval waits for (#491): the words that went, the words in their place and the words put in, each the agent's by its name here
+    rec = hub.read_record(M(hub, PERSON), ref)
+    assert lib.openchanges.changes_in(hub.db.get_file(rec["file"]["blob"])[0], "docx") == [name] * 3
+    with pytest.raises(Invalid, match="3 tracked changes an agent made are still open in its file"):
+        hub.update_record(M(hub, PERSON), ref, {"status": "review", "change_summary": "The day"})
     text = "".join(re.findall(r"<w:t[^>]*>([^<]*)</w:t>", re.sub(r"<w:del\b.*?</w:del>", "", body, flags=re.S)))
     assert "front desk (main)." in text and "approve each request the same day" in text
     # the version is the agent's, made in the mention's run, and the track names the mention on each step and on the save

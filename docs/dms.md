@@ -169,6 +169,7 @@ keeping it, a decline of the proposal, is not signed).
   is. What Collabora has saved but nobody has made a version of is made one before any move of the document (and the page asks
   Collabora to save first); a save that comes after the record locked is refused, and kept on the session and on the track
   (`office.save_refused`) so it can be found.
+  It is not sent for review while a tracked change an agent made is still open in it (see **No approval while an agent's change is open**).
 - **Comments in the file.** Anyone who opens a document to edit may add, answer, resolve and delete comments in Collabora
   itself, and a reader sees them; Collabora's CODE build has no comment-only mode, so a reader comments on the record
   (the editor page says so), whose own Comments section is unchanged. An `@` in a Collabora comment lists the record's
@@ -695,6 +696,28 @@ words. Collabora's own fill drops a comment marked inside a field it writes, so 
 that holds one and leaves the others to Collabora. Collabora, saving a file, also leaves only the first paragraph inside a
 field that holds several and puts the others after it, so a document with such a field has every field written by Nova. The words of a comment are escaped and never read as anything but words; the
 writers are in `lib/filecomments.py`.
+
+## No approval while an agent's change is open (version 97)
+
+An agent edits an open document as tracked changes, and a person accepts or rejects each. A document or a package is not sent for
+review, and not approved, while one is still open: "to move the document to in review: 2 tracked changes an agent made are still open
+in its file: a person has to accept or reject each of them first". For a package it is every document in it, and the words say in how
+many. A file in review is locked, so a document that got there with one open is returned to its author.
+
+- **It is a gate** (`dms-agent-changes-settled`, see [workflows.md](workflows.md#gates-what-has-to-hold-before-a-record-takes-a-way-out)),
+  on *Send for review* and *Approve* of `dms-document` and `dms-package`. It takes no settings and needs no person. It is for any record type: another
+  workflow whose records hold a Word file or an OpenDocument text names it on its own ways out.
+- **The record's page** has a card, **Open tracked changes**, with how many there are and whose. A package's lists its documents.
+- **A person's own** open changes are counted there and hold nothing back.
+- **Whose a change is** comes from the file, which keeps its author's name and not who they are in Nova. It is an agent's when an agent here has that
+  name, switched off or not. A person with the same name as an agent counts as the agent.
+- **What is read:** a Word file (its text, headers, footers and notes) and an OpenDocument text. A workbook and a presentation have no tracked change of
+  an agent: a cell an agent sets carries a comment instead, which holds nothing back.
+- **What the editor has saved** and is no version yet is what a move is judged by, since the move makes it one: changes settled on the
+  screen are settled. The card shows the version.
+- **A file that cannot be read** (damaged, locked with a password, too large) holds a move back only if an agent has written in it here.
+
+A template's workflow does not name the gate. The code is `lib/openchanges.py`.
 
 ## The office editor is part of this module (version 91)
 

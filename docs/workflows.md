@@ -481,7 +481,8 @@ definition (`/define/gates`; an overlay or a module ships its own as `gates/<id>
   `run.today` besides.
 - `message` is what whoever tries the move is told. Name no person and no value in it: it is the same for every reader.
 - What a condition cannot say is code: a module's gate, or an overlay's, names a function of its `GATES` in `code` in place of
-  `must`, and lists its `settings` ([overlays.md](overlays.md#a-modules-code-packpy)).
+  `must`, and lists its `settings` ([overlays.md](overlays.md#a-modules-code-packpy)). Document control brings one,
+  `dms-agent-changes-settled`: no tracked change an agent made is still open in the file ([dms.md](dms.md#no-approval-while-an-agents-change-is-open-version-95)).
 
 **What is checked when a workflow is proposed.** The gate exists and is for the workflow's record type. Its settings are complete
 and name what the workflow has: a field of the type, and the right kind of field, a group, a state, earlier work. A gate about a
