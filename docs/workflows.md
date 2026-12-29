@@ -487,6 +487,7 @@ it is in force, and when an overlay or module installs both.
 | the moves people make by hand (`lifecycle.transition`), and what each asks, requires or signs | the moves it makes: its edges |
 | where a record goes when its work is cancelled (`abandoned`) | |
 | words and a tone for a value the workflow has no state for (`lifecycle.labels`, `tones`) | |
+| which of its states are to do, in progress or done on a board of several types (`lifecycle.progress`), where it isn't plain | |
 
 ```json
 {

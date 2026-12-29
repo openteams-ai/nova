@@ -301,6 +301,8 @@ answer that becomes a record, an engine calling the API.
     # locked = ["final"]          # people change nothing but the state (its own workflow still writes it)
     # final = ["entered"]         # nothing changes it, no one (a workflow, an upgrade, a signature's move), and no move
                                   #   leaves it (``from = ["*"]`` does not match it); it is corrected by ``reverses``
+    # progress = { waiting = "todo" }   # the column of a board of several types a state is in (todo, doing, done), where
+                                  #   what it is otherwise is wrong: the first is to do, a finished, a final and the one in use are done, the rest are in progress
     # gone = ["discarded"]        # a record put aside: locked, no move leaves it, and it is left out of trees, outlines,
                                   #   the navigator and a package's contents and counts; it is still a record (it opens
                                   #   by its link, its history shows, nothing deletes it)
@@ -790,6 +792,19 @@ class RecordType:
         got = (self.base_map.get(name) or {}).get("fields") or []
         return self.field(got[0]) if got else None
 
+    def progress(self, st) -> str:
+        """How far the work on a record in state ``st`` is, a key of :data:`PROGRESS`: the column it is in on a board that holds
+        records of several types. What the type says for the state (``lifecycle.progress``). Else one in which the work is
+        finished (``lifecycle.terminal``), a final one, the one in use and one that puts the record aside are done; the one a record
+        starts in, and none yet, are to do; the rest are in progress."""
+        lc = self.lifecycle or {}
+        said = (lc.get("progress") or {}).get(st)
+        if said:
+            return said
+        if self.is_final(st) or st is not None and st in (lc.get("in_use"), *(lc.get("gone") or ()), *(lc.get("terminal") or ())):
+            return "done"
+        return "todo" if st in (None, "", lc.get("initial")) else "doing"
+
     def is_final(self, st) -> bool:
         """Whether a record in state ``st`` is final (``lifecycle.final``): nothing changes it or moves it again."""
         return st is not None and st in ((self.lifecycle or {}).get("final") or [])
@@ -804,6 +819,8 @@ RESERVED_SEGMENTS = frozenset({"new", "export", "edit", "move", "sign", "attach"
 
 
 # Every key each table of a record type may hold: anything else is a typo, said so rather than quietly ignored.
+PROGRESS = {"todo": "To do", "doing": "In progress", "done": "Done"}  # the columns of a board of records of any type, in order
+
 KEYS = {
     "": {"id", "label", "plural", "scheme", "subject", "strict", "object_references", "date", "flag", "flag_tones", "version", "alert", "active",
          "order",
@@ -818,7 +835,7 @@ KEYS = {
               "identifier", "agents", "people", "empty", "note", "key_code", "rank", "same", "default", "change_by",
               "back", "row_key", "office", "attach", "accept"},
     "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "gone", "abandoned", "in_use",
-                  "labels", "tones", "edit_by", "comment_by", "obsolete"},
+                  "labels", "tones", "progress", "edit_by", "comment_by", "obsolete"},
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
                    "check", "stamp", "today", "writes", "only_by", "drop"},
     "check": {"when", "must", "message", "code"},
@@ -1718,12 +1735,19 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
             if st != to and st in states and to in states and st not in final \
                     and not any(x["to"] == to and leaves({"final": final}, x, st) for x in trans):
                 trans.append(move_row([st], to, by="workflow", label=labels.get(to) or state_words(to), abandon=True))
+        progress = lc.get("progress") or {}  # the column of a board of several types each state is in, where the type says it
+        if not isinstance(progress, dict):
+            problems.append("lifecycle.progress: a table of state = " + " | ".join(PROGRESS))
+            progress = {}
+        problems += [f"lifecycle.progress: {st!r} is not one of its states" for st in progress if st not in states]
+        problems += [f"lifecycle.progress: {st} is {v!r}, not one of {', '.join(PROGRESS)}" for st, v in progress.items()
+                     if v not in PROGRESS]
         in_use = lc.get("in_use")  # the state people work from; while revised, the last such version stays shown
         if in_use is not None and in_use not in states:
             problems.append(f"lifecycle.in_use: {in_use!r} is not one of its states")
         revising = revising_states(states, trans, in_use, final)
         tones = _lifecycle_tones(lc.get("tones"), states, problems)
-        lc = {"field": lf, "path": (fd or {}).get("path", lf), "states": states, "initial": initial, "tones": tones,
+        lc = {"field": lf, "path": (fd or {}).get("path", lf), "states": states, "initial": initial, "tones": tones, "progress": dict(progress),
               "starts": list(starts), "transition": trans, "locked": locked, "final": final, "gone": gone,
               "abandoned": abandoned, "in_use": in_use, "revising": revising, "labels": labels,
               "edit_by": edit_by, "comment_by": comment_by, "obsolete": obsolete}
@@ -3657,7 +3681,7 @@ def _instead_of_merged(theirs: dict, mine: dict) -> dict:
     return out
 
 
-NARROWS_LIFECYCLE = ("transition", "abandoned")  # what a type under another says of its parent's lifecycle
+NARROWS_LIFECYCLE = ("transition", "abandoned", "progress")  # what a type under another says of its parent's lifecycle
 NARROWS_MOVE = ("label", "drop", "by", "from")  # what it says of one of its parent's moves
 
 
@@ -3770,6 +3794,8 @@ def _lifecycle_narrowed(parent: RecordType, theirs: dict, mine: dict) -> tuple[d
                     elif not derived:
                         rows[j] = None   # the move the parent makes from other states only is not this kind's
     out = {**theirs, "transition": [t for t in rows if t is not None]}
+    if "progress" in mine:  # its parent's, and these where it says otherwise
+        out["progress"] = {**(theirs.get("progress") or {}), **mine["progress"]} if isinstance(mine["progress"], dict) else mine["progress"]
     ab = mine.get("abandoned")
     if ab is not None:
         had = theirs.get("abandoned") if isinstance(theirs.get("abandoned"), dict) else {}

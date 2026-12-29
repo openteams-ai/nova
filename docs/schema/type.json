@@ -205,6 +205,16 @@
         "obsolete": {
           "type": "object"
         },
+        "progress": {
+          "type": "object",
+          "additionalProperties": {
+            "enum": [
+              "todo",
+              "doing",
+              "done"
+            ]
+          }
+        },
         "starts": {},
         "states": {
           "type": "array",

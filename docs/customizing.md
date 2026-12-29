@@ -692,7 +692,8 @@ its field's `tones` give it (`"tones": { "pass": "done", "fail": "attention" }`,
 and ended, as a lifecycle's `tones`), else as a state of that word reads (available is done, quarantined wants
 attention, a word Nova does not know is quiet), so a good value is never drawn as an alarm. A result's own words
 (critical, high; normal, low) keep the flag's alarm and its quiet, and so does free text written in a field that is
-not a choice (why a person must look). A lifecycle field takes its tones from `lifecycle.tones`, not here. A list of
+not a choice (why a person must look). A lifecycle field takes its tones from `lifecycle.tones`, not here (and `lifecycle.progress`
+says which column of a board of several types a state is in: [overlays.md](overlays.md#a-board-of-records-of-any-type)). A list of
 groups and people by id (who must read a document) says `"people": true`: each reads as the group's or the person's
 name. `"show": false` keeps a field off the record's page, and off what a signer is shown changed in it since the
 version in use (a workflow's own note, such as when a review was asked for); `"show": "record.status != 'withdrawn'"`

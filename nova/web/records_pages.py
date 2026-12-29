@@ -5156,10 +5156,13 @@ class RecordPages:
             return self._view_lanes(req, me, w, fallback, live=live)
         if w["kind"] == "board":
             groups, counts = w["groups"], w["counts"]
+            back = self.here(req)
+            if w.get("mixed"):  # records of several types: how far each is, and each card makes its own type's moves (``_card_type``)
+                cols = "".join(self._board_column(c, schema.PROGRESS.get, w, live, back, me) for c in viewmod.board_columns([], groups, counts))
+                return f"<div class='section'>{head}{self._quick_chips(req, w)}<div class='board'>{cols}</div></div>"
             moving = self._board_moves(me, w) if live else None
             srt = hub.record_type(w["type"]) if w["source"] == "records" and w.get("type") else None
             groups, counts = self._board_order(groups, counts, moving, w.get("reach"))
-            back = self.here(req)
             lifecycle = bool(srt and srt.lifecycle and w["group_by"] in (srt.lifecycle["path"],
                                                                          srt.lifecycle.get("field")))
             named = ((lambda k: (w.get("stage_words") or {}).get(k) or self._state_words(srt, k)) if lifecycle
@@ -5559,13 +5562,23 @@ class RecordPages:
         rest = " · ".join(said(c, x) for c, x in ((c, w["value"](r, c["path"])) for c in more) if x not in (None, ""))
         inner = (f'<div class="t">{self._key_tag(w, r)}{keep_dates(self._cell_words(first) or r.get("id", ""))}</div>'
                  + (f'<div class="about">{keep_dates(rest)}</div>' if rest else ""))
+        if moving and w.get("mixed"):
+            moving = self._card_type(me, r)
         if not moving:
             return self.board_card(inner, self._view_href(w, r), "", "", "", {}, "", {})
         ver = str((r.get("meta") or {}).get("versionId", ""))
         own = r.get("resourceType") or moving.id  # a board of an abstract type holds records of the types under it
+        moves, cols = self._record_moves(moving, r, me, back), None
+        if w.get("mixed"):  # the states of its own type it may go to in each column, in their order: a drop makes the first
+            cols = {c: [st for st in moves if moving.progress(st) == c] for c in schema.PROGRESS}
         return self.board_card(inner, self._view_href(w, r), "", f"{own}/{r['id']}", str(first or r["id"]),
-                               self._record_moves(moving, r, me, back), f"/records/{own}/{r['id']}/move",
-                               {"_version": ver, "_back": back, "_ask": "1"})
+                               moves, f"/records/{own}/{r['id']}/move",
+                               {"_version": ver, "_back": back, "_ask": "1"}, cols)
+
+    def _card_type(self, me, r):
+        """The type of a card on a board of records of any type, when it has states and the member may move its records; else None."""
+        rt = self.hub.record_type(r.get("resourceType") or "")
+        return rt if rt is not None and rt.lifecycle and self._may_write(me, rt.id) else None
 
     # ------------------------------------------------------------------------------------------ modules
     def page_modules(self, req, error=None):

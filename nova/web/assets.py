@@ -3983,9 +3983,15 @@ function boards(modal) {
   const movesOf = (card) => { try { return JSON.parse(card.dataset.moves || "{}"); } catch (e) { return {}; } };
   const colsOf = (card) => [...card.closest(".board").querySelectorAll(".col[data-col]")];
   // a column holds one state (data-col) or several (data-states); a card dropped on it goes to the first of them it may
-  const statesOf = (c) => { try { return c.dataset.states ? JSON.parse(c.dataset.states) : [c.dataset.col]; } catch (e) { return [c.dataset.col]; } };
-  const mayGo = (card, c) => statesOf(c).find((s) => Object.prototype.hasOwnProperty.call(movesOf(card), s));
-  const colOf = (card, to) => colsOf(card).find((c) => statesOf(c).includes(to));
+  // (on a board of several types a column's states are the card's own: data-cols, on the card)
+  const statesOf = (c, card) => {
+    try {
+      if (card.dataset.cols) return JSON.parse(card.dataset.cols)[c.dataset.col] || [];
+      return c.dataset.states ? JSON.parse(c.dataset.states) : [c.dataset.col];
+    } catch (e) { return [c.dataset.col]; }
+  };
+  const mayGo = (card, c) => statesOf(c, card).find((s) => Object.prototype.hasOwnProperty.call(movesOf(card), s));
+  const colOf = (card, to) => colsOf(card).find((c) => statesOf(c, card).includes(to));
   function mark(card, on) {
     const m = movesOf(card);
     colsOf(card).forEach((c) => {
@@ -6670,7 +6676,8 @@ function dashEditor(root) {
     if (typeOf(w) && !typesFor(w).includes(typeOf(w))) for (const k of ["type", "where", "filter", "columns", "sort"]) delete w[k];
     const t = cat.types.find((x) => (w.kind === "tree" ? x.tree : true)) || cat.types[0];
     if (kindOf(w).sources.length && !w.type && src(w) === "records" && t) w.type = t.id;
-    if ((w.kind === "board" || w.kind === "chart") && !w.group_by) {
+    if ((typeOf(w) || {}).kinds) { for (const k of ["group_by", "lanes", "column"]) delete w[k]; }  // a board of any type has its three columns
+    else if ((w.kind === "board" || w.kind === "chart") && !w.group_by) {
       const tt = typeOf(w);
       const f = src(w) === "records" ? (tt && (fieldBy(w, tt.lifecycle || "") || tt.fields.find((x) => x.choices.length)))
         : fieldsOf(w).find((x) => x.name === "status" || x.name === "role" || x.name === "by");
@@ -6948,7 +6955,7 @@ function dashEditor(root) {
     }
     if (has(w, "filter")) filterPanel(w);
     if (has(w, "measure") && s === "records" && !(typeOf(w) || {}).kinds) measurePanel(w);
-    if (has(w, "group_by")) {
+    if (has(w, "group_by") && !(typeOf(w) || {}).kinds) {  // (a board of any type has its three columns)
       const fs = fieldsOf(w).filter((f) => f.filter !== false);
       const far = w.kind === "chart" ? hopsOf(w) : [];  // a board's columns are its records' own values
       const opts = fs.map((f) => [colKey(w, f), f.label]).concat(far.map((h) => [h.name, h.label]));
@@ -6972,7 +6979,7 @@ function dashEditor(root) {
       }
       if (!dates.length) panel.append(el("small", { class: "help muted" }, "This type has no date for a timeline."));
     }
-    if (has(w, "lanes")) {  // a board's rows: a field as it is, other than the one that makes its columns
+    if (has(w, "lanes") && !(typeOf(w) || {}).kinds) {  // a board's rows: a field as it is, other than the one that makes its columns
       const lf = fieldsOf(w).filter((f) => f.filter !== false && !isDate(f) && colKey(w, f) !== w.group_by)
         .map((f) => [colKey(w, f), f.label]);
       const box = el("div", { class: "dz-row" }, select_(lf, w.lanes, (v) => set(w, "lanes", v || undefined, true), "No rows"));

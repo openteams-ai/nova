@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.122"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.123"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -168,6 +168,7 @@ CORE_CONTRACT = "1.122"  # 1.1: a decimal field (exact text) and a table field (
 # 1.120: a module, a connector and an overlay may ship ready-made prompts (#510): ``prompts/<id>.json`` (``id``, ``title``, ``summary``, ``argument``: ``name``, ``summary``, ``required``; ``prompt``: the words, with ``{name}`` where an argument goes), read, checked and put into force with the unit's other files (``Pack.prompts``, ``nova/prompts.py``, ``docs/schema/prompt.json``). A module's ids start with ``<module id>-``; an overlay's prompt of the same id replaces it. Its MCP server lists them (``prompts/list``) and fills one in (``prompts/get``); on ``all``, each under its server's name. A module that ships some says ``requires_core`` 1.117.
 # 1.121: a view's number, table or list may be of records of any type (``"type": "Record"``, #510): it reads what every record has (``title``, ``type``, ``state``, ``place``, ``key``, ``updated``: ``nova/any_record.py``), each record by its own type, and only those of the types its reader may read.
 # 1.122: a condition of a view's widget of records asks what is kept anywhere under a place, at any depth (``record.owned_by under 'WEB-1'``, ``record.place under of``, #510, #554): the field a type's owner is kept in, or ``place`` of a record of any type; ``Hub.places_under`` finds the places, through what the reader may open, and a widget whose place they don't have says so and gives no number. A view may be of a record of any type when a widget lists what is under it.
+# 1.123: a view's board may be of records of any type (``"type": "Record"``, #510): to do, in progress and done, each card in the column its own type puts its state in (``RecordType.progress``) and making its own type's moves; ``lifecycle.progress`` (``{state: "todo" | "doing" | "done"}``) says it where what the state is doesn't.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from nova import clock
+from nova import any_record, clock
 from nova import mcp
 from nova import views as viewmod
 from test_web import token  # noqa: F401
@@ -112,7 +112,7 @@ def test_a_row_says_its_type_once(yard):
 
 
 @pytest.mark.parametrize("widget, words", [
-    ({"kind": "chart", "group_by": "type"}, "a number, a table or a list: name one type for a chart"),
+    ({"kind": "chart", "group_by": "type"}, "name one type for a chart"),
     ({"columns": ["due"]}, "a record of any type has no column 'due' (its columns: title, type, state, place, updated)"),
     ({"sort": "state"}, "not ordered by 'state' (by: type, key, updated)"),
     ({"where": "record.due <= today"}, "a record of any type is asked by type, state, place, key, updated, not by 'due'"),
@@ -167,7 +167,7 @@ def test_the_view_editor_offers_any_type_of_record_and_keeps_its_condition_as_pi
     from nova.web.server import App
     one = next(t for t in App(hub, dev=False)._dashboard_catalog()["types"] if t["id"] == "Record")
     by = {f["name"]: f for f in one["fields"]}
-    assert one["kinds"] == ["count", "table", "list"] and by["type"]["labels"]["Fault"] == "Fault"
+    assert one["kinds"] == list(any_record.KINDS) and by["type"]["labels"]["Fault"] == "Fault"
     assert by["state"]["labels"]["checking"] == "Being checked" and not by["title"]["filter"]
     text = {"id": "x", "title": "X", "widget": [{"kind": "table", "type": "Record", "where": "record.type in ['Chore'] and record.updated >= today - 7d"}]}
     rules = viewmod.doc_of(json.dumps(text))["widget"][0]["filter"]["rules"]

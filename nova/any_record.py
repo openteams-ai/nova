@@ -48,10 +48,11 @@ FIELDS = (
      "column": True},
 )
 BY_NAME = {f["name"]: f for f in FIELDS}
-KINDS = ("count", "table", "list")
+KINDS = ("count", "table", "list", "board")
 COLUMNS = [{"label": f["label"], "path": f["name"]} for f in FIELDS if f["name"] in ("title", "type", "state")]  # with none named
 # what reads a type's own fields, and so asks for a type
-OWN = {"via": "via", "rows_of": "rows", "measure": "measure", "order": "order", "sections": "sections", "edit": "edit"}
+OWN = {"via": "via", "rows_of": "rows", "measure": "measure", "order": "order", "sections": "sections", "edit": "edit",
+       "group_by": "group_by", "lanes": "lanes", "board_columns": "column"}
 
 
 def is_any(w: dict) -> bool:
@@ -68,8 +69,9 @@ def problems(hub, w: dict, where: str, of: str | None = None) -> list[str]:
     """What is wrong with a widget of records of any type, in words (``catalog.check_view``). ``of``: the type its view is of."""
     out = []
     if w["kind"] not in KINDS:
-        out.append(f"{where}: a widget of records of any type ({schema.ROOT}) is a number, a table or a list: name one type for "
+        out.append(f"{where}: a widget of records of any type ({schema.ROOT}) is a number, a table, a list or a board: name one type for "
                    f"{schema.a_an(w['kind'])}")
+        return out
     out += [f"{where}: {k} reads the fields of one type, and this widget is of records of any type: name the type, or leave {k} out"
             for key, k in OWN.items() if w.get(key)]
     if w.get("every_kind"):
@@ -79,8 +81,15 @@ def problems(hub, w: dict, where: str, of: str | None = None) -> list[str]:
             out.append(f"{where}: a record of any type has no column {c['path']!r} (its columns: {_names('column')})")
     if w.get("sort") and not (BY_NAME.get(w["sort"]) or {}).get("sort"):
         out.append(f"{where}: records of any type are not ordered by {w['sort']!r} (by: {_names('sort')})")
+    for name, cond in [("where", w.get("where")), *((f"quick filter {i}: where", q["where"]) for i, q in enumerate(w.get("quick") or [], 1))]:
+        out += [f"{where}: {name}: {x}" for x in _asks(hub, cond, of)]
+    return out
+
+
+def _asks(hub, cond: str | None, of: str | None) -> list[str]:
+    """What is wrong with a condition over records of any type."""
     try:
-        node = expr.Parser(w["where"]).parse() if w.get("where") else None
+        node = expr.Parser(cond).parse() if cond else None
         if node is not None:
             why = under_problem(hub, None, node, of)
             if why:
@@ -89,8 +98,8 @@ def problems(hub, w: dict, where: str, of: str | None = None) -> list[str]:
     except expr.ExprError:
         pass  # said when the view is read
     except ValueError as exc:
-        out.append(f"{where}: where: {exc}")
-    return out
+        return [str(exc)]
+    return []
 
 
 def _known(hub, n) -> None:
@@ -186,6 +195,24 @@ def _places(hub, member: dict, fixed: dict, sym: str, right) -> frozenset[str]:
     return hub.place_names(member, refs)
 
 
+def _fixed(hub, ctx: dict | None) -> dict:
+    """What a condition reads beside a record: today and the organization's time zone, and what the view is of."""
+    from .views import scope
+    return {"today": hub.engine.now().date().isoformat(), "zone": hub.engine.zone(), **scope(ctx)}
+
+
+def _finder(hub, member: dict, ctx: dict | None):
+    """``asked``'s ``places`` for one viewer, each place walked once however often it is asked for."""
+    fixed, kept = _fixed(hub, ctx), {}
+
+    def places(sym: str, right) -> frozenset[str]:
+        at = sym, repr(right)
+        if at not in kept:
+            kept[at] = _places(hub, member, fixed, sym, right)
+        return kept[at]
+    return places
+
+
 def _is_time(x: str) -> bool:
     try:
         return bool(DAY.fullmatch(x) and datetime.fromisoformat(x))
@@ -217,13 +244,16 @@ def _paths(n) -> list[str]:
 class _Condition(query._Compiler):
     """A widget's condition for one viewer. A view is written once for everyone, so a type or a state the viewer doesn't read is
     no mistake of theirs, as it is in a search they typed: it finds nothing, and isn't said. ``("kept", names)``: the record names one
-    of them as the place it is kept in (None: it names none)."""
+    of them as the place it is kept in (None: it names none); ``("column", "done")``: it is in that column of a board."""
 
     def __init__(self, hub, member, q, kinds=()):
         super().__init__(hub, member, q)
+        self.stages: dict[tuple, list] = {}   # the types whose states are to do, and done, alike
         said: dict[str, list] = {}   # each way a type says it: most say it in the one field, so the database tries few
         for t in kinds:
             rt = hub.record_type(t)
+            if rt.lifecycle:
+                self.stages.setdefault(tuple(tuple(st for st in rt.states() if rt.progress(st) == c) for c in ("todo", "done")), []).append(t)
             f = rt.field(rt.owner["field"]) if rt.owner else None
             if f is not None and not self.columns(rt).hidden(f):
                 e = self.columns(rt).column(f)(f["path"])
@@ -231,7 +261,23 @@ class _Condition(query._Compiler):
         self.exprs["$place"] = {"$switch": {"branches": [{"case": {"$in": ["$type", ts]}, "then": e} for e, ts in said.values()],
                                             "default": None}} if said else None
 
+    def _column(self):
+        """The column of a board each record is in (``RecordType.progress``), by its own type and the state its page shows; None for one
+        whose type has no states."""
+        self.path(("path", "state", 0))
+        branches = []
+        for (todo, done), ts in self.stages.items():
+            mine = {"$in": ["$type", ts]}
+            branches += [{"case": {"$and": [mine, {"$in": ["$$st", list(done)]}]}, "then": "done"},
+                         {"case": {"$and": [mine, {"$in": ["$$st", [None, "", *todo]]}]}, "then": "todo"},
+                         {"case": mine, "then": "doing"}]
+        return {"$let": {"vars": {"st": {"$ifNull": [self.exprs["state"], None]}}, "in": {"$switch": {"branches": branches, "default": None}}}} \
+            if branches else None
+
     def rewrite(self, n):
+        if n[0] == "column":
+            self.exprs["$column"] = self._column()
+            return ("cmp", "==", ("path", "record.$column"), ("lit", n[1]))
         if n[0] != "kept":
             return super().rewrite(n)
         at = ("path", "record.$place")
@@ -248,16 +294,19 @@ class _Condition(query._Compiler):
 
 
 # ------------------------------------------------------------------------------------------------ its rows and its number
-def found(hub, member: dict, w: dict, ctx: dict | None, seen, *, limit: int | None) -> tuple[list[dict], int, str | None]:
+def found(hub, member: dict, w: dict, ctx: dict | None, seen, *, limit: int | None, column: str | None = None,
+          places=None) -> tuple[list[dict], int, str | None]:
     """The first ``limit`` records of the widget as the viewer may see them (None: all; 0: none, only their number), how many
-    there are, and why there are none when it can't be worked out."""
-    from .views import scope
+    there are, and why there are none when it can't be worked out. ``column``: those in that column of a board alone. ``places``:
+    what finds the places its condition names (``_finder``), when several of these ask for the same ones."""
     ctx = ctx or {}
-    fixed = {"today": hub.engine.now().date().isoformat(), "zone": hub.engine.zone(), **scope(ctx)}
+    fixed = _fixed(hub, ctx)
     q = query.Query("")
     try:
         if w.get("where"):
-            q.ast = asked(expr.Parser(w["where"]).parse(), fixed, partial(_places, hub, member, fixed))
+            q.ast = asked(expr.Parser(w["where"]).parse(), fixed, places or _finder(hub, member, ctx))
+        if column:
+            q.ast = ("and", ("column", column), q.ast) if q.ast else ("column", column)
         if w.get("sort"):
             q.order = [(w["sort"], bool(w.get("descending")), 0)]
         c = query.compile(hub, member, q, by=partial(_Condition, kinds=seen.kinds))
@@ -277,8 +326,8 @@ def found(hub, member: dict, w: dict, ctx: dict | None, seen, *, limit: int | No
                                              "default": None}}}
     at = {"match": match, "joins": c.joins, "as_seen": True, "aside": c.aside, "max_ms": hub.search_ms()}
     try:
-        total = hub.count_records(member, kin, **at)
-        rows = hub.search_records(member, kin, limit=limit, order=order, **at) if total and limit != 0 else []
+        rows = hub.search_records(member, kin, limit=limit, order=order, **at) if limit != 0 else []
+        total = len(rows) if limit is None or len(rows) < limit else hub.count_records(member, kin, **at)   # fewer than asked for: all of them
     except query.TooCostly as exc:
         return [], 0, (f"it took longer than {query.seconds(exc.max_ms or hub.search_ms())} to work out: ask for fewer types, or for what "
                        f"changed lately")
@@ -302,7 +351,7 @@ def _narrowed(hub, node, kinds) -> list[str]:
 def value(hub, member: dict, rows: list[dict]):
     """What a cell of ``rows`` says: ``value(row, name)``, each row read by its own type."""
     from .views import ref_words
-    in_use, reach, kept = hub.in_force_states(rows), hub.reach(member), {}
+    in_use, reach, kept, stops = hub.in_force_states(rows), hub.reach(member), {}, hub.stops_of(member, rows)
     hub.db.records.prefetch(ref for r in rows if (ref := hub.direct_owner(r)))
 
     def words(row: dict, name: str):
@@ -316,7 +365,11 @@ def value(hub, member: dict, rows: list[dict]):
         if name == "updated":
             return (row.get("meta") or {}).get("lastUpdated")
         if name == "state" and rt is not None and rt.lifecycle:
-            st = in_use.get(f"{rt.id}/{row.get('id')}") or schema.first(row, rt.lifecycle["path"])
+            ref = f"{rt.id}/{row.get('id')}"
+            s = stops.get(ref)
+            if s and (s["ended"] or ref not in in_use):  # its own work is at a stop its status has no value for: as its page says it
+                return hub.stop_words(hub.type_for(rt, row), s)
+            st = in_use.get(ref) or schema.first(row, rt.lifecycle["path"])
             return rt.state_label(st) if st else None
         if name == "place":
             ref = hub.direct_owner(row)
@@ -330,13 +383,35 @@ def value(hub, member: dict, rows: list[dict]):
 def compute(hub, member: dict, w: dict, ctx: dict | None, seen) -> dict:
     """The widget as it is drawn (``views.compute``): its rows, its number, and what each cell says."""
     from . import keep
-    w = {**w, "columns": [{**c, "label": BY_NAME[c["path"]]["label"] if c["path"] in BY_NAME and _unnamed(c) else c["label"]}
-                          for c in w["columns"]]}
+    if w["kind"] == "board":
+        return _board(hub, member, w, ctx, seen)
+    w = {**w, "columns": _headed(w["columns"])}
     rows, total, note = found(hub, member, w, ctx, seen, limit=0 if w["kind"] == "count" else w["limit"])
     said = value(hub, member, rows)
     rows = keep.framed_all(hub, member, rows)
     return {**w, "note": note, "total": total, "rows": rows, "value": said, **({"refused": True} if note else {}),
             "every_kind": all(c["path"] != "type" for c in w["columns"] or COLUMNS)}  # each row says its type, beside its name if in no column
+
+
+def _headed(columns: list[dict]) -> list[dict]:
+    return [{**c, "label": BY_NAME[c["path"]]["label"] if c["path"] in BY_NAME and _unnamed(c) else c["label"]} for c in columns]
+
+
+def _board(hub, member: dict, w: dict, ctx: dict | None, seen) -> dict:
+    """The widget as a board: a column for what is to do, in progress and done (``schema.PROGRESS``), each with the first ``limit`` of
+    the records whose own type puts their state there, and how many there are. A record of a type with no states is on none.
+    Each card says its type and its status, whatever other columns the widget names."""
+    from . import keep
+    said = _headed(w["columns"]) or COLUMNS
+    w = {**w, "columns": said + [c for c in COLUMNS if c["path"] in ("type", "state") and c["path"] not in {x["path"] for x in said}]}
+    places = _finder(hub, member, ctx)
+    got = {c: found(hub, member, w, ctx, seen, limit=w["limit"], column=c, places=places) for c in schema.PROGRESS}
+    note = next((n for _, _, n in got.values() if n), None)
+    rows = [r for some, _, _ in got.values() for r in some]
+    counts = {c: n for c, (_, n, _) in got.items()}
+    return {**w, "note": note, "total": sum(counts.values()), "value": value(hub, member, rows), "mixed": True, "every_kind": True,
+            "groups": {c: keep.framed_all(hub, member, some) for c, (some, _, _) in got.items()}, "counts": counts,
+            **({"refused": True} if note else {})}
 
 
 def _unnamed(c: dict) -> bool:
