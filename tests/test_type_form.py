@@ -114,9 +114,9 @@ def test_the_lifecycle_s_end_states_are_shown_as_final_and_written_nowhere(hub, 
     page = call(server, "GET", "/define/types/Job/edit", rana)[1]
     assert re.search(r'id="b-lc-final">End states: <b>done</b>\. No move leaves it', page)
     assert 'done (final)' in page and 'doing (final)' not in page
-    assert pages.end_states(["a", "b", "c"], [{"from": "a", "to": "b"}, {"from": ["b"], "to": "c"}]) == ["c"]
-    assert pages.end_states(["a", "b"], [{"to": "b"}]) == []                       # from any state: every one has a way out
-    assert pages.end_states(["a", "b", "c"], [{"from": ["a"], "to": "b"}], final=["c"]) == ["b", "c"]
+    assert pages.no_move_leaves(["a", "b", "c"], [{"from": "a", "to": "b"}, {"from": ["b"], "to": "c"}]) == ["c"]
+    assert pages.no_move_leaves(["a", "b"], [{"to": "b"}]) == []                       # from any state: every one has a way out
+    assert pages.no_move_leaves(["a", "b", "c"], [{"from": ["a"], "to": "b"}], final=["c"]) == ["b", "c"]
     form = _BuilderForm(page).pairs
     doc = _own(call(server, "POST", "/define/types/build", rana, form=form + [("op", "json")])[1])
     assert "final" not in doc["lifecycle"]

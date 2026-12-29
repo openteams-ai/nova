@@ -697,8 +697,8 @@ def _shape(start, states, edges):
 
 
 def test_the_main_course_does_not_turn_aside_to_an_end_a_record_is_put_aside_at():
-    """A state whose ways on are all offered always, but whose first leads only to a side end (tone ended), goes on
-    by the first way that leads to a proper end, though that one has a ``when``; a state that has only side ends
+    """A state whose ways on are all offered always, but whose first leads only to a side end (``aside``: the states its type
+    puts a record aside in, whatever their colour), goes on by the first way that leads to a proper end, though that one has a ``when``; a state that has only side ends
     keeps its first way, and a workflow with only side ends keeps every way (nova/states.py ``stage_path``)."""
     from nova.states import stage_path
     shape = _shape("received", [("received", "active"), ("sorting", "waiting"), ("repair", "attention"), ("scrapped", "ended"),
@@ -706,13 +706,15 @@ def test_the_main_course_does_not_turn_aside_to_an_end_a_record_is_put_aside_at(
                    [("sort", "received", "sorting", False), ("fix", "sorting", "repair", False), ("done", "sorting", "returned", True),
                     ("scrap", "repair", "scrapped", False), ("scrap-it", "sorting", "scrapped", True),
                     ("retry", "repair", "sorting", False), ("close", "returned", "closed", False)])
-    assert stage_path(shape) == ["received", "sorting", "returned", "closed"]         # not "repair", "scrapped"
-    assert stage_path(shape, "repair") == ["received", "sorting", "repair", "scrapped"]  # at repair, the only way on is where it goes
-    assert stage_path(shape, "scrapped") == ["received", "sorting", "scrapped"]
+    aside = ["scrapped"]
+    assert stage_path(shape, aside=aside) == ["received", "sorting", "returned", "closed"]         # not "repair", "scrapped"
+    assert stage_path(shape, "repair", aside) == ["received", "sorting", "repair", "scrapped"]  # at repair, the only way on is where it goes
+    assert stage_path(shape, "scrapped", aside) == ["received", "sorting", "scrapped"]
+    assert stage_path(shape) == ["received", "sorting", "repair", "scrapped"]                      # its colour alone says nothing
     # the same, but no end that is not a side one: the first way on is the course, as the author wrote it
     only = _shape("received", [("received", "active"), ("sorting", "waiting"), ("scrapped", "ended"), ("lost", "ended")],
                   [("sort", "received", "sorting", False), ("scrap", "sorting", "scrapped", False), ("lose", "sorting", "lost", False)])
-    assert stage_path(only) == ["received", "sorting", "scrapped"]
+    assert stage_path(only, aside=["scrapped", "lost"]) == ["received", "sorting", "scrapped"]
     # a way with no tone anywhere is as before: the first one that is always offered
     plain = _shape("a", [("a", None), ("b", None), ("c", None)], [("ab", "a", "b", False), ("ac", "a", "c", True)])
     assert stage_path(plain) == ["a", "b"]
@@ -849,7 +851,8 @@ to = "end"
     assert not passes_through(wf, "first")                       # where the record starts
     assert not passes_through(wf, "wait") and not passes_through(wf, "ask")     # a wait holds it, a person's task holds it
     assert not passes_through(wf, "after")                       # a person's task leads into it: that move is shown beside it
-    assert not passes_through(wf, "done")                        # an end
+    assert not passes_through(wf, "end")                         # no edge leaves it
+    assert passes_through(wf, "done")                            # an edge leaves it: its colour makes no end of it (#602)
 
 
 def test_a_type_with_no_workflow_has_no_state_it_passes_through():

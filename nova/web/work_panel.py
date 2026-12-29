@@ -56,16 +56,22 @@ class WorkPanel:
     def main_way(self, rt, shape: dict, at: str | None, offered=()) -> dict | None:
         """The one way out of ``at`` drawn as the main button (``states.main_way``: the one its author marks, or the only
         one that goes forward), the rest being outlined; None where several go forward and none is marked, as Nova does not
-        guess which is meant. A state the workflow gives no tone has the one its record's type gives it, and one that puts a
-        record aside (whatever tone it has there) leads nowhere forward."""
+        guess which is meant. None too where the work is finished (``RecordType.is_terminal``). A state the workflow gives no tone
+        has the one its record's type gives it. One that puts a record aside, whatever its tone, or ends it badly (tone ``ended``:
+        Not selected) is no way on."""
         lc = (rt.lifecycle if rt is not None else None) or {}
         tones, aside, edges = lc.get("tones") or {}, {*(lc.get("gone") or []), *self.UNDOING}, shape.get("edges") or []
         # (and an end every way to which undoes the record: "Withdraw", to Withdrawn after it was submitted)
         aside |= ({x["to"] for x in edges} - {x["from"] for x in edges}
                   - {x["to"] for x in edges if not self._undoing({"to": x["to"], "label": x.get("label") or ""})})
-        toned = [{**x, "tone": "ended" if x["id"] in aside else x.get("tone") or tones.get(x["id"])} for x in shape.get("states") or []]
-        return statesmod.main_way({**shape, "states": toned}, at, offered,
-                                  settled=lambda sid: rt is not None and self._state_tone(sid, rt) == "success")
+        toned, finished = [], set()
+        for x in shape.get("states") or []:
+            well = rt is not None and self._state_tone(x["id"], rt) == "success"
+            toned.append({**x, "tone": x.get("tone") or tones.get(x["id"]) or ("done" if well else None)})
+            if x.get("terminal") or rt is not None and rt.is_terminal(x["id"]):
+                finished.add(x["id"])
+        aside |= {x["id"] for x in toned if x["tone"] == "ended"}
+        return statesmod.main_way({**shape, "states": toned}, at, offered, finished=finished, aside=aside)
 
     def main_move(self, rt, st, here: str | None, moves: list[dict], offered=()) -> dict | None:
         """The one of a record's own ``moves`` (rows of its type's lifecycle that leave ``st``) drawn as the main button: the

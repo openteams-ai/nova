@@ -48,7 +48,7 @@ def _kind(pages, spaces: set[str], t: str, cache: dict) -> str:
 def _dot(pages, rec: dict, rt, stop: str | None = None, always: bool = False) -> str:
     """The state as a small coloured dot, its name in the tooltip and for screen readers (the words the record's own page
     gives it). Only where it helps: a record that is not yet what its readers may rely on. A type that says which state is
-    in use (``in_use``) shows every other state; any other type shows what is not settled (done). ``stop``: the lozenge of
+    in use (``in_use``) shows every other state; any other type shows those in which the work is not finished. ``stop``: the lozenge of
     a stop only the record's own run keeps (``RecordPages.stop_loz``), shown as its page shows it. ``always``: a package
     shows its own status whatever it is, the word its page shows."""
     if stop:
@@ -66,7 +66,7 @@ def _dot(pages, rec: dict, rt, stop: str | None = None, always: bool = False) ->
     elif live:
         if st in ([live] if isinstance(live, str) else live):
             return ""
-    elif pages._state_tone(st, rt) == "success":
+    elif rt.is_terminal(st):
         return ""
     loz = pages._state_loz(st, rt)
     m = re.search(r'class="loz ([a-z]+)">(.*?)</span>', loz, re.S)

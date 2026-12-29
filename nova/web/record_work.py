@@ -362,9 +362,9 @@ class RecordWork:
                 wait = self._open_wait(run, wf)
                 # the engine's words: "waiting: <a wait step>", "waiting until <when>", "waiting on 2 of 3"
                 what = item.get("waiting") or "waiting for the workflow to go on"
-                # a wait where the record has settled (in force, ended) holds nothing back: it says where the record is
+                # a wait where the work on the record is finished (in force) holds nothing back: it says where the record is
                 at = getattr(step, "at_state", None) if step else None
-                settled = bool(at) and rt is not None and self._state_tone(at, rt) in ("success", "removed")
+                settled = bool(at) and rt is not None and rt.is_terminal(at)
                 said = e(self._wait_says(what, settled))
                 waits.append(said if visible or not step else
                              '<span class="muted">Waiting at a step you may not see.</span>')
@@ -960,7 +960,8 @@ class RecordWork:
         shape, wf = self._stage_shape(rt)
         words = {x["id"]: x for x in shape["states"]}
         here = at if at in words else st if st in words else None
-        way = statesmod.way_taken(shape, here, been) if here else statesmod.stage_path(shape, here)
+        aside = (rt.lifecycle or {}).get("gone")   # where a record is put aside is no part of the main course
+        way = statesmod.way_taken(shape, here, been, aside) if here else statesmod.stage_path(shape, here, aside)
         if wf is not None and (shape := self._phased(rt, shape)):
             return self._phase_stages(rt, shape, way, here), here
         out = [self._state_stage(rt, words.get(sid) or {}, sid, st if sid == at else None) for sid in way

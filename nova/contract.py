@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.129"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.130"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -177,6 +177,7 @@ CORE_CONTRACT = "1.129"  # 1.1: a decimal field (exact text) and a table field (
 # 1.127: a state says that the work on its record is finished there (``terminal``, on a workflow's state and in a type's ``lifecycle``, #602): ``RecordType.is_terminal`` is the one answer. A new version of a workflow marks at least one state and every state nothing leads out of, and a type every state no move leaves; a state so marked holds no work for anyone; a type and its workflow agree. A version in force since before is read as if its states with no way out were marked.
 # 1.128: a screen (what a form shows, in what tabs and order) may be a definition of its own, used by several record types (#592): kind ``screen`` in ``Hub.KINDS``, its versions in ``screen_versions``, proposed and approved as a view is, and with a type together (``Hub.propose_together``). A type says in ``screens`` which one a name means for its records (``{"create": "case-intake"}``), beside the ones it draws itself (``screen``), which read as before. ``Hub.screen_for(type, name, record)`` answers which screen has a name on a record, ``Hub.screens_of`` lists them; ``RecordType.screen`` is gone (``own_screen`` is the type's own only).
 # 1.129: a module, a connector or an overlay ships shared screens in ``screens/*.json`` (``Pack.screen_sources``, #592), a module's or connector's under ids that start with its own. An upgrade puts a new one in force before the types that name it, and proposes a changed one: together with a type changed with it when neither fits alone.
+# 1.130: what waits for a record to be finished, or closes with it, asks the mark and no colour (#602): the notices about a record are done in a state marked ``terminal``, ``each_closed`` of a wait over records is true there (a state with a way out too), and a module asks ``Hub.finished(records)``.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

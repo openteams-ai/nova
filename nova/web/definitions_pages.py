@@ -1513,7 +1513,7 @@ def _narrowing_form(parent, parent_words, lc, in_force, own_note, errs, at, err,
     moves = [t for t in lc.get("transition") or [] if isinstance(t, dict)]
     said = {t.get("label") for t in moves}
     states = [str(x) for x in parent.states()]
-    ends = end_states(states, in_force or [], (parent.lifecycle or {}).get("final") or []) if in_force else []
+    ends = no_move_leaves(states, in_force or [], (parent.lifecycle or {}).get("final") or []) if in_force else []
     out = [f'<fieldset class="fb-lc fb-narrow"{at("b-lc")}><legend class="visually-hidden">Lifecycle</legend>{err("b-lc")}'
            f'<input type="hidden" name="lc.on" value="1"><input type="hidden" name="lc.narrow" value="1">'
            f'<p>Its lifecycle is {e(parent_words)}&#39;s, read only here: the states '
@@ -1544,8 +1544,9 @@ def _narrowing_form(parent, parent_words, lc, in_force, own_note, errs, at, err,
     return "".join(out)
 
 
-def end_states(states, moves, final=()) -> list[str]:
-    """The states no move leaves (an end by itself: nothing starts after it), in the order of ``states``. A move from
+def no_move_leaves(states, moves, final=()) -> list[str]:
+    """The states no move leaves (nothing starts after one), in the order of ``states``; whether the work is finished in a state is
+    what the type and its workflow mark (``terminal``). A move from
     any state (``*``) leaves every state but a final one, as ``schema.leaves`` has it."""
     out = []
     for st in states:
@@ -1850,7 +1851,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                     '<div class="actions">' + btn("add-lifecycle", "Add a lifecycle", cls="secondary") + '</div>')
     else:
         moves = [t for t in lc.get("transition") or [] if isinstance(t, dict)]
-        ends = end_states(states, [*moves, *workflow_moves], lc.get("final") or []) if (moves or workflow_moves) else []
+        ends = no_move_leaves(states, [*moves, *workflow_moves], lc.get("final") or []) if (moves or workflow_moves) else []
         st_opts = [(x, x) for x in states]
         st_chips = [(x, x + (" (final)" if x in ends else "")) for x in states]
         form.append(f'<fieldset class="fb-lc"{at("b-lc")}><legend class="visually-hidden">Lifecycle</legend>'

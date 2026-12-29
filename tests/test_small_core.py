@@ -3,6 +3,7 @@ and people in words, decimals that keep their places, a model that falls back to
 (not English words) saying a source is retired."""
 import json
 from decimal import Decimal
+from types import SimpleNamespace
 
 from nova import decimals, models, sources
 from nova.models import ModelGateway
@@ -80,13 +81,14 @@ def test_an_agent_with_no_model_answers_with_nova_default_and_a_scripted_gateway
 
 
 def test_a_source_is_retired_by_its_lifecycle_not_by_an_english_state_name():
-    class Type:
-        lifecycle = {"field": "status", "in_use": "live", "gone": ["set-aside"], "final": ["closed"],
-                     "tones": {"replaced": "done", "ended-here": "ended", "draft": "waiting"}}
+    from nova.schema import RecordType
+    kind = SimpleNamespace(lifecycle={"field": "status", "in_use": "live", "gone": ["set-aside"], "terminal": ["live", "closed"],
+                                      "obsolete": {"states": ["replaced"]}, "tones": {"draft": "done", "asked": "ended"}})
+    kind.is_terminal = lambda st: RecordType.is_terminal(kind, st)
     rec = lambda st: {"status": st}  # noqa: E731
-    assert [sources._retired(Type, rec(s)) for s in ("live", "draft", "set-aside", "closed", "replaced", "ended-here")] \
-        == [False, False, True, True, True, True]
-    assert sources._retired(Type, rec("archived")) is False  # an English word means nothing without the lifecycle
+    assert [sources._retired(kind, rec(s)) for s in ("live", "set-aside", "closed", "replaced")] == [False, True, True, True]
+    assert not sources._retired(kind, rec("draft")) and not sources._retired(kind, rec("asked"))   # a colour ends nothing (#602)
+    assert sources._retired(kind, rec("archived")) is False  # an English word means nothing without the lifecycle
 
 
 def test_a_field_is_read_through_the_base_not_by_its_name():
@@ -109,7 +111,7 @@ type = "member"
 
 
 def test_a_superseded_withdrawn_or_discarded_controlled_document_is_no_source_and_in_use_may_be_a_list(hub):
-    """dms says it in its workflows' state tones (a state's tone is the type's) and ``gone``: the core has no word list."""
+    """dms says it in its workflows (the states marked ``terminal``) and ``gone``: the core has no word list."""
     from conftest import tree_org
     tree_org(hub)
     for kind, ended in (("Document", "superseded"), ("Document", "discarded"), ("Template", "withdrawn"),

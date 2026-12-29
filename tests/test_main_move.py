@@ -26,8 +26,8 @@ def main(s, at, **kw):
 
 
 def test_the_only_way_forward_is_the_main_one_and_ways_back_or_aside_are_not_forward():
-    s = shape(("planned", "built"), ("planned", "given-up"), ("built", "planned"), ("built", "flown"), tones={"given-up": "ended"})
-    assert main(s, "planned") == "planned-built"            # giving it up is no way forward
+    s = shape(("planned", "built"), ("planned", "given-up"), ("built", "planned"), ("built", "flown"))
+    assert main(s, "planned", aside={"given-up"}) == "planned-built"            # giving it up is no way forward
     assert main(s, "built") == "built-flown"                # nor is sending it back
     assert main(s, "flown") is None and main(s, "nowhere") is None
 
@@ -42,18 +42,19 @@ def test_where_several_go_forward_the_marked_one_is_the_main_one_and_with_no_mar
 
 def test_a_side_step_is_not_forward_but_a_finished_state_that_may_be_opened_again_is():
     ways = [("planned", "built"), ("built", "torn"), ("torn", "built"), ("built", "flown"), ("flown", "built")]
-    assert main(shape(*ways, tones={"flown": "done"}), "built") == "built-flown"
-    assert main(shape(*ways), "built", settled=lambda s: s == "flown") == "built-flown"
+    assert main(shape(*ways), "built", finished={"flown"}) == "built-flown"
+    assert main(shape(*ways, tones={"flown": "done"}), "built") is None      # its colour alone does not say it is finished
     assert main(shape(*ways[:3]), "built") is None          # torn leads only back: nothing goes forward
 
 
 def test_a_finished_record_has_no_main_move_and_a_stop_of_no_known_kind_does_not_hide_the_way_that_goes_on():
     ways = [("planned", "built"), ("built", "flown"), ("flown", "packed"), ("packed", "sold")]
-    assert main(shape(*ways, tones={"flown": "done"}), "flown") is None        # what else may be done to it is not the way on
-    assert main(shape(*ways, tones={"flown": "done"}), "packed") == "packed-sold"
+    assert main(shape(*ways), "flown", finished={"flown"}) is None        # what else may be done to it is not the way on
+    assert main(shape(*ways, tones={"flown": "done"}), "flown") == "flown-packed"
+    assert main(shape(*ways), "packed", finished={"flown"}) == "packed-sold"
     lost = shape(*ways, ("planned", "lost"))                                    # nothing says whether Lost is a good end
     assert main(lost, "planned") == "planned-built" and main(shape(("planned", "lost")), "planned") == "planned-lost"
-    assert main(shape(("planned", "lost"), tones={"lost": "ended"}), "planned") is None
+    assert main(shape(("planned", "lost")), "planned", aside={"lost"}) is None
 
 
 def test_a_way_on_that_only_sometimes_holds_counts_while_it_is_on_offer():

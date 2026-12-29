@@ -248,9 +248,9 @@ def _in_force(rt, rec) -> bool:
 
 
 def _retired(rt, rec) -> bool:
-    """A record in a state its lifecycle ends it in is no longer a source: one it puts aside (``gone``), is final
-    in, or marks with the tone done or ended (superseded, discarded...), unless it is the state in use. The
-    lifecycle says it, not the words of any language. So is a deleted one."""
+    """A record is no longer a source once the work on it is finished (``RecordType.is_terminal``: superseded, discarded...),
+    it is put aside (``gone``) or its lifecycle says it is out of use (``obsolete``), unless that is the state in use. The
+    lifecycle says it, not the words of any language, nor a colour. So is a deleted one."""
     if ((rec or {}).get("meta") or {}).get("deleted"):
         return True
     lc = getattr(rt, "lifecycle", None) or {}
@@ -258,9 +258,7 @@ def _retired(rt, rec) -> bool:
     in_use = lc.get("in_use")
     if st is None or st in (in_use if isinstance(in_use, (list, tuple, set)) else [in_use]):
         return False
-    return (st in (lc.get("gone") or []) or st in (lc.get("final") or [])
-            or st in ((lc.get("obsolete") or {}).get("states") or [])   # superseded: muted (tone waiting), yet nobody follows it
-            or (lc.get("tones") or {}).get(st) in ("ended", "done"))
+    return rt.is_terminal(st) or st in (lc.get("gone") or []) or st in ((lc.get("obsolete") or {}).get("states") or [])
 
 
 def _warm(hub, refs: list[str], *memos: dict) -> None:

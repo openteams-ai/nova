@@ -4855,15 +4855,15 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
                       lambda t: f"/define/types/{t}" if t and self.hub.may_read(me, t) else None)
 
     def _draft_ends(self, source: str) -> list[str]:
-        """The words of the states of a workflow's text, as it is edited, that no edge leaves: where a record ends
-        (``states.end_states``; none while it cannot be read)."""
-        from ..states import end_states
+        """The words of the states of a workflow's text, as it is edited, that no edge leaves: nothing starts work there again
+        (``states.no_edge_leaves``; none while it cannot be read)."""
+        from ..states import no_edge_leaves
         try:
             shape = wfmod.parse(source).shape or {}
         except Exception:  # noqa: BLE001 - its problems are said by the check, not here
             return []
         named = {st["id"]: st.get("label") or st["id"] for st in shape.get("states") or []}
-        return [named[i] for i in end_states(shape)]
+        return [named[i] for i in no_edge_leaves(shape)]
 
     def _draft_agent_work(self, source: str) -> list[str]:
         """``_agent_work`` of a workflow's text as it is edited (none while it cannot be read)."""

@@ -328,7 +328,7 @@ def test_thirty_more_submissions_and_sixty_more_topics_ask_the_database_nothing_
         shown = show(firm)
         return shown, {n: asked.count(n) for n in ("runs", "items")}
     _, few = reads()
-    assert few == {"runs": 1, "items": 1}
+    assert few == {"runs": 4, "items": 1}   # which are finished is one more reading, and the versions their runs began on two
     pkg = f"SbirPackage/{submission(firm, 'DEMO-C01-01')['id']}"
     doc, run = firm.db.records.c.find_one({"_id": pkg}), firm.db.runs.c.find_one({"record": pkg, "workflow_id": WF})
     item = firm.db.items.c.find_one({"_id": run["item"]})

@@ -177,10 +177,6 @@ def _named(rec: dict) -> str:
     return " ".join(x for x in (str((rec.get("meta") or {}).get("key") or ""), str(rec.get("title") or "")) if x)
 
 
-def _ended(pkg: dict) -> bool:
-    return pkg.get("status") == "withdrawn" or bool(pkg.get("result"))
-
-
 def _recent(pkg: dict, today: date) -> bool:
     """Whether a submission that has ended is still worth showing: its topic is open or closed lately, or the answer came lately."""
     return any(day and (today - day).days <= RECENT for day in (_day(pkg.get("close_date")), _day(pkg.get("result_on"))))
@@ -247,9 +243,10 @@ def show(hub, member, query) -> dict:
     packages = sorted(_read(hub, member, "SbirPackage"), key=_by_day)
     if not batches and not packages:
         return {"lines": ["There is nothing here yet, or nothing you may see. Topics come with each month's batch."]}
-    unfinished = [b for b in batches if b.get("status") != "released"]
-    over = [p for p in packages if _ended(p)]
-    going, lately = [p for p in packages if not _ended(p)], [p for p in over if _recent(p, today)]
+    finished = hub.finished([*batches, *packages])   # as their workflows say it, of the state each is in
+    unfinished = [b for b in batches if _ref(b) not in finished]
+    over = [p for p in packages if _ref(p) in finished]
+    going, lately = [p for p in packages if _ref(p) not in finished], [p for p in over if _recent(p, today)]
     work = work_of(hub, [*unfinished, *going, *lately])
     of = lambda rec: work.get(_ref(rec), (None, None))   # noqa: E731
     rows = {_sub_of(r): (r, b) for b in batches for r in b.get("topics") or [] if _sub_of(r)}
