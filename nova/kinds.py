@@ -15,6 +15,7 @@ import json
 
 from . import expr
 from .fields import given_problem
+from .person_paths import BY_NAME, reaches
 from .workflows import TEMPLATE
 
 WORDS = "words"   # a text written around one or more placeholders ("Order/{{input.id}}")
@@ -90,6 +91,8 @@ def read(path: str, *, inputs: list[dict], rt=None, answers: dict[str, list[dict
         if rest in ("id", "resourceType"):
             return {"type": "string", **sure}
         spec = next((f for f in (rt.fields if rt is not None else ()) if rest in (f["name"], f.get("path"))), None)
+        if spec is None and rest in BY_NAME and rt is not None and reaches(rt, rest):   # whom every record names
+            return {"type": "member", **sure}
         return _kind(spec) if spec else None
     fields = (answers or {}).get(head)
     if fields is None:

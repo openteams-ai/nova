@@ -42,6 +42,8 @@ import re
 from . import acting
 from . import schema
 from .actions import PREFIX as OWN
+from .people import MEMBER_SCHEME
+from .person_paths import reaches
 from .workflows import TEMPLATE, Step, Workflow
 
 
@@ -483,6 +485,9 @@ def param_reads(wf: Workflow, step: Step, rt, held=None) -> tuple[list[tuple[str
             if head == "run" or (head == "record" and rest in ("id", "resourceType")):
                 continue
             if head == "record":
+                if rest and reaches(rt, rest):   # a person it names: a field of theirs is kept with the members' records
+                    out.append((name, path, {rt.scheme} | ({MEMBER_SCHEME} if "." in rest else set())))
+                    continue
                 found = fields_at(rt, rest) if rest else []
                 if not found:
                     unknown.append(path)

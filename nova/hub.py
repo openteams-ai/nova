@@ -37,6 +37,7 @@ from . import protocols
 from . import markup
 from . import definitions, hooks, remarks
 from . import schema
+from . import person_paths
 from . import pictures
 from . import ranks
 from .natural import natural_key
@@ -9747,7 +9748,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if st not in ("active", "waiting"):
                     continue
                 if s.kind == "wait" and s.until and field and not s.for_each:
-                    moved = {**after, field: new}
+                    moved = person_paths.People(self).reading({**after, field: new}, rt)
                     try:
                         if expr.holds(s.until, {**run["ctx"], "record": moved}):
                             return "until"
@@ -12748,6 +12749,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for p in self._field_problems(wf) if p not in problems]
         problems += [p for p in self.gate_problems(wf) if p not in problems]
         problems += [p for p in self.flow_screen_problems(wf) if p not in problems]
+        problems += [p for p in person_paths.workflow_problems(self, wf) if p not in problems]
         problems += [p for p in self._link_problems(wf) if p not in problems]
         problems += [p for p in self._start_field_problems(wf) if p not in problems]
         problems += [p for p in self._same_input_problems(wf) if p not in problems]
@@ -13006,7 +13008,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     continue  # said when the workflow is read
                 for p in paths:
                     bits = p.split(".")
-                    if bits[0] == "record" and len(bits) > 1 and bits[1] not in have:
+                    if bits[0] == "record" and len(bits) > 1 and bits[1] not in have and not person_paths.reaches(rt, p[7:]):
                         problems.append(no_field(where, bits[1]))
                 states_in(tree, where)
             if states and not wf.shape:  # a person's move on the record's page meanwhile: to a state it has

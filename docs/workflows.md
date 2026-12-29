@@ -477,7 +477,7 @@ Nova brings twelve. Five are about the **person** who makes the move:
 
 | Gate | It holds when | Settings |
 |---|---|---|
-| `named-in` | they are named in one of the fields | `fields`: member fields of the record |
+| `named-in` | they are named in one of the fields | `fields`: member fields of the record, or a person reached through one (`reporter.manager`) |
 | `in-group` | they are in one of the groups, or in the group a field of the record names | `groups`, `fields` (a text or a choice that holds a group's id or its name), or both |
 | `not-earlier` | they did none of what is named | `work`: ids of earlier work of this workflow; `wrote`: writing or changing the record, since it was last in use; `started`: starting the workflow; `fields`: being the one a member field names; `wrote_in`: writing or changing a record that a reference field names |
 | `may` | they may edit the record, or take a decision of its workflow | `may`: `edit` or `approve` |
@@ -559,8 +559,8 @@ definition (`/define/gates`; an overlay or a module ships its own as `gates/<id>
 
 - `types` are the record types it is for. A workflow about one of them, or about a type under one, may name it. `"Record"` is any.
 - `about` is `person` or `record`. A condition about a person says `me`, who makes the move, or `me.groups`, the ids of their groups
-  (`'director' in me.groups`). This and a view are the only places `me` is allowed. A condition reads `record.<field>` and
-  `run.today` besides.
+  (`'director' in me.groups`). This and a view are the only places `me` is allowed. A condition reads `record.<field>`, the people
+  the record names (`record.reporter.manager == me`, [below](#the-people-a-record-names)) and `run.today` besides.
 - `message` is what whoever tries the move is told. Name no person and no value in it: it is the same for every reader.
 - What a condition cannot say is code: a module's gate, or an overlay's, names a function of its `GATES` in `code` in place of
   `must`, and lists its `settings` ([overlays.md](overlays.md#a-modules-code-packpy)). Document control brings one,
@@ -1351,7 +1351,9 @@ with a button per edge (unsigned).
   agent on a `persons_only` step or a decision a person signs, is not given it: the work waits for the groups. Agents
   never sign. When an agent's work on the step goes back to people, it goes first to the person `assign_to` names, if they are
   an active person in `people_role` (or in the groups that may take the state's exits) and may reach the record: a named person, the groups only limiting
-  who may be picked; else as `people_role` says.
+  who may be picked; else as `people_role` says. `"{{record.reporter.manager}}"` names the manager of whoever asked for the
+  record ([The people a record names](#the-people-a-record-names)). When it names nobody, the work waits for the groups; where no group
+  may take it, the organization's escalation group is told, with the reason ("the reporter has no manager").
 - `"default_to": ["mover", "{{record.keeper}}"]` (core 1.39): on a task or decision given to groups (no `assign_to`), who it goes to
   when no move picked a person (a record just made, a revision a periodic review opened: no dialog), and whom the move's
   dialog offers first. A list, tried in order: `"mover"` is whoever makes a move of the record (only in a move's dialog: a decision's dialog has none, since a decision judges what others wrote and does not do the work), any other entry a placeholder
@@ -1834,6 +1836,30 @@ told. It never changes the record's fields (a move's `writes` do not count it).
 A note written this way is marked as the workflow's (`run`), as part of the record of the decision, so nobody deletes it; a
 person's own comment is deleted only by the person who wrote it (the text stays in the database, marked deleted, and
 `comment.deleted` is on the track).
+
+#### record.assign: giving the record to someone
+
+`record.assign` makes a person the record's assignee. This one hands each new request to the manager of whoever asked for it:
+
+```json
+{
+  "id": "hand-it-up",
+  "title": "Hand it up",
+  "record": "Request",
+  "trigger": {"event": "record.created:Request"},
+  "start": {
+    "do": [
+      {"id": "hand", "action": "record.assign", "params": {"to": "{{record.reporter.manager}}"}}
+    ]
+  }
+}
+```
+
+- `to` is a person who can open the record. An agent is refused. `ref` names another record than the run's own.
+- When there is nobody to give it to, the step fails and says why ("the reporter has no manager"), and the record stays with
+  whoever has it.
+- A record whose own work is in someone else's hands is not taken from them, and a member's own record is given to nobody.
+- It makes no new version, and History names the workflow. For a type whose assignee is one of its fields, it is an edit of that field.
 
 #### record.advance: finishing another record's own work
 
@@ -2461,6 +2487,28 @@ parentheses.
 workflow's condition, like a type's check, is the same for whoever writes the record or whatever starts the run, so one
 that says `me` is refused. A reference compares as the record it names (`record.client == 'Client/7f3a'`), however it is
 written.
+
+### The people a record names
+
+Every record names its assignee and its reporter, and a type may have member fields of its own. A path goes on from such a person to
+what [their own record](overlays.md#groups-schemes-and-access) says of them:
+
+```
+record.assignee == record.reporter.manager
+record.reporter.location == 'Halifax'
+record.keeper.manager.location != 'Halifax'
+```
+
+It is read this way in every condition of a workflow, in a placeholder (`{{record.reporter.manager}}` in `assign_to`, `default_to` or an
+action's `params`), in an organization's own gate and in the `fields` of `named-in`. Nova's other gates
+read the record's own fields only: the group in `in-group`, the dates of `date-compared`.
+
+- The person comes first, then at most three names. Each is one value, never a list.
+- A field of the type called `assignee` or `reporter` is the one that is meant.
+- It is read as it is now. Someone given another manager yesterday has that one in a run begun last week.
+- A field of a person that has an access list of its own is refused: what a workflow or a gate does with it would show it to
+  everyone. When a field gets its list later, the workflow that reads it stops with the reason, and the gate refuses.
+- Where there is nobody (no manager, or one who is switched off), a gate or an automation says so in words that name no person.
 
 ## Fields
 

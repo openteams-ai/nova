@@ -90,6 +90,8 @@ FUNCTIONS = {
     ("nova/owners.py", "_owned_follow"): "hands owned records over to the owner's new workflow, all or none; the "
                                          "core's own write, no content shown",
     ("nova/owners.py", "_check_owner_kept"): "reads the new owner's chain to refuse a loop; only refs are compared",
+    ("nova/assignees.py", "assign_by_workflow"): "puts the record a workflow is on with a person who may open it, as the workflow says; only whether "
+                                                 "they had it already comes back, and a refusal names no field of it",
     ("nova/assignees.py", "records_with"): "how many records are with a member, for whoever switches them off: a number, no ref",
     ("nova/assignees.py", "work_given"): "puts the record a step walks with who was given the step; whether they may read it is asked first "
                                          "(``following.may_read``), and nothing is returned",

@@ -179,6 +179,34 @@ class AssigneesMixin:
                 self._give(member, ref, now, to)
         return self.redact(member, self.records.read(rtype, rid))
 
+    def assign_by_workflow(self, actor: dict, ref: str, to: str, *, run_id: str | None = None, cause: int | None = None) -> bool:
+        """A workflow's automation gives the record to the person ``to`` (``record.assign``), by the rules of a person who does: they
+        are here and can open it. Work of its own workflow in someone else's hands is theirs to finish, so it is refused then: the
+        record and the work are never with two people. False when they had it already. Refused in words, and nothing is written."""
+        from .hub import Invalid, NotFound
+        rtype, _, rid = ref.partition("/")
+        with self.db:
+            before = self.records.read(rtype, rid)
+            if not before:
+                raise NotFound(f"there is no {ref}")
+            rt = self.type_for(self._type(rtype), before)
+            why = "it was deleted" if self.deleted_mark(before) else \
+                "a person has their own record, and the owner of an agent or a service has its" if is_member_type(rt) else \
+                self.may_be_given(ref, to)
+            if why:
+                raise Invalid(f"It cannot be given to them: {why}.")
+            if (self.named_assignee(before, rt) or self.assignee_of(before)) == to:
+                return False
+            row = self._own_work(rt, ref)
+            has = self.engine.holder(self.engine.item(row["_id"])) if row and not rt.assignee else None
+            if has and has != to:
+                raise Invalid(f"It cannot be given to them: {self.member(has)['name']} has the work on it now, and it goes with the record.")
+            if rt.assignee:
+                self.update_record(actor, ref, schema.put(before, rt.assignee, to), run_id=run_id)
+            else:
+                self._give(actor, ref, before, to, cause=cause, run_id=run_id)
+        return True
+
     def _own_work(self, rt, ref: str) -> dict | None:
         """The piece of work the record's own workflow has under way on it, that goes from one step's people to the next's."""
         run = self.db.runs.find_one({"record": ref, "workflow_id": (rt.workflow or {}).get("id"), "status": "running"},

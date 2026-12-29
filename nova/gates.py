@@ -40,8 +40,9 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-from . import acting, definitions, expr, remarks, schema, visibility
+from . import acting, definitions, expr, person_paths, remarks, schema, visibility
 from . import pack as packmod
+from .people import MEMBER_TYPE
 from .states import ARRIVE, ways
 from .store import DESC, RUNS_NEWEST
 from .workflows import NAMED_EDITORS, NAMED_MEMBERS, DefinitionError
@@ -131,7 +132,7 @@ def parse(source: str, hub=None) -> Gate:
                 near = difflib.get_close_matches(t, sorted(hub.type_ids()), n=1)
                 problems.append(f"types: there is no record type {t!r}" + (f' (did you mean "{near[0]}"?)' if near else ""))
             else:
-                problems += _reads_problems(g, rt)
+                problems += _reads_problems(hub, g, rt)
         if g.code and g.code not in (hub.pack.gates if hub.pack else {}):
             problems.append(f"code: no module here brings {g.code!r} (GATES in its pack.py); an organization's own gate says a "
                             f"condition (must)")
@@ -198,14 +199,16 @@ def _must_problems(must, about) -> list[str]:
     return problems
 
 
-def _reads_problems(g: Gate, rt) -> list[str]:
-    """The fields a gate's condition reads that records of ``rt`` do not have."""
+def _reads_problems(hub, g: Gate, rt) -> list[str]:
+    """The fields a gate's condition reads that records of ``rt``, or of the people they name, do not have."""
     if not g.must:
         return []
     have = {f["name"] for f in rt.fields} | rt.top_keys()
+    read = [p[7:] for p in expr.paths(g.must) if p.startswith("record.")]
     return [f"must: {schema.a_an(rt.label)} has no field {n!r}"
             + (f' (did you mean "{near[0]}"?)' if (near := difflib.get_close_matches(n, sorted(have), n=1)) else "")
-            for n in dict.fromkeys(p.split(".")[1] for p in expr.paths(g.must) if p.startswith("record.")) if n not in have]
+            for n in dict.fromkeys(p.split(".")[0] for p in read if not person_paths.reaches(rt, p)) if n not in have] + \
+        [f"must: record.{p}: {why}" for p in dict.fromkeys(read) if (why := person_paths.problem(hub, rt, p))]
 
 
 # ------------------------------------------------------------------------------------------------ the gates of an edge
@@ -354,7 +357,7 @@ class GatesMixin:
                     continue
                 if g.about == "person" and e["from"] in automated:
                     out.append(f"{where}: it asks about the person who makes the move, and nobody does: Nova takes this way out by itself")
-                out += [f"{where}: {p}" for p in [*_reads_problems(g, rt), *self._setting_problems(g, x, wf, rt, e)]]
+                out += [f"{where}: {p}" for p in [*_reads_problems(self, g, rt), *self._setting_problems(g, x, wf, rt, e)]]
         return list(dict.fromkeys(out))
 
     def _setting_problems(self, g: Gate, x: dict, wf, rt, edge: dict) -> list[str]:
@@ -374,12 +377,14 @@ class GatesMixin:
                 out.append(f"{s['name']}: a list ({_asked_for(s)})")
                 continue
             for one in v if s.get("many") else [v]:
-                why = self._setting_problem(s, one, wf, rt, edge)
+                why = self._setting_problem(s, one, wf, rt, edge, reach=g.id in stock())
                 if why:
                     out.append(f"{s['name']}: {why}")
         return out or (_CROSS[g.code](x, rt, edge, wf) if g.id in stock() and g.code in _CROSS else [])
 
-    def _setting_problem(self, s: dict, v, wf, rt, edge: dict) -> str | None:
+    def _setting_problem(self, s: dict, v, wf, rt, edge: dict, reach: bool = False) -> str | None:
+        """``reach``: where a person is asked for, one reached through the record may be named (``reporter.manager``). For Nova's own
+        gates: a module's code is given the name as it is written, and reads the record's own fields."""
         kind = s["type"]
         if kind == "yes":
             return None if isinstance(v, bool) else "true or false"
@@ -393,6 +398,8 @@ class GatesMixin:
             return f"{_asked_for(s)}, not {v!r}"
         if kind == "field":
             f = rt.field(v)
+            if f is None and reach and "member" in (s.get("of") or ()) and person_paths.reaches(rt, v):
+                return person_paths.problem(self, rt, v, person=True)
             if f is None:
                 near = difflib.get_close_matches(v, [y["name"] for y in rt.fields], n=1)
                 return f"{schema.a_an(rt.label)} has no field {v!r}" + (f' (did you mean "{near[0]}"?)' if near else "")
@@ -451,12 +458,12 @@ class GatesMixin:
             return None
         rt = self.record_type(ref.split("/", 1)[0])
         q = _Asked(self, None if (who or {}).get("kind") in (None, "automation") else who, wf, ref, rt, before, after, run,
-                   frozenset(given))
+                   frozenset(given), person_paths.People(self))
         return self._all_hold(q, edge["gates"])
 
     def gate_holds(self, member: dict, rt, x: dict, rec: dict) -> bool:
         """Whether a gate about a person, in no workflow (a move's ``only_by``), holds for ``member`` and the record as it stands."""
-        return self._holds(_Asked(self, member, None, f"{rt.id}/{rec.get('id')}", rt, rec, rec, None, frozenset()), x) is None
+        return self._holds(_Asked(self, member, None, f"{rt.id}/{rec.get('id')}", rt, rec, rec, None, frozenset(), person_paths.People(self)), x) is None
 
     def _all_hold(self, q: _Asked, listed: list) -> Refusal | None:
         no = [r for x in listed if (r := self._holds(q, x)) is not None]
@@ -516,7 +523,11 @@ class GatesMixin:
             return fn(record, {k: v for k, v in x.items() if k != "gate"},
                       **packmod.taken(fn, hub=self, ref=q.ref, today=today, record_type=q.rt, member=q.who if g.about == "person" else None))
         me = {"reference": q.who["id"], "groups": self.roles_of(q.who["id"])} if g.about == "person" else None
-        return expr.holds(g.must, {"record": _people_plain(q.rt, record), "run": {"today": today}, "me": me})
+        record = {**_people_plain(q.rt, record), "meta": q.before.get("meta") or {}}   # (a move never says whose it is)
+        if expr.holds(g.must, {"record": q.people.reading(record, q.rt), "run": {"today": today}, "me": me}):
+            return True
+        gone = q.nobody(dict.fromkeys(p[7:] for p in expr.paths(g.must) if p.startswith("record.")), record)
+        return f"{g.message.rstrip('.')} ({gone})" if gone else False
 
     def _walking(self, rt, ref: str) -> list[tuple]:
         """The workflows that move the record, each as ``(workflow, run)``: every one with a run about it under way, at the
@@ -675,6 +686,7 @@ class _Asked:
     after: dict            # with what the move writes: what a gate about the record reads
     run: dict | None
     given: frozenset       # the fields the move's own form still asks for: nothing is said of them before they are answered
+    people: person_paths.People
 
     def named(self, names: list[str]) -> list[str] | None:
         """The fields in words, for a reader who may see them all; else None. Nobody's own move is read by anyone: it names no
@@ -683,20 +695,39 @@ class _Asked:
         fields = [self.rt.field(n) for n in names]
         return None if None in fields or hidden & set(names) else [f["label"] for f in fields]
 
+    def nobody(self, paths, record: dict) -> str | None:
+        """Why the people ``paths`` reach through the record are nobody who can do anything ("the reporter has no manager"), in words,
+        for a reader who may read of the members; None when there is someone, or nobody was asked for."""
+        if self.who is None or not self.hub.may_read(self.who, MEMBER_TYPE):
+            return None
+        out = [w for p in paths if person_paths.reaches(self.rt, p) and person_paths.problem(self.hub, self.rt, p, person=True) is None
+               and (w := self.people.who(self.rt, record, p)[1])]
+        return " and ".join(dict.fromkeys(out)) or None
 
-def people_named(rt, record: dict, name: str) -> set[str]:
-    """The members a gate means by ``name``: who the record's member field of that name names. The one place a name in a gate
-    becomes people: a way of naming one through another (someone's manager) is worked out here."""
+
+def people_named(rt, record: dict, name: str, people: person_paths.People) -> set[str]:
+    """The members a gate means by ``name``: who the record's member field of that name names, or whom it reaches through one
+    (``reporter.manager``). The one place a name in a gate becomes people. ValueError, in words, where that can't be read."""
+    if person_paths.reaches(rt, name):
+        who = people.value(rt, record, name)
+        return {who} if who else set()
     f = rt.field(name)
     return {str(v).removeprefix("member:") for got in (schema.get(record, f["path"]) if f else ())
             for v in (got if isinstance(got, list) else [got]) if v}
 
 
 def _named_in(q: _Asked, x: dict):
-    if any(q.who["id"] in people_named(q.rt, q.before, n) for n in x["fields"]):
+    if any(q.who["id"] in people_named(q.rt, q.before, n, q.people) for n in x["fields"]):
         return True
-    labels = q.named(x["fields"])
-    return labels and f"only someone named in {' or '.join(labels)} makes this move"
+    through = [n for n in x["fields"] if person_paths.reaches(q.rt, n)]
+    own = [n for n in x["fields"] if n not in through]
+    labels = q.named([*own, *(h for n in through if q.rt.field(h := n.split(".")[0]))])
+    if labels is None or through and not q.hub.may_read(q.who, MEMBER_TYPE):
+        return None
+    who = [f"someone named in {' or '.join(labels[:len(own)])}"] if own else []
+    who += [person_paths.words(q.rt, n, q.hub.record_type) for n in through]
+    gone = None if own else q.nobody(through, q.before)
+    return f"only {' or '.join(who)} makes this move" + (f", and {gone}" if gone else "")
 
 
 def _in_group(q: _Asked, x: dict):

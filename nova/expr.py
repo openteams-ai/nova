@@ -228,16 +228,27 @@ def _plain_reference(v, part: str) -> bool:
     return part == "reference" and isinstance(v, str) and "/" in v
 
 
+class Reaching(dict):
+    """A record that reaches further than what it holds: a path that ends in it is asked of ``beyond`` (who it names, and a field of
+    theirs: ``nova/person_paths.py``)."""
+
+    def __init__(self, held: dict, beyond):
+        super().__init__(held)
+        self.beyond = beyond
+
+
 def lookup(ctx: dict, path: str):
-    cur = ctx
-    for part in path.split("."):
+    cur, parts, further = ctx, path.split("."), None
+    for i, part in enumerate(parts):
+        if isinstance(cur, Reaching):
+            further = (cur.beyond, i)
         if isinstance(cur, dict) and part in cur:
             cur = cur[part]
         elif _plain_reference(cur, part):
             continue
         else:
-            return None
-    return cur
+            return further[0](".".join(parts[further[1]:])) if further else None
+    return dict(cur) if isinstance(cur, Reaching) else cur
 
 
 def gather(ctx: dict, path: str) -> list:

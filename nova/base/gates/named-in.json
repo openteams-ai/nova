@@ -1,7 +1,7 @@
 {
   "id": "named-in",
   "title": "The person is named in a field",
-  "summary": "Whoever makes the move is the person named in one of the fields: its keeper, its reviewer.",
+  "summary": "Whoever makes the move is the person named in one of the fields: its keeper, its reviewer, the manager of whoever asked for it.",
   "about": "person",
   "types": ["Record"],
   "settings": [

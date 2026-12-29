@@ -41,6 +41,7 @@ from . import protocols
 from . import expr
 from . import frames
 from . import gates
+from . import person_paths
 from . import hooks
 from . import reach as reachmod
 from . import schema
@@ -317,6 +318,18 @@ def act_record_update(engine, run, step, params, actor):
         cur[parts[-1]] = value
     engine.hub.update_record(actor, ref, rec, run_id=run["id"])
     return {"reference": ref}
+
+
+def act_record_assign(engine, run, step, params, actor):
+    """Give a record to a person, as someone who may assign it does. Nobody to give it to fails the step, and says who is missing."""
+    ref = schema.record_named(params.get("ref") if "ref" in step.params else run["record"], "record.assign")
+    to = params.get("to")
+    to = str((to.get("reference") if isinstance(to, dict) else to) or "").split("/")[-1].removeprefix("member:")
+    if not to:
+        why = engine.nobody_named(run, step.params.get("to"))
+        raise ValueError(f"record.assign: there is nobody to give it to{': ' + why if why else ''}")
+    given = engine.hub.assign_by_workflow(actor, ref, to, run_id=run["id"], cause=(engine._via or (None, None))[1])
+    return {"reference": ref, "to": to, **({} if given else {"unchanged": True})}
 
 
 def _blank(v) -> bool:
@@ -766,6 +779,7 @@ def act_screen_show(engine, run, step, params, actor):
 CORE_ACTIONS = {
     "message.send": act_message_send,
     "record.advance": act_record_advance,
+    "record.assign": act_record_assign,
     "record.create": act_record_create,
     "record.child": act_record_child,
     "record.comment": act_record_comment,
@@ -806,6 +820,10 @@ CORE_ACTION_PARAMS = {
         _p("answer", "Answer", "object", help="what the open work is answered with, field = value"),
         _p("assign", "Assign", "object", help="who does the work the move sets going, \"<workflow>/<step>\" = member"),
         _p("say", "Why", "text", help="why it moved, in words a person reads"),
+    ],
+    "record.assign": [
+        _p("to", "Give it to", "member", True, "the person who has the record from now on, e.g. {{record.reporter.manager}}"),
+        _p("ref", "Record", "ref", help="Type/id; this run's record when not given"),
     ],
     "record.create": [
         _p("type", "Record type", required=True),
@@ -875,6 +893,7 @@ CORE_ACTION_OPEN = {"context.set"}
 CORE_ACTION_WORDS = {
     "message.send": "Send a message",
     "record.advance": "Move another record along its workflow",
+    "record.assign": "Give the record to someone",
     "record.create": "Create a record",
     "record.child": "Create a sub-record",
     "record.comment": "Comment on the record",
@@ -1782,7 +1801,7 @@ class Engine:
             else:
                 ref = self.hub.resolve_ref(schema.ref_of(schema.first(rec, rt.key_from["path"])))
                 scope = (self.hub.records.read(*ref.split("/", 1)) if ref else None) or {}
-        return {"record": rec, "scope": scope, "run": {"today": self.now().date().isoformat()}}
+        return {"record": person_paths.People(self.hub).reading(rec, rt), "scope": scope, "run": {"today": self.now().date().isoformat()}}
 
     def held_refusal(self, record: str | None) -> str | None:
         """Why no work is started by hand about ``record``, or None: the package it is below freezes it (one withdrawn)
@@ -2544,7 +2563,7 @@ class Engine:
                 continue
             if s.state or s.params.get("by_signature"):  # sends the record elsewhere, or moves it itself
                 return None
-            if s.action in ("message.send", "context.set", "record.comment", "notice.send"):
+            if s.action in ("message.send", "context.set", "record.comment", "notice.send", "record.assign"):
                 continue
             ref = re.sub(r"\s+", "", str(s.params.get("ref") or "{{run.record}}"))
             if s.action != "record.update" or ref != "{{run.record}}" or s.skill:
@@ -3635,7 +3654,8 @@ class Engine:
         default = None
         if s.default_to:  # the step's own first choice (default_to): the first it names whom the work could go to
             record = rec if rec is not None else (self.hub.records.read(*about.split("/", 1)) if about and "/" in about else None)
-            default = next((w for w in self.default_people(s, {"record": record or {}, "run": (run or {}).get("ctx", {}).get("run") or {}},
+            record = person_paths.People(self.hub).reading(record) if record else {}
+            default = next((w for w in self.default_people(s, {"record": record, "run": (run or {}).get("ctx", {}).get("run") or {}},
                                                            None if deciding else mover) if w in offered), None)
         return {"key": f"{wid}/{s.id}", "title": s.title, "workflow": wtitle, "role": s.role,
                 "groups": self.hub.work_takers(s) or ([s.role] if s.role else []), "people": people,
@@ -3779,7 +3799,7 @@ class Engine:
             rec = self.hub.records.read(*str(run["record"]).split("/", 1))
         ctx = run.get("ctx") or {}
         now = {**(ctx.get("run") or {}), "today": clock.local(self.instant(), self.zone()).date().isoformat()}
-        return {**ctx, "run": now, "record": rec or {}}
+        return {**ctx, "run": now, "record": person_paths.People(self.hub).reading(rec) if rec else {}}
 
     @staticmethod
     def _ref_of(item):
@@ -4245,7 +4265,7 @@ class Engine:
             if wf.one_open_while and ref != value and "/" in ref:
                 # only while its record is still where the condition says (a request not yet booked)
                 rec = self.hub.records.read(*ref.split("/", 1))
-                if not rec or not expr.holds(wf.one_open_while, {"record": rec}):
+                if not rec or not expr.holds(wf.one_open_while, {"record": person_paths.People(self.hub).reading(rec)}):
                     continue
             return _plain(row)
         return None
@@ -4654,11 +4674,13 @@ class Engine:
         if hub.everyone_alone_takes(step):  # it waits in each person's inbox, held by no group: raised only where all are kept out
             return self._nobody_may_take(run, step, item_id, cause)
         what = "Urgent: " if step.priority == "urgent" else ""
+        gone = self.nobody_named(run, step.assign_to)   # it was for one person, and why there is none
         text = (f"{what}nobody on duty is in the {hub.role_name(step.takers)}: \u201c{step.title}\u201d is waiting ({item_id})"
                 if step.role else  # no group may take its exits
-                f"{what}\u201c{step.title}\u201d is one person's own work, and they are not an active person here: it "
+                f"{what}\u201c{step.title}\u201d is one person's own work, and "
+                f"{gone or 'they are not an active person here'}: it "
                 f"is waiting ({item_id})" if step.assign_to and not step.exits else
-                f"{what}no group may take the ways out of the state \u201c{step.title}\u201d is the work of: it is waiting "
+                f"{what}no group may take the ways out of the state \u201c{step.title}\u201d is the work of{', and ' + gone if gone else ''}: it is waiting "
                 f"({item_id}). A policy owner lists the groups on the workflow's Access tab, or on the record type's Move list")
         seq = hub.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "item.unstaffed",
                                f"item:{item_id}", cause=cause,
@@ -5924,6 +5946,20 @@ class Engine:
             return self.hub.member(who) if who and self.hub.db.members.get(who) else None
         except Exception:  # noqa: BLE001 - not a member
             return None
+
+    def nobody_named(self, run: dict, placeholder) -> str | None:
+        """Why ``{{record.reporter.manager}}`` names nobody who can do anything for this run now, in words ("the reporter has no
+        manager"), or None: it names someone who is here, or it is not a person reached through the record."""
+        m = wfmod.TEMPLATE.fullmatch(str(placeholder or "").strip())
+        ref = str(run.get("record") or "")
+        rec = self.hub.records.read(*ref.split("/", 1)) if m and m.group(1).startswith("record.") and "/" in ref else None
+        rt = self.hub.record_type_for_reading(rec["resourceType"]) if rec else None
+        if rt is None or person_paths.person_field(rt, m.group(1).split(".")[1]) is None:
+            return None
+        try:
+            return person_paths.People(self.hub).who(rt, rec, m.group(1)[7:])[1]
+        except ValueError as exc:
+            return str(exc)
 
     def _to_people(self, item: dict) -> tuple[str | None, str | None]:
         """Where an item goes when it is handed from agents to people: (role, assignee). Never to a role no person

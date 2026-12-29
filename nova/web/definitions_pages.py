@@ -65,7 +65,7 @@ HELP = {
     "gate": ('<li><code>id</code>, <code>title</code> and <code>types</code>: the record types it is for (<code>"Record"</code> for '
              'any).</li><li><code>about</code>: <code>"person"</code> (who makes the move) or <code>"record"</code>.</li>'
              '<li><code>must</code>: the condition that has to hold, over <code>record</code> and, about a person, <code>me</code>: '
-             '<code>record.keeper == me</code>, <code>\'reviewers\' in me.groups</code>.</li><li><code>message</code>: what a person who '
+             '<code>record.keeper == me</code>, <code>record.reporter.manager == me</code>, <code>\'reviewers\' in me.groups</code>.</li><li><code>message</code>: what a person who '
              'tries the move is told when it does not hold. Name no person and no value in it.</li>'
              '<li>A workflow names it on a way out: <code>"gates": [{"gate": "&lt;id&gt;"}]</code>.</li>'),
 }

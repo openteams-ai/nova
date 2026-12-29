@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import re
 
+from .. import person_paths
 from .. import workflows as wfmod
 from ..schema import a_an
 from ..states import ways
@@ -509,6 +510,8 @@ class FlowDetails:
         if act == "record.advance":
             return (f"Moves {ctx.ref_words(p.get('ref'))} on to {ctx.say(str(p.get('to', 'its next state')))} by its own workflow's "
                     f"way out, as that workflow's person would{each}{keep}.")
+        if act == "record.assign":
+            return f"Gives {ctx.ref_words(p.get('ref') if 'ref' in p else '{{run.record}}')} to {ctx.recipient(p.get('to'))}{each}{keep}."
         if act == "workflow.start":
             return (f"Starts the {ctx.workflow_title(p.get('workflow'))} workflow on "
                     f"{ctx.ref_words(p.get('record'))}{each}{keep}.")
@@ -719,6 +722,8 @@ class _Ctx:
         if head == "record":
             if not rest:
                 return "this record"
+            if self.rt and (who := person_paths.words(self.rt, rest, self.hub.record_type)):
+                return who
             return f"the record's {_lower(self.field_label(first))}"
         today = re.fullmatch(r"run\.today(?:\s*([+-])\s*(\d+)([dwmy]))?", path.strip())
         if today:

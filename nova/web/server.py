@@ -50,6 +50,7 @@ from .. import fields as fieldmod
 from .. import module_package
 from .. import pack as packmod
 from .. import reach as reachmod
+from .. import person_paths
 from .. import schema
 from .. import screens as screensmod
 from .. import shown as shownmod
@@ -4757,6 +4758,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
                        for s in self.hub.skills_now().values()},
             "actions": self._action_catalog(),
             "record_fields": self._record_fields(me),
+            "people": person_paths.offered(self.hub),
             "providers": sorted(set(CORE_PROVIDERS) | set(pack.providers if pack else {})),
             "sources": source_words.offer_types(self.hub, me) if me else [],
             "data_classes": [{"id": d["id"], "name": d.get("name", d["id"])} for d in (pack.all_data_classes() if pack else [])],
@@ -8063,6 +8065,10 @@ def cond_words(wf, src: str | None, types=None, step=None) -> str:
     rt = types(wf.record) if types and wf.record else None
     if rt is not None:
         of_type(rt, "record", "the")
+        try:   # whom it reaches through the people it names: "the reporter's manager"
+            names.update({p: w for p in expr.paths(src) if p.startswith("record.") and (w := person_paths.words(rt, p[7:], types))})
+        except expr.ExprError:
+            pass
         if rt.lifecycle:  # the state the record was in when the work began
             names["run.start_state"] = "the stage it began in"
             said["run.start_state"] = (rt.field(rt.lifecycle.get("field")) or {"name": None}, rt)

@@ -1280,6 +1280,9 @@ On the record it is `meta.assignee`, a member's id; no write of a record sets it
 A member's own record is with the person it is about, and an agent's or a service's with its owner, by their account. Nobody
 gives one to another, and it is not counted among what someone has to do.
 
+A workflow gives a record to someone with `record.assign`, and reads who has it and what is known of them
+(`record.assignee.manager`): [workflows.md](workflows.md#the-people-a-record-names).
+
 **What a person has is in their Your work**, without any workflow: every open record they are the assignee of, with their work in
 progress once it has left the state it starts in, else with what is ready for them. It leaves when it is finished (a state its workflow or its
 type marks `terminal`), deleted or given to someone else. A record there is no work in is not listed: one of a type with no

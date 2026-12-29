@@ -2529,7 +2529,7 @@ function editor(root, boot) {
     return [{ t: fit(title, room, W_FONT) }, { t: fit(who, room, S_FONT), s: true }];
   }
   const ACTION_NAMES = { "record.update": "Changes the record", "record.create": "Makes a record", "record.child": "Makes a record under it",
-    "record.comment": "Writes a comment", "record.advance": "Moves a record on", "message.send": "Sends a message",
+    "record.comment": "Writes a comment", "record.advance": "Moves a record on", "record.assign": "Gives the record to someone", "message.send": "Sends a message",
     "notice.send": "Tells people", "screen.show": "Shows a screen", "workflow.start": "Starts a workflow", "context.set": "Keeps values", "booking.book": "Books a slot" };
   const actionName = (id) => ACTION_NAMES[id] || human(String(id).split(".").pop());  // words, never the action's id
   const doKind = (a) => a.block ? ((cat.blocks || {})[a.block] || {}).title || "a block" : a.action ? actionName(a.action) : "automation";
@@ -3011,10 +3011,13 @@ function editor(root, boot) {
   // ---- an action's typed form: its declared parameters as controls, "Insert from the run", and the JSON as it is
   const jsonMode = new Set();  // the steps whose parameters are shown as JSON (the form's own state: never saved)
   function actionOf(id) { return (cat.actions || []).find((a) => a.id === id) || null; }
+  // whom every record names, and their managers (reporter.manager), but not where the type has a field of that name
+  const namedPeople = (had) => wf.record ? (cat.people || []).filter(([p]) => !had.some(([x]) => x === p)) : [];
   function runRefs(s) {  // what a parameter may read from the run: {{...}} placeholders
     const refs = [["run.record", "the run's record"], ["run.today", "today's date"]];
     for (const f of wf.input || []) if (f.name) refs.push(["input." + f.name, "what the starter gave: " + (f.label || f.name)]);
     for (const f of (cat.record_fields || {})[wf.record] || []) refs.push(["record." + f.name, "the record: " + f.label]);
+    refs.push(...namedPeople(refs));
     for (const o of allSteps()) {
       if (o === s || !o.id) continue;
       refs.push([o.id + ".by", `${o.title || o.id}: who did it`], [o.id + ".outcome", `${o.title || o.id}: how it ended`]);
@@ -3539,7 +3542,7 @@ function editor(root, boot) {
       box.dispatchEvent(new Event("input", { bubbles: true })); }, refs, name));
   }
   function assigneeFields(s, kind, roles) {
-    const people = [["run.started_by", "whoever started the run"], ...fieldRefs(s, /^member$/),
+    const named = fieldRefs(s, /^member$/), people = [["run.started_by", "whoever started the run"], ...named, ...namedPeople(named),
       ...allSteps().filter((o) => o !== s && ["task", "gate"].includes(o.kind || "task"))
         .map((o) => [o.id + ".by", `whoever did: ${stepTitle(o)}`])];
     const first = { get v() { return list(s.default_to); }, set v(x) { s.default_to = x.length ? x : undefined; } };
