@@ -869,7 +869,7 @@ def test_placing_a_record_or_commenting_in_its_file_leaves_a_models_stamp(harbou
     edit(hub, ref, {"go": True}, model=True)
     version = hub.records.read(*ref.split("/"))["meta"]["versionId"]
     hub.place_record(M(hub, "bo"), ref, before=first)
-    assert hub.records.read(*ref.split("/"))["meta"]["versionId"] != version and stamp(hub, ref) == CLIENT
+    assert hub.records.read(*ref.split("/"))["meta"]["versionId"] == version and stamp(hub, ref) == CLIENT   # placing makes no version (#510)
     monkeypatch.setattr(hub, "comment_state", lambda rt, rec: True)  # as a document in review is
     hub.update_record(M(hub, "bo"), ref, {"what": "Notices, noted"}, _commented="what")
     assert stamp(hub, ref) == CLIENT
