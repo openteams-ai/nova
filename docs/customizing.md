@@ -847,6 +847,22 @@ message, and nothing that names it says so. A field that refers to it reads as a
 page counts it among what is "not open to you". What that person saves puts none of it out: the record keeps what they were not shown.
 A policy owner who is kept out finds it only where the whole organization is audited, on the track.
 
+**In files and exports it isn't there either.** The address of its file, typed by hand, answers as that of a file that never was: to open it, to
+see it in the editor, in an earlier version or attached to another record. An export has no line, no name and no count for it, not even for a
+policy owner who is kept out; an export by somebody who is on the limit has it, and a copy of the whole organization (`nova seed save`, a backup) is
+always whole.
+
+**What Nova and the agents write on a record is read by everybody who opens that record.** So nothing of what fewer people may see goes into it:
+
+- A document package under review, or filled by an agent, is read without the documents that are limited further than the package. Their fields, their
+  scores and their names are in nothing that is written on it, and an agent fills none of them. A person on the limit fills them.
+- A workbook of facts, or the profile of a solicitation, that fewer people may see than the package or the submission is not used for it. Limit both
+  alike when it should be.
+- A package is still held to every document in it. When only a limited one holds it, whoever wants to move it is told that something does, in
+  documents "that are not named here", and not how many.
+
+Words that were written before the limit was set stay as they were: a key in a comment, in History or in the text of a document.
+
 Who may limit records of a type is on the **Limit** list of its access. It starts empty, for everything but spaces: whoever may edit
 a space may limit it. A policy owner fills it in on the type's Access tab, and another policy owner approves that, as for the other lists; a permission
 specification says it in its Limit column, for the spaces that follow it. A person on the list also has to be able to open and change the record. Only a

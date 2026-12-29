@@ -309,6 +309,16 @@ def not_there(reach, ref: str) -> bool:
     return reach.kept_by(ref) == "limit"
 
 
+def unsaid(hub, member: dict | None, refs, at: str) -> set[str]:
+    """Of the records ``refs``, those of which words about the record ``at``, made for ``member``, say nothing, not that there are any either: a
+    limit keeps the member from them (:func:`not_there`). Words that nobody in particular is given (no member, or Nova's own automation) are
+    read by everybody who opens ``at``: those that fewer may see than it (``Hub.kept_closer``)."""
+    if not (member and member.get("id")) or member.get("kind") == "automation":
+        return hub.kept_closer(refs, at)
+    reach = hub.reach(member)
+    return {ref for ref in refs if not_there(reach, ref)} if reach.limited_somewhere() else set()
+
+
 def _named(value) -> str | None:
     """The record ``value`` is a reference to, or is the whole ``Type/id`` of."""
     return schema.ref_of(value) if isinstance(value, dict) else value if isinstance(value, str) and schema.REF_TEXT.fullmatch(value) else None

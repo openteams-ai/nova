@@ -524,7 +524,7 @@ class GatesMixin:
             if fn is None:
                 raise ValueError(f"{g.code} is not running")
             return fn(record, {k: v for k, v in x.items() if k != "gate"},
-                      **packmod.taken(fn, hub=self, ref=q.ref, today=today, record_type=q.rt, member=q.who if g.about == "person" else None))
+                      **packmod.taken(fn, hub=self, ref=q.ref, today=today, record_type=q.rt, member=q.who if g.about == "person" else None, reader=q.who))
         me = {"reference": q.who["id"], "groups": self.roles_of(q.who["id"])} if g.about == "person" else None
         record = {**_people_plain(q.rt, record), "meta": q.before.get("meta") or {}}   # (a move never says whose it is)
         if expr.holds(g.must, {"record": q.people.reading(record, q.rt), "run": {"today": today}, "me": me}):

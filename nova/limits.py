@@ -588,6 +588,20 @@ class LimitsMixin:
                     out |= named
         return out
 
+    def kept_closer(self, refs: Iterable[str], than: str) -> set[str]:
+        """Of the records ``refs``, those that fewer may see than the record ``than``, by a limit on seeing that holds for them and not for it,
+        unless everybody on one of its own is on that one too. What Nova writes in ``than``, or gives an agent to read for it, is there for
+        everybody who opens it: it says nothing of them."""
+        refs = [r for r in refs if r != than]
+        if not refs or not in_use(self):
+            return set()
+        marks = {r["_id"]: r["limit"] for r in self.db.records.find({"_id": {"$in": [*refs, than]}, "limit": {"$gt": ""}}, fields=["limit"])}
+        on = {m: dict(above(self, [m], "")) for m in set(marks.values())}
+        its = on.get(marks.get(than), {})
+        named = lambda x: {*x["people"], *(("group", g) for g in x["groups"])}   # noqa: E731
+        lets_in = lambda x: any(named(one) <= named(x) for one in its.values())   # noqa: E731
+        return {r for r in refs if r in marks and any(ref not in its and not lets_in(x) for ref, x in on[marks[r]].items())}
+
     # ------------------------------------------------------------------ showing one
     def limits_told(self, member: dict, ref: str, *, reach=None) -> Told:
         """What the page of ``ref`` shows ``member`` of its limits. Refused, for someone who may not open it, as opening it is."""
