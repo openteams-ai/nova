@@ -11791,10 +11791,37 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """``it joins PKG-12``, of a record on its way into a package, in words for ``member`` (``package_told``)."""
         return f"it joins {self._package_name(pkg, member)}" if self.package_told(pkg, member) else "it is moved there"
 
+    def _named_to(self, member: dict | None, refs) -> set[str]:
+        """Of the records ``refs``, those the words made for ``member`` may name (``may_know_of``); none for no member, or for
+        automation: whoever reads those words later is not known (as ``package_told`` has it)."""
+        if not (member and member.get("id")):
+            return set()
+        reach = self.reach(member)
+        return {r for r in refs if self.may_know_of(member, r, reach)}
+
+    def _work_open(self, member: dict | None, runs: list) -> tuple[list[str], set[str]]:
+        """The open work ``runs`` on records below another, in words for ``member``: ``Keel plan is still in the work “Write a leaf”
+        (run 12)`` for each record they may know of, and the references of the others, of which nothing is said but that there is work."""
+        named = self._named_to(member, {run["record"] for run in runs})
+        return ([f"{self.title(self.records.read(*run['record'].split('/', 1))) or run['record']} is still in the work “{run['title']}” "
+                 f"(run {run['id']})" for run in runs if run["record"] in named], {run["record"] for run in runs} - named)
+
+    def _whom_to_ask(self, member: dict | None, holders, hidden) -> str:
+        """`` (ask Finn Moss, who has PKG-12)``, for a refusal over records it does not name to ``member`` (``hidden``): the first
+        person who has one of ``holders`` (references, the first asked first: ``assignee_of``) and may open one of the hidden
+        records; "" when nobody does."""
+        for ref in holders:
+            rec = self.records.read(*ref.split("/", 1))
+            who = self.db.members.get(self.assignee_of(rec) or "")
+            if who and who["status"] == "active" and who["id"] != (member or {}).get("id") and self._named_to(self.member(who["id"]), hidden):
+                return f" (ask {who['name']}, who has {self.key_of(ref) or self.title(rec) or ref})"
+        return ""
+
     def _check_below_not_running(self, ref: str, rec: dict, pkg, member: dict | None) -> None:
         """A record that moves into a package that governs takes what it owns with it: none of those of the types the
         package holds may have a run open of its own workflow (the package suspends it, and it would later try to change
-        a record under the package's hold). Refused in words: how many, and which record each is."""
+        a record under the package's hold). Refused in words: how many, and which record each is; of those ``member`` may not
+        know of, only that there is work open, and whom to ask."""
         held = {}
         for below in self.owned_below(ref):
             crt = self.record_type_for_reading(below.split("/", 1)[0])
@@ -11802,39 +11829,48 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 held[below] = crt
         if not held:
             return
-        busy = []
-        for run in self.db.runs.find({"record": {"$in": list(held)}, "status": "running"},
-                                     fields=["id", "title", "record", "workflow_id"]):
-            if run["workflow_id"] in self.own_workflows(held[run["record"]]):
-                name = self.title(self.records.read(*run["record"].split("/", 1))) or run["record"]
-                busy.append(f"{name} is still in the work “{run['title']}” (run {run['id']})")
+        busy, hidden = self._work_open(member, [
+            run for run in self.db.runs.find({"record": {"$in": list(held)}, "status": "running"},
+                                             fields=["id", "title", "record", "workflow_id"])
+            if run["workflow_id"] in self.own_workflows(held[run["record"]])])
+        said = []
         if busy:
-            raise Invalid(f"{self.title(rec)} has {len(busy)} record{'s' if len(busy) != 1 else ''} below it with work of "
-                          f"its own open: " + "; ".join(busy[:3]) + (f"; and {len(busy) - 3} more" if len(busy) > 3 else "")
-                          + f". {schema.sentence(self._joins(pkg, member))} when that is done")
+            said.append(f"{self.title(rec)} has {len(busy)} record{'s' if len(busy) != 1 else ''} below it with work of "
+                        f"its own open: " + "; ".join(busy[:3]) + (f"; and {len(busy) - 3} more" if len(busy) > 3 else ""))
+        if hidden:
+            ask = self._whom_to_ask(member, [*([pkg.ref] if self.package_told(pkg, member) else []), ref], hidden)
+            other = f"something below it that may not be open to you has work of its own open{ask}"
+            said.append(schema.sentence(other) if busy else f"{self.title(rec)} is not moved there yet: {other}")
+        if said:
+            raise Invalid(". ".join([*said, schema.sentence(self._joins(pkg, member))]) + " when that is done")
 
     def package_move_refusal(self, member: dict, rt, ref: str, rec: dict, to: str, *, signature: int | None = None,
                              signs: str | None = None) -> str | None:
         """Why a package may not move to the state ``to`` now, in words, or None. Into a state that locks, freezes or lets
         go of what is below it (not editable), while any record it governs has work open (a run about it that is not its
-        own workflow, which the package suspends): the package waits for each, named. Into a state that needs its
-        signature (``sign_before``), without a current one (``package_refusal``)."""
+        own workflow, which the package suspends): the package waits for each, named to a ``member`` who may know of it; of the
+        others, only that something has work open, and whom to ask. Into a state that needs its signature (``sign_before``),
+        without a current one (``package_refusal``)."""
         pk = rt.package
         if not pk:
             return None
         name = self.key_of(ref) or self.title(rec) or ref
         if pk["hold"].get(to, "editable") != "editable":
             contents = self.package_contents(ref)
-            waits = []
+            runs = []
             for run in (self.db.runs.find({"record": {"$in": contents}, "status": "running"},
                                           fields=["id", "title", "record", "workflow_id", "version"]) if contents else []):
                 crt = self.record_type_for_reading(run["record"].split("/", 1)[0])
                 if shownmod.is_shown(run) or crt is not None and run["workflow_id"] in self.own_workflows(crt):
                     continue
-                waits.append(f"{self.title(self.records.read(*run['record'].split('/', 1))) or run['record']} is still in the "
-                             f"work “{run['title']}” (run {run['id']})")
+                runs.append(run)
+            waits, hidden = self._work_open(member, runs)
+            if len(waits) > 3:
+                waits = [*waits[:3], f"and {len(waits) - 3} more"]
+            if hidden:
+                waits.append(f"something in it that may not be open to you has work open{self._whom_to_ask(member, [ref], hidden)}")
             if waits:
-                return f"{name} waits: " + "; ".join(waits[:3]) + (f"; and {len(waits) - 3} more" if len(waits) > 3 else "")
+                return f"{name} waits: " + "; ".join(waits)
         return self.package_refusal(member, ref, rec, to, signature=signature, signs=signs)
 
     def package_refusal(self, member: dict, ref: str, rec: dict, to: str, *, signature: int | None = None,

@@ -644,6 +644,42 @@ def test_a_folder_with_work_of_its_own_open_below_it_does_not_move_into_a_packag
     assert sorted(h.package_contents(ref(new))) == sorted([ref(target), ref(sec), ref(inner), ref(a), ref(b)])
 
 
+def closed_to(h, monkeypatch, who: tuple[str, ...], *refs: str) -> None:
+    """From now on ``who`` may not open these records; they open the others of their types as before."""
+    kept = type(h).kept_from
+    monkeypatch.setattr(type(h), "kept_from", lambda self, member, r, *a, **k:
+                        (r in refs and (member or {}).get("id") in who) or kept(self, member, r, *a, **k))
+
+
+def test_a_folder_not_moved_over_work_the_reader_may_not_open_says_there_is_some_and_whom_to_ask(yard, monkeypatch):
+    h = yard
+    una, finn = M(h, "una"), M(h, "finn")
+    old = binder(h, "Released file")
+    new = make(h, "Binder", {"title": "Open file", "keeper": finn["id"], **under(shelf_of(h, old))})
+    h.assign(una, ref(new), finn["id"])
+    sec = make(h, "Section", {"title": "Hulls", **under(old)})
+    seen, a, b = (leaf(h, sec, t) for t in ("Hull plan", "Keel plan", "Mast plan"))
+    release(h, old)
+    runs = {r: runs_of(h, x)[0]["id"] for r, x in (("seen", seen), ("a", a), ("b", b))}
+
+    def said() -> str:
+        with pytest.raises(Invalid) as no:
+            edit(h, sec, under(new))
+        return str(no.value)
+    assert "Hulls has 3 records below it" in said() and "Keel plan" in said() and "Mast plan" in said()
+    gone = ("Keel plan", "Mast plan", ref(a), ref(b), runs["a"], runs["b"])
+    asks = f"omething below it that may not be open to you has work of its own open (ask {finn['name']}, who has {h.key_of(ref(new)) or 'Open file'})."
+    closed_to(h, monkeypatch, ("una",), ref(a), ref(b))
+    now = said()
+    assert now.startswith("Hulls has 1 record below it with work of its own open: Hull plan is still in the work") and f"S{asks}" in now
+    assert not [w for w in gone if w in now] and now.endswith("when that is done")
+    h.engine.stop(una, runs["seen"], "set aside", None)
+    now = said()
+    assert now.startswith(f"Hulls is not moved there yet: s{asks}") and not [w for w in (*gone, "Write a leaf", "2", "two") if w in now.replace(h.key_of(ref(new)) or "", "")]
+    closed_to(h, monkeypatch, ("una", "finn"), ref(a), ref(b))         # nobody to name who could open it
+    assert "has work of its own open. It joins" in said() and "ask" not in said() and "Finn" not in said()
+
+
 def test_a_leaf_moved_out_of_a_package_is_picked_up_by_its_own_workflow(yard):
     h = yard
     b = binder(h)
@@ -669,6 +705,36 @@ def test_a_package_waits_for_the_work_open_below_it_named_in_words(yard):
     finish(h, fill, "fill")
     move(h, b, "review")
     assert state(h, b) == "review"
+
+
+def test_a_package_that_waits_for_work_the_reader_may_not_open_says_there_is_some_and_whom_to_ask(yard, monkeypatch):
+    """The refusal of the move and the reason it is not offered are the same words: neither a title, the work, its run nor how many."""
+    h = yard
+    una, finn = M(h, "una"), M(h, "finn")
+    b = binder(h)
+    h.assign(una, ref(b), finn["id"])
+    fills = {t: start(h, "leaf-fill", leaf(h, b, t)) for t in ("Cost volume", "Hull plan")}
+    hidden = [r["record"] for r in fills.values()]
+    rec, key = h.records.read("Binder", b["id"]), h.key_of(ref(b)) or "Annual file"
+
+    def said(who: str = "una") -> str:
+        with pytest.raises(Denied) as no:
+            move(h, b, "review", who)
+        rt = h.record_type("Binder")
+        why = h.move_refusal(M(h, who), rt, ref(b), rec, rt.transition("drafting", "review"))   # what its page says of a move it does not offer
+        assert why and why in str(no.value)
+        return why
+    assert "Cost volume is still in the work" in said() and "Hull plan is still in the work" in said()
+    closed_to(h, monkeypatch, ("una",), hidden[0])
+    half = said()
+    asks = f"something in it that may not be open to you has work open (ask {finn['name']}, who has {key})"
+    assert half.startswith(f"{key} waits: Hull plan is still in the work “Fill a leaf”") and half.endswith("; " + asks) and "Cost volume" not in half
+    closed_to(h, monkeypatch, ("una",), *hidden)
+    assert said() == f"{key} waits: {asks}"
+    nobody = h.package_move_refusal(h.engine.automation_actor(fills["Hull plan"]), h.record_type("Binder"), ref(b), rec, "review")
+    assert nobody == f"{key} waits: {asks}"
+    closed_to(h, monkeypatch, ("una", "finn"), *hidden)
+    assert said() == f"{key} waits: something in it that may not be open to you has work open"
 
 
 def test_work_open_below_is_no_wait_while_the_package_stays_editable(yard):
