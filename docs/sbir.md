@@ -202,7 +202,9 @@ released revision**, never a draft one, so a new revision applies to the next ba
   summary and date wait for the close. The draft note ("no person has checked it") and the outside-words mark are kept, what people are typing in the office editor
   is saved first, and History keeps each version. The record's comment and the action's note say which template and revision it was made from.
 - **The submission.** The package is made from the latest released revision of the submission template when the lead accepts the batch (below).
-  Each document of it is a draft copy of one of the template's skeletons, with its fields still to fill.
+  Each document of it is a draft copy of one of the template's skeletons, with its fields still to fill. They are written under the submission's workflow and released
+  together by document control's approval of it; none is reviewed by itself, as a document package's are (`SbirPackage` says `"own_workflows": []`). The skeletons in
+  the template are: each is released by itself, and the template once all of them are ([dms.md](dms.md)).
 - **No released template.** When the monthly template is missing, was never released, or cannot be used (its file has no place for the body), the plain document is
   written as before and says so in words, in the action's note and the record's comment: "No released SBIR monthly summary template, so the review was written as
   a plain document." A batch is never held back for it. Accepting a batch with no released submission template makes no submission: nothing is made and the refusal says why.
@@ -637,6 +639,8 @@ To see the price on the page of what is still open, name the two cells in each t
 
 ## Changes
 
+- 2026-12-28 (each document of a template approved by itself, #76; module version 16, needs core 1.168 and the dms module at version 100): a submission template is
+  released once each of its documents is, one by one. A submission's own documents are released together, as before.
 - 2026-12-28 (an agent's open changes, #491; module version 15, needs core 1.138 and the dms module at version 98): a submission is not sent to management, approved for the agency or approved for release while a tracked change an agent made is still open in one of its documents. The SME accepts or rejects each while the submission is with them; its page says in which documents they are (see "No approval while an agent's change is open" in [dms.md](dms.md)). A submission under way keeps the workflow it began on.
 - 2026-12-27 (the office editor, #30; module version 5, needs core 1.104 and the dms module at version 91): the office editor is document control's now, and this module takes it from there. Close open documents before you update Nova, approve the new document control first and this module after it (see "The office editor is part of this module" in [dms.md](dms.md)). Nothing a person sees or does changes.
 - 2026-12-27 (figures at the approval, #210; module version 4, needs the dms module at version 90): whoever approves a submission is also told which figures Nova drew in its documents, see "What whoever approves is told" above. It changes nothing by itself.

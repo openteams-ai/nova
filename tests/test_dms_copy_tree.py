@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from conftest import M, tree_org
-from dmstree import (NOVA, content_type_of, decide, doc, folder, from_folder, lib, link, office, output_of, pdf,
-                     proposal_template, read, ref, release, space, status, target, template, tree_of, use)
+from dmstree import (content_type_of, decide, doc, folder, from_folder, lib, link, NOVA, office, output_of, pdf, proposal_template, read,
+                     ref, release, release_contents, revise_document, space, status, target, template, tree_of, use)
 from nova import pack as packmod
 from nova.hub import Invalid
 
@@ -51,7 +51,7 @@ def test_use_makes_the_tree_again_in_the_same_order_as_new_drafts_with_the_same_
     annex, tech = made[("Volume 1", "Annexes", "Annex A")], made[("Volume 1", "Technical volume")]
     assert annex["file"]["blob"] == blob_of(h, t["annex"]) and annex["file"]["name"] == "Annex.pdf"   # shared bytes, as filed
     assert tech["file"]["blob"] == blob_of(h, t["tech"])
-    assert "body" not in made[("Volume 2", "Notes")] and "file" not in made[("Volume 2", "Notes")]
+    assert "body" not in made[("Volume 2", "Notes")] and made[("Volume 2", "Notes")]["file"]["blob"] == blob_of(h, t["notes"])
     for rec in made.values():
         if rec["resourceType"] == "Document":
             assert rec["status"] == "draft" and rec["keeper"] == "sam" and not rec.get("number")
@@ -60,7 +60,7 @@ def test_use_makes_the_tree_again_in_the_same_order_as_new_drafts_with_the_same_
     assert tech["made_from_version"] == h.record_version(t["tech"])
     assert target(made[("Volume 1", "Annexes")]["made_from"]) == t["deep"]
     assert "TPL-" in tech["change_summary"] and "revision 1" in tech["change_summary"]
-    # the package knows which revision it was made from; the template is untouched; its documents are not walked on their own
+    # the package knows which revision it was made from; the template is untouched
     rec = read(h, pkg)
     assert target(rec["made_from"]) == t["template"] and rec["made_from_revision"] == 1 and rec["keeper"] == "sam"
     assert status(h, t["template"]) == "released" and status(h, pkg) == "drafting"
@@ -91,13 +91,14 @@ def test_use_reads_the_last_released_revision_even_while_a_new_one_is_drafted_or
     h = dms
     t = released(h)
     h.update_record(M(h, "sam"), t["template"], {"status": "draft"})                       # Revise
-    h.update_record(M(h, "sam"), t["tech"], {"title": "Technical volume, next revision"})   # the next revision's work
+    revise_document(h, t["tech"], title="Technical volume, next revision")                  # the next revision's work
     h.update_record(M(h, "sam"), t["vol2"], {"title": "Volume Two"})
     extra = doc(h, "sam", "Added in the draft", t["vol1"], ("Added.pdf", pdf("added")))
     _, got = use(h, t["template"], "While it is a draft")                                   # the revision released is what is used
     made = tree_of(h, got["package"])
     assert ("Volume 1", "Technical volume") in made and ("Volume 2",) in made and got["revision"] == 1
     assert not any("Added" in k[-1] or "next revision" in k[-1] for k in made)
+    release_contents(h, t["template"])
     h.update_record(M(h, "sam"), t["template"], {"status": "review"})
     _, in_review = use(h, t["template"], "While it is in review")
     assert ("Volume 1", "Technical volume") in tree_of(h, in_review["package"]) and in_review["revision"] == 1
@@ -129,6 +130,7 @@ def test_use_this_template_is_offered_only_once_the_template_has_a_released_revi
     t = proposal_template(h)                                                # a draft, never released
     button = "/start/dms-use-template"
     assert button not in app.start_buttons(sam, "Template", t["template"])
+    release_contents(h, t["template"])                                      # each document in it is, and it is not
     h.update_record(sam, t["template"], {"status": "review"})              # in review, still never released
     assert button not in app.start_buttons(sam, "Template", t["template"])
     decide(h, t["template"], "approve")                                     # released: in use
@@ -290,9 +292,8 @@ def test_a_release_signature_of_an_older_release_is_not_used_for_the_newer_one(d
     first = lib(h).released_revision(h, M(h, "sam"), t["template"])[0]
     assert first and first["revision"] == 1
     h.update_record(M(h, "sam"), t["template"], {"status": "draft"})
-    h.update_record(M(h, "sam"), t["tech"], {"title": "Technical volume, revised"})
-    h.update_record(M(h, "sam"), t["template"], {"status": "review"})
-    decide(h, t["template"], "approve")                                  # revision 2, signed
+    revise_document(h, t["tech"], title="Technical volume, revised")
+    release(h, t["template"])                                            # revision 2, signed
     second, why = lib(h).released_revision(h, M(h, "sam"), t["template"])
     assert second["revision"] == 2 and second["signature"]["seq"] > first["signature"]["seq"] and why == ""
     real = h._signatures_of

@@ -9,7 +9,7 @@ import pytest
 
 from conftest import tree_org
 from dmslib import collabora as cool
-from dmstree import decide, doc, proposal_template, read, ref, release, space
+from dmstree import decide, doc, proposal_template, read, ref, release, release_contents, space
 from nova.hub import Invalid
 from nova.web.server import App
 from test_web import call, server, token  # noqa: F401 - server is a fixture
@@ -54,7 +54,8 @@ def test_a_document_in_a_released_template_offers_nothing_it_would_refuse_and_sa
     for offered in ("?edit=1", "/attach", "Change type", "data-office-new"):
         assert offered not in page, offered
     assert page.count(f"Locked: part of the template {key}, which is released. Revise {key} to change it.") == 1
-    assert f"Part of {key}" not in page   # the one banner, not two
+    assert f"Part of {key}" not in page and "is not edited" not in page   # the one banner, not two, and it says what opens it: not the
+    assert "Revise to change it" not in page                              # document's own Revise, which its template refuses
 
 
 def test_nothing_is_added_under_what_a_template_holds_locked(dms):
@@ -63,6 +64,7 @@ def test_nothing_is_added_under_what_a_template_holds_locked(dms):
     app = App(h, dev=False)
     opens = lambda r: app.open_to_add(h.record_type(r.split("/")[0]), read(h, r))   # noqa: E731
     assert opens(t["template"]) and opens(t["vol1"])
+    release_contents(h, t["template"])
     h.update_record(h.member("sam"), t["template"], {"status": "review"})
     assert not opens(t["template"]) and not opens(t["vol1"])      # in review: locked
     decide(h, t["template"], "approve")

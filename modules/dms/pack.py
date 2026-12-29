@@ -143,6 +143,16 @@ def _asked_words(people: dict[str, str], documents: int, readings: int, withdraw
     return words + "."
 
 
+def unread(hub, doc: dict) -> bool:
+    """Whether a document is one nobody reads as a document in force, so nobody is asked to read it or told of it, and it has no yearly
+    review: it is marked as intentionally left blank, or a template holds it (a package that is only a pattern), where it is what new
+    documents are made from (#76)."""
+    if lib.left_blank.is_blank(doc):   # noqa: F821
+        return True
+    held = hub.package_of(doc)
+    return held is not None and bool(held.rt.package.get("pattern"))
+
+
 def _training_run(hub) -> bool:
     """Whether this organization runs training at all: the dms-training workflow is in force, and so is the record type it is
     about. An organization may leave them out (``leave_out`` in its pack.json); then nobody is asked to read anything, and
@@ -172,10 +182,12 @@ def act_ask_trainees(engine, run, step, params, actor):
             raise ValueError(f"dms.ask-trainees: there is no document {one}")
         if doc.get("status") not in ("review", "released"):
             return {"asked": [], "withdrawn": 0, "summary": "The document is not in force: nobody was asked."}
+        if unread(hub, doc):
+            return {"asked": [], "withdrawn": 0, "summary": "Nobody reads it as a document in force: nobody was asked."}
         docs = [(one, doc)]
     else:
         docs = [(f"{d['resourceType']}/{d['id']}", d) for d in hub.records.search(hub.family("Document"), limit=None)
-                if d.get("status") == "released" and d.get("trainees")]
+                if d.get("status") == "released" and d.get("trainees") and not unread(hub, d)]
     asked, withdrawn, people, read = [], 0, {}, 0
     for ref, doc in docs:
         got = ask(hub, engine, run, actor, ref, doc, days)
@@ -272,7 +284,7 @@ def act_notify(engine, run, step, params, actor):
             keeper = str(doc.get("keeper") or "").removeprefix("member:")
             who += [keeper] if keeper else sorted(hub.revision_authors(ref))
         elif name == "readers":
-            who += _readers(hub, ref, doc)
+            who += [] if unread(hub, doc) else _readers(hub, ref, doc)
         elif name.startswith("role:"):
             who += [m["id"] for m in hub.active_holders(name[5:], persons_only=True)]
         else:
@@ -322,6 +334,20 @@ def _a_year_on(day: date) -> date:
         return day.replace(year=day.year + 1, day=28)
 
 
+def act_publish(engine, run, step, params, actor):
+    """dms.publish, on dms-document's approve edge: ``record.update`` with the same parameters, but that a document nobody reads as one in
+    force (``unread``) is given no day to be reviewed by."""
+    from nova.engine import act_record_update
+    ref = _ref(params.get("ref")) or str(run.get("record") or "")
+    doc = engine.hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+    if doc is None:
+        raise ValueError(f"dms.publish: there is no document {ref}")
+    sets = dict(params.get("set") or {})
+    if unread(engine.hub, doc):
+        sets.pop("review_by", None)
+    return act_record_update(engine, run, step, {**params, "set": sets}, actor)
+
+
 def publish(hub, engine, run, actor, ref: str, days: int = DAYS) -> dict:
     """Release one draft document, as dms-document's approve edge does for the one it walks: its status is released, its
     first issue is revision 1 (a revision it has keeps its number), it is in force from today and due for review a year
@@ -347,8 +373,8 @@ def publish(hub, engine, run, actor, ref: str, days: int = DAYS) -> dict:
 
 
 def act_release_package(engine, run, step, params, actor):
-    """dms.release-package: release each document a package holds (``package``: the run's record), each through
-    ``publish``, as the package's own run; one marked as intentionally left blank with them, as it is marked. The package is let go when it moves to released, and each document is then walked
+    """dms.release-package: release each document a package holds (``package``: the run's record) that is not finished yet, each through
+    ``publish``, as the package's own run: the ones released or superseded by themselves while it was drafted stay as they are; one marked as intentionally left blank with them, as it is marked. The package is let go when it moves to released, and each document is then walked
     by its own workflow from where it stands."""
     hub = engine.hub
     pkg = _ref(params.get("package")) or str(run.get("record") or "")
@@ -359,16 +385,20 @@ def act_release_package(engine, run, step, params, actor):
     except (TypeError, ValueError):
         raise ValueError(f"dms.release-package: days is a whole number of days, not {params.get('days')!r}") from None
     done, asked = [], []
-    for ref in hub.package_contents(pkg):
-        if hub.is_a(ref.split("/", 1)[0], "Document"):
+    docs = lib.package_fields.package_documents(hub, pkg)   # noqa: F821
+    finished = hub.finished([d for _, d in docs])
+    for ref, _ in docs:
+        if ref not in finished:
             got = publish(hub, engine, run, actor, ref, days)
             if got["released"]:
                 done.append(ref)
                 asked += got["asked"]
-    blank = [r for r, _ in lib.left_blank.in_package(hub, pkg)]   # noqa: F821
+    blank, name = [r for r, _ in lib.left_blank.in_package(hub, pkg)], hub.key_of(pkg) or pkg   # noqa: F821
+    said = f"Released {len(done)} document{'' if len(done) == 1 else 's'} in {name}" if done or not docs else \
+        f"Every document in {name} was released by itself before"
+    whose = "of them" if not done or set(blank) <= set(done) else "of its documents"
     return {"released": done, "asked": asked, "left_blank": blank,
-            "summary": f"Released {len(done)} document{'' if len(done) == 1 else 's'} in {hub.key_of(pkg) or pkg}"
-                       + (f", {len(blank)} of them intentionally left blank and not part of what is sent." if blank else ".")}
+            "summary": said + (f", {len(blank)} {whose} intentionally left blank and not part of what is sent." if blank else ".")}
 
 
 def act_withdraw_package(engine, run, step, params, actor):
@@ -439,6 +469,8 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
         left = pf.still_to_fill(hub, ref, required_only=True) if pkg.get("every_field_required") else []
         return ([f"Approving it is refused. {pf.limits_refusal(hub, ref, problems)}"] if problems else []) + notes \
             + ([f"Approving it is refused. {pf.refusal(hub, ref, left)}"] if left else []) + more
+    if one and (doc := hub.records.read(*ref.split("/", 1))) and unread(hub, doc):
+        return more   # a template's fields are there to be filled in what is made from it
     refs = [ref] if one else [r for r in hub.package_contents(ref) if hub.is_a(r.split("/", 1)[0], "Document")]
     docs = {r: d for r in refs if (d := hub.records.read(*r.split("/", 1))) is not None and not lib.left_blank.is_blank(d)}   # noqa: F821
     left = [r for r, d in docs.items() if d.get("status") != "released"
@@ -1160,7 +1192,7 @@ UPGRADES = {"dms-documents-are-pages": upgrade_documents_to_pages, "dms-13-space
 
 ACTIONS = {"dms.ask-trainees": act_ask_trainees, "dms.withdraw-training": act_withdraw_training,
            "dms.training-overdue": act_training_overdue, "dms.open-training": act_open_training,
-           "dms.release-package": act_release_package, "dms.withdraw-package": act_withdraw_package,
+           "dms.publish": act_publish, "dms.release-package": act_release_package, "dms.withdraw-package": act_withdraw_package,
            "dms.notify": act_notify, "dms.close-dropped": act_close_dropped}
 ACTIONS.update(lib.templates.ACTIONS)   # noqa: F821 - templates: filling a released Word template (lib/templates.py, run first)
 ACTIONS.update(lib.folders.ACTIONS)   # noqa: F821 - folders: a template used, a template made from a folder (lib/folders.py)
@@ -1209,6 +1241,13 @@ ACTION_PARAMS = {
     ],
     "dms.close-dropped": [],   # reads no parameter: the run's record says which document's revision was dropped
     "dms.open-training": [],   # reads no parameter: it finds the training record from the signature that started the run
+    "dms.publish": [
+        {"name": "ref", "label": "Document", "type": "string",
+         "help": "Document/<id>, or {{run.record}} (the run's record when not given)"},
+        {"name": "set", "label": "What it writes", "type": "json", "required": True,
+         "help": "each field and its value, as record.update takes them; review_by is left out for a document of a template, "
+                 "or one left blank: nobody reads it as a document in force"},
+    ],
     "dms.release-package": [
         {"name": "package", "label": "Package", "type": "string",
          "help": "the package whose documents are released: DocumentPackage/<id>, or {{run.record}} (the run's record when not given)"},

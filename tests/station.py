@@ -159,7 +159,7 @@ def released_template(h, where: str = SECRET) -> str:
     from dmstree import doc, ref, template
     from test_dms_templates import docx, para, sdt
     t = template(h, "priya", "Site pack template", space(h, where))
-    doc(h, "priya", "Technical volume", t, ("Technical volume.docx", docx(para("Objective: ", sdt(1, "objective", "Objective")))))
+    release(h, ref(doc(h, "priya", "Technical volume", t, ("Technical volume.docx", docx(para("Objective: ", sdt(1, "objective", "Objective")))))))
     release(h, ref(t), "priya", "ethan", workflow="dms-template")
     return ref(t)
 

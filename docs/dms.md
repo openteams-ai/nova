@@ -35,7 +35,7 @@ already sharing a number before this was said are not stopped from being edited 
 
 A kind of document (a type that extends `Document`) is a document throughout: it shows its document number in lists, a draft that
 was never released is discarded by its own kind's history, and a folder, a template or a document made from one is made as that
-kind (a folder as its own kind of document folder). A document made again from a template (or into a template from a folder) is held by the package or template it is made into, so it starts no workflow of its kind's own, once for each copy. A folder, a space, a template or a package page has a **Holds** list of the
+kind (a folder as its own kind of document folder). A document made again from a template (or into a template from a folder) is a new draft that follows its own workflow in the package or template it is made into (version 100), and in a kind of package that releases its documents together it starts none. A folder, a space, a template or a package page has a **Holds** list of the
 folders and documents directly in it, beside the tree.
 
 **Location** is the one choice that says where a document, a folder, a template or a package is kept (version 31, one question since 36): a space, or a
@@ -57,6 +57,27 @@ say what they make (`makes`), which is how the picker knows the type that is to 
 
 Both also copy a kind of document or folder that only its own workflow makes (`made_by`) as a plain document or
 folder, so a template made from a folder of such records holds documents and starts none of their workflows.
+
+**Each document in a template or a document package is reviewed, approved and signed by itself** (version 100). While the template is a
+draft (the package: drafting), a document in it, at any depth, follows `dms-document` as any other does: its owner sends it for review, a
+document controller who did not write it releases it, and its page shows that approval. The template writes nothing into its documents.
+
+- **A template is released, and a document package approved, only once every document in it is finished**: released, superseded or
+  discarded. The approval is refused until then and says how many are still open ("2 records under it are still open"); return it, and
+  finish them. This is the gate `under-finished` on the approval ([workflows.md](workflows.md)). An organization that does not want it
+  takes it off in its own version of `dms-template` or `dms-package`; the package's release then releases the drafts with it.
+- **While it is in review its documents are locked and their own work waits**: a document not yet released stays where it is, and its work
+  is open again when the template is returned. So release the documents first, then send the template.
+- **A document needs its file to be sent for review**, so a document in a template with no file is given one or discarded.
+- **Revising or withdrawing a template leaves its documents as they are.** To change one, revise the template, then the document.
+- **A template's documents are not documents in use**, though they are released: nobody is asked to read one or told of it, it has no
+  *Review by* and no yearly review, the Documents list, views, an agent's sources and the facts workbook leave it out, and the approval of
+  one does not warn of fields still to fill. What is made from the template is new drafts, each to be reviewed by itself in its package.
+  A document package's documents are in use from their own release: their readers are asked to read them then.
+- **Templates made before version 100**: no upgrade changes a document in one. A released template goes on as it is; when it is
+  revised, its documents are drafts that are each released before it is released again.
+- **A kind of document package whose own workflow releases its documents together** says so: `"package": {"own_workflows": []}`
+  ([overlays.md](overlays.md)). An SBIR submission does.
 
 A folder's, a space's, a template's and a package's page has a **Holds** list (folders and documents directly in it), beside the
 tree, and the tree's "+" offers the types that may be kept there and that a person may make by hand: a type a workflow makes
@@ -488,7 +509,7 @@ nothing: it is marked **intentionally left blank**, with why.
   outline too. Its own page and the package's give the reason, who marked it and when, and so does the dialog of whoever sends the package
   on (`dms-package-left`) and whoever approves it (`dms-still-to-fill`); a workflow of an organization's own may say it at any
   step with the `warn` `dms-left-blank`, which gives those lines alone. The release signature covers the marks.
-- **The release** releases it with the others, as it is marked, so that the record is whole. It is not part of what is sent,
+- **The release** of a document so marked, by itself or with its package, leaves it as it is marked, so that the record is whole. It is not part of what is sent,
   has no yearly review, and nobody is asked to read it. Revised later, it is a draft again and the mark comes off there.
 - **A template says when a document is needed**: *Needed only when* (`needed_when`, one line) on a document of the template, empty
   for one that is always needed. A document made from it keeps it. While nobody has written in such a document, the chunk

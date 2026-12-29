@@ -1,7 +1,7 @@
 """A document package (dms 15): a folder of documents worked on together, approved once and released together. Its keeper
-prepares them (editable while it is drafting), a document controller who wrote none of them approves the lot with one
-signature, and approving releases every document in it (dms.release-package, through the same publish a document's own
-release makes). There is no ``issued`` status. Made from a template, it says which revision it was made from."""
+prepares them (editable while it is drafting), each is reviewed and released by itself (dms 100), and a document controller who wrote
+none of them approves the lot with one signature. Where an organization took that gate off, approving releases every document in it
+(dms.release-package, through the same publish a document's own release makes). There is no ``issued`` status. Made from a template, it says which revision it was made from."""
 
 import json
 from pathlib import Path
@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from conftest import M, item_for, tree_org
-from dmstree import (decide, doc, folder, link, package, pdf, proposal_template, read, ref, release, space, status,
-                     target, tree_of, use)
+from dmstree import (decide, doc, folder, link, package, pdf, proposal_template, read, ref, release, release_contents, space, status,
+                     take_off_gate, target, tree_of, use)
 from nova.hub import Denied, Invalid
 from test_module_workflows import open_run, runs, step_state
 from test_web import call, server, token  # noqa: F401 - server is a fixture
@@ -34,6 +34,8 @@ def a_package(h, who: str = "sam") -> dict:
 
 
 def send(h, p: dict, who: str = "sam") -> None:
+    """Each document in it released by itself, and the package sent for review."""
+    release_contents(h, p["package"])
     h.update_record(M(h, who), p["package"], {"status": "review"})
 
 
@@ -64,19 +66,20 @@ def test_a_package_is_edited_itself_only_while_its_documents_are_and_by_its_work
     h.update_record(M(h, "sam"), p["two"], {"status": "draft", "revision_reason": "Revised"})   # what it let go of is its own again
 
 
-def test_its_documents_are_editable_while_drafting_and_not_walked_by_their_own_workflow(dms):
+def test_its_documents_are_editable_while_drafting_and_each_is_walked_by_its_own_workflow(dms):
     h = dms
     p = a_package(h)
     h.update_record(M(h, "sam"), p["two"], {"change_summary": "More detail."})
-    assert not runs(h, "dms-document", p["two"]) and status(h, p["two"]) == "draft"
+    assert step_state(h, open_run(h, "dms-document", p["two"]), "revise") == "active" and status(h, p["two"]) == "draft"
     assert open_run(h, "dms-package", p["package"]) and step_state(h, open_run(h, "dms-package", p["package"]), "prepare") == "active"
 
 
 def test_in_review_they_are_locked_and_a_controller_who_wrote_none_of_them_approves_and_releases_the_lot(dms, frozen_clock):
     h = dms
+    take_off_gate(h, "dms-package")   # an organization that has them released together
     p = a_package(h)
     h.create_record(M(h, "rana"), "Document", {"title": "Rana's page", "owned_by": link(p["package"]), "parent": link(p["package"])})
-    send(h, p)
+    h.update_record(M(h, "sam"), p["package"], {"status": "review"})
     with pytest.raises(Invalid) as e:
         h.update_record(M(h, "sam"), p["two"], {"change_summary": "Late change"})
     assert "is in review (locked)" in said(e) and "Sam" in said(e) or "holds it" in said(e)
@@ -102,11 +105,12 @@ def test_in_review_they_are_locked_and_a_controller_who_wrote_none_of_them_appro
 
 def test_a_package_release_makes_the_same_writes_as_a_document_s_own_release(dms):
     h = dms
+    take_off_gate(h, "dms-package")
     p = a_package(h)
     own = doc(h, "sam", "Own release", space(h, "Plain"), ("Own.pdf", pdf("own")))
     h.update_record(M(h, "sam"), ref(own), {"status": "review"})
     decide(h, ref(own), "approve", workflow="dms-document")
-    send(h, p)
+    h.update_record(M(h, "sam"), p["package"], {"status": "review"})
     decide(h, p["package"], "approve", workflow="dms-package")
     mine, theirs = read(h, ref(own)), read(h, p["one"])
     for k in ("status", "revision", "effective", "review_by", "returned_because", "revise_asked"):
@@ -130,6 +134,7 @@ def test_returned_with_a_reason_it_is_editable_again_and_the_next_pass_is_review
     decide(h, p["package"], "return", note="Detail is missing a section", workflow="dms-package")
     rec = read(h, p["package"])
     assert rec["status"] == "drafting" and rec["returned_because"] == "Detail is missing a section"
+    h.update_record(M(h, "sam"), p["two"], {"status": "draft", "revision_reason": "A section"})   # released by itself: revised by itself
     h.update_record(M(h, "sam"), p["two"], {"change_summary": "Now with the section."})
     send(h, p)
     decide(h, p["package"], "approve", workflow="dms-package")
@@ -249,6 +254,7 @@ def test_a_package_made_from_a_template_is_released_with_its_documents_and_says_
     one = next(r for k, r in tree_of(h, pkg).items() if k[-1] == "Notes")
     assert h.package_words(M(h, "sam"), f"Document/{one['id']}", one, h.record_type("Document")).startswith(
         f"Part of {h.key_of(pkg)}, drafting (editable)")
+    release_contents(h, pkg)
     h.update_record(M(h, "sam"), pkg, {"status": "review"})
     decide(h, pkg, "approve", workflow="dms-package")
     assert status(h, pkg) == "released"
@@ -259,11 +265,12 @@ def test_a_package_made_from_a_template_is_released_with_its_documents_and_says_
 
 
 def test_approving_says_which_documents_still_have_fields_to_fill_and_stops_nothing(dms):
-    """A package whose documents still show a template's guidance is approved as any other, but its approval lists them first,
-    by key and title; a single document's approval says so of it. Neither is refused."""
+    """A package whose documents still show a template's guidance is approved as any other where an organization has them released with
+    it (the gate taken off), but its approval lists them first, by key and title; a single document's approval says so of it. Neither is refused."""
     from nova.web.server import App
     from test_web import token
     h = dms
+    take_off_gate(h, "dms-package")
     p = a_package(h)
     from test_dms_templates import docx, para, sdt
 
@@ -273,7 +280,7 @@ def test_approving_says_which_documents_still_have_fields_to_fill_and_stops_noth
     empty = word(para("Client: ", sdt(1, "client", "Client")))
     for r in (p["one"], p["two"]):
         h.records.update(*r.split("/", 1), {**read(h, r), "file": empty})
-    send(h, p)
+    h.update_record(M(h, "sam"), p["package"], {"status": "review"})
     run = open_run(h, "dms-package", p["package"])
     item = item_for(h, run, "approve")
     h.engine.claim(M(h, "amara"), item)

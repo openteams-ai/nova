@@ -5,13 +5,16 @@
     "one run: an edge back to an earlier state (returned, revised, kept) ends the run there, and the next one walks the next revision,",
     "knowing who wrote it; who wrote any of a revision (the template itself, or a folder or a document below it) never releases it.",
     "While a revision is drafted, reviewed or proposed for withdrawal the last released revision stays in use: what uses a template",
-    "reads it back as it was released, from the versions its release signature pins (Hub.package_as_signed)."
+    "reads it back as it was released, from the versions its release signature pins (Hub.package_as_signed).",
+    "Each document in it is reviewed, approved and signed by itself (dms-document) while the template is a draft; this workflow",
+    "writes nothing into them. gates, on the release: the core's under-finished, so it is refused while any document in it is not",
+    "released, superseded or discarded, and says how many. An organization that does not want that takes the gate off in its own version."
   ],
   "id": "dms-template",
   "title": "Control a template",
   "summary": [
-    "One revision of a template, from draft to in force: its owner builds it (folders and documents below it) and sends it for",
-    "review, a document controller who wrote none of it releases it (and signs, over everything below it) or returns it with the",
+    "One revision of a template, from draft to in force: its owner builds it (folders and documents below it), each document in it",
+    "is reviewed and released by itself, and the owner sends the template for review; once every document is released, a document controller who wrote none of it releases it (and signs, over everything below it) or returns it with the",
     "reason, and it is in force until it is revised again or withdrawn. Revising it keeps the same template: the revision in force",
     "stays in use until the next is released, and is numbered when it is. Withdrawing it is a document controller's signed decision."
   ],
@@ -64,8 +67,9 @@
           "escalate_to": "document-controller",
           "context": ["record:documents"],
           "instructions": [
-            "Add the folders and documents the template holds (New document folder and the files in them, here or on its page), then send",
-            "it for review. If it was returned, the reason is on it: Returned because. Whoever writes any of it cannot release it."
+            "Add the folders and documents the template holds (New document folder and the files in them, here or on its page), and send",
+            "each document for review on its own page: it is approved by itself. Once every one is released, send the template",
+            "for review: it cannot be released before, and while it is in review their own work waits. If it was returned, the reason is on it: Returned because. Whoever writes any of it cannot release it."
           ],
           "fields": [
             {
@@ -96,7 +100,8 @@
           "due": "3d",
           "escalate_to": "document-controller",
           "instructions": [
-            "Read what the template holds: your signature covers every folder and document below it, each at the version shown here.",
+            "Each document in it was approved by itself; the template is released only once every one of them is, and is refused, with how",
+            "many are left, while one is not: return it then. Read what the template holds: your signature covers every folder and document below it, each at the version shown here.",
             "Release it for use, or return it to its owner with what to change (your comment is written on it as the reason).",
             "A return is not signed: it is kept in the history, with your name and your comment."
           ]
@@ -163,6 +168,11 @@
       "label": "Release it",
       "from": "review",
       "to": "released",
+      "gates": [
+        {
+          "gate": "under-finished"
+        }
+      ],
       "do": [
         {
           "remark": [

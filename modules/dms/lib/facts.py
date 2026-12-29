@@ -74,8 +74,9 @@ def lookup(tables: list[dict], sheet: str, row: str) -> str:
 
 
 def _candidates(hub, title: str) -> list[dict]:
-    """The documents that carry ``title`` and are not put aside (superseded or discarded), by id."""
-    rows = hub.records.search("Document", text=title, limit=None)
+    """The documents that carry ``title`` and are not put aside (superseded or discarded), by id. A template's own are not among them:
+    what it holds is a form to fill in, never what the organization says of itself."""
+    rows = hub.without_patterns(hub.records.search("Document", text=title, limit=None))
     return sorted((d for d in rows if _one(d.get("title")) == _one(title)
                    and d.get("status") not in ("superseded", "discarded")), key=lambda d: str(d["id"]))
 

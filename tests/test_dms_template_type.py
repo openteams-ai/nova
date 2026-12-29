@@ -6,7 +6,8 @@ everything below. Everything here is invented; the files are built in code."""
 import pytest
 
 from conftest import M, item_for, tree_org
-from dmstree import NOVA, decide, doc, folder, link, office, proposal_template, read, ref, release, space, status, template
+from dmstree import (NOVA, decide, doc, folder, link, office, proposal_template, read, ref, release, release_contents, release_document, space,
+                     status, template)
 from nova.hub import Denied, Invalid
 from test_dms_field_definitions import goal, name, refresh, reword, template_of
 from test_dms_templates import sdt
@@ -39,6 +40,7 @@ def test_a_template_is_released_by_a_controller_who_wrote_none_of_it(dms):
     h = dms
     t = proposal_template(h, "sam")
     h.create_record(M(h, "rana"), "Document", {"title": "Added by Rana", "owned_by": link(t["vol2"]), "parent": link(t["vol2"])})
+    release_contents(h, t["template"])
     h.update_record(M(h, "sam"), t["template"], {"status": "review"})
     run = open_run(h, "dms-template", t["template"])
     item = item_for(h, run, "approve")
@@ -59,17 +61,22 @@ def test_a_template_is_released_by_a_controller_who_wrote_none_of_it(dms):
 def test_what_it_holds_is_locked_in_review_and_frozen_once_released_in_words(dms):
     h = dms
     t = proposal_template(h)
+    release_contents(h, t["template"])
     h.update_record(M(h, "sam"), t["template"], {"status": "review"})
     with pytest.raises(Invalid, match="is in review .locked.*not changed"):
-        h.update_record(M(h, "sam"), t["cover"], {"title": "Cover"})
+        h.update_record(M(h, "sam"), t["vol1"], {"title": "Volume A"})
+    with pytest.raises(Invalid, match="is in review .locked.*not changed"):   # nor is a document in it revised now
+        h.update_record(M(h, "sam"), t["cover"], {"status": "draft", "revision_reason": "A new title"})
     decide(h, t["template"], "approve")
     with pytest.raises(Invalid, match="is released .frozen.*not changed"):
-        h.update_record(M(h, "sam"), t["cover"], {"title": "Cover"})
+        h.update_record(M(h, "sam"), t["vol1"], {"title": "Volume A"})
+    with pytest.raises(Invalid, match="is released .frozen.*not changed"):
+        h.update_record(M(h, "sam"), t["cover"], {"status": "draft", "revision_reason": "A new title"})
     with pytest.raises(Invalid, match="not added"):
         doc(h, "sam", "Late", t["vol1"])
-    # its contents stay drafts, never in force on their own
-    assert status(h, t["cover"]) == "draft"
-    assert not runs(h, "dms-document", t["cover"])
+    # each was released by itself, and its own work waits while the template governs it
+    assert status(h, t["cover"]) == "released"
+    assert not runs(h, "dms-document", t["cover"], "running")
 
 
 def test_revise_takes_it_back_to_draft_on_the_same_record_and_the_next_revision_is_numbered_at_release(dms):
@@ -84,7 +91,8 @@ def test_revise_takes_it_back_to_draft_on_the_same_record_and_the_next_revision_
     assert h.engine.run(first_run["id"])["status"] == "completed"      # a revision is a run
     nxt = open_run(h, "dms-template", t["template"])
     assert nxt["ctx"]["run"]["previous"] == first_run["id"]
-    h.update_record(M(h, "sam"), t["tech"], {"title": "Technical volume, revised"})   # editable again
+    h.update_record(M(h, "sam"), t["tech"], {"status": "draft", "revision_reason": "A new title"})   # open again: a document is revised by itself
+    h.update_record(M(h, "sam"), t["tech"], {"title": "Technical volume, revised"})
     release(h, t["template"])
     assert read(h, t["template"])["revision"] == 2 and h.record_version(t["template"]) > first
     sig = sig_of(h, t["template"])
@@ -96,7 +104,9 @@ def test_a_released_template_is_not_changed_by_a_controller_who_wrote_the_revisi
     t = proposal_template(h)
     release(h, t["template"])
     h.update_record(M(h, "sam"), t["template"], {"status": "draft"})
+    h.update_record(M(h, "amara"), t["tech"], {"status": "draft", "revision_reason": "A new title"})
     h.update_record(M(h, "amara"), t["tech"], {"title": "Technical volume, by Amara"})   # the controller writes the revision
+    release_document(h, t["tech"], "rana")
     h.update_record(M(h, "sam"), t["template"], {"status": "review"})
     run = open_run(h, "dms-template", t["template"])
     with pytest.raises(Denied, match="whoever wrote or changed"):
@@ -137,7 +147,7 @@ def test_withdrawing_it_needs_a_reason_and_a_controller_and_keeping_it_leaves_th
     h.update_record(M(h, "sam"), t["template"], {"status": "retiring", "withdrawn_because": "Replaced by a new form"})
     assert status(h, t["template"]) == "retiring"
     with pytest.raises(Invalid, match="not changed"):   # locked while it is decided
-        h.update_record(M(h, "sam"), t["cover"], {"title": "Cover"})
+        h.update_record(M(h, "sam"), t["vol1"], {"title": "Volume A"})
     decide(h, t["template"], "keep", step="retire")   # kept: back in force, signature still current
     assert status(h, t["template"]) == "released" and read(h, t["template"])["withdrawn_because"] == ""
     assert sig_of(h, t["template"])["current"]
@@ -145,7 +155,7 @@ def test_withdrawing_it_needs_a_reason_and_a_controller_and_keeping_it_leaves_th
     decide(h, t["template"], "withdraw", step="retire")
     assert status(h, t["template"]) == "withdrawn"
     with pytest.raises(Invalid, match="is withdrawn .frozen."):
-        h.update_record(M(h, "sam"), t["cover"], {"title": "Cover"})
+        h.update_record(M(h, "sam"), t["vol1"], {"title": "Volume A"})
 
 
 def said(exc) -> str:
@@ -170,19 +180,15 @@ def test_a_package_is_never_made_below_a_template_or_a_package_and_a_folder_with
     assert read(h, ref(inner))["owned_by"]
 
 
-def test_a_folder_whose_document_has_its_own_work_open_is_not_moved_into_a_template_until_it_is_done(dms):
+def test_a_folder_whose_document_has_its_own_work_open_is_moved_into_a_template_and_the_work_goes_on(dms):
     h = dms
     t = proposal_template(h)
     outside = folder(h, "sam", "Outside", t["where"])
     d = doc(h, "sam", "Has its own work", outside)
-    assert runs(h, "dms-document", ref(d), "running")
-    with pytest.raises(Invalid) as e:
-        h.update_record(M(h, "sam"), ref(outside), {"owned_by": link(t["vol1"]), "parent": link(t["vol1"])})
-    assert "Outside has 1 record below it with work of its own open: Has its own work is still in the work" in said(e)
-    assert h.package_of(read(h, ref(d))) is None
-    h.engine.stop(M(h, "sam"), runs(h, "dms-document", ref(d), "running")[0]["id"], "set aside", None)
+    (run,) = runs(h, "dms-document", ref(d), "running")
     h.update_record(M(h, "sam"), ref(outside), {"owned_by": link(t["vol1"]), "parent": link(t["vol1"])})
     assert h.package_of(read(h, ref(d))).ref == t["template"]
+    assert [r["id"] for r in runs(h, "dms-document", ref(d), "running")] == [run["id"]]
 
 
 def test_a_document_or_folder_may_be_kept_in_a_template_and_a_package(dms):

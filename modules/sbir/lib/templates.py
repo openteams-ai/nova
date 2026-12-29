@@ -155,8 +155,9 @@ def titles(hub) -> dict:
 
 
 def candidates(hub, title: str) -> list[dict]:
-    """The documents marked as templates that carry ``title`` and are not put aside (superseded or discarded), by id."""
-    rows = hub.records.search("Document", text=title, limit=None)
+    """The documents marked as templates that carry ``title`` and are not put aside (superseded or discarded), by id; none of
+    those a set of documents to make others from (a Template) holds."""
+    rows = hub.without_patterns(hub.records.search("Document", text=title, limit=None))
     return sorted((d for d in rows if d.get("template") and _same(d.get("title"), title)
                    and d.get("status") not in ("superseded", "discarded")), key=lambda d: str(d["id"]))
 

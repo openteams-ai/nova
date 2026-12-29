@@ -224,7 +224,7 @@ def panel_package(hub, member, ref: str, rec: dict) -> dict | None:
     return {"title": "Intentionally left blank",
             "rows": [{"ref": r, "text": f"{hub.key_of(r) or ''} {d.get('title') or ''}".strip(),
                       "detail": f"{_one(d.get('blank_because'))} ({_who(hub, d)})"} for (r, _), d in zip(blank, shown)],
-            "note": "These documents are not part of what is sent. They are released with the package, as they are marked."}
+            "note": "These documents are not part of what is sent. They are released as they are marked."}
 
 
 # ------------------------------------------------------------------------------------------------------------- the record

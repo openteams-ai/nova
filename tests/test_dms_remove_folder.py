@@ -8,8 +8,8 @@ import re
 import pytest
 
 from conftest import M, item_for, tree_org
-from dmstree import (decide, doc, folder, from_folder, lib, link, package, proposal_template, read, ref, release, space, status,
-                     template, tree_of, use)
+from dmstree import (decide, doc, folder, from_folder, lib, link, package, proposal_template, read, ref, release, release_contents,
+                     space, status, template, tree_of, use)
 from nova import mcp
 from nova.hub import Denied, Invalid
 from test_module_workflows import open_run
@@ -141,6 +141,7 @@ def test_an_empty_folder_of_a_space_is_removed_and_one_of_a_template_only_while_
     inner = ref(folder(h, "sam", "Inner", loose))
     assert why(h, loose) == "It still holds 1 document folder. Move or delete it first."
     assert remove(h, inner)["status"] == "removed" and remove(h, loose)["status"] == "removed"   # in no template: nothing locks it
+    release_contents(h, t["template"])
     h.update_record(M(h, "sam"), t["template"], {"status": "review"})
     key = h.key_of(t["template"])
     assert why(h, t["final"]).startswith(f"Locked: part of the template {key}, which is in review.")

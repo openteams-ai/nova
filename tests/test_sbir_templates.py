@@ -93,6 +93,17 @@ def test_the_test_organization_has_the_summary_template_released_by_someone_who_
     assert all(f["guidance"] for f in found["fields"])
 
 
+def test_the_summary_template_is_never_a_document_another_template_holds(org):
+    """What a set of documents to make others from (a Template) holds is released one by one (dms 100) and may carry the same title."""
+    from dmstree import doc, ref as ref_of_record, release as release_whole, template
+    (own,) = templates_of(org)
+    holder = template(org, "priya", "Another pack", own["owned_by"]["reference"])
+    inside = doc(org, "priya", SUMMARY, holder, ("Summary.docx", bytes_of(org, own)), template=True)
+    release_whole(org, ref_of_record(holder), who="priya", controller="ethan")
+    assert read(org, ref_of_record(inside))["status"] == "released"
+    assert [d["id"] for d in tpl(org).candidates(org, SUMMARY)] == [own["id"]]
+
+
 def test_the_title_of_the_template_is_a_setting_with_a_default_and_there_is_no_proposal_template_setting(firm):
     cfg = firm._lib.config.settings(firm)
     assert cfg["summary_template"] == SUMMARY and "proposal_template" not in cfg

@@ -4,7 +4,7 @@ a failure is a note, never a failed workflow; a retry makes nothing twice. Every
 import pytest
 
 from conftest import M, tree_org
-from dmstree import decide, doc, folder, lib, proposal_template, read, ref, release, space, status, target
+from dmstree import decide, doc, folder, lib, proposal_template, read, ref, release, release_contents, revise_document, space, status, target
 
 
 @pytest.fixture
@@ -106,12 +106,13 @@ def test_a_missing_or_unreleased_template_gives_the_note_and_makes_nothing_not_e
 def test_a_package_is_made_from_the_revision_in_force_while_a_newer_one_is_a_draft_and_from_the_newer_once_released(work):
     h, t, folders, rec = work
     h.update_record(M(h, "sam"), t["template"], {"status": "draft"})                        # Revise: revision 2 begins
-    h.update_record(M(h, "sam"), t["tech"], {"title": "Technical volume, next revision"})   # a changed word in the draft
+    revise_document(h, t["tech"], title="Technical volume, next revision")                  # a changed word in the draft
     first = make(h, rec, {**PARAMS, "title": "While revision 2 is a draft"})
     titles_of = lambda out: {r["title"] for r in map(lambda x: read(h, x), h.owned_below(out["package"]))}
     assert first["made"] is True
     assert "Technical volume" in titles_of(first) and "Technical volume, next revision" not in titles_of(first)
     assert read(h, first["package"])["made_from_revision"] == 1
+    release_contents(h, t["template"])
     h.update_record(M(h, "sam"), t["template"], {"status": "review"})
     in_review = make(h, rec, {**PARAMS, "title": "While revision 2 is in review"})
     assert in_review["made"] is True and "Technical volume" in titles_of(in_review)

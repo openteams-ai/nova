@@ -11,12 +11,13 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.138",
+    "requires_core": "1.168",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "15",
+    "version": "16",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "changes": [
+      "16: a submission's documents are written, approved and released together under its own workflow, as before, where the documents of a document package are each reviewed by themselves since document control 100 (#76). A submission template is a template: its documents are released one by one before it is. No stored data changes. Needs core 1.168 and dms 100.",
       "15: a submission is not sent to management, approved for the agency or approved for release while a tracked change an agent made is still open in one of its documents (#491): the document control module's gate on those three ways out. Work under way keeps the workflow it began on. No stored data changes. Needs core 1.138 and the dms module at version 98.",
       "14: who has a record (#553). Every record has an assignee now, and an agency and a solicitation profile name theirs by the field they had for it: Owner. No stored data changes. Needs core 1.136.",
       "13: the month's page asks Nova which batches and submissions are finished (#602), as their workflows mark it, and reads no field for it.",

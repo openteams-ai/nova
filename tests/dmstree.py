@@ -145,10 +145,45 @@ def decide(h, tpl_ref: str, outcome: str, who: str = "amara", note: str | None =
     h.engine.decide(M(h, who), i, outcome, note)
 
 
+def release_document(h, r, controller: str = "amara") -> None:
+    """One document through its own review: whoever wrote it sends it (with a file, which a document needs to be sent) and a controller who
+    did not write it approves it."""
+    r = r if isinstance(r, str) else ref(r)
+    if status(h, r) == "draft":
+        author = next((a for a in sorted(h.revision_authors(r)) if ":" not in a), None) or read(h, r)["keeper"]   # a workflow sends nothing
+        if not read(h, r).get("file"):
+            h.update_record(M(h, author), r, {"file": h.add_file(M(h, author), "Document", pdf(), "Page.pdf", MIME["pdf"])})
+        h.update_record(M(h, author), r, {"status": "review", "change_summary": read(h, r).get("change_summary") or "Written"})
+    decide(h, r, "approve", next(c for c in (controller, "amara", "rana") if c not in h.revision_authors(r)), workflow="dms-document")
+
+
+def revise_document(h, r, who: str = "sam", **data) -> None:
+    """A released document opened for revision by ``who``, and changed (``data``)."""
+    h.update_record(M(h, who), r, {"status": "draft", "revision_reason": "Something to change"})
+    h.update_record(M(h, who), r, data)
+
+
+def release_contents(h, pkg_ref: str, controller: str = "amara") -> None:
+    """Each document a template or a package holds that is not finished yet, released by itself (#76): before it goes for review."""
+    for r in h.package_contents(pkg_ref):
+        if r.startswith("Document/") and status(h, r) in ("draft", "review"):
+            release_document(h, r, controller)
+
+
 def release(h, tpl_ref: str, who: str = "sam", controller: str = "amara") -> None:
-    """Send it for review (by whoever holds it) and have a controller release it."""
+    """Release each document in it, send it for review (by whoever holds it) and have a controller release it."""
+    release_contents(h, tpl_ref, controller)
     h.update_record(M(h, who), tpl_ref, {"status": "review"})
     decide(h, tpl_ref, "approve", controller)
+
+
+def take_off_gate(h, workflow: str) -> None:
+    """The organization's own version of ``workflow``, whose approval no longer waits for what is under the record."""
+    from pathlib import Path
+    wf = json.loads((Path(__file__).parent.parent / f"modules/dms/workflows/{workflow}.json").read_text())
+    way = next(e for e in wf["edge"] if e["id"] == "approve")
+    way["gates"] = [g for g in way["gates"] if g["gate"] != "under-finished"]
+    h.approve_workflow(M(h, "amara"), workflow, h.propose_workflow(M(h, "rana"), json.dumps(wf), "released together")["version"])
 
 
 def status(h, r) -> str:
