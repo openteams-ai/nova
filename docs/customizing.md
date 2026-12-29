@@ -1537,7 +1537,9 @@ convert` needs no new review, and earlier sign-offs and installs are still honou
 converted with the same meaning.
 
 A module that changes how its records are worked can carry them across. Its `pack.py` may have `UPGRADES = {"id": fn(hub,
-actor)}`, run once as Nova, in batches, as an overlay's `scripts/upgrades.py` are (a function returns `None` while what it needs, such as a
+actor)}`, run once as Nova, as an overlay's `scripts/upgrades.py` are. What they do is part of the upgrade: one that fails leaves the
+organization as it was, on the version it had, and the upgrade says why. More than about 1,000 records are changed after the upgrade,
+in batches (a function returns `None` while what it needs, such as a
 type the organization changed itself, is not yet approved, and runs again after each approval); a module's own upgrades run when it is installed too (records an
 earlier install left may be there), so each must be idempotent: it reads what is there and changes only what is not yet as the
 module has it. A workflow the module no longer has is refused while runs of it are

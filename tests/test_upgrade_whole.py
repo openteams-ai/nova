@@ -1,6 +1,6 @@
 """An upgrade is whole, or it did not happen: whichever of its transactions is lost, the database, the process that made it and one
 that opens after it are all as they were before (``CatalogMixin._definitions_change``), and made again it is whole: the definitions it
-changes are in force too.
+changes are in force too, and the records are as it leaves them.
 
 The organization: "harbour" with the modules kit and pump (tests/test_module_kept.py). Each upgrade brings a type, a group and new
 code; the overlay's attaches a connector too (tests/packs/connectors/beacon)."""
@@ -16,9 +16,9 @@ from nova import connectors as conn
 from nova.db import SHAPES
 from nova.groups import GROUP_TYPE
 from nova.hub import Denied, Hub, Invalid
-from nova.store import Store
+from nova.store import Store, TooMuch
 from test_change_apart import runs
-from test_module_kept import HERE, IGNORE, _organization, _overlay, _pump, _says, mods  # noqa: F401
+from test_module_kept import AUTOMATION, HERE, IGNORE, _organization, _overlay, _pump, _says, mods  # noqa: F401
 
 
 class Lost(Exception):
@@ -61,7 +61,7 @@ def whole_or_not_at_all(state, monkeypatch, change) -> Hub:
         hub.sync_modules()
         assert runs(hub) == ran, f"{at} lost, at the next request"
         assert runs(Hub(state)) == ran and everything(hub) == before, f"{at} lost, opened again"
-    assert len(asked) == at - 1 > 0 and everything(hub) != before and hub.track.verify()["ok"]
+    assert len(asked) == 1 and everything(hub) != before and hub.track.verify()["ok"]
     assert runs(hub) == runs(Hub(state)) != ran   # what runs is what would after a restart
     return hub
 
@@ -71,13 +71,38 @@ def groups(hub) -> set:
     return {r["data"]["name"] for r in hub.db.records.find({"type": GROUP_TYPE})}
 
 
+NOTED = """
+
+def noted(hub, actor):
+    rows = hub.db.records.find({"type": "Pump", "_id": {"$gt": hub.upgrade_state.get("after") or ""}}, sort="_id", limit=hub.UPGRADE_BATCH)
+    for r in rows:
+        hub.update_record(actor, r["_id"], {"note": "looked at"})
+        hub.upgrade_state["after"] = r["_id"]
+    return {"noted": len(rows), "more": len(rows) == hub.UPGRADE_BATCH}
+
+
+UPGRADES = {"pump-noted": noted}
+"""
+
+
 def pump_2(mods):  # noqa: F811
-    """The pump module at version 2: a field, a type and a group more, and code that says so."""
+    """The pump module at version 2: a field, a type and a group more, code that says so, and a note for each pump there is."""
     d = _pump(mods, "2")
     pump = json.loads((d / "types" / "Pump.json").read_text())
     (d / "types" / "Pump.json").write_text(json.dumps({**pump, "field": [*pump["field"], {"name": "note"}]}))
     (d / "types" / "Valve.json").write_text(json.dumps({**pump, "id": "Valve", "key": "VAL", "label": "Valve", "plural": "Valves"}))
     defs.edit(d / "module", lambda m: m.update(groups=[{"id": "pump-hand", "name": "Pump hand", "description": "Turns it."}]))
+    (d / "pack.py").write_text((d / "pack.py").read_text() + NOTED)
+
+
+def three_pumps(hub, monkeypatch) -> list[str]:
+    """Three pumps on file, of which an upgrade changes two at a time."""
+    monkeypatch.setattr(Hub, "UPGRADE_BATCH", 2)
+    return [f"Pump/{hub.create_record(AUTOMATION, 'Pump', {'name': n})['id']}" for n in ("North", "South", "West")]
+
+
+def notes(hub, refs) -> list:
+    return [hub.records.read(*r.split("/")).get("note") for r in refs]
 
 
 @pytest.fixture
@@ -96,11 +121,55 @@ def test_a_module_that_comes(organization, mods, monkeypatch):  # noqa: F811
 
 def test_a_module_upgrade(organization, mods, monkeypatch):  # noqa: F811
     state, hub = organization
+    refs = three_pumps(hub, monkeypatch)
     pump_2(mods)
     hub.approve_module_code(M(hub, "lee"), "pump")
     hub = whole_or_not_at_all(state, monkeypatch, lambda h: h.upgrade_module(M(h, "kai"), "pump"))
+    assert notes(hub, refs) == ["looked at"] * 3
     assert _says(hub) == "version 2" and hub.record_type("Valve") and "Pump hand" in groups(hub)
     assert hub.record_type("Pump").field("note") and Hub(state).record_type("Pump").field("note")
+
+
+def test_what_an_upgrade_cannot_do_to_a_record_undoes_it_all(organization, mods, monkeypatch):  # noqa: F811
+    state, hub = organization
+    refs = three_pumps(hub, monkeypatch)
+    pump_2(mods)
+    (mods / "pump" / "pack.py").write_text((mods / "pump" / "pack.py").read_text().replace(
+        '    return {"noted"', '    if len(rows) == 1:\n        raise KeyError("depth")\n    return {"noted"'))
+    hub.approve_module_code(M(hub, "lee"), "pump")
+    before, ran = everything(hub), runs(hub)
+    with pytest.raises(Invalid, match="does to the records there does not go through, so nothing was changed: KeyError: 'depth'"):
+        hub.upgrade_module(M(hub, "kai"), "pump")
+    assert everything(hub) == before and runs(hub) == runs(Hub(state)) == ran and notes(hub, refs) == [None] * 3
+
+
+def test_more_records_than_fit_one_transaction_are_changed_after_it(organization, mods, monkeypatch):  # noqa: F811
+    state, hub = organization
+    refs = three_pumps(hub, monkeypatch)
+    pump_2(mods)
+    hub.approve_module_code(M(hub, "lee"), "pump")
+    monkeypatch.setattr(Hub, "ONE_STEP", 2)
+    with monkeypatch.context() as patched:
+        asked = losing(patched, 0)
+        hub.upgrade_module(M(hub, "kai"), "pump")
+    assert len(asked) > 2 and notes(hub, refs) == ["looked at"] * 3 and hub.track.verify()["ok"]
+    assert hub.db.events.count({"action": "organization.upgrade_progress"}) == 1
+
+
+def test_a_transaction_that_is_to_stay_small_is_refused_whatever_catches_it(organization):
+    db = organization[1].db
+    with pytest.raises(TooMuch):
+        with db, db.at_most(2) as tally:
+            for i in range(4):
+                try:
+                    db.records.set(f"Pump/{i}", {"looked": 1})
+                except TooMuch:
+                    pass
+    assert tally.over and tally.types == {"Pump"}
+    with db, db.at_most(2) as tally:
+        db.records.update({"type": "Pump"}, {"$set": {"looked": 1}}, many=True)
+        db.settings.replace({"_id": "looked", "value": 1})
+    assert not tally.over and db.get_setting("looked") == 1
 
 
 def test_a_module_that_goes(organization, monkeypatch):

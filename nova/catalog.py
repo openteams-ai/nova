@@ -257,6 +257,7 @@ class CatalogMixin:
     _modules_seen = _KeptOfDefinitions()    # what the database said of what runs when it was opened (``Hub._modules_mark``)
     _places = _KeptOfDefinitions(stays=False)      # while the organization is opened: where each module in force is read from
     _upgrading = _KeptOfDefinitions(stays=False)   # an upgrade of the records is writing: the rules for people do not hold it up
+    _in_step = _KeptOfDefinitions(stays=False)     # what an upgrade does to the records is part of this change (``upgrades.one_step``)
     _coming = _KeptOfDefinitions(stays=False)      # the overlay being upgraded to: its types are checked before its workflows are in
     _handing = _KeptOfDefinitions(stays=False)     # the hand-over the modules being put in take definitions by
     KEPT = {k: v for k, v in list(vars().items()) if isinstance(v, _KeptOfDefinitions)}

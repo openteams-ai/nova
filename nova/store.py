@@ -90,6 +90,17 @@ class Transient(Exception):
     """The transaction was lost for a reason that goes away (another writer, a failover): run the work again."""
 
 
+class TooMuch(Exception):
+    """The transaction wrote more than it was to (``Store.at_most``): nothing of it is kept."""
+
+
+class Tally:
+    """What a transaction has written of what takes long (``Store.at_most``)."""
+
+    def __init__(self, most: float):
+        self.most, self.done, self.over, self.types = most, 0.0, False, set()
+
+
 WRITE_CONFLICT, NO_SUCH_TRANSACTION = 112, 251
 
 
@@ -397,6 +408,7 @@ class Collection:
             if not self.store._defer(self.name, [doc]):  # else: sent with the others, before the collection is read or changed
                 self.store._dup(lambda: self.c.insert_one(doc, session=self.store.session()))
             self.store._log(self.name, [(doc["_id"], None)])
+            self.store._tallied(self.name, [doc["_id"]])
         return doc
 
     @_bumping
@@ -413,12 +425,19 @@ class Collection:
             if not self.store._defer(self.name, docs):
                 self.store._send(self.name, docs)
             self.store._log(self.name, [(d["_id"], None) for d in docs])
+            self.store._tallied(self.name, [d["_id"] for d in docs])
         return docs
 
     @_bumping
     @_guarded
     def update(self, flt: dict, ops: dict, *, many: bool = False, upsert: bool = False) -> int:
         """How many documents matched (an upsert that inserted counts one)."""
+        with self.store.lock:
+            n = self._update(flt, ops, many, upsert)
+            self.store._tallied(self.name, _ids(flt), n)
+            return n
+
+    def _update(self, flt: dict, ops: dict, many: bool, upsert: bool) -> int:
         with self.store.lock:
             self.store._wrote(self.name, _ids(flt))
             self.store._flush(self.name)
@@ -455,6 +474,7 @@ class Collection:
             before = list(self.c.find({"_id": {"$in": list(fields)}}, session=s)) if self.store.logging() else []
             r = self.c.bulk_write([UpdateOne({"_id": i}, {"$set": f}) for i, f in fields.items()], ordered=False, session=s)
             self.store._log(self.name, [(d["_id"], d) for d in before])
+            self.store._tallied(self.name, list(fields))
             return r.matched_count
 
     @_bumping
@@ -468,6 +488,7 @@ class Collection:
             r = self.store._dup(lambda: self.c.replace_one({"_id": doc["_id"]}, doc, upsert=upsert, session=s))
             if r.matched_count or r.upserted_id is not None:
                 self.store._log(self.name, [(doc["_id"], before)])
+            self.store._tallied(self.name, [doc["_id"]])
 
     @_bumping
     @_guarded
@@ -479,6 +500,7 @@ class Collection:
             before = list(self.c.find(flt, session=s, limit=0 if many else 1)) if self.store.logging() else []
             r = (self.c.delete_many if many else self.c.delete_one)(flt, session=s)
             self.store._log(self.name, [(d["_id"], d) for d in before])
+            self.store._tallied(self.name, _ids(flt), r.deleted_count)
             return r.deleted_count
 
     @_bumping
@@ -496,6 +518,7 @@ class Collection:
                 return_document=ReturnDocument.AFTER, session=s))
             if after is not None:
                 self.store._log(self.name, [(after["_id"], before)])
+                self.store._tallied(self.name, [after["_id"]])
             return after
 
 
@@ -585,6 +608,8 @@ class Store:
         self.grouped: set[str] = {"events", "runs", "items", "tuples"}  # collections whose plain inserts a transaction sends together
         self.dup_lost: set[str] = {"events"}  # ... of which a duplicate _id is another writer's append: the transaction is lost (Transient)
         self._pending: dict[str, list[dict]] = {}  # the open transaction's inserts not yet sent: {collection: [documents]}
+        self.tallied: set[str] = {"records", "runs"}  # what a transaction that is to stay small writes little of (``at_most``)
+        self._tally: Tally | None = None
 
     def __getitem__(self, name: str) -> Collection:
         c = self._colls.get(name)
@@ -983,6 +1008,32 @@ class Store:
         workflow step is caught and noted, and the work around it goes on)."""
         if self.in_transaction():
             self._veto = exc
+
+    @contextlib.contextmanager
+    def at_most(self, most: float):
+        """For the length of the block, in the transaction open in this thread: ``most`` documents of ``tallied`` may be written,
+        those one write changes together (an update by a filter) counting a hundredth each. At the first one past that the whole
+        transaction is refused with ``TooMuch``, whatever catches it. The ``Tally`` given says whether it was, and which types of
+        record were being written."""
+        self._tally = tally = Tally(most)
+        try:
+            yield tally
+        finally:
+            self._tally = None
+
+    def _tallied(self, coll: str, ids, n: int = 0) -> None:
+        """``coll`` was written: the documents with these ids, or ``n`` of them in one write."""
+        t = self._tally
+        if t is None or coll not in self.tallied or not self.in_transaction():
+            return
+        t.done += len(ids) if ids is not None else n / 100
+        if coll == "records":
+            t.types.update(str(i).partition("/")[0] for i in ids or ())
+        if t.done > t.most:
+            t.over = True
+            exc = TooMuch(f"more than {t.most} records are written in one transaction")
+            self.veto(exc)
+            raise exc
 
     def __enter__(self):
         self.lock.acquire()

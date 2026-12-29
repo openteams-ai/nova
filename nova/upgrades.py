@@ -11,22 +11,72 @@ is their approval: there is no second one for each. Of what the new version ship
   what an organization changed for itself never stands in the way of an upgrade.
 
 All of them are checked as they are once the others are in force too, so a record type, its screen and its workflow may
-change together. A version whose own definitions do not fit one another is refused, and nothing of it stays."""
+change together. A version whose own definitions do not fit one another is refused, and nothing of it stays.
+
+What the version does to the records there (``UPGRADES``, and the records its workflows take up) is part of the same change
+(``one_step``)."""
 
 from __future__ import annotations
+
+import functools
 
 from . import ids, remarks
 from . import workflows as wfmod
 from .screens import misfits
-from .store import ASC, DESC
+from .store import ASC, DESC, TooMuch, Transient
 
 # in the note of a proposal: the text in force is the organization's own (read back by ``_own_here``)
 COMPARE = "the organization had changed this: compare before approving"
 MODULE, CONNECTOR, OVERLAY = "The {} module ", "The {} connector ", "The organization pack "   # what the versions' notes begin with
 
 
+def one_step(change):
+    """Of a method of the hub that changes what is installed: it and what it does to the records there are one transaction
+    (``UpgradesMixin._in_one_step``). Called within another transaction, it is part of that one's step."""
+    @functools.wraps(change)
+    def run(self, actor, *args, **kw):
+        return change(self, actor, *args, **kw) if self.db.in_transaction() else self._in_one_step(change, actor, args, kw)
+    return run
+
+
 class UpgradesMixin:
-    """Mixed into Hub: the definitions of an upgrade, in its transaction."""
+    """Mixed into Hub: the definitions of an upgrade, in its transaction, and what it does to the records."""
+
+    # The records and runs an upgrade may write in its one transaction. MongoDB ends a transaction after 60 seconds; a record took
+    # 8.5 ms (100 of them) to 12 ms (1,000), so this is a fifth of that, and pages wait no longer than those seconds.
+    ONE_STEP = 1000
+
+    def _in_one_step(self, change, actor: dict, args: tuple, kw: dict):
+        """``change`` with what it does to the records (``run_pack_upgrades``, ``walk_unwalked``), whole or not at all. More records
+        than ``ONE_STEP`` are changed after it, in batches."""
+        self.sync_modules()   # what another process put into force comes first: a change goes on with what it began with
+        tally = None
+        try:
+            with self._definitions_change(), self.db.at_most(self.ONE_STEP) as tally:
+                out = change(self, actor, *args, **kw)
+                self._in_step = True
+                self._goes_through(self.run_pack_upgrades, actor)
+                self._goes_through(self.walk_unwalked, actor)
+                return out
+        except Exception:
+            if tally is None or not tally.over:
+                raise
+        out = change(self, actor, *args, **kw)
+        self._upgrades_after(actor)
+        return out
+
+    @staticmethod
+    def _goes_through(does, actor: dict) -> None:
+        """What an upgrade does to the records, refused in words when it fails: nothing is upgraded then."""
+        from .hub import HubError, Invalid
+        try:
+            does(actor)
+        except (Transient, TooMuch):
+            raise
+        except Exception as exc:  # noqa: BLE001 - whatever a module's or an overlay's code raises
+            why = str(exc) if isinstance(exc, HubError) else f"{type(exc).__name__}: {exc}"
+            raise Invalid(f"what it does to the records there does not go through, so nothing was changed: {why}",
+                          getattr(exc, "problems", None) or [why]) from exc
 
     def _text_last_shipped(self, kind: str, did: str, mid: str) -> str | None:
         """The text a module or a connector last put into force here, or None. A version the organization made before it handed the

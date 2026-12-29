@@ -1511,6 +1511,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                          f"{p.version}: its code and its settings"})
         return {**data, "origin": target.origin, "source": target.source}
 
+    @upgrades.one_step
     def upgrade_pack(self, actor: dict, alone: str = "") -> dict:
         """Put the organization's overlay into force, as it was last reviewed (``overlay_to_review``): its scripts and its
         settings. Another policy owner must have reviewed exactly these files. Its record types, workflows and the rest come into force with it
@@ -1555,6 +1556,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         handed = self._hand_over_ready(actor, p, alone)   # definitions of its own that a module has now (nova/handover.py)
         return self._upgrade_pack_in(actor, target, cfg, before, new_grants, old_grants, new_roles, new_classes, extra, handed)
 
+    @upgrades.one_step
     def upgrade_overlay(self, actor: dict, alone: str = "") -> dict:
         """The organization's overlay as it was last reviewed (``upgrade_pack``) and the connectors it attaches as they are on
         disk (``install_connector``, ``upgrade_connector``), whichever of them are not in force yet: together, or none of them.
@@ -1575,7 +1577,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid(self.connectors_wait(waiting))
             moved = [(self.upgrade_connector if c.get("installed", True) else self.install_connector)(actor, c["id"], alone)
                      for c in rows if c["id"] not in waiting]
-        self._upgrades_after(actor)
         return {"overlay": out, "connectors": moved, "waiting": waiting}
 
     @staticmethod
@@ -1689,9 +1690,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             unread = web_access.unread_list(self.pack)
             self._runs_as_upgraded(p)
             self.keep_groups()
-        # what the new version does to the records the old one left, in batches of their own: the upgrade stands whether or not
-        # they finish here, and what they did not finish goes on at the next start
-        self._upgrades_after(actor)
         if handed is not None:
             defs["proposed"] = [*handed.proposed, *defs["proposed"]]
         return {"pack": p.id, "version": p.version, **defs,
@@ -1764,7 +1762,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._retire_now(actor, r["kind"], r["id"], f"The organization pack {p.version} leaves it out", in_flight=True)
         return plan
 
-    UPGRADE_BATCH = 200       # records a pack upgrade converts in one transaction
+    UPGRADE_BATCH = 200       # records a pack upgrade's function converts in one call
     upgrade_state: dict = {}  # the running upgrade's own place, kept with each batch (run_pack_upgrades)
 
     def _upgrades_after(self, actor: dict | None) -> None:
@@ -1788,10 +1786,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def run_pack_upgrades(self, actor: dict | None = None) -> list[dict]:
         """Run what the organization pack's ``UPGRADES`` (pack.py) do to records an older version left: each once, when it
         can (a function returns None while what it needs is not in force yet, such as a record type still proposed),
-        written to the track. Called when a pack is upgraded, when a definition is approved, and when the hub opens,
-        so the upgrade happens whichever of these comes last.
+        written to the track. Part of the upgrade's own transaction (``upgrades.one_step``); called too when a definition is
+        approved and when the hub opens, for one that waited for a type the organization had changed itself.
 
-        An upgrade works in batches: a function that returns ``{"more": True, ...}`` did one batch and is called
+        Outside an upgrade's transaction it works in batches: a function that returns ``{"more": True, ...}`` did one batch and is called
         again. Each call is a transaction of its own (run again if another writer got in first), and with it the hub
         keeps where the upgrade is (``pack_upgrade_progress``: the batches done, what they did so far, and
         ``hub.upgrade_state``, a dict the function keeps its own place in), so an upgrade stopped part way (a restart, a
@@ -1802,7 +1800,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ups = dict(self.pack.upgrades) if self.pack else {}
         if not ups:
             return []
-        if self.db.in_transaction():
+        if self.db.in_transaction() and not self._in_step:
             raise RuntimeError("pack upgrades run in batches, each its own transaction: call this outside one")
         # the hub writes what the upgrade changes (the approver may not write every record it touches); the track says
         # whose approval or upgrade set it off
@@ -1847,7 +1845,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         self._upgrading = True
                         return batch()
                 try:
-                    step = self.db.atomic(apart)
+                    step = apart() if self._in_step else self.db.atomic(apart)
                 finally:
                     self.upgrade_state = {}
                     self._defs_reset()
@@ -3219,6 +3217,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                          f"definitions"})
         return data
 
+    @upgrades.one_step
     def install_connector(self, actor: dict, cid: str, alone: str = "") -> dict:
         """Put a connector the overlay names, and nobody installed here, into force: another policy owner must have
         reviewed exactly its files, and the modules it needs must be installed. Its definitions arrive active, signed
@@ -3273,6 +3272,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except ValueError as exc:
             raise Invalid(str(exc)) from None
 
+    @upgrades.one_step
     def upgrade_connector(self, actor: dict, cid: str, alone: str = "") -> dict:
         """Put a connector as it is on disk into force: another policy owner must have reviewed exactly these files.
         Its code runs from now on and its definitions are in force, what the organization changed itself excepted
@@ -3386,6 +3386,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except (FileNotFoundError, ValueError) as exc:
             raise Invalid(str(exc)) from None
 
+    @upgrades.one_step
     def install_module(self, actor: dict, name: str, alone: str = "", seen: str = "") -> dict:
         """Add a module (document control, quality, product lifecycle...) to a running organization. An owner or policy
         owner does it; its definitions arrive active, signed by the person who installed it."""
@@ -3416,7 +3417,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.module_problems.pop(m.id, None)   # (the organization's pack named it already, and nobody had installed it)
             self._modules_noted(m.id)
             self.keep_groups()   # the groups it brings
-        self._upgrades_after(actor)  # what the module does to records an earlier install left, when it can
         return {"module": m.id, "version": m.version, "unread": web_access.unread_list(m), **reach}
 
     def _module_ready(self, m: packmod.Pack) -> None:
@@ -3846,6 +3846,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             key = next((k for k in (said, *others) if not self._key_problems(dataclasses.replace(rt, key=k))), said)
         return src if key == said else packmod.type_with_words(src, {"key": key}, f"the type {tid} of {mid}")
 
+    @upgrades.one_step
     def upgrade_module(self, actor: dict, name: str, alone: str = "", seen: str = "") -> dict:
         """Move an installed module to the version offered (``offered_module``). Its new code runs from now on (signed into the
         track by the person upgrading), from the copy kept of exactly these files, and its definitions are in force, new and
@@ -3937,7 +3938,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             reach = self.reach_sweep(actor, f"the {new.id} module was upgraded")
             self._modules_noted(new.id)
             self.keep_groups()
-        self._upgrades_after(actor)  # what the new version does to the records the old one left, when it can
         return {"module": new.id, "version": new.version, **defs, "plan": plan,
                 **({"retyped": retyped} if retyped else {}), "along": given.along if given else [],
                 "unread": web_access.unread_list(new), **reach}
@@ -4045,6 +4045,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """The ask to remove this module, waiting for a second policy owner."""
         return self.db.get_setting(f"module_removal:{name}")
 
+    @upgrades.one_step
     def approve_module_removal(self, actor: dict, name: str, alone: str = "") -> dict:
         """A second policy owner, not the one who asked, removes the module (the organization's owner alone, with a reason)."""
         if actor.get("kind") != "person":
@@ -9988,10 +9989,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def walk_unwalked(self, actor: dict | None = None) -> dict:
         """Every record of a type whose workflow walks it now (``record_workflow``) that nothing walks yet (filed or
         approved before its type named a workflow, a locked one included) is picked up where it is (``_pick_up``),
-        not only when it is next written: run when a type or a workflow is approved and when the hub opens, outside
-        any other transaction, a batch per transaction. Each type's sweep is done once per version of its workflow
+        not only when it is next written: run in the transaction of an upgrade (``upgrades.one_step``), and when a type or a
+        workflow is approved and when the hub opens, outside any other transaction, a batch per transaction. Each type's sweep is done once per version of its workflow
         (``records_walked``), and a sweep cut short goes on next time (a record already walked is skipped)."""
-        if self.db.in_transaction():
+        if self.db.in_transaction() and not self._in_step:
             raise RuntimeError("the sweep runs in batches, each its own transaction: call this outside one")
         member = {"id": "hub", "kind": "automation", "name": "Nova"}
         started: dict[str, int] = {}
@@ -10028,7 +10029,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         if self.record_workflow(as_is) == as_is.workflow["id"]:
                             n += self._pick_up(as_is, f"{rt.id}/{rec['id']}", rec, member, None)
                     return n
-                got = self.db.atomic(batch)
+                got = batch() if self._in_step else self.db.atomic(batch)
                 if got:
                     started[rt.id] = started.get(rt.id, 0) + got
             self.db.atomic(lambda: self.db.set_setting(self.WALKED, {**(self.db.get_setting(self.WALKED) or {}),
