@@ -5213,6 +5213,7 @@ class RecordPages:
             return f"<div class='section'><h2>{e(w['title'] or fallback)}</h2><ul class='dash-links'>{items}</ul></div>"
         if w["kind"] == "tree":
             cols = self._tree_columns(w)
+            change = self.cell_changer(req, me, w) if live and w.get("edit") else lambda r, c, words, first, headed: words
             # a reader shown one kind of page only (a reader of one module in a tree that also holds another's pages) sees no badges
             badges = w.get("every_kind") and len({r.get("resourceType") for _, r in w["tree"]}) > 1
             items = "".join(
@@ -5221,7 +5222,7 @@ class RecordPages:
                 f'{self._kind_badge(w["type"], r) if badges else ""}'
                 + (' <span class="tree-cs">' + "".join(
                     f'<span class="tree-c{"" if cell else " none"}"><span class="vh">{e(c["label"])}: </span>{cell}</span> '
-                    for c, cell in ((c, self._tree_cell(w, r, c)) for c in cols)) + "</span>" if cols else "")
+                    for c, cell in ((c, change(r, c, self._tree_cell(w, r, c), False, True)) for c in cols)) + "</span>" if cols else "")
                 + "</li>" for d, r in w["tree"])
             heads = ("<li class='tree-head' aria-hidden='true'><span>Name</span>"  # the columns, said once above them
                      + "".join(f"<span class='tree-c'>{e(c['label'])}</span>" for c in cols) + "</li>") if cols else ""

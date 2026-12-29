@@ -2121,7 +2121,8 @@ class CatalogMixin:
                     except ValueError as exc:
                         problems.append(f"{where}: {exc}")
                 edit = self.screen_for(rt, "edit") if rt and w.get("edit") else None
-                if rt and w.get("edit") and not any(schema.in_place(rt, c["path"], edit) for c in viewmod.shown_columns(w)):
+                if rt and w.get("edit") and not any(schema.in_place(rt, c["path"], edit) or schema.shows_state(rt, c["path"])
+                                                          for c in viewmod.shown_columns(w)):
                     offers = ", ".join(f["name"] for f in schema.in_place_fields(rt, edit)) or "none"
                     problems.append(f"{where}: edit: none of its columns is a field of {rt.label} that is changed in a list "
                                     f"(those are: {offers})")

@@ -67,9 +67,9 @@ own notes):
   records that hold the condition (read as a widget's ``where`` is, over the section's record: ``of`` the record the view
   is of, ``me``) become sections, and a row is not dropped into one the list does not offer. ``unsectioned`` is what that
   last section is called.
-- ``edit`` (table and list of records): true lets a value be changed where it is read, by whoever may change it on the
-  record's own page (``schema.in_place_fields``: one plain value; never a status, which a move changes, nor where the
-  record is kept). Left out: the list only shows.
+- ``edit`` (table, list and tree of records): true lets a value be changed where it is read, by whoever may change it on the
+  record's own page (``schema.in_place_fields``: one plain value; never where the record is kept), and a status open the
+  record's moves (``nova/web/state_menu.py``). Left out: the list only shows.
 - ``limit`` (a board: the most cards a column draws for each value it holds, and in each lane; under them it says how
   many of how many, with a link to the list of them all where a list's filters can say it: ``nova/board_rest.py``), and
   ``grid`` (where it sits on a 12-column grid: ``x`` and ``w`` are columns, ``y`` and ``h`` rows).
@@ -295,7 +295,7 @@ KINDS = {
                 "day of a window", "sources": ("records",), "options": ["filter", "measure", "group_by"],
                 "size": [12, 4], "palette": False},
     "tree": {"label": "Tree", "about": "Records of a type with a parent, as an outline", "sources": ("records",),
-             "options": ["filter", "columns", "add", "limit"], "size": [6, 5]},
+             "options": ["filter", "columns", "edit", "add", "limit"], "size": [6, 5]},
     "timeline": {"label": "Timeline", "about": "Records as bars from one date to another, in bands, with a line for today",
                  "sources": ("records",), "options": ["filter", "group_by", "start", "end", "limit"], "size": [12, 5]},
     "calendar": {"label": "Calendar", "about": "Records on the day a date of theirs falls on, a month at a time",
@@ -522,8 +522,8 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
     if not isinstance(edit, bool):
         problems.append(f"{where}: edit is true or false: whether a value is changed where the list shows it")
         edit = False
-    elif edit and (kind not in ("table", "list") or src != "records"):
-        problems.append(f"{where}: edit is for a table or a list of records")
+    elif edit and (kind not in ("table", "list", "tree") or src != "records"):
+        problems.append(f"{where}: edit is for a table, a list or a tree of records")
         edit = False
     return ({"kind": kind, "source": src, "title": str(w.get("title", "")), "type": w.get("type"),
              "workflow": w.get("workflow"), "status": status, "role": w.get("role"), "where": w.get("where"),

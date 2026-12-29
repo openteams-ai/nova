@@ -2520,7 +2520,7 @@ every kind of widget says the same of it, so a list, its number and its chart ag
 | `type` | the record type (for records: required, and `"Record"` is records of any type, below; for sign-offs: those on that type, else on every type the reader may read) |
 | `where` | a condition over `record` (records) or `row` (the rest) |
 | `columns`, `sort`, `descending`, `limit` | a table's or list's columns (a column's heading is its `label`, else the field's own label, else its path in words), its order, and at most how many rows (25, up to 1000). A choice sorts in the order its field lists its values (a lifecycle's in the lifecycle's), never alphabetically; the rows with no value come last |
-| `edit` | `true`, for a table or list of records: a value is changed where it is read, by whoever may change it (see Change in place, below). Left out, the list only shows |
+| `edit` | `true`, for a table, list or tree of records: a value is changed where it is read, by whoever may change it, and a state opens the record's moves (see Change in place, below). Left out, the list only shows |
 | `group_by` | a board's columns, a chart's bars, a timeline's bands. A choice's columns and bars follow its own order too, the group with no value last (a board names it "Not set") |
 | `lanes` | a board only: a row of columns for each value of this field (as it is, not a date by month), the ones with no value last as "Not set" ("Unassigned" for a person field). A row is titled as a card shows the field: a person by name, a reference by its record's key and title, a choice by its label; the rows are in the order of those titles. A card is dragged to the columns of its own row; the field is not the one that makes the columns |
 | `order` | `"rank"`, for a list or board of records: the order people gave them by dragging (see Manual order, below) |
@@ -2626,7 +2626,7 @@ list offers: "<title> is not one of the sections this list offers, so a row is n
 not say which list is checked by the field's own rules alone (`same`, below), which are the lasting ones. A view whose `order` names a type with no rank field, or whose
 `sections` field is not a reference to one record, is refused when it is saved, naming the type and the field.
 
-**Change in place.** A table or list of records with `"edit": true` lets a person change a value where they read it: each
+**Change in place.** A table, list or tree of records with `"edit": true` lets a person change a value where they read it: each
 value they may change is a link that opens a form of that one field in its cell. Enter or Save saves it, Escape or Cancel
 leaves it, and opening another value saves the one that was changed. It works with the keyboard and on a phone; without
 the page's script the form is a page of its own.
@@ -2638,10 +2638,16 @@ it or its period is closed. A form is of the version it was opened from: when so
 nothing is saved, and the form says who it was and what the value is now.
 
 The fields are those that hold one plain value: `string`, `text`, `number`, `decimal`, `boolean`, `date`, `datetime`,
-`choice`, `member` and a `reference` to one record. Never the state (a move changes it), never what says where the record is
+`choice`, `member` and a `reference` to one record. Never the state (a move changes it, below), never what says where the record is
 kept (its owner, its parent, what it is part of), and only the fields on the type's own edit screen where it has one. The
-others are changed on the record's page. A view that says `edit` with no such column is refused, naming the fields it could
-show.
+others are changed on the record's page. A view that says `edit` with no such column and no column of the state is refused,
+naming the fields it could show.
+
+A column of the state opens a menu of the record's moves, the ones its page offers this person then. One that asks for nothing
+is made at once and the list is drawn again; one that asks for a field, a comment or a signature opens its form over the list;
+one they may not make is there in grey with why. A record moved by someone else meanwhile is not moved again: the menu's
+answer says so, and the list shows where the record is. In a state nothing leads on from, and for a person who may move none
+of the type, the state is only shown.
 
 **Add in place.** A table, list, board or tree of records with `"add": "<Type>"` ends in a box, "+ Add a chore": a person
 types a title and presses Enter, and the next one while the first is being made. The box is at the end of the list, of each
