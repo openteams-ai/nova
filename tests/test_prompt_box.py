@@ -271,7 +271,7 @@ def test_the_page_asks_waits_shows_and_saves(box):
     poll = re.search(r'data-asked="([^"]+)"', page)[1]
     assert status == 303 and "is drawing it" in page and json.loads(box.request("liam", "GET", poll)[2]) == {"waits": True}
     item = box.got(there.partition("asked=")[2])["item"]
-    assert box.request("sam", "POST", f"/api/items/{item}/drawn")[0] in (400, 403, 422)
+    assert box.request("sam", "POST", f"/api/items/{item}/drawn")[0] == 404   # (work that is not theirs to open)
     box.works(DRAWN)
     assert json.loads(box.request("liam", "GET", poll)[2]) == {"waits": False}
     status, headers, page = box.request("liam", "GET", there)
