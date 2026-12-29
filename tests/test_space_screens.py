@@ -7,7 +7,7 @@ import pytest
 
 import specs
 from conftest import M
-from nova import schema
+from nova import schema, specifications
 from nova.hub import Invalid
 from nova.shown import SCREEN_WORKFLOW
 from specs import SCREENS, approve, change, draft, space
@@ -123,13 +123,15 @@ def test_what_it_says_is_checked_when_it_is_saved(yard, rows, why):
 
 def test_a_screen_and_a_type_stay_such_that_the_type_can_show_it(two):
     hub, _, _ = two
+    told = lambda reasons: "\n".join(specifications.told(hub, reasons, M(hub, "rana")))   # noqa: E731
     said = "the screen specification Short gives it to a type that can't show it: Equipment loan has no field 'words'"
-    assert any(said in p for p in refused(hub, "screen", but(SHORT, tab=[{"fields": ["item", "owned_by", "words"]}])))
+    assert said in told(refused(hub, "screen", but(SHORT, tab=[{"fields": ["item", "owned_by", "words"]}])))
     loan = json.loads(hub.record_type("EquipmentLoan").source)
     loan["field"] = [f for f in loan["field"] if f["name"] != "due"]
-    assert any("the screen When it is due, which the screen specification Short gives it" in p for p in refused(hub, "type", loan))
-    with pytest.raises(Invalid, match="the screen specification Short names it"):
+    assert "the screen When it is due, which the screen specification Short gives it" in told(refused(hub, "type", loan))
+    with pytest.raises(Invalid) as no:
         hub.retire(M(hub, "rana"), "screen", "loan-seen", "Not needed")
+    assert "the screen specification Short names it" in told(no.value.problems)
 
 
 def test_a_changed_screen_is_shown_in_the_space_at_once_and_its_page_says_where_it_is_used(two):

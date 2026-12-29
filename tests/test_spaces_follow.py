@@ -253,17 +253,18 @@ def test_a_view_s_list_of_workflows_may_name_the_type_and_has_those_of_every_spa
 def test_a_workflow_a_specification_gives_stays_in_force_and_fits_the_type(two):
     hub = two[0]
     assert POST in hub.own_workflows(hub.record_type("EquipmentLoan"))
-    assert "the workflow specification By post names it: change that first" in [w for w, _ in hub.retire_blockers("workflow", POST)]
+    said = lambda reasons: "\n".join(specifications.told(hub, reasons, M(hub, "rana")))   # noqa: E731
+    assert "the workflow specification By post names it: change that first" in said([w for w, _ in hub.retire_blockers("workflow", POST)])
     stray = json.loads(json.dumps(POSTED).replace('"posted"', '"lent-out"'))
     with pytest.raises(Invalid) as no:
         in_force(hub, ("workflow", stray))
-    assert any("the workflow specification By post gives it to Equipment loan" in p for p in no.value.problems), no.value.problems
+    assert "the workflow specification By post gives it to Equipment loan" in said(no.value.problems), no.value.problems
     loan = json.loads(hub.db.type_versions.find_one({"type_id": "EquipmentLoan", "status": "active"})["source"])
     loan["field"][2]["choices"].remove("posted")
     loan["lifecycle"]["abandoned"].pop("posted")
     with pytest.raises(Invalid) as no:
         in_force(hub, ("type", loan))
-    assert any("the workflow Lend by post, which the workflow specification By post gives it" in p for p in no.value.problems), no.value.problems
+    assert "the workflow Lend by post, which the workflow specification By post gives it" in said(no.value.problems), no.value.problems
 
 
 def test_a_workflow_that_makes_its_record_itself_is_refused_where_the_space_gives_another(two):

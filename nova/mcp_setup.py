@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import difflib
 
-from . import acting, config_ops, mcp, remarks
+from . import acting, config_ops, mcp, remarks, specifications
 from .catalog import DefinitionError
 from .hub import Denied, HubError, Invalid, NotFound, _and
 
@@ -283,15 +283,19 @@ def _prepare_together(hub, member: dict, a: dict) -> list[dict]:
 CHECKED = ("kind", "id", "problems", "diff", "impact", "refused_at_approval", "notes")
 
 
+def _said(hub, member: dict, got: dict, keys=CHECKED) -> dict:
+    """What was worked out of a change, as ``member`` is told it."""
+    return {k: specifications.told(hub, got[k], member) if k in ("problems", "impact", "refused_at_approval") else got[k] for k in keys}
+
+
 def _check(hub, member: dict, a: dict) -> dict:
     if a.get("together_with"):
         got = _prepare_together(hub, member, a)
         wrong = [g for g in got if g["problems"] or g["refused_at_approval"]]
         n = sum(len(g["problems"]) + len(g["refused_at_approval"]) for g in wrong)
-        return {"ok": not wrong, "definitions": [{k: g[k] for k in CHECKED} for g in got],
+        return {"ok": not wrong, "definitions": [_said(hub, member, g) for g in got],
                 "_text": f"{n} problem(s), in {_and([_called(g) for g in wrong])}" if wrong else "no problems"}
-    got = _prepare(hub, member, a)
-    out = {k: got[k] for k in CHECKED}
+    out = _said(hub, member, _prepare(hub, member, a))
     out["ok"] = not out["problems"] and not out["refused_at_approval"]
     out["_text"] = ("no problems" if out["ok"] else f"{len(out['problems']) + len(out['refused_at_approval'])} problem(s)")
     return out
@@ -346,7 +350,7 @@ def _propose(hub, member: dict, a: dict, seq: int | None) -> dict:
     version = out["version"]
     return {"kind": kind, "id": did, "version": version, "status": "proposed", "link": link(kind, did, version),
             "waits_for": "a second policy owner, not the person who proposed it, who approves it on its page",
-            "diff": got["diff"], "impact": got["impact"],
+            **_said(hub, member, got, ("diff", "impact")),
             "_text": f"proposed version {version} of {KIND_WORDS[kind]} {did}: it waits for a second policy owner "
                      f"({link(kind, did, version)})"}
 
@@ -354,8 +358,8 @@ def _propose(hub, member: dict, a: dict, seq: int | None) -> dict:
 def _propose_together(hub, member: dict, a: dict, seq: int | None) -> dict:
     """The change and its ``together_with`` as one proposal, which never takes the same-meaning shortcut either."""
     got = _prepare_together(hub, member, a)
-    _refuse_problems([f"{_called(g)}: {p}" for g in got for p in g["problems"]],
-                     [f"{_called(g)}: {p}" for g in got for p in g["refused_at_approval"]])
+    _refuse_problems([specifications.reason(f"{_called(g)}: ", p) for g in got for p in g["problems"]],
+                     [specifications.reason(f"{_called(g)}: ", p) for g in got for p in g["refused_at_approval"]])
     out = hub.propose_together(member, [{"kind": g["kind"], "id": g["id"], "source": g["text"], "based_on": g["based_on"],
                                          "extra": _extra(hub, member, g, seq)} for g in got], _note(a))
     version = {(d["kind"], d["id"]): d["version"] for d in out["definitions"]}
@@ -363,8 +367,7 @@ def _propose_together(hub, member: dict, a: dict, seq: int | None) -> dict:
     return {"together": out["together"], "status": "proposed", "link": where,
             "waits_for": "a second policy owner, not the person who proposed them, who approves them all at once on "
                          "their page",
-            "definitions": [{"kind": g["kind"], "id": g["id"], "version": version[g["kind"], g["id"]], "diff": g["diff"],
-                             "impact": g["impact"]} for g in got],
+            "definitions": [{**_said(hub, member, g, ("kind", "id", "diff", "impact")), "version": version[g["kind"], g["id"]]} for g in got],
             "_text": f"proposed {_and([_called(g) for g in got])} together: they wait for a second policy owner ({where})"}
 
 

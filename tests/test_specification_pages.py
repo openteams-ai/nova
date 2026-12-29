@@ -124,4 +124,5 @@ def test_one_is_written_approved_chosen_for_two_spaces_and_changed_for_both_in_t
 
 def test_a_space_is_refused_in_the_browser_without_one(yard):
     code, _, said = _post(yard, "rana", "/records/Space", name="Shed", record_specification=f"{RECORDS}/standard")
-    assert code == 422 and "Workflow specification" in said and "Screen specification" in said
+    wrong = said[said.find('role="alert"'):].partition("</ul>")[0]
+    assert code == 422 and "Workflow specification" in wrong and "Screen specification" in wrong, wrong

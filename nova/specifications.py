@@ -389,10 +389,57 @@ def screen_of(hub, rt, name: str, rec: dict) -> str | None:
     return given if given and hub.screen(given) is not None else None
 
 
-def called(hub, ref: str) -> str:
-    """A specification as a sentence names it: "the workflow specification Yard work"."""
-    kind, _, rid = ref.partition("/")
-    return f"the {schema.mid_sentence(KINDS[kind].label)} {(hub.records.read(kind, rid) or {}).get('name') or rid}"
+def called(hub, ref: str, member: dict | None = None) -> str:
+    """A specification as a sentence names it to ``member``: "the workflow specification Yard work", by the name it was last approved with.
+    "a workflow specification" to who may not open it, and where nobody in particular is told."""
+    what = schema.mid_sentence(KINDS[ref.partition("/")[0]].label)
+    name = (says(hub, ref) or {}).get("name") if member is not None and _told(hub, member)(ref) else None
+    return f"the {what} {name}" if name else schema.a_an(what)
+
+
+@dataclass(frozen=True)
+class Of:
+    """The specification ``ref`` in the words of a ``reason``."""
+    ref: str
+
+
+class Reason(str):
+    """Words that speak of specifications. As text it names none ("a workflow specification gives it ..."), so whatever becomes of it (a
+    note, a proposal, the track, a message, a log) tells nobody a name. ``told`` names them, to one member. ``parts``: its text, and an
+    ``Of`` where a specification is meant. Two that speak of different ones are different, though they read the same."""
+    parts: tuple = ()
+
+    def __eq__(self, other) -> bool:
+        return str.__eq__(self, other) and (not isinstance(other, Reason) or self.parts == other.parts)
+
+    def __ne__(self, other) -> bool:
+        return not self == other
+
+    __hash__ = str.__hash__
+
+
+def reason(*parts) -> str:
+    """The parts as one text, each a text, a ``Reason`` or an ``Of``: a ``Reason`` when it speaks of a specification. What is put together
+    another way (an f-string, a join) still reads right, and can no longer be named."""
+    flat = tuple(x for p in parts for x in (p.parts if isinstance(p, Reason) else (p,)))
+    text = "".join(called(None, x.ref) if isinstance(x, Of) else x for x in flat)
+    if not any(isinstance(x, Of) for x in flat):
+        return text
+    out = Reason(text)
+    out.parts = flat
+    return out
+
+
+def between(mark: str, words) -> list[str]:
+    """``words`` with ``mark`` between them, as parts of a ``reason``."""
+    return [x for w in words for x in (mark, w)][1:]
+
+
+def told(hub, reasons, member: dict | None) -> list[str]:
+    """``reasons`` as ``member`` is told them, once each: a specification they may open by its name. Asked where the answer goes to that
+    member and is not kept."""
+    return list(dict.fromkeys("".join(called(hub, x.ref, member) if isinstance(x, Of) else x for x in r.parts) if isinstance(r, Reason) else r
+                              for r in reasons))
 
 
 def workflows_given(hub) -> list[dict]:
@@ -412,6 +459,15 @@ def _given(hub, kind: str, field: str, keys: tuple[str, ...]) -> list[dict]:
         refs = [f"{kind}/{r['id']}" for r in hub.records.search(kind, limit=None, aside=True)] if hub.record_type(kind) else []
         return [{"type": r["type"], **{k: r.get(k) for k in keys}, "by": ref} for ref in refs for r in _rows(says(hub, ref) or {}, field)]
     return hub._row_once(("given", kind), read)
+
+
+def tell(hub, exc: Exception, member: dict | None) -> None:
+    """The refusal ``exc`` as ``member`` is ``told`` it, its message and its reasons: at the edge where it is answered to them, after
+    whatever is kept of it."""
+    for name in ("args", "problems"):
+        said = getattr(exc, name, None) or ()
+        if any(isinstance(x, Reason) for x in said):
+            setattr(exc, name, told(hub, said, member))
 
 
 # ------------------------------------------------------------------------------------------------ what Nova keeps

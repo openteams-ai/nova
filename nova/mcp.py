@@ -42,6 +42,7 @@ from collections import OrderedDict
 from . import fields as fieldmod
 from . import acting, export, keep, mcp_comments, mcp_moves, mcp_names, mcp_pictures, mcp_several, prompts, query, schema, sources, views_access, visibility, web_access
 from . import views as viewmod
+from . import specifications
 from .db import utcnow
 from .given import parts_words
 from .hub import Conflict, Denied, HubError, Invalid, NotFound
@@ -964,10 +965,11 @@ def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dic
         text = out.pop("_text", None) or json.dumps(out, default=str)[:400]
         return seq, {"content": [{"type": "text", "text": text}], "structuredContent": out, "isError": failed}
     except (Refused, HubError) as exc:
-        problems = list(getattr(exc, "problems", None) or [])
         hub.track.append(member, "mcp.refused", f"mcp:{sid}", cause=seq,
                          data={"how": how, "server": sid, "tool": name, "reason": str(exc), **getattr(exc, "on_track", {}),
                                **_conn_data(conn)})
+        specifications.tell(hub, exc, member)   # (after the track, which names no specification)
+        problems = list(getattr(exc, "problems", None) or [])
         kind = getattr(exc, "kind", None) or ("denied" if isinstance(exc, (Denied, Refused)) else
                                               "not_found" if isinstance(exc, NotFound) else "invalid")
         text = str(exc) + (": " + "; ".join(problems) if problems else "")

@@ -566,6 +566,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
                 return 303, {"Location": "/login"}, b""
             except HubError as exc:  # a refusal: always a 4xx (never a 500, never a page that says 200)
                 code = 403 if isinstance(exc, Denied) else 404 if isinstance(exc, NotFound) else 422
+                specifications.tell(self.hub, exc, req.get("me"))
                 problems = getattr(exc, "problems", None) or []
                 if is_api:
                     return code, {"Content-Type": "application/json"}, _json({
@@ -4824,6 +4825,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
                 source = remarks.shown(source)   # one stored before JSON is shown as JSON
             else:
                 source = self._new_workflow(req["me"])
+        problems = self.told(problems or [])
         if req["query"].get("plain"):
             return self.layout(req, "Edit workflow", self._propose_form(source, note, problems, self._draft_unnamed(source)))
         try:
@@ -4917,7 +4919,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
             self.hub.check_workflow(source, member=req["me"])
             problems = []
         except wfmod.DefinitionError as exc:
-            problems = exc.problems
+            problems = self.told(exc.problems)
         return {"ok": not problems, "problems": problems, "places": self._places(req["me"], data, problems, model),
                 "data": data, "source": source, "old": is_old_form(data), "words": condition_words(data),
                 "gate_words": self.gate_words(model or data),   # as the model has them: the editor asks for each by how it writes it
@@ -4984,12 +4986,12 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
         return [{"kind": "type", "id": wf.record, "source": remarks.dumps(doc)},
                 {"kind": "workflow", "id": wf.id, "source": source}]
 
-    @staticmethod
-    def _own_problems(problems: list[str], items: list[dict]) -> list[str]:
+    def _own_problems(self, problems: list[str], items: list[dict]) -> list[str]:
         """The problems of definitions proposed together, as the workflow's editor lists them: the workflow's own as its check
         says them, then those of the type that are not the same thing said again."""
         if not items:
             return problems
+        problems = self.told(problems)
         its, mine = f"record type {items[0]['id']}: ", f"workflow {items[1]['id']}: "
         own = [p.removeprefix(mine) for p in problems if p.startswith(mine)]
         return own + [p for p in problems if not p.startswith(mine) and p.removeprefix(its) not in own]

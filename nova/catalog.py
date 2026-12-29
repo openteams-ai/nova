@@ -1598,7 +1598,7 @@ class CatalogMixin:
         problems += self._from_problems(rt)  # the workflows its scope record chooses between
         for g in specifications.workflows_given(self):   # and those a workflow specification gives it
             if g["type"] == rt.id and (wf := self._active_workflow(g["workflow"])) is not None:
-                problems += [f"the workflow {wf.title}, which {specifications.called(self, g['by'])} gives it: {p}"
+                problems += [specifications.reason(f"the workflow {wf.title}, which ", specifications.Of(g["by"]), f" gives it: {p}")
                              for p in self._unlike(rt, wf) or lifecycle_fit(rt, wf)]
         if not getattr(self.__dict__.get("_rechecking"), "types", None):   # not a type read again under its parent's new version
             problems += self._instead_of_problems(rt)
@@ -1979,7 +1979,7 @@ class CatalogMixin:
                 try:
                     schema.parse(row["source"], self, parent=rt)
                 except DefinitionError as exc:
-                    out.append(f"{row[col]} would no longer hold: {'; '.join(exc.problems)}")
+                    out.append(specifications.reason(f"{row[col]} would no longer hold: ", *specifications.between("; ", exc.problems)))
         finally:
             checking.discard(rt.id)
         return out
@@ -2139,7 +2139,7 @@ class CatalogMixin:
         """Why a shared screen cannot come into force: each record type in force that uses it, or is given it by a screen specification,
         can show it."""
         return [p for rt, names in self.shown_as(sc.id) for n in names for p in screensmod.misfits(rt, n, sc)] + [
-            f"{specifications.called(self, g['by'])} gives it to a type that can't show it: {p}" for g in specifications.screens_given(self)
+            specifications.reason(specifications.Of(g["by"]), f" gives it to a type that can't show it: {p}") for g in specifications.screens_given(self)
             if g["screen"] == sc.id and (rt := self.record_type(g["type"])) is not None for p in screensmod.misfits(rt, g["action"], sc)]
 
     def _screen_problems(self, rt: schema.RecordType) -> list[str]:
@@ -2153,7 +2153,7 @@ class CatalogMixin:
             out += [schema.UNASKED.format(n) for n, moves in decided.items() if not moves]
         for g in specifications.screens_given(self):   # and those a screen specification gives it
             if g["type"] == rt.id and (sc := self.screen(g["screen"])) is not None:
-                out += [f"the screen {sc.title}, which {specifications.called(self, g['by'])} gives it: {p}"
+                out += [specifications.reason(f"the screen {sc.title}, which ", specifications.Of(g["by"]), f" gives it: {p}")
                         for p in screensmod.misfits(rt, g["action"], sc)]
         return out
 
@@ -2772,8 +2772,8 @@ class CatalogMixin:
                          f"too." if asked else "No workflow asks it yet.")
         elif kind == "screen":
             used = [f"{rt.label} ({', '.join(names)})" for rt, names in self.shown_as(did)] \
-                + [f"what {specifications.called(self, by)} gives it to" for by in self.given_as(did)]
-            notes.append(f"It is shown on {', '.join(used)}." if used else
+                + [specifications.reason("what ", specifications.Of(by), " gives it to") for by in self.given_as(did)]
+            notes.append(specifications.reason("It is shown on ", *specifications.between(", ", used), ".") if used else
                          "No record type uses it yet: one does once its screens name it.")
             was, now = (sc.fields if sc is not None else [] for sc in (old, new))
             if old is not None and (more := [n for n in now if n not in was]):
@@ -2862,7 +2862,7 @@ class CatalogMixin:
             try:
                 self.check_workflow(w["row"]["source"], approving=True)
             except DefinitionError as exc:
-                problems += [f"{wf.title}: {p}" for p in exc.problems]
+                problems += [specifications.reason(f"{wf.title}: ", p) for p in exc.problems]
         return problems
 
     def broken_by_text(self, kind: str, did: str, source: str) -> list[str]:
@@ -3062,7 +3062,7 @@ class CatalogMixin:
         """``check_together``, refused with every problem, each said of its definition."""
         from .hub import Invalid
         got = self.check_together(items, member=member)
-        problems = [f"{'record type' if g['kind'] == 'type' else g['kind']} {g['id']}: {p}"
+        problems = [specifications.reason(f"{'record type' if g['kind'] == 'type' else g['kind']} {g['id']}: ", p)
                     for g in got for p in [*g["problems"], *g["broken"]]]
         if problems:
             raise Invalid(refusal, problems)
@@ -3243,7 +3243,7 @@ class CatalogMixin:
         if users:
             words = [t for t, _ in users]
             if kind in ("workflow", "screen") or any(w.startswith("the gate ") for w in words):
-                raise Invalid(f"it is still in use: {'; '.join(words)}")
+                raise Invalid(specifications.reason("it is still in use: ", *specifications.between("; ", words)))
             raise Invalid(words[0] if words[0].startswith("record types are under") else
                           f"active workflows still use it: {', '.join(words)}")
         return row
@@ -3283,7 +3283,7 @@ class CatalogMixin:
             users += [(f"the {rt.label} record type has it as its {' and '.join(names)} screen: change the type first",
                        f"/define/types/{rt.id}") for rt, names in self.shown_as(did)
                       if not (mine and self._owner_of("type", rt.id) == mine)]
-            users += [(f"{specifications.called(self, by)} names it: change that first", f"/records/{by}") for by in self.given_as(did)]
+            users += [(specifications.reason(specifications.Of(by), " names it: change that first"), f"/records/{by}") for by in self.given_as(did)]
         return users
 
     def _retire_replaced(self, actor: dict, did: str, new: str, reason: str) -> None:
@@ -3326,7 +3326,7 @@ class CatalogMixin:
                 where = ", ".join(sorted({self.record_type(t).label for t in self.workflow_scope_types(rt)
                                           if t != "*" and self.record_type(t)}))
                 out.append((f"the {rt.label} record type's scope ({where}) names it", f"/define/types/{rt.id}"))
-        out += [(f"{specifications.called(self, by)} names it: change that first", f"/records/{by}")
+        out += [(specifications.reason(specifications.Of(by), " names it: change that first"), f"/records/{by}")
                 for by in dict.fromkeys(g["by"] for g in specifications.workflows_given(self) if g["workflow"] == wid)]
         # a module's own change deals with its types' records, but for those of a type whose workflow a scope record chooses
         n = self.db.records.count({"workflow": wid, **({} if own else {"type": {"$in": [rt.id for rt in self.from_types()]}})})

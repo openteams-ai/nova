@@ -482,6 +482,17 @@ class RecordPages:
         local = getattr(self, "_local", None)
         return getattr(local, "me", None) if local is not None else None
 
+    def told(self, reasons) -> list[str]:
+        """Reasons as the reader of the page may be told them (``specifications.told``), on what is drawn for them alone."""
+        return specifications.told(self.hub, reasons, self.reader())
+
+    def told_uses(self, uses: list[tuple[str, str | None]]) -> str:
+        """What keeps a definition in use (``Hub.retire_blockers``), as the items of a list, each a link to the page that changes it: to a
+        specification only for who may be told which."""
+        said = [(words, href if not isinstance(why, specifications.Reason) or words != str(why) else None)
+                for why, href in uses for words in self.told([why])]
+        return "".join("<li>" + (f'<a href="{e(href)}">{e(words)}</a>' if href else e(words)) + "</li>" for words, href in said)
+
     def reach_of(self, me):
         """What ``me`` may reach under scopes, built once for the request (a page that checks many records asks
         once); never kept past it: the next request builds its own."""

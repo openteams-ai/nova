@@ -16,6 +16,7 @@ Mixed into Hub."""
 from __future__ import annotations
 
 from . import pack as packmod
+from . import specifications
 from .db import utcnow
 
 KEYS = {"workflow": "workflows", "type": "types", "view": "views"}   # a kind of definition -> the key of leave_out
@@ -153,9 +154,8 @@ class LeaveOutMixin:
         if out:
             blockers = self.leave_out_blockers(items)
             if blockers:
-                what = "; ".join(w for w, _ in blockers)
-                return (f"{', '.join(d for _, d in items)} is still in use here: {what}" if len(items) == 1 else
-                        f"{', '.join(d for _, d in items)} are still in use here: {what}")
+                return specifications.reason(f"{', '.join(d for _, d in items)} {'is' if len(items) == 1 else 'are'} still in use here: ",
+                                             *specifications.between("; ", [w for w, _ in blockers]))
         return None
 
     def _needs_still_out(self, items: list[tuple[str, str]]) -> str | None:

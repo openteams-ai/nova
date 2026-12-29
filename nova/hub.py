@@ -13066,7 +13066,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             fit = lifecycle_fit(written, wf)  # one its scope lists: it fits the type as its own does
         for g in specifications.workflows_given(self):   # and each type a specification gives it to
             if g["workflow"] == wf.id and (t := self._def_get("type", g["type"])) is not None:
-                fit += [f"{specifications.called(self, g['by'])} gives it to {t.label}: {p}" for p in self._unlike(t, wf) or lifecycle_fit(t, wf)]
+                fit += [specifications.reason(specifications.Of(g["by"]), f" gives it to {t.label}: {p}") for p in self._unlike(t, wf) or lifecycle_fit(t, wf)]
         if not states:
             # written as states and edges, the run keeps where it is (``run["at"]``, Engine._move_record)
             return made_here + [f"step {s.id}: state: {schema.a_an(wf.record)} has no lifecycle to move" for s in wf.steps

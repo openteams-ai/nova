@@ -165,7 +165,7 @@ class GatePages:
                         for k, w in (("person", "who makes the move"), ("record", "the record, as the move would leave it")))
         says = f'<small class="wf-says">Reads as: {e(expr.words(val("must")))}</small>' if val("must") else ""
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
-                 + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
+                 + "".join(f"<li>{e(p)}</li>" for p in self.told(problems)) + "</ul></div>") if problems else ""
         kept = {k: v for k, v in doc.items() if k not in self.OWN}
         body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it before the organization '
                 f'uses it.</p>{probs}<form method="post" action="/define/gates/propose" class="card">'

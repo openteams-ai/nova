@@ -195,9 +195,9 @@ class DefinitionPages:
                 proposals.append(self._part_of_set(kind, v))
             elif v["status"] == "proposed":
                 try:
-                    impact = hub.impact(kind, did, v["version"])
+                    impact = self.told(hub.impact(kind, did, v["version"]))
                 except Exception as exc:  # noqa: BLE001 - a proposal that no longer checks is shown as such
-                    impact = list(getattr(exc, "problems", [str(exc)]))
+                    impact = self.told(getattr(exc, "problems", [str(exc)]))
                 buttons = ""
                 if (newer := hub.stale_by(v)) is not None:
                     buttons += self._stale_note(newer)
@@ -555,8 +555,7 @@ class DefinitionPages:
             return self.not_used_section(req, kind, did)   # a workflow found by the module that ships it, whatever the row says
         blockers = hub.retire_blockers(kind, did)
         if blockers:
-            items = "".join("<li>" + (f'<a href="{e(href)}">{e(text)}</a>' if href else e(text)) + "</li>"
-                            for text, href in blockers)
+            items = self.told_uses(blockers)
             return (f'<div class="section" id="retire"><h2>Retire</h2><p class="muted">It cannot be retired while it is '
                     f'in use:</p><ul>{items}</ul></div>')
         what = {"workflow": "Stop using it. Work already under way finishes on the version it began on; the records "
@@ -628,8 +627,7 @@ class DefinitionPages:
                           'module\'s version comes back in force.</p>' + self._not_used_form(kind, did, back, True) + "</div>")
         blockers = hub.leave_out_blockers([(kind, did)])
         if blockers:
-            items = "".join("<li>" + (f'<a href="{e(href)}">{e(text)}</a>' if href else e(text)) + "</li>"
-                            for text, href in blockers)
+            items = self.told_uses(blockers)
             return (top + f'<p class="muted">It comes with the {e(hub.module_of(kind, did) or "")} module, and it is in use '
                     f'here, so it cannot be said to be not used yet:</p><ul>{items}</ul>'
                     f'<p class="muted">Change those first, or propose them together with it.</p>'
@@ -752,7 +750,7 @@ class DefinitionPages:
         if source is None:
             source = schema.own_text(in_force) if in_force else ""
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
-                 + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
+                 + "".join(f"<li>{e(p)}</li>" for p in self.told(problems)) + "</ul></div>") if problems else ""
         to_form = ('<button class="secondary" formaction="/define/views/design-from-text" formnovalidate>'
                    'Edit on the canvas</button>') if kind == "view" else ""
         views = self._type_views("json") if kind == "type" else ""
@@ -788,7 +786,7 @@ class DefinitionPages:
         try:
             self.hub.check_definition(kind, source)
         except Exception as exc:  # noqa: BLE001 - every problem comes back in plain words
-            problems = list(getattr(exc, "problems", [str(exc)]))
+            problems = self.told(getattr(exc, "problems", [str(exc)]))
             n = len(problems)
             return (f'<span class="loz bad">{n} problem{"" if n == 1 else "s"}</span><ul class="ed-problems">'
                     + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul>")
@@ -835,7 +833,7 @@ class DefinitionPages:
             whole = hub.with_module_additions("type", source)   # with the fields modules added, which people meet too
             hub.check_definition("type", whole)
         except Exception as exc:  # noqa: BLE001 - every problem, in plain words
-            whole, problems = source, list(getattr(exc, "problems", None) or [str(exc)])
+            whole, problems = source, self.told(getattr(exc, "problems", None) or [str(exc)])
         tid = _doc(whole).get("id")
         versions = hub.definition_versions("type", tid) if isinstance(tid, str) else []
         active = next((v for v in versions if v["status"] == "active"), None)
@@ -943,7 +941,7 @@ class DefinitionPages:
         in_force = list((under.lifecycle or {}).get("transition", [])) if parent is not None and parent.lifecycle \
             and under is not None else []
         body = render_builder(doc, did=did, types=types, classes=classes, module_fields=mod_fields,
-                              problems=problems or [], note=note, notice=notice, ok=ok, focus=focus, labels=labels,
+                              problems=self.told(problems or []), note=note, notice=notice, ok=ok, focus=focus, labels=labels,
                               parent=parent, workflow_moves=workflow_moves, in_force_moves=in_force, finished=finished,
                               above=schema.fields_above(doc, parent), spaces=hub.space_types(),
                               kinds_of=lambda ups: [t for t in types if (rt := known.get(t) or schema.bases().get(t)) is not None
@@ -955,7 +953,7 @@ class DefinitionPages:
         try:
             self.hub.check_definition(kind, str(self.body_json(req).get("source", "")))
         except Exception as exc:  # noqa: BLE001 - every problem comes back in plain words
-            return {"ok": False, "problems": list(getattr(exc, "problems", [str(exc)]))}
+            return {"ok": False, "problems": self.told(getattr(exc, "problems", [str(exc)]))}
         return {"ok": True, "problems": []}
 
     def post_definition_verb(self, req, kinds, did, ver, verb):
