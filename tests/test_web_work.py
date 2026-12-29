@@ -24,6 +24,7 @@ from nova import workflows as wfmod
 from nova.agents.runner import RESEARCH_CALLS, AgentRunner, Refused, _Sent, run_all_local
 from nova.engine import Engine
 from nova.hub import Denied, Hub, Invalid, member_ref
+from nova.web.server import App
 from test_internet_isolation import BOT as PACK_BOT  # noqa: E402
 from test_internet_isolation import PEOPLE  # noqa: E402
 from test_internet_isolation import fakes, internet_on  # noqa: F401 - fixtures
@@ -454,12 +455,17 @@ def test_giving_an_agent_without_internet_access_a_role_of_outside_work_is_refus
     pack = SimpleNamespace(**vars(PACK), all_parts=lambda: [])
     hub = SimpleNamespace(pack=pack, web_roles=lambda: frozenset(), workflows=lambda: [{"workflow": WORDS}], record_types=lambda: {},
                           is_web_agent=lambda m: m["id"] == "bot", role_people_only=lambda r: False,
-                          role_agents_only=lambda r: False)
+                          role_agents_only=lambda r: False, db=SimpleNamespace(members=SimpleNamespace(exists=lambda q: q["_id"] in here)))
+    here = [PLAIN_AGENT["id"]]
     for name in ("_refuse_web_roles", "_refuse_people_only_roles", "_plain_role_problems", "_web_role_problems"):
         setattr(hub, name, types.MethodType(getattr(Hub, name), hub))
     with pytest.raises(Denied, match="Plain agent has no internet access.*step write of workflow look.*reads words written "
-                                     "outside the organization.*only one with internet access"):
+                                     "outside the organization.*only one with internet access.*Give it that first") as no:
         hub._refuse_web_roles(PLAIN_AGENT, ["reader"])
+    here.clear()   # one that is being added
+    with pytest.raises(Denied, match="Add it without that group and give it internet access, then give it the group"):
+        hub._refuse_web_roles(PLAIN_AGENT, ["reader"])
+    assert App._see(no.value) == '<p><a href="/settings/data-location#setting-internet">Internet access, under Settings</a></p>' and App._see(Denied("no")) == ""
     hub._refuse_web_roles(PLAIN_AGENT, ["someone-else"])                          # a role of no outside work
     hub._refuse_web_roles({"id": "ann", "kind": "person", "name": "Ann"}, ["reader"])   # a person
     hub._refuse_web_roles({"id": "bot", "kind": "agent", "name": "Bot"}, ["reader"])    # a web agent: its own bars apply

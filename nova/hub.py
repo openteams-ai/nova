@@ -169,6 +169,7 @@ class OfferedModule:
 
 class HubError(Exception):
     status = 400
+    see: tuple[str, str] | None = None   # where what stands in the way is changed: an address and its words, a link under the refusal
 
 
 class Denied(HubError):
@@ -5450,9 +5451,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         flows = {w["workflow"].id: w["workflow"] for w in self.workflows()}
         bad = web_access.plain_role_problems(self.pack, roles, flows, self.web_roles())
         if bad:
-            raise Denied(f"{target.get('name') or target['id']} has no internet access, so it cannot hold a group whose "
-                         f"work reads words written outside the organization: {bad[0]}. Among agents only one with internet "
-                         f"access (which writes nothing) does that work")
+            no = Denied(f"{target.get('name') or target['id']} has no internet access, so it cannot hold a group whose "
+                        f"work reads words written outside the organization: {bad[0]}. Among agents only one with internet "
+                        f"access (which writes nothing) does that work. "
+                        + ("Give it that first" if self.db.members.exists({"_id": target["id"]}) else
+                           "Add it without that group and give it internet access, then give it the group"))
+            no.see = ("/settings/data-location#setting-internet", "Internet access, under Settings")
+            raise no
 
     def _web_role_problems(self, target: dict, roles) -> None:
         """Giving an agent that reads outside words a role makes every step of that role in every workflow in force

@@ -5439,10 +5439,16 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
         was (``_back_link``)."""
         items = "".join(f"<li>{e(schema.sentence(str(p)))}</li>" for p in problems if str(p) != str(exc))
         back = self._back_link(req)
-        body = (f'<div class="error" role="alert"><p>{e(schema.sentence(str(exc)))}</p>{"<ul>" + items + "</ul>" if items else ""}</div>'
+        body = (f'<div class="error" role="alert"><p>{e(schema.sentence(str(exc)))}</p>{"<ul>" + items + "</ul>" if items else ""}</div>{self._see(exc)}'
                 f'<p><a href="{e(back)}">{"Back to the page you were on" if back != "/" else "Back to your work"}</a></p>')
         code = 403 if isinstance(exc, Denied) else 404 if isinstance(exc, NotFound) else 422
         return self.layout(req, self.ERROR_TITLES.get(code, "That did not work"), body)
+
+    @staticmethod
+    def _see(exc) -> str:
+        """The link to where what stands in the way of a refused thing is changed (``HubError.see``)."""
+        see = getattr(exc, "see", None)
+        return f'<p><a href="{e(see[0])}">{e(see[1])}</a></p>' if see else ""
 
     def problem_page(self, req, title: str, said: str, next_step: str, *, search: bool = False) -> str:
         """An error that is no refusal (a missing page, a bug, a busy database) in the same style as ``error_page``: said
@@ -6774,7 +6780,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
     def page_team_new(self, req, kept: dict | None = None, error: Exception | None = None):
         if not self.hub.can(req["me"], "member_admin", "organization:main"):
             raise Denied(f"{req['me']['name']} may not add members")
-        err = f'<div class="flash error" role="alert"><p>{e(str(error))}</p></div>' if error else ""
+        err = f'<div class="flash error" role="alert"><p>{e(str(error))}</p>{self._see(error)}</div>' if error else ""
         title = "Add an agent or service" if self.signed_in_by else "Add people"
         return self.layout(req, title, f'<div data-modal-body>{err}{self._add_member_form(kept or {}, req["me"])}</div>',
                            crumbs=[("/team", "Team"), (None, title)])
