@@ -191,7 +191,8 @@ def keep_in_step(hub) -> None:
     else:
         approved.put_again(hub, STANDARD, {"lines": lines}, KEPT)
     hub._defs.pop(("permission lines",), None)
-    hub.db.data_classes.update({"_id": SCHEME}, {"$set": {"in_step": hub.records.read(*STANDARD.split("/"))["meta"]["versionId"]}})   # (another process reads it anew)
+    if (now := hub.records.read(*STANDARD.split("/"))) is not None:   # (gone where another process has ended the upgrade this is part of: its end says so)
+        hub.db.data_classes.update({"_id": SCHEME}, {"$set": {"in_step": now["meta"]["versionId"]}})   # (another process reads it anew)
 
 
 def _keep_lists(hub) -> None:
