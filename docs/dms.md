@@ -185,6 +185,9 @@ keeping it, a decline of the proposal, is not signed).
   is. What Collabora has saved but nobody has made a version of is made one before any move of the document (and the page asks
   Collabora to save first); a save that comes after the record locked is refused, and kept on the session and on the track
   (`office.save_refused`) so it can be found.
+  The same goes for a draft that somebody has open when a limit keeps them out of it (*Who may see or change one record* in
+  [customizing.md](customizing.md)): their editor saves nothing more. What Collabora had already saved becomes a version by somebody else who
+  wrote in it and still may; where only they had, it is kept on the session and is no version.
   It is not sent for review while a tracked change an agent made is still open in it (see **No approval while an agent's change is open**).
 - **Comments in the file.** Anyone who opens a document to edit may add, answer, resolve and delete comments in Collabora
   itself, and a reader sees them; Collabora's CODE build has no comment-only mode, so a reader comments on the record

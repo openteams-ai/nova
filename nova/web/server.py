@@ -7996,6 +7996,7 @@ def make_handler(app, only: bool = False, *, max_body=MAX_BODY, timeout: float |
             pack = getattr(getattr(app, "hub", None), "pack", None)  # the portal's app has no hub of its own
             passed = hooks.pass_route(pack, self.path.split("?", 1)[0])
             if passed and (not only or passed.get("side")):  # a module's own connection handling, a websocket's say (nova/hooks.py)
+                self.app = app
                 return passed["handle"](self)
             try:
                 n = int(self.headers.get("Content-Length") or 0)

@@ -20,6 +20,7 @@ import urllib.parse
 import urllib.request
 
 from nova import selfcheck
+from nova.hub import HubError
 
 NAME = "dms.office"
 
@@ -27,6 +28,19 @@ NAME = "dms.office"
 # ---------------------------------------------------------------------------------------------- the addresses it answers
 def _pages(app):
     return lib.office_pages.OfficePages(app)
+
+
+def cool(handler):
+    """Collabora's own addresses, passed on. A document somebody has open is theirs to see only as long as its record is
+    (``Wopi.still_shown``): who has it is who is signed in to Nova on that connection, as on every page."""
+    def watch(fid: str):
+        app, wopi = handler.app, handler.app.hub.editor
+        try:
+            who = app.authenticate({k.lower(): v for k, v in handler.headers.items()}, {})
+        except HubError:
+            return None
+        return wopi and wopi.still_shown(who["id"], fid)
+    lib.coolpass.pass_through(handler, watch)
 
 
 def script(app, method: str, raw_path: str, headers: dict, body: bytes):
@@ -40,7 +54,7 @@ ROUTES = {
     "dms.wopi": {"kind": "own", "prefix": "/wopi/", "side": True,
                  "handle": lambda app, method, raw_path, headers, body: _pages(app).handle_wopi(method, raw_path, headers, body)},
     "dms.cool": {"kind": "pass", "prefix": "/cool/", "wants": lambda path: lib.coolpass.wants(path),
-                 "handle": lambda handler: lib.coolpass.pass_through(handler)},
+                 "handle": lambda handler: cool(handler)},
     "dms.script": {"kind": "own", "prefix": "/dms/", "handle": script},
     "dms.office": {"kind": "record", "segment": "office", "methods": ["GET", "POST"],
                    "handle": lambda app, req, rtype, rid, rest: _pages(app).office_record(req, rtype, rid, rest)},

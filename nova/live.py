@@ -136,12 +136,24 @@ class Live:
         return rt, f
 
     def _reached(self, member: dict, ref: str, what: str) -> None:
-        """The record is in the member's reach (a scope they are in), on every operation of a session, as the grant
-        is asked on every one: a member removed from the scope is out of the session at once. Denied in words."""
-        if self.hub.scoped_types():
+        """The record is in the member's reach (a scope they are in, and no limit that keeps it from them), on every operation of a
+        session, as the grant is asked on every one: whoever is kept out is out of the session at once. Denied in words."""
+        if self.hub.anyone_kept_out():
             rec = self.hub.records.read(*ref.split("/", 1))
             if rec:
                 self.hub._require_reach(member, rec, what)
+
+    def _still(self, mid: str, ref: str) -> dict | None:
+        """The member, if they may still change the record: what they wrote is saved in their name only then."""
+        try:
+            m = self.hub.member(mid)
+        except NotFound:
+            return None
+        return m if self.hub.may(m, "edit", ref) else None
+
+    def _shut_out(self, member: dict, ref: str) -> bool:
+        """Whether a limit on changing the record (``nova/limits.py``) keeps the member, who may read it, from writing it."""
+        return self.hub.anyone_kept_out() and bool(self.hub.change_limit_refusal(member, self._record(ref)))
 
     def _record(self, ref: str) -> dict:
         rec = self.hub.records.read(*ref.split("/", 1))
@@ -188,6 +200,8 @@ class Live:
                     "to read: a person edits it")
         if not self.hub.listed(member, "edit", rec):
             return f"you may read {schema.mid_sentence(rt.plural)} but not change them"
+        if why := self.hub.change_limit_refusal(member, rec):
+            return why
         # refused whenever the save would refuse it for a lock (its own locked state, a package that holds it), in the
         # save's own words: what reopens it is the workflow it follows's
         return self.hub.edit_lock_refusal(member, rt, rec)
@@ -386,6 +400,7 @@ class Live:
 
     def caret(self, member: dict, ref: str, field: str, at: int, end: int, seq: int) -> dict:
         """Where an editor's caret (or selection) is, in the text at ``seq``: shown to the others."""
+        self._field(ref, field, member)
         sid = self.sid(ref, field)
         with self._lock(sid):
             s = self.db.live_sessions.get(sid)
@@ -420,7 +435,7 @@ class Live:
                 if framed and text:
                     text = keep.framed_words(member, self._record(ref), text)
                 return {"ended": (gone or {}).get("reason") or "the session ended", "seq": since, "text": text}
-            if not touched and member["id"] in (s.get("members") or {}):
+            if not touched and member["id"] in (s.get("members") or {}) and not self._shut_out(member, ref):
                 self.db.live_sessions.update({"_id": sid}, {"$set": {f"members.{member['id']}.seen": self.clock()}})
                 touched = True
             if since > s["seq"] or (framed and s["seq"] != since):
@@ -432,6 +447,7 @@ class Live:
                 break
             with cond:
                 cond.wait(min(left, 5.0))
+            self._reached(member, ref, f"edit this {schema.mid_sentence(rt.label)}")   # (kept out while they waited: no word of what came)
         ops = self.db.live_ops.find({"session": sid, "seq": {"$gt": since}}, sort="seq", limit=500)
         return {"seq": ops[-1]["seq"] if ops else since, "ops": [{"seq": o["seq"], "op": o["op"], "by": o["by"],
                                                                    "cid": o["cid"]} for o in ops],
@@ -451,19 +467,11 @@ class Live:
                 return None
             rt, f = self._field(s["ref"], s["field"])
             authors = [a for a in (s.get("contributors") or [])]
-            by = None
-            for cand in ([member["id"]] if member and member.get("id") in authors else []) + authors:
-                try:
-                    m = self.hub.member(cand)
-                except NotFound:
-                    continue
-                if self.hub.listed(m, "edit", s["ref"]):
-                    by = m
-                    break
-            if by is None:
+            still = [m for a in authors if (m := self._still(a, s["ref"]))]
+            if not still:
                 return None  # nobody who wrote it may still write it: nothing is saved in their name
-            authors = [a for a in authors if self.db.members.exists({"_id": a})
-                       and self.hub.listed(self.hub.member(a), "edit", s["ref"])]
+            by = next((m for m in still if member and m["id"] == member.get("id")), still[0])
+            authors = [m["id"] for m in still]
             comment = "Edited by " + names([self._name(a) for a in authors])
             for attempt in range(2):
                 try:
@@ -755,6 +763,8 @@ class Live:
         rtype = ref.split("/", 1)[0]
         if not is_view_type(self.hub.record_type(rtype)):   # (a view: its own answer is asked as it is written)
             self.hub.require_listed(member, "edit", ref, f"change {self.hub.records_words(rtype)}")
+        if self._shut_out(member, ref):
+            self.hub._refuse_change(member, ref, f"decide what is suggested for this {self.hub._label_of(rtype)}")
         sug = r["suggestion"]
         if sug["status"] != "open":
             raise Invalid(f"this suggestion was {sug['status']} already")

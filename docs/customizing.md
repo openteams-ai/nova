@@ -864,6 +864,10 @@ one, or they left a group that is on one:
 A limit on **changing** sends back only work that changes the record itself, such as writing the revision of a document. Whoever has its
 review or its approval keeps it. While a limit keeps somebody from a record, they can't be picked in one of its fields or be given its work.
 
+**What they have open stops as well.** A page, a form or a file that was open when the limit was set can't be saved, commented on or moved
+any more, and nothing that others write in it afterwards is shown there. The refusal does not say which limit it is. What they had
+typed and not saved yet isn't saved in their name. Somebody who may still see the record and not change it goes on reading and commenting.
+
 ### A kind of another type
 
 `extends` can also name a type of the Nova install: a module's or your own. The type is then a kind of that one

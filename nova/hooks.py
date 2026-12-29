@@ -9,7 +9,8 @@ code (``nova/pack.py`` ``CODE_TABLES``):
   ``{"kind": "own", "prefix": "/x/", "handle": fn(app, method, raw_path, headers, body) -> (status, headers, body)}``.
 * ``"pass"``: a prefix whose requests are handed to ``handle(handler)`` as they come off the socket, which may take
   over the connection (a websocket): ``{"kind": "pass", "prefix": "/y/" | ["/y/", "/z/"], "handle": fn(handler),
-  "wants": fn(path) -> bool (default: the path starts with a prefix)}``.
+  "wants": fn(path) -> bool (default: the path starts with a prefix)}``. ``handler.app`` is the web server's application, for one
+  that asks who is signed in (``App.authenticate``).
 * ``"record"``: a segment under a record, ``/records/<type>/<id>/<segment>/<rest>``, with the person signed in as for
   any page: ``{"kind": "record", "segment": "s", "handle": fn(app, req, rtype, rid, rest), "methods": ["GET"]}``.
 

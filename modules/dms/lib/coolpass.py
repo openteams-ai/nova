@@ -28,6 +28,10 @@ websocket (``Upgrade``) is piped both ways after coolwsd's ``101``. What is chec
 Nothing of Nova's own is sent on: no cookie, no ``Authorization``, no ``X-Tapas-*``, ``X-Javo-*`` or ``X-Nova-*``
 header, and no forwarding header that says who the client is (coolwsd trusts the peer, which is Nova).
 
+A websocket stays open as long as the document does, so whoever has one is asked about again while it lasts (``still``, every
+``ASK_EVERY`` seconds): once the record is kept from them, both sockets are closed, or the document would go on being sent to them
+as others write it. Collabora then asks Nova for the file again, which refuses it.
+
 Every wait has a time limit, and both sockets are closed whatever happens. The one change made to Collabora's answers:
 ``Referrer-Policy: no-referrer`` becomes ``same-origin``. In path mode the gateway lets a frame or a subresource of an
 app through only when its ``Referer`` is a page of that app.
@@ -35,6 +39,7 @@ app through only when its ``Referer`` is a page of that app.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import socket
@@ -44,12 +49,14 @@ import urllib.parse
 from nova.integrations import gateway, tapas
 from nova.web import prefix as prefixmod
 
+log = logging.getLogger(__name__)
 ROOT = "/cool"
 CONNECT_TIMEOUT = 5.0      # seconds to reach coolwsd
 SEND_TIMEOUT = 60.0        # seconds a write to either side may wait
 HEAD_TIMEOUT = 120.0       # seconds for coolwsd's answer to begin, and for the browser's body to arrive
 IDLE_TIMEOUT = 120.0       # seconds without a byte, in a plain answer
 SOCKET_IDLE = 3600.0       # seconds without a byte, in a websocket
+ASK_EVERY = 5.0            # seconds between two looks at whether what somebody has open may still be shown to them
 MAX_HEAD = 65536           # bytes of coolwsd's answer head
 MAX_BODY = 64 * 1024 * 1024
 MAX_PATH = 8192
@@ -130,15 +137,17 @@ def passed(norm: str) -> bool:
     return bool(_PASSED.search(norm)) or norm.startswith(_document_root())
 
 
-def query_document(query: str) -> bool:
-    """Whether a query names one document, and it is at Nova: exactly one ``WOPISrc`` (in any case or spelling of the
-    name, so coolwsd can't read another one than the one checked here), whose value is read as a document's path is."""
+def _named(query: str) -> str | None:
+    """The document a query names, as a document's path is read: exactly one ``WOPISrc`` (in any case or spelling of the name, so
+    coolwsd can't read another one than the one checked here), or None."""
     srcs = [v for k, _, v in (part.partition("=") for part in query.split("&"))
             if (decoded("/" + k) or "").lower() == "/wopisrc"]
-    if len(srcs) != 1:
-        return False
-    norm = decoded("/cool/cool/" + srcs[0])
-    return norm is not None and norm.startswith(_document_root())
+    return decoded("/cool/cool/" + srcs[0]) if len(srcs) == 1 else None
+
+
+def query_document(query: str) -> bool:
+    """Whether a query names one document, and it is at Nova."""
+    return (_named(query) or "").startswith(_document_root())
 
 
 def refused(path: str, query: str = "") -> bool:
@@ -196,6 +205,28 @@ def _pump(read, dst) -> None:
             dst.shutdown(socket.SHUT_WR)
         except OSError:
             pass
+
+
+def document_id(raw: str) -> str | None:
+    """The id of the file a document's address names, as Nova gave it to Collabora (``.../wopi/files/<id>``)."""
+    path, _, query = raw.partition("?")
+    norm = decoded(path)
+    m = re.search(r"/wopi/files/([0-9a-f]+)", (_named(query) if norm == _WS else norm) or "")
+    return m[1] if m else None
+
+
+def _watch(still, over, *socks) -> None:
+    """Close the sockets once ``still()`` says no; ``over`` is set when the connection has ended by itself."""
+    while not over.wait(ASK_EVERY):
+        try:
+            if still():
+                continue
+        except Exception:  # noqa: BLE001 - it could not be asked just now (the database): asked again, and Nova refuses what is saved
+            log.warning("whether an open document may still be shown could not be asked", exc_info=True)
+            continue
+        for sock in socks:
+            _close(sock)
+        return
 
 
 def _refused_by_the_gateways_token(command: str, headers) -> int:
@@ -272,9 +303,10 @@ def _request_head(handler) -> tuple[bytes, int, bool] | int:
     return ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1"), n, want_ws
 
 
-def pass_through(handler) -> None:
+def pass_through(handler, watch=None) -> None:
     """Answer this request (headers read, body not) by passing it to coolwsd. ``handler`` is Nova's
-    BaseHTTPRequestHandler; its connection is closed afterwards."""
+    BaseHTTPRequestHandler; its connection is closed afterwards. ``watch(document id)``: for a websocket, a function that says whether
+    whoever has it open may still be shown the document (``Wopi.still_shown``), or None where that is not known."""
     asked = _request_head(handler)
     if isinstance(asked, int):
         return _refuse(handler, asked)
@@ -282,6 +314,7 @@ def pass_through(handler) -> None:
     client = handler.connection
     handler.close_connection = True
     up = None
+    over = threading.Event()
     answered = False  # the browser has been sent the head of an answer: no status can be given any more
     try:
         try:
@@ -320,12 +353,15 @@ def pass_through(handler) -> None:
         up.settimeout(idle)
         if upgraded:
             client.settimeout(idle)
+            if still := watch and (fid := document_id(handler.path)) and watch(fid):
+                threading.Thread(target=_watch, args=(still, over, up, client), daemon=True).start()
             threading.Thread(target=_pump, args=(lambda: handler.rfile.read1(65536), up), daemon=True).start()
         _pump(lambda: up.recv(65536), client)
     except OSError as exc:
         if not answered:  # coolwsd did not answer in time, or the connection broke before it did
             _refuse(handler, 504 if isinstance(exc, TimeoutError) else 502)
     finally:
+        over.set()
         if up is not None:
             _close(up)
         _close(client)  # also ends the thread that reads the browser's frames

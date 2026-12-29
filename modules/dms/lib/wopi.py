@@ -656,20 +656,47 @@ class Wopi:
 
     def _last_editor(self, sess: dict, fallback: dict) -> dict:
         """The member a working copy is made a version by when the session ends without an explicit save: the last who
-        saved it, but never an agent asked in a comment to edit (its explicit save makes its own version, with its run;
-        a save of its that Collabora made on its own, as an autosave, is kept as the working copy, and a person ends it)."""
+        saved it and may still write the record (where none may, the last who saved it: the record refuses them), but never an agent
+        asked in a comment to edit (its explicit save makes its own version, with its run; a save of its that Collabora made on
+        its own, as an autosave, is kept as the working copy, and a person ends it)."""
+        last = None
         for mid in reversed(sess.get("editors") or []):
             m = self.hub.member(mid)  # (a member that is gone raises, as it did: the caller says the copy was not kept)
-            if not (m.get("kind") == "agent" and not self.hub.writes_directly(m)):
+            if m.get("kind") == "agent" and not self.hub.writes_directly(m):
+                continue
+            if self._may_still_write(mid, sess["ref"]):
                 return m
-        return fallback
+            last = last or m
+        return last or fallback
 
     def _may_still_write(self, mid: str, ref: str) -> bool:
         try:
             m = self.hub.member(mid)
         except HubError:
             return False
-        return m.get("status") == "active" and self.hub.listed(m, "edit", ref)
+        return m.get("status") == "active" and bool(self.hub.may(m, "edit", ref))
+
+    def still_shown(self, mid: str, fid: str):
+        """What to ask, time and again, of an editor somebody has open (``coolpass.py``, which carries its connection): a function
+        that says whether it may stay open. It may not once they are no longer a member, or the record is kept from them; nor, once a
+        limit keeps them from changing it, where they could change it as they opened it: others would save what they type."""
+        def shown() -> bool:
+            sess = self.db.get(fid)
+            if not sess:
+                return True   # (a file nobody has opened here: Collabora is given nothing of it)
+            ref = sess["ref"]
+            try:
+                m = self.hub.member(mid)
+            except HubError:
+                return False
+            return (m.get("status") == "active" and self.hub.listed(m, "view", ref) and not self.hub.kept_from(m, ref)
+                    and (reading or not self.hub.reach(m).change_kept_from(ref)))
+        sess = self.db.get(fid)
+        try:
+            reading = not sess or self.hub.reach(self.hub.member(mid)).change_kept_from(sess["ref"])
+        except HubError:
+            reading = True
+        return shown
 
     def _join(self, sess: dict, mid: str) -> None:
         """This member has the document open to edit. A sitting that ended without saying so (its lock ran out, and
@@ -935,8 +962,9 @@ class Wopi:
                 if m and m["status"] == "active":
                     self.commit(m, sess, reason="idle")
                     self.db.update({"_id": sess["_id"]}, {"$set": {"joined": []}})  # that sitting is over
-            except HubError as exc:
-                self._lost(m or {"id": "hub", "kind": "automation", "name": "Nova"}, sess, str(exc))
+            except HubError as exc:   # (nobody who saved it may write it now: set aside, or it would be tried, and said, at every look)
+                self._lost(m or {"id": "hub", "kind": "automation", "name": "Nova"}, sess, str(exc),
+                           set_aside=bool(m) and not self._may_still_write(m["id"], ref))
         self.flush_replies(ref)
 
     # ------------------------------------------------------------------------------------------ WOPI
@@ -986,6 +1014,8 @@ class Wopi:
             if method == "POST":
                 return self.override(member, claims, sess, headers)
         except Denied as exc:
+            if self.hub.kept_from(member, sess["ref"]):   # (a token given out before it was: answered as for a file that never was)
+                return self._json(404, {"error": "no such file"})
             return self._json(403, {"error": str(exc)})
         except NotFound as exc:
             return self._json(404, {"error": str(exc)})
@@ -1287,8 +1317,8 @@ class Wopi:
                     by = self._last_editor({**sess, "editors": sess.get("editors") or [member["id"]]}, member)
                 except HubError:
                     by = member
-                rec = self.hub.read_record(by, sess["ref"])
                 try:
+                    rec = self.hub.read_record(by, sess["ref"])
                     if not self.may_edit(by, rec, sess["field"], name=sess["name"], ctype=sess.get("contentType") or ""):
                         raise Denied("the record could not be edited when the document was closed")
                     self.commit(by, sess, reason="closed")
