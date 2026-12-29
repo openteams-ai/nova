@@ -391,7 +391,7 @@ def test_no_way_goes_round_a_gate_about_the_person(hub, server, way):  # noqa: F
     before = facts(hub, ref)
     with pytest.raises((Denied, Invalid)) as e:
         act(hub, server, ref, "una")
-    assert "only someone named in Keeper" in str(e.value), str(e.value)
+    assert "only someone named in keeper" in str(e.value).lower(), str(e.value)   # (a page says it as a sentence)
     assert facts(hub, ref) == before
     act(hub, server, ref, "finn")
     assert stored(hub, ref)["stage"] != before[0]["stage"]
@@ -466,9 +466,14 @@ WRITES = {
     ("nova/records.py", "LocalRecordStore.give_keys"): "its key",
     ("nova/records.py", "LocalRecordStore.update"): "what every write here goes through: its callers are in this list",
     ("nova/records.py", "LocalRecordStore.place"): "where a record is kept, not its state",
+    ("nova/records.py", "LocalRecordStore.assign"): "who has it, not its state",
+    ("nova/records.py", "LocalRecordStore.give_workflow"): "the workflow an older record follows already",
+    ("nova/people.py", "PeopleMixin._write_member_record"): "a member's record, which has no states",
+    ("nova/revisions.py", "DropRevisionMixin.drop_revision"): "what is in use already is the record again, as it was let through then: nothing of the draft is released",
     ("nova/retype.py", "RetypeMixin._retype_type"): "an upgrade's: the type is renamed",
     ("nova/retype.py", "RetypeMixin._rename_what_is_not_records"): "an upgrade's: the type is renamed",
     ("nova/seed_owner.py", "_hand_records"): "an imported organization's records are given their owner",
+    ("nova/seed_owner.py", "_hand_assigned"): "who has them, not their state",
     ("modules/dms/pack.py", "upgrade_documents_to_pages"): "an upgrade's",
     ("modules/dms/pack.py", "upgrade_spaces"): "an upgrade's",
     ("modules/dms/pack.py", "upgrade_fields_from_file"): "an upgrade's",
