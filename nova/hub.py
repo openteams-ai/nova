@@ -78,6 +78,7 @@ from .people import MEMBER_TYPE, MEMBERS_SEEN, PeopleMixin, is_member_type
 from .deletion import DeletionMixin
 from .revisions import DropRevisionMixin
 from .assignees import AssigneesMixin
+from .reporters import ReportersMixin
 from .access_edit import AccessEditMixin
 from .leaveout import LeaveOutMixin
 from .models import default_model
@@ -350,7 +351,7 @@ class _OutsideCalls:
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin, OrderMixin,
           RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, AccessEditMixin,
-          DeletionMixin, WorkersMixin, GatesMixin, DropRevisionMixin, AssigneesMixin):
+          DeletionMixin, WorkersMixin, GatesMixin, DropRevisionMixin, AssigneesMixin, ReportersMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None):
@@ -1873,7 +1874,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             follows = self._workflow_as_converted(rt, old_rt, before, {"resourceType": rtype, **body}, into)
             pin = {**({"workflow": follows} if follows else {}),
                    **({"kept": before["meta"]["kept"]} if (before.get("meta") or {}).get("kept") else {}),  # the mark stays
-                   **({"assignee": self.assignee_of(before)} if self.assignee_of(before) else {})}
+                   **({"assignee": self.assignee_of(before)} if self.assignee_of(before) else {}),
+                   **({"reporter": self.reporter_of(before)} if self.reporter_of(before) else {})}
             rank = (before.get("meta") or {}).get("rank")   # and so does its place, where it is still under the same record
             if rank and not into and ranks.under(before, kept_at(rt, body)):
                 pin["rank"] = rank
@@ -2644,8 +2646,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         way that does not go through ``approve`` (a module installed or upgraded, a pack upgrade, a start after the
         types changed under a stopped hub) must have its rows given theirs first: ``give_scopes``, in the caller's
         transaction. The plan the columns were last written for is kept (``records_scoped``), so this is one setting
-        read when nothing changed. Who has each record is looked at with it (``_assignees_ready``)."""
+        read when nothing changed. Who has each record and who asked for it are looked at with it (``_assignees_ready``,
+        ``_reporters_ready``)."""
         self._assignees_ready()
+        self._reporters_ready()
         if not hasattr(self.records, "give_scopes"):
             return
         stamp = reachmod.plan_stamp(self)
@@ -10137,6 +10141,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rank = self.last_under(rt, data)   # last, where somebody has put its parent's records in order
             rec = self.records.create(rtype, data, **({"workflow": follows} if follows else {}),
                                       **self._with_first(rt, {"resourceType": rtype, **data}, member, cause, run_id),
+                                      **self._with_reporter(rt, {"resourceType": rtype, **data}, member, cause, run_id),
                                       **({"rank": rank} if rank else {}))
             for blob in named:
                 self.db.note_file(blob, records=f"{rtype}/{rec['id']}")

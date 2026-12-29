@@ -115,6 +115,7 @@ from .policy_pages import PolicyPages
 from .access_pages import AccessPages
 from .assignee_pages import AssigneePages
 from .people_pages import PeoplePages
+from .reporter_pages import ReporterPages
 from .deletion_pages import DeletionPages
 from .revision_pages import RevisionPages
 from . import flow_changes, settings_fields, source_words
@@ -182,7 +183,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, DrawingPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -339,6 +340,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, DeletionPages, R
         self.head_routes(R)
         self.record_routes(R)
         self.assignee_routes(R)
+        self.reporter_routes(R)
         self.deletion_routes(R)
         self.revision_routes(R)
         self.dashboard_routes(R)

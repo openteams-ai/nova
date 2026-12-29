@@ -1184,6 +1184,22 @@ of any edit, and no step of a workflow writes it. While it is empty, the record 
 
 On the record it is `meta.assignee`, a member's id; no write of a record sets it, `Hub.assign` does.
 
+A member's own record is with the person it is about, and an agent's or a service's with its owner, by their account. Nobody
+gives one to another, and it is not counted among what someone has to do.
+
+### Who asked for a record: its reporter
+
+Every record has a reporter beside its assignee: the person who asked for it. It is kept the same way, on every type:
+
+- It is whoever made the record. A chat that acts for someone counts as that person.
+- For what an automation or an agent made, it is the person whose act set that going. Where nobody's did (a schedule), it is
+  whoever has the record above it, then who the agent works for, and last the organization's owner.
+- It stays when the record changes hands, state or kind, and when the person leaves.
+- Only a person who manages members changes it, with **Change** in the record's details. It makes no new version, signatures
+  stand, and History says who changed it.
+
+It gives no right. On the record it is `meta.reporter`, a member's id; no write of a record sets it, `Hub.set_reporter` does.
+
 ### Changing a record's kind: `change_kind_by`
 
 A person changes a record to another kind of its family (a story to a bug, a document to a policy) from the "..." menu in

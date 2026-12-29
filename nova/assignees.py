@@ -17,12 +17,15 @@ workflow it follows, not in its fields. It is a person, never an agent, and it g
   record's assignee, so there are never two. Changing it is then an edit of the record like any other, and no step of a
   workflow writes it. Left empty, or naming someone who has left, the record is still with someone.
 - When a person is switched off, each record they had goes to whoever has the one above it (``_records_passed_on``).
+- The record of a member (``nova/people.py``) is with the person it is about, and an agent's or a service's with its owner, by
+  their account: nobody gives it to another, and it is no work of theirs.
 
 A record of a store other than Nova's own has none.
 """
 from __future__ import annotations
 
 from . import schema
+from .people import MEMBER_TYPE, is_member_type
 from .owners import MAX_OWNER_DEPTH
 from .store import ASC
 
@@ -59,8 +62,9 @@ class AssigneesMixin:
         when it is kept already; a new one is asked of by its type)."""
         if not hasattr(self.records, "assign"):
             return None
-        if actor and self._here(actor.get("id")):
-            return actor["id"]
+        own = self.member_assignee(rec) if is_member_type(rt) else None
+        if own or actor and not is_member_type(rt) and self._here(actor.get("id")):
+            return own or actor["id"]
 
         def opens(m: dict) -> bool:
             return self.following.may_read(m, ref) if ref else self.may_read(m, rt.id)
@@ -135,6 +139,8 @@ class AssigneesMixin:
             return "it is kept in a store that does not say who has a record"
         if self.deleted_mark(rec):
             return "it was deleted"
+        if is_member_type(rt):
+            return "a person has their own record, and the owner of an agent or a service has its"
         if rt.assignee:
             f = next(f for f in rt.fields if f["path"] == rt.assignee)
             return self.edit_refusal(member, rt, f"{rec['resourceType']}/{rec['id']}", rec) or self.field_refusal(member, rt, rec, f)
@@ -220,8 +226,8 @@ class AssigneesMixin:
 
     # ------------------------------------------------------------------ someone leaves
     def records_with(self, mid: str) -> int:
-        """How many records are with this member."""
-        return self.db.records.count({"assignee": mid})
+        """How many records are with this member, those of members aside (their own is no work of theirs)."""
+        return self.db.records.count({"assignee": mid, "type": {"$ne": MEMBER_TYPE}})
 
     def _records_passed_on(self, mid: str, actor: dict, cause: int | None) -> int:
         """``mid`` was switched off: each record they still had is with whoever has the one above it. How many there were. (A field

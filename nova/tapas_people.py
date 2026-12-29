@@ -201,6 +201,7 @@ class TapasMixin:
                               data={"tapas_id": tapas_id or None, "roles": roles, "agents": made,
                                     "by": how or "the person who set the organization up"})
             self._assignees_ready()   # what was made while nobody was here is theirs
+            self._reporters_ready()
         return self.member(mid)
 
     def _make_agents_of_first_owner(self, installer: dict, owner_id: str) -> list[str]:

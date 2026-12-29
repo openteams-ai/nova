@@ -3361,7 +3361,7 @@ class RecordPages:
         folk = self.hub.following.followers(ref, rec)
         names = ", ".join(f'<a href="{e(self.member_href(x["id"]))}">{e(x["name"])}</a>' for x in folk)
         return ("<tr><th colspan=2 scope=colgroup class='group'>About the record</th></tr>"
-                f"{self.assignee_row(me, rt, rec, ref)}"
+                f"{self.assignee_row(me, rt, rec, ref)}{self.reporter_row(me, rec, ref)}"
                 f"<tr><th>Followers</th><td>{names or '<span class=muted>No one follows it yet.</span>'}</td></tr>"
                 f"<tr><th>Type</th><td>{e(rt.label)}</td></tr>"
                 f"<tr><th>Last changed</th><td>{self._at(m.get('lastUpdated', ''))}</td></tr>")
