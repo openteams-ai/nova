@@ -38,6 +38,7 @@ from . import lockout
 from . import kinds
 from . import protocols
 from . import markup
+from . import naming
 from . import definitions, hooks, remarks
 from . import schema
 from . import person_paths
@@ -11882,7 +11883,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """What a record's page says of its package, in words: a record a package governs: where the package is and who
         holds it (``In PKG-12: in review (locked), held by Dana Lee``); a package: only that the signature it needs, once given, no
         longer covers what it holds, and what changed since (what it holds, and that a signature waits, the page says elsewhere).
-        None: nothing to say."""
+        None: nothing to say. The package is asked for as any record is (``naming.may_be_told``)."""
         if rt.package:
             meaning = rt.package["signed"]
             sig = next((x for x in self._signatures_of(ref, rec) if x["meaning"] == meaning and x["valid"]), None) if meaning else None
@@ -11891,7 +11892,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             covers = self.signed_covers(member, ref, sig)
             return f"The signature {meaning!r} no longer covers what this holds: {covers[:1].lower()}{covers[1:]}."
         pkg = self.package_of(rec, rt)
-        if pkg is None:
+        if pkg is None or not naming.may_be_told(self, member, pkg.ref):
             return None
         holder = pkg.holder if pkg.hold in ("editable", "locked") else None   # nobody works on what is frozen or let go
         pec = self.records.read(*pkg.ref.split("/", 1)) or {}

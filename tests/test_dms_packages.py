@@ -11,6 +11,7 @@ import pytest
 from conftest import M, item_for, tree_org
 from dmstree import (decide, doc, folder, link, package, pdf, proposal_template, read, ref, release, release_contents, space, status,
                      take_off_gate, target, tree_of, use)
+from nova import mcp
 from nova.hub import Denied, Invalid
 from test_module_workflows import open_run, runs, step_state
 from test_web import call, server, token  # noqa: F401 - server is a fixture
@@ -37,6 +38,25 @@ def send(h, p: dict, who: str = "sam") -> None:
     """Each document in it released by itself, and the package sent for review."""
     release_contents(h, p["package"])
     h.update_record(M(h, who), p["package"], {"status": "review"})
+
+
+def test_a_document_s_page_asks_for_its_package_as_for_any_record(dms, server, monkeypatch):
+    """Its banner names the package, open or locked, for who may open it; a reference to one is the address alone, as any is."""
+    h = dms
+    p, may = a_package(h), h.may_read
+    monkeypatch.setattr(h, "may_read", lambda m, t: may(m, t) and not (t == "DocumentPackage" and (m or {}).get("id") == "noor"))
+    rt, key = h.record_type("Document"), h.key_of(p["package"])
+
+    def asked(who: str) -> tuple:
+        code, page = call(server, "GET", f"/records/{p['one']}", token(h, who))
+        assert code == 200
+        return h.package_words(M(h, who), p["one"], read(h, p["one"]), rt), key in page, "March review" in page
+    assert asked("sam")[0].startswith(f"Part of {key}, drafting") and asked("sam")[1] and asked("noor") == (None, False, False)
+    send(h, p)
+    assert asked("sam")[0].startswith(f"Part of {key}, in review") and asked("sam")[1] and asked("noor") == (None, False, False)
+    got = json.loads(call(server, "GET", f"/api/records/{p['one']}", token(h, "noor"))[1])
+    told = mcp.call_tool(h, "dms", M(h, "noor"), "read_document", {"id": p["one"].split("/")[1]})["structuredContent"]["record"]
+    assert got["owned_by"] == told["owned_by"] == {"reference": p["package"]}
 
 
 def test_a_package_has_the_five_states_and_no_issued_one(dms):

@@ -4095,7 +4095,7 @@ class RecordPages:
         said = hub.package_words(me, ref, hub.records.read(rtype, rid) or rec, rt) if not editing else None  # the package it is in, or what it holds
         # one banner, in the words of the package's lock: what it offers, it would refuse. It is said of a record its own state locks too:
         # the move that reopens the record waits until the package is changed
-        if held is not None and not final and not editing:
+        if held is not None and not final and not editing and naming.may_be_told(hub, me, held.ref):
             said = hub.package_lock_words(held)
         if said:
             notes.append(f'<div class="flash info"><p>{e(said)}</p></div>')
