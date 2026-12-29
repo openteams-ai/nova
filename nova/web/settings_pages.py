@@ -73,7 +73,7 @@ class SettingsPages:
     # the settings that hold a list, by the address of their page: what they hold, in words, and its kind of definition
     SETTINGS_HELD = {"/team": ("people and groups", None), "/modules": ("modules", None), "/workflows": ("workflows", "workflow"),
             "/define/types": ("record types", "type"), "/define/views": ("views", "view"), "/blocks": ("blocks", "block"),
-            "/actions": ("actions", "action"), "/define/skills": ("skills", "skill")}
+            "/actions": ("actions", "action"), "/define/gates": ("gates", "gate"), "/define/skills": ("skills", "skill")}
 
     # ------------------------------------------------------------------------------------------ what they hold
     def settings_held(self, me, setting: str) -> list[Held]:
@@ -274,7 +274,7 @@ class SettingsPages:
                f'person…" autocomplete="off"{"" if q else " autofocus"}><button class="primary">Search</button></form>')
         if not q:
             body = box + ('<p class="muted">Finds the settings by name, and the workflows, record types, views, blocks, actions, '
-                          'skills, modules, groups and people here.</p>')
+                          'gates, skills, modules, groups and people here.</p>')
         elif not found:
             body = box + (f'<div class="empty-state"><p>Nothing in the settings you may open matches &ldquo;{e(q)}&rdquo;.</p>'
                           f'<p><a href="/search?{e(urllib.parse.urlencode({"q": q}))}">Search people, records and work</a></p></div>')

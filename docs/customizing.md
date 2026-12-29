@@ -41,13 +41,13 @@ Everything an organization manager changes day to day is under **Settings**, and
 restart. What still needs a file, or the command line, is listed after the table. Settings opens from the organization's name,
 top left. Its pages are laid out as the rest of Nova is: the sidebar lists the settings you may open in place of the work, folds
 and is made wider on its own, and *Back to work* is at its top. A setting that holds a list (Workflows, Record types, Views,
-Blocks, Actions, Skills, Modules, Team) shows it in a second column beside the page, with a box that filters it by name; what
+Blocks, Actions, Gates, Skills, Modules, Team) shows it in a second column beside the page, with a box that filters it by name; what
 waits for approval is marked *waiting*. The workflow editor needs the width, so the list starts folded there. On a phone the list
 is behind a button above the page.
 
 **Search settings**, at the top of the sidebar, finds a setting by its name or by what is said of it (*Time zone*, *Exports are
 made as*) and opens its page with the keyboard on that field. It also finds the workflows, record types, views, blocks, actions,
-skills, modules, groups and people by name. It shows only what you may open, says where each result is, and shows no setting's
+gates, skills, modules, groups and people by name. It shows only what you may open, says where each result is, and shows no setting's
 value. The box in the top bar searches the records and the work, as before.
 
 | Page | Path | What you change there |
