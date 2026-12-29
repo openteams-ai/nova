@@ -1,0 +1,227 @@
+"""The portal and records that are limited to some people (#682, ``nova/limits.py``): the customer it may be about is told of none of them, by a
+list, a form, an answer or an address typed by hand, and signs in as before. The sailing school of tests/packs/sailing-school and the
+workshop, both invented."""
+import base64
+import json
+
+import pytest
+
+import test_portal as shop
+from nova import limits
+from nova.hub import Invalid, NotFound
+from nova.portal import Portal
+from test_portal_asks_and_consent import PACK
+from test_portal_uploads_and_checklists import (NUMBER, PDF, api, browser_signs_in, certificates, portal_app, sailor, school,  # noqa: F401
+                                                signed_in, with_portal)
+
+NOTHING = (404, {"error": "not_found", "says": "There is nothing to show here. Start again."})   # what an address that never was is told
+NOT_ONLINE = (403, {"error": "denied", "says": "This cannot be done online. Call the organization."})
+
+
+def limit(h, ref: str, people=("ruth",), groups=()) -> None:
+    h.write_limit(h.member(people[0]), ref, limits.SEE, list(people), list(groups))
+
+
+def lift(h, ref: str) -> None:
+    h.db.records.update({"_id": ref}, {"$unset": {"limits.see": ""}})
+    limits.mark(h, [ref])
+
+
+def enrolled(h, ref: str, season="2027", **more) -> str:
+    rec = h.create_record(h.member("ruth"), "Enrolment", {"sailor": ref, "season": season, "status": "open", "still_needed": ["A waiver"], **more})
+    return f"Enrolment/{rec['id']}"
+
+
+def in_force(h, *types: dict) -> None:
+    for t in types:
+        h.approve(h.member("ruth"), "type", t["id"], h.propose("type", h.member("ruth"), json.dumps(t))["version"], alone="nobody else may")
+
+
+def school_type(tid: str, *fields: dict, **more) -> dict:
+    with open(f"{PACK}/types/{tid}.json") as f:
+        t = json.load(f)
+    return {**t, **more, "field": [*t["field"], *fields]}
+
+
+def sent(h, tok: str, op: str, submit: str, **data) -> str:
+    """A form sent from the person's page: the address of its answer."""
+    me = api(h, "session", {"session": tok})[1]
+    status, got = api(h, op, {"session": tok, "form": me["form"], "submit": submit * 20, **data})
+    assert status == 200, got
+    return got["done"]
+
+
+# ------------------------------------------------------------------------------------ lists, forms and answers
+def test_a_limited_record_is_in_no_list_of_whom_it_is_about(school):  # noqa: F811
+    p, ref, tok = signed_in(school)
+    before = api(school, "me", {"session": tok})
+    one, other = enrolled(school, ref), enrolled(school, ref, "2028")
+    limit(school, one)
+    assert [c["title"] for c in p.checklists(ref)] == ["2028 enrolment"]
+    limit(school, other)
+    assert api(school, "me", {"session": tok}) == before   # as if there never had been one
+    b = shop.Browser(portal_app(school))
+    browser_signs_in(b)
+    page = b.go("GET", "/me")[2]
+    assert "Still needed" not in page and "enrolment" not in page and "limited" not in page
+    lift(school, one)
+    assert [c["title"] for c in p.checklists(ref)] == ["2027 enrolment"]
+
+
+def test_the_answer_to_a_form_says_nothing_of_what_is_limited_since(school):  # noqa: F811
+    p, ref, tok = signed_in(school)
+    files = [{"name": n, "data": base64.b64encode(PDF).decode()} for n in ("waiver.pdf", "badge.pdf")]
+    done = sent(school, tok, "upload", "u", upload="certificates", noticed=True, files=files)
+    at = lambda: api(school, "done", {"session": tok, "id": done})   # noqa: E731
+    told = {"what": "upload", "state": "done", "result": {"upload": "certificates", "count": 2, "names": ["waiver.pdf", "badge.pdf"]}}
+    assert at() == (200, told)
+    by = {c["file"]["name"]: f"Certificate/{c['id']}" for c in certificates(school, ref).values()}
+    limit(school, by["waiver.pdf"])
+    assert at() == (200, {**told, "result": {"upload": "certificates", "count": 1, "names": ["badge.pdf"]}})
+    limit(school, by["badge.pdf"])
+    assert at() == NOTHING == api(school, "done", {"session": tok, "id": "never-was"})
+    assert p.sent_today(ref, "certificates") == 2   # what they may still send today says nothing either, and is no more than before
+
+
+def test_a_limited_request_is_in_nothing_they_are_told_and_counts_for_nothing(school):  # noqa: F811
+    p, ref, tok = signed_in(school)
+    ask = lambda c: sent(school, tok, "book", c, kind="book-lesson", answers={"crew": "2"})   # noqa: E731
+    done = [ask("a"), ask("b")]
+    assert len(p.open_requests(ref)) == 2 == p.limits(ref)["book-lesson"]["open"]
+    assert api(school, "done", {"session": tok, "id": done[0]})[1]["result"]["requested"] is True
+    for r in school.records.search("Lesson", limit=None):
+        limit(school, f"Lesson/{r['id']}")
+    assert p.open_requests(ref) == [] and p.limits(ref)["book-lesson"]["open"] == 0
+    assert [api(school, "done", {"session": tok, "id": d}) for d in done] == [NOTHING, NOTHING]
+    ask("c")
+    assert len(p.open_requests(ref)) == 1
+
+
+def test_a_limited_visit_is_not_coming_up_and_cannot_be_cancelled_by_its_address(hub):
+    p, ref, tok = shop.signed_in(hub)
+    me = lambda op, **data: shop.api(hub, op, {"session": tok, "form": p.session(tok)["form"], **data})   # noqa: E731
+    done = me("book", submit="b" * 20, kind="forms", slot=shop.later_slot(p)["value"], answers={"reason": "a form for my employer"})[1]["done"]
+    booked = p.upcoming(ref)[0]
+    assert me("done", id=done)[1]["result"]["when"] == booked["when"]
+    limit(hub, booked["ref"], ["jo"])
+    assert p.upcoming(ref) == [] and p.limits(ref)["forms"]["open"] == 0 and me("me")[1]["requests"] == []
+    assert me("done", id=done) == NOTHING
+    assert me("cancel", submit="c" * 20, booking=booked["ref"]) == me("cancel", submit="d" * 20, booking="Visit/never-was")
+    assert hub.records.read(*booked["ref"].split("/"))["status"] == "planned"
+    lift(hub, booked["ref"])
+    gone = me("cancel", submit="e" * 20, booking=booked["ref"])[1]["done"]
+    assert me("done", id=gone) == (200, {"what": "cancel", "state": "done", "result": {"when": booked["when"], "kind": booked["kind"]}})
+    limit(hub, booked["ref"], ["jo"])
+    assert me("done", id=gone) == NOTHING
+
+
+def test_an_answer_of_two_records_is_gone_with_either(hub):
+    """A request, and the visit that its workflow booked for it: what the answer says is of both."""
+    p, ref, _ = shop.signed_in(hub)
+    both = [shop._condition(hub, ref, w) for w in ("Rattle", "Leak")]
+    done = p.once(ref, "z" * 20, "book", lambda: {"when": "Monday", "records": both})
+    assert p.answer(ref, done)["result"] == {"when": "Monday"}
+    for one in both:
+        limit(hub, one, ["jo"])
+        with pytest.raises(NotFound, match="There is nothing to show here"):
+            p.answer(ref, done)
+        lift(hub, one)
+    assert p.answer(ref, done)["result"] == {"when": "Monday"}
+
+
+def test_the_same_request_sent_again_says_nothing_of_the_first_that_is_limited(hub):
+    p, ref, tok = shop.signed_in(hub)
+    slot, asked = shop.later_slot(p)["value"], {"reason": "my knee hurts", "urgency": "routine"}
+    first = p.book(ref, "new-concern", slot, asked)
+    limit(hub, hub.engine.run(first["run"])["record"], ["jo"])
+    again = p.book(ref, "new-concern", None, asked)
+    assert again == {"run": None, "kind": first["kind"], "mode": "request", "when": None, "with": None, "failed": False, "requested": True,
+                     "closed": first["closed"]}
+
+
+def test_a_limited_record_is_none_that_a_form_can_be_about(hub):
+    p = shop._about(hub)
+    _, ref, tok = shop.signed_in(hub, p)
+    one, other = shop._condition(hub, ref, "Rattle"), shop._condition(hub, ref, "Leak")
+    asked = lambda about: p.book(ref, "new-concern", None, {"reason": "it is worse", "urgency": "routine"}, about)   # noqa: E731
+    limit(hub, one, ["jo"])
+    assert [c["ref"] for c in shop.api(hub, "slots", {"session": tok, "kind": "new-concern"})[1]["about"]] == [other]
+    for wrong in (one, "Fault/never-was"):
+        with pytest.raises(Invalid) as exc:
+            asked(wrong)
+        assert exc.value.problems == [p.say("choose_about")]
+    limit(hub, other, ["jo"])
+    with pytest.raises(Invalid) as exc:
+        asked(one)
+    assert exc.value.problems == [p.say("nothing_about")]
+
+
+def test_a_record_of_theirs_is_called_nothing_of_another_that_is_limited(school):  # noqa: F811
+    in_force(school, school_type("Enrolment", {"name": "buddy", "label": "Buddy", "type": "reference", "target": ["Sailor"]},
+                                 {"name": "crew", "label": "Crew", "type": "reference", "target": ["Sailor"], "list": True},
+                                 title="{season} enrolment[ with {buddy}][ and {crew}]"))
+    p, ref, _ = signed_in(school)
+    ann, bo, cy = (f"Sailor/{school.create_record(school.member('ruth'), 'Sailor', {'name': n})['id']}" for n in ("Ann Reid", "Bo Hart", "Cy Dunn"))
+    enrolled(school, ref, buddy=ann, crew=[bo, cy])
+    called = lambda: p.checklists(ref)[0]["title"]   # noqa: E731
+    assert called() == "2027 enrolment with Ann Reid and Bo Hart, Cy Dunn"
+    limit(school, bo)
+    assert called() == "2027 enrolment with Ann Reid and Cy Dunn"
+    limit(school, ann)
+    limit(school, cy)
+    assert called() == "2027 enrolment"
+
+
+# ------------------------------------------------------------------------------------ their own record
+@pytest.mark.parametrize("by", ["a limit", "a private space"])
+def test_who_may_open_their_own_record_does_not_stop_them_from_signing_in(school, monkeypatch, by):  # noqa: F811
+    """A limit on a sailor's own record and a private space it is in do the same: they sign in, see nothing that is kept in it, and what they
+    ask for, which the portal's member would make, is refused in words that say nothing of either."""
+    if by == "a limit":
+        ref = sailor(school)
+        enrolled(school, ref)
+        limit(school, ref)
+    else:   # no paper of theirs can be in a portal then (``Hub._portal_problems``)
+        monkeypatch.setattr(school, "pack", with_portal(school, lambda p: [p.pop(k) for k in ("uploads", "checklists")]))
+        in_force(school, {"id": "Fleet", "label": "Fleet", "plural": "Fleets", "scheme": "sailors", "title": "{name}",
+                          "members": {"field": "crew", "restricted": "closed"},
+                          "field": [{"name": "name", "required": True}, {"name": "crew", "type": "member", "list": True}, {"name": "closed", "type": "boolean"}]},
+                 school_type("Sailor", {"name": "fleet", "label": "Fleet", "type": "reference", "target": ["Fleet"], "required": True}, access={"scope": "fleet"}))
+        fleet = school.create_record(school.member("ruth"), "Fleet", {"name": "Quiet", "closed": True, "crew": ["ruth"]})
+        ref = sailor(school, fleet=f"Fleet/{fleet['id']}")
+    p = Portal(school, dev=True)
+    assert school.kept_from(p.member, ref)
+    got = p.begin_sign_in(NUMBER, {}, client="10.0.0.9")
+    tok = p.finish_sign_in(got["challenge"], got["dev_code"], client="10.0.0.9")
+    assert p.session(tok)["record"] == ref
+    status, me = api(school, "me", {"session": tok})
+    assert (status, me["upcoming"], me["requests"], me["checklists"]) == (200, [], [], [])
+    ask = {"session": tok, "form": me["form"], "submit": "a" * 20}
+    assert api(school, "book", {**ask, "kind": "book-lesson", "answers": {"crew": "2"}}) == NOT_ONLINE
+    assert school.db.events.exists({"action": "access.denied", "subject": ref, "actor": p.member["id"]})   # which tells the organization
+    if by == "a limit":
+        files = [{"name": "waiver.pdf", "data": base64.b64encode(PDF).decode()}]
+        assert api(school, "upload", {**ask, "upload": "certificates", "noticed": True, "files": files}) == NOT_ONLINE
+        assert not certificates(school) and p.notices_due(ref)   # nothing of it was kept, nor that they read what is said first
+
+
+def test_what_they_send_is_taken_and_not_told_of_while_the_portal_s_group_is_on_the_limit(school):  # noqa: F811
+    p, ref, tok = signed_in(school)
+    limit(school, ref, groups=["sail-online"])
+    files = [{"name": "waiver.pdf", "data": base64.b64encode(PDF).decode()}]
+    done = sent(school, tok, "upload", "u", upload="certificates", noticed=True, files=files)
+    assert api(school, "done", {"session": tok, "id": done}) == (
+        200, {"what": "upload", "state": "done", "result": {"upload": "certificates", "count": 1, "names": []}})
+    done = sent(school, tok, "book", "b", kind="book-lesson", answers={"crew": "2"})
+    told = api(school, "done", {"session": tok, "id": done})[1]["result"]
+    assert (told["requested"], told["run"], told["when"]) == (True, None, None)   # it came in: they need not send it again
+    assert len(certificates(school, ref)) == 1 == len(school.records.search("Lesson", subject=ref)) and p.open_requests(ref) == []
+
+
+def test_a_paper_that_is_not_kept_in_their_record_is_taken_in_though_that_is_limited(school):  # noqa: F811
+    loose = school_type("Certificate")
+    loose.pop("part_of")
+    in_force(school, loose)
+    p, ref, _ = signed_in(school)
+    limit(school, ref)
+    assert p.upload(ref, "certificates", [("waiver.pdf", PDF)], noticed=True)["names"] == ["waiver.pdf"]

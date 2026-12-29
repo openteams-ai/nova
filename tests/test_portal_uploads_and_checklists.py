@@ -219,6 +219,7 @@ def test_each_file_a_sailor_sends_is_a_certificate_of_theirs_made_by_the_portal_
     assert exc.value.problems == ["Nothing was sent. Read what happens to what you send, and tick that you have."]
     assert certificates(school) == {}
     got = p.upload(ref, "certificates", [("waiver.pdf", PDF), ("", PNG), ("empty.pdf", b"")], noticed=True)
+    assert sorted(got.pop("records")) == sorted(f"Certificate/{c}" for c in certificates(school, ref))   # which ``Portal.answer`` keeps to itself
     assert got == {"upload": "certificates", "count": 2, "names": ["waiver.pdf", "file-2.png"]}
     new = certificates(school, ref)
     assert sorted((c["file"]["name"], c["file"]["contentType"]) for c in new.values()) == [

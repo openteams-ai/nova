@@ -121,6 +121,25 @@ The code makes and cancels bookings in exactly one place each: `Portal._book` an
 What a person sees of a booking is when it is, with whom, the kind in the portal's words, and the state in the
 lifecycle's words. They never see why.
 
+### Records that are limited to some people
+
+A record can be limited to some people and groups (*Who may see or change one record: a limit* in `docs/customizing.md`). Nobody who signs
+in here is ever on such a limit, so a record that has one on who may see it, or is kept in something that has one, isn't there for them:
+
+- It is on no list: no visit, request, checklist, or record that a form can be about. It counts for nothing (`max_upcoming`), and
+  another record whose name has it in it is named without it.
+- Its address typed by hand, and the answer to a form that was about it, say what they say for something that never was.
+- The time of a limited visit is still taken: nobody is offered it.
+
+Their **own** record is another matter. Who among the staff may open it says nothing of the person, so a limit on it does not stop them from
+signing in, and neither does a private space it is in. They see what isn't limited: nothing that is kept in their record. What they ask for or
+send there is made as the portal's member, who may not open their record then, so it is refused ("This cannot be done online. Call the
+organization."). The reason is on the track. To let them go on, put a group of the portal's member on the limit as well: what they send is
+taken in, and they are told only that it came.
+
+What they send once a record about them is limited (a paper from a checklist that is no longer shown, say) is taken in as before, as a record of
+its own. It is not kept in the limited one, so it is not limited: whoever files it puts it where it belongs.
+
 ## Signing in (people on file only)
 
 1. The person gives their identifier (the subject type's `base.identifier`; for example a member number) and

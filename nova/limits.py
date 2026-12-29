@@ -188,6 +188,9 @@ def _row(hub, ref: str) -> dict | None:
     return hub.db.records.get(ref) or hub.db.records.get(hub.resolve_ref(ref) or "")
 
 
+NO_LIMIT = {"limit": {"$in": [None]}}   # the condition on a row of ``records`` for whoever is on no limit: that none on seeing holds for it
+
+
 class _Over:
     """The limits on seeing at and above records, worked out from what the records say (where each is kept, and which has a limit) and never from
     a mark, for one pass over many: what is above is read once."""
@@ -239,6 +242,13 @@ def missing(hub, held: Iterable[str], *, on: str = "", rec: dict | None = None) 
         return held
     over = _Over(hub)
     return held - set(over.of(on) if rec is None else over.of_row({"_id": "", "data": rec}))
+
+
+def limited(hub, refs: Iterable[str | None]) -> set[str]:
+    """Which of these records a limit on seeing holds for, whoever is on it: their own, or one above them. For who is on none and never will be:
+    the people the organization serves (``nova/portal.py``)."""
+    refs = sorted({ref for ref in refs if ref}) if ever(hub) else []
+    return {r["_id"] for r in hub.db.records.find({"_id": {"$in": refs}, "limit": {"$gt": ""}}, fields=["_id"])} if refs else set()
 
 
 def _fields(hub) -> list[str]:

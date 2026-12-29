@@ -20,7 +20,7 @@ import json
 import secrets
 
 from ..hub import Denied, HubError, Invalid, NotFound
-from ..portal import MAX_FILES, Clash, Portal, config
+from ..portal import MAX_FILES, TOLD, Clash, Portal, config
 
 PREFIX = "/api/portal/"
 
@@ -154,7 +154,7 @@ def op_cancel(p: Portal, data: dict) -> dict:
 
     def go():
         b = p.cancel(row["record"], ref)
-        return {"when": b["when"], "kind": b["kind"]}
+        return {"when": b["when"], "kind": b["kind"], TOLD: [ref]}
     return {"done": p.once(row["record"], _s(data, "submit"), "cancel", go)}
 
 

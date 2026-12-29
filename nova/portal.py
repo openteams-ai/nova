@@ -28,6 +28,11 @@ to say, in ``[portal]``, which is under the pack's change control (two policy ow
 Every booking starts a workflow (``Portal._book``): the portal never writes a booking itself. A cancellation is a
 move of the booking to the kind's ``cancel_to`` state (``Portal._cancel``), made only where the booking's own workflow
 is waiting on that move (``Hub.state_move_refusal``). The core names no pack, type or workflow here.
+
+A record that is limited to some people (``nova/limits.py``), by its own limit or by one above it, is not there for the people who sign in
+here: it is in no list, no form and no answer, and nobody chooses or cancels it. Who among the staff may open a person's own record says
+nothing of the person, so neither a limit on that nor a private space it is in stops them from signing in. What they ask for is made as the
+portal's member, so it is refused until that member may open their record too (``Portal._takes``).
 """
 
 from __future__ import annotations
@@ -39,13 +44,14 @@ from datetime import date, datetime, timedelta, timezone
 
 from . import clock as nova_clock
 from . import remarks
-from . import expr, filetext, schema
+from . import expr, filetext, limits, schema
 from .store import RUNS_NEWEST
 
 KINDS_KEYS = {"label", "description", "mode", "workflow", "roles", "minutes", "horizon_days", "slot", "slot_input",
               "inputs", "questions", "booked", "booking_kind", "cancel_to",
               "cancel_before_hours", "max_slots", "done", "max_upcoming", "about"}
 ABOUT_KEYS = {"type", "when", "input"}
+TOLD = "records"            # in a form's answer as it is kept: the records it tells of, which no page is given
 ABOUT_LIMIT = 50           # the person's records of the kind's type a choice is made from, newest first
 TOP_KEYS = {"member", "subject", "title", "welcome", "privacy", "contact_line", "wording", "identity", "code", "register",
             "intake_workflow", "session_minutes", "kinds", "public_origin", "per_minute", "uploads",
@@ -1393,6 +1399,15 @@ class Portal:
             return None
         return row
 
+    def _takes(self, person: str, what: str) -> None:
+        """Refused, in words for them, where what this person sends could not be made: it is made as the portal's member, and their own record
+        is one that this member may not open (it is limited, or in a private space). The track says why, for the organization."""
+        from .hub import Denied
+        try:
+            self.hub.reached_record(self.member, person, what)
+        except Denied:
+            raise Denied("This cannot be done online. Call the organization.") from None
+
     def end_session(self, raw: str | None) -> None:
         if raw and str(raw).startswith("pps_"):
             self.hub.db.portal_sessions.set(_sha(raw), {"revoked": 1})
@@ -1475,10 +1490,13 @@ class Portal:
         takes each in as it does any record made. A file is what the upload accepts by its own first bytes (never
         its name, or what the browser called it), at most ``UPLOAD_FILE``; at most ``max_files`` at once and
         ``per_day`` a day. Every file is checked before any is kept: what is refused is said file by file, and then
-        nothing is kept. ``{upload, count, names}``: the person's own names for what was kept."""
+        nothing is kept. ``{upload, count, names}``: the person's own names for what was kept (not of what is limited from the start,
+        as their record is)."""
         from .hub import Invalid
         u = self.upload_kind(uid)
         rt = self.hub.record_type(u["type"])
+        if person in limits.kept_under(self.hub, {"resourceType": rt.id, **self._sent(rt, u, person, None)}):
+            self._takes(person, f"add {self.hub.records_words(rt.id)}")
         files = [(re.sub(r"[\x00-\x1f\x7f]", "", str(n or "")).strip()[:200], d) for n, d in files if d]
         if not files:
             raise Invalid(self.say("choose_files"))
@@ -1513,18 +1531,28 @@ class Portal:
         if notice:
             self.hub.track.append(member, "portal.notice_read", person,
                                   data={"upload": uid, "notice": self._notice_digest(notice)})
+        made = []
         for name, data, ctype in kept:
             att = self.hub.add_file(member, rt.id, data, name, ctype)
-            self.hub.create_record(member, rt.id, self._sent(rt, u, person, att))
-        return {"upload": uid, "count": len(kept), "names": [n for n, _, _ in kept]}
+            made.append((name, f"{rt.id}/{self.hub.create_record(member, rt.id, self._sent(rt, u, person, att))['id']}"))
+        hidden = limits.limited(self.hub, [ref for _, ref in made])
+        told = [(name, ref) for name, ref in made if ref not in hidden]
+        return {"upload": uid, "count": len(kept), "names": [name for name, _ in told], TOLD: [ref for _, ref in told]}
 
     def answer(self, person: str | None, done: str) -> dict:
-        """The answer a form got (``once``), for the person who sent it: ``{what, state, result}``."""
+        """The answer a form got (``once``), for the person who sent it: ``{what, state, result}``. A record it tells of that was limited
+        since is not in it: of files that one is left out, and where none is left, or for any other form, there is nothing to show."""
         from .hub import NotFound
         row = self.hub.db.portal_submits.find_one({"done": str(done or ""), "record": person}) if done else None
-        if not row:
+        result = dict(row["result"]) if row and row.get("result") else None
+        told = (result or {}).pop(TOLD, None) or []
+        hidden = limits.limited(self.hub, told)
+        if not row or hidden and (row["what"] != "upload" or hidden.issuperset(told)):
             raise NotFound("There is nothing to show here. Start again.")
-        return {"what": row["what"], "state": row["state"], "result": row.get("result")}
+        if row["what"] == "upload" and told:
+            names = [name for name, ref in zip(result["names"], told) if ref not in hidden]
+            result.update(names=names, count=len(names))
+        return {"what": row["what"], "state": row["state"], "result": result}
 
     # --- free time
     def _holders(self, k: dict) -> list[dict]:
@@ -1626,12 +1654,14 @@ class Portal:
     def _requests(self, person: str, k: dict) -> list[dict]:
         """Those of the kind's open runs not booked yet: a time not held (its record holds none, or it has none)."""
         from .engine import bookings
+        runs = self._runs(person, k)
         held = {f"{b['type']}/{b['record']['id']}" for b in bookings(self.hub, active_only=False)
-                if b["subject"] == person}
+                if b["subject"] == person} if runs else set()
+        hidden = limits.limited(self.hub, [r.get("record") for r in runs])
         out = []
-        for r in self._runs(person, k):
+        for r in runs:
             ref = r.get("record") or ""
-            if ref in held or "/" not in ref or ref == person:
+            if ref in held or ref in hidden or "/" not in ref or ref == person:
                 continue
             rec = self.hub.records.read(*ref.split("/", 1))
             if rec and schema.is_active(self.hub.record_type(ref.split("/", 1)[0]), rec):
@@ -1653,6 +1683,7 @@ class Portal:
         ``one_open_per``) is not a second one: its answer is the first one's."""
         from .hub import Denied, Duplicate, Invalid
         k = self.kind(kid)
+        self._takes(person, f"start work on this {schema.mid_sentence(self._rt().label)}")
         mode = self.slot_mode(k)
         slot = (slot or "").strip() or None
         full = self.open_count(person, k) >= self.limit(k)
@@ -1695,7 +1726,7 @@ class Portal:
                 raise
             run = dup.run
             slot = ((dup.run.get("ctx") or {}).get("input") or {}).get(k.get("slot_input", "slot")) or slot
-        return self.outcome(k, run["id"], slot)
+        return self.outcome(k, run["id"], slot, person)
 
     def limit(self, k: dict) -> int:
         return int(k.get("max_upcoming", MAX_UPCOMING))
@@ -1710,12 +1741,29 @@ class Portal:
             return []
         today = self.hub.engine.now().date().isoformat()
         out = []
-        for rec in self.hub.without_gone(self.hub.records.search(self.hub.family(rt.id), subject=person, limit=ABOUT_LIMIT)):
+        for rec in self._theirs(person, rt):
             own = self.hub.record_type(rec.get("resourceType") or rt.id) or rt  # its when reads its own fields
             if ab.get("when") and not expr.holds(ab["when"], schema.check_context(own, rec, today)):
                 continue
-            out.append({"ref": f"{own.id}/{rec['id']}", "title": self.hub.title(rec)})
+            out.append({"ref": f"{own.id}/{rec['id']}", "title": self._title(own, rec)})
         return out
+
+    def _theirs(self, person: str, rt) -> list[dict]:
+        """The person's own records of a type (or of one under it), newest first, that they may be told of: none that is limited."""
+        return self.hub.without_gone(self.hub.records.search(self.hub.family(rt.id), subject=person, limit=ABOUT_LIMIT, reach=limits.NO_LIMIT))
+
+    def _title(self, rt, rec: dict) -> str:
+        """What a record of theirs is called here: as the hub names it, without the name of any other record in it that is limited."""
+        named = set(schema.TITLE_PART.findall(rt.title or ""))
+        for f in rt.fields:
+            if f["name"] in named and f["type"] == "reference" and "*" not in f["path"]:
+                path = schema.locate(rec, f["path"], f.get("with"))
+                held = schema.first(rec, path)
+                each = held if isinstance(held, list) else [held]
+                if hidden := limits.limited(self.hub, [schema.ref_of(x) for x in each]):
+                    left = [x for x in each if schema.ref_of(x) not in hidden]
+                    rec = schema.set_in(rec, path.split("."), left or None)
+        return self.hub.title_for_the_record(rec)
 
     def checklists(self, person: str) -> list[dict]:
         """What the person still has to send, per checklist and record of theirs it holds for now (its ``when``):
@@ -1726,12 +1774,12 @@ class Portal:
             rt = self.hub.record_type(c.get("type") or "")
             if rt is None:
                 continue
-            for rec in self.hub.without_gone(self.hub.records.search(self.hub.family(rt.id), subject=person, limit=ABOUT_LIMIT)):
+            for rec in self._theirs(person, rt):
                 own = self.hub.record_type(rec.get("resourceType") or rt.id) or rt
                 if c.get("when") and not expr.holds(c["when"], schema.check_context(own, rec, today)):
                     continue
                 items = [str(x) for x in rec.get(c.get("items")) or [] if str(x).strip()]
-                out.append({"id": cid, "label": c.get("label") or cid, "title": self.hub.title(rec),
+                out.append({"id": cid, "label": c.get("label") or cid, "title": self._title(own, rec),
                             "intro": c.get("intro") or "", "items": items, "done": c.get("done") or ""})
         return out
 
@@ -1764,14 +1812,19 @@ class Portal:
         t = self.opens()
         return when_words(t) if t else None
 
-    def outcome(self, k: dict, run_id: str, slot: str | None) -> dict:
-        """What the person is told of the run their form started: whether it is booked (when, with whom), asked for (a person reads it first) or could not be done."""
+    def outcome(self, k: dict, run_id: str, slot: str | None, person: str) -> dict:
+        """What the person is told of the run their form started: whether it is booked (when, with whom), asked for (a person reads it first) or could not be done.
+        Where its record is limited already, that it was asked for and no more."""
         run = self.hub.engine.run(run_id) or {}
         ctx = run.get("ctx") or {}
         out = {"run": run_id, "kind": k["label"], "mode": k["mode"], "when": None, "with": None, "failed": False, "requested": False,
                "closed": self.closed_words()}
         booked = str(k.get("booked") or "")
         done = (ctx.get(booked) or {}) if booked else {}
+        told = [ref for ref in dict.fromkeys([run.get("record"), done.get("reference")]) if ref and ref != person]
+        if limits.limited(self.hub, told):   # their own record is limited, and what is kept in it with it; or it is what they sent a moment before
+            return {**out, "run": None, "requested": True}
+        out[TOLD] = told
         state = ((run.get("steps") or {}).get(booked) or {}).get("state") if booked else None
         if done.get("when") and slot:
             t = datetime.strptime(slot.split("|", 1)[0], "%Y-%m-%dT%H:%M")
@@ -1806,15 +1859,14 @@ class Portal:
         from .engine import bookings
         now = self.hub.engine.now()
         by_kind = {k.get("booking_kind"): k for k in self.kinds().values() if k.get("booking_kind")}
-        out = []
-        for b in bookings(self.hub, since=now.isoformat(timespec="minutes")):
-            if b["subject"] != person or b["cancelled"]:
-                continue
+        mine = {f"{b['type']}/{b['record']['id']}": b for b in bookings(self.hub, since=now.isoformat(timespec="minutes"))
+                if b["subject"] == person and not b["cancelled"]}
+        out, hidden = [], limits.limited(self.hub, mine)
+        for ref, b in mine.items():
             rt = self.hub.record_type(b["type"])
-            if not schema.is_active(rt, b["record"]):
+            if ref in hidden or not schema.is_active(rt, b["record"]):
                 continue
             k = by_kind.get(b["kind"])
-            ref = f"{b['type']}/{b['record']['id']}"
             state = None
             lc = rt.lifecycle if rt else None
             if lc:
