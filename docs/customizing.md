@@ -839,6 +839,7 @@ Any record can be limited to some people and groups, with nothing written in its
 - **Who may see it.** The limit holds for the record and for everything under it, at every level: what it owns, what sits under it in
   its tree and what is kept in it. Where several limits are one above the other, a person has to be on each of them.
 - **Who may change it.** That holds for the record alone, not for what is under it. Whoever may see it still opens it and comments on it.
+  While it is being revised they are shown the version in force, not the draft: on its page, in a list and in a search alike.
 
 A limit only narrows. Being on one gives nobody what the permission specification does not, and a policy owner who is not on it does not
 see the record either. For somebody who is kept out the record isn't there: it is in no list, number or search, in no event, notice or

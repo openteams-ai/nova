@@ -25,7 +25,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from . import acting, permission_lines, schema
+from . import acting, limits, permission_lines, schema
 from . import reach as reachmod
 from .authz import LINE_RELATIONS, SCHEME_RELATIONS
 from .permission_lines import relation_in
@@ -259,9 +259,12 @@ class PermissionsMixin:
         return bool(self.may(member, "edit", rtype))
 
     def may_everywhere(self, member: dict, action: str, rtype: str) -> bool:
-        """Whether every specification in use lets them (``lists_anywhere``), and not one of them: a record of the type need not be looked at.
-        A view always is: who changes it goes by the space it is of (``Hub.may_change_view``)."""
-        return rtype != self.view_type() and bool(self.may(member, action, rtype)) and all(self.can(member, relation_in(self, action, x, rtype), x) for x in self.lists_anywhere(rtype))
+        """Whether every specification in use lets them (``lists_anywhere``), and not one of them, and no record has a limit on changing it
+        (when that is what is asked): a record of the type need not be looked at. A view always is: who changes it goes by the space it is of
+        (``Hub.may_change_view``)."""
+        return rtype != self.view_type() and bool(self.may(member, action, rtype)) and all(
+            self.can(member, relation_in(self, action, x, rtype), x) for x in self.lists_anywhere(rtype)) \
+            and not (action in CHANGES and limits.in_use(self, limits.CHANGE))
 
     def may_create(self, member: dict, rtype: str, at=None) -> bool:
         """Whether the member may make a record of the type by hand, so a page offers New for it and MCP a create

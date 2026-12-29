@@ -7,7 +7,7 @@ import pytest
 import test_by_space as by_space
 from builders.org import build_dms
 from conftest import M, snapshot_onto
-from dmstree import doc, folder, in_force, link, ref, release_document, space
+from dmstree import doc, folder, in_force, link, ref, release_document, revise_document, space
 from nova import acting, approved, limits, permission_lines, permissions, specifications
 from nova.access_edit import ACTIONS
 from nova.hub import Conflict, Denied, Invalid, NotFound
@@ -381,6 +381,23 @@ def test_a_limit_on_changing_is_on_that_record_alone(yard):
     h.update_record(M(h, "sam"), r, {"title": "Zephyr level 1"})
     h.lift_limit(M(h, "sam"), r, CHANGE)
     h.update_record(rana, r, {"title": "Zephyr by Rana"})
+
+
+def test_a_draft_is_shown_to_who_may_change_the_record(yard):
+    """Whoever a limit on changing keeps from a document that is being revised is shown the one in force, in a list and a search as on its page."""
+    h, at = yard
+    for r in (at["top"], at["deep"]):
+        release_document(h, r)
+        revise_document(h, r, "rana", title="What is not agreed yet")
+    sam, both = M(h, "sam"), sorted([at["top"], at["deep"]])
+    found = lambda who, text: sorted(ref(r) for r in h.search_records(M(h, who), "Document", text=text))   # noqa: E731
+    assert found("sam", "agreed") == both == h.revising_refs(sam, "Document") and h.may_everywhere(sam, "edit", "Document")
+    h.set_limit(M(h, "rana"), at["top"], CHANGE, people=["rana"])
+    assert h.read_record(sam, at["top"])["title"] == "Zephyr at the top" and not h.may_everywhere(sam, "edit", "Document")
+    assert found("sam", "agreed") == h.revising_refs(sam, "Document") == [at["deep"]] and list(h.faces(sam, ["Document"])) == [at["top"]]
+    assert h.count_records(sam, "Document", text="agreed") == 1 and h.count_records(M(h, "rana"), "Document", text="agreed") == 2
+    assert found("sam", "Zephyr") == [at["top"]] and found("rana", "agreed") == h.revising_refs(M(h, "rana"), "Document") == both
+    assert h.may_everywhere(sam, "view", "Document")   # it says nothing of who reads it
 
 
 def test_no_move_of_it_is_offered_to_who_may_not_change_it(yard):
