@@ -208,8 +208,9 @@ def row_asked(rt, t: dict, screens: dict, holds=None) -> dict:
     """The move ``t`` of the type ``rt`` asking what its screens show: ``asks`` begins with their fields, those a person gives on a
     form, ``tabs`` says where each is, and ``fill`` keeps only what no screen asks. ``screens``: name to screen (or None, when the
     record has none of that name: then it asks nothing). ``holds``: whether a condition holds of the record, for a screen chosen by
-    one (without it, every screen it may be). ``said`` is the row as it was, so one made before for another record's screens
-    is made anew."""
+    one (without it, every screen it may be). ``edits``: those of ``asks`` that only somebody who may edit the record gives
+    (``Hub.move_kept``): a screen gives no access, so all but what the type itself says its move asks, in the move's own ``asks`` or on
+    a screen the type draws for it (one it only requires is asked by the screen here). ``said`` is the row as it was, so one made before for another record's screens is made anew."""
     t = {**t, **t["said"]} if t.get("said") else t
     found = [sc for n in named_by(t, holds) if (sc := screens.get(n)) is not None]
     if not found:
@@ -223,5 +224,7 @@ def row_asked(rt, t: dict, screens: dict, holds=None) -> dict:
             if on:
                 tabs.append({"label": tab["label"] or (sc.title if len(found) > 1 else ""), "fields": on})
     fill = [n for n in t.get("fill") or () if n not in seen]
+    its_own = [n for n in t["asks"] if n not in (t.get("fill") or ())]   # with the fields of a screen the type draws (``schema``)
     return {**t, "asks": [*seen, *(n for n in t["asks"] if n not in seen)], "tabs": tabs, "fill": fill,
-            "said": {"asks": t["asks"], "tabs": [], "fill": list(t.get("fill") or ())}}
+            "edits": [n for n in seen if n not in its_own],
+            "said": {"asks": t["asks"], "tabs": [], "fill": list(t.get("fill") or ()), "edits": []}}

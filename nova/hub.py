@@ -9157,8 +9157,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         new = schema.first(after, lc["path"])
         t = rt.transition(state, new) if new != state else None
         paths = [lc["path"]]
-        if t:  # the move's own: the state, what its dialog asks for, what it stamps, and what its code writes (if it is)
-            paths += [rt.field(n)["path"] for n in [*t.get("asks", []), *t.get("stamp", [])] if rt.field(n)]
+        if t:  # the move's own: the state, what its dialog asks for (but for what a screen does), what it stamps, and what its code writes (if it is)
+            paths += [rt.field(n)["path"] for n in [*t.get("asks", []), *t.get("stamp", [])] if rt.field(n) and n not in t.get("edits", ())]
             if t.get("writes") and t["by"] != "workflow":
                 for n, v in self.code_move_writes(rt, t, ref, after).items():
                     if schema.first(after, rt.field(n)["path"]) == v:
@@ -10622,9 +10622,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         edge's, as where cancelled work goes) and whose act set it going, for the gates (``move_gates``).
 
         ``_screen``: ``(names, run)``: the change is what ``member`` filled in on a screen of the record as they ended their work in
-        that run (``Engine._write_typed``: they may take that way out, and the screen names those fields). As what a move by hand
-        asks is, it is written by whoever makes the move: in a locked state too, and a field only a move gives. Every other check of
-        a person's change is asked.
+        that run (``Engine._write_typed``: they may take that way out, and the screen names those fields). It is written in a locked state
+        too, and to a field only a move gives. Every other check of a person's change is asked, the Edit list too: a screen gives no
+        access (``asked_refusal``, asked as their answer was taken, while the work was still theirs).
 
         ``tell``: False for a write that gives whoever follows the record nothing to look at (the clock's note that it
         looked and found nothing new): they are not told of it, and it is on the track as any other.
@@ -10674,8 +10674,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Denied(web_access.barred_words(member, "change a file", self.answer_only_why(member)))
         elif _reply:  # an agent is let change what its grant says; it writes no record directly, and this is a comment
             self.require_allowed(member, "edit", ("type", rtype), f"reply in a comment of {self.records_words(rtype)}")
-        if member.get("kind") != "automation" and _signature is None and _commented is None and not is_member_type(rt) and not _screen:
-            self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id,
+        if member.get("kind") != "automation" and _signature is None and _commented is None and not is_member_type(rt):
+            self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id or (_screen[1] if _screen else None),
                                 action=self._move_list(rt, data) if _moved else "edit")   # a move of the record is the Move list's
         words = self._file_words(rt, data)  # a file's words, read before the transaction
         if hooks.commits(self.pack) and rt.lifecycle and schema.first(data, rt.lifecycle["path"]) is not None:
@@ -11758,16 +11758,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """``A document that is released is not edited.`` and what reopens it (``rt``: the type the record follows)."""
         return f"{schema.a_an(schema.mid_sentence(rt.label))} that is {schema.mid_sentence(rt.state_label(st))} is not edited. {schema.reopened_words(rt, st)}"
 
-    def edit_lock_refusal(self, member: dict, rt, rec: dict, *, run_id: str | None = None) -> str | None:
+    def edit_lock_refusal(self, member: dict, rt, rec: dict, *, run_id: str | None = None, closed: bool = False) -> str | None:
         """Why an edit to ``rec`` (a change to its words, not a move) would be refused now for a lock, in words, or None.
         These are the save's own checks (``update_record``): the record's own state, when it is locked, unless by a
         workflow; and the package it is below, or the record a part is covered by, while that holds it
-        (``_check_package_lock``, asked about the record with a change). A live editor asks before anyone types."""
+        (``_check_package_lock``, asked about the record with a change). A live editor asks before anyone types. ``closed``: the
+        record's own state doesn't stop it (``asked_refusal``)."""
         rt = self.type_for(rt, rec)
         if self.deleted_mark(rec):
             return "It was deleted: it is not changed unless it is restored first."
         st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
-        if rt.lifecycle and st in rt.lifecycle.get("locked", []) and not self._by_workflow(member, run_id):
+        if rt.lifecycle and st in rt.lifecycle.get("locked", []) and not closed and not self._by_workflow(member, run_id):
             return self._not_edited_words(rt, st)
         try:
             self._check_package_lock(rt, rec, {**rec, "\x00edit": True}, member, run_id)  # any change at all
@@ -11775,17 +11776,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return str(ex)
         return None
 
-    def edit_refusal(self, member: dict, rt, ref: str, rec: dict) -> str | None:
+    def edit_refusal(self, member: dict, rt, ref: str, rec: dict, *, given: bool = False, closed: bool = False) -> str | None:
         """Why ``member`` may not edit the record ``rec`` by hand as it stands, in words, or None: the questions a save asks of
         the record as a whole (``update_record``), asked before anyone types. The type's Edit list, a record deleted, locked
         or held by its package, a draft that is only some people's (``edit_by``) and a closed period. ``field_refusal`` asks
-        about one of its fields. A save still asks all of them itself."""
+        about one of its fields. A save still asks all of them itself. ``given``: it is done through work they were given, which an
+        agent does without direct writes. ``closed``: a state closed to editing doesn't stop it."""
         if is_member_type(rt):   # by whom each field is for, not by the type's Edit list (``people.py``)
             if not self.may_change_members(member, ref):
                 return "a member's record is changed by whoever manages members"
-        elif rt.abstract or not self.may_write(member, rt.id):
+        elif rt.abstract or not self.allowed(member, "edit", ("type", rt.id)) or not (given or self.writes_directly(member)):
             return f"{member['name']} may not write {self.records_words(rt.id)}"
-        why = self.edit_lock_refusal(member, rt, rec) or self.edit_by_refusal(member, self.type_for(rt, rec), ref, rec)
+        why = self.edit_lock_refusal(member, rt, rec, closed=closed) or self.edit_by_refusal(member, self.type_for(rt, rec), ref, rec)
         if why:
             return why
         try:
@@ -11794,15 +11796,26 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return str(ex)
         return None
 
-    def field_refusal(self, member: dict, rt, f: dict, rec: dict) -> str | None:
+    def asked_refusal(self, member: dict, rt, ref: str, rec: dict, *, given: bool = False):
+        """Why ``member`` may not write a field of the record where a screen asks it, as somebody finishes work or moves the record by
+        hand (#592): a function of the field, None for one they may. A screen gives no access: it is what they may write by an edit
+        (``edit_refusal``, ``field_refusal``), but for the two things that are open there: a state closed to editing, and a field only a
+        move gives. ``rec``: the record as it is kept. ``given``: as ``edit_refusal`` has it, for work (a move by hand is a change of
+        their own). The one question of what is offered and what is taken, for a page, the API, a chat and an agent. Whether the record is in
+        their reach is asked before (they were given the work, or opened the record) and by the save."""
+        why = self.edit_refusal(member, rt, ref, rec, given=given, closed=True)
+        return lambda f: why or self.field_refusal(member, rt, f, rec, as_it_stands=False)
+
+    def field_refusal(self, member: dict, rt, f: dict, rec: dict, *, as_it_stands: bool = True) -> str | None:
         """Why ``member`` may not change the field ``f`` of a record they may edit (``edit_refusal``), in words, or None: a
         field kept in a scheme of its own, withheld from them at its subject's request, one the record does not show as it
-        stands, or one only some people change (``change_by``)."""
+        stands (not asked without ``as_it_stands``: what is typed beside it may make it show), or one only some people change
+        (``change_by``)."""
         masked = self.restrictions.mask(member, rec)
         if not (visibility.may_field(self, member, f) and visibility.may_field(self, member, f, write=True)) \
                 or masked and (masked["whole"] or any(g["name"] == f["name"] for g in masked["fields"])):
             return f"{member['name']} may not change {f['label']}"
-        if not schema.shows(rt, f, rec):
+        if as_it_stands and not schema.shows(rt, f, rec):
             return f"{f['label']} does not apply to this {schema.mid_sentence(rt.label)} as it stands"
         if is_member_type(rt):
             return self.member_field_refusal(member, self.member_ref_of(rec["id"]), f, rec=rec)

@@ -2620,10 +2620,14 @@ in, in the same dialog, and what they type goes into the record itself:
   stays open. It may be written in a state in which the record is otherwise closed to editing, and to a field that only a move gives
   (`"by": "move"`), for the fields of that screen and no others. Before the way out's conditions, gates and automations read the
   record, it is there.
-- **It gives no access.** A field the person may not read or change is not on it. A required one they may not fill in is said, and
-  the move refused.
-- **By hand too.** A move a person makes by hand from the same state to the same state asks the same screens. A type's own move from
-  any state (`"from": "*"`) that would go round one is refused.
+- **It gives no access.** Whoever fills it in needs what a change of the record by hand needs: the type's Edit list, that they reach
+  the record, and that it is open to them (`edit_by`, its package, a closed period). A state closed to editing and a field only
+  a move gives are the only two exceptions. A field the person may not read or change is not on it, so somebody who may take the way out and not
+  edit the record is asked what the work itself asks and nothing else. A required one they may not fill in is said, and the move
+  refused until somebody who may has filled it in.
+- **By hand too.** A move a person makes by hand from the same state to the same state asks the same screens, of the same people. A
+  type's own move from any state (`"from": "*"`) that would go round one is refused. What a move of the type asks itself is still the
+  mover's to give, by the Move list: its `asks`, a screen the type draws for that move, and a field it only `requires` that no screen asks.
 - **Not where nobody, or nobody in particular, fills it in:** an automated state's way out, a way out that follows several pieces of
   work, work done more than once (`for_each`, `subtasks`). And not on a decision that is signed, which signs the record as it was
   read; one the decision leaves unsigned (`unsigned`, a send-back) may ask one.
@@ -2635,7 +2639,8 @@ in, in the same dialog, and what they type goes into the record itself:
 agent the screen's fields after the step's own, tab by tab: each as `record.<field>`, with its help, its choices and what the record holds
 now. A chat that opens a person's work over MCP is given the same list.
 
-- **It sees no more than it may read,** and its answer is held to what a person's is. Everything wrong is said at once, in words it can act
+- **It sees no more than it may read, and writes no more than its groups may edit,** and its answer is held to what a person's is. An agent
+  needs no direct writes for it: the work was given to it. Everything wrong is said at once, in words it can act
   on, and it is asked again as for any answer.
 - **A field it can't answer is left empty and says why** (`left_empty`, a line for each: `record.due: the letter gives no date`). The
   reasons become one comment of its own on the record, but for a field only some may read. A field the record already has a value in is

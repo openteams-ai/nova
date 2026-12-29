@@ -6349,7 +6349,7 @@ class Engine:
     def screen_view(self, member: dict, run: dict, step, outcome: str = "") -> dict | None:
         """The record's screens as whoever ends the step this way sees them: ``tabs``, each a label and the fields ``member`` may fill
         in (each with what the record holds now, ``value``), or None when there is none for them. A screen gives no access: a field
-        they may not read, or may not change, is not on it."""
+        they may not read, or may not change by an edit of the record, is not on it (``Hub.asked_refusal``)."""
         got = self.screen_asked(run, step, outcome)
         if got is None or self._outside_kind(member, step):   # (what is read from outside goes into no record: ``_typed_on_screen``)
             return None
@@ -6359,14 +6359,10 @@ class Engine:
             return None
         if shownmod.is_shown(run) and shownmod.run_refusal(self.hub, member, run):   # it is an edit of theirs: nothing while they may make none
             return None
+        no = self.hub.asked_refusal(member, rt, run["record"], rec, given=True)
         tabs = [{"label": tab["label"], "fields": [
-            {**f, "value": schema.first(seen, f["path"])} for n in tab["fields"]
-            if self._may_fill(member, rt, f := asked[n], rec)]} for tab in tabs]
+            {**f, "value": schema.first(seen, f["path"])} for n in tab["fields"] if not no(f := asked[n])]} for tab in tabs]
         return {"tabs": tabs} if any(tab["fields"] for tab in tabs) else None
-
-    def _may_fill(self, member: dict, rt, f: dict, rec: dict) -> bool:
-        return visibility.may_field(self.hub, member, f) and visibility.may_field(self.hub, member, f, write=True) \
-            and not self.hub.change_by_refusal(member, rt, f, rec)
 
     def _typed_on_screen(self, member: dict, run: dict, step, outcome: str, typed) -> dict | None:
         """The values ``typed`` for the record's screens as this step ends (field name to value), checked: each is on the screen as

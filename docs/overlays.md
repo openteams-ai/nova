@@ -1244,7 +1244,8 @@ It names no record type. Each type that uses it says which of its names mean it,
   ([customizing.md](customizing.md#a-record-type), core 1.218).
 - **A space may have its own** under any of a type's names, by its screen specification ([spaces.md](spaces.md)): a record is shown it, and
   asked it, for as long as it is kept in that space.
-- **A screen holds no data and gives no access.** A field the reader may not read is not on it, and how a field is asked
+- **A screen holds no data and gives no access.** A field the reader may not read is not on it, nor one they may not change where it is
+  filled in, and how a field is asked
   (`required`, `help`, its choices) stays with the field. A base field (a booking's `reason`) is shown as the field of the type
   that holds it.
 - A lifecycle move (`screen` on the transition), a workflow's way out and a piece of its work open a screen by the same names,

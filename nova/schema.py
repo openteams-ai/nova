@@ -1473,7 +1473,8 @@ def move_row(frm, to, *, by, label, asks=(), requires=(), **more) -> dict:
     as parsed, and a move the type's workflow makes (``catalog._with_workflow_moves``). ``asks``: the fields its
     screen asks for; ``requires``: those that must be set once it has moved. ``more``: its ``screen``, ``comment``,
     ``sign``, ``opens`` and ``confirm``, ``main`` (the one drawn as the main button), ``fill`` (of ``asks``, those it only requires: its screen asks for each only
-    while the record holds nothing there), ``screens`` and ``tabs`` (what its way out asks, and where: ``nova/screens.py``), and what marks a move no transition was written for: a workflow's
+    while the record holds nothing there), ``screens``, ``tabs`` and ``edits`` (what its way out asks, where, and what of it only who may edit
+    the record gives: ``nova/screens.py``), and what marks a move no transition was written for: a workflow's
     (``edge``, ``entry``), or where ``abandoned`` sends a record whose work is cancelled (``abandon``)."""
     return {"from": list(frm), "to": to, "by": by, "label": label, "screen": None, "asks": list(asks),
             "requires": list(requires), "comment": False, "sign": None, **more}

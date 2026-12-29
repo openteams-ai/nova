@@ -142,9 +142,10 @@ class MovesMixin:
             no = self.move_gates(actor, rt, ref, self.records.read(*ref.split("/", 1)), rec, given=t["asks"])
             if no is not None:
                 return no.words if bare else self.gate_words(rt, to, no)
-        hidden = visibility.hidden_keys(self, actor, rt.id, write=True)
-        locked = [rt.field(n)["label"] for n in t["asks"] if rt.field(n)
-                  and rt.field(n)["path"].split(".")[0] in hidden and n in t["requires"]]
+        hidden, kept = visibility.hidden_keys(self, actor, rt.id, write=True), self.move_kept(actor, rt, ref, t)
+        locked = [rt.field(n)["label"] for n in t["asks"] if rt.field(n) and n in t["requires"]
+                  and (rt.field(n)["path"].split(".")[0] in hidden
+                       or kept(n) and self.move_requires_refusal(rt, {**t, "requires": [n]}, rec))]
         if locked:
             return f"it needs {', '.join(locked)}, which you may not fill in"
         opened = self.open_step(rt, ref) if opened is None else opened
@@ -399,6 +400,20 @@ class MovesMixin:
         return [n for n in t["asks"] if n not in t.get("fill", ())
                 or self.move_requires_refusal(rt, {**t, "requires": [n]}, rec)]
 
+    def move_kept(self, actor: dict, rt, ref: str, t: dict):
+        """Why whoever makes the move ``t`` by hand doesn't give a field it asks, as a function of the field's name (None: it is theirs to
+        give). What the move itself asks is the mover's, by the Move list, where they may write the field; what a screen asks (``edits``:
+        ``screens.row_asked``) is theirs only if they may edit the record (``Hub.asked_refusal``)."""
+        edits = t.get("edits") or ()
+        no = self.asked_refusal(actor, rt, ref, self.records.read(*ref.split("/", 1)) or {}) if edits and actor.get("kind") != "automation" else None
+
+        def kept(n: str) -> str | None:
+            f = rt.field(n)
+            if f is None or not visibility.may_field(self, actor, f, write=True):
+                return f"{actor.get('name') or actor['id']} may not change {f['label'] if f else n}"
+            return no(f) if no and n in edits else None
+        return kept
+
     def move_asks(self, actor: dict, rt, ref: str, rec: dict, t: dict, opened=None) -> bool:
         """Whether whoever makes the move ``t`` of the record ``rec`` by hand is asked for anything first: a field
         (``move_fields``), a comment, a signature, the fields or the warning of the step the move does, or who does the
@@ -406,7 +421,8 @@ class MovesMixin:
         on the press or the drop, with no dialog: the record's page, a board and a list all ask this. What a move says
         before it is made (``confirm``) is no part of it: a page puts that as a question. What the move needs is checked
         as it is made, whatever a page showed. ``Engine.asks_first`` says the same of a workflow's edge."""
-        if any(visibility.may_field(self, actor, rt.field(n), write=True) for n in self.move_fields(rt, t, rec)) \
+        kept = self.move_kept(actor, rt, ref, t)
+        if any(not kept(n) for n in self.move_fields(rt, t, rec)) \
                 or t["comment"] or t.get("sign") or t["to"] in rt.lifecycle["gone"] or self.asks_why(rt, t, rt.state_of(rec)):
             return True
         opened = self.open_step(rt, ref) if opened is None else opened
@@ -471,6 +487,10 @@ class MovesMixin:
             after = dict(rec)
             for n, v in values.items():
                 after = schema.put(after, rt.field(n)["path"], v)
+            kept = self.move_kept(actor, rt, ref, t)
+            if no := {rt.field(n)["label"]: why for n in t.get("edits") or () if n in values and (why := kept(n))
+                      and schema.first(after, rt.field(n)["path"]) != schema.first(rec, rt.field(n)["path"])}:
+                raise Denied(f"{', '.join(no)}: not yours to fill in here. {next(iter(no.values()))}")
             after = schema.put(after, rt.lifecycle["path"], to)
             for n, v in self.code_move_writes(rt, t, ref, after).items():  # what the move's code writes in its own write
                 after = schema.put(after, rt.field(n)["path"], v)
@@ -559,16 +579,16 @@ class MovesMixin:
                 if not any(m["label"] == t["label"] and m["why"] == why for m in may_not):  # an action once
                     may_not.append({**entry, "why": why, **({"alone": True, "sign": t["sign"]} if self._signs_alone(actor, rt, ref, raw, t, opened) else {})})
                 continue
-            asks, fields = [], self.move_fields(rt, t, raw)
+            asks, fields, kept = [], self.move_fields(rt, t, raw), self.move_kept(actor, rt, ref, t)
             for n in fields:
                 f = rt.field(n)
-                if f and visibility.may_field(self, actor, f, write=True):
+                if not kept(n):
                     asks.append({**{k: v for k, v in f.items() if k not in ("path",)}, "value": schema.first(rec, f["path"]),
                                  "required": f.get("required") is True or n in t["requires"]})
             here = {a["name"] for a in asks}
             may.append({**entry, "asks": asks, "tabs": [{"label": tab["label"], "fields": on} for tab in t.get("tabs") or ()
                                                         if (on := [n for n in tab["fields"] if n in here])],
-                        "requires": [rt.field(n)["label"] for n in t["requires"] if n in fields],
+                        "requires": [rt.field(n)["label"] for n in t["requires"] if n in fields and (n in here or n not in t.get("edits", ()))],
                         "asks_first": self.move_asks(actor, rt, ref, raw, t, opened),
                         "assign": self.move_assignments(ref, t["to"], actor),
                         "answers": (self.move_answers(actor, ref, t["to"], opened)

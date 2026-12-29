@@ -8,7 +8,7 @@ force are refused whoever's credential calls, with the link to the page where th
 
 from __future__ import annotations
 
-from . import naming, schema, visibility
+from . import naming, schema
 from . import fields as fieldmod
 from . import mcp_names
 from .hub import Conflict, Denied, HubError, Invalid
@@ -151,12 +151,19 @@ def _keeps_comment(rt, t: dict, st) -> bool:
     return bool(t["comment"]) or t["to"] in (rt.lifecycle.get("gone") or []) or PullBackMixin.asks_why(rt, t, st)
 
 
-def _by_hand(hub, member, rt, ref, before, t, a, seq, batch) -> None:
-    from .mcp import _values
-    label, asks = t["label"], [f for n in t["asks"] if (f := rt.field(n)) and visibility.may_field(hub, member, f, write=True)]
+def _given(rt, label: str, a: dict, asks: list[dict]) -> list[str]:
+    """The names of the record's fields that ``a`` gives, each one of those the move ``asks`` of the caller; else refused, never dropped."""
     given = [f["name"] for f in rt.fields if f["name"] in a and f["name"] not in ARGUMENTS]
     if extra := [n for n in given if n not in {f["name"] for f in asks}]:
         raise Invalid(f"“{label}” takes no {', '.join(rt.field(n)['label'] for n in extra)}: change that with the update tool")
+    return given
+
+
+def _by_hand(hub, member, rt, ref, before, t, a, seq, batch) -> None:
+    from .mcp import _values
+    label, kept = t["label"], hub.move_kept(member, rt, ref, t)
+    asks = [rt.field(n) for n in t["asks"] if not kept(n)]
+    given = _given(rt, label, a, asks)
     after = _values(rt, a, {k: v for k, v in before.items() if k != "meta"}, only=[f["name"] for f in asks])
     values = {f["name"]: schema.first(after, f["path"]) for f in asks if f["name"] in given}
     rows = [_field_row(f, f["name"]) for f in asks if (f.get("required") is True or f["name"] in t["requires"])
@@ -186,7 +193,7 @@ def _by_task(hub, member, ref, before, way, a, seq, batch) -> None:
     answer = _answer(names, tasks, a, t["label"], rows)
     rt = hub.type_for(hub.record_type(ref.split("/", 1)[0]), before)
     asks = [f for tab in (eng.screen_view(member, run, step, outcome) or {"tabs": []})["tabs"] for f in tab["fields"]]
-    given = [f["name"] for f in asks if f["name"] in a and f["name"] not in ARGUMENTS]   # what the record's own screen asks, by its fields
+    given = _given(rt, t["label"], a, asks)   # what the record's own screen asks, by its fields
     after = _values(rt, a, {k: v for k, v in before.items() if k != "meta"}, only=given)
     rows += [_field_row(f, f["name"]) for f in asks if f.get("required") is True and fieldmod.blank(schema.first(after, f["path"]))]
     needed = eng.assignments_needed(run, step, outcome, member)

@@ -20,7 +20,7 @@ import dataclasses
 import functools
 import json
 
-from . import schema, visibility, workflows
+from . import schema, workflows
 from .store import utcnow
 
 SCREEN_WORKFLOW = "show-screen"
@@ -64,23 +64,20 @@ def why_not(hub, member: dict, ref: str, name: str) -> str | None:
     what = schema.mid_sentence(rt.label)
     if hub.deleted_mark(rec) is not None:
         return f"the {what} is deleted"
-    # (an agent changes the record through the work it is given, so one that writes nothing directly may fill it in)
-    edits = hub.allowed(member, "edit", ("type", rt.id)) if member.get("kind") == "agent" else hub.may_write(member, rt.id)
-    if member.get("status") != "active" or not hub.may_read(member, rt.id) or hub.kept_from(member, ref, reaching=True) or not edits:
+    if member.get("status") != "active" or not hub.may_read(member, rt.id) or hub.kept_from(member, ref, reaching=True):
         return f"{member.get('name') or 'they'} may not edit this {what}"
     st = rt.state_of(rec) if rt.lifecycle else None
     if st is not None and st in (rt.lifecycle.get("locked") or []):
         return f"the {what} is not edited while it is {schema.mid_sentence(rt.state_label(st))}"
     if hub.package_lock(rec, rt) is not None:
         return f"the {what} is not edited while its package holds it"
-    if why := hub.edit_by_refusal(member, rt, ref, rec):
+    if why := hub.edit_refusal(member, rt, ref, rec, given=True):   # an edit of theirs, an agent's through the work it is given
         return why
     sc = hub.screen_for(rt, name, rec)
     if sc is None:
         return f"the {what} has no screen {name!r}"
     may = {f["name"] for f in schema.form_fields(rt)}
-    if not any(n in may and visibility.may_field(hub, member, f := rt.field(n)) and visibility.may_field(hub, member, f, write=True)
-               and not hub.change_by_refusal(member, rt, f, rec) for n in sc.fields):
+    if not any(n in may and not hub.field_refusal(member, rt, rt.field(n), rec, as_it_stands=False) for n in sc.fields):
         return f"nothing on this screen is {member.get('name') or 'theirs'}'s to change"
     return None
 
