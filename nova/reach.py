@@ -23,13 +23,19 @@ A record of a scoped type that names no scope (made before the field was require
 **Who may view what differs by space** where spaces follow different permission specifications (``nova/permission_lines.py``). A record whose
 space's specification does not let the member view its type is out of their reach like any other, by the same three questions: whoever
 asks whether there is anywhere they read the type (``Hub.may_read``) and whether this record is in their reach has asked both.
+
+**A limit on who may see a record** (``nova/limits.py``), of any type, keeps it and everything under it from whoever is not on it, by the same
+three questions. Every row under one has ``limit`` beside its ``scope``: the mark that says by which limits (:func:`nova.limits.mark_for`).
+The marks a member may open are read once, by who is on what (``_opens``), and the condition of a list is that a row has one of them or none.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from . import schema
+from . import limits, schema
+
+_UNREAD = object()   # not asked of the database yet
 
 
 def _ids(rec: dict, path: str | None) -> list[str]:
@@ -186,15 +192,16 @@ def columns(hub, rec: dict, strict: bool = False) -> dict:
     return out
 
 
-def stub(hub, rec: dict, plan: Plan | None = None) -> dict:
+def stub(hub, rec: dict, plan: Plan | None = None, limited: bool = False) -> dict:
     """What a record out of reach is to the member: its type and id, and that it is withheld (``meta.withheld``,
-    ``scope: true``); no key, no title fields and no scope, so it says nothing of which scope it is in."""
+    ``scope: true``); no key, no title fields and no scope, so it says nothing of which scope it is in. ``limited``: it is a limit
+    that keeps it from them, and they may well be in its scope."""
     plan = plan or plan_of(hub)
     t = rec.get("resourceType") or ""
     label = plan.labels.get(t) or "scope"
     return {"resourceType": t, "id": rec.get("id"),
-            "meta": {"withheld": {"note": f"Not shown: you are not a member of its {label}", "whole": True,
-                                  "scope": True}}}
+            "meta": {"withheld": {"note": "Not shown: you may not open it" if limited else f"Not shown: you are not a member of its {label}",
+                                  "whole": True, "scope": True, **({"limited": True} if limited else {})}}}
 
 
 def neutral_title(hub, rec: dict) -> str:
@@ -203,6 +210,8 @@ def neutral_title(hub, rec: dict) -> str:
     t = rec.get("resourceType") or ""
     rt = hub.record_type_for_reading(t)
     what = rt.label if rt is not None else t
+    if ((rec.get("meta") or {}).get("withheld") or {}).get("limited"):
+        return f"{what} you may not open"
     label = plan.labels.get(t) or "scope"
     if t in plan.scopes:
         a = schema.with_article(label)
@@ -211,10 +220,10 @@ def neutral_title(hub, rec: dict) -> str:
 
 
 class Reach:
-    """What one member may reach under scopes, built per request or call (no cache across requests).
+    """What one member may reach under scopes and limits, built per request or call (no cache across requests).
 
     ``member``: the member's dict (None: someone with no membership and no role, who reaches only what is open). The
-    hub's own automation (``kind = "automation"``) is not limited, and a hub with no scoped types limits no one:
+    hub's own automation (``kind = "automation"``) is not limited, and a hub with no scoped types and nothing limited limits no one:
     ``sees_all``."""
 
     def __init__(self, hub, member: dict | None):
@@ -227,14 +236,25 @@ class Reach:
         self._elsewhere: dict[str, str] | None = None   # the spaces that follow another specification than Standard, each with it
         self._homes: dict[str, str | None] = {}         # a scope record that is no space, and the space it is kept in
         self._view: dict[tuple, bool] = {}              # (type, specification) -> whether the member is on its View list
+        self._marks = _UNREAD                           # what the member may open of what is limited (``_opens``)
+        self._beside: dict[str, dict | None] = {}       # record -> what its row says of limits (``ahead``)
 
     @property
     def plan(self) -> Plan:
         return plan_of(self.hub)
 
     @property
+    def _automation(self) -> bool:
+        return (self.member or {}).get("kind") == "automation"
+
+    @property
+    def _unscoped(self) -> bool:
+        """Whether no scope keeps the member from anything: automation, or no type is under one."""
+        return self._automation or not self.plan.scoped
+
+    @property
     def sees_all(self) -> bool:
-        return (self.member or {}).get("kind") == "automation" or not self.plan.scoped
+        return self._unscoped and self._opens() is None
 
     # ------------------------------------------------------------------ who the member is
     @property
@@ -257,7 +277,7 @@ class Reach:
         """Whether the member reaches every record under the scope types of ``root`` today, as an override role of it
         does: automation, an override role of it, or a member of every closed scope record of it (one indexed query).
         Someone with no membership, or not active, is a member of none."""
-        if self.sees_all or self.overrides(root):
+        if self._unscoped or self.overrides(root):
             return True
         active = bool(self.member) and self.member.get("status", "active") == "active"
         flt = {"type": {"$in": list(self.plan.groups.get(root, ()))}, "scope_closed": True}
@@ -390,7 +410,7 @@ class Reach:
         role of its type is theirs. A scope that names none is open to all."""
         if not scope:
             return True
-        if self.sees_all:
+        if self._unscoped:
             return True
         root = self.plan.roots.get(scope.partition("/")[0])
         if root is None:
@@ -405,22 +425,101 @@ class Reach:
 
     def keeps_from(self, ref_or_rec) -> bool:
         """True when the record (a ref ``Type/id``, or the record) is out of reach."""
-        if ref_or_rec and self.hub.view_kept_from(self.member, ref_or_rec):
-            return True
-        if self.sees_all or not ref_or_rec:
-            return False
+        return self.kept_by(ref_or_rec) is not None
+
+    def kept_by(self, ref_or_rec) -> str | None:
+        """What keeps the record (a ref ``Type/id``, or the record) from the member: "view" (it is a view of a space of a type they may not
+        read), "scope" (it falls under a scope they are not in), "unlisted" (the permission specification of its space does not let them
+        read its type), "limit" (a limit at or above it that they are not on), or None: nothing does."""
+        if not ref_or_rec:
+            return None
+        if self.hub.view_kept_from(self.member, ref_or_rec):
+            return "view"
+        return self._kept_by_scope(ref_or_rec) or ("limit" if self.limit_kept_from(ref_or_rec) else None)
+
+    def _kept_by_scope(self, ref_or_rec) -> str | None:
+        if self._unscoped:
+            return None
         t = ref_or_rec.partition("/")[0] if isinstance(ref_or_rec, str) else ref_or_rec.get("resourceType") or ""
         t = t if t in self.plan.scoped else self.hub.renamed_type(t)   # (history names a record by the ref it had then)
         if t not in self.plan.scoped or self._all_of(t):
-            return False
+            return None
         if isinstance(ref_or_rec, str):
             row = self.hub.row_of(ref_or_rec)
             if row is None:
-                return False
+                return None
             scope = row["scope"] if "scope" in row else scope_ref(self.hub, row["data"], self.plan)
         else:
             scope = self.scope_of(ref_or_rec)
-        return not self.reaches(scope) or self.unlisted(t, scope)
+        return "scope" if not self.reaches(scope) else "unlisted" if self.unlisted(t, scope) else None
+
+    # ------------------------------------------------------------------ limits on single records (nova/limits.py)
+    def is_on(self, limit: dict) -> bool:
+        """Whether the member is on a limit as a row keeps it: by name, or by a group they are in. Nobody is who can't sign in."""
+        return bool(self._active and (self._id in limit["people"] or self._held() & set(limit["groups"])))
+
+    @property
+    def _active(self) -> bool:
+        return bool(self.member) and bool(self._id) and self.member.get("status", "active") == "active"
+
+    def _opens(self) -> frozenset[str] | None:
+        """The marks of what the member may open of what is limited; None: nothing here is limited. Asked of the database once."""
+        if self._marks is _UNREAD:
+            self._marks = limits.open_to(self.hub, self._id if self._active else None, self._held()) if limits.in_use(self.hub) else None
+        return self._marks
+
+    def limited_somewhere(self) -> bool:
+        """Whether there are limits here at all, for whom they hold: words that refuse something then say that there may be one."""
+        return not self._automation and self._opens() is not None
+
+    def hides(self, t: str) -> bool:
+        """Whether there may be a record of the type that the member is kept from, so that one that isn't there is refused as those are."""
+        return not self._unscoped and t in self.plan.scoped and not self._all_of(t) or self.limited_somewhere()
+
+    def ahead(self, recs) -> None:
+        """Read what the rows of these records say of limits, in one query, where anything is limited: before a page of them is asked about."""
+        if self._automation or self._opens() is None and not limits.in_use(self.hub, limits.CHANGE):
+            return
+        want = [ref for r in recs if isinstance(r, dict) and r.get("id") and (ref := f"{r.get('resourceType')}/{r['id']}") not in self._beside]
+        for i in range(0, len(want), 1000):
+            self._beside.update({r["_id"]: r for r in self.hub.db.records.find({"_id": {"$in": want[i:i + 1000]}}, fields=limits.COLUMNS)})
+
+    def _limits_of(self, what) -> dict | None:
+        """What the row of a record (or of a ``Type/id``) says of limits, or None: there is none, or none yet."""
+        ref = what if isinstance(what, str) else f"{what.get('resourceType')}/{what['id']}" if what.get("id") else None
+        if ref is not None and ref not in self._beside:
+            self._beside[ref] = self.hub.row_of(ref)
+        return self._beside.get(ref)
+
+    def _limit_marks(self, what) -> list[str]:
+        """The marks that hold for a record: its row's, or, for one that is not made yet, those of what it would be kept under."""
+        row = self._limits_of(what)
+        rows = [row] if row is not None or isinstance(what, str) else [self._limits_of(ref) for ref in limits.kept_under(self.hub, what)]
+        return [r["limit"] for r in rows if r and r.get("limit")]
+
+    def limit_kept_from(self, what) -> bool:
+        """Whether a limit on seeing keeps the member from a record, or a ``Type/id``: one on it, or one above it."""
+        if self._automation or (opens := self._opens()) is None:
+            return False
+        return any(m not in opens for m in self._limit_marks(what))
+
+    def limits_on(self, what) -> list[tuple[str, bool]]:
+        """The limits on seeing that hold for a record, each by the record it is on, its own first and then the nearest first, with whether the
+        member is on it."""
+        if self._automation or self._opens() is None:
+            return []
+        own = (self._limits_of(what) or {}).get("_id") or ""
+        return [(ref, self.is_on(limit)) for ref, limit in limits.above(self.hub, self._limit_marks(what), own)]
+
+    def on_change_limit(self, what) -> bool | None:
+        """Whether the member is on the limit on changing that the record itself has; None: it has none (what is above it says nothing of this)."""
+        row = None if self._automation else self._limits_of(what)
+        limit = ((row or {}).get("limits") or {}).get(limits.CHANGE)
+        return self.is_on(limit) if limit else None
+
+    def change_kept_from(self, what) -> bool:
+        """Whether the record has a limit on changing that the member is not on."""
+        return self.on_change_limit(what) is False
 
     def off_team(self, ref: str | None) -> bool:
         """True when the record ``ref`` falls under a scope record that lists people (its members) and the member is
@@ -428,7 +527,7 @@ class Reach:
         work about the record may be given to (a project's work goes to the people on it, though anyone may read an
         open project). A scope that lists no one has no team, so nobody is off it, and a holder of the scope's
         override role is never off it (they are named in a limited scope as they are read in it)."""
-        if self.sees_all or not ref or "/" not in str(ref) or self.member is None:
+        if self._unscoped or not ref or "/" not in str(ref) or self.member is None:
             return False
         row = self.hub.db.records.get(str(ref))
         t = str(ref).partition("/")[0]
@@ -441,7 +540,7 @@ class Reach:
         """True when the scope record ``scope`` lists people and the member is neither one of them nor holds an override
         role of its type: the same rule as ``off_team``, for a record not yet written (a new one that names its scope),
         and for who a member field of a record in the scope may name."""
-        if self.sees_all or not scope or self.member is None:
+        if self._unscoped or not scope or self.member is None:
             return False
         root = self.plan.roots.get(scope.partition("/")[0])
         if root is None or self.overrides(root):
@@ -454,10 +553,10 @@ class Reach:
         """The record, or the stub when it is out of reach (``None`` and non-records come back as they are)."""
         if not rec or not isinstance(rec, dict) or not self.keeps_from(rec):
             return rec
-        return stub(self.hub, rec, self.plan)
+        return self.stub(rec)
 
     def stub(self, rec: dict) -> dict:
-        return stub(self.hub, rec, self.plan)
+        return stub(self.hub, rec, self.plan, limited=self.kept_by(rec) == "limit")
 
     # ------------------------------------------------------------------ the database
     def _scopes(self, roots: tuple) -> tuple[list[str], list[str] | None]:
@@ -486,13 +585,15 @@ class Reach:
 
     def filter(self, types=None) -> dict | None:
         """A database condition to AND into a query over ``records`` so it holds only what the member reaches; None:
-        no limit (automation, no scoped type among ``types`` or every one reached by an override role). ``types``:
-        the record types the query is about (None: any). It is on the ``scope`` column alone: the scopes the member is in
-        or that are open (``$in``), or, when the closed ones they are not in are fewer, those left out (``$nin``); and on the type and that
-        column, for a type they may view in some spaces only."""
+        no limit (automation, nothing limited and no scoped type among ``types`` or every one reached by an override role). ``types``:
+        the record types the query is about (None: any). It is on the ``scope`` column: the scopes the member is in
+        or that are open (``$in``), or, when the closed ones they are not in are fewer, those left out (``$nin``); on the type and that
+        column, for a type they may view in some spaces only; and on the ``limit`` column, where anything is limited: none, or one they are on."""
         if self.sees_all:
             return None
-        both = [x for x in (self._in_scopes(types), *self._in_spaces(types)) if x]
+        opens = self._opens()
+        both = [x for x in (*([] if self._unscoped else [self._in_scopes(types), *self._in_spaces(types)]),
+                            {"limit": {"$in": [None, *sorted(opens)]}} if opens is not None else None) if x]
         return {"$and": both} if len(both) > 1 else both[0] if both else None
 
     def _in_spaces(self, types) -> list[dict]:

@@ -4,7 +4,8 @@
 false, and says what was asked to reach it, in order (``Answer.steps``). An action is one of :data:`ACTIONS`.
 
 * **About a record,** it asks everything there is to ask of who may do it: the lists that hold for that record, that the member
-  changes records by hand, and that the record is in their reach (``nova/reach.py``).
+  changes records by hand, that the record is in their reach (``nova/reach.py``), and that they are on every limit that holds for it
+  (``nova/limits.py``).
   ``Hub.listed`` is the same without reach, for the two places that must not mix them: a refusal whose words name who is on the
   list (reach is refused in words of its own), and who is named as having written something (they did, also once they are out of
   the space it is in).
@@ -24,31 +25,40 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from . import permission_lines, schema
+from . import acting, permission_lines, schema
 from . import reach as reachmod
-from .authz import SCHEME_RELATIONS
+from .authz import LINE_RELATIONS, SCHEME_RELATIONS
 from .permission_lines import relation_in
 
 EVERYWHERE = "*"                     # in place of a record: it is not known which one, so every specification in use has to let them
-ACTIONS = ("view", "create", "edit", "move", "comment", "delete")
+ACTIONS = ("view", "create", "edit", "move", "comment", "delete", "limit")
 READS = ("view", "comment")          # what changes nothing of the record: no agent is kept from it for having no direct writes
+CHANGES = ("edit", "move", "delete", "limit")   # what a limit on changing the record is on
+ALSO = {"limit": ("edit", "view")}   # whoever limits a record may change it and read it too
 
 # what is asked, in the order it is asked
 LIST = "list"                        # they are on the list for the action (``Hub.can``: active, by a group they are in)
+PERSON = "a person"                  # it is a person who asks, and no model for them: no agent and no automation limits a record
 BY_HAND = "by hand"                  # they change records by hand (``writes_directly``)
 KEPT = "kept by Nova"                # it is no record that Nova keeps itself (``Hub.kept_record_refusal``: a member's, a definition's)
 MADE_BY_HAND = "made by hand"        # its type is not one that only a workflow makes
 OWN_RULE = "a view's own rule"       # a view is changed by who may edit the space it belongs to (``view_records.view_change_refusal``)
 REACH = "reach"                      # the record, or the place, is in their reach
+LIMIT = "limit"                      # they are on every limit on seeing at or above it (``nova/limits.py``)
+CHANGE_LIMIT = "limit on changing"   # they are on its own limit on changing it, for what changes it
 
 
 @dataclass(frozen=True)
 class Step:
     """One thing that was asked: which (``rule``), whether it held, and what it was asked of (``of``: for the list, what the list is
-    on; for reach, what the thing the record falls under is called, "space", never which one)."""
+    on; for reach, what the thing the record falls under is called, "space", never which one; for a limit, the record it is on, which
+    may be one whoever is told may not open: ``Hub.limits_told`` says which may be named to them). ``why``: for reach that did not
+    hold, by which rule (``Reach.kept_by``). ``act``: for the list, which act's it is."""
     rule: str
     ok: bool
     of: str = ""
+    why: str = ""
+    act: str = ""
 
 
 @dataclass(frozen=True)
@@ -102,39 +112,55 @@ class PermissionsMixin:
         """Those of ``recs`` the member may take ``action`` on, by ``Type/id``: :meth:`may` for a page of them, with the lists asked
         once for all the records the same ones hold for."""
         reach, asked, out = reach or self._reach_now(member), {}, set()
+        reach.ahead(recs)
         for rec in recs:
             t = rec["resourceType"]
             key = (t, self.lists_for(t, rec, reach), schema.ref_of(rec.get("space")) if t == self.view_type() else None,   # (a view goes by its space)
                    permission_lines.is_standard(rec))
             if key not in asked:
                 asked[key] = all(s.ok for s in self._by_list(member, action, t, rec, True, reach))
-            if asked[key] and not reach.keeps_from(rec):
+            if asked[key] and not reach.keeps_from(rec) and not (action in CHANGES and reach.change_kept_from(rec)):
                 out.add(f"{t}/{rec['id']}")
         return out
 
     def _asked(self, member: dict, action: str, rtype: str, where, reach, by_hand: bool) -> Iterator[Step]:
         reach = (reach or self._reach_now(member)) if where is not None else None
         yield from self._by_list(member, action, rtype, where, by_hand, reach)
-        if where is not None:
-            kept = reach.keeps_from(where)
-            yield Step(REACH, not kept, self._scope_label(about(where)[0]) if kept else "")
+        if where is None:
+            return
+        kept = reach.kept_by(where) or ""
+        shut = kept if kept != LIMIT else ""
+        yield Step(REACH, not shut, self._scope_label(about(where)[0]) if shut else "", shut)
+        for ref, on in reach.limits_on(where):   # (each by itself, for whoever asks why: the first they are not on stops them)
+            yield Step(LIMIT, on, ref)
+        if action in CHANGES and (on := reach.on_change_limit(where)) is not None:
+            yield Step(CHANGE_LIMIT, on, where if isinstance(where, str) else f"{where['resourceType']}/{where['id']}")
 
     def _by_list(self, member: dict, action: str, rtype: str, where, by_hand: bool, reach) -> Iterator[Step]:
         """What is asked of the member and the lists: the same for every record of a type that the same lists hold for. A change to a
         view is asked of its own rule in place of them (``Hub.may_change_view``)."""
         if action not in ACTIONS:
             raise ValueError(f"{action!r} is not an action on records ({', '.join(ACTIONS)})")
-        if action not in READS and rtype == self.view_type():
-            yield Step(OWN_RULE, self.may_change_view(member, action, where))
-        else:
-            yield from self.on_lists(member, action, rtype, [self.lists_for(rtype, where, reach)] if where is not None else self.lists_anywhere(rtype), by_hand)
-            if action in ("edit", "move", "delete"):
-                yield Step(KEPT, not permission_lines.is_standard(where))
+        every = [self.lists_for(rtype, where, reach)] if where is not None else self.lists_anywhere(rtype)
+        if action == "limit":
+            yield from self.on_lists(member, action, rtype, every)
+        for act in ALSO.get(action, (action,)):
+            if act not in READS and rtype == self.view_type():
+                yield Step(OWN_RULE, self.may_change_view(member, act, where))
+            else:
+                yield from self.on_lists(member, act, rtype, every, by_hand)
+                if act in ("edit", "move", "delete") and permission_lines.is_standard(where):   # (what its type says of it is asked above)
+                    yield Step(KEPT, False)
 
     def on_lists(self, member: dict, action: str, rtype: str, every: list[str], by_hand: bool = True) -> Iterator[Step]:
         """Whether one of these lists (as the lists name themselves) lets them, and what is asked beside it."""
-        lists = next((x for x in every if self.can(member, relation_in(self, action, x), x)), None)
-        yield Step(LIST, lists is not None, lists or every[0])
+        lists = next((x for x in every if self.can(member, relation_in(self, action, x, rtype), x)), None)
+        by_view = action == "comment" and relation_in(self, action, lists or every[0], rtype) == LINE_RELATIONS["view"]
+        yield Step(LIST, lists is not None, lists or every[0], act="view" if by_view else action)
+        if action == "limit":
+            yield Step(PERSON, member.get("kind") == "person" and not acting.is_model(member))
+            yield Step(KEPT, not self.never_limited(self.record_type(rtype)))
+            return
         if by_hand and action not in READS:
             yield Step(BY_HAND, self.writes_directly(member))
         if action == "edit":   # (a member's has fields people fill)
@@ -235,7 +261,7 @@ class PermissionsMixin:
     def may_everywhere(self, member: dict, action: str, rtype: str) -> bool:
         """Whether every specification in use lets them (``lists_anywhere``), and not one of them: a record of the type need not be looked at.
         A view always is: who changes it goes by the space it is of (``Hub.may_change_view``)."""
-        return rtype != self.view_type() and bool(self.may(member, action, rtype)) and all(self.can(member, relation_in(self, action, x), x) for x in self.lists_anywhere(rtype))
+        return rtype != self.view_type() and bool(self.may(member, action, rtype)) and all(self.can(member, relation_in(self, action, x, rtype), x) for x in self.lists_anywhere(rtype))
 
     def may_create(self, member: dict, rtype: str, at=None) -> bool:
         """Whether the member may make a record of the type by hand, so a page offers New for it and MCP a create
@@ -271,7 +297,7 @@ class PermissionsMixin:
         rtype, rec = about(what)
         where = rec if rec is not None else at
         every = [self.lists_for(rtype, where)] if where is not None else self.lists_anywhere(rtype)
-        if any(self.can(member, relation_in(self, action, x), x) for x in every):
+        if any(self.can(member, relation_in(self, action, x, rtype), x) for x in every):
             return
         lists, usual = every[0], self.lists_for(rtype)
         if lists != usual and self.closed_type(member, rtype):
@@ -279,7 +305,7 @@ class PermissionsMixin:
         elif lists != usual and self.reach(member).keeps_from(where):
             ref = where if isinstance(where, str) else f"{where['resourceType']}/{where.get('id') or ''}"
             self._deny_reach(member, ref, rtype, next(iter(reachmod.plan_of(self).falls.get(rtype) or ()), ""), words)
-        self.require(member, relation_in(self, action, lists), lists, words)
+        self.require(member, relation_in(self, action, lists, rtype), lists, words)
 
     def require_writer(self, member: dict, what, words: str, *, run_id: str | None = None, action: str = "edit", at=None) -> None:
         """They may change ``what`` (a record, its ``Type/id`` or a type, as :meth:`may` has it), by the list for ``action`` (Create, for

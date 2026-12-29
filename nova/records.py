@@ -152,6 +152,9 @@ class LocalRecordStore:
         # and this: what a record's row keeps for scopes (nova/reach.py ``columns``): its scope ref and, for a scope
         # record, its members and whether it is limited; nothing for a record of a type that has no scope
         self.scope_fn = lambda rec, strict=False: {}
+        # and this: what a new record's row says of the limits it comes under (nova/limits.py ``of_new``); a write leaves it as it is, and
+        # a move marks it anew (``Hub._limits_follow``)
+        self.limit_fn = lambda rec: {}
         # and this: the person a record names in the field its type says is its assignee (nova/assignees.py), or None
         self.assignee_fn = lambda rec: None
         # and this: the record type ids a module renamed, each with the id it has now (``Hub.type_renames``): a record
@@ -231,7 +234,7 @@ class LocalRecordStore:
         return rec, {"_id": f"{rtype}/{rec['id']}", "type": rtype, "id": rec["id"],
                      "key": rec["meta"].get("key"), "kn": kn, **({"workflow": workflow} if workflow else {}),
                      **({"assignee": assignee} if assignee else {}), **({"reporter": reporter} if reporter else {}),
-                     **self._numbered(rtype, rec), **self.scope_fn(rec), **self._by_model(),
+                     **self._numbered(rtype, rec), **self.scope_fn(rec), **self.limit_fn(rec), **self._by_model(),
                      "subject": self.subject_fn(rec), "data": rec, "version": version,
                      "updated_at": stamped(), **self._indexed(rec)}
 

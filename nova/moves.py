@@ -134,7 +134,8 @@ class MovesMixin:
                 return self._who_words("delete", self.lists_or_none(rt.id, rec), f"putting {schema.with_article(label)} aside")
         elif not self.listed(actor, "move", rec):
             return self._who_words("move", self.lists_or_none(rt.id, rec), f"moving {schema.with_article(label)}")
-        why = (self.only_by_refusal(actor, rt, t, rec) if actor.get("kind") != "automation" else None) or self.setup_record_refusal(actor, rt, ref, t)
+        why = (self.only_by_refusal(actor, rt, t, rec) or self.change_limit_refusal(actor, rec, f"move this {label}", reach=self._reach_now(actor))
+               if actor.get("kind") != "automation" else None) or self.setup_record_refusal(actor, rt, ref, t)
         if why:
             return why
         # a way out of its workflow with the same two ends: its gates are this move's too

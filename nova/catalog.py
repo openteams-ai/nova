@@ -2871,6 +2871,7 @@ class CatalogMixin:
             self.db.set_setting("records_scoped", reachmod.plan_stamp(self))
         elif any(x.part_of for x in kinds):
             self.records.give_scopes(types={did, *self.family(did)})
+        self._limits_ready()   # and what they say of the limits above them, where the type says otherwise what they are kept under
 
     def withdraw(self, actor: dict, kind: str, did: str, version: int, reason: str = "") -> None:
         self._withdraw(kind, actor, did, version, reason)

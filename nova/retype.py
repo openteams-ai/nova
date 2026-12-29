@@ -305,6 +305,9 @@ class RetypeMixin:
         # that is not there reads as open
         for row in db.records.find({"scope": rx}, fields=["scope"]):
             db.records.set(row["_id"], {"scope": exact(row["scope"])})
+        # and the limits it is under (``nova/limits.py``), on the renamed records and on what is under them
+        for row in db.records.find({"$or": [{"limit": inside}, {"limit_above": rx}]}, fields=["limit", "limit_above"]):
+            db.records.set(row["_id"], {k: anywhere(row[k]) for k in ("limit", "limit_above") if row.get(k)})
         # indexes and notes, kept by ref (or by a ref inside their id)
         for coll, fields in (("links", ("from_ref", "to_ref")), ("mention_names", ("from_ref",)), ("mentions", ("ref",)),
                              ("follows", ("ref",)), ("space_lists", ("space", "ref", "section")), ("office_drafts", ("ref",)), ("file_comments", ("ref",)), ("office_replies", ("ref",)),

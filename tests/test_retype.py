@@ -274,3 +274,26 @@ def test_the_comments_a_file_has_sent_stay_sent_under_the_new_type(old_hub, modu
     new = f"Beta/{old_hub.alpha[0]['id']}"
     assert old_hub.db.file_comments.get(f"{new}|file|abc")["ref"] == new
     assert not old_hub.db.file_comments.get(f"{ref}|file|abc")
+
+
+def test_a_limit_on_a_record_holds_for_it_and_what_is_under_it_under_its_new_type(old_hub, modules_dir):  # noqa: F811
+    """What is beside a record says which limit it is under by a ref (#682): by the new one after the upgrade."""
+    h, first = old_hub, old_hub.alpha[0]["id"]
+    tag = 'id = "Tag"\nlabel = "Tag"\nplural = "Tags"\nkey = "TG"\nscheme = "alpha-data"\nextends = "Record"\ntitle = "{name}"\nowner = ["Alpha", "Tag"]\n' \
+          '[[field]]\nname = "name"\nrequired = true\n'
+    h.approve(M(h, "kai"), "type", "Tag", h.propose("type", M(h, "lee"), tag)["version"])
+    made = lambda name, at: f"Tag/{h.create_record(M(h, 'lee'), 'Tag', {'name': name, 'owned_by': {'reference': at}})['id']}"   # noqa: E731
+    under = made("Under the first", f"Alpha/{first}")
+    low = made("Under that", under)
+    own = made("With a limit of its own", under)
+    h.write_limit(M(h, "lee"), f"Alpha/{first}", "see", ["lee"], [])
+    h.write_limit(M(h, "lee"), own, "see", ["lee", "kai"], [])
+    assert h.kept_from(M(h, "kai"), f"Alpha/{first}") and len(h.search_records(M(h, "kai"), "Alpha")) == 2
+    seen, was = [], type(h)._limits_ready
+    marks = lambda: [(h.db.records.get(low) or {}).get("limit"), (h.db.records.get(own) or {}).get("limit_above")]   # noqa: E731
+    with pytest.MonkeyPatch.context() as mp:   # as the rename leaves them, before anything is worked out anew
+        mp.setattr(type(h), "_limits_ready", lambda self: (seen.append(marks()), was(self))[1])
+        upgrade(h, modules_dir)
+    assert seen and seen[-1] == marks() == [f"Beta/{first}", [f"Beta/{first}"]] and h.db.records.get(f"Beta/{first}")["limit"] == f"Beta/{first}" and h.limit_marks_problems() == []
+    assert h.kept_from(M(h, "kai"), f"Beta/{first}") and h.kept_from(M(h, "kai"), f"Alpha/{first}") and not h.kept_from(M(h, "lee"), f"Beta/{first}")
+    assert len(h.search_records(M(h, "kai"), "Beta")) == 2 and len(h.search_records(M(h, "lee"), "Beta")) == 3 and h.search_records(M(h, "kai"), "Tag") == []

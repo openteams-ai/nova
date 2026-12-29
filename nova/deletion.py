@@ -197,6 +197,8 @@ class DeletionMixin:
         if not is_view_type(rt) and not self.listed(member, "delete", rec):   # (a view: ``_check_deletable`` says why)
             return _sentence(self._who_words("delete", self.lists_or_none(rt.id, rec),
                                              f"deleting {schema.with_article(schema.mid_sentence(rt.label))}"))
+        if why := self.change_limit_refusal(member, rec, f"delete this {self._label_of(rt.id)}"):
+            return why
         if self.is_gone(rec, rt):
             return "It was deleted already."
         if not (rt.lifecycle or {}).get("gone"):
@@ -275,6 +277,7 @@ class DeletionMixin:
         if not is_view_type(rt):   # (a view's own answer is asked once it is read: its space, or the lists)
             self.require_writer(member, ref, f"delete {self.records_words(rtype)}", action="delete")
         rec = self.read_record(member, ref, raw=True)
+        self._check_reach_before(member, rt, ref, rec)   # (a limit on who may change it)
         rt = self.type_for(rt, rec)
         if self.is_gone(rec, rt):
             raise Invalid("It was deleted already.")
@@ -417,6 +420,8 @@ class DeletionMixin:
             return "Its kind of record belongs to a module that was removed: install the module again first."
         if rec is None or not self.is_gone(rec, rt):
             return "It is not deleted."
+        if why := self.change_limit_refusal(member, rec, f"restore this {self._label_of(rt.id)}"):
+            return why
         try:
             self._check_restorable(member, rt, rec)
         except HubError as exc:
@@ -456,7 +461,7 @@ class DeletionMixin:
             raise Denied("only an organization owner or a policy owner restores a deleted record")
         why = " ".join(str(why or "").split())[:self.DELETE_WHY_MAX]
         rt = self._type(rtype)
-        self.read_record(member, ref, raw=True)   # refused as opening it is
+        self._check_reach_before(member, rt, ref, self.read_record(member, ref, raw=True))   # refused as opening it is, and as changing it
         with self.db:
             rec = self.records.read(rtype, rid)
             if not rec:

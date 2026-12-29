@@ -311,6 +311,7 @@ class KeptMemo:
         self.reach = reach
         self.sees_all = reach.sees_all
         self.follows = reach.follows
+        self.limited_somewhere = reach.limited_somewhere
         self._asked: dict[str, bool] = {}
 
     def keeps_from(self, ref) -> bool:
@@ -326,13 +327,15 @@ def _memo(hub, member, reach) -> KeptMemo:
     return reach if isinstance(reach, KeptMemo) else KeptMemo(reach)
 
 
-def refs_named(hub, value) -> list[str]:
+def refs_named(hub, value, limited: bool | None = None) -> list[str]:
     """Every record of a type that falls under a scope named anywhere in ``value`` (a string, or lists and objects of
     them, their keys too): a whole reference (``Type/e8e5``, or a ``{"reference": ...}``) or one inside a
     sentence ("Made it Type/e8e5."). A type that falls under no scope is never out of anyone's reach, so it is not
-    looked for (no lookup of types is made per word). In the order first named."""
+    looked for (no lookup of types is made per word), unless anything here is limited (``limited``, where the caller knows): a record of
+    any type may be. In the order first named."""
+    from . import limits
     from .reach import plan_of
-    scoped = plan_of(hub).scoped
+    scoped = hub.record_types_for_reading() if (limits.in_use(hub) if limited is None else limited) else plan_of(hub).scoped
     was = {old for old, new in hub.type_renames().items() if new in scoped} if scoped else ()   # what is history says the name it had
     out: dict[str, None] = {}
     if not scoped:
@@ -365,7 +368,7 @@ def names_kept(hub, member: dict | None, value, reach=None) -> bool:
     reach = _memo(hub, member, reach)
     if reach.sees_all:
         return False
-    return any(reach.keeps_from(ref) for ref in refs_named(hub, value))
+    return any(reach.keeps_from(ref) for ref in refs_named(hub, value, reach.limited_somewhere()))
 
 
 def without_kept(hub, member: dict | None, value, reach=None):
@@ -397,7 +400,9 @@ def scope_word(hub, member: dict | None, ref: str | None, reach=None) -> str:
 
 def reach_note(hub, member: dict | None, ref: str | None) -> str:
     """The line shown in place of a record's content when it is out of the member's reach (no name of the scope)."""
-    word = scope_word(hub, member, ref)
+    if (reach := hub.reach(member)).kept_by(ref) == "limit":
+        return "You may not open the record this is about"
+    word = scope_word(hub, member, ref, reach)
     return f"You are not a member of this {word}" if word else "You are not a member of the scope this is in"
 
 

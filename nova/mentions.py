@@ -152,7 +152,7 @@ class Mentions:
         self.hub.require_listed(member, "view", ref, "read this record")
         reach = self.hub.reach(member)
         t = ref.partition("/")[0]
-        if not reach.sees_all and t in reach.plan.scoped and not reach._all_of(t):
+        if reach.hides(t):
             if self.hub.db.records.get(ref) is None or reach.keeps_from(ref):
                 raise Denied(self.hub.out_of_reach_words(member, t, "mention anyone on it"))
         q = (q or "").casefold()

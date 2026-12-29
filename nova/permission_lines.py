@@ -43,6 +43,7 @@ ACTS = ("view", "create", "edit", "move", "comment", "delete", "limit")
 SHOWN = ACTS[:-1]   # what its page shows and a line says: nobody limits a record yet, and a line that does not say who may goes by :func:`standard`'s rule
 USUAL = "usual_permission_specification"   # the setting that says :func:`usual`
 AS_VIEW = "view"    # said of comments: whoever may view
+SPACES_LIMIT = "edit"   # who may limit a space, by Standard: whoever may edit it. Any other type's list has nobody on it until somebody is put there
 NOBODY = "scheme:no lists"   # what holds for a type that is not named: no id of a scheme has a space in it, so nobody is ever on it
 MADE = "What the organization's record types and access lists say: nobody may do more, or less, than before"
 KEPT = "Kept in step with the organization's record types and access lists"
@@ -237,13 +238,14 @@ def others(hub) -> dict[str, dict[str, str]]:
     return hub._worked_out(("permission specifications",), work)
 
 
-def relation_in(hub, act: str, lists: str) -> str:
-    """Under which relation the authorizer has the list for ``act`` among ``lists`` (``scheme:<id>``). Whoever may view may comment, by the access
-    lists and by a line that says so; another line has a list of its own for it."""
-    if act == "comment":
-        of = hub._worked_out(("comment lists",), lambda: {f"scheme:{sid}" for sid, (_, line) in named_lists(hub).items() if line.get("comment", AS_VIEW) != AS_VIEW})
-        return LINE_RELATIONS["comment" if lists in of else "view"]
-    return LINE_RELATIONS[act]
+def relation_in(hub, act: str, lists: str, rtype: str) -> str:
+    """Under which relation the authorizer has the list for ``act`` on records of the type ``rtype``, among ``lists`` (``scheme:<id>``): its own,
+    or that of the list which the line names in a word. A line that says nothing of it, and the access lists, let whoever may view comment,
+    whoever may edit a space limit it, and nobody limit anything else."""
+    said = hub._worked_out(("lists said in a word",), lambda: {
+        f"scheme:{sid}": {a: line[a] for a in ("comment", "limit") if a in line} for sid, (_, line) in named_lists(hub).items()})
+    word = said.get(lists, {}).get(act, AS_VIEW if act == "comment" else SPACES_LIMIT if act == "limit" and rtype in space_types(hub) else act)
+    return LINE_RELATIONS[word if isinstance(word, str) else act]
 
 
 def _own(ref: str, lines: list[dict]) -> dict[str, str]:
@@ -312,7 +314,7 @@ def line_for(named_: dict[str, str], rt) -> str:
 def standard(hub) -> list[dict]:
     """The lines of Standard as the types and the lists are now: one for each scheme, with the types that name it and no kind that would follow
     the type above it anyway. Spaces have a line of their own: whoever may edit one may limit who is in it."""
-    types, groups = hub.record_types_for_reading(), {rel: {} for rel in SCHEME_RELATIONS.values()}
+    types, groups = hub.record_types_for_reading(), {rel: {} for rel in LINE_RELATIONS.values()}
     for obj, rel, sub in hub.authz.read():
         if rel in groups and obj.startswith("scheme:") and sub.startswith("group:"):
             groups[rel].setdefault(obj[7:], set()).add(sub[6:].partition("#")[0])
@@ -323,7 +325,7 @@ def standard(hub) -> list[dict]:
         if at != next((where[a] for a in types[t].ancestors if a in where), None):
             lines.setdefault(at, []).append(t)
     return [{"types": sorted(ts), "lists": sid, **{a: sorted(groups[r].get(sid, ())) for a, r in SCHEME_RELATIONS.items()},
-             "comment": "view", "limit": "edit" if space else []} for (sid, space), ts in sorted(lines.items())]
+             "comment": "view", "limit": SPACES_LIMIT if space else sorted(groups[LINE_RELATIONS["limit"]].get(sid, ()))} for (sid, space), ts in sorted(lines.items())]
 
 
 def _others_than_now(hub, lines: list[dict]) -> list[str]:
@@ -403,7 +405,7 @@ def counts_whole(move):
 def _keep_lists(hub) -> None:
     """The lists of every other specification are, with the authorizer, what its lines say now: where who is on one is asked. Those of a line
     that is no longer there are taken away."""
-    for kept in ("permission specifications", "comment lists"):
+    for kept in ("permission specifications", "lists said in a word"):
         hub._defs.pop((kept,), None)
     if not others(hub):
         return

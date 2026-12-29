@@ -172,7 +172,7 @@ def test_two_who_change_one_at_once_do_not_undo_each_other(places):  # noqa: F81
 # ------------------------------------------------------------------------------------------------ approving one
 def may_now(h, records: list[str]) -> set[tuple]:
     return {(m["id"], a, r.partition("/")[0]) for m in h.members() if m["status"] == "active" and m["kind"] != "automation"
-            for a in ALL for r in records if h.can(m, lines.relation_in(h, a, x := h.lists_for(r.partition("/")[0], r)), x)}
+            for a in ALL for r in records if h.can(m, lines.relation_in(h, a, x := h.lists_for(r.partition("/")[0], r), r.partition("/")[0]), x)}
 
 
 def test_who_gains_and_who_loses_is_what_then_holds_and_nothing_does_before(two):  # noqa: F811

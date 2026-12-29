@@ -1900,6 +1900,9 @@ workflow are two fields of one record, and a record moved to another client take
 
 ### Access scoped to a record's members
 
+(A single record is limited to some people without any of this: see *Who may see or change one record: a limit* in
+[customizing.md](customizing.md). A record has to pass both.)
+
 Reading a type is all-or-nothing by its scheme's View list. A second question is often "is this *your* client?". A type that lists
 its **members** is a **scope**; a type under it (and its parts) is seen only by those members. It is the inverse of a
 subject's directive (who is kept out): here the record names who is let in. It only narrows: reading still needs the

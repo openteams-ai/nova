@@ -832,6 +832,26 @@ A person must still be allowed to view the scheme; being a member only narrows. 
 told so if they open a record by its address, and finds nothing of it in lists, searches or counts. Without
 `restricted`, every client is limited to its people. See *Access scoped to a record's members* in `docs/overlays.md`.
 
+### Who may see or change one record: a limit
+
+Any record can be limited to some people and groups, with nothing written in its type:
+
+- **Who may see it.** The limit holds for the record and for everything under it, at every level: what it owns, what sits under it in
+  its tree and what is kept in it. Where several limits are one above the other, a person has to be on each of them.
+- **Who may change it.** That holds for the record alone, not for what is under it. Whoever may see it still opens it and comments on it.
+
+A limit only narrows. Being on one gives nobody what the permission specification does not, and a policy owner who is not on it does not
+see the record either. For somebody who is kept out the record isn't there: it is in no list, number or search.
+
+Who may limit records of a type is on the **Limit** list of its access. It starts empty, for everything but spaces: whoever may edit
+a space may limit it. A person on the list also has to be able to open and change the record. Only a person sets a limit: no agent, chat
+or workflow does. It has to name somebody who can sign in, and whoever sets it stays on it. Nothing in Setup can be limited, nor what Nova
+keeps itself.
+
+Setting a limit makes no new version, and a signature on the record still holds. The record's History says who set it, for whom and why. A
+record that is moved keeps its own limit, leaves the ones above its old place and comes under those above the new one. When nobody left
+on a limit can sign in, the organization's owner can put a person on it, with a reason, and the policy owners are told.
+
 ### A kind of another type
 
 `extends` can also name a type of the Nova install: a module's or your own. The type is then a kind of that one

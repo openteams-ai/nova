@@ -112,6 +112,8 @@ from .where_used import WhereUsedMixin
 from .access_edit import AccessEditMixin
 from .space_choice import SpaceChoiceMixin
 from .leaveout import LeaveOutMixin
+from . import limits as limitsmod
+from .limits import LimitsMixin
 from .models import default_model
 from .records import LocalRecordStore, RecordStore, new_id
 from .anchors import SetupError
@@ -400,7 +402,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
           RetypeMixin, HandOverMixin, TypeHandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, ViewRecordsMixin, ViewFilesMixin, AccessEditMixin, SpaceChoiceMixin,
           DeletionMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, PullBackMixin, AssigneesMixin, AgentDraftsMixin, ReportersMixin, UnderMixin, SpaceListsMixin, ShippedRecordsMixin,
           upgrades.UpgradesMixin, PackageHistoryMixin, SetupSpaceMixin, DefinitionRecordsMixin, DefinitionDraftsMixin, BackToDefaultMixin, WhereUsedMixin,
-          SetupFlowMixin, PermissionsMixin):
+          SetupFlowMixin, PermissionsMixin, LimitsMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None, database: Store | None = None):
@@ -2009,6 +2011,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     upd = self.records.update(ft, fid, fixed)
                     if ort is not None:
                         self._write_version(ort, upd, actor, None)
+            self._limits_carried(ref, old_row, new_ref)
             self._keys.pop(ref, None)  # the ref is gone: the new record has its key under its own
             self._repoint_hand_links(ref, new_ref)
             self.db.links.delete({"from_ref": ref})
@@ -2704,6 +2707,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.records.number_fn = self._numbered
         if hasattr(self.records, "scope_fn"):
             self.records.scope_fn = self._scope_columns
+            self.records.limit_fn = partial(limitsmod.of_new, self)
         if hasattr(self.records, "assignee_fn"):
             self.records.assignee_fn = self.named_assignee
         self._indexed_types: dict[str, str] = {}
@@ -2801,6 +2805,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._reporters_ready()
         if not hasattr(self.records, "give_scopes"):
             return
+        self._limits_ready()
         stamp = reachmod.plan_stamp(self)
         if (self.db.get_setting("records_scoped") or "") == stamp:
             return
@@ -7302,24 +7307,50 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             "relation": "member", "what": what, "scope": (scope or "").partition("/")[0]}))
         raise Denied(f"{who} may not {words}")
 
-    def _check_reach_before(self, member: dict, rt: schema.RecordType, ref: str, before: dict) -> None:
-        """A person or an agent changes only a record they reach: a person cannot write what they cannot see."""
+    def _check_reach_before(self, member: dict, rt: schema.RecordType, ref: str, before: dict, *, comments: bool = False) -> None:
+        """A person or an agent changes only a record they reach: a person cannot write what they cannot see; nor one with a limit on changing
+        it that they are not on (``comments``: they only comment, which that says nothing of)."""
         reach = self.reach(member)
         if reach.keeps_from(before):
             self._refuse_reach(member, ref, rt.id, reach.scope_of(before), f"change {schema.mid_sentence(rt.label)} records",
-                               f"change this {schema.mid_sentence(rt.label)}: not a member of the {self._scope_label(rt.id)}"
-                               f"{', or it does not let them' if reach.differs(rt.id) else ''}.")
+                               f"change this {schema.mid_sentence(rt.label)}: {self._why_out_of_reach(reach, rt.id)}.")
+        if not comments and reach.change_kept_from(before):
+            self._refuse_change(member, ref, f"change this {schema.mid_sentence(rt.label)}")
+
+    def _refuse_change(self, member: dict, ref: str, words: str) -> None:
+        """A write that a limit on changing the record refuses (``nova/limits.py``), of someone who may open it."""
+        self.db.surviving(lambda: self.track.append(member, "access.denied", ref, data={"relation": "limit", "what": words}))
+        raise Denied(self._limited_words(member, words))
+
+    @staticmethod
+    def _limited_words(member: dict, words: str) -> str:
+        return f"{member.get('name') or member.get('id')} may not {words}: who may change it is limited to some people."
+
+    def change_limit_refusal(self, member: dict, rec: dict, words: str = "", *, reach=None) -> str | None:
+        """Why ``member`` may not change the record, or do ``words`` to it, by the limit on changing it (``nova/limits.py``), or None."""
+        if not (reach or self.reach(member)).change_kept_from(rec):
+            return None
+        return self._limited_words(member, words or f"change this {self._label_of(rec['resourceType'])}")
+
+    def _why_out_of_reach(self, reach, rtype: str) -> str:
+        """Why something of the type is out of someone's reach, as a refusal goes on about them. It is said of the type, and is the same whichever
+        it is, so that it tells nobody whether a record is there, or which of these keeps it from them."""
+        scoped, scope = rtype in reachmod.plan_of(self).scoped, self._scope_label(rtype)
+        words = [*([f"not a member of the {scope}"] if scoped else []), *(["it does not let them"] if reach.differs(rtype) else []),
+                 *(["it is limited to other people"] if reach.limited_somewhere() else [])]
+        return ", or ".join(words) or f"not a member of the {scope}"
 
     def _check_reach_after(self, member: dict, rt: schema.RecordType, ref: str, before: dict, after: dict) -> None:
-        """A record moved to another scope needs reach to both: the one it left (asked before) and the one it enters. Into a space that
-        follows another permission specification, it needs the Create list there too (``_check_create_there``)."""
-        if rt.id not in reachmod.plan_of(self).scoped:
-            return
-        now = None if rt.members else self._shut_to(member, rt, {"resourceType": rt.id, **after})
-        if now and now not in (self.reach(member).scope_of(before), rt.owner and schema.ref_of(schema.first(before, rt.owner["path"]))):
+        """A record moved to another scope needs reach to both: the one it left (asked before) and the one it enters; so does one put under
+        another record, whose limits it comes under. Into a space that follows another permission specification, it needs the Create list
+        there too (``_check_create_there``)."""
+        now, reach = self._shut_to(member, rt, {"resourceType": rt.id, **after}), self.reach(member)
+        if now and now not in (reach.scope_of(before), *limitsmod.named_above(self, {"resourceType": rt.id, **before})):
             self._refuse_reach(member, ref, rt.id, now, f"move {schema.mid_sentence(rt.label)} records",
+                               f"move this {schema.mid_sentence(rt.label)} there: {self._why_out_of_reach(reach, rt.id)}." if reach.limited_somewhere() else
                                f"move this {schema.mid_sentence(rt.label)} to another {self._scope_label(rt.id)}: not a member of it.")
-        self._check_create_there(member, rt, ref, before, after)
+        if rt.id in reachmod.plan_of(self).scoped:
+            self._check_create_there(member, rt, ref, before, after)
 
     def _check_create_there(self, member: dict, rt: schema.RecordType, ref: str, before: dict, after: dict) -> None:
         """A record that comes into a space where other permission lines hold is new to it: whoever moves it is on the Create list there, for
@@ -7337,27 +7368,32 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                f"move this {schema.mid_sentence(rt.label)} into this {scope}: it holds something they may not add there.")
 
     def _shut_to(self, member: dict, rt: schema.RecordType, rec: dict) -> str | None:
-        """What keeps ``member`` from keeping ``rec`` where it says: the scope it would fall under, when it is out of their reach, or an
-        owner that is not there, of a type they do not reach all of. The write is refused in the same words for both, so that it does not
-        say which ids exist (as ``reached_record`` does for the record itself)."""
+        """What keeps ``member`` from keeping ``rec`` where it says: the scope it would fall under, when it is out of their reach, a record
+        it would be under that a limit keeps from them, or an owner that is not there, of a type they do not reach all of. The write is
+        refused in the same words for each, so that it does not say which ids exist (as ``reached_record`` does for the record itself)."""
         reach = self.reach(member)
         if reach.sees_all:
             return None
-        if scope := reach.scope_of(rec):
-            return None if reach.reaches(scope) else scope
-        owner = rt.owner and schema.ref_of(schema.first(rec, rt.owner["path"])) or ""
-        t = owner.partition("/")[0]
-        hidden = t in reachmod.plan_of(self).scoped and not reach._all_of(t)
-        return owner if hidden and self.resolve_record(owner)[1] is None else None
+        scope = None if rt.members else reach.scope_of(rec)
+        if scope and not reach.reaches(scope):
+            return scope
+        owner = rt.owner and schema.ref_of(schema.first(rec, rt.owner["path"]))
+        for up in limitsmod.named_above(self, {**rec, "resourceType": rt.id}):
+            there = self.resolve_record(up)[0]
+            if there is None and not scope and (reach.hides(up.partition("/")[0]) if up == owner and not rt.members else reach.limited_somewhere()):
+                return up
+            if there is not None and reach.limit_kept_from(there):
+                return up
+        return None
 
     def _check_reach_create(self, member: dict, rt: schema.RecordType, data: dict) -> None:
-        """A record is made in a scope the person is a member of (or holds an override role of): a person adds nothing
-        to what they cannot see."""
-        plan = reachmod.plan_of(self)
-        if rt.id not in plan.scoped or rt.members:
-            return
+        """A record is made in a scope the person is a member of (or holds an override role of), and under nothing that a limit keeps from
+        them: a person adds nothing to what they cannot see."""
         if scope := self._shut_to(member, rt, {"resourceType": rt.id, **data}):
+            reach = self.reach(member)
             self._refuse_reach(member, f"{rt.id}/", rt.id, scope, f"add {schema.mid_sentence(rt.label)} records",
+                               f"add {schema.with_article(schema.mid_sentence(rt.label))} there: {self._why_out_of_reach(reach, rt.id)}."
+                               if reach.limited_somewhere() else
                                f"add {schema.with_article(schema.mid_sentence(rt.label))} to {schema.with_article(self._scope_label(rt.id))} "
                                f"they are not a member of.")
 
@@ -7392,16 +7428,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def out_of_reach_words(self, member: dict, rtype: str, what: str) -> str:
         """Why the member may not do ``what`` to a record out of their reach. Where some spaces let them read the type and others do not, the
-        words are the same for a space they are not in, one that does not let them, and a record that is not there."""
-        scope = self._scope_label(rtype)
-        if self.reach(member).differs(rtype):
+        words are the same for a space they are not in, one that does not let them, and a record that is not there. And where anything
+        here is limited, for one that a limit keeps from them."""
+        scope, reach = self._scope_label(rtype), self.reach(member)
+        if reach.limited_somewhere():
+            why = [*([f"you are not a member of this {scope}"] if rtype in reachmod.plan_of(self).scoped else []),
+                   *(["it does not let you"] if reach.differs(rtype) else []), "it is limited to other people"]
+            return f"You may not {what}: {', or '.join(why)}. Ask someone who can open it."
+        if reach.differs(rtype):
             return f"You are not a member of this {scope}, or it does not let you {what}. Ask someone on the {scope}."
         return f"You are not a member of this {scope}, so you may not {what}. Ask someone on the {scope} to add you."
 
     def reached_record(self, member: dict, ref: str, what: str) -> dict | None:
         """The raw record a call that is not a read is about (a run started on it, a link made to it), or Denied as
         ``read_record`` refuses it when it is out of the member's reach. Where the type falls under a scope the member
-        does not reach everywhere, a record that is not there is refused the same way (the call must not say which
+        does not reach everywhere, or anything here is limited, a record that is not there is refused the same way (the call must not say which
         ids exist); elsewhere a missing record is None, for the caller to say so. Automation reaches all."""
         rtype, rid = ref.split("/", 1)
         rec = self.records.read(rtype, rid)
@@ -7410,7 +7451,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return rec
         reach = self.reach(member)
         plan = reachmod.plan_of(self)
-        if not reach.sees_all and rtype in plan.scoped and not reach._all_of(rtype):
+        if reach.hides(rtype):
             roots = plan.falls.get(rtype) or ()
             self._deny_reach(member, ref, rtype, roots[0] if roots else "", what)
         return None
@@ -7444,6 +7485,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Stored records as the member may see them, as ``face_of`` gives each: a list of them never tells of a draft their
         page does not show."""
         reach = self.reach(member)  # one for the lot: what it read of the scopes it asks of once
+        recs = list(recs)
+        reach.ahead(recs)
         return [visibility.redact(self, member, r, reach=reach) for r in self.as_shown(member, recs)]
 
     # ------------------------------------------------------------------ access scoped to a record's members (reach.py)
@@ -8485,6 +8528,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         # both ends are in the member's reach, and one that is missing is refused as one out of reach is: a link
         # or an unlink must not tell which records exist (nor what is linked to them)
         rec = self.reached_record(member, ref, f"{'link' if make else 'unlink'} this {self._label_of(rtype)}")
+        if rec is not None and self.reach(member).change_kept_from(rec):
+            self._refuse_change(member, ref, f"{'link' if make else 'unlink'} this {self._label_of(rtype)}")
         self._check_view_write(member, rt, rec, rec)
         x = rt.link(rel)
         if not x:
@@ -10860,7 +10905,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not before:
                 raise NotFound(f"there is no {ref}")
             rt = self.type_for(rt, before)  # the moves of the workflow this record follows
-            self._check_reach_before(member, rt, ref, before)  # a record out of reach is not written
+            self._check_reach_before(member, rt, ref, before, comments=_commented is not None)  # a record out of reach is not written
             self.refuse_deleted(before)
             before = self.put_in_setup(rt, before)   # one from before it was kept there: no change of whoever writes it now
             if _commented is not None:
@@ -11089,7 +11134,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _parts_follow_scope(self, rt: schema.RecordType, ref: str, before: dict, rec: dict) -> None:
         """A record that changed scope takes its parts with it, in the same transaction: a part's ``scope`` column is
-        its owner's, so each part (and each part of a part) is given the new one."""
+        its owner's, so each part (and each part of a part) is given the new one. So does one that comes under other limits."""
+        self._limits_follow(ref, before, rec)
         plan = reachmod.plan_of(self)
         if rt.id not in plan.scoped or rt.members:
             return
@@ -11926,6 +11972,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 return "a member's record is changed by whoever manages members"
         elif rt.abstract or not self.listed(member, "edit", rec, by_hand=not given):
             return f"{member['name']} may not write {self.records_words(rt.id)}"
+        if why := self.change_limit_refusal(member, rec, reach=self._reach_now(member)):
+            return why
         why = self.edit_lock_refusal(member, rt, rec, closed=closed) or self.edit_by_refusal(member, self.type_for(rt, rec), ref, rec)
         if why:
             return why
@@ -12352,6 +12400,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         moves = bool(kind and kind.get("moves_to") and rt.lifecycle)
         with self.db:  # read, check and write as one step, so a change in between cannot slip under the signature
             rec = self.read_record(member, ref, raw=True)
+            if not kind and self.reach(member).change_kept_from(rec):   # (who signs so is who may edit it: the list above)
+                self._refuse_change(member, ref, f"sign this {self._label_of(rtype)}")
             self.refuse_deleted(rec, "signed")
             rt = self.type_for(rt, rec)
             if seen is not None and seen != self._record_digest(rec):
@@ -12848,7 +12898,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         track_part["mac"] = self.track.seal("verified:" + canonical({k: x for k, x in track_part.items() if k != "mac"}))
         self.db.set_setting("track_verified", track_part)
         v["at"], v["full"] = track_part["at"], track_part["full"]
-        defs = self.definitions_problems() + (self.scope_problems() + self.definition_record_problems() if full else [])
+        defs = self.definitions_problems() + (self.scope_problems() + self.limit_marks_problems() + self.definition_record_problems() if full else [])
         return {**v, "ok": False, "problems": list(v.get("problems") or []) + defs} if defs else v
 
     def scope_problems(self) -> list[str]:

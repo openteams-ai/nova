@@ -51,6 +51,7 @@ type scheme
     define deleter: [member, group#member]
     define mover: [member, group#member]
     define commenter: [member, group#member]
+    define limiter: [member, group#member]
     define viewer: [member, group#member] or creator or editor or deleter or mover or commenter
 
 type workflow
@@ -75,8 +76,8 @@ IMPLIED = {
 
 # what a scheme's relations are, by the action on a record type that each one allows
 SCHEME_RELATIONS = {"view": "viewer", "create": "creator", "edit": "editor", "delete": "deleter", "move": "mover"}
-# and those of a line of a permission specification (``nova/permission_lines.py``), which may say apart who comments
-LINE_RELATIONS = {**SCHEME_RELATIONS, "comment": "commenter"}
+# and those of a line of a permission specification (``nova/permission_lines.py``), which may say apart who comments, and who limits a record
+LINE_RELATIONS = {**SCHEME_RELATIONS, "comment": "commenter", "limit": "limiter"}
 # what an older Nova stored: object type -> (its new name, {relation -> the relations it is written again as}). A
 # ``data_class``'s writer was every action on its records but viewing them; a reader only views. Read when a hub opens
 # (``rename_object_type``) and where an old track event names the tuples it wrote (``newer``); nothing else uses them.
