@@ -1517,7 +1517,15 @@ nova overlay upgrade --as dr-amara          # another puts it in force
 nova module plan dms                        # how the version that waits differs from the one in force
 nova module review --as rana dms
 nova module upgrade --as dr-amara dms
+
+nova upgrade                                # everything that waits, and who has reviewed it
+nova upgrade --as dr-amara                  # all of it in force together, or none of it
 ```
+
+`nova upgrade` takes the modules (each after those it builds on), then the overlay with its connectors, in one step. Each part is
+reviewed as when it is upgraded by itself, and one that is not reviewed yet holds all of them up: the command names it. The same is on
+the Modules page, under **Waiting to be put into force**. A module that is added and not installed is no part of it, nor is an older
+version, and both are named.
 
 The version's definitions, new and changed, come into force with the upgrade: the review of the version is their approval, so
 whoever reviews it reads what each changed one changes (`nova module plan`, the module's page, `nova overlay status`), in words:

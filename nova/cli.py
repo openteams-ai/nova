@@ -1273,10 +1273,41 @@ def cmd_overlay_review(args):
                   f"--alone \"<reason>\"")
 
 
+def cmd_upgrade(args):
+    """What waits to be put into force, or, with ``--as``, all of it put into force in one step (``Hub.upgrade_all_that_waits``)."""
+    hub = build_hub(args)
+    waits = hub.what_waits()
+    if not args.as_member:
+        for x in waits["parts"]:
+            print(f"{x['what']}: version {x['version']}, {x['have'] or 'none'} in force; "
+                  + (f"reviewed by {', '.join(x['reviewed_by'])}" if x["reviewed_by"] else "not reviewed yet"))
+            if x["kind"] == "module":
+                _say_other_publisher(hub, x["id"])
+        for why in waits["left"]:
+            print(f"no part of it: {why}")
+        print("A policy owner puts all of it into force together with `nova upgrade --as <them>`, once another has reviewed each."
+              if waits["parts"] else "There is nothing to upgrade.")
+        return
+    done = hub.upgrade_all_that_waits(_person(hub, args.as_member), _alone(hub, args), lock_out=args.lock_out)
+    for out in done["modules"]:
+        print(f"the {out['module']} module {out['version']} is in force.")
+        _say_unread(out.get("unread"))
+        _say_changed(out)
+        for p in out["proposed"]:
+            print(f"  proposed {p['kind']} {p['id']} v{p['version']}: another policy owner approves it")
+    _say_overlay_upgraded(hub, done)
+    for why in waits["left"]:
+        print(f"no part of it: {why}")
+    print(LIVE_HINT)
+
+
 def cmd_overlay_upgrade(args):
     _need_overlay(args)
     hub = build_hub(args)
-    done = hub.upgrade_overlay(_person(hub, args.as_member), _alone(hub, args), lock_out=args.lock_out)
+    _say_overlay_upgraded(hub, hub.upgrade_overlay(_person(hub, args.as_member), _alone(hub, args), lock_out=args.lock_out))
+
+
+def _say_overlay_upgraded(hub, done: dict) -> None:
     if done["overlay"]:
         _say_pack_upgraded(hub, done["overlay"])
     for out in done["connectors"]:
@@ -2007,6 +2038,13 @@ def main(argv=None):
                                                       "giving the reason (kept on the track)")
     _lock_out_option(p)
     p.set_defaults(fn=cmd_pack_upgrade)
+    p = sub.add_parser("upgrade", help="what waits to be put into force (modules, the overlay, its connectors); with --as, all of it "
+                                       "together, or not at all")
+    p.add_argument("--as", dest="as_member", help="the policy owner putting it into force; without: only listed")
+    p.add_argument("--alone", metavar="REASON", help="as the organization's owner, put it into force on your own review, "
+                                                      "giving the reason (kept on the track)")
+    _lock_out_option(p)
+    p.set_defaults(fn=cmd_upgrade)
     ov = sub.add_parser("overlay", help="the installed overlay and its modules: code and settings, under change "
                                         "control").add_subparsers(dest="sub", required=True)
     p = ov.add_parser("status", help="which overlay is in force, and whether its folder or a review waiting differs")

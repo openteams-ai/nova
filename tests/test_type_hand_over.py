@@ -490,6 +490,25 @@ def test_it_is_whole_whichever_of_its_transactions_is_lost(tmp_path, mods, monke
     assert h.module_version("tags") == "2" and h.db.records.count({"type": "Room"}) == 3 and not h.db.records.exists({"type": "Den"})
 
 
+def test_all_that_waits_is_upgraded_in_the_order_it_builds_on_and_nothing_twice(tmp_path, mods):
+    h = organization(tmp_path)
+    fill(h)
+    to_two(mods)
+    lee, kai = M(h, "lee"), M(h, "kai")
+    h.approve_module_code(kai, "rooms")
+    h.install_module(lee, "rooms")   # (after files, whose next version builds on the next one of it)
+    for mid, more in (("rooms", {"version": "2"}), ("files", {"requires": ["rooms>=2"]})):
+        at = mods / mid / "module.json"
+        said = json.loads(at.read_text())
+        at.write_text(json.dumps({**said, "module": {**said["module"], **more}}))
+    for mid in ("rooms", "files", "tags"):
+        h.approve_module_code(kai, mid)
+    assert [x["id"] for x in h.what_waits()["parts"]] == ["rooms", "files", "tags"]
+    out = h.upgrade_all_that_waits(lee)
+    assert [m["module"] for m in out["modules"]] == ["rooms", "files"]   # files took tags with it
+    assert [h.module_version(mid) for mid in ("rooms", "files", "tags")] == ["2", "2", "2"] and h.what_waits()["parts"] == []
+
+
 def test_refused_in_words_with_nothing_written(tmp_path, mods):
     h = organization(tmp_path)
     fill(h)

@@ -21,7 +21,9 @@ from __future__ import annotations
 
 import contextvars
 import functools
+import hashlib
 import threading
+from graphlib import TopologicalSorter
 
 from . import ids, remarks
 from .authz import LocalAuthorizer
@@ -50,6 +52,73 @@ def one_step(change):
 
 class UpgradesMixin:
     """Mixed into Hub: the definitions of an upgrade, in its transaction, and what it does to the records."""
+
+    # ------------------------------------------------------------------ all that waits, in one step
+    def what_waits(self) -> dict:
+        """The versions there are to put into force in place of those that are: ``{"parts": [{"kind": "module" | "overlay" | "connector",
+        "id", "what", "version", "have", "digest", "reviewed_by"}], "left": [why something that is there too is no part of it],
+        "seen": what stands for these very versions}``. The modules come first, each after those it builds on, for the overlay may
+        need them."""
+        from .hub import HubError
+        modules, left = {}, []
+        for mid in self.modules_waiting():
+            if mid not in self.installed_modules():
+                left.append(f"the {mid} module is added and not installed: it is installed by itself")
+            elif self.module_other_version(mid).get("older"):
+                left.append(f"the version of the {mid} module that waits is older than the one in force: it is put in by itself")
+            else:
+                modules[mid] = self.module_looked_at(mid)
+        order = TopologicalSorter({mid: sorted(set(m.requires) & modules.keys()) for mid, m in modules.items()}).static_order()
+        parts = [{"kind": "module", "id": mid, "what": f"the {mid} module", "version": str(m.version), "have": self.module_version(mid),
+                  "digest": m.digest, "reviewed_by": self.module_code_reviewers(mid, m)} for mid, m in ((x, modules[x]) for x in order)]
+        force = self._pack_in_force() or {}
+        try:
+            p = self.overlay_to_review(in_force=True).pack
+        except (HubError, ValueError, OSError) as exc:
+            p = None
+            if force:
+                left.append(f"the overlay and its connectors: {exc}")
+        if p is not None and not self._digest_ok(force.get("digest"), p):
+            parts.append({"kind": "overlay", "id": p.id, "what": "the overlay", "version": str(p.version), "have": force.get("version"),
+                          "digest": p.digest, "reviewed_by": self.pack_reviewers(p)})
+        named = {c.id for c in p.connectors} if p is not None else ()   # (one it no longer names goes with it)
+        for c in (x for x in self.connector_status() if x["id"] in named):
+            if c["changed"] and c.get("needs"):
+                left.append(self.connectors_wait({c["id"]: c["needs"]}))
+            elif c["changed"] and c.get("digest"):
+                parts.append({"kind": "connector", "id": c["id"], "what": f"the {c['id']} connector", "version": str(c["version"]),
+                              "have": c.get("in_force_version"), "digest": c["digest"], "reviewed_by": c["reviewed_by"]})
+        seen = hashlib.sha256("\n".join(f"{x['kind']} {x['id']} {x['digest']}" for x in parts).encode()).hexdigest()
+        return {"parts": parts, "left": left, "seen": seen}
+
+    def not_reviewed(self, actor: dict, parts: list[dict], alone: str = "") -> list[str]:
+        """Which of these ``actor`` may not put into force yet, in words: nobody else has reviewed them (``_review_alone``)."""
+        return [f"{x['what']}, version {x['version']}" for x in parts if self._review_alone(actor, x["reviewed_by"], alone) is None]
+
+    @one_step
+    def upgrade_all_that_waits(self, actor: dict, alone: str = "", seen: str = "") -> dict:
+        """Everything that waits is put into force: the modules, the overlay and its connectors, together or not at all. Each is
+        reviewed as when it is upgraded by itself, and is signed into the track by the person who starts this. ``seen``: what the page
+        showed (``what_waits``). Returns ``{"modules": [what each one's upgrade says], "overlay", "connectors", "waiting"}``, the last
+        three as ``Hub.upgrade_overlay`` has them."""
+        from .hub import Denied, Invalid
+        if actor.get("kind") != "person":
+            raise Denied("what waits is put into force by a person")
+        self.require(actor, "policy_owner", "organization:main", "upgrade everything that waits")
+        waits = self.what_waits()
+        if not waits["parts"]:
+            raise Invalid("; ".join(["there is nothing to upgrade", *waits["left"]]))
+        if seen and seen != waits["seen"]:
+            raise Invalid("what waits has changed since you opened the page: read it again before you sign")
+        if missing := self.not_reviewed(actor, waits["parts"], alone):
+            raise Denied(f"all of it is upgraded together, and another policy owner has not reviewed {'; '.join(missing)}")
+        modules = [self.upgrade_module(actor, x["id"], alone) for x in waits["parts"] if x["kind"] == "module"
+                   and (self.module_other_version(x["id"]) or {}).get("waits")]   # (one may have taken another with it)
+        rest = self.upgrade_overlay(actor, alone) if any(x["kind"] != "module" for x in waits["parts"]) else \
+            {"overlay": None, "connectors": [], "waiting": {}}
+        return {"modules": modules, **rest}
+
+    # ------------------------------------------------------------------ whole, or not at all
 
     # The records and runs an upgrade may write in its one transaction. MongoDB ends a transaction after 60 seconds; a record took
     # 8.5 ms (100 of them) to 12 ms (1,000), so this is a fifth of that, and pages wait no longer than those seconds.

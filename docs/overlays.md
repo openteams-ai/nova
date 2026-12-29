@@ -58,6 +58,8 @@ nova overlay review [<folder or name>] --as rana   # sign that you reviewed thes
 nova overlay upgrade --as dr-amara                  # another policy owner puts exactly those into force (the organization's
                                                     # owner may on their own review, with --alone "<reason>")
 nova overlay export /somewhere/<folder name>        # the copy in force, written out; `nova init --overlay` installs it
+nova upgrade                                        # everything that waits: the modules, the overlay and its connectors
+nova upgrade --as dr-amara                          # all of it into force together, or none of it
 ```
 
 A Nova that runs beside the command line takes up what this put into force at its next request, with no restart: the

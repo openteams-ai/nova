@@ -193,6 +193,7 @@ class RecordPages:
         R("GET", r"/modules", self.page_modules)
         R("POST", r"/modules", self.post_module)
         R("POST", r"/modules/add", self.post_module_package)
+        R("POST", r"/modules/upgrade", self.post_upgrade_waiting)
         R("GET", r"/modules/(?P<mid>[a-z][a-z0-9-]*)", self.page_module)
         R("POST", r"/modules/(?P<mid>[a-z][a-z0-9-]*)/(?P<verb>upgrade|remove|review-code|approve-removal|withdraw-removal|give-role|drop)", self.post_module_verb)
 
@@ -5925,7 +5926,7 @@ class RecordPages:
             warn += (f'<div class="card error" role="alert"><b>Workflows</b>: {e(hub.NAMES_NOT_GIVEN)}.<ul>'
                      + "".join(f"<li>{e(m)}</li>" for m in missing) + "</ul></div>")
         refused = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if error else ""
-        body = (refused + (self._upgrade_failed_html() if may else "") + warn + "<p class='muted'>A module adds groups, record types, workflows and views, and may add fields to "
+        body = (refused + (self._upgrade_failed_html() + self._what_waits_html(me) if may else "") + warn + "<p class='muted'>A module adds groups, record types, workflows and views, and may add fields to "
                 "types another module owns (shown with +). Modules build on each other: one module's records can point "
                 "at another's, and its workflow can send them there for review.</p>"
                 "<div class='tablewrap'><table><thead><tr><th scope='col'>Module</th><th scope='col'>What it adds</th>"
@@ -5933,6 +5934,40 @@ class RecordPages:
                 "Status</span></th></tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
                 + (self.ADD_MODULE if may else ""))
         return self.layout(req, "Modules", body)
+
+    def _what_waits_html(self, me: dict) -> str:
+        """Every version there is to put into force, and the one button for all of them: the modules, the overlay and its connectors."""
+        hub, waits = self.hub, self.hub.what_waits()
+        parts = waits["parts"]
+        if not parts:
+            return ""
+        rows = []
+        for x in parts:
+            module = x["kind"] == "module"
+            what = e(x["what"][0].upper() + x["what"][1:])
+            what = f'<a href="/modules/{e(x["id"])}">{what}</a>' if module else what
+            stranger = hub.module_other_publisher(x["id"]) if module else None
+            rows.append(f"<tr><td>{what}"
+                        + (f"<br><span class='error'>Check who made it: {e(stranger)}.</span>" if stranger else "")
+                        + f"</td><td>{e(x['version'])}</td><td>{e(str(x['have'] or 'none'))}</td><td>"
+                        + (", ".join(self.who(r) for r in x["reviewed_by"]) if x["reviewed_by"] else
+                           "nobody yet: on its page" if module else "nobody yet: nova overlay review") + "</td></tr>")
+        missing = hub.not_reviewed(me, parts)
+        hidden = f'<input type="hidden" name="digest" value="{waits["seen"]}">'
+        if not missing:
+            many = len(parts) > 1
+            act = (f'<form method="post" action="/modules/upgrade" class="inline">{hidden}<button class="primary" data-confirm="Upgrade '
+                   f'{f"all {len(parts)}? You sign each of them in" if many else e(parts[0]["what"]) + "? You sign it in"}.">'
+                   f'{"Upgrade all of it" if many else "Upgrade it"}</button></form>')
+        else:
+            act = f'<p class="muted">It can be upgraded once another policy owner has reviewed {e("; ".join(missing))}.</p>'
+            if all(x["reviewed_by"] for x in parts) and hub.may_approve_alone(me, "you reviewed it"):
+                act += self._alone_form(me, "/modules/upgrade", hidden, label="Upgrade alone, as the organization's owner")
+        left = "".join(f"<li>{e(why[0].upper() + why[1:])}.</li>" for why in waits["left"])
+        return (f'<section class="card" id="what-waits"><h2>Waiting to be put into force</h2><p class="muted">All of it is upgraded together, '
+                f'or, when any of it is refused or fails, none of it.</p><div class="tablewrap"><table><thead><tr><th scope="col">What</th>'
+                f'<th scope="col">Version</th><th scope="col">In force</th><th scope="col">Reviewed by</th></tr></thead><tbody>'
+                + "".join(rows) + f"</tbody></table></div>{f'<p>No part of it:</p><ul>{left}</ul>' if left else ''}{act}</section>")
 
     ADD_MODULE = (
         '<section class="card settings stack" id="add-module" style="max-width:760px"><h2>Add a module</h2>'
@@ -6145,6 +6180,10 @@ class RecordPages:
     def post_module(self, req):
         f = self.form(req)
         self._change_installed(req, f, "install_module", f.get("name", ""), self._alone_reason(req, f), str(f.get("digest", "")))
+
+    def post_upgrade_waiting(self, req):
+        f = self.form(req)
+        self._change_installed(req, f, "upgrade_all_that_waits", self._alone_reason(req, f), str(f.get("digest", "")))
 
     def _change_installed(self, req, f, change: str, *args) -> None:
         """A change to what is installed (a method of the hub), asked for on a page. One that changes more records than are changed
