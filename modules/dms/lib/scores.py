@@ -76,7 +76,8 @@ def read_package(hub, pkg: str) -> list[dict]:
             out.append({"ref": ref, "key": hub.key_of(ref) or ref, "title": hub.short_title(doc), "fields": [], "blank": True,
                         "sections": [{"heading": BLANK, "text": f"This document is {lib.left_blank.WORDS}: {_one(doc.get('blank_because'), 600)}"}]})   # noqa: F821
             continue
-        blocks = (filetext.blocks_of(got[0], f"document.{got[1]}") or {"blocks": []})["blocks"]
+        shown = lib.xlsx_fill.marks_shown(got[0]) if got[1] == "xlsx" and pf.file_fields(*got) else got[0]   # noqa: F821 - a mark in a note is read where its cell is
+        blocks = (filetext.blocks_of(shown, f"document.{got[1]}") or {"blocks": []})["blocks"]
         sections = [{"heading": "", "text": ""}]
         for b in blocks:
             if b["level"]:

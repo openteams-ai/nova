@@ -9,7 +9,7 @@ import pytest
 from conftest import CLOCK_AT, _hashes, snapshot_onto
 from nova import reach as reachmod
 from nova.hub import Invalid, NotFound
-from test_dms_xlsx_fill import blank, book, s
+from test_dms_xlsx_fill import S1, blank, book, part, s
 from test_sbir import AGENT, COST_NAMES, NOON, decide, firm, package_docs, read, web  # noqa: F401  (the fixtures and helpers shared with the batch tests)
 from test_sbir_scores import CRITERIA, profile
 from test_sbir_submission import (
@@ -222,6 +222,25 @@ def test_the_price_and_the_cap_are_the_workbooks_own_cells(drafting):
             ('<c r="B12"><v>98000</v></c>', None, ("98,000, cap not known", "waiting", f"From {at}. The cell price_cap of {at} is empty, or the workbook has not worked it out yet."))):
         put(h, "Cost workbook", workbook(total, cap))
         assert card(h)[PRICE] == want, total
+
+
+def test_a_price_whose_workbook_has_cells_left_empty_for_a_person_is_said_to_be_so_far(drafting):
+    """The total adds up without them (#483), so it is no longer an error, and it is not the price either."""
+    h, at = drafting, named(drafting, "Cost workbook")
+    dms = next(m for m in h.pack.modules if m.id == "dms").module.lib
+    short = "2 cells are left empty for a person to fill, so the total may be short."
+
+    def worked_out(total: int) -> bytes:
+        """The workbook with its rate and its start marked, then worked out by the office editor."""
+        out = dms.xlsx_fill.fill(workbook('<c r="B12"><f>B3*2</f></c>'), {}, mark=["rate", "start"])
+        return dms.office_flip.rewrite(out, {S1: part(out, S1).replace("<f>B3*2</f>", f"<f>B3*2</f><v>{total}</v>").encode()})
+    put(h, "Cost workbook", worked_out(98000))
+    assert card(h)[PRICE] == ("98,000 of 150,000 so far", "attention", f"From {at}. {short}")
+    put(h, "Cost workbook", worked_out(160000))
+    assert card(h)[PRICE] == ("10,000 over", "attention", f"160,000, and the cap is 150,000. From {at}. {short}")
+    names = (("fill_total_price", "Inputs!$B$12"), ("price_cap", "Inputs!$B$13"))
+    put(h, "Cost workbook", dms.xlsx_fill.fill(workbook('<c r="B12" s="2"/>', names=names), {}, mark=["total_price"]))
+    assert card(h)[PRICE] == ("Not known", "attention", f"The cell total_price of {at} holds {{REQUIRES INPUT}}.")
 
 
 def test_a_workbook_that_names_no_price_or_no_cap_is_said_in_words_and_no_figure_is_guessed(drafting):

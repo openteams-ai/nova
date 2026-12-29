@@ -137,9 +137,9 @@ def test_a_package_whose_every_field_is_required_is_refused_naming_each_document
     lead = word_field(xml, "lead")
     assert MARK in lead and '<w:color w:val="FF0000"/>' in lead and "showingPlcHdr" not in lead
     data = file_of(h, costs)
-    for c in ("B3", "B4"):
-        assert MARK in cell(data, S1, c) or MARK in part(data, "xl/sharedStrings.xml")
-        assert red_cell(data, c), c
+    for c in ("B3", "B4"):   # a number and a date: left empty so the total still works, the mark in the note, red while empty
+        assert "</c>" not in cell(data, S1, c) and f"<formula>LEN({c})=0</formula>" in part(data, S1), c
+        assert f'<comment ref="{c}"' in part(data, "xl/comments1.xml") and part(data, "xl/comments1.xml").count(MARK) == 2
     assert not red_cell(data, "B2")
     words = refusal(h, pkg)
     assert f"Lead (marked {MARK})" in words and f"Rate (marked {MARK})" in words and "Theme" not in words
@@ -148,7 +148,7 @@ def test_a_package_whose_every_field_is_required_is_refused_naming_each_document
     lead = word_field(document_xml(file_of(h, cover)), "lead")
     assert "Sam" in lead and MARK not in lead and "FF0000" not in lead
     data = file_of(h, costs)
-    assert not red_cell(data, "B3") and not red_cell(data, "B4") and MARK not in cell(data, S1, "B3")
+    assert not red_cell(data, "B3") and not red_cell(data, "B4") and MARK not in cell(data, S1, "B3") + part(data, "xl/comments1.xml")
     send(h, pkg)
     assert status(h, pkg) == "review"
     decide(h, pkg, "approve", workflow="dms-package")

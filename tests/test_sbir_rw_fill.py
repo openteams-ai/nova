@@ -552,9 +552,10 @@ def test_a_missing_a_decision_and_a_check_note_are_each_a_comment_in_the_file_by
     assert sorted(c["text"] for c in cover) == [
         "Decision needed: Who leads the project? Two people have led similar work: Ana Roy or Ben Cole?",
         "Please check: The claim of a first is not in any document: verify it."]
-    assert len(cost) == 1 and cost[0]["text"].startswith("Information missing: No rate card or calendar was shown.")
-    assert "Also:" in cost[0]["text"]
-    assert {c["author"] for c in cover + cost} == {agent}
+    rate, start = sorted(cost, key=lambda c: c["text"])   # each cell of the workbook left empty has its mark in its own note
+    assert rate["text"].startswith("{REQUIRES INPUT} Rate: The hourly rate in dollars, numbers only.\nInformation missing: No rate card or calendar was shown.")
+    assert "Also:" in rate["text"] and (start["text"], start["author"]) == ("{REQUIRES INPUT} Start", "Nova")
+    assert {c["author"] for c in [*cover, rate]} == {agent}
     held = words_of(firm, docs["Cover sheet"])["abstract"]
     assert held == ABSTRACT and "verify" not in word_field(firm, docs["Cover sheet"], "abstract")
     assert not [c for c in comments_on(firm, ref) if "rate card" in c["body"] or "Who leads" in c["body"]]   # in the files, not repeated
@@ -652,7 +653,9 @@ def test_a_refused_answer_and_a_blank_nobody_explained_get_nova_s_own_words_in_t
         firm.pack.actions["sbir.fill-document"](firm.engine, run, None, {"fields": lines, "notes": [], "gaps": ""},
                                                           firm.engine.automation_actor(run))
     docs = package_docs(firm, ref)
-    said = sorted(c["text"] for c in file_comments(firm, docs["Cost workbook"]))
+    marked = sorted(c["text"].split("\n") for c in file_comments(firm, docs["Cost workbook"]))   # the mark, then Nova's own words
+    assert [m[0] for m in marked] == ["{REQUIRES INPUT} Rate: The hourly rate in dollars, numbers only.", "{REQUIRES INPUT} Start"]
+    said = sorted(words for _, words in marked)
     assert len(said) == 2 and said[0] == "Left empty, and no reason was given."
     assert said[1].startswith("The answer given does not fit this field: Ask the finance lead dana xxx") and said[1].endswith("x\u2026")
     assert len(said[1]) == len("The answer given does not fit this field: ") + 201
@@ -691,8 +694,8 @@ def test_a_note_that_could_not_be_placed_is_said_on_the_submission(firm, monkeyp
 
 
 def test_a_person_s_hand_in_needs_no_note_and_nova_puts_none_in_their_name(firm):
-    """The SME hands in an escalated chunk with a field left empty and no notes: it is taken, the field is marked and no comment says
-    "no reason was given" under their name. Undo: ask a person for notes, or add the unexplained note for one."""
+    """The SME hands in an escalated chunk with a field left empty and no notes: it is taken, the field is marked (in Nova's name) and no
+    comment says "no reason was given" under theirs. Undo: ask a person for notes, or add the unexplained note for one."""
     ref, iid = _given_up(firm)
     shown = firm.pack.providers["dms-next-to-fill"](firm.engine, running(firm, ref), None, firm.member("chloe"))
     answers = firm.pack.standins["sbir-fill"]({"context": {"provider:dms-next-to-fill": shown}})["answer"]["fields"]
@@ -700,7 +703,7 @@ def test_a_person_s_hand_in_needs_no_note_and_nova_puts_none_in_their_name(firm)
     firm.engine.complete(firm.member("chloe"), iid, {"fields": [f"{first} |", *answers[1:]], "gaps": ""})
     doc = shown["document"]
     states = {f["key"]: f["state"] for f in pf(firm).document_fields(firm, read(firm, doc))}
-    assert states[first] == "marked" and file_comments(firm, doc) == []
+    assert states[first] == "marked" and {(c["author"], c["text"].split(" ")[0], c["text"].count("\n")) for c in file_comments(firm, doc)} == {("Nova", "{REQUIRES", 0)}
 
 
 # ------------------------------------------------------------------------------------------------ figures the analyst draws (dms 69)

@@ -805,14 +805,15 @@ def _word_notes(data: bytes, asked: list, by: str, when: str) -> tuple[bytes, in
 
 
 def _sheet_notes(data: bytes, asked: list, by: str) -> tuple[bytes, int, list[int]]:
-    """:func:`_word_notes` of a workbook: a note on the first cell of the first of a note's fields whose cell has none.
-    Two of ``asked`` that fall on one cell are one note there."""
-    xf = lib.xlsx_fill   # noqa: F821
+    """:func:`_word_notes` of a workbook: a note on the first cell of the first of a note's fields whose cell has none, or only Nova's
+    mark: that note is written again by ``by``, the mark and then the words. Two of ``asked`` that fall on one cell are one note there."""
+    xf, fc = lib.xlsx_fill, lib.filecomments   # noqa: F821
     cells: dict[str, tuple[str, str]] = {}
     for fd in xf.Book(data).fields:
         if not fd.problem and fd.rect:
             cells.setdefault(fd.alias, (fd.part, xf.cell_ref(fd.rect[0], fd.rect[1])))
-    taken = lib.filecomments.noted_cells(data, [part for part, _ in cells.values()])   # noqa: F821
+    held = fc.cell_notes(data, [part for part, _ in cells.values()])
+    taken = {cell for cell, words in held.items() if not (words.startswith(MARK) and "\n" not in words.strip())}
     mine: dict[tuple[str, str], str] = {}
     at, lost = {}, []
     for i, (keys, words, titles) in enumerate(asked):
@@ -823,7 +824,7 @@ def _sheet_notes(data: bytes, asked: list, by: str) -> tuple[bytes, int, list[in
             text = _comment_text(words, [titles[k] for k in keys if k != key])
             if cell in mine:
                 text = f"{mine[cell]}\n\n{text}"
-                if len(text) > lib.filecomments.MAX_WORDS:   # noqa: F821
+                if len(text) > fc.MAX_WORDS:
                     continue
             mine[cell], at[i] = text, cell
             break
@@ -831,7 +832,8 @@ def _sheet_notes(data: bytes, asked: list, by: str) -> tuple[bytes, int, list[in
             lost.append(i)
     if not mine:
         return data, 0, lost
-    made, skipped = lib.filecomments.add_cell_notes(data, [(part, ref, text) for (part, ref), text in mine.items()], by)   # noqa: F821
+    data = fc.reword_notes(data, {cell: "" for cell in mine if cell in held})
+    made, skipped = fc.add_cell_notes(data, [(*cell, f"{held[cell].strip()}\n{text}" if cell in held else text) for cell, text in mine.items()], by)
     lost += [i for i, cell in at.items() if cell in skipped]
     return made, len(mine) - len(skipped), sorted(lost)
 
@@ -1137,6 +1139,17 @@ def fill_package(hub, actor: dict, pkg: str, values: dict, mark=False, run_id=No
             **({"noted": noted, "unplaced": [n for i, n in enumerate(notes) if i not in placed]} if notes is not None else {})}
 
 
+def check_workbook(hub, ref: str) -> tuple[dict | None, str]:
+    """``(what a document's workbook shows once it is calculated, as a sentence)`` (``xlsx_formulas.check`` and ``said``), for the result of
+    a fill that has just written it: ``(None, "")`` for a document whose file is no workbook, or one with no formula. It only reports."""
+    doc = hub.records.read(*ref.split("/", 1)) or {}
+    got = _file(hub, doc)
+    if got is None or got[1] != "xlsx":
+        return None, ""
+    found = lib.xlsx_formulas.check(got[0])   # noqa: F821
+    return found, lib.xlsx_formulas.said(found, f"{hub.key_of(ref) or ref} {hub.short_title(doc)}")   # noqa: F821
+
+
 def unfilled_fields(hub, pkg: str, required_only: bool = False) -> list[dict]:
     """What a person or a model is asked to fill in a package: each draft document with a field still to fill, by its key
     and title, with each such field's key, title and state. ``required_only``: as :func:`still_to_fill` has it."""
@@ -1408,14 +1421,20 @@ def act_fill_package(engine, run, step, params, actor):
     """``dms.fill-package``: fill the draft documents of a package (``package``, the run's record when not given) from
     ``values`` (one object for all of them, keyed by each field's tag or ``fill_`` name); with ``mark``, every field still
     unfilled after holds ``{REQUIRES INPUT}`` in red. What a field already holds is never written over. ``said`` leads what
-    each document's history says was filled ("Filled by the review agent")."""
+    each document's history says was filled ("Filled by the review agent"). A workbook that was written is calculated once
+    (:func:`check_workbook`): its entry in ``documents`` then has ``checked`` and ``errors``, and the summary names each error value."""
     hub = engine.hub
     pkg = _package(hub, run, params)
     got = fill_package(hub, actor, pkg, _values(params.get("values")), mark=params.get("mark") is True,
                        run_id=run.get("id"), said=str(params.get("said") or "Filled").strip()[:200] or "Filled")
+    told = []
+    for d in got["documents"]:
+        found, words = check_workbook(hub, d["reference"])
+        d.update(found or {})
+        told += [words] if words else []
     return {"package": pkg, **got,
-            "summary": f"Filled {got['filled']} field(s) in {hub.key_of(pkg) or pkg}"
-                       + (f"; {got['marked']} marked {MARK}." if got["marked"] else ".")}
+            "summary": " ".join([f"Filled {got['filled']} field(s) in {hub.key_of(pkg) or pkg}"
+                                 + (f"; {got['marked']} marked {MARK}." if got["marked"] else "."), *told])}
 
 
 ACTIONS = {"dms.package-fields": act_package_fields, "dms.fill-package": act_fill_package}

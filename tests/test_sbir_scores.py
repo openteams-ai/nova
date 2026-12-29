@@ -469,6 +469,22 @@ def test_the_analyst_is_given_only_what_it_may_act_on_and_what_it_did_is_kept_be
     assert len(held(h)["suggestions"]) == 4 and len(held(h)["rounds"]) == 2 and run["steps"]["improve"]["state"] == "done"
 
 
+def test_a_workbook_the_analyst_changed_is_calculated_once_and_an_error_value_is_told(filled, monkeypatch):
+    h = filled
+    k = h.key_of(package_docs(h, h.ref)["Cost workbook"])
+    watch(h, monkeypatch, only_first(h, f"{k} | rate | better | some | agent | Ask for less."))
+    monkeypatch.setitem(h.pack.standins, "sbir-improve", lambda ctx: {"answer": {"changes": [f"{k} | rate | 91"], "done": ["1 | done | Asked for less."]}, "reason": "scripted"})
+    asked = []
+    monkeypatch.setattr(dms(h).xlsx_formulas, "check", lambda data: asked.append(1) or {"checked": True, "errors": ["Inputs, Total: #VALUE!"]})
+    begin(h)
+    asked.clear()   # the analyst's own fill had it calculated too
+    walk(h)
+    ran = [str((e["data"].get("output") or {}).get("summary")) for e in h.db.events.find({"run_id": run_of(h, h.ref, WF)["id"], "action": "action.ran"})]
+    assert [s for s in ran if "acted on" in s] == [
+        f"1 of 1 suggestion(s) acted on, 1 field(s) changed. {k} Cost workbook shows 1 error value once it is calculated: Inputs, Total: #VALUE!."]
+    assert len(asked) == 1
+
+
 def test_words_a_person_changed_meanwhile_are_left_and_so_is_every_field_that_was_not_offered(filled, monkeypatch):
     h, at = filled, package_docs(filled, filled.ref)["Cover sheet"]
     watch(h, monkeypatch, only_first(h, better(h)))
