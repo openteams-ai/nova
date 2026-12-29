@@ -49,7 +49,7 @@ def test_a_field_s_own_scheme(old, new, said):
 
 
 @pytest.mark.parametrize("new, said", [
-    (None, f"Its records are no longer limited to the people in Keepers: {OPEN}."),
+    (None, "Keepers no longer says who sees a record: each stays limited to those it is limited to now, until somebody changes that on its page."),
     ({**KEPT, "field": "helpers"}, "The people a record is limited to are those in Helpers instead of Keepers."),
     ({**KEPT, "override": ["porters"]}, "Every one of its records is reached by porters instead of wardens, whoever it lists."),
     ({**KEPT, "override": []}, "Every one of its records is reached by no group instead of wardens, whoever it lists."),
@@ -153,7 +153,7 @@ def test_whoever_approves_a_type_and_a_view_reads_it(tmp_path, monkeypatch):
     kept = copy.deepcopy(job)
     kept["field"].append({"name": "crew", "label": "Crew", "type": "member", "list": True})
     open_, limited = (hub._def_parse("type", json.dumps({**kept, **m})) for m in ({}, {"members": {"field": "crew"}}))
-    assert any("no longer limited to the people in Crew" in n for n in hub.impact_of("type", "Job", limited, open_))
+    assert any("Crew no longer says who sees a record: each stays limited" in n for n in hub.impact_of("type", "Job", limited, open_))
     view = {"id": "jobs", "title": "Jobs", "widget": [{"title": "Jobs", "type": "Job"}]}
     one, two = (hub._def_parse("view", json.dumps({**view, "roles": r})) for r in (["yard-lead"], ["dock-office"]))
     assert "It is for Dock office instead of Yard lead." in hub.impact_of("view", "jobs", one, two)
