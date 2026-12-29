@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.140"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.141"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -188,6 +188,7 @@ CORE_CONTRACT = "1.140"  # 1.1: a decimal field (exact text) and a table field (
 # 1.138: every move is asked its gates (#603): work that is done, a move by hand, a chat's, the API's, a board's, a clock's and Nova's own come to one place (``Hub.edge_refusal``), before anything of the move is written or signed; refused, the record stays where it is, in words that name no person, record or value. A workflow may name gates from now on; until this version one that did was refused. ``Engine.ways_refused`` says which ways a member is kept from, and why. ``Hub.change_kind`` no longer changes a record's state.
 # 1.139: a view's board may be of records of any type (``"type": "Record"``, #510): to do, in progress and done, each card in the column its own type puts its state in (``RecordType.progress``) and making its own type's moves; ``lifecycle.progress`` (``{state: "todo" | "doing" | "done"}``) says it where what the state is doesn't.
 # 1.140: the records under one parent are put in order by hand (#556): each has a rank there, whatever its type, with no field to add (``meta.rank``, ``nova/order.py``), part of its place, so no version is made. ``Hub.place`` takes ``after`` and ``before``, ``Hub.in_order`` puts records in that order, and ``record.placed`` on the track says who. Until somebody orders a parent's records they are read by title. A field with ``rank`` stays the order of its type's lists.
+# 1.141: a view may hold a calendar (``"kind": "calendar"``, #510): each record on the day its ``date`` falls on in the organization's time zone, a month at a time, the month in the address (``month<n>=2026-12``); over records of any type, by when they last changed (``nova/views_calendar.py``).
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

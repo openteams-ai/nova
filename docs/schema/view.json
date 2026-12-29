@@ -41,6 +41,7 @@
           "columns": {
             "type": "array"
           },
+          "date": {},
           "days": {},
           "descending": {},
           "edit": {},

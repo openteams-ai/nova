@@ -2422,7 +2422,7 @@ every kind of widget says the same of it, so a list, its number and its chart ag
 - It holds records of the kinds the reader may read. A kind with a scheme of its own that isn't theirs is left out.
 - Where its condition reads a field they may not read, it shows no rows and no number, and a line that says which scheme
   it needs ("needs access to …") without naming the field. So does a widget that can't be drawn without the field: a
-  measure, a chart's or a board's `group_by`, a line's `x` and `series`, a timeline's `start` and `end`.
+  measure, a chart's or a board's `group_by`, a line's `x` and `series`, a timeline's `start` and `end`, a calendar's `date`.
 - A column, a sort, a board's `lanes`, a list's `sections`, a timeline's `group_by` or `progress` that reads such a field
   is left out, and the records stay.
 - A cell, a group or a section that points at a record they can't open says "Not shown". All of those are one group.
@@ -2454,7 +2454,7 @@ every kind of widget says the same of it, so a list, its number and its chart ag
 
 | Key | Means |
 |---|---|
-| `kind` | `count` a number; `table`, `list`; `board` a column per value (three for records of any type); `chart` a bar per value; `line` a number over time; `history` a count or total on each day of a window; `tree` an outline of a type with a parent; `timeline` records as bars over time; `links` places to go |
+| `kind` | `count` a number; `table`, `list`; `board` a column per value (three for records of any type); `chart` a bar per value; `line` a number over time; `history` a count or total on each day of a window; `tree` an outline of a type with a parent; `timeline` records as bars over time; `calendar` records on the days of a month; `links` places to go |
 | `source` | `records` (the default), `items`, `runs` or `signatures` |
 | `type` | the record type (for records: required, and `"Record"` is records of any type, below; for sign-offs: those on that type, else on every type the reader may read) |
 | `where` | a condition over `record` (records) or `row` (the rest) |
@@ -2465,6 +2465,7 @@ every kind of widget says the same of it, so a list, its number and its chart ag
 | `order` | `"rank"`, for a list or board of records: the order people gave them by dragging (see Manual order, below) |
 | `sections`, `unsectioned` | a list in manual order, split by a reference field, and the words for the last section (the rows that point at none) |
 | `start`, `end` | a timeline's two date fields (dates or times of the type, or `meta.lastUpdated`, when the record last changed): a bar runs from one to the other, both days included |
+| `date` | the date field whose day a calendar puts each record on (a date or time of the type, or `meta.lastUpdated`) |
 | `measure` | `sum(path)`, `avg(path)`, `min(path)` or `max(path)` (min and max also of a date); on a number, a chart or a line; `sum(a - b)` a net of two |
 | `rows` | a table of the type (`"lines"`): a number, a chart or a line of records counts each of its rows once |
 | `x`, `series` | a line's date and what it draws a line for |
@@ -2594,6 +2595,36 @@ and of those, the ones that hold `done`. The bar is drawn faint with its done sh
 done" is in its name, its tooltip and the table of dates. Only what the reader may read is counted. `via` must point at
 the timeline's type and the conditions name fields `type` has, or the view is refused.
 
+A calendar (`"kind": "calendar"`, `type`, `date`, optionally `where`, `columns`, `limit` up to 500 by default; core contract
+1.141) shows each record on the day its `date` falls on, a month at a time:
+
+```json
+{
+  "widget": [
+    {
+      "kind": "calendar",
+      "title": "Due",
+      "type": "Task",
+      "date": "due",
+      "where": "record.status != 'done'",
+      "columns": ["status"]
+    }
+  ]
+}
+```
+
+- `date` is a date or time field of the type, or `meta.lastUpdated`. Over records of any type it is `updated`.
+- A day is the organization's, in its time zone: a time kept in another zone is on the day it is there. A time is said before the
+  name.
+- The month is this one, and links go to the months beside it. The month is in the page's address
+  (`?month1=2026-12`, for the view's first widget), so it can be shared.
+- Weeks run from Monday to Sunday. The first and the last hold a few days of the months beside this one, with their records,
+  and the widget's number counts all the days it draws.
+- Under a record's name are its `columns`. Over records of any type it always says the type and the status. A day with many
+  records shows the first four, and the rest open under them.
+- On a phone, or in a narrow widget, it is a list of the days that hold something.
+- A record with no date is on no day. Nothing on the calendar moves a record.
+
 A bar chart with `"stack": true` is one bar split into its groups, each as wide as its share of the total, then each
 group's words and number (a measure's total for a chart with one). A chart of a lifecycle's states lists them in the
 lifecycle's order, stacked or not. Its own parts are `column` (`label`, `states`), as a board's columns are:
@@ -2675,8 +2706,8 @@ whole is left out, with a note saying how many.
 
 ### Records of any type: `Record`
 
-A number, a table, a list or a board with `"type": "Record"` holds records of every type the reader may read (core contract
-1.123, a board 1.139):
+A number, a table, a list, a board or a calendar with `"type": "Record"` holds records of every type the reader may read
+(core contract 1.123, a board 1.139, a calendar 1.141):
 
 ```json
 {

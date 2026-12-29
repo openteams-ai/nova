@@ -51,7 +51,7 @@ HELP = {
                'every field the screen shows. A change here shows on all of them.</li>'),
     "view": ('<li><code>id</code>, <code>title</code>, <code>summary</code>, <code>nav</code> (in the sidebar) and '
              '<code>roles</code> (who sees it there).</li><li><code>"widget"</code>, a list: <code>kind</code> (count, '
-             'table, list, board, chart, line, tree, timeline, links), <code>source</code> (records, items, runs, signatures), '
+             'table, list, board, chart, line, tree, timeline, calendar, links), <code>source</code> (records, items, runs, signatures), '
              '<code>type</code> (<code>Record</code>: any type), <code>where</code> (a condition over <code>record</code> or '
              '<code>row</code>; <code>under</code> is anywhere under a place), '
              '<code>columns</code>, <code>group_by</code>, <code>sort</code> and <code>descending</code>, '

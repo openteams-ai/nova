@@ -943,10 +943,10 @@ The levers that decide how much an agent does are on the work itself: `skill`, `
 }
 ```
 
-A number, a table or a list may be of any type of record (`"type": "Record"`): what changed lately, say, whatever it is
-([Records of any type](overlays.md#records-of-any-type-record)).
+A number, a table, a list, a board or a calendar may be of any type of record (`"type": "Record"`): what changed lately,
+say, whatever it is ([Records of any type](overlays.md#records-of-any-type-record)).
 
-Widget kinds are `count`, `table`, `list`, `board`, `chart`, `line`, `tree`, `timeline` and `links`. A chart with
+Widget kinds are `count`, `table`, `list`, `board`, `chart`, `line`, `tree`, `timeline`, `calendar` and `links`. A chart with
 `"stack": true` is one bar split into its groups (a progress bar); a widget's `empty` is what it says with nothing to
 show, its `add` offers a create of that type naming the viewed record, and a timeline's `progress` says how much under
 each bar is done (see [Views](overlays.md#views)).
