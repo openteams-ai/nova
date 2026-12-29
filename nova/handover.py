@@ -147,7 +147,7 @@ class HandOverMixin:
             if not here:
                 m, offered, extra = self._module_to_install(actor, m, p, alone)
                 h.install.append((m, offered, extra))
-            names = self._names_of(entry, m)
+            names = self._ids_now(entry, m)
             h.names.update(names)
             starts += list(entry["names"])
             h.renamed.update({(k, old): names[old] for k, old in found["renamed"]})
@@ -174,7 +174,7 @@ class HandOverMixin:
         """Of what an entry of ``hand_over`` names, the definitions and schemes the organization still has as its own."""
         found = {"renamed": [], "given": [], "back": [], "schemes": []}
         overrides = self.db.get_setting(self.OVERRIDES, {}) or {}
-        names = self._names_of(entry, m)
+        names = self._ids_now(entry, m)
         for kind, (table, col) in self.KINDS.items():
             if kind not in KIND_KEYS:
                 continue
@@ -201,7 +201,7 @@ class HandOverMixin:
         return list(m.organization.get("replaces") or [])
 
     @classmethod
-    def _names_of(cls, entry: dict, m: packmod.Pack) -> dict[str, str]:
+    def _ids_now(cls, entry: dict, m: packmod.Pack) -> dict[str, str]:
         """Every id the module has, or had and replaced, that begins as ``names`` says ids begin now, by the id it had: its definitions', and its
         code's (a stand-in's ``research:<skill>`` by the skill)."""
         now = {i for attr in ("workflow_sources", "skills", "block_sources", "view_sources", "gate_sources", *packmod.CODE_TABLES, *packmod.READ_TABLES)
