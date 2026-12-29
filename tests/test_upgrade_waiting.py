@@ -74,6 +74,17 @@ def test_each_is_reviewed_by_another_policy_owner_first(waits, but, named):
     assert everything(hub) == before and runs(hub) == ran
 
 
+def test_the_owner_puts_all_of_it_in_force_alone_on_their_own_review(waits):
+    """With a reason: without one it is refused (above), and each part's event says that it was done alone (#121)."""
+    _, hub, refs = waits
+    reviewed(hub)
+    hub.upgrade_all_that_waits(M(hub, "lee"), "the other owner is away")
+    in_force(hub, refs)
+    for action, n in (("module.upgraded", 2), ("organization.upgraded", 1), ("connector.installed", 1)):
+        for data in [e["data"] for e in hub.track.trusted({"action": action})[-n:]]:
+            assert data["alone"] == "owner" and "approved alone" in data["signed"]["meaning"], (action, data.get("module"))
+
+
 def test_what_fails_in_one_leaves_all_as_they_were(waits, mods):  # noqa: F811
     state, hub, refs = waits
     kind = mods / "anchor" / "types" / "Anchor.json"

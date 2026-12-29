@@ -17,6 +17,7 @@ from nova import module_package as mp
 from nova import pack as packmod
 from nova import seed as seedmod
 from nova.hub import SCHEME_RELATIONS, Denied, Hub, Invalid
+from nova.store import Store
 from oldhub import lose_copies
 from test_module_kept import _copies, _digest, _events, _loaded, _organization, _overlay, _pump, _put_in, _says, _seed, _stopped, mods  # noqa: F401
 from test_module_package import Key, listing, package, rsa
@@ -457,24 +458,44 @@ def test_two_people_add_at_once(tmp_path, mods, made, same):
 
 
 @pytest.mark.parametrize("meanwhile", ["dropped", "replaced"])
-def test_a_package_dropped_or_replaced_while_it_is_put_in_force_is_not_put_in(tmp_path, mods, made, monkeypatch, meanwhile):
+def test_a_package_is_not_dropped_or_replaced_while_it_is_put_in_force(tmp_path, mods, made, monkeypatch, meanwhile):
+    """An upgrade is one change from the reading of the package to its end (#639): whoever drops it or adds another meanwhile waits
+    until it is made, and is then answered by what is in force. Undo: ``one_step`` calls the change itself."""
     state, hub = _organization(tmp_path, mods)
     _add(hub, made("2"))
     hub.approve_module_code(M(hub, "lee"), "pump")
-    other, read = Hub(state), Hub._module_target
+    other, third, read, lease = Hub(state), made("3"), Hub._module_target, Store._take_lease
+    asks, said = threading.Event(), []
+
+    def change():
+        try:
+            other.drop_module_package(M(other, "lee"), "pump") if meanwhile == "dropped" else _add(other, third)
+            said.append("done")
+        except Invalid as exc:
+            said.append(str(exc))
+    thread = threading.Thread(target=change)
+
+    def leased(self):
+        if self is other.db:
+            asks.set()
+        return lease(self)
 
     def target(self, mid):
         out = read(self, mid)
-        if self is hub:
-            other.drop_module_package(M(other, "lee"), "pump")
-            if meanwhile == "replaced":
-                _add(other, made("3"))
+        if self is hub and thread.ident is None:
+            thread.start()
+            assert asks.wait(60)
         return out
+    monkeypatch.setattr(Store, "_take_lease", leased)
     monkeypatch.setattr(Hub, "_module_target", target)
-    with pytest.raises(Invalid, match="the package of the pump module was dropped or replaced meanwhile"):
-        hub.upgrade_module(M(hub, "kai"), "pump")
-    assert not _events(hub, "module.upgraded") and _says(hub) == _says(Hub(state)) == "version 1"
-    assert hub.module_version("pump") == "1" and (hub.waiting_package("pump") is None) == (meanwhile == "dropped")
+    hub.upgrade_module(M(hub, "kai"), "pump")
+    thread.join(60)
+    assert said == ["no package of the module pump waits here" if meanwhile == "dropped" else "done"]
+    acts = {"action": {"$in": ["module.added", "module.upgraded", "module.dropped"]}}
+    assert [e["action"] for e in hub.db.events.find(acts, sort=[("seq", 1)])] == [
+        "module.added", "module.upgraded", *(["module.added"] if meanwhile == "replaced" else [])]
+    assert _says(hub) == _says(Hub(state)) == "version 2" and hub.module_version("pump") == "2"
+    assert (hub.waiting_package("pump") or {}).get("version") == (None if meanwhile == "dropped" else "3") and hub.track.verify()["ok"]
 
 
 # ------------------------------------------------------------------------------------------- what is kept

@@ -981,9 +981,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _keep_module(self, mid: str, files: list, version: str, by: str, package: dict | None = None) -> dict:
         """Inside the transaction that puts these files of a module into force, before its event: keep them. Returns what the
         event says of them: their digest (``files``) and, of files that came in a package, who signed it (``publisher``) and
-        its sha256 (``package``). ``package``: the one they were read from, refused when it does not wait any more."""
-        if package is not None and (self.waiting_package(mid) or {}).get("seq") != package["seq"]:
-            raise Invalid(f"the package of the {mid} module was dropped or replaced meanwhile: look at what waits now")
+        its sha256 (``package``). ``package``: the one they were read from, in this same transaction (``upgrades.one_step``)."""
         digest = module_store.keep(self.db, mid, files, version, by)
         signed = package or (self._module_in_force(mid) if digest == self._module_files_named(mid) else {})
         return {"files": digest, **{k: signed[k] for k in ("publisher", "package") if k in signed}}

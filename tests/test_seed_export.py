@@ -260,6 +260,7 @@ def test_every_stored_field_that_looks_like_a_credential_is_accounted_for():
                    ("source_docs", "hash"),             # a document's content hash
                    ("live_ops", "session"),             # which live editing session an edit belongs to
                    ("locks", "token"),                  # `locks` is never in a dump or a seed
+                   ("cache_gens", "token"),             # nor is `cache_gens`: whose upgrade everyone is locked out for (nova/lockout.py)
                    }
     looks = re.compile(r"hash|secret|token|passphrase|password|session|code|api_key")
     held = {(c, f) for c, (_, fields) in dbmod.SHAPES.items() for f in fields.split()

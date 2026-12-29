@@ -353,6 +353,7 @@ def test_every_way_to_approve_alone_is_walked_here():
              if inspect.isroutine(f) and "alone" in inspect.signature(f).parameters and not n.startswith("_")}
     assert named == {"approve", "approve_action", "approve_agent_profile", "approve_block", "approve_leave_out",
                      "approve_module_removal", "approve_policy", "approve_retirement", "approve_roles", "approve_switch_off",
+                     "upgrade_all_that_waits", "not_reviewed",   # (all that waits in one step: test_upgrade_waiting)
                      "approve_together", "approve_workflow", "approve_access", "approve_record",
                      "install_connector", "install_module", "upgrade_connector", "upgrade_module", "upgrade_overlay", "upgrade_pack",
                      "waiting_approvals", "leave_out_waiting"}
