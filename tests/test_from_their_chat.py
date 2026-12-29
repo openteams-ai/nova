@@ -87,9 +87,10 @@ def test_an_organization_that_takes_the_key_off_is_obeyed_at_once(hub):
     assert refused(hub, "bo", ref) is None
     in_force(hub, flow())
     assert refused(hub, "bo", ref) == ON_THE_PAGE                                            # begun on the version that said it
-    assert refused(hub, "bo", a_chore(hub)) == ON_THE_PAGE
+    without = a_chore(hub)
+    assert refused(hub, "bo", without) == ON_THE_PAGE
     in_force(hub, flow(from_their_chat=True))
-    assert refused(hub, "bo", ref) is None
+    assert refused(hub, "bo", ref) is None and refused(hub, "bo", without) == ON_THE_PAGE     # that one began on a version that doesn't say it
 
 
 def test_work_for_people_only_is_done_on_the_page(hub):
