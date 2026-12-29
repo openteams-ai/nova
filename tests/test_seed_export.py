@@ -111,6 +111,20 @@ def test_the_button_downloads_the_whole_state_and_another_instance_finishes_the_
     assert restored.db.runs.get(run)["status"] == "completed"
 
 
+def test_a_group_made_here_and_what_it_may_do_are_exported_with_the_organization(hub, tmp_path, monkeypatch, target):
+    rana, amara = M(hub, "rana"), M(hub, "amara")
+    group = hub.propose_group(rana, "Night shift", "Works after closing", ["liam"])
+    hub.approve_policy(amara, "group", group["key"], group["version"])
+    seen = hub.scheme_lists("workshop-service")["view"]
+    lists = hub.propose_access(rana, ("scheme", "workshop-service"), {"view": [*seen, "night-shift"]})
+    hub.approve_policy(amara, "access", lists["key"], lists["version"])
+    path, _ = exported(App(hub, dev=True), cookie("rana"), tmp_path)
+    restored = restore(path, monkeypatch, tmp_path, target())
+    assert "night-shift" in M(restored, "liam")["roles"] and restored.group_name("night-shift") == "Night shift"
+    assert "night-shift" not in restored.undefined_role_ids()
+    assert restored.scheme_lists("workshop-service")["view"] == sorted([*seen, "night-shift"])
+
+
 def test_the_files_are_those_of_the_snapshot_the_records_were_read_from(hub, tmp_path, monkeypatch):
     hub.db.put_file("gone-during", b"there when the export began", {"filename": "a.txt"})
     real, done = seed_h5.Sink.collection, []

@@ -6331,7 +6331,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         roles = "".join(f'<tr><td><a href="/records/UserGroup/{e(r["id"])}"><b>{e(r["name"])}</b></a><div class="muted">{e(r["description"])}</div></td>'
                         f'<td>{", ".join(self.who(h["id"]) for h in r["holders"])}{on_duty(r)}</td></tr>'
                         for r in hub.roles())
-        parts.append(f"<h2>Groups</h2><table>{roles}</table>")
+        parts.append(f"<h2>Groups</h2>{self.new_group_button(me)}<table>{roles}</table>")
         if self.signed_in_by:  # who asked to be added, and the invites
             parts.insert(1, self.tapas_team_section(me))
         add = ""

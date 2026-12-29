@@ -1,7 +1,9 @@
 """Groups as records: one record of the core's ``Group`` base type for each group the organization defines, with its
 history and comments like any record. Mixed into Hub.
 
-A group is what a role was (it keeps the role's id), defined by the overlay, by a module, or under Settings. The record is
+A group is what a role was (it keeps the role's id), defined by the overlay, by a module, or here: a policy owner proposes a new
+group with a name and its people, and another approves it, signed (``propose_group``, a policy change of the ``group`` kind:
+``nova/policy.py``). Its row says who asked for it (``made_by``), so no upgrade changes it or takes it away. The record is
 its page: its name, what it is for and whether only people may be in it. Who is in it is not a field of the record: that
 stays in tuples (``group:<id>#member``) and is changed on a person's page, and the record's page shows it
 (``group_members``). The records are kept in step with the definitions, not written by hand: ``sync_group_records`` makes
@@ -9,6 +11,8 @@ the type and one record for each group, and brings a record up to date when its 
 starts and after an install or an upgrade of the organization or a module (it does nothing when nothing changed).
 """
 from __future__ import annotations
+
+import re
 
 from . import remarks
 
@@ -98,3 +102,81 @@ class GroupsMixin:
                     self.update_record(actor, ref, want)
                     done["changed"].append(gid)
         return done
+
+    # ------------------------------------------------------------------ a new group, made here
+    GROUPS_HREF = "/settings/access?by=group"   # where a proposed group is read and approved
+
+    def _new_group_id(self, name: str) -> str:
+        """An id for a group of this name that nothing here uses yet: no group, and no list or definition that would give it
+        something the moment it is there."""
+        base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:36].strip("-") or "group"
+        base = base if base[0].isalpha() else f"group-{base}"
+        n, gid = 1, base
+        while not self._group_id_free(gid):
+            n += 1
+            gid = f"{base}-{n}"
+        return gid
+
+    def _group_id_free(self, gid: str) -> bool:
+        return not (gid == "everyone" or self.db.roles.exists({"_id": gid}) or gid in self.pack.role_ids()
+                    or self.authz.read(obj=f"group:{gid}") or self.authz.read(subject=f"group:{gid}#member"))
+
+    def _group_people(self, people) -> list[dict]:
+        """The people a new group starts with. Not those who approve changes: nobody proposes or approves a group they are put in
+        themselves (``set_roles``, ``approve_roles``), so they are added on their own page, as today."""
+        from .hub import Invalid
+        out = []
+        for mid in dict.fromkeys(str(x) for x in people or [] if str(x)):
+            row = self.db.members.get(mid)
+            if row is None or row["kind"] != "person" or row["status"] != "active":
+                raise Invalid(f"{(row or {}).get('name') or mid} is not a person who is switched on here")
+            m = self.member(mid)
+            if self.is_policy_owner(m):
+                raise Invalid(f"{m['name']} approves changes here: put them in the group on their own page, once it is made")
+            out.append(m)
+        return out
+
+    def propose_group(self, actor: dict, name: str, description: str = "", people=(), *, people_only: bool = False,
+                      note: str = "") -> dict:
+        """Propose a new group with its people. It may do nothing until a list names it: that is a change of its own, on an Access
+        tab. A second policy owner approves it (the organization's owner may alone, with a reason)."""
+        from .hub import Invalid
+        self._may_propose(actor, "group")
+        name, description = " ".join(str(name or "").split()), " ".join(str(description or "").split())[:300]
+        if not name or len(name) > 80:
+            raise Invalid("a group needs a name of at most 80 characters")
+        if name.casefold() in {n.casefold() for n in self.group_names().values()}:
+            raise Invalid(f"there is a group called {name} already")
+        payload = {"name": name, "description": description, "people_only": bool(people_only),
+                   "people": [m["id"] for m in self._group_people(people)]}
+        return self._policy_propose(actor, "group", self._new_group_id(name), payload, note,
+                                    f"A new group waits for your approval: {name}",
+                                    f"{actor.get('name') or actor['id']} proposed a new group, {name}. A second policy owner "
+                                    f"approves it, on Who may do what under Settings.", self.GROUPS_HREF)
+
+    def _group_words(self, row: dict) -> dict:
+        p = row["payload"]
+        lines = ([f"What it is for: {p['description']}"] if p["description"] else []) + [
+            "In it: " + (", ".join(self.member_name_of(m) for m in p["people"]) or "nobody yet"),
+            "Only people may be in it, never an agent or a service." if p["people_only"]
+            else "An agent or a service may be put in it too.",
+            "It may do nothing until a list names it: on a record type's or a workflow's Access tab, a change of its own."]
+        return {"title": f"A new group, {p['name']}", "lines": lines}
+
+    def _apply_group(self, actor: dict, row: dict) -> None:
+        """The approved group: its row, its people (each on the track as any change of their groups is) and its record."""
+        from .hub import Denied, Invalid
+        gid, p = row["key"], row["payload"]
+        if not self._group_id_free(gid) or p["name"].casefold() in {n.casefold() for n in self.group_names().values()}:
+            raise Invalid(f"there is a group {p['name']} now: propose this again")
+        if actor["id"] in p["people"]:   # (alone or not: the rule of ``approve_roles``)
+            raise Denied("nobody approves a group they are put in themselves")
+        people = self._group_people(p["people"])
+        self.db.roles.insert({"_id": gid, "id": gid, "name": p["name"], "description": p["description"], "module": "",
+                              "people_only": 1 if p["people_only"] else 0, "agents_only": 0, "made_by": row["author"]})
+        self._defs_reset()
+        self.track.append(actor, "group.made", self.group_ref(gid),
+                          data={"name": p["name"], "people": p["people"], "asked_by": row["author"]})
+        for m in people:
+            self._apply_roles(actor, m["id"], set(m["roles"]), {*m["roles"], gid}, approved_from=row["author"])
+        self.sync_group_records()

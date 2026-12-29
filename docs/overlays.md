@@ -382,6 +382,11 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   in the organization (never an agent); it is named in a list, never defined, and it may not be given any of the
   organization's own powers. A module names no groups, because groups are the organization's own choice. Nova's group
   record (`Group`) shows a group's members and its history, and people join a group on the people page.
+  A group can also be made in the browser (core 1.148): **New group**, on Settings, Who may do what, By group, and on the Team
+  page, asks for its name, what it is for and its people. One policy owner proposes it and another approves it (or the
+  organization's owner alone, with a reason, marked on the track). It may do nothing until a list names it. No upgrade of the
+  overlay changes it or takes it away, and an export of the organization carries it. Someone who approves changes is put in it on
+  their own page, once it is made: nobody proposes or approves a group they are put in themselves.
 - **People.** Nova also keeps one record of the type `Member` for each person, agent and service, with the member's id. The
   overlay never lists them and never writes one: Nova makes each with its account and changes it in the same step. The account
   stays the truth for signing in, groups, access and switching off, so the record's name, email, kind, whether it is switched on

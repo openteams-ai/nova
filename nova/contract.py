@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.147"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.148"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -193,6 +193,7 @@ CORE_CONTRACT = "1.147"  # 1.1: a decimal field (exact text) and a table field (
 # 1.143: Nova brings one more gate, ``under-finished`` (#552): the work on every record under this one, at every level, is finished. ``Hub.open_under`` gives those that are open.
 # 1.144: the open records a person has are in their Your work, each once, and they are told once when someone else gives them one (``Hub.given``, ``nova/given.py``; the notice of the built-in ``given-notice`` workflow; ``given.told`` on the track). A type names the date its records are due by with ``due``. ``Following.changed`` takes ``besides``.
 # 1.147: the rest of the gates Nova brings (#603): ``a-person``, ``may`` (edit or approve the record), ``only-nova`` (nobody by hand), ``date-compared``, ``place-in-state`` (what the record is under) and ``signed``. ``in-group`` takes a field that names a group (``fields``), and ``field-value`` also asks ``above``, ``below``, ``matches``, ``one`` and ``changed``. A gate's setting may be of the type ``number`` or ``state_above``. ``Hub.above`` gives the record one is directly under, ``Hub.states_above`` the states of what it may be under.
+# 1.148: a group may be made here (#414): one policy owner proposes it with its people, another approves it (a policy change of the kind ``group``, ``Hub.propose_group``); its row says who asked for it (``made_by``), it meets a module's ``needs_groups`` as the overlay's own groups do, and no upgrade changes it or takes it away.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

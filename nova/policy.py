@@ -10,8 +10,9 @@ the tuples, settings in ``organization_local`` (on top of the overlay's own), li
 overlay's own entries the organization stopped in ``hosted_stopped``), the addresses and the per-agent internet tools and
 mentions in ``internet_local``. The organization's own version always wins over the overlay's. Other things the overlay
 pinned and the organization changed here (models, internet) come back from an upgrade as a proposal with a diff
-(``overlay``, :mod:`nova.overlay_diff`). What a module brought changes by a reviewed upgrade of it. Groups and schemes are
-the overlay's own: their words come from its files, and a person changes who is in a group on the people page.
+(``overlay``, :mod:`nova.overlay_diff`). What a module brought changes by a reviewed upgrade of it. The overlay's groups and
+schemes are its own: their words come from its files. A group may be made here too (``nova/groups.py``), and a person changes
+who is in any group on the people page.
 
 Mixed into Hub."""
 from __future__ import annotations
@@ -26,7 +27,7 @@ from .store import DESC
 
 KINDS = {"setting": "setting", "hosted": "model off the premises",
          "internet": "internet access", "overlay": "overlay change", "access": "access list",
-         "frames": "Frames every agent is given", "sign_in": "groups people get by signing in"}
+         "frames": "Frames every agent is given", "sign_in": "groups people get by signing in", "group": "groups"}
 CORE_LABELS = {"jurisdiction": "Jurisdiction", "privacy_law": "Privacy law", "data_residency": "Where the data stays"}
 
 
@@ -66,12 +67,16 @@ class PolicyMixin:
         return g["label"] if g else CORE_LABELS.get(key, key)
 
     # ------------------------------------------------------------------ the one way a change is proposed, approved, withdrawn
-    def _policy_propose(self, actor: dict, kind: str, key: str, payload: dict, note: str, title: str, summary: str,
-                        href: str) -> dict:
-        from .hub import Denied, Invalid
+    def _may_propose(self, actor: dict, kind: str) -> None:
+        """Refuses whoever may not propose a change of the kind, before anything is said of what they asked for."""
+        from .hub import Denied
         if actor.get("kind") != "person" or actor.get("status") != "active":
             raise Denied("a change to the organization's settings is proposed by a person")
         self.require(actor, "policy_owner", "organization:main", f"propose a change to the {KINDS[kind]}")
+
+    def _policy_propose(self, actor: dict, kind: str, key: str, payload: dict, note: str, title: str, summary: str,
+                        href: str) -> dict:
+        self._may_propose(actor, kind)
         with self.db:
             for old in self.db.policy_changes.find({"kind": kind, "key": key, "status": "proposed"}):
                 self.db.policy_changes.set(old["_id"], {"status": "withdrawn"})
@@ -108,8 +113,8 @@ class PolicyMixin:
         if not row or row["status"] != "proposed":
             raise Invalid("only a proposed change can be approved")
         if kind not in KINDS:
-            raise Invalid("groups and schemes are no longer changed here: they are the overlay's, and "
-                          "who may do what is a list on the Access tabs")
+            raise Invalid("a role or an access class asked for in an older Nova is no longer changed here: propose a new group "
+                          "on Who may do what, and who may do what on the Access tabs")
         words = self.policy_words(row)
         title = str(words.get("title") or "")
         # a change to who may do what says which one in the refusal, not "the organization's settings"
@@ -166,6 +171,8 @@ class PolicyMixin:
         kind, key, p = row["kind"], row["key"], row["payload"]
         if kind == "access":
             return self._access_words(row)
+        if kind == "group":
+            return self._group_words(row)
         if kind == "frames":
             return self._frames_words(row)
         if kind == "sign_in":
@@ -363,6 +370,8 @@ class PolicyMixin:
         """Where the change is read and approved."""
         if row["kind"] == "access":
             return self.access_href(row["key"])
+        if row["kind"] == "group":
+            return self.GROUPS_HREF
         if row["kind"] == "frames":
             return "/settings/frames"
         if row["kind"] == "sign_in":
