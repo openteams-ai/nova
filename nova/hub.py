@@ -8855,11 +8855,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def ancestors(self, member: dict, ref: str) -> list[dict]:
         """The records above this one in its tree, top first, that the member may read (``resourceType`` says which
-        type each is)."""
+        type each is). A record in no tree of its own that another owns (a picture in a space) is under its owner."""
         t, _, rid = ref.partition("/")
         rt = self.record_type(t)
         out, seen = [], {ref}
-        rec = self.records.read(t, rid) if rt and rt.parent else None
+        rec = self.records.read(t, rid) if rt and (rt.parent or rt.owner and not rt.part_of) else None
         while rec:
             rrt = self._rt_of(rec)
             up = self.parent_of(rrt, rec) if rrt else None

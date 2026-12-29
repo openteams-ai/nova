@@ -74,6 +74,16 @@ def test_a_space_offers_a_new_picture_to_who_may_make_one_and_holds_it(spaces):
         hub.create_record(M(hub, "liam"), "SpacePicture", {"title": "Mine", "owned_by": at(spaces.website), "data": [LIST]})
 
 
+def test_a_picture_s_path_leads_back_to_its_space_and_names_none_that_is_not_open(spaces):
+    """Undo: ``rt.owner and not rt.part_of`` in ``Hub.ancestors``."""
+    hub, here, quiet = spaces.hub, spaces.picture(spaces.website), spaces.picture(spaces.quiet, by="amara")
+    path = lambda who, ref: re.findall(r'<a href="([^"]+)"[^>]*>([^<]+)</a>',   # noqa: E731
+                                       spaces.form(who, f"/records/{ref}").partition('<nav class="crumbs"')[2].partition("</nav>")[0])
+    assert path("liam", here) == [(f"/records/{spaces.website}", "Website"), ("/PIC-1", "PIC-1")]
+    assert path("amara", quiet)[0] == (f"/records/{spaces.quiet}", "Quiet plans")
+    assert [hub.short_title(r) for r in hub.ancestors(M(hub, "rana"), here)] == ["Website"] and hub.ancestors(M(hub, "rana"), quiet) == []
+
+
 def test_pictures_are_seen_from_their_space_and_are_no_entry_of_the_sidebar(spaces):
     """As documents are. One kept in something the sidebar has no entry for is still listed there; a drawing is reached from what it draws."""
     hub, rana = spaces.hub, M(spaces.hub, "rana")
