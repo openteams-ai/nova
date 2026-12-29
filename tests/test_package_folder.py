@@ -432,7 +432,7 @@ def test_a_package_is_never_made_below_another_whatever_the_types_say(yard):
     with pytest.raises(Invalid, match="a crate is not made below .*: a package holds records, never another package"):
         make(h, "Crate", {"title": "Spares", **under(sec)})
     crate = make(h, "Crate", {"title": "Spares", **under(make(h, "Shelf", {"name": "Else"}))})
-    with pytest.raises(Invalid, match="not made below"):   # nor moved there
+    with pytest.raises(Invalid, match="a package holds documents and folders, never another"):   # nor moved there: refused at once, and not asked first
         edit(h, crate, under(sec))
     inside = leaf(h, crate, "Part list")   # a package of its own kind holds its own leaves
     assert h.package_of(h.records.read("Leaf", inside["id"])).ref == ref(crate)
@@ -1064,5 +1064,5 @@ def test_a_folder_that_moves_to_another_shelf_takes_what_is_below_it_into_that_s
     inner = leaf(h, sec, "Hull plan")
     scope = lambda r: h.db.records.get(ref(r)).get("scope")  # noqa: E731
     assert [scope(x) for x in (b, sec, inner)] == [ref(a)] * 3
-    edit(h, b, under(c))   # the whole folder to another shelf, in one write
+    edit(h, b, under(c), agreed=True)   # the whole folder to another shelf, in one write (what it asks first: tests/test_move_space.py)
     assert [scope(x) for x in (b, sec, inner)] == [ref(c)] * 3

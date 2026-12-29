@@ -248,7 +248,7 @@ def apart(h, *refs):
     """The records moved to another private space, which only Daniel is in."""
     home = h.create_record(h.member("priya"), "Space", {**h.space_defaults("Space"), "name": "Management only", "private": True, "people": ["daniel", "priya"]})
     for ref in refs:
-        h.place(h.member("priya"), ref, f"Space/{home['id']}")
+        h.place(h.member("priya"), ref, f"Space/{home['id']}", agreed=True)   # (what it asks first: tests/test_move_space.py)
 
 
 def test_a_submission_a_person_may_not_see_is_not_on_their_page_nor_in_a_count(firm, web):

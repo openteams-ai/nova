@@ -120,7 +120,7 @@ def test_what_was_deleted_goes_out_of_sight_with_the_place_it_was_in(org, how): 
     delete(h, *refs)
     assert in_deleted(h, "amara") == set(refs) and h.read_record(M(h, "noor"), form)   # the space is open: so are they
     if how == "moved into it":
-        h.place(M(h, "rana"), top, ref(mine))
+        h.place(M(h, "rana"), top, ref(mine), agreed=True)   # (what it asks first: tests/test_move_space.py)
     else:
         h.update_record(M(h, "rana"), ref(open_), {"private": True, "people": ["rana", "liam"]})
     where = ref(mine) if how == "moved into it" else ref(open_)

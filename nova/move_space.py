@@ -41,7 +41,7 @@ import json
 import threading
 from dataclasses import dataclass, replace
 
-from . import begins_at, move_words, permission_lines, permissions, schema, specifications
+from . import begins_at, move_words, permission_lines, schema, specifications
 from . import workflows as wfmod
 from .natural import natural_key
 from .owners import MAX_OWNER_DEPTH
@@ -119,19 +119,23 @@ class MoveSpaceMixin:
     """``Hub`` is built on it."""
 
     # ------------------------------------------------------------------ before anything is written
+    @staticmethod
+    def _asked_there(rt) -> str:
+        """The list that whoever brings a record of the type to another space is on there: Create, for it is given a place as one that is made
+        there is. Of a type that only a workflow makes, that list says nothing of people, and moving one is not making one: Edit."""
+        return "edit" if schema.made_only_by_workflow(rt) else "create"
+
     def _check_given_a_place(self, member: dict, rt, before: dict, after: dict) -> None:
-        """A record that goes to another space is given a place there, as one that is made there is: whoever moves it is on that space's Create
-        list. Who may take it from where it is was asked of the record itself."""
-        from .hub import Denied, Invalid
+        """A record that goes to another space is given a place there: whoever moves it is on the list there that says so
+        (:meth:`_asked_there`). Who may take it from where it is was asked of the record itself."""
+        from .hub import Denied
         there = specifications.space_of(self, after)
         if there is None or same(specifications.space_of(self, before), there):
             return
-        may = self.may(member, "create", rt.id, at=there)
-        if may:
+        act = self._asked_there(rt)
+        if self.may(member, act, rt.id, at=there):
             return
-        if may.stopped.rule == permissions.MADE_BY_HAND:
-            raise Invalid(f"Only a workflow puts {schema.mid_sentence(rt.plural)} in a space, so nobody moves one to another space by hand.")
-        self.require_listed(member, "create", rt.id, f"put {self.records_words(rt.id)} in that space", at=there)
+        self.require_listed(member, act, rt.id, f"put {self.records_words(rt.id)} in that space", at=there)
         raise Denied(f"{member['name']} may not put {self.records_words(rt.id)} in that space")
 
     def _leaving(self, member: dict, rt, ref: str, before: dict, after: dict) -> Moving | None:

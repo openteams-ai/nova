@@ -6,7 +6,7 @@ import json
 import pytest
 
 from conftest import M
-from nova import approved, limits, move_words, specifications
+from nova import approved, limits, move_words, schema, specifications
 from nova import pack as packmod
 from nova.hub import Denied, Invalid, MoveAsks
 from nova.owners import MAX_OWNER_DEPTH
@@ -320,6 +320,26 @@ def test_whoever_cannot_open_it_there_is_said_loses_it_and_is_not_told_where_it_
     assert title == f"{names['mel']} moved WEB-1 you had." and words == "WEB-1 went where you cannot open it: it is no longer yours."
     assert "Refit" not in title + words
     assert hub.find_key(M(hub, "bo"), "WEB-1") is None and hub.find_key(M(hub, "una"), "WEB-1")["key"] == hub.key_of(sign)
+
+
+def test_what_only_a_workflow_makes_is_moved_by_whoever_may_edit_it_there(two):
+    hub, home, other = two
+    in_force(hub, "type", {"id": "Claim", "owner": ["Space", "Task"], "parent": "owned_by", "scheme": "tasks", "label": "Claim", "plural": "Claims", "title": "{name}",
+                           "field": [{"name": "name", "required": True}], "made_by": {"workflow": "yard-claims", "says": "the yard's claims round makes each"}})
+    round_ = {"id": "workflow:yard-claims", "kind": "automation", "name": "Claims round", "status": "active"}
+    sign = task(hub, home, "Paint the sign")
+    claim, under = (f"Claim/{hub.create_record(round_, 'Claim', {'name': 'Overcharged', 'owned_by': {'reference': at}})['id']}" for at in (home, sign))
+    every = {a: ["everyone"] for a in ("view", "create", "edit", "move", "delete")}
+    shut, open_ = with_lists(hub, "Refit", Claim={**every, "edit": ["yard-lead"]}), with_lists(hub, "Slipway", Claim={**every, "create": []})
+    with pytest.raises(Denied, match="may not move claims into this space: only Yard lead may"):   # (that everyone is on its Create list is nothing to go by)
+        hub.place(M(hub, "bo"), claim, shut)
+    with pytest.raises(Denied, match="it holds something they may not add there"):
+        hub.place(M(hub, "bo"), sign, shut)
+    assert [schema.ref_of(stored(hub, r)["owned_by"]) for r in (claim, sign, under)] == [home, home, sign]
+    over(hub, "bo", sign, open_)   # with what is under it
+    for who, to in (("bo", open_), ("bo", other), ("una", shut)):
+        over(hub, who, claim, to)   # (asked first, as any move is)
+        assert schema.ref_of(stored(hub, claim)["owned_by"]) == to
 
 
 def with_lists(hub, name: str, Claim: dict | None = None, **task) -> str:

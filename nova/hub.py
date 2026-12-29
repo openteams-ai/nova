@@ -7365,7 +7365,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _check_reach_after(self, member: dict, rt: schema.RecordType, ref: str, before: dict, after: dict) -> None:
         """A record moved to another scope needs reach to both: the one it left (asked before) and the one it enters; so does one put under
         another record, whose limits it comes under. Into a space that follows another permission specification, it needs the Create list
-        there too (``_check_create_there``)."""
+        there too, or the Edit list (``_check_create_there``)."""
         now, reach = self._shut_to(member, rt, {"resourceType": rt.id, **after}), self.reach(member)
         if now and now not in (reach.scope_of(before), *limitsmod.named_above(self, {"resourceType": rt.id, **before})):
             self._refuse_reach(member, ref, rt.id, now, f"move {schema.mid_sentence(rt.label)} records",
@@ -7376,16 +7376,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _check_create_there(self, member: dict, rt: schema.RecordType, ref: str, before: dict, after: dict) -> None:
         """A record that comes into a space where other permission lines hold is new to it: whoever moves it is on the Create list there, for
-        it and for the type of everything it holds, at any depth. Between spaces that follow the same specification nothing is asked."""
+        it and for the type of everything it holds, at any depth; for a type that only a workflow makes, on the Edit list (``_asked_there``).
+        Between spaces that follow the same specification nothing is asked."""
         if member.get("kind") == "automation" or not permission_lines.others(self):
             return
         reach, there = self.reach(member), {"resourceType": rt.id, **after}
         if reach.follows({"resourceType": rt.id, **before}) == (now := reach.follows(there)):
             return
         scope = self._scope_label(rt.id)
-        self.require_listed(member, "create", rt.id, f"move {self.records_words(rt.id)} into this {scope}", at=there)
-        held = {r.partition("/")[0] for r in self.owned_below(ref)}
-        if not all(self.can(member, SCHEME_RELATIONS["create"], self.lists_in(self.record_type_for_reading(t), now)) for t in held):
+        self.require_listed(member, self._asked_there(rt), rt.id, f"move {self.records_words(rt.id)} into this {scope}", at=there)
+        held = [self.record_type_for_reading(t) for t in {r.partition("/")[0] for r in self.owned_below(ref)}]
+        if not all(self.can(member, SCHEME_RELATIONS[self._asked_there(t)], self.lists_in(t, now)) for t in held):
             self._refuse_reach(member, ref, rt.id, reach.scope_of(there), f"move {schema.mid_sentence(rt.label)} records",
                                f"move this {schema.mid_sentence(rt.label)} into this {scope}: it holds something they may not add there.")
 

@@ -192,9 +192,10 @@ Where the new space follows another permission specification, open work goes to 
 one of them.
 
 Whoever moves a record may edit it, and may make one of its type in the space it goes to: a move gives it a place there, as making one
-does. The space must offer every type that goes, and take it: a locked package, a closed folder or period, a place out of your reach
-at either end, and more than 16 levels are refused as for any move. A move of more than about 300 records is made with everyone locked
-out of Nova, as [a large upgrade](overlays.md) is. Only a policy owner starts one, in the tree.
+does. Of a type that [only a workflow makes](overlays.md#a-type-only-a-workflow-makes-made_by) nobody makes one, so there it is enough
+that they may edit those. The space must offer every type that goes, and take it: a locked package, a closed folder or period, a place
+out of your reach at either end, and more than 16 levels are refused as for any move. A move of more than about 300 records is made with
+everyone locked out of Nova, as [a large upgrade](overlays.md) is. Only a policy owner starts one, in the tree.
 
 From code: `hub.place(member, ref, to)` raises `MoveAsks`, whose `ask` has the question and its `mark`; `agreed=mark` moves it. An API
 write of a Location there answers 409 with the same `ask`, and takes the mark as `_agreed`; `nova import` takes it as `--confirm`. A type

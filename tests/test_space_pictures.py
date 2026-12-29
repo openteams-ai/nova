@@ -131,7 +131,7 @@ def test_a_private_space_s_picture_is_unseen_outside_it(spaces):
 
 def test_a_picture_that_is_moved_draws_what_its_new_space_holds(spaces):
     ref = spaces.picture(spaces.website)
-    spaces.hub.update_record(M(spaces.hub, "rana"), ref, {"owned_by": at(spaces.fair)})
+    spaces.hub.update_record(M(spaces.hub, "rana"), ref, {"owned_by": at(spaces.fair)}, agreed=True)   # (what it asks first: tests/test_move_space.py)
     assert spaces.drawn("liam", ref) == ["Book the hall"]
 
 

@@ -92,7 +92,7 @@ def test_one_type_has_a_sign_off_of_its_own_in_each_space_and_a_move_swaps_it(tw
     with pytest.raises(Invalid, match="repairs"):
         do(hub, "amara", here, record={"condition": "Good", "repairs": "A new rung"})
     assert stored(hub, here)["status"] == "lent"
-    hub.update_record(M(hub, "amara"), here, {"owned_by": {"reference": shed}})
+    hub.update_record(M(hub, "amara"), here, {"owned_by": {"reference": shed}}, agreed=True)   # (what it asks first: tests/test_move_space.py)
     assert asked(hub, here) == (["condition", "repairs"],) * 2
     do(hub, "amara", here, record={"condition": "Good", "repairs": "A new rung"})
     got = stored(hub, here)

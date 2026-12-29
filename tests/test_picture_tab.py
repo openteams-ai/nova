@@ -119,7 +119,7 @@ def test_a_view_of_a_space_shows_no_picture_that_it_neither_holds_nor_lists(tabs
     with pytest.raises(Invalid) as no:
         hub.view_file(amara, "written")
     assert "it shows the picture" in " ".join(no.value.problems)
-    hub.update_record(amara, ref, {"owned_by": at(tabs.fair)})   # moved: it draws the other space now
+    hub.update_record(amara, ref, {"owned_by": at(tabs.fair)}, agreed=True)   # moved: it draws the other space now
     assert tabs.own("amara", tabs.website) == [] and "Book the hall" not in tabs.page("amara")
 
 
