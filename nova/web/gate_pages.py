@@ -10,6 +10,7 @@ from html import escape as e
 
 from .. import expr, gates, schema, visibility
 from ..bpmn import slug
+from ..states import ways
 
 ASKS_OF = {"filled": "is filled in", "empty": "is empty", "equals": "is", "not": "is not", "above": "is above", "below": "is below",
            "at-least": "is at least", "at-most": "is at most", "matches": "looks like", "one": "holds exactly one",
@@ -113,7 +114,7 @@ class GatePages:
         out: dict[str, list] = {}
         for w in self.hub.workflows():
             wf = w["workflow"]
-            on = [(x["gate"], e["label"]) for e in (wf.shape or {}).get("edges") or [] for x in gates.each(e.get("gates"))]
+            on = [(x["gate"], e["label"]) for e in ways(wf.shape or {}) for x in gates.each(e.get("gates"))]
             on += [(x["gate"], s.title) for s in wf.steps for x in s.gates]
             for gid, where in dict.fromkeys(on):
                 out.setdefault(gid, []).append((f"{wf.title}: {where}", f"/workflows/{wf.id}"))

@@ -158,6 +158,7 @@ def test_a_workflow_hears_that_a_record_was_pulled_back(yard):
 
 def test_gates_say_who_may_pull_it_back(tmp_path, monkeypatch):
     hub = a_yard(tmp_path, monkeypatch, flow({**AGAIN, "gates": [{"gate": "field-value", "field": "due", "is": "filled"}]}))
+    assert "Pull back" in " ".join(words for words, _ in App(hub, dev=False).gates_used()["field-value"])   # the library says where it is asked
     job = a_job(hub, "ask", "pass", "finish")
     una = M(hub, "una")
     with pytest.raises(Denied, match="Due has to be filled in"):
