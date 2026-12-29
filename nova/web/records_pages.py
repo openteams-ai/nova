@@ -4140,6 +4140,7 @@ class RecordPages:
             under = hub.under(me, ref)
             section, beneath = self.under_section(req, me, rt, rec, ref, under, contents=container, drawn=drawn, read=read)
             belongs.append(section)   # what is under it: for a space, a folder, a template or a package, its content
+            belongs.append(self.listed_section(req, me, ref))   # and what a space lists beside that
             listed_here |= beneath
             sections, rail, hidden = self.owner_sections(me, ref, drawn, container=container, listed=listed_here, beneath=beneath) if not is_page else ("", [], 0)
             backs, listed = self.back_sections(me, ref)

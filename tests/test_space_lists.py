@@ -167,6 +167,55 @@ def test_from_its_page_a_record_is_added_changed_and_taken_out(yard):
     assert [t for t in told if t in want] in (want, want[::-1])
 
 
+def part(page: str) -> str:
+    """What the page of a space says of the records it only lists."""
+    return page.split("id='listed'", 1)[1].split("</section>", 1)[0] if "id='listed'" in page else ""
+
+
+def test_the_page_of_a_space_shows_what_it_lists_beside_what_is_kept_in_it(yard):
+    hub, home, other, sign = yard
+    own = task(hub, other, "Haul her out")
+    assert not part(_get(hub, "mel", f"/records/{other}"))
+    outside = f"Section/{hub.create_record(M(hub, 'mel'), 'Section', {'name': 'Outside', 'owned_by': {'reference': other}})['id']}"
+    hub.add_to_space(M(hub, "mel"), sign, other, section=outside, needed_by="2027-02-01")
+    page = _get(hub, "mel", f"/records/{other}")
+    said = words(part(page))
+    assert re.findall(r"<th [^>]*>(?:<span[^>]*>)?([^<]*)", part(page)) == ["Name", "Kept in", "Section", "Status", "Assignee", "Due", "Needed by", "Change"]
+    assert all(x in said for x in ("WEB-1 Paint the sign", "Website", "Outside", "To do", hub.member("bo")["name"], "2027-03-04", "2027-02-01"))
+    assert "Haul her out" not in said and "Haul her out" in page and f"/records/{sign}/moves" in part(page)   # its state opens its moves here too
+    assert hub.under(M(hub, "mel"), other).refs == {own}                                      # and it is no part of how far this space is
+    assert not part(_get(hub, "mel", f"/records/{home}")) and not part(_get(hub, "mel", f"/records/{sign}"))
+
+
+def test_the_page_says_of_one_that_is_shut_only_that_there_is_one(yard):
+    hub, _, other, sign = yard
+    shut = space(hub, "Refit", private=True, people=["mel", "bo"])
+    keel = task(hub, shut, "Survey the keel")
+    hub.add_to_space(M(hub, "bo"), keel, other)
+    seen, not_seen = (part(_get(hub, who, f"/records/{other}")) for who in ("mel", "finn"))
+    assert "Survey the keel" in seen and "may not open" not in seen
+    assert words(not_seen).endswith("It lists records that you may not open.") and "<table" not in not_seen
+    assert not [x for x in ("Survey", "Refit", hub.key_of(keel), keel) if x in not_seen]
+    hub.add_to_space(M(hub, "bo"), sign, other)
+    not_seen = part(_get(hub, "finn", f"/records/{other}"))
+    assert "Paint the sign" in not_seen and "It lists others that you may not open." in not_seen and "Survey" not in not_seen
+
+
+def test_from_the_page_of_the_space_it_is_changed_and_taken_out_and_comes_back_there(yard):
+    hub, _, other, sign = yard
+    hub.add_to_space(M(hub, "mel"), sign, other)
+    (change,) = re.findall(rf'href="(/records/{sign}/spaces/[^"]+)"', part(_get(hub, "mel", f"/records/{other}")))
+    back = f"/records/{other}#listed"
+    assert f'name="_back" value="{back}"' in _get(hub, "mel", change)
+    one = f"/records/{sign}/spaces/{other}"
+    code, _, said = _post(hub, "mel", one, do="save", needed_by="soon", _back=back)
+    assert code == 422 and f'name="_back" value="{back}"' in said
+    code, head, _ = _post(hub, "mel", one, do="out", _back=back)
+    assert code == 303 and dict(head)["Location"] == back and not part(_get(hub, "mel", f"/records/{other}"))
+    assert dict(_post(hub, "mel", f"/records/{sign}/spaces", space=other)[1])["Location"].startswith(f"/records/{sign}")
+    assert dict(_post(hub, "mel", one, do="out", _back="https://elsewhere.example/")[1])["Location"].startswith(f"/records/{sign}")
+
+
 def test_a_type_that_no_space_lists_has_no_such_line(yard):
     hub, home, *_ = yard
     assert "Also in" not in _get(hub, "mel", f"/records/{home}?tab=details")
