@@ -213,7 +213,7 @@ class RecordHead:
             more.append('<a href="?tab=signatures#tabs">Sign this version…</a>')
         more.append(self.like_link(me, rt, ref))
         more.append(f'<a href="{url}/export" data-modal>Export</a>')
-        more.append(self.reported_link(me, ref))
+        more += [self.reported_link(me, ref), self.why_link(me, rec)]
         if change_kind:
             more.append(f'<a href="{url}/kind" data-modal>Change type</a>')
         last = [aside, parts["aside"]]

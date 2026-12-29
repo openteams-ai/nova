@@ -33,6 +33,26 @@ place for all of them.
   takes what it holds with it. One moved out is open to whoever may read the place it is in now, and its History says of what was
   written in the private space only when and by whom: *Kept in a place that is not open to you*.
 
+## Why can't someone open this?
+
+The "…" menu of a record's page has **Why can't someone open this?**, for whoever may limit the record and for the policy owners, as long as
+they may open it. Pick a person, and it says of each of the seven things (view, create, edit, move, comment, delete, limit) whether they may, and why:
+
+- *Only the Office staff group may open documents in Website, and Daniel Tremblay is not in it.*
+- *The space Website is private, and Daniel Tremblay is not one of its members.*
+- *The folder Contracts is limited to Legal, and Daniel Tremblay is not one of them.*
+
+Where they may not, it gives the first thing that stops them, and under it what would have to change and who can change it: who can put them in a
+group, whoever may edit the space or limit the record, or a policy owner who proposes another list, which a second one approves. Where they
+may, it says what lets them.
+
+- **It is the answer Nova itself acts on** (`Hub.may`), put into words, so the two never differ. It says who may, not whether it can be done now: nobody
+  edits a record that is final. Nor does it say what someone asked to have withheld of their own file.
+- **It names nothing that you may not open.** A space, or something with a limit on it, that is closed to you is said to be there: not which it is, nor
+  who is on it.
+- **Each question is on the track**, with the record and whom it was about, for the policy owners to read. A person asks; there is no tool for a chat
+  or an agent.
+
 ## How a space works: its specifications
 
 A space is set up by **specifications**. Each says one thing about how a space works, and is a record of its own, so many spaces can

@@ -148,7 +148,7 @@ class LimitPages:
         inner = (self._limit_form(me, rt, rec, ref, told, asked, error, look, self.safe_back(req["query"].get("_back"))) if told.may else
                  self._limits_read(me, rt, rec, ref, told))
         body = (f'<div data-modal-body><div class="limits"><p class="limit-of">{self.key_tag_of(rec)}{e(hub.short_title(rec))}</p>'
-                f'{self._limit_seen_by(told)}{self._limits_above(told)}{inner}</div></div>')
+                f'{self._limit_seen_by(told)}{self._limits_above(told)}{inner}{f"<p>{why}</p>" if (why := self.why_link(me, rec)) else ""}</div></div>')
         return self.layout(req, TITLE, body, crumbs=[*self.location_crumbs(me, rt, ref), (href, hub.short_title(rec)), (None, TITLE)])
 
     def _limits_above(self, told: Told) -> str:

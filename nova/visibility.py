@@ -1350,7 +1350,7 @@ class Viewer:
             pass
         return r.note(subject)
 
-    ACCESS_EVENTS = frozenset({"record.viewed", "records.exported", "records.listed", "access.reported"})
+    ACCESS_EVENTS = frozenset({"record.viewed", "records.exported", "records.listed", "access.reported", "access.asked"})
 
     # keys of an event's data that name a record, besides the event's own subject
     EVENT_REF_KEYS = ("subject", "ref", "record", "child", "parent")

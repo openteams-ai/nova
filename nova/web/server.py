@@ -147,6 +147,7 @@ from .workflow_editor import condition_words, editor_text, from_lifecycle, is_ol
 from .mcp_pages import McpPages
 from .passes import PassPages
 from .add_here import AddHere
+from .why_pages import WhyPages
 from .in_place import InPlace
 from .learn_pages import LearnPages
 from .limit_pages import STUCK, LimitPages
@@ -215,7 +216,7 @@ def _json(obj) -> bytes:
 # ================================================================================================== the app
 class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationPages, PermissionPages, UsedPages, PicturePages, FlowDetails,
-          SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages, LimitPages):
+          SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages, LimitPages, WhyPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
         # Whether a gateway in front of Nova signs people in, by the name people know it by ("" when Nova does): Tapas's
@@ -368,6 +369,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         self.assignee_routes(R)
         self.reporter_routes(R)
         self.limit_routes(R)
+        self.why_routes(R)
         self.space_list_routes(R)
         self.deletion_routes(R)
         self.shipped_routes(R)
@@ -4318,6 +4320,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         "picture.not_drawn": "could not draw a picture that was asked for",
         "record.created": "created", "record.updated": "changed", "record.transitioned": "moved on",
         "record.signed": "signed", "record.attested": "attested", "record.viewed": "opened",
+        "access.asked": "asked why someone may not open it",
         "record.deleted": "deleted", "record.restored": "restored", "record.placed": "put in order", "record.moved": "moved to another place",
         "record.rekeyed": "gave another key", "record.handed_over": "put on another workflow", "record.not_moved": "could not move", "record.kept_ours": "kept the text as it was changed here",
         "record.listed": "added to another space", "record.unlisted": "took out of another space",

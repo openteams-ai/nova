@@ -4073,6 +4073,8 @@ function formModal() {
     body.querySelectorAll("form").forEach((f) => f.addEventListener("submit", (ev) => send(ev, f)));
     const alert = refused && body.querySelector("[role=alert]");
     if (alert) { alert.tabIndex = -1; alert.focus(); return; }
+    const answer = body.querySelector("[data-read-first]");  // an answer to what was just asked: read before the form under it
+    if (answer) { answer.focus(); return; }
     const first = body.querySelector("input:not([type=hidden]):not([disabled]), select, textarea, [contenteditable=true], a[data-modal]");
     if (first) first.focus();
   }
@@ -8026,6 +8028,13 @@ details.rec-menu ul li.menu-end{margin-top:4px;padding-top:4px;border-top:1px so
 .record nav.tabs{gap:0 24px;border-bottom-width:1px}.record nav.tabs a{padding:6px 0;margin-bottom:-1px}
 .record nav.tabs a[aria-current]{color:var(--fg);border-bottom-color:var(--brand)}
 .why-not li{padding:8px 0}.why-not li+li{border-top:1px solid var(--border)}
+/* why can't someone open this (``why_pages.py``): each of the seven things with its mark, and the words that say it */
+.why-said>:first-child{margin-top:0}.why-said .why-head{margin:0 0 8px;font-size:16px;line-height:24px;font-weight:600;overflow-wrap:anywhere}
+.why-said h3{margin:16px 0 4px;font-size:14px;line-height:20px}.why-said li{margin:0;overflow-wrap:anywhere}.why-said li p{margin:0}.why-said>ul+p{margin:16px 0}
+.why-said .why-acts li{position:relative;padding:8px 0 8px 24px}.why-said .why-acts li+li{border-top:1px solid var(--border)}.why-said .why-ways li{padding:4px 0}
+.why-acts li::before{position:absolute;left:0;font-weight:600;content:"\2713";content:"\2713" / "";color:var(--success-icon)}
+.why-acts li.no::before{content:"\2715";content:"\2715" / "";color:var(--danger-icon)}
+@media (max-width:640px){.why-said form :is(select,.filters>*){min-height:44px}.why-said form .filters>*{flex:1}}
 @media (max-width:640px){.record .pagehead h1{font-size:24px;line-height:28px}
 .record .pagehead .actions:has(>:is(:not(.rec-menu),.rec-add)){width:100%}.record .pagehead .actions>:is(:not(.rec-menu),.rec-add){flex:1 1 0}
 .record .pagehead .actions :is(.btn,summary){min-height:44px}.rec-menu:not(.rec-add)>summary{width:44px;padding-inline:0;justify-content:center}.rec-add>summary{width:100%;justify-content:center}}
