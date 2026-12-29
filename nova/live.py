@@ -26,7 +26,7 @@ import threading
 import time
 
 from . import ids as newid
-from . import keep, ot, schema, visibility
+from . import acting, keep, ot, schema, visibility
 from .hub import Conflict, Denied, Invalid, NotFound
 from .store import DuplicateKey, utcnow
 
@@ -594,7 +594,7 @@ class Live:
         return bool(row) and str(row.get("record") or "") == ref and member.get("id") == self.hub.engine.automation_actor(row)["id"]
 
     def comment(self, member: dict, ref: str, body: str, *, quote: str = "", before: str = "", after: str = "",
-                field: str = "", run: str = "", outside: bool = False) -> dict:
+                field: str = "", run: str = "", outside: bool = False, cause: int | None = None) -> dict:
         """A comment on the record: on a quoted piece of its text (with a little of the text either side, to find it
         again after edits), or on the whole page. Anyone who may read the record may comment. A comment is never on
         a file the record holds: a person comments on the record, in words (a thread stored before that, on a file, is
@@ -603,7 +603,9 @@ class Live:
         The workflow itself (``member`` the run's automation actor, with ``run``, a run that exists, about this record: see
         ``_own_note``) may leave a note on the record it runs on, for words that are no person's or agent's to sign (what an agent that cannot write could not establish): it
         names nobody (an ``@`` in it notifies no one), and ``outside`` marks it as words written after reading words
-        from outside, which the page says."""
+        from outside, which the page says. A model's words, written for the person it acts for, are marked ``model``: the
+        page says so, and an agent is given them as content to read. ``cause``: the track event that asked for it (an
+        MCP call)."""
         rtype, rid = ref.split("/", 1)
         own = self._own_note(member, ref, run)
         if not own:
@@ -626,9 +628,10 @@ class Live:
                "before": (before or "")[-60:], "after": (after or "")[:60], "body": body, "by": member["id"],
                "agent": member["kind"] == "agent", "at": utcnow(), "replies": [], "resolved": False,
                "mentions": [m["id"] for m in who],
-               **({"outside": True} if outside or self.hub.is_web_agent(member) else {}), **({"run": run} if run else {})}
+               **({"outside": True} if outside or self.hub.is_web_agent(member) else {}), **({"run": run} if run else {}),
+               **({"model": True} if acting.is_model(member) else {})}
         with self.db:
-            seq = self.hub.track.append(member, "comment.added", ref, data={
+            seq = self.hub.track.append(member, "comment.added", ref, cause=cause, data={
                 "comment": cid, "on": "text" if quote else "page"})
             doc["seq"] = seq        # "at" is to the second: two comments in one second keep the order they were made in
             self.db.live_comments.insert(doc)
@@ -637,16 +640,16 @@ class Live:
             self.hub.following.commented(member, ref, cause=seq)
         return doc
 
-    def reply(self, member: dict, ref: str, cid: str, body: str) -> dict:
+    def reply(self, member: dict, ref: str, cid: str, body: str, cause: int | None = None) -> dict:
         c = self._comment(member, ref, cid)
         body = (body or "").strip()
         if not body:
             raise Invalid("write the reply")
         if len(body) > 5000:
             raise Invalid("a reply is at most 5000 characters")
-        return self._reply(member, ref, c, body)
+        return self._reply(member, ref, c, body, cause=cause)
 
-    def _reply(self, member, ref, c, body, suggestion=None) -> dict:
+    def _reply(self, member, ref, c, body, suggestion=None, cause=None) -> dict:
         if member.get("kind") not in ("person", "agent"):
             raise Denied("only people and agents comment")
         self.hub.refuse_deleted(self._record(ref), "commented on")
@@ -654,14 +657,15 @@ class Live:
         who = self.mentions.check(member, ref, body)
         r = {"id": newid.new("r-"), "by": member["id"], "body": body, "at": utcnow(),
              "agent": member["kind"] == "agent", "mentions": [m["id"] for m in who],
-             **({"outside": True} if self.hub.is_web_agent(member) else {})}  # it read words written outside
+             **({"outside": True} if self.hub.is_web_agent(member) else {}),  # it read words written outside
+             **({"model": True} if acting.is_model(member) else {})}
         if suggestion:
             r["suggestion"] = suggestion
         with self.db:
             # a person's reply reopens the thread; a web agent's leaves it as it was (it may not reopen what a person closed)
             self.db.live_comments.update({"_id": cid}, {"$push": {"replies": r},
                                                          **({} if r.get("outside") else {"$set": {"resolved": False}})})
-            seq = self.hub.track.append(member, "comment.replied", ref,
+            seq = self.hub.track.append(member, "comment.replied", ref, cause=cause,
                                         data={"comment": cid, "reply": r["id"], "agent": r["agent"]})
             if suggestion:
                 self.hub.track.append(member, "suggestion.proposed", ref, cause=seq,

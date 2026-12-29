@@ -318,7 +318,7 @@ def test_a_long_text_shows_eighty_characters_and_opens_to_its_difference_struck_
     cell = after_cell(page)   # the newest change is first
     shown = html.unescape(cell.split("<details")[0])
     assert shown == newer[:79].rstrip() + "…" and len(shown) <= 80
-    assert '<details class="diff hist-diff"><summary>Show the difference</summary>' in cell
+    assert re.search(r'<details class="diff hist-diff" data-key="diff-\d+-log"><summary>Show the difference</summary>', cell)   # its own key: a refresh leaves it open
     assert "<del>latch</del>" in cell and "<ins>&lt;b&gt;hinge&lt;/b&gt;</ins>" in cell and "<b>hinge" not in page   # escaped
     assert "Taken out: <del>like this</del>. Put in: <ins>like this</ins>." in cell   # struck and underlined, with the key: not colour alone
     assert re.sub(r"<[^>]+>", "", cell.split('<div class="diff-text">')[1]).count("The gate sticks") == 8   # the whole text is there

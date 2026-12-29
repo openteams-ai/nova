@@ -4,6 +4,11 @@ told from ``Hub.history_rows``; the record nested by stage (``JourneyPages``) is
 The table is one ``<tbody>`` for each write (a group of rows: a move with its signature and the fields it wrote), so the
 rows of a save are together, and every row says its date and actor in full (a narrow screen stacks each row into
 labelled lines, which needs no merged cells). Filters and paging are server-side, so the page works without script.
+
+On top of the table is a row for each piece of work going on now (``record_journey``'s ``going``, as By stage marks it): not
+history yet, so it is there whatever the order, the filters and the page, is not in the count, and is not in the CSV. While
+there is one, the table is fetched again by itself (``data-live``, ``page_record_changes``), so the row goes and the change
+it made comes without a reload.
 """
 
 from __future__ import annotations
@@ -16,6 +21,7 @@ from .. import clock
 from ..history import ACTORS, FILTERS, NONE, arrange, row_diff
 from ..schema import human as schema_human
 from . import history_band
+from .holder import agent_work_mark
 from .journey_pages import span_words
 
 e = html.escape
@@ -58,7 +64,29 @@ class HistoryPages:
         rows = self.hub.history_rows(me, ref)
         if not rows:
             return "<p class='muted'>No history.</p>"
-        asked = {k: (q.get(k) or "").strip() for k in FILTERS}
+        j = self.hub.record_journey(me, ref)
+        return (self._history_band(rt, j["stages"], rows) + self._history_filters(me, rows, self._history_asked(q), url)
+                + self._history_changes(ref, url, rows, j, q))
+
+    @staticmethod
+    def _history_asked(q: dict) -> dict:
+        return {k: (q.get(k) or "").strip() for k in FILTERS}
+
+    def page_record_changes(self, req, rtype, rid):
+        """The table of changes alone, as asked for (the page's own filters, order and page), for the page's script to fetch
+        while work is going on: read as the page is, with an ETag that changes only when what it tells could have."""
+        me, hub = req["me"], self.hub
+        ref = f"{rtype}/{rid}"
+        rt, tag = self._alone(req, ref, lambda: hub.record_journey_token(me, ref, thinking=False))
+        url = e(self.record_href(ref)) if rt.part_of else f"/records/{e(ref)}"
+        body = self._history_changes(ref, url, hub.history_rows(me, ref), hub.record_journey(me, ref), req["query"])
+        return ({"Content-Type": "text/html; charset=utf-8", "ETag": tag}, body.encode())
+
+    def _history_changes(self, ref, url: str, rows: list[dict], j: dict, q: dict) -> str:
+        """The table with its count, its export and its pages, under a row for each piece of work going on now (``j``: the
+        record's journey as the reader is told it). It is live only while there is such a row: a reader who may not see the
+        work is told nothing of it, not even that the page keeps looking."""
+        asked = self._history_asked(q)
         newest = asked["order"] != "oldest"
         groups = arrange(rows, asked, self.hub.engine.zone())
         try:
@@ -70,14 +98,21 @@ class HistoryPages:
         mine = groups[(page - 1) * PAGE:page * PAGE]
         head = ("<tr><th scope='col'>Date</th><th scope='col'>Actor</th><th scope='col'>Change</th>"
                 "<th scope='col'>Initial value</th><th scope='col'>End value</th></tr>")
-        body = "".join(self._history_group(g) for g in mine)
-        table = (f"<div class='tablewrap'><table class='history-table'><thead>{head}</thead>{body}</table></div>"
-                 if mine else "<p class='muted'>Nothing in the history matches those filters.</p>")
+        going = j["going"]
+        body = "".join(self._history_going(g) for g in going) + "".join(self._history_group(g) for g in mine)
+        table = ((f"<div class='tablewrap'><table class='history-table'><thead>{head}</thead>{body}</table></div>" if body else "")
+                 + ("" if mine else "<p class='muted'>Nothing in the history matches those filters.</p>"))
         kept = {k: v for k, v in asked.items() if v}
 
         def link(n: int, words: str) -> str:
             query = urllib.parse.urlencode({"tab": "history", **kept, "hp": n}).replace("&", "&amp;")
             return f'<a href="{url}?{query}">{words}</a>'
+        attrs = live = ""
+        if going:
+            again = urllib.parse.urlencode({**kept, **({"hp": page} if page > 1 else {})})
+            attrs = f' data-live="/records/{e(ref)}/changes{"?" + e(again) if again else ""}"' + (" data-busy" if j["busy"] else "")
+            live = f'<p class="jr-live"><span class="muted small">Some of this is still going on.</span> {link(page, "Refresh")}</p>'
+        version = max((r["version"] or 0 for r in rows), default=0)   # as the reader is told it: when it changes, the page around has gone stale
         nav = []
         if page > 1:
             nav.append(link(page - 1, "Newer" if newest else "Older"))
@@ -88,15 +123,25 @@ class HistoryPages:
         sheet = urllib.parse.urlencode(kept).replace("&", "&amp;")
         export = (f'<p class="hist-export"><a href="/records/{e(ref)}/history.csv{"?" + sheet if sheet else ""}">'
                   f'Export this history (CSV)</a></p>')
-        return self._history_band(me, rt, ref, rows) + self._history_filters(me, rows, asked, url) + count + export + table + (
-            f"<p class='hist-pages'>{' · '.join(nav)}</p>" if nav else "")
+        return (f'<section id="changes" aria-label="What changed" data-version="{version}"{attrs}>{count}{export}{table}'
+                + (f"<p class='hist-pages'>{' · '.join(nav)}</p>" if nav else "") + f"{live}</section>")
+
+    def _history_going(self, g: dict) -> str:
+        """The row of a piece of work going on now: since when, who has it (the agents, or the automation), the mark and what
+        the work is. It has changed nothing yet, so it has no values."""
+        who = " ".join(self.who(w["id"]) for w in g["by"]) or (
+            '<span class="who"><span class="av automation" title="automation">⚙</span><span class="badge automation">automation</span></span>')
+        since = f'<span class="muted">Since</span> {self._at(g["since"])}' if g["since"] else "Now"
+        return (f'<tbody class="hist-group hist-now"><tr><td class="hist-date">{since}</td><td class="hist-actor">{who}</td>'
+                f'<td class="hist-change"><span class="hist-kind">{agent_work_mark(g["state"])}</span> <b>{e(g["title"])}</b></td>'
+                f'<td class="hist-before"></td><td class="hist-after"></td></tr></tbody>')
 
     # ------------------------------------------------------------------------------------------ the stage band
-    def _history_band(self, me, rt, ref: str, rows: list[dict]) -> str:
+    def _history_band(self, rt, stages: list[dict], rows: list[dict]) -> str:
         """The stages the record has been in as one band, each as wide as the time it was there, a tick on it for each change (shaped
         by its kind), the stages again in words, and for a narrow screen the same stages as a strip. A record of a type with no
         lifecycle has none. It tells the whole record, whatever the table is filtered to."""
-        named = [st for st in self.hub.record_journey(me, ref)["stages"] if st["kind"] != "none" and st["at"]]
+        named = [st for st in stages if st["kind"] != "none" and st["at"]]
         if not named:
             return ""
 
@@ -199,7 +244,7 @@ class HistoryPages:
         runs = row_diff(r)
         if not runs:
             return ""
-        return (f'<details class="diff hist-diff"><summary>Show the difference</summary>'
+        return (f'<details class="diff hist-diff" data-key="diff-{r["seq"]}-{e(str(r["field"] or r["kind"]))}"><summary>Show the difference</summary>'
                 f'<p class="muted diff-key">Taken out: <del>like this</del>. Put in: <ins>like this</ins>.</p>'
                 f'<div class="diff-text">{self._diff_html(runs, r.get("by_line"))}</div></details>')
 
