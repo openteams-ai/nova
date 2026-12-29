@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.223"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.224"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -259,6 +259,7 @@ CORE_CONTRACT = "1.223"  # 1.1: a decimal field (exact text) and a table field (
 # 1.205: every space has a List, a Board and a Calendar of what is kept in it, the first tabs of its page (#554): worked out, not stored (``defaults.space_views``), each replaced by the space's own view of the id ``base-space-<layout>-<the space's id>``.
 # 1.216: a widget of records of any type in a space's view, so each of the three tabs every space has, holds what the space only lists too (#510; 1.170): ``record.listed == of`` in its worked-out condition (``Hub.widget_here``), asked of the space a view is of and of nothing else. A widget of one type holds what is kept there, as before.
 # 1.201: a picture of data may be a tab of the space it is kept in (#511): on a view of a space a ``picture`` widget may leave out ``version``, and then follows the picture (``pictures.at_version``, ``is_there`` take None, and ``space``). Such a view shows only pictures kept in its space, at any depth, and ``Hub.views_of_space`` leaves out one of pictures alone none of which the member may open. On a view of the whole organization ``version`` is still required (``Hub.view_problems``).
+# 1.224: a field may say ``"search": false`` (#554): its words are in no search by words (the search page, the box, the link picker, ``text ~``, a chat's tool), whoever asks. ``show: false`` never meant that, and does not. ``Hub.searched(rec)`` is what of a record a search looks in. Records are indexed again, once, when their type says it (``Hub._search_stamp``). Not for a field its records are found by, nor for a column. A view's fields say it, but for its name and summary.
 # 1.223: a type may say what a move to another space means for its records, in the one question before that move (#510, #511): ``move_words.before_a_move(hub, member, refs, space)`` gives the sentences of every type that has some (``move_words.ANSWERS``, by the type above all it is true of). A picture has. And a view of a space shows, beside the pictures the space holds, those it lists (1.170; ``Hub.lists(space, ref)``), each drawn from its own space and only for who may open that one.
 NAMESPACE = "ca.nova.core"
 

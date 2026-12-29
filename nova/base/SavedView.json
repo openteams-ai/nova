@@ -4,7 +4,9 @@
     "it in every organization, and the sidebar, a record's tabs and ``/views/<id>`` read its records.",
     "space: the space it belongs to: whoever may open that sees it, and whoever may edit that changes it. None: the whole organization's.",
     "groups: whom it is for, of the whole organization's own; a plain list, asked in one place (``ViewRecordsMixin.view_refusal``).",
-    "widgets: the widgets, as the list a view's file has; every save checks them (``views.parse``)."
+    "widgets: the widgets, as the list a view's file has; every save checks them (``views.parse``).",
+    "search: false on all but its name and summary: people look for a view by what it is called and what it is for, and what it is made",
+    "of names types and fields that not everyone who may open the view may read."
   ],
   "id": "SavedView",
   "label": "View",
@@ -32,50 +34,58 @@
       "label": "Space",
       "type": "reference",
       "target": ["Record"],
-      "help": "whoever may open the space sees the view; empty for a view of the whole organization"
+      "help": "whoever may open the space sees the view; empty for a view of the whole organization",
+      "search": false
     },
     {
       "name": "of",
       "label": "Tab on every",
       "type": "string",
-      "help": "the record type each of whose records has this view as a tab"
+      "help": "the record type each of whose records has this view as a tab",
+      "search": false
     },
     {
       "name": "groups",
       "label": "For the groups",
       "type": "string",
       "list": true,
-      "help": "empty for everyone"
+      "help": "empty for everyone",
+      "search": false
     },
     {
       "name": "sidebar",
       "label": "In the sidebar",
-      "type": "boolean"
+      "type": "boolean",
+      "search": false
     },
     {
       "name": "tab",
       "label": "Place among the tabs",
       "type": "number",
-      "show": false
+      "show": false,
+      "search": false
     },
     {
       "name": "period",
       "label": "Asks for a period",
       "type": "boolean",
-      "show": false
+      "show": false,
+      "search": false
     },
     {
       "name": "lead",
       "label": "First on the record's page",
       "type": "boolean",
-      "show": false
+      "show": false,
+      "search": false
     },
     {
       "name": "default_for",
       "label": "In place of the generated list of",
       "type": "string",
       "list": true,
-      "show": false
+      "show": false,
+      "search": false
     },
     {
       "name": "widgets",
@@ -83,14 +93,16 @@
       "type": "list",
       "required": true,
       "show": false,
-      "help": "the widgets, as a view's file has them"
+      "help": "the widgets, as a view's file has them",
+      "search": false
     },
     {
       "name": "remark",
       "label": "Remark",
       "type": "text",
       "show": false,
-      "help": "a note to whoever changes the view; no page shows it"
+      "help": "a note to whoever changes the view; no page shows it",
+      "search": false
     }
   ]
 }

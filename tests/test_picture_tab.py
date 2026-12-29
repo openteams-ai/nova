@@ -352,6 +352,7 @@ def test_the_editor_draws_a_picture_that_is_not_open_as_one_that_stays_and_saves
     assert not said.get("problems") and not tells(json.dumps(said), shut)
 
 
-def test_a_search_does_not_find_a_view_by_what_is_not_told_of_its_picture(shut):
-    found = lambda who: {r["id"] for r in shut.hub.search_records(M(shut.hub, who), "View", text="secret")}  # noqa: E731
-    assert found("rana") == set() and found("amara") == {"mixed", "whole"}
+def test_a_search_finds_a_view_by_its_title_and_never_by_its_picture(shut):
+    found = lambda who, words: {r["id"] for r in shut.hub.search_records(M(shut.hub, who), "View", text=words)}  # noqa: E731
+    assert [found(who, "secret") for who in ("rana", "amara")] == [set(), set()]
+    assert found("rana", "mixed") == found("amara", "mixed") == {"mixed", "whole"}

@@ -54,7 +54,8 @@ types (``records.number_of``, the type that numbers them). ``outbox.status`` is 
 sending, sent, delivered, failed, refused or withdrawn; ``outbox.address`` is where a message to an outside party's
 record went (its type's ``contact`` field, as it was when the message was queued; None otherwise), and
 ``outbox.files`` the files it carries, ``[{blob, name, contentType, size}]``.
-``records.words`` is every word of the record's values, folded (a search matches the start of one, by index);
+``records.words`` is every word of the record's values, folded (a search matches the start of one, by index), but those of a
+field its type says ``"search": false`` of;
 ``records.search_parts`` the same per data class, for a type with classed fields (the record without any of them as
 ``c = "_"``, then with only one class's), so a reader's search looks only where they may read; ``ix`` stamps what
 they were built from (``Hub._search_stamp``).

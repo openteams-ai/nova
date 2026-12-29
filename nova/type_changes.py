@@ -21,6 +21,7 @@ WORDS = {"help": "help text", "form_default": "what it starts as", "path": "wher
          "max_length": "the longest it may be", "scale": "its decimal places", "empty": "what leaving it empty means",
          "choices_from": "where its choices come from", "show": "when it is shown", "advanced": "whether it is folded away",
          "tones": "the colours of its choices", "row_link": "whether a row is about the record it refers to",
+         "search": "whether a search looks in it",
          **dict.fromkeys(("min", "max", "above"), "its limits"), **dict.fromkeys(("min_rows", "max_rows"), "how many rows it takes")}
 # said with the kind of value when that changes: they follow from it
 OF_KIND = {"list", "choices", "labels", "tones", "choices_from", "target", "rel", "columns", "min_rows", "max_rows", "scale",

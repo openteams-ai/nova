@@ -525,8 +525,8 @@ class _Compiler:
             if f is None or "*" in f["path"] or f.get("show", True) is False or self.columns(rt).hidden(f):
                 raise self._unknown(name, at, rt)
             if f["type"] not in listing.FILTER_TYPES:  # one they read, and are told of
-                what = ("holds writing: search its words with text ~ \"words\"" if f["type"] in ("text", "markdown")
-                        else "holds more than one value can be compared with")
+                what = ("holds more than one value can be compared with" if f["type"] not in ("text", "markdown")
+                        else "holds writing: search its words with text ~ \"words\"" if f.get("search", True) else "holds writing no search looks in")
                 raise QueryError(f"`{name}` on {rt.label} {what}", at)
             per.append((rt, f))
             kinds.add((f["type"], bool(f.get("list"))))

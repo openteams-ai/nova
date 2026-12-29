@@ -439,7 +439,7 @@ class _Cells:
                               f"{mine['label'].lower()}, and it has none")
         k = (target.id, bf["name"], within, _unique_value(want, bf))
         if k not in self.found:
-            words = str(want) if isinstance(want, (str, int, float)) and not isinstance(want, bool) else None
+            words = str(want) if isinstance(want, (str, int, float)) and not isinstance(want, bool) and bf not in target.unsearched else None
             hits = [r for r in self.hub.search_records(self.member, target.id, text=words, limit=None)
                     if _unique_value(schema.first(r, bf["path"]), bf) == _unique_value(want, bf)
                     and (within is None or self.hub.resolve_ref(schema.ref_of(schema.first(r, theirs["path"])))

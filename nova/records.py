@@ -74,7 +74,8 @@ _WORD = re.compile(r"\w+")
 
 def words_in(rec) -> list[str]:
     """The words a record is found by: every word of its values (not its keys or ``meta``), folded, once each. A
-    search word matches a word that starts with it ("hel" finds "Hélène"), so an index answers it."""
+    search word matches a word that starts with it ("hel" finds "Hélène"), so an index answers it. (``rec`` is without what
+    its type keeps out of a search: ``Hub.searched``.)"""
     out: set[str] = set()
 
     def walk(v, depth=0):
@@ -140,6 +141,8 @@ class LocalRecordStore:
         # each reader sees it (``[("_", without any of them), (class, with only that class's)]``) and a stamp of the
         # type's classes; a search by someone who may not read a class looks only in the parts they may read
         self.parts_fn = lambda rec: ([], "")
+        # and this: what of a record a search looks in (without the fields of its type that say ``"search": false``)
+        self.searched_fn = lambda rec: rec
         # and this: the key of a type's records (ENG), or None for a type whose records have none; the record too, for a
         # type keyed from the record it points at (WEB, the code of its client)
         self.key_fn = lambda rtype, rec=None: None
@@ -156,13 +159,14 @@ class LocalRecordStore:
         self.renames = lambda: {}
 
     def _indexed(self, rec: dict) -> dict:
+        rec = self.searched_fn(rec)
         parts, stamp = self.parts_fn(rec)
         return {"words": words_in(rec), "ix": stamp,
                 "search_parts": [{"c": c, "w": words_in(view)} for c, view in parts] or None}
 
     def reindex(self, rtype: str, stamp: str) -> int:
-        """Rewrite the search words of ``rtype``'s records indexed under another stamp (their type's data classes
-        changed). Returns how many were rewritten."""
+        """Rewrite the search words of ``rtype``'s records indexed under another stamp (their type's data classes changed,
+        or what it keeps out of a search). Returns how many were rewritten."""
         n = 0
         for row in self.db.records.find({"type": rtype, "ix": {"$ne": stamp}}, fields=["data"]):
             self.db.records.set(row["_id"], self._indexed(row["data"]))

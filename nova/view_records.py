@@ -165,11 +165,6 @@ class ViewRecordsMixin:
                 {"view_in": EVERYONE, "data.meta.deleted": None}, fields=["data"], sort=[("_id", ASC)]) if (rec := self._view_in_force(r["data"]))}
         return self._row_once(("views",), read)
 
-    def a_view_has_a_picture(self) -> bool:
-        """Whether any view here shows a picture, which its reader may be told nothing of: asked once for a request, and of no search
-        that looks for no views."""
-        return self._row_once(("a view has a picture",), lambda: self.db.records.exists({"type": self.view_type(), "data.widgets.kind": "picture"}))
-
     def _view_in_force(self, rec: dict) -> dict | None:
         """What whoever opens a view is shown: its record as it is. Where the organization gave views a workflow, the record once it is in the
         state that workflow calls in use, its last version there while it is revised, and None for one that never got there. One

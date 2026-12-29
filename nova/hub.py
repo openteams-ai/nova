@@ -2692,6 +2692,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.records.subject_fn = self.subject_of
         if hasattr(self.records, "parts_fn"):
             self.records.parts_fn = self._search_parts
+            self.records.searched_fn = self.searched
         if hasattr(self.records, "key_fn"):
             self.records.key_fn = self._type_key
         if hasattr(self.records, "number_fn"):
@@ -3014,10 +3015,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     SEARCH_INDEX = "w1"  # bump when the words a record is found by are built differently: every record is redone
 
     def _search_stamp(self, rt) -> str:
-        """What a record's search words were built from: the index's version and its type's classed fields."""
+        """What a record's search words were built from: the index's version, its type's classed fields and those no search looks in
+        (a type with none of the second has the stamp it had before there were any: its records are not redone)."""
         import hashlib
         classed = sorted((f["path"], f["data_class"]) for f in (rt.classed_fields if rt is not None else []))
-        return self.SEARCH_INDEX + ":" + (hashlib.sha1(json.dumps(classed, default=decimals.jsonable).encode()).hexdigest()[:12] if classed else "")
+        silent = sorted(f["path"] for f in (rt.unsearched if rt is not None else []))
+        of = [classed, silent] if silent else classed
+        return self.SEARCH_INDEX + ":" + (hashlib.sha1(json.dumps(of, default=decimals.jsonable).encode()).hexdigest()[:12] if of else "")
+
+    def searched(self, rec: dict) -> dict:
+        """What of a record a search looks in: the record without the fields of its type that say ``"search": false``."""
+        rt = self.record_type_for_reading(rec.get("resourceType") or "")
+        return visibility.strip(rec, rt.unsearched) if rt is not None else rec
 
     def _search_parts(self, rec: dict):
         """A record as each reader sees it, for its search words (``LocalRecordStore.parts_fn``)."""
@@ -3031,8 +3040,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return parts, self._search_stamp(rt)
 
     def _search_ready(self, types) -> None:
-        """Before a search: the records of these types are indexed by their type as it is now (a type whose fields'
-        classes changed since has its records' words rewritten, once)."""
+        """Before a search: the records of these types are indexed by their type as it is now (a type whose fields' classes changed
+        since, or what it keeps out of a search, has its records' words rewritten, once)."""
         if not hasattr(self.records, "reindex"):
             return
         for t in types:
@@ -7568,7 +7577,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         # what a person's directive withholds never matches: a record shown masked is matched against what is shown
         from .records import search_text, words_of
         words = words_of(text)
-        return [r for r in recs if not visibility.withheld(r) or all(w in search_text(r) for w in words)]
+        return [r for r in recs if not visibility.withheld(r) or all(w in search_text(self.searched(r)) for w in words)]
 
     def _kin_of(self, member: dict | None, rtype) -> list[str] | None:
         """The types a search or count on ``rtype`` takes in: a type and those under it, or the same for each type of a
@@ -7702,7 +7711,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         faces = self.faces(member, kin) if swap else {}
         from .records import has_words
         self._search_ready(kin)
-        yes = {ref for ref, row in faces.items() if has_words(self.redact(member, row["data"]), text)}
+        yes = {ref for ref, row in faces.items() if has_words(self.searched(self.redact(member, row["data"])), text)}
         no = no - set(faces) | set(faces) - yes
         about, whole = set(), []   # the subjects something is withheld of, and the types whose file words are
         for t in kin if words else ():
@@ -7715,7 +7724,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                              {"type": {"$in": whole}} if whole else None) if x]
         if doubt:
             seen = self.redact_all(member, self.records.search(kin, text=text, limit=None, reach={"$or": doubt}))
-            no |= {f"{r['resourceType']}/{r['id']}" for r in seen if not has_words(r, text)} - set(faces)
+            no |= {f"{r['resourceType']}/{r['id']}" for r in seen if not has_words(self.searched(r), text)} - set(faces)
         if yes or no:
             out["by_hand"] = (yes, no)
         return out
@@ -7726,14 +7735,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if visibility._sees_all(member) or not hasattr(self.records, "reindex"):
             return set()
         types = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types()
-        where = visibility.rows_where(self, types)
+        where = visibility.rows_where(types)
         if where is None:
             return set()
         from .records import has_words
         self._search_ready(types)
         found = self.records.search(kin, text=text, limit=None, reach=where)
         return {f"{r['resourceType']}/{r['id']}" for was, r in zip(found, self.redact_all(member, found))
-                if not has_words(r, text) and not visibility.rows_whole(self.record_type_for_reading(was["resourceType"]), was, r)}
+                if not has_words(self.searched(r), text) and not visibility.rows_whole(self.record_type_for_reading(was["resourceType"]), was, r)}
 
     def _reach_arg(self, member: dict | None, types, aside: bool = False) -> dict:
         """``{"reach": <condition>}`` for a call to the store's search, or nothing: what a member's own listing adds, their
@@ -7792,7 +7801,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             words = words_of(text)
             recs = self.redact_all(member, self.records.search(kin, subject=subject, limit=None, text=text,
                                                                field=field, since=since, until=until))
-            recs = [r for r in recs if all(w in search_text(r) for w in words)]
+            recs = [r for r in recs if all(w in search_text(self.searched(r)) for w in words)]
             return recs[offset:][:limit] if limit is not None else recs[offset:]
         if hasattr(self.records, "reindex"):
             self._search_ready(types)

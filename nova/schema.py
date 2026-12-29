@@ -796,6 +796,11 @@ class RecordType:
         return [f for f in self.fields if f.get("data_class") and f["data_class"] != self.data_class]
 
     @property
+    def unsearched(self) -> list[dict]:
+        """The fields that say ``"search": false``: no search finds a record by what they hold."""
+        return [f for f in self.fields if f.get("search") is False]
+
+    @property
     def code_field(self) -> dict | None:
         """The field marked ``key_code``: the code that starts the keys of the records keyed from this one's."""
         return next((f for f in self.fields if f.get("key_code")), None)
@@ -958,7 +963,7 @@ KEYS = {
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
               "roles", "required_unless", "scale", "unit", "column", "min_rows", "max_rows", "from_file", "graph",
               "identifier", "agents", "people", "empty", "note", "key_code", "made_from", "rank", "section", "same", "default", "change_by",
-              "back", "row_key", "row_link", "office", "attach", "accept", "language", "self_change"},
+              "back", "row_key", "row_link", "office", "attach", "accept", "language", "self_change", "search"},
     "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "terminal", "gone", "abandoned", "in_use",
                   "labels", "tones", "progress", "uncounted", "edit_by", "comment_by", "obsolete", "drop_revision"},
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
@@ -983,7 +988,8 @@ KEYS = {
                 "request_inputs"},
 }
 FIELD_BOOLS = ("required", "list", "show", "advanced", "fact", "match", "live", "pin", "identifier", "agents",
-               "people", "note", "key_code", "rank", "section", "row_key", "row_link", "office", "attach", "self_change")
+               "people", "note", "key_code", "rank", "section", "row_key", "row_link", "office", "attach", "self_change",
+               "search")
 # A key that is another table's word for what this one calls something else, and is nowhere near it in spelling: a
 # screen lists its ``fields``; a move ``asks`` for them.
 OTHER_WORD = {"transition": {"fields": "asks"}}
@@ -1096,7 +1102,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
         problems += [f"{where}: {k} is said of the table, not of a column" for k in
                      ("path", "list", "scheme", "pin", "column", "min_rows", "max_rows", "live", "fact",
                       "match", "advanced", "required_unless", "with", "from_file", "identifier", "key_code", "made_from", "rank", "section", "same",
-                      "default", "change_by", "back", "office", "attach", "accept", "self_change")
+                      "default", "change_by", "back", "office", "attach", "accept", "self_change", "search")
                      if k in raw]
     scale = raw.get("scale")
     if typ == "decimal":
@@ -1368,7 +1374,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
          "same": raw["same"].strip() if isinstance(raw.get("same"), str) and raw["same"].strip() else None,
          "empty": str(raw.get("empty") or "").strip() or None, "note": raw.get("note") is True,
          "form_default": raw["default"] if raw.get("default") is not None else None,
-         "self_change": raw.get("self_change") is True,
+         "self_change": raw.get("self_change") is True, "search": raw.get("search") is not False,
          "back": back.strip() if isinstance(back, str) and back.strip() else None,
          "change_by": ({"fields": list(raw["change_by"].get("fields") or []), "roles": list(raw["change_by"].get("roles") or [])}
                        if _change_by_shape(raw.get("change_by")) else None)}
@@ -1649,6 +1655,11 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
             if isinstance(raw, dict) and raw.get("self_change") is True and doc.get("extends") != MEMBER_BASE:
                 problems.append(f"field {raw.get('name')}: self_change is for a field of a member's record: the person it is "
                                 f"about may change it themselves")
+        above = parent or (bases().get(doc["extends"]) if isinstance(doc.get("extends"), str) else None)
+        for raw in own.get("field") if above is not None and isinstance(own.get("field"), list) else []:
+            up = above.field(raw["name"]) if isinstance(raw, dict) and isinstance(raw.get("name"), str) else None
+            if up is not None and up.get("search") is False and raw.get("search") is True:
+                problems.append(f"field {raw['name']}: search is false at {above.id}: a type under it keeps its words out of the search too")
     by_name = {f["name"]: f for f in fields}
     for f in fields:  # filled with a file's words: from one file, in an attachment field of this type
         src = by_name.get(f["from_file"]) if f["from_file"] else None
@@ -2205,6 +2216,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems.append("rank: a type keeps one manual order: only one of its fields has \"rank\": true")
     if doc.get("unique") is not None:
         problems += _check_unique(rt, doc["unique"])
+    problems += _check_unsearched(rt)
     if doc.get("number") is not None:
         problems += _check_number(rt, doc["number"])
     if doc.get("reverses") is not None:
@@ -2437,6 +2449,16 @@ def scope_of(rt: RecordType) -> tuple[str, str] | None:
 
 
 UNIQUE_TYPES = ("string", "number", "decimal", "date", "datetime", "choice", "member", "reference")
+
+
+def _check_unsearched(rt: RecordType) -> list[str]:
+    """``"search": false`` on a field that a record is named or looked up by: its title, its code, its identifier, what makes it the
+    same as another. Those are looked for among the words of the records, so one left out of them would be missed without a word."""
+    named = {n for t in (rt.title, rt.short_title) if t for n in TITLE_PART.findall(t)} | {"name", "identifier"} & set(rt.base_map)
+    by = {**{n: "a key in unique" for k in rt.unique for n in k},
+          **{x: "its name" for n in named for x in (rt.base_map.get(n) or {}).get("fields") or [n]}}
+    return [f"field {f['name']}: \"search\": false is not for a field its records are found by ({why})" for f in rt.unsearched
+            if (why := by.get(f["name"]) or next((k for k in ("identifier", "key_code", "match") if f.get(k)), None))]
 
 
 def _check_unique(rt: RecordType, raw) -> list[str]:
@@ -3860,6 +3882,8 @@ def _inherit(base: RecordType, fields: list[dict], spec: dict, after: tuple = ()
         for n in names:
             if not _fits(bf, by_name[n]):
                 problems.append(f"{where}: field {n} is {by_name[n]['type']}; {base.id}'s {name} is {bf['type']}")
+            if bf.get("search") is False:  # what the base keeps out of the search stays out, however the type says the field again
+                by_name[n]["search"] = False
         bmap[name] = {"fields": names}
     return out, bmap, problems
 

@@ -25,12 +25,13 @@ AT = {"type": "/define/types/", "workflow": "/workflows/", "screen": "/define/sc
 
 @pytest.fixture
 def sealed(chores):  # noqa: F811
-    """A type that jo has no Read on and amara has, one record of it, and a workflow and a screen that name the type."""
+    """A type that jo has no Read on and amara has, one record of it, and a workflow, a screen and a view that name the type."""
     h, amara, rana = chores, M(chores, "amara"), M(chores, "rana")
     h.approve(amara, "screen", SCREEN["id"], h.propose("screen", rana, json.dumps(SCREEN))["version"])
     now = {**remarks.raw(h._active_row("type", "Dossier")["source"]), "title": "{title}", "screens": {"view": SCREEN["id"]}}
     h.approve(amara, "type", "Dossier", h.propose("type", rana, json.dumps(now))["version"])
     h.approve_workflow(amara, FLOW["id"], h.propose_workflow(rana, json.dumps(FLOW))["version"])
+    h.save_view(amara, json.dumps(VIEW))
     h.case = f'Dossier/{h.create_record(amara, "Dossier", {"title": "Harbour wall"})["id"]}'
     assert h.key_of(h.case) == "DOS-1" and h.may_read(amara, "Dossier") and not h.may_read(M(h, "jo"), "Dossier")
     return h
@@ -88,8 +89,6 @@ def test_a_list_or_a_query_of_everything_has_no_definition_in_it(sealed, get):
 def test_its_page_says_what_it_did_to_everyone_and_nothing_of_the_records(sealed, get, kind):
     """Whoever may not read dossiers may read what a dossier is: a policy owner approves types whose records are not theirs to read."""
     h, did = sealed, NAMED[kind]
-    if kind == "view":
-        h.save_view(M(h, "amara"), json.dumps(VIEW))
     ref = h.definition_ref(kind, did)
     pages = [get("jo", at) for at in (AT[kind] + did, *([f"/records/{ref}"] if ref else []))]
     for code, page in pages:

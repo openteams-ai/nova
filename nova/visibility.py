@@ -261,19 +261,16 @@ def _pictures_told(hub, member: dict | None, rt, rec: dict) -> dict:
     return {**rec, "widgets": pictures.told(hub, member, rec["id"], rec["widgets"])}
 
 
-def rows_where(hub, types: dict) -> dict | None:
-    """The database condition of the records of ``types`` (id to type) that hold rows one of their readers may be handed them without, or
-    pictures on a view; None when no type has such a field and no view shows a picture."""
-    some = [{"type": t, "$or": [{f"data.{f['path']}": {"$nin": [None, [], {}]}} for f in fs]} for t, rt in types.items() if (fs := _noted(rt))] \
-        + [{"type": t, "data.widgets.kind": "picture"} for t, rt in types.items() if _is_view(rt) and hub.a_view_has_a_picture()]
+def rows_where(types: dict) -> dict | None:
+    """The database condition of the records of ``types`` (id to type) that hold rows one of their readers may be handed them without; None
+    when no type has such a field."""
+    some = [{"type": t, "$or": [{f"data.{f['path']}": {"$nin": [None, [], {}]}} for f in fs]} for t, rt in types.items() if (fs := _noted(rt))]
     return {"$or": some} if some else None
 
 
 def rows_whole(rt, rec: dict, shown: dict) -> bool:
-    """Whether ``shown``, the stored ``rec`` as somebody is handed it, holds all that ``rec`` does in what only a workflow writes, and every
-    picture a view does."""
-    return all(schema.first(rec, f["path"]) == schema.first(shown, f["path"]) for f in _noted(rt)) and (
-        not _is_view(rt) or rec.get("widgets") == shown.get("widgets"))
+    """Whether ``shown``, the stored ``rec`` as somebody is handed it, holds all that ``rec`` does in what only a workflow writes."""
+    return all(schema.first(rec, f["path"]) == schema.first(shown, f["path"]) for f in _noted(rt))
 
 
 def rows_put_back(hub, member: dict | None, rt, before: dict, after: dict) -> dict:

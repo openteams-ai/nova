@@ -762,7 +762,11 @@ groups and people by id (who must read a document) says `"people": true`: each r
 name. `"show": false` keeps a field off the record's page, and off what a signer is shown changed in it since the
 version in use (a workflow's own note, such as when a review was asked for); `"show": "record.status != 'withdrawn'"`
 keeps it off only where the condition does not hold (a due date nobody owes once the work is withdrawn): its value
-is kept. A reference field may say how it reads from the record it names, `"back": "Planned from here"`: that record's
+is kept. `"search": false` keeps the words of a field out of every search by words, for everyone: a field that holds settings and not
+what somebody would look for (a view's widgets say it). `"show": false` does not mean it, nor does this hide the field. Records that are
+there already follow once the type is in force. A field that records are found by cannot say it (one the title is made of, a key in
+`unique`, an `identifier`, a `match`), nor can a column of a table, and a type under one that says it keeps it so (core 1.224). A
+reference field may say how it reads from the record it names, `"back": "Planned from here"`: that record's
 page lists, under those words, the records naming it there that the reader may read (each with how many of the
 records under it are done, and none of those listed again under it), above a page's text and in a record's main
 column; and the record naming it shows the field's label and that record, by its key and title, beside its title.
@@ -1012,7 +1016,8 @@ without an id, by a tool or the API, has one of its title.
   asks for a new view is offered the spaces they may edit. Never an agent.
 - **Saving is all there is to it.** Every save is checked, and each problem is said in words. When somebody saved the view since you
   opened it, nothing is saved over theirs. A view of a new record type is made once the type is in force.
-- **Where it is found.** On the Views page, on its space's page, and by a search for its words. It is in no list or total of records.
+- **Where it is found.** On the Views page, on its space's page, and by a search for the words of its title or its summary; never by what
+  its widgets say, whom it is for, or its remark. It is in no list or total of records.
 - **A view of a space** is a tab of the space's page, and lists what is kept in the space at any depth, without saying so: a condition
   narrows that, it can't widen it. So a view says nothing of which space it is in, and *Copy* puts the same view in another space,
   where it lists what is there. It holds widgets of records only (not work, runs or sign-offs), and a type that is kept in no space is
