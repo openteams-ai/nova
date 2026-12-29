@@ -201,3 +201,11 @@ def test_the_shade_at_a_table_s_edge_is_the_ground_it_stands_on():
 return [...document.querySelectorAll('.tablewrap')].map(t => { probe.style.color = getComputedStyle(t).getPropertyValue('--cover');
   return [t.parentElement.className, getComputedStyle(probe).color, getComputedStyle(t.parentElement).backgroundColor]; });""")
     assert len(got) == 3 and all(cover == ground for _, cover, ground in got), got
+
+
+def test_what_a_record_s_page_says_under_its_title_stands_apart_from_the_buttons_beside_it():
+    page = ('<!doctype html><meta charset=utf-8><link rel="stylesheet" href="/static/app.css"><body><main class="record"><div class="pagehead"><h1>Due</h1>'
+            '<div class="actions"><a class="btn">Edit</a></div></div><div class="flash info"><p>It has 1 widget. <a class="btn">Open the view</a></p></div></main></body>')
+    for wide in (390, 1280):
+        got = _measure(page, wide, "return [document.querySelector('.pagehead').getBoundingClientRect().bottom, document.querySelector('.flash p').getBoundingClientRect().top];")
+        assert got[1] - got[0] >= 8, (wide, got)

@@ -8024,6 +8024,7 @@ RECHEAD_CSS = r"""
 .record .pagehead~.restriction{margin:12px 0 0}.record .rec-page:empty{margin:0 0 8px}
 /* what is so and asks nothing of anyone (it is in review, so not edited) is plain text: colour is for what needs attention */
 .record>.flash.info{margin:0 0 4px;padding:0;background:none;color:var(--subtle)}.record>.flash.info::before{content:none}
+.record>.pagehead+.flash.info{margin-top:12px}
 .record :is(.wf-strip,.rec-line,.rec-alert,.pagehead,.waiting-now)+*{margin-top:16px}
 /* a badge is a pill in plain words; a state that needs nothing is plain text, on a record's page only */
 :is(.record,.held) :is(.loz,.flag,.risk-low,.risk-medium,.risk-high,.flag-normal,.flag-abnormal,.flag-critical,.badge){padding:0 8px;border-radius:999px;font-weight:500;text-transform:none;letter-spacing:0}
