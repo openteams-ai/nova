@@ -11,6 +11,7 @@ import pytest
 
 from chrome_helper import chrome_tab
 from conftest import M, dms_org, item_for, make_doc, quiet, visit_run
+from nova import clock
 from nova.agents.runner import run_all_local
 from nova.hub import member_ref
 from nova.live import Live
@@ -131,6 +132,8 @@ def test_the_strip_alone_is_the_page_s_own_and_gives_no_step_to_do_that_the_page
 
 def test_a_part_asked_for_again_is_a_304_until_it_says_something_else_and_builds_nothing_while_nothing_is_written(asked, monkeypatch):
     hub, at, item = asked
+    at_first = clock.instant()                                              # (a new minute is news: what is due is said by it)
+    monkeypatch.setattr(clock, "instant", lambda: at_first)
     url, key = f"/records/{at}/strip?at=x", token(hub, "amara")
     code, tag, _ = get(hub, url, key=key)
     assert code == 200
