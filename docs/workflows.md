@@ -726,8 +726,9 @@ managers", "Ask an analyst to call the client"):
   between ("after Jo's move": how a return, which nobody signs, says who returned it; what a wait that ended set going is
   no one's). A field the reader may not read is one row of "Hidden" with no name or value, only the name of its access
   scheme, and a record they may not read is "a record you may not read". A long value (past 120 characters, or on more
-  than one line) shows its first 80 characters, and opens under it to its difference (struck through and underlined, word
-  by word, or a row to a line for a table); a file is named with its size and linked where the reader may open it (none
+  than one line) shows the whole words in its first 80 characters. "Show the whole value" under it opens all of it as plain text, its lines
+  kept, to read and copy, and under the End value of one that was there before, what changed (struck through and underlined, word
+  by word, or a row to a line for a table); a long comment opens the same way; a file is named with its size and linked where the reader may open it (none
   where the file would be refused them, as a draft's to a reader given only the version in force); a field row links to
   Compare, the two versions side by side, their values in the same words. "Export this history (CSV)"
   (`/records/T/id/history.csv`, `export.history`) gives the same rows with the form's filters and order, whole values and

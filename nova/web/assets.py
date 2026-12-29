@@ -7508,7 +7508,7 @@ table.history-table tbody.hist-group{border-top:2px solid var(--border)}
 table.history-table td{vertical-align:top}table.history-table .hist-kind,table.history-table td.hist-date,table.history-table .hist-change>a{white-space:nowrap}
 table.history-table :is(.hist-before,.hist-after)>.muted{white-space:nowrap}table.history-table .hist-actor .who{align-items:flex-start}
 table.history-table .hist-diff{margin:6px 0 0}table.history-table .hist-diff summary{cursor:pointer}
-table.history-table .hist-diff .diff-text{padding:6px 8px;font-size:13px;line-height:20px;overflow-wrap:anywhere}
+table.history-table .hist-diff .diff-text{padding:6px 8px;font-size:13px;line-height:20px;overflow-wrap:anywhere}table.history-table .hist-whole+.diff-key{margin-top:12px}
 .hist-band{margin:0 0 12px}.hist-band .hist-svg{display:block;width:100%;height:auto;max-width:900px}
 .hist-band .hist-strip{display:none;gap:6px}.hist-band .hist-strip li{gap:6px}.hist-band .hist-strip li+li::before{margin:0}
 .hist-seg rect{stroke:var(--sunken);stroke-width:1;fill:var(--loz-default-bg)}.hist-seg text{fill:var(--loz-default-fg);font-size:12px;font-weight:700}

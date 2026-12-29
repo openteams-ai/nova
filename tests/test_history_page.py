@@ -307,7 +307,7 @@ def after_cell(page: str, n: int = 0) -> str:
     return re.findall(r'<td class="hist-after">(.*?)</td>', table(page), re.S)[n]
 
 
-def test_a_long_text_shows_eighty_characters_and_opens_to_its_difference_struck_and_underlined(yard, web):
+def test_a_long_text_shows_eighty_characters_and_opens_to_the_whole_of_it_and_its_difference_struck_and_underlined(yard, web):
     hub = yard
     ref = made(hub)
     story = "The gate sticks in the cold and the latch needs oil. " * 8
@@ -317,13 +317,14 @@ def test_a_long_text_shows_eighty_characters_and_opens_to_its_difference_struck_
     page = history(web, hub, "ann", ref)
     cell = after_cell(page)   # the newest change is first
     shown = html.unescape(cell.split("<details")[0])
-    assert shown == newer[:79].rstrip() + "…" and len(shown) <= 80
-    assert re.search(r'<details class="diff hist-diff" data-key="diff-\d+-log"><summary>Show the difference</summary>', cell)   # its own key: a refresh leaves it open
+    assert shown == "The gate sticks in the cold and the <b>hinge</b> needs oil. The gate sticks…" and len(shown) <= 80
+    assert re.search(r'<details class="diff hist-diff" data-key="diff-\d+-log"><summary>Show the whole value</summary>', cell)   # its own key: a refresh leaves it open
     assert "<del>latch</del>" in cell and "<ins>&lt;b&gt;hinge&lt;/b&gt;</ins>" in cell and "<b>hinge" not in page   # escaped
     assert "Taken out: <del>like this</del>. Put in: <ins>like this</ins>." in cell   # struck and underlined, with the key: not colour alone
     assert re.sub(r"<[^>]+>", "", cell.split('<div class="diff-text">')[1]).count("The gate sticks") == 8   # the whole text is there
     before = re.findall(r'<td class="hist-before">(.*?)</td>', table(page), re.S)[0]
-    assert before.split("<details")[0] == html.escape(story[:79].rstrip() + "…") and "<details" not in before   # the diff opens once, under the End value
+    assert before.split("<details")[0] == "The gate sticks in the cold and the latch needs oil. The gate sticks in the…"
+    assert "<del>" not in before and "Taken out" not in before   # the difference opens once, under the End value
 
 
 def test_a_short_value_has_no_difference_to_open(yard, web):
