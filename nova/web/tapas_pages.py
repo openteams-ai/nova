@@ -164,10 +164,6 @@ class TapasPages:
                        f'may be someone using their address.')
         return "".join(f'<div class="warn" role="alert"><p>{w}</p></div>' for w in out)
 
-    def _member_name(self, mid: str) -> str:
-        row = self.hub.db.members.get(mid)
-        return (row or {}).get("name") or mid
-
     def post_access_answer(self, req, tid, verb):
         from .server import Redirect
         f, hub, me = self.form(req), self.hub, req["me"]
