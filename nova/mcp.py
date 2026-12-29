@@ -44,6 +44,7 @@ from . import acting, export, keep, mcp_comments, mcp_moves, mcp_names, mcp_seve
 from . import views as viewmod
 from .db import utcnow
 from .hub import Conflict, Denied, HubError, Invalid, NotFound
+from .people import is_member_type
 from .places import moves_by_place
 from .store import Transient
 from . import decimals
@@ -336,8 +337,7 @@ def _types(hub, sid: str) -> list[schema.RecordType]:
     ids = set(_owned(hub, "type", sid))
     if sid == ORGANIZATION and hub.pack:  # a type the pack names in a data class but ships no schema for
         ids |= {t for t in hub.pack.record_types() if hub._owner_of("type", t) is None}
-    members = hub.member_types()
-    return [rt for tid, rt in hub.record_types().items() if tid in ids and tid not in members]
+    return [rt for tid, rt in hub.record_types().items() if tid in ids and not hub.accounts_only(tid)]
 
 
 def _workflows(hub, sid: str):
@@ -603,10 +603,12 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                                                  "description": "why it is deleted (kept with the record)"}},
                                      ["id", "version", "reason"]),
                  "annotations": {**CHANGE, "title": f"Delete {schema.a_an(lab.lower())}"}, "_call": ("delete", rt.id)})
-        if not hub.may_write(member, rt.id) or rt.abstract:  # an abstract type's records are its subtypes'
+        someone = is_member_type(rt)   # a person: changed field by field, each by whom it is for (``people.py``)
+        if not (hub.may_change_members(member) if someone else hub.may_write(member, rt.id)) or rt.abstract:  # an abstract type's records are its subtypes'
             continue
         unset = visibility.hidden_fields(hub, member, rt, write=True)  # a field of a class they may not write
-        fs = [f for f in editable(rt) if f not in unset]
+        kept = hub.member_fields_kept(member, None, rt) if someone else ()
+        fs = [f for f in editable(rt) if f not in unset and f["name"] not in kept]
         props, req = _fields_props(hub, fs)
         start = f" It starts as {rt.lifecycle['initial']!r}." if rt.lifecycle and rt.lifecycle.get("initial") else ""
         if hub.may_create(member, rt.id):  # not a type only a workflow makes (schema.made_only_by_workflow)

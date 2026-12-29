@@ -24,7 +24,7 @@ from .. import naming
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, NotFound
 from .. import clock, decimals
-from ..people import is_member_type
+from ..people import MEMBER_TYPE, is_member_type
 from ..records import fold
 from .empty_tree import empty_tree
 from .outline import CONTROLS, Tree, adder, counted, nodes_of_rows, outline_html
@@ -226,7 +226,7 @@ class RecordPages:
         if fmt:
             return self._download(exportmod.record(hub, me, ref, fmt))
         rt = hub.record_type(rtype)
-        if not rt or rtype in hub.member_types():
+        if not rt or hub.accounts_only(rtype):
             raise NotFound(f"there is no {ref}")
         hub.require_allowed(me, "view", ("scheme", rt.data_class), f"read {hub.records_words(rtype)}")
         rec = hub.read_record(me, ref)  # refused when out of their reach, as opening it is
@@ -258,7 +258,7 @@ class RecordPages:
         if fmt:
             return self._download(exportmod.records_list(hub, me, rtype, fmt, text=text, limit=SHOWN, every=every))
         rt = hub.record_type(rtype)
-        if not rt or rt.abstract or rtype in hub.member_types():
+        if not rt or rt.abstract or hub.accounts_only(rtype):
             raise NotFound(f"there is no record type {rtype}")
         hub.require_allowed(me, "view", ("scheme", rt.data_class), f"read {hub.records_words(rtype)}")
         n = len(hub.search_records(me, rtype, limit=SHOWN, text=text))
@@ -1909,10 +1909,12 @@ class RecordPages:
 
     def page_records(self, req, rtype):
         me, hub = req["me"], self.hub
-        if rtype in hub.member_types():  # members are the team, not records
-            from .server import Redirect
-            raise Redirect("/team")
         rt = hub.record_type(rtype)
+        people = is_member_type(rt)
+        if hub.accounts_only(rtype):  # members with no records of their own: the team
+            raise self._redirect("/team")
+        if people and not req["query"]:   # their list opens on people: agents and services are a filter away
+            raise self._redirect(self._list_href(rtype, {"f.kind": "person"}))
         if not rt:
             raise Invalid(f"there is no record type {rtype}")
         if not hub.may_read(me, rtype):
@@ -2014,7 +2016,7 @@ class RecordPages:
         export += "".join(f'<a class="btn secondary" href="{e(l["href"])}">{e(l["text"])}</a>'
                           for l in self.pack_page_links(me, list_of=rtype))   # a module's own page for this kind
         return self.layout(req, rt.plural, search + table + note,
-                           crumbs=[("/records", "Records"), (None, rt.plural)], subnav=self.navigator(me, rtype),
+                           crumbs=[("/team", "Team") if people else ("/records", "Records"), (None, rt.plural)], subnav=self.navigator(me, rtype),
                            actions=export + create)
 
     def list_table(self, me, rt, recs: list[dict], columns=None) -> str:
@@ -2025,7 +2027,8 @@ class RecordPages:
         rtype = rt.id if rt is not None else None
         if columns is None:  # a part: which record it is part of, first; the export has the same
             columns = querymod.columns_of(hub, me, rt)
-        keyed = any((r.get("meta") or {}).get("key") for r in recs)  # a store that keeps keys: a Key column
+        key = lambda r: "" if r.get("resourceType") == MEMBER_TYPE else (r.get("meta") or {}).get("key") or ""  # noqa: E731  (a person's is their name)
+        keyed = any(key(r) for r in recs)  # a store that keeps keys: a Key column
         # a type with kinds under it lists theirs too: a Type column says which
         kinds = rt is None or len(hub.family(rtype)) > 1 or any(r.get("resourceType") not in (None, rtype) for r in recs)
 
@@ -2044,7 +2047,7 @@ class RecordPages:
             f = c.field_of(hub, r)
             return self._value_html(f, r) if f is not None and schema.shows(own(r), f, r) else ""
         rows = "".join(
-            "<tr>" + (f'<td class="key">{e((r.get("meta") or {}).get("key") or "")}</td>' if keyed else "")
+            "<tr>" + (f'<td class="key">{e(key(r))}</td>' if keyed else "")
             + f'<td><a href="{e(self.record_href(f"{r.get("resourceType") or rtype}/{r["id"]}"))}">{e(hub.title(r))}</a></td>'
             + (f"<td>{e(own(r).label if own(r) else r.get('resourceType') or '')}</td>" if kinds else "")
             + (f"<td>{status(r)}</td>" if staged else "")
@@ -2091,6 +2094,8 @@ class RecordPages:
     # ---------------------------------------------------------------- a list's filters and sort, and saved filters
     @staticmethod
     def _list_href(rtype: str, query: dict) -> str:
+        if rtype == MEMBER_TYPE and not query:   # whose bare address opens on people (``page_records``): everyone, asked for
+            query = {"as": "list"}
         return f"/records/{rtype}" + (f"?{listing.encode(query)}" if query else "")
 
     def _filter_bar(self, me, rtype: str, rt, lst, query: dict) -> str:
@@ -3550,7 +3555,7 @@ class RecordPages:
         me, hub = req["me"], self.hub
         ref = f"{rtype}/{rid}"
         rt = hub.record_type(rtype)
-        if not rt or rtype in hub.member_types():
+        if not rt or hub.accounts_only(rtype):
             raise Invalid(f"there is no record type {rtype}")
         hub.read_record(me, ref)  # refuses as the page does
         url = e(self.record_href(ref)) if rt.part_of else f"/records/{e(rtype)}/{e(rid)}"
@@ -3733,7 +3738,7 @@ class RecordPages:
         lc = rt.lifecycle
         st = schema.first(rec, lc["path"]) if lc else None
         deleted = hub.deleted_mark(rec) is not None   # deleted: read, never written, until it is restored
-        may_write = False if retired or deleted else hub.may_write(me, rtype)
+        may_write = False if retired or deleted else hub.may_change_members(me, ref) if someone else hub.may_write(me, rtype)
         # a draft only some people edit (its lifecycle's ``edit_by``): to the others no Edit, no live editing, no file or
         # link to add, and a line that they can comment
         barred = hub.edit_by_refusal(me, rt, ref, hub.records.read(rtype, rid) or rec) if may_write else None
@@ -3877,7 +3882,7 @@ class RecordPages:
         attach = ""
         files = [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"])
                  and f.get("show", True) is not False and f.get("attach", True)]  # (``attach = false``: its workflow's)
-        if may_write and not locked and held is None and files and not editing:
+        if may_write and not locked and held is None and files and not editing and not someone:
             pick = ("".join(f'<option value="{e(f["name"])}">{e(f["label"])}</option>' for f in files))
             attach = (f'<form method="post" action="/records/{e(rtype)}/{e(rid)}/attach" '
                       f'enctype="multipart/form-data" class="card stack">'
@@ -3913,7 +3918,7 @@ class RecordPages:
                         f'<li>{self.key_tag_of(k, hub.title(k))}<a href="{e(self.record_href(f"{k["resourceType"]}/{k["id"]}"))}">{e(hub.title(k))}</a>'
                         f'{self._kind_badge(rtype, k)}</li>'
                         for k in kids) + "</ul>" if kids else "<p class='muted'>Nothing under this yet. Add one with the buttons above.</p>" if kinds else "<p class='muted'>Nothing under this yet.</p>") + "</section>")
-            belongs.insert(0, self.hand_links_html(me, rt, ref, url, may_write and not locked and held is None))
+            belongs.insert(0, self.hand_links_html(me, rt, ref, url, may_write and not locked and held is None and not someone))
             if rt.is_a("Group"):   # a group's page says who is in it
                 belongs.insert(1, self.group_section(me, rec))
             if someone:
@@ -3952,8 +3957,8 @@ class RecordPages:
         crumbs = part_crumbs or [*([("/team", "Team")] if someone else self.location_crumbs(me, rt, ref)), (None, title)]
 
         if editing and not is_page:  # the form, where the page stood
-            inputs = self._mark_refused(rt, self._inputs(rt, shown, me, "edit", skip=(rt.part_of["field"],) if rt.part_of else ()),
-                                        error)
+            skip = hub.member_fields_kept(me, ref, rt, rec) if someone else (rt.part_of["field"],) if rt.part_of else ()
+            inputs = self._mark_refused(rt, self._inputs(rt, shown, me, "edit", skip=skip), error)
             cancel = self._cancel_to(req, url, kept)
             body = (f'{refused}<form method="post" action="{url}/edit" class="card stack editing" id="edit" data-leave-guard>'
                     f'<input type="hidden" name="_version" value="{ver}">'
@@ -3961,7 +3966,7 @@ class RecordPages:
                     f'{self._conflict_html(rt, rec, shown, kept or {})}{self._req_note(inputs)}{inputs}'
                     f'<div class="filters"><button class="primary">Save</button>'
                     f'<a class="btn secondary" href="{e(cancel)}">Cancel</a></div></form>')
-            return self.layout(req, f"Editing {hub.key_of(ref) or title}", body, crumbs=crumbs, subnav=nav, above=banner, actions=edit_btn,
+            return self.layout(req, f"Editing {(not someone and hub.key_of(ref)) or title}", body, crumbs=crumbs, subnav=nav, above=banner, actions=edit_btn,
                                status="")
         lp = self.live_parts(req, rt, rec, ref, st, "details", may_write, locked or held is not None) if is_page and not editing else {}
         body_rec = lp.get("rec", rec)  # a page being revised: the version in use, for who only reads

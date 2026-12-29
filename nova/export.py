@@ -501,7 +501,7 @@ def record(hub, member, ref: str, fmt: str) -> Export:
     ref = hub.resolve_ref(ref) or ref
     rtype, _, rid = ref.partition("/")
     rt = hub.record_type_for_reading(rtype)
-    if rt is None or rtype in hub.member_types():
+    if rt is None or hub.accounts_only(rtype):
         raise NotFound(f"there is no {ref}")
     _check_format(fmt, accepted(hub, rtype, "record"), f"{a_label(rt)}")
     hub.require_allowed(member, "view", ("scheme", rt.data_class), f"read {hub.records_words(rtype)}")
@@ -550,7 +550,7 @@ def trace(hub, member, ref: str, graph: str, way: str) -> Export:
     file is a read on the track, and the trace an export of its own."""
     rtype, _, rid = ref.partition("/")
     rt = hub.record_type_for_reading(rtype)
-    if rt is None or rtype in hub.member_types():
+    if rt is None or hub.accounts_only(rtype):
         raise NotFound(f"there is no {ref}")
     hub.require_allowed(member, "view", ("scheme", rt.data_class), f"read {hub.records_words(rtype)}")
     hub.read_record(member, ref)  # refused when it is out of their reach, as opening it is
@@ -614,7 +614,7 @@ def records_list(hub, member, rtype: str, fmt: str, *, text: str | None = None, 
     """A list of a type's records, as its list page finds them (``text``, the ``limit`` most recently changed): of
     the type and every type under it. ``every``: every record of them, a bulk export, for a policy owner only."""
     rt = hub.record_type_for_reading(rtype)
-    if rt is None or rtype in hub.member_types():
+    if rt is None or hub.accounts_only(rtype):
         raise NotFound(f"there is no record type {rtype}")
     _check_format(fmt, accepted(hub, rtype, "list"), a_label(rt))
     if every:
@@ -776,7 +776,7 @@ def everything(hub, member, fmt: str = "ndjson") -> tuple[dict[str, bytes], dict
     files: dict[str, bytes] = {}
     output, left_out, refs = [], [], []
     for t, rt in hub.record_types().items():
-        if t in hub.member_types():
+        if hub.accounts_only(t):
             continue
         n = hub.db.records.count({"$and": [{"type": t}, hub.there_filter(None, [t])]})  # each type's own records
         if rt.abstract and not hub.db.records.count({"type": t}):  # (an abstract type's, kept from before)

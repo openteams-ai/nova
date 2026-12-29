@@ -384,8 +384,13 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   manages members; a field that says `"self_change": true` (the phone) also by the person it is about, who never changes who their
   own manager is. No page, import, tool, workflow or own action makes, converts or deletes one, and none but a person changes one.
   Everyone views them; Nova's agents do not, unless a group of theirs is on the View list of the scheme `access-members`. An
-  organization may add fields to the type (none of them `required`: Nova makes the record as someone signs in, knowing a name and an
-  email). An organization, or a module, that has a type called `Member` for something else keeps it, and no such records are kept.
+  organization, or a module, that has a type called `Member` for something else keeps it, and no such records are kept.
+- **An organization's own fields of a person** (an office, a start date) are added in the form of the type `Member`, under Nova's
+  own, which it cannot change. None is `required` (Nova makes the record as someone signs in, knowing a name and an email) and none
+  is a file. Whoever manages members changes them; with `"self_change": true` the person changes theirs too, but never a field that
+  names a member. A field with a `scheme` of its own is seen only by those on that scheme's View list: for the others it is on no
+  page, in no list, search or export, and in no tool. Each reader is asked only for the fields they may change, on the page, in a
+  list and in the chat (the tool `update_member`). The list of members opens on people: agents and services are a filter away.
 - **Schemes.** A scheme is a name for one set of five lists, each a list of group ids: **View, Create, Edit, Delete and Move**.
   Move is moving a record between its states. Delete is moving it into a state that is gone (no record is ever erased). View
   is also allowed to anyone who may create, edit, delete or move. A scheme is declared as `{"id", "name", "description",
