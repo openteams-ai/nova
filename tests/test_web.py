@@ -16,7 +16,7 @@ from live_page import graphs_in
 from conftest import M, follow_up_run, item_for, quiet, run_of, visit_run, make_doc, a_document_space
 from nova import clock
 from nova.agents.runner import AgentRunner, HttpClient, Refused
-from nova import decimals, remarks, schema
+from nova import decimals, remarks, schema, screens
 from nova.hub import Denied, Invalid
 from nova.web.server import App, Redirect, make_handler
 from notes import notes  # noqa: F401 - a fixture
@@ -2462,7 +2462,8 @@ def test_a_subjects_page_links_its_own_record_where_its_fields_moves_and_history
     tools = page.split('class="file-tools"', 1)[1].split("</div>", 1)[0]
     assert f'<a class="btn secondary" href="/records/{ref}">Open this {sub["label"].lower()}\'s record</a>' in tools
     code, rec = call(server, "GET", f"/records/{ref}", jo)
-    assert code == 200 and 'href="?tab=details#tabs" aria-current=page>Details</a>' in rec and 'href="?tab=history#tabs"' in rec
+    first = screens.page_tabs(hub.screen_for(hub.record_type(sub["type"]), "view", p), set())[0]["label"]   # its Details, as its view screen names them (#592)
+    assert code == 200 and f'href="?tab=details#tabs" aria-current=page>{first}</a>' in html.unescape(rec) and 'href="?tab=history#tabs"' in rec
 
 
 def test_a_record_has_no_fhir_export_on_the_web(server, hub):
@@ -3390,6 +3391,7 @@ def test_a_records_history_is_fetched_alone_and_answers_304_until_something_chan
     doing; busy (``data-busy``) while a job is in the queue or under way. Refused as the page is."""
     from workshop_shapes import LAB, _pat
     hub.jobs_async = True  # as under ``nova serve``: the range check is a job
+    hub.note_worker("service-admin-agent")  # and the agent has a worker, so that work in its queue is not said to stand still
     run = hub.engine.start(M(hub, "meter-feed"), "workshop-reading-review", record=_pat(hub), inputs=dict(LAB))
     ref = hub.engine.run(run["id"])["record"]
     tok = token(hub, "amara")

@@ -102,6 +102,10 @@ FUNCTIONS = {
                                           "nothing of it is returned",
     ("nova/given.py", "changed"): "who has a record now and whether its work is finished; the one person told of it may read it (Following.may_read, asked "
                                   "first), and only their id comes back",
+    ("nova/shown.py", "_who"): "who has the record now, one of the people a screen may be asked of: each of them is asked first whether they may "
+                               "edit the record (``why_not``, by reach and access); only a member comes back",
+    ("nova/shown.py", "_ask"): "which screen of the record's type has the name and whom the record is about, to ask the one person ``_who`` found; "
+                               "nothing of the record is said to anyone else",
     ("nova/reporters.py", "_reporters_ready"): "the core's own, when the hub opens: says who asked for each older record that says nobody; only "
                                                "how many were given one comes back",
     ("nova/reporters.py", "_reporter_before"): "the core's own, for one of those that no person made: the id of whoever set it going or has the one "
