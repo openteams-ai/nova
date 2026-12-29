@@ -25,6 +25,9 @@ An input of a run's start form may hold the value of such a field: its default r
 workflow writes it there (``input_classes``, worked out from the workflow version when it is shown). It is kept as the field is:
 the input itself (whoever typed it still sees it), a task, gate or wait that is given it, and what an automation given it says.
 
+A block that takes the record (``nova/protocols.py``) is given the fields its protocol names. What it answers and says is kept as
+those fields are, and as the record is (``block_classes``).
+
 An organization's own action (``own.<id>``) is code that may print or raise any value it was given. So its log, its
 traceback, its error and its parameters are for those who read every scheme it was given a value from
 (``own_action_classes``, worked out when they are shown). That it ran or failed, its version, its code's hash and the names
@@ -69,6 +72,17 @@ def may_field(hub, member: dict | None, f: dict, *, write: bool = False) -> bool
     dc = f.get("data_class")
     return not dc or _sees_all(member) or (bool(member) and hub.allowed(member, "edit" if write else "view",
                                                                        ("scheme", dc)))
+
+
+def sees(hub, member: dict | None, rt):
+    """Whether the member may read a field of a record of type ``rt``, as a function of the field: they may read the type's
+    records, and what is kept at the field's place (``fields_at``)."""
+    if _sees_all(member):
+        return lambda f: True
+    if not member or not hub.may_read(member, rt.id):
+        return lambda f: False
+    gone = {f["name"] for f in hidden_fields(hub, member, rt)}
+    return lambda f: not any(g["name"] in gone for g in fields_at(rt, f["path"]))
 
 
 def _drop(value, parts: list[str]):
@@ -509,6 +523,30 @@ def own_action_classes(hub, run: dict, wf: Workflow | None, step: Step | None, v
     return {rt.scheme, *(rt.field_class(f) for f in fields), *(c for _, _, classes in given for c in classes)}
 
 
+def taken_classes(rt, protocol) -> dict[str, set[str]]:
+    """The schemes that guard each field a block takes of a record of type ``rt`` (``protocols``), by the field's name."""
+    return {w.name: {rt.field_class(g) for g in fields_at(rt, f["path"])} for w in protocol.fields if (f := rt.field(w.name))}
+
+
+def block_classes(hub, run: dict | None, step: Step | None) -> set[str] | None:
+    """The schemes of the record's fields that the block of ``step``, an automation, was given in ``run`` (the version pinned
+    when the run started), with its record's: what it answers and says is of them. None when it takes no record. Where that can't be known (its version can't be read as it was approved), every scheme of the type."""
+    ref = str((run or {}).get("record") or "")
+    if step is None or step.kind != "automation" or not step.block or "/" not in ref:
+        return None
+    rt = hub.record_type_for_reading(ref.split("/", 1)[0])
+    if rt is None:
+        return None
+    pins = (((run or {}).get("ctx") or {}).get("run") or {}).get("blocks") or {}
+    try:
+        block, _ = hub.block(step.block, pins.get(step.block))
+    except Exception:  # noqa: BLE001 - not there, or not as it was approved
+        return {rt.scheme, *(f["data_class"] for f in rt.classed_fields)}
+    if block.protocol is None:
+        return None
+    return {rt.scheme, *(c for classes in taken_classes(rt, block.protocol).values() for c in classes)}
+
+
 def own_pins(run: dict | None) -> dict[str, int]:
     """The version of each own action the run's workflow names (``own.<id>``), as pinned when the run started."""
     return (((run or {}).get("ctx") or {}).get("run") or {}).get("actions") or {}
@@ -802,12 +840,18 @@ class Viewer:
     GIVEN_SAID = (*OWN_SAID, "output")
 
     def given_missing(self, run: dict | None, wf: Workflow | None, sid: str | None) -> list[str] | None:
-        """The schemes of the inputs the step ``sid`` was given that the member may not read, else None. An empty list when they
-        can't be known (the run has a start form, and its workflow's version can't be read)."""
+        """The schemes of the inputs the step ``sid`` was given, and of what its block took of the record (``block_classes``), that
+        the member may not read, else None. An empty list when they can't be known (the run has a start form, and its
+        workflow's version can't be read)."""
         if wf is None:
             return [] if ((run or {}).get("ctx") or {}).get("input") else None
         step = next((s for s in wf.steps if s.id == sid), None)
-        return self.missing(given_classes(wf, step, self.held(wf))) or None if step else None
+        if step is None:
+            return None
+        key = ("block", (run or {}).get("id"), sid)   # (its version is read from its text each time: once for this Viewer)
+        if step.block and key not in self._own:
+            self._own[key] = self.missing(block_classes(self.hub, run, step) or set())
+        return sorted({*self.missing(given_classes(wf, step, self.held(wf))), *(self._own.get(key) or ())}) or None
 
     def own_missing(self, run: dict | None, wf: Workflow | None, sid: str | None, data: dict) -> list[str] | None:
         """The schemes that ``data`` (the state of the step ``sid`` of ``run``, or an event about it) holds words of and the

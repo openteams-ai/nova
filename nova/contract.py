@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.148"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.149"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -194,6 +194,7 @@ CORE_CONTRACT = "1.148"  # 1.1: a decimal field (exact text) and a table field (
 # 1.144: the open records a person has are in their Your work, each once, and they are told once when someone else gives them one (``Hub.given``, ``nova/given.py``; the notice of the built-in ``given-notice`` workflow; ``given.told`` on the track). A type names the date its records are due by with ``due``. ``Following.changed`` takes ``besides``.
 # 1.147: the rest of the gates Nova brings (#603): ``a-person``, ``may`` (edit or approve the record), ``only-nova`` (nobody by hand), ``date-compared``, ``place-in-state`` (what the record is under) and ``signed``. ``in-group`` takes a field that names a group (``fields``), and ``field-value`` also asks ``above``, ``below``, ``matches``, ``one`` and ``changed``. A gate's setting may be of the type ``number`` or ``state_above``. ``Hub.above`` gives the record one is directly under, ``Hub.states_above`` the states of what it may be under.
 # 1.148: a group may be made here (#414): one policy owner proposes it with its people, another approves it (a policy change of the kind ``group``, ``Hub.propose_group``); its row says who asked for it (``made_by``), it meets a module's ``needs_groups`` as the overlay's own groups do, and no upgrade changes it or takes it away.
+# 1.149: a block may take the record, by what it must have and not by its type (``nova/protocols.py``, #597): a class in a Python block's code that ``run`` takes (``class Record(Protocol): due: date | None``; ``run(record: Record, input)``), or the fields a block without code lists in ``record``. It is given those fields and nothing else of the record. A workflow whose record type (or one under it) lacks one of them by name and kind is refused when it is proposed or approved, and so is a type's or a block's change that would break one in force (``Hub.block_lacks``). Fitting gives no access: who asks learns of a field they may not read what they learn of one that is not there, code and engines are never given a field the type keeps in a scheme of its own, a prompt's step names the scheme in its ``context``, and what a block answers is shown to who may read the record. An engine is sent the fields as ``record`` beside its inputs. ``run(input)`` is as before.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

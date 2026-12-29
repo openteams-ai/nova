@@ -38,6 +38,9 @@
         }
       ]
     },
+    "record": {
+      "type": "array"
+    },
     "runtime": {
       "enum": [
         "python",

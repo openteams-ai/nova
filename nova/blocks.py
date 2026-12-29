@@ -11,7 +11,8 @@ A block is a JSON document with typed ``input`` and ``output`` fields and one of
   ``"kestra"``, see ``nova/backends.py``). The hub keeps the gates, the eligibility rules and the track.
 
 A workflow step uses a block with ``block = "<id>"`` and fills its inputs with ``params``, which may read the run
-(``"{{intake.reason}}"``). Blocks are versioned and approved like workflows; a run uses the block versions that were
+(``"{{intake.reason}}"``). A block may also take the record the work is about, by what it must have, not by its type: its
+protocol (``nova/protocols.py``), a class in a Python block's code, the fields listed in ``record`` for the others. Blocks are versioned and approved like workflows; a run uses the block versions that were
 active when it started.
 """
 
@@ -21,7 +22,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 
-from . import remarks
+from . import protocols, remarks
 from .fields import check_spec, normalize
 from .sandbox import check_code
 from .workflows import DefinitionError, TEMPLATE
@@ -43,6 +44,7 @@ class Block:
     extends: str | None = None   # prompt blocks: the skill whose eligibility, instructions and guards they build on
     engine: str | None = None    # external blocks: which backend runs them
     target: str = ""             # external blocks: what to run there (a flow id, a webhook route)
+    protocol: protocols.Protocol | None = None   # what the record must have, for a block that takes one
     source: str = ""
 
     @property
@@ -104,13 +106,25 @@ def parse(source: str, catalog=None) -> Block:
         problems += check_code(b.code)
         if not b.outputs:
             problems.append("output: say what the code returns, so its answer can be checked")
+        b.protocol, said = protocols.read(b.code)
+        problems += said
+        if b.protocol and b.protocol.alone and b.inputs:
+            problems.append("code: `run` takes the record alone, and the block has inputs: write `def run(record: "
+                            f"{b.protocol.name}, input):`")
+        if doc.get("record"):
+            problems.append("record: a python block says what the record must have in its code, as a class that `run` takes")
     elif b.code:
         problems.append("code: only a python block has code")
+    if runtime in ("prompt", "external"):
+        b.protocol, said = protocols.listed(doc.get("record"))
+        problems += said
     if runtime == "prompt":
         if not b.prompt:
             problems.append("prompt: write what the agent should do; {{input.<name>}} fills in an input")
         for m in TEMPLATE.finditer(b.prompt):
             path = m.group(1)
+            if b.protocol and path.startswith("record.") and path[7:] in b.protocol.names:
+                continue
             if not path.startswith("input.") or path.split(".")[1] not in names:
                 problems.append(f"prompt: {{{{{path}}}}} is not one of the block's inputs "
                                 f"({', '.join('input.' + n for n in sorted(names)) or 'it has none'})")
@@ -124,6 +138,8 @@ def parse(source: str, catalog=None) -> Block:
         from .backends import ENGINES
         if b.engine not in ENGINES:
             problems.append(f"engine: one of {', '.join(ENGINES)}")
+        if b.protocol and "record" in names:
+            problems.append("input: the engine is given the record's fields as `record`; give the input another name")
         if not b.target:
             problems.append("target: say what to run on the engine (for Kestra, namespace/flow-id)")
         if not b.outputs:
@@ -140,7 +156,9 @@ def render_prompt(block: Block, inputs: dict, literal: set[str]) -> str:
     from .workflows import _text
 
     def fill(m):
-        name = m.group(1).split(".", 1)[1]
+        head, name = m.group(1).split(".", 1)
+        if head == "record":
+            return f"[{name}: see block-record.{name} in the context]"
         return _text(inputs.get(name)) if name in literal else f"[{name}: see block-input.{name} in the context]"
 
     return TEMPLATE.sub(fill, block.prompt)

@@ -32,6 +32,7 @@ from . import frames
 from . import handover
 from . import keylinks
 from . import kinds
+from . import protocols
 from . import markup
 from . import definitions, hooks, remarks
 from . import schema
@@ -12629,12 +12630,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                   data={"version": r["version"], "reason": reason, **({"together": tid} if tid else {})})
             self._settle_approval(self._waits(kind, row))
 
-    def check_workflow(self, source: str, *, approving: bool = False, legacy: bool = False) -> wfmod.Workflow:
+    def check_workflow(self, source: str, *, approving: bool = False, legacy: bool = False, member: dict | None = None) -> wfmod.Workflow:
         """Parse a workflow and check it against this organization: the pack's roles, skills and actions, and the blocks
         it uses. Raises DefinitionError with every problem. A text approved before is checked like any other: going
         back to an earlier version is a proposal, by today's rules. A text with a ``#`` comment is refused (``remark``
         says what a comment would), unless it is ``approving`` or ``legacy``: a text already in force or proposed,
-        which an earlier Nova let carry comments, is read as it is."""
+        which an earlier Nova let carry comments, is read as it is. ``member``: who asks, told of a field a block takes that they
+        may not read what they are told of one that is not there (``_taken_problems``); None: Nova itself."""
         if not (approving or legacy):
             wfmod.no_comments(source)
         problems: list[str] = []
@@ -12653,6 +12655,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             problems += self._own_id_problems(wf.id)
             problems += [p for p in (wf.shape or {}).get("unmarked") or [] if p not in problems]   # where the work is finished
             problems += [p for p in self._value_problems(wf, approving=approving) if p not in problems]
+            problems += [p for p in self._taken_problems(wf, approving=approving, member=member) if p not in problems]
         problems += [p for p in self._state_problems(wf) if p not in problems]
         problems += [p for p in self._field_problems(wf) if p not in problems]
         problems += [p for p in self.gate_problems(wf) if p not in problems]
@@ -13004,6 +13007,46 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               block_of=lambda bid: self._block_to_check(bid, approving),
                               params_of=lambda action: self.pack.action_param_specs(action)[0])
 
+    def _taken_problems(self, wf: wfmod.Workflow, *, approving: bool = True, member: dict | None = None,
+                        block: blockmod.Block | None = None) -> list[str]:
+        """What keeps a block that takes the record from being used in the workflow, on each type its records may be of
+        (``block_lacks``). ``block``: only the steps of this one, read as given."""
+        out = []
+        for s in wf.steps:
+            b = None if not s.block or (block and s.block != block.id) else block or self._block_to_check(s.block, approving)
+            if b is None or b.protocol is None:
+                continue
+            where = f"step {s.id}: the block {b.id!r}"
+            if not wf.record:
+                out.append(f"{where} takes a record, and this workflow is about none")
+                continue
+            for rt in filter(None, map(self.record_type, self.of_base(wf.record))):
+                lacks = self.block_lacks(b, rt, member)
+                out += [f"{where}: {p}" for p in lacks]
+                if b.runtime == "prompt" and not lacks:
+                    # what an agent is shown is in what the step says it reads: who may do the work follows from that
+                    need = {c for classes in visibility.taken_classes(rt, b.protocol).values() for c in classes}
+                    out += [f"{where} takes fields of {schema.a_an(schema.mid_sentence(rt.label))} kept in scheme {c}; add 'record:{c}' to the "
+                            f"step's context, so the rules about who may read them apply"
+                            for c in sorted(need - {x[7:] for x in s.context if x.startswith("record:")})]
+        return out
+
+    def block_lacks(self, block: blockmod.Block, rt, member: dict | None = None) -> list[str]:
+        """Why the block can't be used on records of ``rt``, in words; [] when it can: what the type lacks of what the block's
+        protocol asks (``protocols.lacks``), and, for code or an engine, a field it would carry out of its scheme. ``member``:
+        who asks, who learns nothing of a field they may not read; None: Nova itself."""
+        if block.protocol is None:
+            return []
+        may = visibility.sees(self, member, rt) if member is not None else None
+        return protocols.lacks(block.protocol, rt, sees=may) or ([] if block.runtime == "prompt" else self.block_carries(block, rt))
+
+    def block_carries(self, block: blockmod.Block, rt) -> list[str]:
+        """The fields a block takes that the type keeps in a scheme of their own, in words. What code or an engine answers is
+        the run's, read by whoever reads the record: a value kept from some of them never goes in (as ``actions.class_flows``)."""
+        return [f"{schema.a_an(schema.mid_sentence(rt.label))} keeps {name!r} in scheme {c}, and what the block answers is read in scheme "
+                f"{rt.scheme}: a value kept in scheme {c} goes only to {c}"
+                for name, classes in visibility.taken_classes(rt, block.protocol).items() for c in sorted(classes - {rt.scheme})]
+
     def _block_problems(self, wf: wfmod.Workflow, *, approving: bool) -> list[str]:
         problems = []
         ids = {s.id for s in wf.steps}
@@ -13064,7 +13107,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if actor.get("status") != "active":
             raise Denied("an inactive member cannot propose changes")
         try:
-            wf = self.check_workflow(source)
+            wf = self.check_workflow(source, member=actor)
         except wfmod.DefinitionError as exc:
             raise Invalid("the workflow has problems", exc.problems) from None
         unread = web_access.unread_in(wf, self.pack)  # sends an agent's words unread: told to those who approve it
@@ -13074,7 +13117,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def approve_workflow(self, actor: dict, wid: str, version: int, meaning: str = "", alone: str = "") -> dict:
         row = self._approvable("workflow", actor, wid, version, alone)
         try:
-            wf = self.check_workflow(row["source"], approving=True)
+            wf = self.check_workflow(row["source"], approving=True, member=actor)
         except wfmod.DefinitionError as exc:
             raise Invalid("the workflow no longer validates", exc.problems) from None
         meaning = meaning or f"I approve version {version} of the {wf.title} workflow"
@@ -13164,9 +13207,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         what = {"python": "its Python code", "prompt": "its prompt", "external": f"its call to {b.engine}"}[b.runtime]
         meaning = meaning or f"I approve version {version} of the {b.title} block, including {what}"
         with self._definitions_change():
+            if broken := self._block_breaks(b, actor):
+                raise Invalid("approving this block would break workflows the organization runs", broken)
             self._activate("block", actor, bid, version, row, meaning,
                            extra={"runtime": b.runtime, "code_sha256": b.code_sha256} if b.code else {"runtime": b.runtime})
         return {"block_id": bid, "version": version}
+
+    def _block_breaks(self, b: blockmod.Block, member: dict | None) -> list[str]:
+        """The workflows in force whose records this version of a block could not be used on (``_taken_problems``)."""
+        return [f"{wf.title}: {p}" for wf in self.block_users(b.id) for p in self._taken_problems(wf, member=member, block=b)]
 
     def withdraw_block(self, actor: dict, bid: str, version: int, reason: str = "") -> None:
         self._withdraw("block", actor, bid, version, reason)
@@ -13262,8 +13311,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Active workflows that use a block (new runs of them pick up a newly approved version)."""
         return [w["workflow"] for w in self.workflows() if any(s.block == bid for s in w["workflow"].steps)]
 
-    def block_impact(self, bid: str, version: int) -> list[str]:
-        """What approving this block version changes, for the approver to read."""
+    def block_impact(self, bid: str, version: int, member: dict | None = None) -> list[str]:
+        """What approving this block version changes, for the approver (``member``) to read."""
         new, _ = self.block(bid, version)
         try:
             old, _ = self.block(bid)
@@ -13279,6 +13328,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if new.runtime == "external" and (not old or (old.engine, old.target) != (new.engine, new.target)):
             notes.append(f"This version sends its inputs to {new.engine} ({new.target}). Check that engine keeps data "
                          f"where the organization must.")
+        if new.protocol and (not old or not old.protocol or old.protocol.names != new.protocol.names):
+            notes.append(f"It is given {_and(new.protocol.names)} of the record a workflow uses it on, and nothing else of the record.")
+        notes += [f"It can't be approved as it is: {p}." for p in self._block_breaks(new, member)]
         if old and [f["name"] for f in old.inputs] != [f["name"] for f in new.inputs]:
             notes.append("Its inputs change: workflows that use it may need new params.")
         users = self.block_users(bid)

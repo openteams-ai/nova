@@ -2561,6 +2561,8 @@ class CatalogMixin:
                 continue
             uses = ((kind == "skill" and any(s.skill == did for s in wf.steps)) or
                     (kind == "type" and wf.record in kin) or
+                    # (one about a type above it, whose block takes a record of this one too)
+                    (kind == "type" and wf.record and any(s.block for s in wf.steps) and self.is_a(did, wf.record)) or
                     (kind == "block" and any(s.block == did for s in wf.steps)) or
                     (kind == "gate" and did in gates.named_in(wf)) or
                     (kind == "action" and any(s.action == f"own.{did}" for s in wf.steps)))
@@ -2656,7 +2658,7 @@ class CatalogMixin:
         finally:
             trial.before = around
 
-    def check_together(self, items: list[dict], during=None) -> list[dict]:
+    def check_together(self, items: list[dict], during=None, member: dict | None = None) -> list[dict]:
         """What is wrong with several definitions meant to come into force at once, each checked as if all of them were
         (a new record type and the workflow that moves it; a field renamed in both), with nothing stored. ``items``:
         ``{kind, id, source}`` each, a record type, screen, workflow or view. For each, in the same order: ``{kind, id, source,
@@ -2664,7 +2666,8 @@ class CatalogMixin:
         the approver) and the workflows in force, none of them in ``items``, that it would break.
 
         Each text is read alone first: when one cannot be, only that is said, for what the others say of it would only
-        repeat it. ``during``: called once with the answer while they still are as if in force (a page draws them then)."""
+        repeat it. ``during``: called once with the answer while they still are as if in force (a page draws them then).
+        ``member``: who asks (``check_workflow``)."""
         from .hub import HubError, Invalid
         names = [(x["kind"], x["id"]) for x in items]
         if bad := [k for k, _ in names if k not in self.TOGETHER]:
@@ -2717,7 +2720,7 @@ class CatalogMixin:
             for (kind, did), got in out.items() if read else ():
                 new = []
                 if kind == "workflow":
-                    got["problems"] = problems_of(lambda: new.append(self.check_workflow(given[kind, did])))
+                    got["problems"] = problems_of(lambda: new.append(self.check_workflow(given[kind, did], member=member)))
                     if new:  # a block counts only when it is approved: none comes into force with these
                         got["problems"] = self._block_problems(new[0], approving=True)
                 else:
@@ -2762,10 +2765,10 @@ class CatalogMixin:
         return [(kind, row[self.KINDS[kind][1]], newer) for kind, row in self.rows_together(tid)
                 if (newer := self.stale_by(row)) is not None]
 
-    def _fit_together(self, items: list[dict], refusal: str) -> list[dict]:
+    def _fit_together(self, items: list[dict], refusal: str, member: dict) -> list[dict]:
         """``check_together``, refused with every problem, each said of its definition."""
         from .hub import Invalid
-        got = self.check_together(items)
+        got = self.check_together(items, member=member)
         problems = [f"{'record type' if g['kind'] == 'type' else g['kind']} {g['id']}: {p}"
                     for g in got for p in [*g["problems"], *g["broken"]]]
         if problems:
@@ -2785,7 +2788,7 @@ class CatalogMixin:
             raise Invalid("two definitions or more are proposed together: one is proposed on its own")
         tid = ids.new("set-")
         with self.db:
-            got = self._fit_together(items, "the definitions have problems together: nothing was proposed")
+            got = self._fit_together(items, "the definitions have problems together: nothing was proposed", actor)
             built_on = {(x["kind"], f"{x['id']}@{x['based_on']}") for x in items if x.get("based_on") is not None}
             for kind, key in sorted(built_on):
                 under = self.db[self.KINDS[kind][0]].get(key)
@@ -2838,7 +2841,7 @@ class CatalogMixin:
         types = [did for kind, did, _ in rows if kind == "type"]
         with self._definitions_change():
             self._fit_together([{"kind": kind, "id": did, "source": row["source"]} for kind, did, row in rows],
-                               "the definitions no longer fit together")
+                               "the definitions no longer fit together", actor)
             # what is in force until now: once these are, it can no longer be asked for
             before = {did: self.record_type(did) for did in types}
             flows = {did: self._workflow_in_force(did) for kind, did, _ in rows if kind == "workflow"}

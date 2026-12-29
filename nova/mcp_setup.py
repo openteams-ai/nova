@@ -229,7 +229,7 @@ def _prepare(hub, member: dict, a: dict) -> dict:
     if written is not None and not problems:
         try:
             if kind == "workflow":
-                parsed = hub.check_workflow(written)
+                parsed = hub.check_workflow(written, member=member)
                 # a block counts only when it is approved (the check at approval), never one that is only proposed
                 problems += [p for p in hub._block_problems(parsed, approving=True) if p not in problems]
             else:
@@ -256,7 +256,7 @@ def _prepare(hub, member: dict, a: dict) -> dict:
     return {**got, "diff": _diff(got)}
 
 
-def _prepare_together(hub, a: dict) -> list[dict]:
+def _prepare_together(hub, member: dict, a: dict) -> list[dict]:
     """The change given and those in its ``together_with``, each as ``_prepare`` gives one, checked as if all of them
     were in force (``Hub.check_together``)."""
     asked = [a, *a["together_with"]]
@@ -272,7 +272,7 @@ def _prepare_together(hub, a: dict) -> list[dict]:
         except (Invalid, NotFound) as exc:
             raise type(exc)(f"{_called({'kind': _kind(x), 'id': x.get('id')})}: {exc}") from None
     if not any(got["problems"] for got in out):  # one that cannot be read: only that is said
-        checked = hub.check_together([{"kind": got["kind"], "id": got["id"], "source": got["text"]} for got in out])
+        checked = hub.check_together([{"kind": got["kind"], "id": got["id"], "source": got["text"]} for got in out], member=member)
         for got, x in zip(out, checked, strict=True):
             got.update(text=x["source"], problems=x["problems"], impact=x["impact"], refused_at_approval=x["broken"])
     _whole_sets(hub, out)
@@ -284,7 +284,7 @@ CHECKED = ("kind", "id", "problems", "diff", "impact", "refused_at_approval", "n
 
 def _check(hub, member: dict, a: dict) -> dict:
     if a.get("together_with"):
-        got = _prepare_together(hub, a)
+        got = _prepare_together(hub, member, a)
         wrong = [g for g in got if g["problems"] or g["refused_at_approval"]]
         n = sum(len(g["problems"]) + len(g["refused_at_approval"]) for g in wrong)
         return {"ok": not wrong, "definitions": [{k: g[k] for k in CHECKED} for g in got],
@@ -352,7 +352,7 @@ def _propose(hub, member: dict, a: dict, seq: int | None) -> dict:
 
 def _propose_together(hub, member: dict, a: dict, seq: int | None) -> dict:
     """The change and its ``together_with`` as one proposal, which never takes the same-meaning shortcut either."""
-    got = _prepare_together(hub, a)
+    got = _prepare_together(hub, member, a)
     _refuse_problems([f"{_called(g)}: {p}" for g in got for p in g["problems"]],
                      [f"{_called(g)}: {p}" for g in got for p in g["refused_at_approval"]])
     out = hub.propose_together(member, [{"kind": g["kind"], "id": g["id"], "source": g["text"], "based_on": g["based_on"],
