@@ -215,6 +215,7 @@ class DeletionMixin:
         from .hub import Denied, Invalid
         if is_member_type(rt):   # whichever way it is asked: the Delete list does not matter
             raise Denied(self.member_record_refusal(rt, "deleted"))
+        self._check_view_write(member, rt, rec, None)
         lc = rt.lifecycle or {}
         st = rt.state_of(rec) if lc else None
         if st is not None and (schema.sealed(rt, st) or st in (lc.get("locked") or []) or st == lc.get("in_use")
@@ -274,6 +275,7 @@ class DeletionMixin:
         if len(why) > self.DELETE_WHY_MAX:
             raise Invalid(f"The reason is at most {self.DELETE_WHY_MAX} characters.")
         if (rt.lifecycle or {}).get("gone"):
+            self._check_view_write(member, rt, rec, None)
             return self._delete_by_move(member, rt, ref, rec, why, values, signature, expected_version)
         self._check_deletable(member, rt, ref, rec)   # before an office editor is asked to save anything
         if any(f["type"] == "attachment" for f in rt.fields):

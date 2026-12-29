@@ -115,7 +115,7 @@ def test_modules_install_after_what_they_require_whatever_the_order_listed(tmp_p
     assert [r["data"]["module"] for r in installed(h, "module.installed")] == ["alpha", "beta", "gamma"]
     # the definitions went in the same order, the organization's own (it has none here) after them
     types = [r["subject"] for r in installed(h, "type.installed")]
-    assert types == ["type:Alpha", "type:Beta", "type:Gamma", "type:UserGroup", "type:Member"]   # then the types Nova keeps (nova/groups.py, nova/people.py)
+    assert types == ["type:Alpha", "type:Beta", "type:Gamma", "type:View", "type:UserGroup", "type:Member"]   # then the types Nova keeps (nova/view_records.py, nova/groups.py, nova/people.py)
 
 
 def test_the_order_is_the_same_each_time(tmp_path, modules_dir):

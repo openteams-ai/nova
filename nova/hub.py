@@ -78,6 +78,7 @@ from .policy import PolicyMixin
 from .drawings import DRAWINGS_OPEN
 from .groups import GROUPS_SEEN, GroupsMixin
 from .people import MEMBER_TYPE, MEMBERS_SEEN, PeopleMixin, is_member_type
+from .view_records import ViewRecordsMixin, is_view_type, view_in
 from .deletion import DeletionMixin
 from .revisions import DropRevisionMixin
 from .assignees import AssigneesMixin
@@ -354,7 +355,7 @@ class _OutsideCalls:
 
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin, OrderMixin,
-          RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, AccessEditMixin,
+          RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, ViewRecordsMixin, AccessEditMixin,
           DeletionMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, AssigneesMixin, ReportersMixin, ShippedRecordsMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
@@ -462,6 +463,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 and not self.pack_problem:
             try:  # one record for each group: made when the hub opens, for an organization that had none
                 self.keep_groups()
+                self.carry_views()   # and one for each view, from before views were records
             except Exception as exc:  # noqa: BLE001 - the hub still opens; the next start tries again
                 self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "organization.groups_failed",
                                   f"organization:{(self.pack.organization or {}).get('id', self.pack.id)}",
@@ -1526,7 +1528,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         roles = {_group_set(r) for r in [EVERYONE, *(x["id"] for x in p.roles), *packmod.access_groups(p.access),
                                          *(x["id"] for x in (self.pack.roles if self.pack else [])),
                                          *packmod.access_groups(self.pack.access if self.pack else {})]}
-        old_grants = {tuple(t) for t in self.authz.read() if t[2] in roles and self._is_grant_tuple(t)}
+        old_grants = {tuple(t) for t in self.authz.read() if t[2] in roles and self._is_grant_tuple(t)} - self.views_open()
         new_roles = [r for r in p.roles if not self.db.roles.exists({"_id": r["id"]})]
         new_classes = [d for d in p.data_classes if not self.db.data_classes.exists({"_id": d["id"]})]
         if old := packmod.too_old(p, {mid: v for mid in self.installed_modules() if (v := self.module_version(mid))}):
@@ -1708,6 +1710,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for did in left.get(key, ()):
                 if self._active_row(kind, did) is None:
                     continue
+                if kind == "view":   # a record: put aside, and restored by using it again
+                    out.append({"kind": kind, "id": did, "words": f"put aside view {did}", "runs": 0, "records": 0})
+                    continue
                 runs = self.db.runs.count({"workflow_id": did, "status": "running"}) if kind == "workflow" else 0
                 # the records whose scope chose it go on with it; the others follow their type's once their run is over
                 held = self.db.records.count({"type": did} if kind == "type" else {
@@ -1727,7 +1732,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         reason). Runs under way finish on the version they started on; records and history are kept."""
         plan = self.leave_out_plan(p)
         for r in plan:
-            self._retire_now(actor, r["kind"], r["id"], f"The organization pack {p.version} leaves it out", in_flight=True)
+            if r["kind"] != "view":   # (``keep_shipped`` puts those aside)
+                self._retire_now(actor, r["kind"], r["id"], f"The organization pack {p.version} leaves it out", in_flight=True)
         return plan
 
     UPGRADE_BATCH = 200       # records a pack upgrade converts in one transaction
@@ -1844,6 +1850,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rt = self._creatable(rtype)
         if is_member_type(self.record_type_for_reading(old_type)):
             raise Denied(self.member_record_refusal(rt, "turned into another record"))
+        if is_view_type(rt) != is_view_type(self.record_type_for_reading(old_type)):
+            raise Invalid("a view stays a view, and nothing else becomes one: make a new one")
         new_id = into.split("/", 1)[1] if into else rid
         new_ref = f"{rtype}/{new_id}"
         with self.db:
@@ -3000,6 +3008,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._install_extensions(installer, c, croots[c.id])
             self._defs_reset()
             self._modules_changed()
+            if self._view_type_ready():
+                self.db.set_setting(self.VIEWS_CARRIED, {"at": utcnow(), "views": 0, "waiting": {}})   # none from before
             self.keep_shipped(strict=True, cause=root)   # the records its files and its modules' ship
         self._modules_noted()
         self.keep_groups()   # one record for each group the organization and its modules define
@@ -3288,6 +3298,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.connector_problems.pop(cid, None)
                 self._defs_reset()
                 self._scopes_ready()
+                self.keep_shipped(cause=root)
                 reach = self.reach_sweep(actor, f"the {cid} connector was upgraded")
         except Exception:
             connectors.remove_connector(self.pack, new)
@@ -3483,6 +3494,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                  f"{kind}.remarked")
 
     def _active_row(self, kind: str, did: str) -> dict | None:
+        if kind == "view":
+            return self._view_row(did)
         table, col = self.KINDS[kind]
         return self.db[table].find_one({col: did, "status": "active"})
 
@@ -3529,6 +3542,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _owner_of(self, kind: str, did: str) -> str | None:
         """Who brought a definition in: a module's id, or '' for the organization. None if it was never defined."""
+        if kind == "view":
+            return self._view_brought_by(did)
         table, col = self.KINDS[kind]
         row = self.db[table].find_one({col: did}, sort=[("version", ASC)])
         return None if row is None else (row["module"] or "")
@@ -3544,8 +3559,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         followed by the module's additions, marked so an upgrade or removal finds them again."""
         held = [p for kind, did in m.extensions for p in self._workflows_broken_by(kind, did)]  # already wrong: not its to answer for
         for (kind, did), fragment in m.extensions.items():
+            if kind == "view" and any(did in part.view_sources for _, part in self._shipping_parts()):
+                continue   # a record: ``keep_shipped`` puts it in
             row = self._active_row(kind, did)
-            if not row:
+            if not row or kind == "view":
                 raise Invalid(f"the module {m.id} adds to the {kind} {did}, which this organization does not have")
             if kind == "workflow":
                 from .states import extension_problems
@@ -3740,7 +3757,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Whether a tuple is one a pack's access keys give (``_grant_tuples``), not a membership, a sponsor or a
         starter: a scheme's or an organization's power, or an exit's taker, given to a group. That everyone sees the
         groups and the members, and writes drawings, is Nova's own (``groups.GROUPS_SEEN``, ``people.MEMBERS_SEEN``,
-        ``drawings.DRAWINGS_OPEN``)."""
+        ``drawings.DRAWINGS_OPEN``), as is what it gave views (``views_open``, asked beside this)."""
         return bool(_group_of(t[2]) is not None and tuple(t) not in (GROUPS_SEEN, MEMBERS_SEEN, *DRAWINGS_OPEN) and (
             (t[0].startswith("scheme:") and t[1] in SCHEME_RELATIONS.values())
             or (t[0] == "organization:main" and t[1] in ("policy_owner", "member_admin", "break_glass"))
@@ -3792,10 +3809,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             yield "block", bid, src
         for wid, src in m.workflow_sources.items():
             yield "workflow", wid, self._with_others_additions("workflow", wid, src, m.id)
-        for vid, src in m.view_sources.items():
-            yield "view", vid, self._with_others_additions("view", vid, src, m.id)
-        for (kind, did), fragment in m.extensions.items():
-            row = self._active_row(kind, did)
+        for (kind, did), fragment in m.extensions.items():   # (its views, and what it adds to others', are records: nova/shipped.py)
+            row = self._active_row(kind, did) if kind != "view" else None
             if row:
                 yield kind, did, self._extended_source(row["source"], m.id, fragment)
 
@@ -4144,7 +4159,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for r in resting:
                 self.engine.stop(actor, r["id"], f"the {name} module was removed", root)
             owned["type"].sort(key=lambda t: -len(getattr(self.record_type(t), "ancestors", ())))  # under ones first
-            for kind in ("view", "workflow", "gate", "block", "skill", "type", "screen"):
+            for kind in ("workflow", "gate", "block", "skill", "type", "screen"):
                 table, col = self.KINDS[kind]
                 for did in owned[kind]:
                     if self.db[table].exists({col: did, "status": "active"}):
@@ -4152,7 +4167,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     for r in self.db[table].find({col: did, "status": "proposed"}, sort=[("version", ASC)]):
                         self._withdraw(kind, actor, did, r["version"], f"The {name} module was removed")
             self._revoke_module_grants(actor, name, self._module_grants(name), root)
-            for kind in ("type", "view", "workflow"):  # what it added to others' types, views and workflows
+            for kind in ("type", "workflow"):  # what it added to others' types and workflows (and views: ``keep_shipped``)
                 table, col = self.KINDS[kind]
                 # a text marks what a module added with ``"added_by": "<module>"`` (or, one stored before JSON, with
                 # two ``#`` lines naming it)
@@ -4307,7 +4322,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _install_definitions(self, installer: dict, p: packmod.Pack, module: str, root: int, *,
                              types: bool = True) -> None:
         """Version 1 of each definition, active, in dependency order: screens and types (unless ``types=False``: they are in
-        already), skills, gates, blocks, workflows, views."""
+        already), skills, gates, blocks, workflows. (Its views are records: ``keep_shipped``.)"""
         def put(kind, did, src, title, extra=None):
             self._install_put(installer, module, root, kind, did, src, title, extra)
 
@@ -4342,12 +4357,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if self._handing is None or self._active_row("workflow", wid):   # (one retired here stays so: nobody starts it)
                 self._sync_starters(wf)
             walked += [wf.record] if wf.record else []
-        for vid, src in p.view_sources.items():
-            try:
-                v = self._def_parse("view", src, self)
-            except wfmod.DefinitionError as exc:
-                raise problems_of("view", vid, exc) from None
-            put("view", vid, src, v.title)
         self._defs_reset()
         # a type and its own workflow, now that both are in: neither one's own check above saw the pair
         for tid in dict.fromkeys([*p.type_sources, *walked]):
@@ -5507,7 +5516,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out.append({"what": f"Version {row['version']} of what {target['name']} may do", "by": row["author"],
                         "at": row["created_at"], "href": f"/team/{row['agent_id']}"})
         pages = {"workflow": "/workflows/{}", "block": "/blocks/{}", "action": "/actions/{}", "type": "/define/types/{}",
-                 "screen": "/define/screens/{}", "view": "/define/views/{}", "skill": "/define/skills/{}", "gate": "/define/gates/{}"}
+                 "screen": "/define/screens/{}", "skill": "/define/skills/{}", "gate": "/define/gates/{}"}
         for row in self.db.settings.find({"_id": {"$regex": "^retire_request:"}}):
             req = row["value"] or {}
             kind, _, did = row["_id"].removeprefix("retire_request:").partition(":")
@@ -7358,9 +7367,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return self.kept_from(member, ref) or acting.is_model(member) and not self.may_read(member, ref.split("/", 1)[0])
 
     def _scope_columns(self, rec: dict, strict: bool = False) -> dict:
-        """What the record store keeps for scopes with a record (``nova/reach.py``, ``columns``); ``strict``: worked
-        out from the records alone (a part's scope from its owner's record, not its column), to check a column by."""
-        return reachmod.columns(self, rec, strict)
+        """What the record store keeps for scopes with a record (``nova/reach.py``, ``columns``), and for a view the space it is in
+        (``view_in``); ``strict``: worked out from the records alone (a part's scope from its owner's record, not its column), to
+        check a column by."""
+        return {**reachmod.columns(self, rec, strict), **view_in(self, rec)}
 
     def _scope_members_changed(self, actor: dict, scope_rec: dict, removed: list[str]) -> None:
         """Members were taken off a scope record (their ids in ``removed``). Called in the transaction that writes
@@ -7423,7 +7433,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             listed.update(self._search_as_seen(member, kin, text, joins))
         # reach: what the member may reach under scopes, in the query itself, so the rows, the offsets and every count
         # beside them leave out what is out of reach (a store that cannot be filtered keeps no scoped types)
-        frag = self._listed_where(member, kin, None if as_seen else match, aside)   # (a query says for itself what it asks for)
+        frag = self._listed_where(member, kin, None if as_seen else match, aside, bool(text))   # (a query says for itself what it asks for)
         if frag:
             listed["reach"] = frag
         if not text:
@@ -7474,17 +7484,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         that is not Nova's own). AND it into every query a member's list, count, search or export is made of."""
         if member is None or not hasattr(self.records, "reindex"):
             return None
-        return self.reach(member).filter(list(types) if types else None)
+        frag, views = self.reach(member).filter(list(types) if types else None), self._views_filter(member, list(types) if types else None)
+        return {"$and": [frag, views]} if frag and views else frag or views
 
-    def _listed_where(self, member: dict | None, kin: list[str] | None, match: dict | None, aside: bool) -> dict | None:
+    def _listed_where(self, member: dict | None, kin: list[str] | None, match: dict | None, aside: bool, words: bool = False) -> dict | None:
         """The database condition of a member's list, search or count: what is in their reach (``reach_filter``) and,
         unless ``aside``, not a record its lifecycle put aside (``gone``: a folder removed, a draft discarded). A ``match``
-        that asks for that state of the type (``asks_for_gone``) sees them. None: no limit."""
+        that asks for that state of the type (``asks_for_gone``) sees them. ``words``: it is a search by words. None: no limit."""
         frag = self.reach_filter(member, kin)
-        if kin is None and hasattr(self.records, "reindex") and self.member_record_type() is not None:
-            # a search of everything finds people as people (their account), not a second time as records: asked for by type
-            of = {"type": {"$ne": MEMBER_TYPE}}
-            frag = {"$and": [frag, of]} if frag else of
+        if kin is None and hasattr(self.records, "reindex"):
+            # a search of everything finds people as people (their account), not a second time as records: asked for by type. A
+            # view is no part of what there is, in a list or a total: it is found by its words, or by its type
+            apart = [t for t, there in ((MEMBER_TYPE, self.member_record_type() is not None), (self.view_type(), not words)) if t and there]
+            of = {"type": {"$nin": apart}}
+            frag = ({"$and": [frag, of]} if frag else of) if apart else frag
         if aside or not hasattr(self.records, "reindex"):
             return frag
         types = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types()
@@ -7549,7 +7562,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 extra[k] = v
         if as_seen:
             extra.update(self._search_as_seen(member, kin, text, joins))
-        return kin, {**extra, "reach": self._listed_where(member, kin, None if as_seen else match, aside)}
+        return kin, {**extra, "reach": self._listed_where(member, kin, None if as_seen else match, aside, bool(text))}
 
     def _search_as_seen(self, member: dict | None, kin: list[str] | None, text: str | None, joins: list | None) -> dict:
         """What a search and its count are given so that they read each record as its page shows it to the member, and not
@@ -9176,6 +9189,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             problem = self._graph_problem(rt, g, rec, before, member)
             if problem:
                 problems.append(problem)
+        if is_view_type(rt) and not problems:
+            problems += self.view_problems(rec)
         if rt.is_a("Restriction") and not problems:
             problems += self.restrictions.problems(rt, rec)
         if rt.is_a(pictures.PICTURE) and not problems and member and not getattr(self, "_upgrading", False):
@@ -9982,14 +9997,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _write_version(self, rt: schema.RecordType, rec: dict, member: dict, run_id: str | None, *,
                        comment: str | None = None, authors: list[str] | None = None, commented: bool = False,
-                       comment_links: list[dict] | None = None) -> None:
-        """A version of the record. ``comment``: what the change was, in words (``comment_links``: the keys in it that the history
+                       comment_links: list[dict] | None = None, version: int | None = None) -> None:
+        """A version of the record, the next one (``version``: the number of the first, for one whose history goes on from elsewhere). ``comment``: what the change was, in words (``comment_links``: the keys in it that the history
         links, as ``keylinks.clean`` keeps them for the words as stored); ``authors``: everyone who wrote it,
         when several people wrote it together (a live editing session), besides the member who saved it.
         ``commented``: the save only added comments in its file (``may_comment``): its member wrote none of the
         record (``Owners.writers_of``), so a review that is "not by the record's editors" still lets them approve it."""
         ref = f"{rt.id}/{rec['id']}"
-        version = (self.db.record_versions.max("version", {"type": rt.id, "id": rec["id"]}) or 0) + 1
+        version = version or (self.db.record_versions.max("version", {"type": rt.id, "id": rec["id"]}) or 0) + 1
         row = {"_id": f"{ref}@{version}", "type": rt.id, "id": rec["id"], "version": version, "data": rec,
                "refs": _refs_in(rec), "actor": member.get("id", ""), "run_id": run_id, "at": utcnow()}
         if comment and comment.strip():
@@ -10112,6 +10127,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied(f"{one[0].upper()}{one[1:]} is made by a workflow, not by hand: {rt.made_by['says']}")
         if member.get("kind") != "automation":
             self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id)
+        self._check_view_write(member, rt, None, data)
         data = schema.exact(rt, dict(data))  # its decimals exact, at their places
         if member.get("kind") == "person" and run_id is None and not imported and not authors:
             kf = rt.base_field("keeper")  # a keeper left empty, where the type says it starts as whoever makes the record
@@ -10679,6 +10695,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._check_refs_readable(member, rt, after, before)
             self._check_people_named(member, rt, after, before, run_id)
             self._check_change_by(member, rt, after, before, run_id)
+            self._check_view_write(member, rt, before, after)
             if is_member_type(rt):   # who may, field by field (nova/people.py), in place of the Edit list
                 self._check_member_write(member, rt, ref, before, after, run_id)
             if not _reply:  # a reply in a comment is a comment, which the draft's keepers need not be asked for
@@ -10810,6 +10827,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return
         for below in self.owned_below(ref):  # whatever it owns, parts or not, to any depth
             self.db.records.update({"_id": below}, {"$set": {"scope": now}})
+        self.db.records.update({"view_in": ref}, {"$set": {"scope": now}}, many=True)   # and the views of a space
         self._deleted_follow_scope(was)
 
     def _rekeyed(self, rt: schema.RecordType, before: dict, after: dict) -> tuple[str, str, str | None, str] | None:
@@ -12311,9 +12329,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return self.db.workflow_versions.find({"workflow_id": wid}, sort=[("version", DESC)])
 
     # Workflows and blocks share one change control: anyone with standing proposes, a different person who is a policy
-    # owner approves, and the approval is signed with the source's hash. Runs use what was active when they started.
+    # owner approves, and the approval is signed with the source's hash. Runs use what was active when they started. (A view is a
+    # record, which nobody approves: nova/view_records.py.)
     KINDS = {"workflow": ("workflow_versions", "workflow_id"), "block": ("block_versions", "block_id"),
-             "type": ("type_versions", "type_id"), "view": ("view_versions", "view_id"), "screen": ("screen_versions", "screen_id"),
+             "type": ("type_versions", "type_id"), "screen": ("screen_versions", "screen_id"),
              "skill": ("skill_versions", "skill_id"), "action": ("action_versions", "action_id"),
              "gate": ("gate_versions", "gate_id")}
 
@@ -12374,7 +12393,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _require_sealed(self, kind: str, row: dict) -> None:
         """Fail closed: a definition runs only as it was approved, and only the version the track put in force."""
-        did = row[self.KINDS[kind][1]]
+        did = row["view_id" if kind == "view" else self.KINDS[kind][1]]   # (a view from before views were records)
         digest = hashlib.sha256(row["source"].encode()).hexdigest()
         key = (kind, did, row["version"], row.get("status"), digest)
         if key in self._sealed_ok:
@@ -12464,7 +12483,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def definitions_problems(self) -> list[str]:
         """Every active or retired definition whose text no longer matches what the track sealed."""
         out = []
-        for kind, (table, col) in self.KINDS.items():
+        for kind, (table, col) in {**self.KINDS, "view": ("view_versions", "view_id")}.items():   # (the views there were before they were records)
             for row in self.db[table].find({"status": {"$in": ["active", "retired"]}}, sort=[(col, ASC), ("version", ASC)]):
                 try:
                     self._require_sealed(kind, row)
@@ -12514,7 +12533,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         said = remarks.meaning(source)
         return str(said.get("title") or said.get("label") or did) if isinstance(said, dict) else did
 
-    PAGES = {"type": ("types", "type"), "screen": ("screens", "screen"), "view": ("views", "view"), "skill": ("skills", "skill"), "gate": ("gates", "gate")}
+    PAGES = {"type": ("types", "type"), "screen": ("screens", "screen"), "skill": ("skills", "skill"), "gate": ("gates", "gate")}
 
     def _tell_of_proposal(self, kind: str, actor: dict, did: str, version: int, note: str, seq: int,
                           source: str) -> None:

@@ -26,8 +26,6 @@ from test_propose_together import nothing_in_force, trio
 
 WHY = "the only director"
 WIDGET = 'id = "Widget"\nscheme = "workshop-service"\n[[field]]\nname = "x"\n'
-VIEW = json.dumps({"id": "mine", "title": "Mine", "widget": [
-    {"title": "All", "kind": "table", "source": "records", "type": "Task", "columns": ["what"]}]})
 
 
 # ------------------------------------------------------------------------------------------------ the controls
@@ -65,10 +63,6 @@ def mcp_access(hub, who):
 
 def record_type(hub, who):
     return _versioned(hub, "type", "Widget", hub.propose("type", M(hub, who), WIDGET)["version"])
-
-
-def view(hub, who):
-    return _versioned(hub, "view", "mine", hub.propose("view", M(hub, who), VIEW)["version"])
 
 
 def skill(hub, who):
@@ -146,7 +140,7 @@ def drawing(hub, who):
             lambda: hub.records.read(*ref.split("/"))["status"] == "in-force", "record.signed")
 
 
-CONTROLS = [groups, switch_off, profile, mcp_access, record_type, view, skill, workflow, block, own_action, together, retirement,
+CONTROLS = [groups, switch_off, profile, mcp_access, record_type, skill, workflow, block, own_action, together, retirement,
             setting, access_list, sign_in_groups, new_group, drawing]
 
 

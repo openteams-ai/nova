@@ -376,6 +376,10 @@ class View:
     lead: bool = False      # of one record: its page opens on this view's tab, first of its tabs, not on its details
     default_for: list[str] = field(default_factory=list)  # the types it is the default view of: no generated one is made
     generated: bool = False  # worked out from the types (``nova/defaults.py``), not stored
+    ref: str = ""            # the record it is (``nova/view_records.py``)
+    space: str | None = None  # the space it belongs to; None: the whole organization's
+    tab: float | None = None  # its place among its space's tabs
+    version: int = 0         # its record's version
 
 
 PERIOD_KEYS = ("from", "through", "before")

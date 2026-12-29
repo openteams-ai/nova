@@ -323,9 +323,9 @@ def issue_token(hub, actor: dict, mid: str, *, servers_: list[str], client: str,
 def _owned(hub, kind: str, sid: str) -> list[str]:
     """The ids of the active definitions of a kind that this server's owner brought in."""
     owner = "" if sid == ORGANIZATION else sid
-    table, col = hub.KINDS[kind]
+    table, col = hub.KINDS.get(kind, ("", ""))
     out = []
-    for did in sorted(hub.db[table].distinct(col, {"status": "active"})):
+    for did in sorted(hub.db[table].distinct(col, {"status": "active"}) if table else hub._def_ids(kind)):   # (a view is a record)
         if (hub._owner_of(kind, did) or "") == owner:
             out.append(did)
     return out

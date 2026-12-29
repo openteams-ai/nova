@@ -83,13 +83,13 @@ class ShippedRecordsMixin:
         out: dict[str, dict] = {}
         parts = self._shipping_parts()
         for pid, part in parts:
-            for ref, text in part.record_sources.items():
+            for ref, text in {**part.record_sources, **self._view_files(part)}.items():
                 held = out.get(ref)
                 clash = held["module"] if held and pid else ""
                 out[ref] = {**(held if clash else {"module": pid, "version": part.version, "text": text}), "added": {},
                             **({"clash": pid} if clash else {})}
         for pid, part in parts:
-            for ref, rows in part.record_additions.items():
+            for ref, rows in {**part.record_additions, **self._view_additions(part, pid)}.items():
                 if ref in out:
                     out[ref]["added"][pid] = rows
         return out
@@ -119,8 +119,9 @@ class ShippedRecordsMixin:
         if not self.pack or self.db.get_setting("pack") is None:
             return out
         want, loaded = self._shipped_text(), {p for p, _ in self._shipping_parts()}
+        left = {self.view_ref(v) for v in self.left_out_effective(self.pack.left_out).get("views", ())}   # not used here (``leave_out``)
         installed = {*self.installed_modules(), *(self.db.get_setting("connectors", []) or []), ""}
-        mark = hashlib.sha256(canonical([want, sorted(loaded), sorted(installed)]).encode()).hexdigest()
+        mark = hashlib.sha256(canonical([want, sorted(loaded), sorted(installed), sorted(left)]).encode()).hexdigest()
         if not strict and self.db.get_setting(self.SHIPPED_SEEN) == mark and not self.db.shipped_records.exists({"waiting": {"$ne": None}}):
             return out
         with self.db:
@@ -131,8 +132,9 @@ class ShippedRecordsMixin:
             for ref, row in sorted(rows.items()):
                 if ref in want or row["module"] in installed and row["module"] not in loaded:
                     continue   # (its module is installed and does not run here: nothing is known of its files)
-                gone = row["module"] not in installed
-                self._shipped_step(ref, row["module"], out, False, lambda ref=ref, row=row, gone=gone: self._unship(ref, row, gone, cause))
+                why = f"The {row['module']} module was removed" if row["module"] not in installed else \
+                    "Not used here" if ref in left else ""
+                self._shipped_step(ref, row["module"], out, False, lambda ref=ref, row=row, why=why: self._unship(ref, row, why, cause))
             self.db.set_setting(self.SHIPPED_SEEN, mark)
         return out
 
@@ -241,8 +243,9 @@ class ShippedRecordsMixin:
         if row is None or {k: v for k, v in row.items() if k != "at"} != {k: v for k, v in now.items() if k != "at"}:
             self.db.shipped_records.replace({**now, "at": utcnow()})
 
-    def _unship(self, ref: str, row: dict, removed: bool, cause: int | None) -> str | None:
-        """A record its module ships no more: the module was ``removed``, or its new version is without it."""
+    def _unship(self, ref: str, row: dict, removed: str, cause: int | None) -> str | None:
+        """A record its module ships no more: the module was removed or the organization leaves the record out (``removed``: why, in
+        words), or its new version is without it (""): then one that was changed here stays."""
         from .hub import Invalid
         rtype, rid = ref.split("/", 1)
         rt, rec = self.record_type(rtype), self.records.read(rtype, rid)
@@ -254,7 +257,7 @@ class ShippedRecordsMixin:
         if not removed and says != canonical(row["content"]):
             self.db.shipped_records.delete({"_id": ref})   # changed here: the organization's own from now on
             return None
-        why = f"The {row['module']} module was removed" if removed else f"{self._ships_words(row['module']).capitalize()} no longer has it"
+        why = removed or f"{self._ships_words(row['module']).capitalize()} no longer has it"
         try:
             self._check_deletable(NOVA, rt, ref, rec)
         except Invalid:   # something is kept in it, or work is open on it: it stays, as the organization's own
@@ -295,7 +298,8 @@ class ShippedRecordsMixin:
         something happens to."""
         out = []
         rows = {r["_id"]: r for r in self.db.shipped_records.find({"module": m.id})}
-        for ref, text in sorted(m.record_sources.items()):
+        ships = {**m.record_sources, **self._view_files(m)}
+        for ref, text in sorted(ships.items()):
             row, (_, rec) = rows.get(ref), self.resolve_record(ref)
             rt = self.record_type(ref.split("/", 1)[0])
             if rec is None or row is None:
@@ -308,7 +312,7 @@ class ShippedRecordsMixin:
                 out.append(f"{ref}: " + ("changed here: it stays, and is offered the new text" if mine else "takes the new text"))
         for ref, row in sorted(rows.items()):
             rt, rec = self.record_type(ref.split("/", 1)[0]), self.records.read(*ref.split("/", 1))
-            if ref not in m.record_sources and rt is not None and rec is not None and not self.is_gone(rec, rt):
+            if ref not in ships and rt is not None and rec is not None and not self.is_gone(rec, rt):
                 mine = canonical(self._said_by_record(rt, rec)) != canonical(row["content"])
                 out.append(f"{ref}: no longer in it: " + ("changed here, so it stays as the organization's own" if mine else "put aside"))
         return out

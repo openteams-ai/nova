@@ -95,7 +95,7 @@ def seen_by(hub, member: dict, w: dict, ctx: dict | None = None) -> Seen:
     rows are worked out for the viewer where they are read (``views.rows_for``, ``views.signature_rows``)."""
     from .any_record import is_any   # it stands on the views' queries, which read this module as they load
     if is_any(w):  # it reads what every record has, none of it kept apart: whose types they may read is all there is to ask
-        kinds = tuple(t for t in hub.record_types() if hub.may_read(member, t))
+        kinds = tuple(t for t in hub.record_types() if t != hub.view_type() and hub.may_read(member, t))
         return Seen(None if kinds else "needs access to a type of record", kinds, w)
     rt = hub.record_type(w["type"]) if w.get("source", "records") == "records" and w.get("type") else None
     if rt is None:

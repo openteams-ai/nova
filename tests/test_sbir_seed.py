@@ -13,7 +13,7 @@ from test_sbir import firm, read  # noqa: F401  (firm is a fixture)
 from test_sbir_submission import accepted_defined, approve, documents_of, fill_by_hand, fill_loop, release, stage, submitted, to_review
 
 SAME = ("records", "record_versions", "runs", "items", "live_comments", "members", "tuples", "type_versions", "workflow_versions",
-        "skill_versions", "view_versions", "agent_profile_versions", "data_classes")
+        "skill_versions", "shipped_records", "agent_profile_versions", "data_classes")
 
 
 def _with_its_manager(h):

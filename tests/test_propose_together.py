@@ -1,4 +1,4 @@
-"""``Hub.propose_together`` and ``Hub.approve_together`` (issue #448): a record type, its workflow and a view proposed as one
+"""``Hub.propose_together`` and ``Hub.approve_together`` (issue #448): a record type, a screen and its workflow proposed as one
 change, approved once, and in force all or none, on an equipment loan."""
 import copy
 import json
@@ -9,14 +9,13 @@ from conftest import M
 from nova.hub import Denied, Invalid
 from test_check_together import FLOW, LOAN, in_force, item, loans, pair, with_field
 
-VIEW = {"id": "loans-out", "title": "Loans out", "widget": [
-    {"title": "Out", "kind": "table", "source": "records", "type": "EquipmentLoan", "columns": ["item", "due"]}]}
-KEYS = [("type", "EquipmentLoan"), ("workflow", "equipment-loan"), ("view", "loans-out")]
+SHORT = {"id": "loan-short", "title": "Short form", "tab": [{"fields": ["item", "due"]}]}
+KEYS = [("type", "EquipmentLoan"), ("screen", "loan-short"), ("workflow", "equipment-loan")]
 
 
 def trio():
-    """The view first: the order they are given in is not the order they are put in force in."""
-    return [item("view", VIEW), *pair()]
+    """The screen first: the order they are given in is not the order they are put in force in."""
+    return [item("screen", SHORT), *pair()]
 
 
 def proposed(hub, items=None, by="jo", note="to lend tools"):
@@ -38,7 +37,7 @@ def notices(hub, tid):
 
 
 def nothing_in_force(hub):
-    return hub.record_type("EquipmentLoan") is None and hub.view("loans-out") is None and \
+    return hub.record_type("EquipmentLoan") is None and hub._active_row("screen", "loan-short") is None and \
         "equipment-loan" not in {w["workflow"].id for w in hub.workflows()}
 
 
@@ -61,8 +60,8 @@ def test_a_set_is_stored_as_a_version_of_each_with_one_id_and_one_notice(hub):
         (f"{k}:{d}", "a test") for k, d in KEYS]
     told = notices(hub, tid)
     assert sorted(n["assignee"] for n in told) == ["amara", "rana"]  # one each, not one for each definition
-    assert told[0]["title"] == ("A change to the Equipment loan record type, the Lend equipment workflow and the Loans out "
-                                "view waits for your approval")
+    assert told[0]["title"] == ("A change to the Equipment loan record type, the Short form screen and the Lend equipment "
+                                "workflow waits for your approval")
     assert told[0]["output"]["where"] == f"/define/together/{tid}"
 
 
@@ -85,11 +84,11 @@ def test_a_workflow_in_force_that_the_set_would_break_refuses_it(hub):
 def test_a_failure_storing_the_last_leaves_none_stored(hub, monkeypatch):
     real = hub._propose
 
-    def fails_on_the_view(kind, *a, **how):
-        if kind == "view":
+    def fails_on_the_last(kind, *a, **how):
+        if kind == "workflow":
             raise Invalid("the last one fails")
         return real(kind, *a, **how)
-    monkeypatch.setattr(hub, "_propose", fails_on_the_view)
+    monkeypatch.setattr(hub, "_propose", fails_on_the_last)
     with pytest.raises(Invalid, match="the last one fails"):
         proposed(hub)
     assert not hub.db.type_versions.exists({"type_id": "EquipmentLoan"})
@@ -105,9 +104,9 @@ def test_one_definition_is_no_set_and_an_inactive_member_proposes_none(hub):
 def test_a_change_built_on_one_of_a_set_builds_on_them_all_and_replaces_them_all(hub):
     tid = proposed(hub, by="rana")
     items = based_on(hub, trio(), tid)
-    with pytest.raises(Invalid, match="proposed together with the Lend equipment workflow and the Loans out view"):
+    with pytest.raises(Invalid, match="proposed together with the Short form screen and the Lend equipment workflow"):
         hub.propose("type", M(hub, "jo"), json.dumps({**LOAN, "workflow": None}), based_on=1)
-    with pytest.raises(Invalid, match="was proposed together with the Loans out view"):
+    with pytest.raises(Invalid, match="was proposed together with the Short form screen"):
         proposed(hub, items[1:])
     second = proposed(hub, items)
     hub.approve_together(M(hub, "amara"), second)
@@ -129,13 +128,13 @@ def test_one_approval_puts_all_in_force_and_signs_an_event_for_each_naming_the_s
     for e in signed:
         assert e["actor"] == "amara" and e["data"]["signed"]["together"] == whole and hub.track.verify_signature(e)
     assert signed[1]["data"]["signed"]["meaning"] == (
-        "I approve version 1 of the Lend equipment workflow, together with the Equipment loan record type and the Loans "
-        "out view")
+        "I approve version 1 of the Short form screen, together with the Equipment loan record type and the Lend equipment "
+        "workflow")
     assert {n["status"] for n in notices(hub, tid)} == {"done"}
     assert hub.verify()["ok"], hub.verify()["problems"]
     loan = hub.create_record(M(hub, "amara"), "EquipmentLoan", {"item": "ladder"})
     (run,) = hub.db.runs.find({"record": f"EquipmentLoan/{loan['id']}"})
-    assert run["workflow_id"] == "equipment-loan" and hub.view("loans-out").title == "Loans out"
+    assert run["workflow_id"] == "equipment-loan" and hub._active_row("screen", "loan-short")["version"] == 1
 
 
 def test_a_field_renamed_in_both_comes_into_force_in_one_approval(hub):
@@ -154,7 +153,7 @@ def test_the_upgrades_run_once_after_all_of_it_is_in_force(hub, monkeypatch):
     assert seen == [("amara", False, ["active"] * 3)]
 
 
-@pytest.mark.parametrize("kind", ["type", "workflow", "view"])
+@pytest.mark.parametrize("kind", ["type", "screen", "workflow"])
 def test_one_of_a_set_is_not_approved_alone(hub, kind):
     tid = proposed(hub)
     did = dict(KEYS)[kind]
@@ -205,13 +204,13 @@ def test_the_owner_approving_alone_gives_one_reason_kept_on_each_event(hub):
 def test_a_failure_in_the_last_one_leaves_nothing_in_force(hub, monkeypatch):
     tid, real = proposed(hub), hub._activate
 
-    def fails_on_the_view(kind, *a, **how):
-        if kind == "view":
+    def fails_on_the_last(kind, *a, **how):
+        if kind == "workflow":
             hub._defs_reset()
             assert hub.record_type("EquipmentLoan")  # the two before it are in force by now, and read as such
             raise Invalid("the last one fails")
         real(kind, *a, **how)
-    monkeypatch.setattr(hub, "_activate", fails_on_the_view)
+    monkeypatch.setattr(hub, "_activate", fails_on_the_last)
     with pytest.raises(Invalid, match="the last one fails"):
         hub.approve_together(M(hub, "amara"), tid)
     assert statuses(hub, tid) == ["proposed"] * 3 and nothing_in_force(hub) and not events(hub, tid, "approved")
@@ -273,9 +272,8 @@ def test_records_of_a_type_that_becomes_a_scope_get_their_scope(hub):
             "field": [{"name": "name", "required": True}, {"name": "people", "type": "member", "list": True}]}
     in_force(hub, ("type", crew))
     rec = hub.create_record(M(hub, "amara"), "Crew", {"name": "Evening", "people": ["jo"]})
-    view = {"id": "crews", "title": "Crews", "widget": [
-        {"title": "Crews", "kind": "table", "source": "records", "type": "Crew", "columns": ["name"]}]}
-    tid = proposed(hub, [item("type", {**crew, "members": {"field": "people"}}), item("view", view)])
+    short = {"id": "crew-short", "title": "Crew, in short", "tab": [{"fields": ["name"]}]}
+    tid = proposed(hub, [item("type", {**crew, "members": {"field": "people"}}), item("screen", short)])
     hub.approve_together(M(hub, "amara"), tid)
     assert hub.db.records.get(f"Crew/{rec['id']}")["scope_members"] == ["jo"]
     assert hub.verify()["ok"], hub.verify()["problems"]
@@ -289,7 +287,7 @@ def test_a_workflow_gets_the_start_list_the_organization_gives_it(hub, monkeypat
 
 
 # ------------------------------------------------------------------------------------------------ withdraw and decline
-@pytest.mark.parametrize("who, kind", [("jo", "type"), ("amara", "workflow"), ("jo", "view")])
+@pytest.mark.parametrize("who, kind", [("jo", "type"), ("amara", "workflow"), ("jo", "screen")])
 def test_withdrawing_or_declining_one_closes_all(hub, who, kind):
     tid = proposed(hub)
     with pytest.raises(Denied, match="only its author or a policy owner"):

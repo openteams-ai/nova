@@ -3,9 +3,8 @@ data of the member who is editing (as ``views.compute`` shows it to them, no mor
 
 The editor works on the document ``views.doc_of`` reads from a view's text and writes it back with
 ``views.to_text``; what it offers (kinds of widget, sources, filter operators) is ``views.editor_spec``, and the record
-types, workflows and roles come from the hub. Saving proposes the text under the same change control as the text
-editor (``definitions_pages``): a policy owner who did not write it approves and signs it. Nothing here activates a
-view. The script is ``DASH_JS`` in ``assets.py``; it builds a document, never code, and the server checks every draft.
+types, workflows and roles come from the hub. Saving puts the text in force at once, as the text editor does
+(``view_pages``, ``Hub.save_view``). The script is ``DASH_JS`` in ``assets.py``; it builds a document, never code, and the server checks every draft.
 """
 
 from __future__ import annotations
@@ -27,7 +26,7 @@ class DashboardPages:
     def dashboard_routes(self, R):  # before definition_routes: these two pages are the editor for views
         R("GET", r"/define/views/new", self.page_dashboard_edit)
         R("GET", r"/define/views/(?P<did>[\w-]+)/edit", self.page_dashboard_edit)
-        R("POST", r"/define/views/design", self.post_dashboard_propose)
+        R("POST", r"/define/views/design", self.post_dashboard_save)
         R("POST", r"/define/views/design-from-text", self.post_dashboard_from_text)
         R("POST", r"/api/views/draft", self.api_view_draft)
         R("GET", r"/api/places", self.api_places)
@@ -148,7 +147,8 @@ class DashboardPages:
     def page_dashboard_edit(self, req, did=None, *, source=None, note="", problems=None):
         if req["query"].get("as") == "toml":
             return self.page_definition_edit(req, "views", did, source=source, note=note, problems=problems)
-        in_force = self._in_force("view", did)
+        now = self._view_to_change(req["me"], did) if did else None
+        in_force = now.source if now else None
         additions = schema.module_additions(in_force or "")
         if source is None:
             source = schema.own_text(in_force) if in_force else ""
@@ -161,13 +161,12 @@ class DashboardPages:
             w["grid"] = g
         boot = json.dumps({"doc": doc, "spec": viewmod.editor_spec(), "catalog": self._dashboard_catalog(),
                            "locked_id": bool(did), "problems": problems or []}, default=str).replace("</", "<\\/")
-        probs = ('<div class="flash error" role="alert"><p>It was not proposed. Fix these first:</p><ul>'
+        probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
                  + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         text_link = f'/define/views/{e(did)}/edit?as=toml' if did else "/define/views/new?as=toml"
         body = (
             f'<p class="muted">Place widgets on the grid and set each one up on the right. The preview uses the '
-            f'records and work you can see. Saving is a proposal: a policy owner who did not write it approves and '
-            f'signs it before anyone sees the change.</p>{probs}'
+            f'records and work you can see. Everyone who sees the view sees the change once it is saved.</p>{probs}'
             + f'<div id="dash-editor" class="dz" data-text="{text_link}">'
             '<div class="dz-bar">'
             '<div class="seg dz-mode" role="group" aria-label="Show"><button type="button" data-mode="canvas" '
@@ -182,14 +181,14 @@ class DashboardPages:
             'grid"></div><p class="dz-empty" id="dz-empty">An empty grid. Add a widget from the palette: a number, '
             'a table of records, a board, a chart or links.</p></div>'
             '<aside class="dz-panel" id="dz-panel" aria-label="Settings"></aside></div>'
-            '<div class="dz-code" id="dz-code" hidden><label for="dz-toml">The view as JSON: what is proposed. '
+            '<div class="dz-code" id="dz-code" hidden><label for="dz-toml">The view as JSON: what is saved. '
             'Change it here and go back to the canvas to see it.</label><textarea id="dz-toml" class="code" '
             'rows="26" spellcheck="false"></textarea></div>'
             '<form method="post" action="/define/views/design" id="dz-propose" class="dz-foot card">'
-            '<input type="hidden" name="source">'
+            '<input type="hidden" name="source">' + self.view_version_field(did)
             + (f'<input type="hidden" name="did" value="{e(did)}">' if did else "")
-            + f'<label>What changes and why *<input name="note" value="{e(note)}" required></label>'
-            '<div class="actions"><button class="primary">Propose</button>'
+            + f'<label>What changes and why<input name="note" value="{e(note)}"></label>'
+            '<div class="actions"><button class="primary">Save</button>'
             f'<a class="btn subtle" href="{text_link}">Edit as text instead</a></div></form></div>'
             f'<noscript><p>The canvas needs JavaScript. <a href="{text_link}">Edit the view as text.</a></p></noscript>'
             f'<script type="application/json" id="dz-boot">{boot}</script>')
@@ -198,23 +197,14 @@ class DashboardPages:
         crumbs = [("/define/views", "Views")] + ([(f"/define/views/{did}", did)] if did else [])
         return self.layout(req, f"Design: {did}" if did else "New view", body, crumbs=crumbs)
 
-    def post_dashboard_propose(self, req):
-        from ..hub import Invalid
-        f = self.form(req)
-        did = str(f.get("did") or "") or None
-        did = did if did and self.hub.definition_versions("view", did) else None
-        try:
-            out = self.hub.propose("view", req["me"], str(f.get("source", "")), str(f.get("note", "")))
-        except Invalid as exc:
-            return self.page_dashboard_edit(req, did, source=str(f.get("source", "")), note=str(f.get("note", "")),
-                                            problems=exc.problems or [str(exc)])
-        raise self._redirect(f"/define/views/{out['view_id']}#v{out['version']}")
+    def post_dashboard_save(self, req):
+        self.save_view_from(req, self.page_dashboard_edit)
 
     def post_dashboard_from_text(self, req):
-        """From the text editor to the canvas, with the text as it was typed (not proposed)."""
+        """From the text editor to the canvas, with the text as it was typed (not saved)."""
         f = self.form(req)
         did = str(f.get("did") or "") or None
-        did = did if did and self.hub.definition_versions("view", did) else None
+        did = did if did and self.hub.view(did) else None
         return self.page_dashboard_edit(req, did, source=str(f.get("source", "")), note=str(f.get("note", "")))
 
     # ------------------------------------------------------------------------------------------ a draft

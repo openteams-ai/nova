@@ -107,7 +107,8 @@ def lifecycle_fit(rt: schema.RecordType, wf) -> list[str]:
     return problems
 
 
-# kind -> (collection, id field, noun). Workflows and blocks are in the same table of kinds (Hub.KINDS).
+# kind -> (collection, id field, noun). Workflows and blocks are in the same table of kinds (Hub.KINDS). A view is a record
+# (``nova/view_records.py``): it is read here by the text made of it, and written there; ``view_versions`` is what there was before.
 DEFINITIONS = {
     "type": ("type_versions", "type_id", "record type"),
     "view": ("view_versions", "view_id", "view"),
@@ -410,6 +411,8 @@ class CatalogMixin:
                 once.rows = None
             if coll in ("records", "members"):  # what the request named of other records, and what it reached, may be stale
                 once.titles, once.reach = {}, None
+                for k in [k for k in once.rows if k[0] == "views"]:   # and the views, which are records
+                    once.rows.pop(k, None)
             if coll == "runs":  # a run began or ended: the version a record's run is on is read again
                 once.running = {}
             if coll in {t for t, _ in self.KINDS.values()}:
@@ -439,6 +442,8 @@ class CatalogMixin:
         return got
 
     def _def_row(self, kind: str, did: str, version: int | None = None) -> dict | None:
+        if kind == "view":
+            return self._view_row(did, version)
         table, col, _ = DEFINITIONS[kind]
         if version is None:
             return self._row_once(("row", kind, did), lambda: self.db[table].find_one({col: did, "status": "active"}))
@@ -471,11 +476,15 @@ class CatalogMixin:
         key = (kind, did, row["version"], sha) + ((parent.chain,) if parent is not None else ())
         if kind == "type" and did in self._type_numbers():
             key += (self._type_numbers()[did],)
+        if kind == "view":   # where it is isn't in its text
+            key += (row.get("record"), row.get("space"), row.get("tab"))
         defs = self._defs  # a change elsewhere empties it for the next read: this one finishes with what it had
         if key not in defs:
-            if row["status"] in ("active", "retired"):
+            if row["status"] in ("active", "retired") and not row.get("record"):
                 self._require_sealed(kind, row)
             d = self._def_parse(kind, row["source"])
+            if kind == "view":
+                d.ref, d.space, d.tab, d.version = row.get("record") or "", row.get("space"), row.get("tab"), row["version"]
             if kind == "type":  # its chain: itself, then its parent's (whose new version makes it anew)
                 d.chain = ((did, row["version"], sha),) + (parent.chain if parent is not None else ())
             defs[key] = d
@@ -535,12 +544,15 @@ class CatalogMixin:
         return rt, None
 
     def _def_ids(self, kind: str, statuses=("active",)) -> list[str]:
+        if kind == "view":   # the whole organization's own: a space's are asked for by the space (``views_of_space``)
+            return list(self._own_view_rows())
         table, col, _ = DEFINITIONS[kind]
         return self.db[table].distinct(col, {"status": {"$in": list(statuses)}})
 
     def _ever_defined(self, kind: str, did: str) -> bool:
         table, col, _ = DEFINITIONS[kind]
-        return self.db[table].exists({col: did, "status": {"$in": ["active", "retired"]}})
+        return self.db[table].exists({col: did, "status": {"$in": ["active", "retired"]}}) \
+            or kind == "view" and self.view_type() is not None and self.records.read(self.view_type(), did) is not None
 
     # ------------------------------------------------------------------ record types
     def record_type(self, tid: str, version: int | None = None) -> schema.RecordType | None:
@@ -1022,9 +1034,10 @@ class CatalogMixin:
         """The types whose records are seen only by the members of a scope (``nova/reach.py``), each with the field
         that puts it there: the scope types themselves (their ``[members]`` field), the types under a scope
         (``[access] scope``) and their parts (the field that names the owner). Families are resolved: a type under
-        one of them is in it. Empty when the hub has no scopes."""
+        one of them is in it. Empty when the hub has no scopes. The views aside: one of a space is where the space is (``Plan.views``)."""
         from . import reach
-        return dict(reach.plan_of(self).scoped)
+        p = reach.plan_of(self)
+        return {t: f for t, f in p.scoped.items() if t != p.views}
 
     def scope_types(self) -> dict[str, str]:
         """The scope types (those with ``[members]``, a type under one too), each with its member field."""
@@ -1487,7 +1500,7 @@ class CatalogMixin:
                         problems.append(f"base.{bname}: {base.id}'s {bname} is {schema.a_an(' or '.join(bf['target']))}; "
                                         f"{t} does not extend it")
         problems += self._tree_problems(rt, known)
-        problems += self.member_type_problems(rt)
+        problems += self.member_type_problems(rt) + self.view_type_problems(rt)
         problems += self._key_problems(rt)
         problems += self._reach_problems(rt)
         problems += self._part_problems(rt, known)
@@ -2325,20 +2338,6 @@ class CatalogMixin:
                 out.append(v)
         return out + [v for v in defaults.nav_views(self) if v.id not in {x.id for x in out}]
 
-    def view_refusal(self, member: dict, v: viewmod.View) -> str | None:
-        """Why a member may not open a view (its address, typed or followed): it names roles and they hold none of
-        them. None when it names none, they hold one, or they are a policy owner (who changes views). What the view
-        shows still needs read access, whoever opens it."""
-        if not v.roles or set(member.get("roles") or []) & set(v.roles) or self.is_policy_owner(member):
-            return None
-        names = []
-        for rid in v.roles:
-            try:
-                names.append(self.role(rid).get("name") or rid)
-            except Exception:  # noqa: BLE001 - a role since removed is named by its id
-                names.append(rid)
-        return f"“{v.title}” is a view for {' or '.join(names)}; you hold none of those groups"
-
     def record_views(self, member: dict, rtype: str) -> list[viewmod.View]:
         """The views of one record (``of``) a member sees as tabs on the page of a record of ``rtype``: those of a type
         it is, for the member's roles (what they count still needs read access)."""
@@ -2383,10 +2382,12 @@ class CatalogMixin:
         out = []
         for did in self._def_ids(kind, ("active", "proposed")):
             row = self._def_row(kind, did)
+            if kind == "view" and row:
+                row = {**row, "module": self._owner_of("view", did)}
             if not row:
                 row = self.db[table].find_one({col: did, "status": "proposed"}, sort=[("version", DESC)])
                 row = {**row, "version": None}
-            pending = self.db[table].count({col: did, "status": "proposed"})
+            pending = len(self.waiting_view_changes(did)) if kind == "view" else self.db[table].count({col: did, "status": "proposed"})
             try:
                 df, problem = self._def_parse(kind, row["source"]), None
             except DefinitionError as exc:  # stored before a check that now refuses it: listed, with why
@@ -2396,7 +2397,15 @@ class CatalogMixin:
 
     def definition_versions(self, kind: str, did: str) -> list[dict]:
         table, col, _ = DEFINITIONS[kind]
-        return self.db[table].find({col: did}, sort=[("version", DESC)])
+        old = self.db[table].find({col: did}, sort=[("version", DESC)])
+        if kind != "view" or not self.view_type():
+            return old
+        now = self._view_row(did)
+        mine = [{**self._view_row_of(r["data"]), "status": "active" if now and r["version"] == now["version"] else "retired",
+                 "author": r["actor"], "note": r.get("comment") or "", "created_at": r["at"]}
+                for r in self.db.record_versions.find({"type": self.view_type(), "id": did}, sort=[("version", DESC)])]
+        said = {r["version"] for r in mine}
+        return mine + [{**r, "status": "retired" if r["status"] == "active" else r["status"]} for r in old if r["version"] not in said]
 
     def check_definition(self, kind: str, source: str, *, legacy: bool = False):
         """Parse a definition and check it against this organization; raises DefinitionError with every problem. A text
@@ -2450,8 +2459,8 @@ class CatalogMixin:
             did = remarks.loads(schema.own_text(source)).get("id")
         except (remarks.TextError, AttributeError):
             did = None
-        row = self.db[DEFINITIONS[kind][0]].find_one({DEFINITIONS[kind][1]: did, "status": "active"}) \
-            if isinstance(did, str) else None
+        row = (self._view_row(did) if kind == "view" else self.db[DEFINITIONS[kind][0]].find_one(
+            {DEFINITIONS[kind][1]: did, "status": "active"})) if isinstance(did, str) else None
         out, problems = schema.keep_module_additions(source, row["source"] if row else None)
         if problems:
             raise Invalid(f"the {DEFINITIONS[kind][2]} would change what a module added", problems)
@@ -2459,13 +2468,15 @@ class CatalogMixin:
 
     def propose(self, kind: str, actor: dict, source: str, note: str = "", based_on: int | None = None, *,
                 shortcut: bool = True, extra: dict | None = None) -> dict:
-        """Propose a version of a record type, screen, view or skill. Agents may propose them (they are data, never code);
+        """Propose a version of a record type, screen, gate or skill. Agents may propose them (they are data, never code);
         only a person who is a policy owner, and not the author, approves. ``based_on``: the version still waiting for
         approval whose text this one carries on (its author is no second person for this one either).
         ``shortcut=False``: never put into force alone (a change from the chat); ``extra``: more for the event."""
         from .hub import Denied, Invalid
         if kind not in DEFINITIONS:
             raise Invalid(f"there is no kind of definition {kind!r}")
+        if kind == "view":
+            raise Invalid("a view is a record: it is saved, not proposed (Hub.save_view)")
         if actor.get("status") != "active":
             raise Denied("an inactive member cannot propose changes")
         source = self.with_module_additions(kind, source)
@@ -2593,10 +2604,8 @@ class CatalogMixin:
                 notes.append(f"It shows {', '.join(more)} too.")
             if gone := [n for n in was if n not in now]:
                 notes.append(f"It no longer shows {', '.join(gone)}: a record keeps what it holds there.")
-        elif kind == "view":
-            if old is None:
-                notes.append(f"A new screen, {new.title}" + (f", for {', '.join(new.roles)}" if new.roles else
-                                                             ", for everyone") + ".")
+        elif kind == "view" and old is None:
+            notes.append(f"A new screen, {new.title}" + (f", for {', '.join(new.roles)}" if new.roles else ", for everyone") + ".")
         if old is not None:
             diff = list(difflib.unified_diff(old.source.splitlines(), new.source.splitlines(), lineterm="", n=0))
             changed = sum(1 for d in diff if d[:1] in "+-" and d[:3] not in ("+++", "---"))
@@ -2765,7 +2774,7 @@ class CatalogMixin:
     def check_together(self, items: list[dict], during=None, member: dict | None = None) -> list[dict]:
         """What is wrong with several definitions meant to come into force at once, each checked as if all of them were
         (a new record type and the workflow that moves it; a field renamed in both), with nothing stored. ``items``:
-        ``{kind, id, source}`` each, a record type, screen, workflow or view. For each, in the same order: ``{kind, id, source,
+        ``{kind, id, source}`` each, a record type, screen or workflow. For each, in the same order: ``{kind, id, source,
         problems, impact, broken}``: its text as it would be stored, what is wrong with it, what it would change (for
         the approver) and the workflows in force, none of them in ``items``, that it would break.
 
@@ -2775,7 +2784,7 @@ class CatalogMixin:
         from .hub import HubError, Invalid
         names = [(x["kind"], x["id"]) for x in items]
         if bad := [k for k, _ in names if k not in self.TOGETHER]:
-            raise Invalid(f"only record types, screens, workflows and views are checked together, not {schema.a_an(bad[0])}")
+            raise Invalid(f"only record types, screens and workflows are checked together, not {schema.a_an(bad[0])}")
         if twice := [n for i, n in enumerate(names) if n in names[:i]]:
             raise Invalid(f"the {twice[0][0]} {twice[0][1]} is named twice")
         out = {n: {"kind": n[0], "id": n[1], "source": x["source"], "problems": [], "impact": [], "broken": []}
@@ -2839,11 +2848,11 @@ class CatalogMixin:
                 during(list(out.values()))
         return list(out.values())
 
-    TOGETHER = ("type", "screen", "workflow", "view")  # what is proposed together, in the order it is put in force
+    TOGETHER = ("type", "screen", "workflow")  # what is proposed together, in the order it is put in force
 
     def rows_together(self, tid: str) -> list[tuple[str, dict]]:
         """The versions proposed together under this id, whatever became of them, as ``(kind, row)``: the record types,
-        then the screens, the workflows and the views."""
+        then the screens and the workflows."""
         return [(kind, row) for kind in self.TOGETHER
                 for row in self.db[self.KINDS[kind][0]].find({"together": tid}, sort=[(self.KINDS[kind][1], ASC)])]
 
@@ -2880,7 +2889,7 @@ class CatalogMixin:
         return got
 
     def propose_together(self, actor: dict, items: list[dict], note: str = "") -> dict:
-        """Propose several record types, screens, workflows and views as one change: all are stored or none is, and a policy owner
+        """Propose several record types, screens and workflows as one change: all are stored or none is, and a policy owner
         approves them once (``approve_together``). ``items``: ``{kind, id, source}`` each, and optionally ``based_on`` (the
         version still waiting that its text carries on; when that one is part of a set, every one of the set is built on)
         and ``extra`` (more for its event). Each stays a version of its own definition; they share the ``together`` id
@@ -3068,6 +3077,8 @@ class CatalogMixin:
         users: list[tuple[str, str | None]] = []
         if kind == "type" and did == MEMBER_TYPE and self.member_record_type() is not None:
             users.append(("Nova keeps a record of it for each member", None))
+        if kind == "type" and did == self.view_type():
+            users.append(("Nova keeps the organization's views in it", None))
         if kind == "workflow" and not in_flight:
             users += self._follow_notes(did, own=not by_module)
         for w in self.workflows():

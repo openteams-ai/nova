@@ -40,6 +40,9 @@ MODULES = {
     "nova/order.py": "the order under a parent: it reads ranks and where records are kept, to write a rank. Hub.place has asked who "
                      "may first, a neighbour named is asked of kept_from, what is returned goes through redact, and in_order only "
                      "sorts what its caller has read for the member",
+    "nova/view_records.py": "the organization's views, kept as records and read as any definition is. Who sees one is asked of "
+                            "Hub.view_refusal where it is shown, and every other way to its record of Reach.keeps_from (view_kept_from); "
+                            "a space's are listed for whoever may open the space (_may_open_space: kept_from)",
     "nova/following.py": "who follows a record: existence and the fields that name followers; a follower out of "
                          "reach is dropped by Mentions.may_see before anyone is told",
     "nova/shipped.py": "the records a module ships: Nova itself reads one to write it anew, put it aside or put it back at an install, "
@@ -71,6 +74,8 @@ FUNCTIONS = {
     ("nova/seed_owner.py", "_signed"): "part of the same load: which records a signature covers as they stand, for it to leave alone; only refs",
     ("nova/handover.py", "_rename_in_work"): "an overlay upgrade renames a workflow it hands over: it reads which workflow each "
                                              "record follows, to write the new name, and shows nothing to anyone",
+    ("nova/handover.py", "_hand_over_refusals"): "whether there is a view already under the id one would take, before an overlay upgrade: only "
+                                                 "that it is there is said, to the policy owner who upgrades",
     ("nova/retype.py", "retype_records"): "an approved module upgrade renames a type: it rewrites every record of "
                                           "the old type in place; nothing is returned to a member",
     ("nova/retype.py", "_retype_type"): "moves one type's records to the new type id in batches, for the upgrade; "

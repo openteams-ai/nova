@@ -198,7 +198,7 @@ def test_an_export_and_a_view_read_over_mcp_say_the_same_of_a_record_out_of_reac
     assert [export.value_words(hub, kit, f[n], rec) for n in CLOSED] == ["Not shown", "Not shown"]
     assert export.value_words(hub, una, f["sponsor"], rec) == f"Acme Marine ({ids['acme']})"
     view = {"id": "by-sponsor", "title": "By sponsor", "widget": [{"kind": "chart", "title": "Sponsors", "type": "DockTask", "group_by": "sponsor"}]}
-    hub.approve(hub.member("finn"), "view", "by-sponsor", hub.propose("view", una, json.dumps(view))["version"])
+    hub.save_view(una, json.dumps(view))
     got = mcp.call_tool(hub, "organization", kit, "view_by_sponsor", {})
     assert not got["isError"], got
     assert got["structuredContent"]["widgets"][0]["counts"] == {"Not shown": 2, "none": 1}

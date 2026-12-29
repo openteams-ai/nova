@@ -149,7 +149,7 @@ to the JSON Schema in `docs/schema/`.
 
 **A change of remarks, layout or format alone needs no approval.** It says the same thing, so an upgrade that brings one
 puts it in force (a `<kind>.remarked` event on the track, `type.remarked` for a type). The same holds for an edit by a
-policy owner through the web editor, the type builder, the view canvas or the workflow editor: it is recorded at once as a
+policy owner through the web editor, the type builder or the workflow editor: it is recorded at once as a
 `.remarked` version, with no second owner, unless a proposal is already waiting on that definition. Any real change is a
 proposal as ever. The editors, the type builder, the view canvas, BPMN import work on the
 parsed data and keep every remark.

@@ -159,7 +159,7 @@ SHAPES = {
     # other parts, {part: {field: [...]}}; aside: why it was put aside with its module; before: {version, of, wrote}, what an
     # upgrade to version ``of`` wrote and the version before; waiting: why it could not be written yet
     "shipped_records": ('"Type/id"', "module version text took content added aside before waiting at"),
-    "records": ('"Type/id"', "type id key kn workflow assignee reporter number number_of subject scope scope_members scope_roles scope_closed data "
+    "records": ('"Type/id"', "type id key kn workflow assignee reporter number number_of subject scope scope_members scope_roles scope_closed view_in data "
                              "version updated_at words search_parts ix by_model links_kept"),   # links_kept: a deleted one's links made by hand
     "record_versions": ('"Type/id@version"', "type id version data refs actor run_id via at comment comment_links authors commented"),
     "links": ('"from_ref|rel|to_ref"', "from_ref rel to_ref hand"),
@@ -241,6 +241,7 @@ INDEXES = {
     "records": [("type", "updated_at"), ("subject", "updated_at"), "updated_at", ("type", "ix"),
                 ("scope", "updated_at"),   # what falls under a scope record (nova/reach.py): a list a member reaches
                 "scope_members",           # the scope records a member is in: one indexed read per scope type
+                {"fields": ["view_in"], "partial": {"view_in": {"$exists": True}}},   # a view's space, "-" for none (nova/view_records.py): only views have it
                 "scope_roles",             # the scope records that list a role of the member's
                 ("type", "workflow"),   # the workflows a type's records follow (carried_workflows, give_workflow, list_states)
                 "assignee",                # what a person has: Your work, and what is passed on when they leave (nova/assignees.py)

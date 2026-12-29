@@ -14,7 +14,7 @@ from test_owner_alone_pages import has_button, sign_in
 from test_propose_together import KEYS, nothing_in_force, proposed, statuses
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
-OWN = {"type": "/define/types/EquipmentLoan", "workflow": "/workflows/equipment-loan", "view": "/define/views/loans-out"}
+OWN = {"type": "/define/types/EquipmentLoan", "workflow": "/workflows/equipment-loan", "screen": "/define/screens/loan-short"}
 
 
 def page(hub, server, tid, who="amara"):  # noqa: F811
@@ -36,15 +36,15 @@ def section(html, kind, did):
 def test_the_page_shows_each_definition_and_one_decision_for_all_of_them(hub, server):  # noqa: F811
     tid = proposed(hub)
     html = page(hub, server, tid)
-    assert ("A change to the Equipment loan record type, the Lend equipment workflow and the Loans out view</h1>") in html
+    assert ("A change to the Equipment loan record type, the Short form screen and the Lend equipment workflow</h1>") in html
     assert "Note: to lend tools" in html and "from-chat" not in html
     places = [html.index(f'<section class="section" id="{k}-{d}">') for k, d in KEYS] + [html.index('id="decide"')]
     assert places == sorted(places)
-    loan, flow, view = (section(html, k, d) for k, d in KEYS)
+    loan, short, flow = (section(html, k, d) for k, d in KEYS)
     assert "Preview: create an equipment loan" in loan and "<details><summary>Changes to the text</summary>" in loan
     assert "No version is in force: everything in this one is new." in flow
     assert 'data-wf-view="set-equipment-loan-boot"' in flow and "<details><summary>The text, line by line</summary>" in flow
-    assert "A new screen, Loans out, for everyone." in view and '<pre class="diff">' in view
+    assert "Short form" in short and '<pre class="diff">' in short
     assert actions(html) == [f"/define/together/{tid}/approve", f"/define/together/{tid}/withdraw"]
     assert html.count("Approve and sign") == html.count(">Decline</button>") == 1
 
@@ -78,7 +78,7 @@ def test_what_changes_is_told_from_what_is_in_force_and_not_from_the_change_itse
     assert "Out on loan" in said[said.index('<ol class="wfs'):said.index("</ol>")]
 
 
-@pytest.mark.parametrize("kind", ["type", "workflow", "view"])
+@pytest.mark.parametrize("kind", ["type", "screen", "workflow"])
 def test_the_own_page_of_each_links_to_the_whole_and_decides_nothing(hub, server, kind):  # noqa: F811
     tid = proposed(hub)
     _, html = call(server, "GET", OWN[kind], token(hub, "amara"))
@@ -90,7 +90,7 @@ def test_the_own_page_of_each_links_to_the_whole_and_decides_nothing(hub, server
 def test_the_waiting_list_has_one_entry_for_the_change(hub, server):  # noqa: F811
     tid = proposed(hub)
     assert [(w["what"], w["by"], w["href"]) for w in hub.waiting_approvals(M(hub, "amara"))] == [
-        ("A change to the Equipment loan record type, the Lend equipment workflow and the Loans out view", "jo",
+        ("A change to the Equipment loan record type, the Short form screen and the Lend equipment workflow", "jo",
          f"/define/together/{tid}")]
     _, home = call(server, "GET", "/", token(hub, "amara"))
     assert "Waiting for a second policy owner (1)" in home and home.count(f"/define/together/{tid}") == 1

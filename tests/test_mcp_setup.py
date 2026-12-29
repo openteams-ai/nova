@@ -434,14 +434,30 @@ def test_a_workflow_with_an_unapproved_block_is_not_proposed_from_the_chat(hub):
     assert not ok["isError"] and text_of(ok)["link"] == "/workflows/fee-check#v1"
 
 
-def test_a_new_view_is_proposed_from_the_chat(hub):
+OPEN_VISITS = {"id": "open-visits", "title": "Open visits",
+               "widget": [{"kind": "table", "title": "Visits", "type": "Visit", "columns": ["title"], "limit": 20}]}
+
+
+def test_a_view_is_saved_from_the_chat_as_the_person_may_and_is_in_force_at_once(hub):
+    """A view is a record nobody approves (#554): the chat saves it with the person's own rights, and its history says a model wrote it."""
     on(hub)
-    view = json.dumps({"id": "open-visits", "title": "Open visits",
-                       "widget": [{"kind": "table", "title": "Visits", "type": "Visit", "columns": ["title"], "limit": 20}]})
-    out = text_of(propose(hub, "jo", kind="view", id="open-visits", text=view))
-    assert out["link"] == "/define/views/open-visits#v1" and out["status"] == "proposed"
-    hub.approve(M(hub, "rana"), "view", "open-visits", out["version"])
-    assert hub.view("open-visits") is not None
+    out = text_of(propose(hub, "jo", kind="view", id="open-visits", text=json.dumps(OPEN_VISITS), note="for the desk"))
+    assert (out["link"], out["status"], out["version"]) == ("/views/open-visits", "active", 1)
+    assert hub.view("open-visits").title == "Open visits" and not hub.db.view_versions.exists({"view_id": "open-visits"})
+    more = text_of(propose(hub, "jo", kind="view", id="open-visits", ops=[{"op": "set_key", "set": {"title": "Visits still open"}}]))
+    assert more["version"] == 2 and '+  "title": "Visits still open"' in more["diff"] and hub.view("open-visits").title == "Visits still open"
+    note = hub.db.record_versions.find_one({"id": "open-visits", "version": 2})["comment"]
+    assert "chat, written by a model" in note
+    assert NOTE not in page(hub, "/define/views/open-visits")   # nothing waits: nobody is asked to approve it
+
+
+def test_an_agent_saves_no_view_and_one_with_a_problem_is_not_saved(hub):
+    on(hub)
+    got = check(hub, kind="view", id="open-visits", text=json.dumps({**OPEN_VISITS, "widget": [{"kind": "table", "type": "Nothing"}]}))
+    assert text_of(got)["ok"] is False
+    with pytest.raises(Denied, match="may not write views"):
+        hub.save_view(M(hub, "scribe-agent"), json.dumps(OPEN_VISITS))
+    assert hub.view("open-visits") is None
 
 
 def test_a_change_built_on_a_waiting_one_is_not_approved_by_its_author(hub):
@@ -504,16 +520,12 @@ def test_the_version_page_says_a_type_came_from_the_chat_and_not_when_it_came_fr
     assert by_page["version"] > chat["version"]
 
 
-def test_the_workflow_and_view_pages_say_so_too(hub):
+def test_the_workflow_page_says_so_too(hub):
     on(hub)
     wf = json.loads(hub._active_row("workflow", "workshop-referral")["source"])
     wf["state"].append({"id": "on-hold", "label": "On hold", "tone": "waiting", "terminal": True})
     got = text_of(propose(hub, "jo", kind="workflow", id="workshop-referral", text=json.dumps(wf)))
     assert got["status"] == "proposed" and NOTE in page(hub, "/workflows/workshop-referral")
-    view = json.dumps({"id": "open-visits", "title": "Open visits",
-                       "widget": [{"kind": "table", "title": "Visits", "type": "Visit", "columns": ["title"], "limit": 20}]})
-    text_of(propose(hub, "jo", kind="view", id="open-visits", text=view))
-    assert NOTE in page(hub, "/define/views/open-visits")
 
 
 def test_a_workflow_proposed_on_a_page_has_no_chat_line(hub):
@@ -525,8 +537,9 @@ def test_a_workflow_proposed_on_a_page_has_no_chat_line(hub):
 
 
 # ================================================================== several proposed as one (issue 448)
-LOANS_OUT = {"id": "loans-out", "title": "Loans out", "widget": [
-    {"title": "Out", "kind": "table", "source": "records", "type": "EquipmentLoan", "columns": ["item", "due"]}]}
+def another(n):
+    """A record type of its own, which starts no workflow."""
+    return {**{k: v for k, v in LOAN.items() if k != "workflow"}, "id": f"Loan{n}", "label": f"Loan {n}", "plural": f"Loans {n}"}
 
 
 def one(kind, doc, **more):
@@ -616,14 +629,23 @@ def test_a_block_a_skill_or_an_action_is_refused_among_them_and_none_is_stored(h
 
 def test_one_change_holds_six_definitions_and_no_more(hub):
     on(hub)
-    views = [one("view", {**LOANS_OUT, "id": f"loans-out-{n}"}) for n in range(5)]
+    more = [one("type", another(n)) for n in range(5)]
     before = counts(hub)
-    for out in (check(hub, **lending() | {"together_with": [one("workflow", FLOW), *views]}),
-                propose(hub, "jo", **lending() | {"together_with": [one("workflow", FLOW), *views]})):
+    for out in (check(hub, **lending() | {"together_with": [one("workflow", FLOW), *more]}),
+                propose(hub, "jo", **lending() | {"together_with": [one("workflow", FLOW), *more]})):
         assert out["isError"] and text_of(out)["reason"].startswith("one change holds at most 6 definitions")
     assert counts(hub) == before
-    out = text_of(propose(hub, "jo", **lending() | {"together_with": [one("workflow", FLOW), *views[:4]]}))
+    out = text_of(propose(hub, "jo", **lending() | {"together_with": [one("workflow", FLOW), *more[:4]]}))
     assert len(out["definitions"]) == 6
+
+
+def test_a_view_among_them_is_refused_and_none_is_stored(hub):
+    on(hub)
+    before = counts(hub)
+    for out in (check(hub, **as_one(one("type", LOAN), one("view", OPEN_VISITS))),
+                propose(hub, "jo", **as_one(one("type", LOAN), one("view", OPEN_VISITS)))):
+        assert out["isError"] and "a view is not proposed with others" in text_of(out)["reason"]
+    assert counts(hub) == before and hub.view("open-visits") is None
 
 
 def test_each_members_event_says_a_model_wrote_it_through_which_client_and_for_whom(hub):
@@ -686,7 +708,7 @@ def test_a_change_built_on_one_of_a_set_is_told_to_build_on_each_of_them(hub):
     said = "version 1 was proposed together with workflow equipment-loan (version 1): a change built on it"
     got = text_of(check(hub, **loan))
     assert got["ok"] is False and got["problems"][0].startswith(said) and got["diff"]
-    got = text_of(check(hub, **as_one(loan, one("view", LOANS_OUT))))
+    got = text_of(check(hub, **as_one(loan, one("type", another(1)))))
     assert got["ok"] is False and [len(d["problems"]) for d in got["definitions"]] == [1, 0]
     assert got["definitions"][0]["problems"][0].startswith(said)
     before = counts(hub)

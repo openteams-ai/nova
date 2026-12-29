@@ -156,9 +156,9 @@ def test_a_condition_a_view_kept_after_its_type_went_says_so(yard):
 
 def test_a_view_of_only_such_lists_is_in_the_sidebar_and_read_over_mcp(yard):
     hub, ids = yard
-    una, finn = hub.member("una"), hub.member("finn")
+    una = hub.member("una")
     doc = {"id": "lately", "title": "Changed lately", "nav": True, "widget": [{"kind": "table", "type": "Record", "where": WORK, "limit": 3}]}
-    hub.approve(finn, "view", "lately", hub.propose("view", una, json.dumps(doc), "what changed")["version"])
+    hub.save_view(una, json.dumps(doc), "what changed")
     from nova.web.server import App
     assert "lately" in [v.id for v in App(hub, dev=False)._sidebar_views(hub.member("kit"))]
     d = shown(hub, "kit", where="record.key == 'FLT-1'")

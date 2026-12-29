@@ -83,7 +83,7 @@ def test_a_view_of_a_place_lists_everything_in_it(yard):
     for t, w in (("Record", {"where": "record.place under of"}), ("Chore", {"where": "record.owned_by under of", "columns": ["name"]})):
         got = {r["name"] for r in shown(hub, "una", of=ids["Shelf"], type=t, **w)["rows"]}
         assert "Paint the bollards" in got and "Sweep the slip" not in got and "Prop the hull" not in got
-    una, finn = hub.member("una"), hub.member("finn")
+    una = hub.member("una")
     number = shown(hub, "una", of=ids["Shelf"], kind="chart", type="Chore", group_by="status", where="record.owned_by under of")
     assert number["total"] == 1   # counted in the database, of the same records
     by_month = {"kind": "chart", "type": "Chore", "group_by": "due:month", "where": "record.owned_by under of"}
@@ -91,7 +91,7 @@ def test_a_view_of_a_place_lists_everything_in_it(yard):
     wrong = view_of(hub, {}, {"type": "Chore", "where": "record.owned_by under of"}, of="Locker")[1]
     assert len(wrong) == 1 and "says what ties them to it: record.place under of" in wrong[0]
     doc = {"id": "in-it", "title": "Everything in it", "of": "Locker", "widget": [{"kind": "table", "type": "Record", "where": "record.place under of"}]}
-    hub.approve(finn, "view", "in-it", hub.propose("view", una, json.dumps(doc), "what a locker holds")["version"])
+    hub.save_view(una, json.dumps(doc), "what a locker holds")
 
 
 def test_a_place_with_more_below_it_than_are_walked_says_so_and_gives_no_number(yard, monkeypatch):

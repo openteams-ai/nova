@@ -3996,6 +3996,8 @@ class RecordPages:
             notes.insert(0, gone_note)
         elif not editing and not retired and may_write and (offered := self.offered_note(me, rt, ref)):
             notes.append(offered)
+        if not editing and not gone_note and (about := self.view_note(me, rt, rec)):
+            notes.insert(0, about)
         if retired:
             notes.append(f'<div class="flash info"><p>This {e(self._lower(rt.label))} belongs to a module that was removed: '
                          f'it stays here to read, with its history and signatures, and can no longer be changed. A policy '
@@ -5173,23 +5175,16 @@ class RecordPages:
     # ------------------------------------------------------------------------------------------ views
     def page_view(self, req, vid):
         """A view or dashboard the organization defined: each widget computed for the member looking at it."""
-        from ..hub import NotFound
-        me, hub = req["me"], self.hub
-        v = hub.view(vid)
-        if v is None:
-            raise NotFound(f"there is no view {vid}")
-        why = hub.view_refusal(me, v)  # its roles keep it from others by its address too, not only in the sidebar
-        if why:
-            raise Denied(why)
+        me = req["me"]
+        v = self._view_here(me, vid)  # its groups, or its space, keep it from others by its address too, not only in the sidebar
         out = [f"<p class='muted'>{e(v.summary)}</p>"] if v.summary else []
         if v.of:  # a view of one record: which one, and over what days
             out.append(self.view_of_html(req, me, v, req["query"].get("of") or None))
         else:
             out.append(self.view_widgets(req, me, v))
-        owner = me["kind"] == "person" and hub.is_policy_owner(me)
         tree = next((w.get("type") for w in v.widgets if w.get("kind") == "tree"), None) if hasattr(v, "widgets") else None
         return self.layout(req, v.title, "".join(out), subnav=self.navigator(me, tree) if tree else "",
-                           actions=f'<a class="btn" href="/define/views/{e(vid)}">Change this view</a>' if owner and not v.generated else "")
+                           actions=self.view_buttons(me, v))
 
     def view_of_html(self, req, me, v, ref: str | None, *, keep: dict | None = None) -> str:
         """A view of one record over a period: on the record's page (``keep``: what its address keeps, the tab),

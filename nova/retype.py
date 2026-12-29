@@ -257,6 +257,7 @@ class RetypeMixin:
             fixed = exact(row)
             if fixed != row:
                 db.runs.replace(fixed)
+        self._views_say_types(pairs)
         # a member's saved filters
         for m in db.members.find({"prefs.filters.type": {"$in": sorted(pairs)}}):
             prefs = dict(m.get("prefs") or {})

@@ -159,7 +159,7 @@ def test_me_is_the_same_member_in_a_view_and_in_a_list_filter(chores):
     both: the records a view's ``record.assignee == me`` keeps are those ``f.assignee=me`` keeps."""
     src = ('id = "mine"\ntitle = "Mine"\n\n[[widget]]\nkind = "table"\ntitle = "Mine"\ntype = "Chore"\n'
            'where = "record.assignee == me"\ncolumns = ["title"]\nlimit = 100\n')
-    chores.approve(M(chores, "amara"), "view", "mine", chores.propose("view", M(chores, "rana"), src)["version"])
+    chores.save_view(M(chores, "rana"), src)
     chores.create_record(M(chores, "amara"), "Chore", {"title": "G", "assignee": "liam"})
     for who, mine in (("sam", ["A", "C"]), ("jo", ["B", "E"]), ("liam", ["G"])):
         in_view = viewmod.compute(chores, M(chores, who), chores.view("mine"))[0]

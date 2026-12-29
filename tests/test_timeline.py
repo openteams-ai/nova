@@ -295,8 +295,7 @@ def test_a_timeline_page_draws_the_bars_the_today_line_and_a_count_of_the_rest(h
     a = _window(hub, p1, "A fortnight", "Front", "2026-03-02", "2026-03-16")
     b = _window(hub, p1, "A point", "Back <i>", "2026-04-01")
     _window(hub, p1, "No date", "Back <i>")
-    p = hub.propose("view", M(hub, "rana"), VIEW)
-    hub.approve(M(hub, "amara"), "view", "windows-over-time", p["version"])
+    hub.save_view(M(hub, "rana"), VIEW)
     code, page = call(server, "GET", "/views/windows-over-time", token(hub, "amara"))
     assert code == 200 and "<svg class=\"tl-svg\"" in page and 'class="tl-today"' in page and ">Today</text>" in page
     assert f'href="/records/{a}"' in page and f'href="/records/{b}"' in page  # each bar opens its record
@@ -312,8 +311,7 @@ def test_a_timeline_in_a_view_of_one_record_draws_only_the_records_about_it(hub,
     p1, p2 = _customers(hub)
     mine = _window(hub, p1, "theirs", "Front", "2026-03-02", "2026-03-16")
     other = _window(hub, p2, "not theirs", "Front", "2026-03-03", "2026-03-04")
-    p = hub.propose("view", M(hub, "rana"), VIEW_OF)
-    hub.approve(M(hub, "amara"), "view", "customer-windows", p["version"])
+    hub.save_view(M(hub, "rana"), VIEW_OF)
     q = urllib.parse.urlencode({"of": p1})
     code, page = call(server, "GET", f"/views/customer-windows?{q}", token(hub, "amara"))
     assert code == 200 and f'href="/records/{mine}"' in page and f'href="/records/{other}"' not in page

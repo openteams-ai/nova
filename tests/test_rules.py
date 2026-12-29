@@ -1744,13 +1744,13 @@ def test_finished_work_is_not_cancelled_again(docs):
 def test_a_stale_proposal_never_undoes_a_change_approved_since(docs):
     hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
-    src = hub.definition_versions("view", "dms-documents")[0]["source"]
-    old = hub.propose("view", rana, edited(src, lambda d: d.update(title="Old idea: " + d["title"])), "first try")
-    new = hub.propose("view", rana, edited(src, lambda d: d.update(title="New idea: " + d["title"])), "second try")
-    hub.approve(amara, "view", "dms-documents", new["version"])
+    src = hub.definition_versions("type", "Document")[0]["source"]
+    old = hub.propose("type", rana, edited(src, lambda d: d.update(summary="Old idea")), "first try")
+    new = hub.propose("type", rana, edited(src, lambda d: d.update(summary="New idea")), "second try")
+    hub.approve(amara, "type", "Document", new["version"])
     with pytest.raises(Invalid):
-        hub.approve(amara, "view", "dms-documents", old["version"])
-    assert hub.view("dms-documents").title.startswith("New idea")
+        hub.approve(amara, "type", "Document", old["version"])
+    assert hub.record_type("Document").summary == "New idea"
 
 
 def test_new_is_never_a_definition_id_because_it_names_the_page_for_a_new_one(hub):
@@ -1832,13 +1832,10 @@ def test_a_module_is_not_installed_while_one_it_builds_on_has_upgrade_changes_wa
 def test_an_upgrade_does_not_bring_back_what_the_organization_retired(hub, mods):
     rana, amara = M(hub, "rana"), M(hub, "amara")
     install(hub, "dms")
-    hub.retire(rana, "view", "dms-documents", "we use the records list")
-    hub.approve_retirement(amara, "view", "dms-documents")
+    hub.delete_record(rana, hub.view_ref("dms-documents"), "we use the records list")
     defs.edit(mods / "dms" / "module", lambda d: d["module"].update(version=str(int(d["module"]["version"]) + 1)))
     plan = hub.module_plan("dms")
-    # a retired view the module has not changed since stays retired: it is neither new nor a change to propose
-    assert "view dms-documents" in plan["stays_retired"]
-    assert "view dms-documents" not in plan["new"] and "view dms-documents" not in plan["changed"]
+    assert not [line for line in plan["records"] if "dms-documents" in line]   # a deleted view stays deleted: the upgrade does nothing to it
     hub.approve_module_code(amara, "dms")
     hub.upgrade_module(rana, "dms")
     assert hub.view("dms-documents") is None  # not brought back by an upgrade that did not change it
@@ -12124,8 +12121,7 @@ def test_a_view_of_one_record_counts_only_what_is_about_it_over_the_period_it_is
     from test_view_numbers import BOOKS_OF, _books, _lockbox as _directive
     p1, p2, cash, sales = _books(hub)
     _directive(hub, p1, withhold_classes=["workshop-service"], allow_members=[{"reference": "Practitioner/amara"}])
-    p = hub.propose("view", M(hub, "rana"), BOOKS_OF)
-    hub.approve(M(hub, "amara"), "view", "customer-books", p["version"])
+    hub.save_view(M(hub, "rana"), BOOKS_OF)
     amara, noor = M(hub, "amara"), M(hub, "noor")
     v = hub.view("customer-books")
     assert v not in hub.views_for(amara) and [x.id for x in hub.record_views(amara, "Customer") if not x.generated] == ["customer-books"]
@@ -13804,8 +13800,7 @@ def test_a_view_for_some_roles_refuses_anyone_else_by_its_address_too(hub):
     from nova import views as viewmod
     from nova.web.server import App
     from test_view_editor import DOC
-    p = hub.propose("view", M(hub, "rana"), viewmod.to_text({**DOC, "roles": ["workshop-assistant"]}), "for assistants")
-    hub.approve(M(hub, "amara"), "view", "front-desk-day", p["version"])
+    hub.save_view(M(hub, "rana"), viewmod.to_text({**DOC, "roles": ["workshop-assistant"]}), "for assistants")
     app = App(hub, dev=False)
     jo, noor, rana = M(hub, "jo"), M(hub, "noor"), M(hub, "rana")
     v = hub.view("front-desk-day")

@@ -523,7 +523,7 @@ def table(hub) -> dict:
     out = {}
     from nova.groups import GROUP_TYPE
     from nova.people import MEMBER_TYPE
-    types = sorted(t for t in hub.record_types() if hub.record_type(t) is not None and t not in (GROUP_TYPE, MEMBER_TYPE))   # what there was before
+    types = sorted(t for t in hub.record_types() if hub.record_type(t) is not None and t not in (GROUP_TYPE, MEMBER_TYPE, hub.view_type()))   # what there was before
     flows = sorted(w["workflow"].id for w in hub.workflows())
     for m in sorted(hub.members(), key=lambda x: x["id"]):
         row = {"roles": sorted(m["roles"]), "status": m["status"], "kind": m["kind"]}

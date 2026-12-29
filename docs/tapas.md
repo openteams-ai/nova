@@ -146,7 +146,7 @@ Nova serves `/.well-known/oauth-protected-resource` (RFC 9728) naming `NOVA_MCP_
 ### Changing configuration from the chat (the `setup` server)
 
 A person can ask the chat to change how Nova is set up: its record types, workflows and views, which are data
-(JSON definitions). Code is out of scope: a block, skill, action, agent profile, overlay script or setting is refused by
+(JSON definitions, and records for the views). Code is out of scope: a block, skill, action, agent profile, overlay script or setting is refused by
 name and is changed in Nova.
 
 **Switching it on.** `setup` is a server like the others, and off until a policy owner asks for it and a second policy
@@ -163,10 +163,12 @@ servers to everyone and `setup` to a few. A person on `setup` may propose what t
   may now do) and the workflows approval would refuse.
 - `propose_change` takes the same and a short `note`, and proposes it. It answers with the version, the diff and the link
   to the version's page in Nova. `list_my_proposals` gives the person's own, with their status.
+- **A view needs no approval** ([A view](customizing.md#a-view)): `propose_change` saves it, as that person may change it, and it is in
+  force at once. Its history says that a model wrote it in the chat. The tool asks the model to show the diff first.
 - **Several definitions as one change.** A new record type and the workflow that moves it need each other, and so do a
   type and a workflow when a field both use is renamed. `check_change` and `propose_change` take the others in
   `together_with`: up to five more, each with its own `kind`, `id`, `ops` or `text`, and `based_on`. More than five, or a
-  block, skill or action among them, is refused. For an equipment loan:
+  block, skill, action or view among them, is refused: a view is saved by itself, once the record types it shows are in force. For an equipment loan:
 
   ```json
   {"kind": "type", "id": "EquipmentLoan", "text": "{...}",

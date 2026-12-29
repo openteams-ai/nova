@@ -1,0 +1,485 @@
+"""Views as records (#554). A view (``nova/views.py``: a page of widgets) is a record of one type Nova keeps in every organization,
+under the core's ``SavedView``, so it has a history, comments and older versions that can be put back, as any record has.
+
+* **Its id is the view's id:** ``/views/<id>``, bookmarks and the chat tools go on working. Its fields are what a view's file says
+  (:func:`data_of`, :func:`text_of`), and whatever reads views reads the file's text made of them (``Hub._def_row("view", id)``).
+* **It belongs to a space, or to none.** One of a space is seen by whoever may open the space, and changed by whoever may edit it. One
+  of none is the whole organization's: the sidebar's, and the tabs of every record of a type (``of``).
+* **Who may see one is said in :meth:`ViewRecordsMixin.view_refusal`, who may change one in ``view_change_refusal``,** and nowhere else.
+  A view gives nobody access: its widgets show each reader the records they may read.
+* **Nobody approves it.** It runs no code and changes no record; every save is checked (:meth:`ViewRecordsMixin.view_problems`).
+* **Those a module ships** are records a module ships (``nova/shipped.py``).
+
+Before this a view was a definition, a text of ``view_versions`` that a second policy owner approved. :meth:`ViewRecordsMixin.carry_views` makes a
+record of each one in force, once; the old rows stay as they were, read only, and the record's history shows them below its own."""
+from __future__ import annotations
+
+import copy
+
+from . import definitions, remarks, schema
+from . import views as viewmod
+from .db import utcnow
+from .schema import VIEW_BASE
+from .shipped import NOVA, canonical
+from .store import ASC, DESC
+from .workflows import DefinitionError
+
+TYPES = ("View", "NovaView", "NovaSavedView")     # the ids Nova takes the first free one of
+SCHEMES = ("views", "nova-views")
+KEYS = ("VIEW", "VW", "NVIEW", "NOVAVIEW")
+EVERYONE = "-"                                    # the ``view_in`` column of a view of the whole organization
+FIELDS = {"title": "name", "summary": "summary", "of": "of", "roles": "groups", "period": "period", "lead": "lead",
+          "default_for": "default_for", "widget": "widgets", "remark": "remark"}   # a file's key -> the record's field
+
+
+TYPE_KEYS = ("type", "types", "of", "default_for")   # what names a record type in a view, at any depth of it
+
+
+def is_view_type(rt) -> bool:
+    """Whether a record type is of the views Nova keeps."""
+    return rt is not None and rt.is_a(VIEW_BASE)
+
+
+def type_source(tid: str = TYPES[0], scheme: str = SCHEMES[0], key: str = KEYS[0]) -> str:
+    """The text of the type views are of, in the one layout every definition is written in."""
+    return remarks.dumps({
+        "remark": ["The organization's views (``nova/view_records.py``). Its own fields are the core's (``SavedView``); what is written here is",
+                   "the organization's. Give it a workflow for views that are reviewed before they are in force."],
+        "id": tid, "label": "View", "plural": "Views", "extends": VIEW_BASE, "scheme": scheme, "title": "{name}", "key": key,
+        "summary": "A page of lists, boards, numbers and charts, worked out for whoever opens it.", "order": 905})
+
+
+def data_of(source: str) -> dict:
+    """What a view's text says, as the record's fields (without its id): what is left out is left out."""
+    doc = definitions.with_marked(source)
+    out = {FIELDS[k]: v for k, v in doc.items() if k in FIELDS and v not in (None, "", [], False)}
+    for k in ("groups", "default_for"):
+        if isinstance(out.get(k), str):
+            out[k] = [out[k]]
+    if isinstance(out.get("remark"), list):
+        out["remark"] = "\n".join(map(str, out["remark"]))
+    if doc.get("nav", True) and not doc.get("of"):
+        out["sidebar"] = True
+    return copy.deepcopy(out)
+
+
+def text_of(vid: str, data: dict) -> str:
+    """The view's text (its file) from its record: ``data_of`` the other way."""
+    doc: dict = {}
+    if note := data.get("remark"):
+        lines = str(note).split("\n")
+        doc["remark"] = lines if len(lines) > 1 else lines[0]
+    doc["id"] = vid
+    for k in ("title", "summary", "of", "period", "lead"):
+        if data.get(FIELDS[k]):
+            doc[k] = data[FIELDS[k]]
+    if not data.get("sidebar") and not data.get("of"):
+        doc["nav"] = False
+    for k in ("roles", "default_for", "widget"):
+        if data.get(FIELDS[k]):
+            doc[k] = data[FIELDS[k]]
+    return remarks.dumps(doc)
+
+
+def rows_of(fragment: str, part: str) -> dict:
+    """What a module's ``extends/views/<id>.json`` adds, as rows of the record's lists, each marked as the module's."""
+    doc = remarks.raw(fragment)
+    return {FIELDS[k]: [{**row, remarks.ADDED_BY: part} if isinstance(row, dict) else row for row in rows]
+            for k, rows in doc.items() if k in FIELDS and isinstance(rows, list)}
+
+
+class ViewRecordsMixin:
+    VIEWS_CARRIED = "views_are_records"   # setting: {"at", "views", "waiting": {"<id>@<version>": ""}}, once the older definitions became records
+
+    # ------------------------------------------------------------------ the type
+    def view_type(self) -> str | None:
+        """The id of the one type the organization's views are of; None before Nova made it."""
+        defs, key = self._defs, ("view type",)
+        if key not in defs:
+            defs[key] = next((t for t, rt in self.record_types().items() if is_view_type(rt)), None)
+        return defs[key]
+
+    def view_ref(self, vid: str) -> str:
+        return f"{self.view_type()}/{vid}"
+
+    def view_type_problems(self, rt) -> list[str]:
+        """What is wrong with another type under ``SavedView``: Nova keeps one."""
+        mine = self.view_type() if is_view_type(rt) else None
+        return [f"extends: Nova keeps the organization's views itself, as {mine}: no other type is under {VIEW_BASE}"] if mine and rt.id != mine else []
+
+    def _view_type_ready(self, actor: dict | None = None) -> bool:
+        """The type views are of, its access scheme and who may read and write it: made once, and its text kept in step with Nova's
+        own until the organization changes it. An organization with a type of its own called View has these under another id."""
+        if not self.pack:
+            return False
+        actor = actor if actor and actor.get("kind") == "automation" else NOVA
+        if tid := self.view_type():
+            row, rt = self._active_row("type", tid), self.record_type(tid)
+            src = type_source(tid, rt.data_class, rt.key)
+            if row.get("author") == actor["id"] and not row.get("module") and row["source"] != src:
+                self._put_version(actor, "type", tid, src, "Kept in step with Nova", "", None, "type.upgraded")
+            return True
+        table, col = self.KINDS["type"]
+        shipped = {t for p in self.pack.all_parts() for t in p.type_sources}
+        tid = next((t for t in TYPES if t not in shipped and not self.db[table].exists({col: t})), TYPES[-1])
+        scheme = next((s for s in SCHEMES if self.db.data_classes.get(s) is None), SCHEMES[-1])
+        key = next((k for k in KEYS if not self._key_problems(schema.parse(type_source(tid, scheme, k)))), KEYS[-1])
+        with self._definitions_change():
+            self.db.data_classes.insert({"_id": scheme, "id": scheme, "name": "Views", "module": "", "made_by": None,
+                                         "description": "The organization's views. A view of a space is seen and changed as the space is."})
+            self.authz.write(sorted(self._views_open(scheme)))
+            self._install_put(actor, "", None, "type", tid, type_source(tid, scheme, key), tid)
+            self._defs_reset()
+        return True
+
+    @staticmethod
+    def _views_open(scheme: str) -> set[tuple]:
+        return {(f"scheme:{scheme}", rel, "group:everyone#member") for rel in ("viewer", "creator", "editor", "deleter", "mover")}
+
+    def views_open(self) -> set[tuple]:
+        """The entries Nova itself gave the access scheme of views: no overlay gives them, and none's upgrade takes them away."""
+        rt = self.record_type(self.view_type()) if self.view_type() else None
+        return self._views_open(rt.data_class) if rt else set()
+
+    # ------------------------------------------------------------------ reading them
+    def _view_row_of(self, rec: dict) -> dict:
+        """A view's record as the row of a definition: what reads views reads this."""
+        meta, ref = rec.get("meta") or {}, f"{rec['resourceType']}/{rec['id']}"
+        return {"_id": f"{rec['id']}@{meta.get('versionId')}", "view_id": rec["id"], "version": int(meta.get("versionId") or 1), "status": "active",
+                "source": text_of(rec["id"], rec), "record": ref, "space": schema.ref_of(rec.get("space")), "tab": rec.get("tab")}
+
+    def _own_view_rows(self) -> dict[str, dict]:
+        """``{id: row}`` of the whole organization's own views, in one query that no space's views make longer."""
+        def read():
+            if self.db.get_setting(self.VIEWS_CARRIED) is None:   # (carrying them over failed: they are read as they were)
+                return {r["view_id"]: {**r, "space": None} for r in self.db.view_versions.find({"status": "active"}, sort=[("view_id", ASC)])}
+            return {rec["id"]: self._view_row_of(rec) for r in self.db.records.find(
+                {"view_in": EVERYONE, "data.meta.deleted": None}, fields=["data"], sort=[("_id", ASC)]) if (rec := self._view_in_force(r["data"]))}
+        return self._row_once(("views",), read)
+
+    def _view_in_force(self, rec: dict) -> dict | None:
+        """What whoever opens a view is shown: its record as it is. Where the organization gave views a workflow, the record once it is in the
+        state that workflow calls in use, its last version there while it is revised, and None for one that never got there. One
+        from before the workflow has no state, and stays in force."""
+        rt = self.record_type_for_reading(rec["resourceType"])
+        if rt is None or self.is_gone(rec, rt):
+            return None
+        lc = rt.lifecycle if rt.lifecycle and rt.lifecycle.get("in_use") else None
+        state = schema.first(rec, lc["path"]) if lc else None
+        if state is None or state == lc["in_use"]:
+            return rec
+        if state not in lc.get("revising", []):
+            return None
+        older = self.db.record_versions.find({"type": rt.id, "id": rec["id"]}, fields=["data"], sort=[("version", DESC)])
+        return next((v["data"] for v in older if schema.first(v["data"], lc["path"]) in (None, lc["in_use"])), None)
+
+    def _view_row(self, vid: str, version: int | None = None) -> dict | None:
+        """The row of one view, of the organization's own or of a space; ``version``: as it said then, a version from before views were
+        records among them."""
+        if version is not None:
+            old = self.db.record_versions.get(f"{self.view_ref(vid)}@{version}") if self.view_type() else None
+            return self._view_row_of(old["data"]) if old else self.db.view_versions.find_one({"view_id": vid, "version": version})
+        own = self._own_view_rows()
+        if vid in own:
+            return own[vid]
+
+        def read():
+            rec = self.records.read(self.view_type(), vid) if self.view_type() else None
+            now = self._view_in_force(rec) if rec is not None and schema.ref_of(rec.get("space")) else None
+            return self._view_row_of(now) if now else None
+        return self._row_once(("views", vid), read)
+
+    def view_as_written(self, vid: str) -> viewmod.View | None:
+        """A view as its record stands, for whoever changes it: a draft too, where the organization gave views a workflow."""
+        rec = self.records.read(self.view_type(), vid) if self.view_type() else None
+        return None if rec is None or self.is_gone(rec) else self._def_of_row("view", self._view_row_of(rec))
+
+    def _view_brought_by(self, vid: str) -> str | None:
+        """The module a view came with, '' for one of the organization's own, None for none there ever was."""
+        ref = self.view_ref(vid)
+        if row := self.shipped_from(ref):
+            return row["module"]
+        if self._view_row(vid) is not None or self.view_type() and self.records.read(self.view_type(), vid) is not None:
+            return ""
+        old = self.db.view_versions.find_one({"view_id": vid}, sort=[("version", ASC)])
+        return None if old is None else old.get("module") or ""
+
+    def older_view_versions(self, vid: str) -> list[dict]:
+        """The versions of a view from before views were records, newest first: read only, and never changed."""
+        return self.db.view_versions.find({"view_id": vid}, sort=[("version", DESC)])
+
+    def views_of_space(self, member: dict, space: str) -> list[viewmod.View]:
+        """The views of one space that the member sees, in the order of its tabs; none where they may not open it."""
+        if not self.view_type() or not self._may_open_space(member, space):
+            return []
+        rows = self.db.records.find({"view_in": space, "data.meta.deleted": None}, fields=["data"])
+        found = [self._def_of_row("view", self._view_row_of(rec)) for r in rows if (rec := self._view_in_force(r["data"]))]
+        return sorted(found, key=lambda v: (v.tab is None, v.tab or 0, v.title.casefold(), v.id))
+
+    # ------------------------------------------------------------------ who sees one, and who changes one
+    def _may_open_space(self, member: dict, space: str, edit: bool = False) -> bool:
+        rtype = space.partition("/")[0]
+        if not (self.may_write if edit else self.may_read)(member, rtype) or self.kept_from(member, space):
+            return False
+        rec = self.records.read(*space.split("/", 1))
+        return rec is not None and not (edit and self.is_gone(rec))
+
+    def _spaces_unread(self, member: dict | None) -> list[str]:
+        """The types of space whose records the member may not read at all, whoever is in them: usually none."""
+        if member is None or member.get("kind") == "automation" or not self.view_type():
+            return []
+        return self._row_once(("spaces unread", member.get("id")), lambda: [t for t in self.space_types() if not self.may_read(member, t)])
+
+    def view_kept_from(self, member: dict | None, ref_or_rec) -> bool:
+        """Whether a record is a view of a space the member may not read (``Reach.keeps_from`` asks: every way a record is read)."""
+        t = ref_or_rec.partition("/")[0] if isinstance(ref_or_rec, str) else ref_or_rec.get("resourceType")
+        if not t or t != self.view_type() or not (shut := self._spaces_unread(member)):
+            return False
+        rec = self.records.read(*ref_or_rec.split("/", 1)) if isinstance(ref_or_rec, str) else ref_or_rec
+        return (schema.ref_of((rec or {}).get("space")) or "").partition("/")[0] in shut
+
+    def _views_filter(self, member: dict | None, types) -> dict | None:
+        """``view_kept_from`` as a condition on a query over ``records`` of these types (None: any), or None: no limit."""
+        if types is not None and self.view_type() not in types or not (shut := self._spaces_unread(member)):
+            return None
+        return {"$nor": [{"view_in": {"$gte": f"{t}/", "$lt": f"{t}0"}} for t in shut]}
+
+    def view_out_of_sight(self, member: dict, v: viewmod.View) -> bool:
+        """Whether a view is one the member is told nothing of: of a space they may not open. Its address answers as one that isn't there."""
+        return bool(v.space) and not self._may_open_space(member, v.space)
+
+    def view_refusal(self, member: dict, v: viewmod.View) -> str | None:
+        """Why a member may not open a view, in words; None when they may. The one place that says who sees a view. One of a space: whoever
+        may open the space (``view_out_of_sight``: the words say nothing of it). One of the whole organization's: when it names groups,
+        those in one of them, and the policy owners. What the view shows still needs read access, whoever opens it."""
+        if v.space:
+            return "there is no such view" if self.view_out_of_sight(member, v) else None
+        if not v.roles or set(member.get("roles") or []) & set(v.roles) or self.is_policy_owner(member):
+            return None
+        names = []
+        for rid in v.roles:
+            try:
+                names.append(self.role(rid).get("name") or rid)
+            except Exception:  # noqa: BLE001 - a role since removed is named by its id
+                names.append(rid)
+        return f"“{v.title}” is a view for {' or '.join(names)}; you hold none of those groups"
+
+    def view_change_refusal(self, member: dict, space: str | None, action: str = "edit") -> str | None:
+        """Why a member may not make, change or delete (``action``) a view of ``space`` (None: of the whole organization), in words; None
+        when they may. The one place that says who changes a view. Of a space: whoever may edit the space. Of the organization: whoever
+        the lists of the views' own scheme name, everyone at first, and a policy owner to delete one. Never an agent."""
+        if member.get("kind") == "automation":
+            return None
+        if member.get("kind") == "agent":
+            return "an agent makes and changes no views"
+        if space:
+            return None if self._may_open_space(member, space, edit=True) else "a view of a space is made and changed by those who may edit the space"
+        tid = self.view_type() or ""
+        if not {"create": self.may_create, "edit": self.may_write, "delete": self.may_delete}[action](member, tid):
+            return f"you may not {action} views of the whole organization"
+        if action == "delete" and not self.is_policy_owner(member):
+            return "a view of the whole organization is deleted by a policy owner"
+        return None
+
+    def _check_view_write(self, member: dict, rt, before: dict | None, after: dict | None) -> None:
+        """Asked of every write of a view's record, whichever way it comes: a page, the API, a tool. Both spaces of one that changes space."""
+        from .hub import Denied
+        if not is_view_type(rt):
+            return
+        for rec, action in ((before, "delete" if after is None else "edit"), (after, "create" if before is None else "edit")):
+            if rec is not None and (why := self.view_change_refusal(member, schema.ref_of(rec.get("space")), action)):
+                raise Denied(why)
+
+    # ------------------------------------------------------------------ writing them
+    def view_problems(self, rec: dict) -> list[str]:
+        """What is wrong with a view's record, in words: what the text of it would be refused for, and a space that is none."""
+        out, space = [], schema.ref_of(rec.get("space"))
+        if space and space.partition("/")[0] not in self.space_types():
+            out.append("space: a view belongs to a space, and that record is none")
+        if space and rec.get("of"):
+            out.append("of: a view of one space is a tab on the space's own page, not on every record of a type")
+        try:
+            viewmod.parse(text_of(str(rec.get("id") or "a-new-view"), rec), self)
+        except DefinitionError as exc:
+            out += exc.problems
+        except (TypeError, ValueError, AttributeError, KeyError, IndexError) as exc:   # a shape the parser missed
+            out.append(f"it is not shaped as expected ({type(exc).__name__}: {exc})")
+        return out
+
+    def save_view(self, member: dict, source: str, note: str = "", *, space: str | None = None,
+                  expected_version: str | int | None = None, cause: int | None = None) -> dict:
+        """Save a view as its text says: a new one (of ``space``, or of the whole organization), or a new version of the one with its id,
+        which stays where it is. In force at once. ``expected_version``: the one it was written from; when somebody changed it since,
+        nothing is saved. Returns ``{"view_id", "version", "ref", "made"}``."""
+        from .hub import Invalid
+        source = self.with_module_additions("view", source)
+        try:
+            v = self.check_definition("view", source)
+        except DefinitionError as exc:
+            raise Invalid("the view has problems", exc.problems) from None
+        except (TypeError, ValueError, AttributeError, KeyError, IndexError) as exc:   # a shape the parser missed
+            raise Invalid("the view has problems", [f"it is not shaped as expected ({type(exc).__name__}: {exc})"]) from None
+        self.carry_views()
+        if not self.view_type():
+            raise Invalid("this organization keeps no views")
+        data, ref = data_of(source), self.view_ref(v.id)
+        rec = self.records.read(*ref.split("/", 1))
+        if rec is not None and (of := schema.ref_of(rec.get("space"))) and not self._may_open_space(member, of):   # nor is there more to say of it
+            raise Invalid(f"the id {v.id} is taken: give the view another one")
+        if rec is None:
+            out = self.create_record(member, self.view_type(), {**data, "id": v.id, **({"space": {"reference": space}} if space else {})}, cause=cause)
+        else:
+            if self.is_gone(rec):
+                raise Invalid(f"a view with the id {v.id} was deleted: restore it, or give this one another id")
+            gone = {k: None for k in (*FIELDS.values(), "sidebar") if k not in data}
+            out = self.update_record(member, ref, {**gone, **data}, comment=note or None, cause=cause,
+                                     expected_version=None if expected_version is None else str(expected_version))
+        return {"view_id": v.id, "version": int(out["meta"]["versionId"]), "ref": ref, "made": rec is None}
+
+    # ------------------------------------------------------------------ what modules ship
+    def _view_files(self, part) -> dict[str, dict]:
+        """``{ref: fields}`` of the views a part's files hold, but for those the organization leaves out (``leave_out``)."""
+        tid = self.view_type()
+        out = set(self.left_out_effective(self.pack.left_out).get("views", ())) if self.pack else set()
+        return {f"{tid}/{vid}": data_of(src) for vid, src in part.view_sources.items() if vid not in out} if tid else {}
+
+    def _view_additions(self, part, pid: str) -> dict[str, dict]:
+        tid = self.view_type()
+        return {f"{tid}/{did}": rows_of(src, pid) for (kind, did), src in part.extensions.items() if kind == "view"} if tid else {}
+
+    def _view_texts(self) -> list[tuple[str, str]]:
+        """``[(id, text)]`` of every view there is, of the organization and of every space."""
+        rows = self.db.records.find({"type": self.view_type(), "data.meta.deleted": None}, fields=["data"], sort=[("_id", ASC)]) if self.view_type() else []
+        return [(r["data"]["id"], text_of(r["data"]["id"], r["data"])) for r in rows]
+
+    def _rename_views(self, h, word, root: int) -> None:
+        """Definitions of the organization go over to a module under new names (``nova/handover.py``; ``word`` says the new ones in a text): a
+        view that names one says the new, and one that has a new name itself is made again under it, the old one put aside."""
+        tid = self.view_type()
+
+        def said(vid: str, data: dict | None) -> dict | None:
+            return data and {**{k: v for k, v in data.items() if k not in FIELDS.values() and k != "sidebar"}, **data_of(word(text_of(vid, data)))}
+        for ref in sorted({r["_id"] for r in self.db.records.find({"type": tid}, fields=["_id"])}
+                          | {r["_id"] for r in self.db.shipped_records.find({"_id": {"$regex": f"^{tid}/"}}, fields=["_id"])}) if tid else ():
+            vid, rt = ref.split("/", 1)[1], self.record_type(tid)
+            new, rec, row = h.renamed.get(("view", vid)), self.records.read(tid, vid), self.db.shipped_records.get(ref)
+            there = rec is not None and not self.is_gone(rec, rt)
+            says = self._said_by_record(rt, rec) if there else {}
+            after, as_shipped = said(vid, says), row is not None and row["content"] is not None and canonical(says) == canonical(row["content"])
+            if new and there:
+                self.create_record(NOVA, tid, {**after, "id": new}, cause=root)
+                why = f"It is the view {new} now"
+                self.records.set_deleted(tid, vid, {"at": utcnow(), "by": NOVA["id"], "why": why})
+                self._out_of_indexes(ref)
+                self.track.append(NOVA, "record.deleted", ref, cause=root, data={"why": why, "version": rec["meta"]["versionId"]})
+            elif new:
+                h.retired.append(f"view {new}")
+            elif there and canonical(after) != canonical(says):
+                self.update_record(NOVA, ref, {**{k: None for k in says}, **after}, cause=root, comment="It says the new names of what it shows")
+            if row is not None:
+                now = {**row, "_id": self.view_ref(new or vid), "text": said(vid, row["text"]), "took": said(vid, row["took"]),
+                       "content": self._said_by_record(rt, self.records.read(tid, new or vid)) if as_shipped and there else said(vid, row["content"])}
+                self._note_shipped(row, now)
+                if new and rec is not None:   # (one that never was a record keeps its row: it is what says it was retired)
+                    self.db.shipped_records.delete({"_id": ref})
+
+    def _views_say_types(self, pairs: dict[str, str]) -> None:
+        """Record types a module renamed (``{old: new}``), said by the views that show them where they stand now, as what points at their
+        records is (``RetypeMixin._rename_what_is_not_records``)."""
+        def swap(v, key=""):
+            if isinstance(v, dict):
+                return {k: swap(x, k) for k, x in v.items()}
+            if isinstance(v, list):
+                return [swap(x, key) for x in v]
+            return pairs.get(v, v) if key in TYPE_KEYS and isinstance(v, str) else v
+        tid = self.view_type()
+        for row in self.db.records.find({"type": tid}) if tid else ():
+            data = {k: v if k == "resourceType" else swap(v, k) for k, v in row["data"].items()}
+            if data != row["data"]:
+                self.db.records.replace({**row, "data": data, **self.records._indexed(data)})
+                self.db.record_versions.set(f"{row['_id']}@{row['version']}", {"data": data})
+        for row in self.db.shipped_records.find({"_id": {"$regex": f"^{tid}/"}}) if tid else ():
+            self._note_shipped(row, {**row, **{k: swap(row[k]) for k in ("text", "took", "content", "added")}})
+        self._defs_reset()
+
+    # ------------------------------------------------------------------ those there were before
+    def carry_views(self, cause: int | None = None) -> list[str]:
+        """Once, at the first start after views became records (and when an older export is loaded): each view in force becomes a record with
+        its id, its version's number and what it says. All of them or none. Nothing of the old rows is changed. A change that waited for approval is not
+        applied: the view's page offers it (``waiting_view_changes``). Returns the ids carried over."""
+        if self.db.get_setting(self.VIEWS_CARRIED) is not None or not self.pack or self._pack_in_force() is None or not self._view_type_ready():
+            return []
+        from .hub import HubError
+        rows = self.db.view_versions.find({}, sort=[("view_id", ASC), ("version", ASC)])
+        by_id: dict[str, list[dict]] = {}
+        for r in rows:
+            by_id.setdefault(r["view_id"], []).append(r)
+        rt, files, out = self.record_type(self.view_type()), self._shipped_text(), []
+        with self.db:
+            for vid, held in by_id.items():
+                row, ref = next((r for r in held if r["status"] == "active"), None), self.view_ref(vid)
+                if row is not None:
+                    try:
+                        self._require_sealed("view", row)
+                        data_of(row["source"])
+                    except (HubError, ValueError) as exc:   # not as it was approved: it was shown to nobody before either (one a module ships is then made as its file says)
+                        self.track.append(NOVA, "view.not_carried_over", ref, cause=cause, data={"version": row["version"], "why": str(exc)[:500]})
+                        continue
+                    rec = self.records.create(rt.id, {**data_of(row["source"]), "id": vid}, version=row["version"])
+                    self._write_version(rt, rec, NOVA, None, comment="Carried over from the version in force", version=row["version"])
+                    self.track.append(NOVA, "view.carried_over", ref, cause=cause, data={
+                        "version": row["version"], "source_sha256": self._sha(row["source"]), "author": row.get("author"), "approved_by": row.get("approved_by")})
+                    out.append(vid)
+                if ref in files:
+                    self._note_shipped(None, self._shipped_as_carried(ref, files[ref], held, row))
+            waiting = {r["_id"]: "" for r in rows if r["status"] == "proposed"}
+            for r in rows:
+                if r["status"] == "proposed":
+                    self._settle_approval(f"view:{r['view_id']}@{r['version']}")
+            self.db.set_setting(self.VIEWS_CARRIED, {"at": utcnow(), "views": len(out), "waiting": waiting})
+        return out
+
+    def _shipped_as_carried(self, ref: str, w: dict, held: list[dict], row: dict | None) -> dict:
+        """What ``shipped_records`` says of a view a module ships, from its older versions: it takes the module's next text if it was
+        the module's own, and is offered it if it was changed here, or if the module's change still waited for approval."""
+        mine = [r for r in held if (r.get("module") or "") == w["module"] and w["module"]]
+        took = next((r for r in reversed(mine) if r["status"] in ("active", "retired")), None)
+        refused = any(r["status"] not in ("active", "retired", "proposed") and canonical(data_of(r["source"])) == canonical(w["text"]) for r in mine)
+        took_text = w["text"] if took is None or refused else data_of(remarks.dumps(definitions.own_data(took["source"])))
+        now = {**self.SHIPPED_EMPTY, "_id": ref, "module": w["module"], "version": w["version"], "text": w["text"], "took": took_text}
+        if row is None:
+            return {**now, "took": w["text"], "content": {}}   # retired here: it stays so
+        added = {p: rows for p, rows in w["added"].items() if rows and any(r.get(remarks.ADDED_BY) == p for r in data_of(row["source"]).get("widgets", []))}
+        same = took is not None and took["_id"] == row["_id"] and not any(r["status"] == "proposed" for r in mine)
+        return {**now, "added": added, "content": data_of(row["source"]) if same else None}
+
+    def waiting_view_changes(self, vid: str | None = None) -> list[dict]:
+        """The changes to views that waited for an approval when views became records, and that nobody has taken or dropped since:
+        the old rows, oldest first."""
+        left = (self.db.get_setting(self.VIEWS_CARRIED) or {}).get("waiting") or {}
+        rows = [self.db.view_versions.get(k) for k, done in sorted(left.items()) if not done and (vid is None or k.rpartition("@")[0] == vid)]
+        return [r for r in rows if r]
+
+    def take_view_change(self, member: dict, vid: str, version: int, take: bool = True) -> dict | None:
+        """Someone who may change the view puts a change that waited in force, or drops it (``take`` False)."""
+        from .hub import Denied, NotFound
+        row = next((r for r in self.waiting_view_changes(vid) if r["version"] == version), None)
+        if row is None:
+            raise NotFound(f"no change to the view {vid} waits as version {version}")
+        now = self._view_row(vid)
+        with self.db:
+            if why := self.view_change_refusal(member, (now or {}).get("space"), "edit" if now else "create"):
+                raise Denied(why)
+            out = self.save_view(member, remarks.dumps(definitions.own_data(row["source"])), f"The change that waited as version {version}") if take else None
+            state = self.db.get_setting(self.VIEWS_CARRIED)
+            self.db.set_setting(self.VIEWS_CARRIED, {**state, "waiting": {**state["waiting"], row["_id"]: "taken" if take else "dropped"}})
+            if not take:
+                self.track.append(member, "view.change_dropped", self.view_ref(vid), data={"version": version})
+        return out
+
+
+def view_in(hub, rec: dict) -> dict:
+    """The column a view's row has beside it (``view_in``): its space, or :data:`EVERYONE`. Nothing for any other record."""
+    if rec.get("resourceType") != hub.view_type():
+        return {}
+    return {"view_in": schema.ref_of(rec.get("space")) or EVERYONE}

@@ -90,11 +90,11 @@ class DefinitionPages:
         R("POST", rf"/api/define/{k}/check", self.api_definition_check)
         R("GET", rf"/define/{k}/(?P<did>[\w-]+)", self.page_definition)
         R("GET", rf"/define/{k}/(?P<did>[\w-]+)/edit", self.page_definition_edit)
-        R("POST", rf"/define/{k}/(?P<did>[\w-]+)/(?P<ver>\d{{1,9}})/(?P<verb>approve|withdraw|rollback)",
+        R("POST", rf"/define/{k}/(?P<did>[\w-]+)/(?P<ver>\d{{1,9}})/(?P<verb>approve|withdraw|rollback)".replace("|views", ""),
           self.post_definition_verb)
         R("GET", r"/define/together/(?P<tid>[\w-]+)", self.page_together)
         R("POST", r"/define/together/(?P<tid>[\w-]+)/(?P<verb>approve|withdraw)", self.post_together)
-        R("POST", r"/define/(?P<kinds>types|screens|views|skills|gates|workflows|blocks|actions)/(?P<did>[\w-]+)/"
+        R("POST", r"/define/(?P<kinds>types|screens|skills|gates|workflows|blocks|actions)/(?P<did>[\w-]+)/"
                   r"(?P<verb>retire|approve-retire|withdraw-retire)",
           self.post_definition_retire)
         R("POST", r"/define/not-used/(?P<kind>workflow|type|view)/(?P<did>[\w-]+)/(?P<verb>propose|approve|withdraw)",
@@ -141,15 +141,21 @@ class DefinitionPages:
                           'Nova hides them until a fixed version is proposed and approved:</b><ul>' + "".join(
                               f'<li><a href="/define/types/{e(t)}"><code>{e(t)}</code></a>: {e(m)}</li>'
                               for t, m in sorted(bad.items())) + '</ul></div>')
-        body = (f'{broken}<p class="muted">Every {noun} the organization runs, under change control: a change is proposed, '
-                f'and a policy owner who did not write it approves and signs it.</p>'
+        if kind == "view":
+            rows += [f'<tr><td><a href="/define/views/{e(v)}">{e(v)}</a> <span class="loz moved">waits</span></td><td>a new view that waited for approval</td>'
+                     f'<td>not yet in force</td><td></td></tr>' for v in self.views_waiting_new()]
+        said = "Every view of the whole organization. A change is in force once it is saved, and every version is kept." if kind == "view" else (
+            f"Every {noun} the organization runs, under change control: a change is proposed, and a policy owner who did not write it "
+            f"approves and signs it.")
+        body = (f'{broken}<p class="muted">{said}</p>'
                 f'<div class="tablewrap"><table><thead><tr><th scope="col">{e(noun.capitalize())}</th>'
                 f'<th scope="col">What it has</th><th scope="col">Active</th><th scope="col">From</th></tr></thead>'
                 f'<tbody>{"".join(rows)}</tbody></table></div>')
         body += self.not_used_list(req, kind) if kind in ("type", "view") else ""
         structure = '<a class="btn secondary" href="/define/structure">Structure</a>' if kind == "type" else ""
-        return self.layout(req, title, body, actions=structure + f'<a class="btn primary" href="/define/{kinds}/new">'
-                                                                 f'New {e(noun)}</a>')
+        new = kind != "view" or hub.view_change_refusal(me, None, "create") is None
+        return self.layout(req, title, body, actions=structure + (f'<a class="btn primary" href="/define/{kinds}/new">'
+                                                                  f'New {e(noun)}</a>' if new else ""))
 
     def from_chat_note(self, kind: str, did: str, version: int, author: str) -> str:
         """One line above a proposed version's changes when a model wrote it from the chat (its ``<kind>.proposed`` event
@@ -164,6 +170,8 @@ class DefinitionPages:
     # ------------------------------------------------------------------------------------------ one definition
     def page_definition(self, req, kinds, did):
         from ..hub import NotFound
+        if kinds == "views":
+            return self.page_view_versions(req, did)
         kind, title, noun = KINDS[kinds]
         hub, me = self.hub, req["me"]
         versions = hub.definition_versions(kind, did)
@@ -230,7 +238,7 @@ class DefinitionPages:
 
     @staticmethod
     def _impact_notes(impact: list[str]) -> str:
-        """What a proposed record type, screen, view or skill changes, for its approver."""
+        """What a proposed record type, screen or skill changes, for its approver."""
         return "".join(f'<div class="flash warning"><p>{e(n)}</p></div>' for n in impact) or \
             "<p class='muted'>Nothing changes for records, workflows or agents.</p>"
 
@@ -731,7 +739,11 @@ class DefinitionPages:
         """The editor: for a record type the form-based builder (``?as=json``: the text); for others the text. Only
         what the organization owns is edited; what modules added is shown beside it, read only."""
         kind, title, noun = KINDS[kinds]
-        in_force = self._in_force(kind, did)
+        if kind == "view":
+            now = self._view_to_change(req["me"], did) if did else None
+            in_force = now.source if now else None
+        else:
+            in_force = self._in_force(kind, did)
         additions = schema.module_additions(in_force or "")
         if kind == "type" and source is None and req["query"].get("as") not in ("json", "toml"):
             own = schema.own_text(in_force) if in_force else ""
@@ -749,16 +761,18 @@ class DefinitionPages:
                   f'data-check="/api/define/{kinds}/check" data-status="def-status" aria-describedby="def-status">'
                   f'{e(source)}</textarea></label><div class="status" id="def-status" aria-live="polite" '
                   f'data-checked="1">{self._check_status(kind, source)}</div>'
-                  + (f'<input type="hidden" name="did" value="{e(did)}">' if did else "") +
-                  f'<label>What changes and why *<input name="note" value="{e(note)}" required></label>'
-                  f'<div class="actions"><button class="primary">Propose</button>{to_form}</div></form>')
-        body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
-                f'before the organization uses it.</p>{probs}'
+                  + (f'<input type="hidden" name="did" value="{e(did)}">' if did else "")
+                  + (self.view_version_field(did) + f'<label>What changes and why<input name="note" value="{e(note)}"></label>' if kind == "view" else
+                     f'<label>What changes and why *<input name="note" value="{e(note)}" required></label>') +
+                  f'<div class="actions"><button class="primary">{"Save" if kind == "view" else "Propose"}</button>{to_form}</div></form>')
+        said = "Everyone who sees the view sees the change once it is saved." if kind == "view" else \
+            "Saving is a proposal: a policy owner who did not write it approves and signs it before the organization uses it."
+        body = (f'<p class="muted">{said}</p>{probs}'
                 f'<details class="card"><summary>How to write {schema.a_an(e(noun))}</summary><ul>{HELP[kind]}{HELP_REMARK}</ul></details>'
                 + (f'<div class="fb-layout">{editor}{self._module_aside(additions)}</div>' if additions else editor))
-        name = self._name_of(kind, did, self.hub.definition_versions(kind, did)) if did else ""
+        name = did if did and kind == "view" else self._name_of(kind, did, self.hub.definition_versions(kind, did)) if did else ""
         crumbs = [(f"/define/{kinds}", title)] + ([(f"/define/{kinds}/{did}", name)] if did else [])
-        return self.layout(req, f"Propose a change: {name}" if did else f"New {noun}", body, crumbs=crumbs)
+        return self.layout(req, f"{'Change' if kind == 'view' else 'Propose a change'}: {name}" if did else f"New {noun}", body, crumbs=crumbs)
 
     def _check_status(self, kind, source) -> str:
         """The check's verdict on the text as the page opens, rendered here so the page never depends on a
@@ -777,6 +791,8 @@ class DefinitionPages:
     def post_definition_propose(self, req, kinds):
         from ..hub import Invalid
         kind, _, _ = KINDS[kinds]
+        if kind == "view":
+            self.save_view_from(req, lambda req, did, **k: self.page_definition_edit(req, "views", did, **k))
         f = self.form(req)
         try:
             out = self.hub.propose(kind, req["me"], f.get("source", ""), f.get("note", ""))

@@ -154,14 +154,14 @@ def test_a_module_that_stops_running_is_said_on_the_home_page_and_on_its_records
 
 def test_a_definition_retired_in_the_browser_stays_retired_unless_the_module_changed_it(firm, modules_dir):  # noqa: F811
     lee, kai = M(firm, "lee"), M(firm, "kai")
-    firm.retire(lee, "view", "alpha-board", "not used here")
-    firm.approve_retirement(kai, "view", "alpha-board")
+    firm.retire(lee, "skill", "alpha-read", "not used here")
+    firm.approve_retirement(kai, "skill", "alpha-read")
     plan = firm.module_plan("alpha")
-    assert "view alpha-board" in plan["stays_retired"] and "view alpha-board" not in plan["changed"]
-    view = modules_dir / "alpha" / "views" / "alpha-board.toml"
-    view.write_text(view.read_text().replace("The module's", "The module's new words"))
+    assert "skill alpha-read" in plan["stays_retired"] and "skill alpha-read" not in plan["changed"]
+    skill = modules_dir / "alpha" / "skills" / "alpha-read.toml"
+    skill.write_text(skill.read_text().replace("The module's", "The module's new words"))
     plan = firm.module_plan("alpha")
-    assert "view alpha-board" in plan["changed"] and "view alpha-board" not in plan["stays_retired"]
+    assert "skill alpha-read" in plan["changed"] and "skill alpha-read" not in plan["stays_retired"]
 
 
 def test_the_modules_page_offers_install_alone_only_to_the_owner_who_reviewed_it(firm, modules_dir):

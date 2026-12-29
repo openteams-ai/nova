@@ -22,15 +22,17 @@ Two things hold at every level:
 - **A change is a proposal.** One policy owner proposes it and a different one approves it, after seeing the diff.
   The organization's owner may approve alone, with a reason, where no second person could: the approval is signed and
   marked "approved alone by the owner" on the track and on the approvals list.
-  That is true in the browser, on the command line and for files on disk. An organization with two policy owners can try both sides. A proposed type, view, skill, workflow or block sends a notice to the
+  That is true in the browser, on the command line and for files on disk. An organization with two policy owners can try both sides. A proposed type, skill, workflow or block sends a notice to the
   other policy owners, on their work and in the list of what waits for a second policy owner; it is closed once the
   change is approved, declined or withdrawn. A second change to the record structure is made on top of the first one
   waiting, never from the version in force, so it does not drop it.
-  A record type, its workflow and a view may be proposed together. They then wait as one entry, on one page that shows
+  A record type, its screens and its workflow may be proposed together. They then wait as one entry, on one page that shows
   what each of them changes as if all were in force, and are approved or declined once. The page of each links there.
   The workflow editor offers this too: when the record type does not name the workflow, so that its records would not
   follow it, the editor says so and has **Propose both**, which changes the type to name it. If the type names another
   workflow, the editor says that only new records follow this one: those made before keep the other, and its open work goes on.
+- **A view is a record, and nobody approves it.** It runs no code, changes no record and shows each reader only the records they may
+  read, so it is in force once it is saved ([A view](#a-view)). An organization that wants them reviewed gives the View type a workflow.
 - **The rules are not configurable.** Every agent has an owner, agents never sign, high-risk agent work is held for
   its owner, and every event is on the signed track. A module or overlay decides *what* is high risk and *who* signs. It cannot
   switch the rule off. The README lists the rules.
@@ -943,6 +945,25 @@ The levers that decide how much an agent does are on the work itself: `skill`, `
   ]
 }
 ```
+
+A view is a record of the type View, which Nova makes in every organization, and `views/<id>.json` in a module or an overlay is a
+[record it brings](#records-a-module-brings) with that id. So a view has a history, comments, and older versions that can be put back,
+and a module's newer text is offered on the page of one that was changed here.
+
+- **Whose it is.** A view belongs to a space, or to none: then it is the whole organization's, in the sidebar (`nav`) or a tab on
+  every record of a type (`of`). It can belong to one space only.
+- **Who sees it.** One of a space: whoever may open that space. To anyone else its address answers as if there were no such view. One
+  of the whole organization: everyone, or the groups in `roles`. A view gives nobody access: what it shows is worked out for whoever
+  opens it, from the records they may read.
+- **Who makes and changes it.** One of a space: whoever may edit the space. One of the whole organization: whoever the lists of the
+  scheme Views name, which is everyone at first (Settings, Access), and a policy owner to delete it. Never an agent.
+- **Saving is all there is to it.** Every save is checked, and each problem is said in words. When somebody saved the view since you
+  opened it, nothing is saved over theirs. A view of a new record type is made once the type is in force.
+- **Where it is found.** On the Views page, on its space's page, and by a search for its words. It is in no list or total of records.
+
+Organizations made before views were records keep theirs: each view in force became a record with its id at the first start, and its
+older versions are read under its History. A change that was waiting for approval was not put in force: the view's page (Settings,
+Views) shows it, and someone who may change the view takes it or drops it.
 
 A number, a table, a list, a board or a calendar may be of any type of record (`"type": "Record"`): what changed lately,
 say, whatever it is ([Records of any type](overlays.md#records-of-any-type-record)).

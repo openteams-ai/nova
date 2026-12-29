@@ -19,7 +19,8 @@ like any, does the rest in its one transaction, or nothing at all:
 * a workflow the module had once and does another way now (``[module] replaces``) becomes the module's too, and is retired as an upgrade of
   the module retires it: its runs are stopped, and the module's ``UPGRADES`` carry on what was its own.
 
-Records are not touched: a record type keeps its id, so records, keys, history and signatures are as they were. History is not
+Records are not touched: a record type keeps its id, so records, keys, history and signatures are as they were. Only a view, which is a
+record of its own id, is made again under its new one (``ViewRecordsMixin._rename_views``), and the old one put aside. History is not
 rewritten either: the track, a record's earlier versions and who added a file go on saying the old names, and
 ``renamed_definition`` reads them (a link to a workflow under its old id finds it).
 
@@ -189,11 +190,17 @@ class HandOverMixin:
                         found["back"].append((kind, did))
                 elif owner == "":
                     found["given"].append((kind, did))
+        # a view is a record: under its own id it becomes the module's when that ships it (``keep_shipped``)
+        found["renamed"] += [("view", old) for old, new in sorted(names.items()) if new in m.view_sources and self._own_view_still(old)]
+        found["given"] += [("view", did) for did in entry["views"] if self._own_view_still(did)]
         for sid in entry["schemes"]:
             row = self.db.data_classes.get(sid)
             if row is not None and not row.get("module"):
                 found["schemes"].append(sid)
         return found
+
+    def _own_view_still(self, vid: str) -> bool:
+        return bool(self.view_type()) and self.renamed_definition("view", vid) == vid and self._owner_of("view", vid) == ""
 
     @staticmethod
     def _replaced_by(m: packmod.Pack) -> list[str]:
@@ -241,9 +248,12 @@ class HandOverMixin:
         mine = {(k, d) for k, d in [*h.given, *h.back]} | set(h.renamed) | h.named
         left = re.compile(rf"(?<![\w.-])(?:{_either(dict.fromkeys(starts, ''))})[a-z0-9-]*[a-z0-9]") if starts else None
         used = {(r["workflow_id"], r["version"]) for r in self.db.runs.find({"status": "running"}, fields=["workflow_id", "version"])}
+        for vid, src in self._view_texts() if left else ():
+            if lost := sorted({x for x in left.findall(src) if x not in h.names}):
+                out.append(f"the view {vid} names {', '.join(lost)}, which the module does not have")
         for (kind, old), new in sorted(h.renamed.items()):
-            table, col = self.KINDS[kind]
-            if self.db[table].exists({col: new}):
+            table, col = self.KINDS.get(kind, ("", ""))
+            if self.records.read(self.view_type(), new) is not None if kind == "view" else self.db[table].exists({col: new}):
                 out.append(f"there is a {kind} {new} here already, and {old} would become it")
         for kind, (table, col) in self.KINDS.items():
             for row in self.db[table].find({}, sort=[col, "version"]):
@@ -312,8 +322,8 @@ class HandOverMixin:
             self._rename_definitions(actor, h, root)
             self._rename_in_work(actor, h, root)
         for (kind, did), mid in sorted(h.given.items()):
-            table, col = self.KINDS[kind]
-            for row in self.db[table].find({col: did}):
+            table, col = self.KINDS.get(kind, ("", ""))
+            for row in self.db[table].find({col: did}) if table else ():   # (a view's module is noted with what it ships)
                 if not row.get("module"):   # (a version another module's addition made stays that module's)
                     self.db[table].set(row["_id"], {"module": mid, "was": {**(row.get("was") or {}), "module": ""}})
             self.track.append(actor, f"{kind}.handed_over", f"{kind}:{did}", cause=root, data={"to": mid})
@@ -345,6 +355,8 @@ class HandOverMixin:
         known = {k: h.renamed.get((k.partition(":")[0], v), v) for k, v in (self.db.get_setting(self.DEFINITION_RENAMES) or {}).items()}
         known.update({f"{kind}:{old}": new for (kind, old), new in h.renamed.items()})
         self.db.set_setting(self.DEFINITION_RENAMES, known)
+        self._defs_reset()
+        self._rename_views(h, word, root)
         self._defs_reset()
 
     # settings that say names and are written by this upgrade itself, or hold what was signed

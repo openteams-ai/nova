@@ -61,6 +61,8 @@ class LeaveOutMixin:
 
     def has_versions(self, kind: str, did: str) -> bool:
         """Whether the definition has a version at all (one never installed has a page of none)."""
+        if kind == "view":
+            return bool(self.definition_versions(kind, did))
         table, col = self.KINDS[kind]
         return self.db[table].exists({col: did})
 
@@ -126,6 +128,10 @@ class LeaveOutMixin:
             out += [b for b in self.retire_blockers(kind, did, in_flight=True) if b[1] not in pages]
         rows = []
         for kind in KEYS:
+            if kind == "view":
+                rows += [(kind, vid, r["source"], self._owner_of(kind, vid) or "the organization")
+                         for vid, r in self._own_view_rows().items() if (kind, vid) not in mine]
+                continue
             table, col = self.KINDS[kind]
             rows += [(kind, r[col], r["source"], r.get("module") or "the organization")
                      for r in self.db[table].find({"status": "active"}) if (kind, r[col]) not in mine]
@@ -255,17 +261,20 @@ class LeaveOutMixin:
             if mode == "leave":
                 for k in ORDER:
                     for _, d in sorted((i for i in items if i[0] == k), key=lambda i: -self._type_depth(*i)):
-                        self._retire_now(actor, k, d, f"Not used here: {req['reason']}", proposed_by=req["by"],
-                                         in_flight=True)
+                        if k != "view":   # a view is a record, which ``keep_shipped`` puts aside, and brings back, below
+                            self._retire_now(actor, k, d, f"Not used here: {req['reason']}", proposed_by=req["by"],
+                                             in_flight=True)
                         done.append((k, d))
             else:
                 for k in ("type", "workflow", "view"):
                     for _, d in sorted((i for i in items if i[0] == k), key=lambda i: self._type_depth(*i)):
-                        self._bring_back(actor, k, d, fresh, providers[(k, d)], root)
+                        if k != "view":
+                            self._bring_back(actor, k, d, fresh, providers[(k, d)], root)
                         done.append((k, d))
             self._left_out_set(items, mode == "leave")
             self._defs_reset()
         self._left_out_in_memory(items, mode == "leave", fresh)
+        self.shipped_after(root)
         return {"mode": mode, "items": [{"kind": k, "id": d} for k, d in done]}
 
     # ------------------------------------------------------------------ the effect
