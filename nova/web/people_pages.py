@@ -88,8 +88,8 @@ class PeoplePages:
         rows = []
         for m in members:
             prof = m["profile"]
-            extra = [f'{e(prof.get("model", ""))} · max risk {e(prof.get("max_risk", "low"))} · '
-                     f'{e(", ".join(prof.get("skills", [])))}'] if kind == "agent" else [] if fields else [e(m["title"])]
+            extra = [e(prof.get("model", "")), f'max risk {e(prof.get("max_risk", "low"))}',
+                     e(", ".join(prof.get("skills", [])))] if kind == "agent" else [] if fields else [e(m["title"])]
             if tell and m.get("external_id"):
                 extra.append(f'signs in as {e(m["external_id"])}')
             mark = (' <span class="badge owner">organization owner</span>'

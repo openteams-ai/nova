@@ -81,6 +81,12 @@ def test_a_question_being_answered_is_news(questions):  # noqa: F811
     assert get(hub, "/team/scribe-agent/queue", key=key, **{"if-none-match": tag})[0] == 200
 
 
+def test_an_agent_with_no_skills_has_no_empty_place_for_them(hub):
+    hub.db.members.set(AGENT, {"profile": {**M(hub, AGENT)["profile"], "skills": []}})
+    row = next(x for x in re.findall(r"<tr>.*?</tr>", ask(hub, "GET", "/team")[2], re.S) if f"Member/{AGENT}" in x)
+    assert "max risk" in row and "· </td>" not in row and " · ·" not in row
+
+
 def test_the_list_of_members_says_how_much_each_agent_has_and_leads_to_it(asked):  # noqa: F811
     hub, (first, second, _), _ = asked
     agent = M(hub, AGENT)
