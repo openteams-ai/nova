@@ -380,7 +380,7 @@ def _holders(hub, member) -> list[str]:
 
 def _records(hub, member, kin: list[str], part: str, by_key: bool = False) -> list[Item]:
     """The records that fit what is typed (the latest, with nothing typed), as the reader sees them, each by its key."""
-    kin = [t for t in kin if hub.may_read(member, t)] or ([rt.id for rt in readable(hub, member)] if by_key else [])
+    kin = [t for t in kin if hub.may_read(member, t)] or (query.types_of_any(hub, member) if by_key else [])
     if not kin:
         return []
     found: dict[str, dict] = {}

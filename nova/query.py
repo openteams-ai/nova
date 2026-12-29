@@ -423,6 +423,13 @@ class Compiled(NamedTuple):
     names: object = None
 
 
+def types_of_any(hub, member) -> list[str]:
+    """The types a query that names none asks of, and so those whose records the help offers for one: what the member reads, without the
+    definitions' own records, which say what every type is called, also one they may not read (they are asked for by type)."""
+    apart = hub.fixed_types()
+    return [t for t in hub.record_types() if t not in apart and hub.may_read(member, t)]
+
+
 def find_type(hub, member, text: str):
     """The record type ``text`` names (its id, else its label or its plural, in any case) among those ``member`` may read, or
     None: a type they may not read is, to them, no type (``Hub.types_called``: also by what it was called before an upgrade)."""
@@ -476,8 +483,7 @@ class _Compiler:
         return rt
 
     def readable_types(self) -> list[str]:
-        apart = self.hub.fixed_types()   # how the organization works is asked for by type
-        return [t for t in self.hub.record_types() if t not in apart and self.hub.may_read(self.member, t)]
+        return types_of_any(self.hub, self.member)
 
     def columns(self, rt) -> listing.Columns:
         if rt.id not in self.cols:

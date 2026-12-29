@@ -104,7 +104,7 @@ a policy owner gives it to someone else (it is in nobody's Your work for that). 
 
 The record holds no second copy of what the definition says, and nobody writes it: a definition changes only by a version that is
 proposed and approved, and the record changes with it or neither does. Nothing the organization automates runs on one or changes
-one, and a search of everything leaves them out (search with `type = WorkflowDefinition`).
+one, and a search of everything leaves them out, as does the help with writing a query (search with `type = WorkflowDefinition`).
 
 A definition and its record have one page. What the definition says is its content: a workflow's stages, the versions there are, and
 the approval of the one that waits; the strip above says for whom it waits. Below it are its comments, links and history, as on any record. Its earlier address
