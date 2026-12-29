@@ -4056,6 +4056,8 @@ class RecordPages:
             if someone:
                 notes.insert(0, member["told"])
                 belongs.insert(0, card + self.member_section(member, me, who))
+            if says := self.definition_section(ref):   # a definition's record: the way to what it says
+                belongs.insert(0, says)
             if container:   # a space, a folder, a template or a package: what it holds is its content
                 belongs.insert(1, self.contents_html(me, ref, read=read))
             sections, rail, hidden = self.owner_sections(me, ref, drawn, container=container, listed=listed_here) if not is_page else ("", [], 0)

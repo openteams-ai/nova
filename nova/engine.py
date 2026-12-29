@@ -1463,6 +1463,9 @@ class Engine:
             if actor.get("status") != "active":
                 raise Denied("an inactive member cannot start work")
             hub.require(actor, "starter", f"workflow:{wid}", f"start {wf.title}")
+        if hub.definition_of(record):   # whoever or whatever asks: by hand, by an event, by the clock
+            raise Invalid(f"{wf.title} does not run on a definition: how the organization works changes only by a proposal that a second "
+                          f"policy owner approves")
         subject, make = None, None
         if record and wf.makes and not via_automation:
             raise Invalid(f"{wf.title} makes {schema.a_an(hub._label_of(wf.record))} as it starts; it is not started on one there is")

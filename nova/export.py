@@ -777,7 +777,7 @@ def everything(hub, member, fmt: str = "ndjson") -> tuple[dict[str, bytes], dict
     files: dict[str, bytes] = {}
     output, left_out, refs = [], [], []
     for t, rt in hub.record_types().items():
-        if hub.accounts_only(t):
+        if hub.accounts_only(t) or t in hub.definition_types():   # (accounts and definitions are no records of the work)
             continue
         n = hub.db.records.count({"$and": [{"type": t}, hub.there_filter(None, [t])]})  # each type's own records
         if rt.abstract and not hub.db.records.count({"type": t}):  # (an abstract type's, kept from before)

@@ -468,7 +468,8 @@ class _Compiler:
         return rt
 
     def readable_types(self) -> list[str]:
-        return [t for t in self.hub.record_types() if self.hub.may_read(self.member, t)]
+        apart = self.hub.definition_types()   # how the organization works is asked for by type
+        return [t for t in self.hub.record_types() if t not in apart and self.hub.may_read(self.member, t)]
 
     def columns(self, rt) -> listing.Columns:
         if rt.id not in self.cols:

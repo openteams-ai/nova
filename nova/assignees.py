@@ -25,6 +25,7 @@ A record of a store other than Nova's own has none.
 from __future__ import annotations
 
 from . import schema
+from .definition_records import is_definition_type
 from .people import MEMBER_TYPE, is_member_type
 from .owners import MAX_OWNER_DEPTH
 from .store import ASC
@@ -134,7 +135,8 @@ class AssigneesMixin:
 
     def assign_refusal(self, member: dict, rt, rec: dict) -> str | None:
         """Why ``member`` may not say who has the record, or None. Whoever may edit records of its type may, in any state of it,
-        and whoever has it; where a field of the type says it, whoever may edit that field as the record stands."""
+        and whoever has it; where a field of the type says it, whoever may edit that field as the record stands. A definition's
+        record, which nobody edits, is a policy owner's to give, and whoever's its scheme lets edit."""
         if not hasattr(self.records, "assign"):
             return "it is kept in a store that does not say who has a record"
         if self.deleted_mark(rec):
@@ -145,6 +147,9 @@ class AssigneesMixin:
             f = next(f for f in rt.fields if f["path"] == rt.assignee)
             return self.edit_refusal(member, rt, f"{rec['resourceType']}/{rec['id']}", rec) or self.field_refusal(member, rt, rec, f)
         if self.assignee_of(rec) == member["id"] or self.may_write(member, rt.id) and self.writes_directly(member):
+            return None
+        if is_definition_type(rt) and member.get("kind") == "person" and (
+                self.is_policy_owner(member) or self.allowed(member, "edit", ("type", rt.id))):
             return None
         return f"{member['name']} may not write {self.records_words(rt.id)}"
 

@@ -1,0 +1,51 @@
+{
+  "remark": [
+    "Core base type: a definition the organization runs by (a workflow, a record type, a screen), as a record. Nova keeps one for",
+    "each, with the definition's id (``nova/definition_records.py``). What the definition says stays in its versions, which are",
+    "approved as ever: this record shows what it is called, where it stands and which version is in force, and holds who looks",
+    "after it, its comments and its followers. Nobody writes one of its fields, and nothing moves it but a proposal, an approval or",
+    "a retirement of the definition itself."
+  ],
+  "id": "Definition",
+  "label": "Definition",
+  "abstract": true,
+  "extends": "Record",
+  "summary": "A definition the organization runs by.",
+  "title": "{name}",
+  "layout": "record",
+  "field": [
+    {
+      "name": "status",
+      "label": "Status",
+      "type": "string"
+    },
+    {
+      "name": "name",
+      "label": "Name",
+      "type": "string",
+      "help": "what the definition calls itself, in the version in force"
+    },
+    {
+      "name": "about",
+      "label": "What it is for",
+      "type": "text"
+    },
+    {
+      "name": "version",
+      "label": "Version in force",
+      "type": "number"
+    },
+    {
+      "name": "proposed",
+      "label": "Version in review",
+      "type": "number",
+      "help": "waits for a second policy owner; the version in force counts until then"
+    },
+    {
+      "name": "module",
+      "label": "Comes with",
+      "type": "string",
+      "help": "the module that brought it; empty for the organization's own"
+    }
+  ]
+}

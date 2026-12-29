@@ -573,6 +573,7 @@ class Store:
         self._steps = 0  # raised for the steps under way to read anew what they keep (``steps_read_anew``)
         self.on_begin: list = []  # called when a transaction has begun, before anything is read in it, in its thread
         self.on_write: list = []  # called with the name of each collection written (or put back by a rollback), in the writing thread
+        self.before_commit: list = []  # called with the cached collections the transaction wrote, before it is committed (``_settle``)
         self._memo: dict[str, dict] | None = None  # the open transaction's reads of them: {collection: {read: rows}}
         self.cached: set[str] = set()  # collections kept for the whole process, by their counters (``cache``)
         self._dbid = (uri, self.name)  # what the process's copy is keyed by, with the collection
@@ -739,9 +740,10 @@ class Store:
                 f"load the seed again, or load it into another database.")
 
     # counters and settings ------------------------------------------------------------------------------------------
-    def next_seq(self, name: str) -> int:
-        """The next number of a sequence (1, 2, ...); given back if the transaction it was taken in is undone."""
-        return int(self["counters"].find_one_and_update({"_id": name}, {"$inc": {"n": 1}}, upsert=True)["n"])
+    def next_seq(self, name: str, n: int = 1) -> int:
+        """The next number of a sequence (1, 2, ...); given back if the transaction it was taken in is undone. ``n``: takes so many at
+        once, and gives the last of them."""
+        return int(self["counters"].find_one_and_update({"_id": name}, {"$inc": {"n": n}}, upsert=True)["n"])
 
     def get_setting(self, key: str, default=None):
         row = self["settings"].get(key)
@@ -1036,7 +1038,20 @@ class Store:
                     raise Transient(str(exc)) from exc
                 raise
 
+    def _settle(self) -> None:
+        """What is kept in step with the cached collections (``before_commit``) is written before the outermost block of a transaction that
+        wrote one is committed, in that transaction: both are kept or neither is, whoever wrote the first."""
+        if self._dirty and not self._doomed and not self._veto:
+            for fn in self.before_commit:
+                fn(set(self._dirty))
+
     def __exit__(self, exc_type, exc, tb):
+        unsettled = None
+        if exc_type is None and self._depth == 1:
+            try:
+                self._settle()
+            except BaseException as e:  # noqa: BLE001 - as if the block itself had raised it: nothing of the transaction is kept
+                exc_type, exc, unsettled = type(e), e, e
         self._depth -= 1
         replay = []
         lost = veto = flush_failed = None
@@ -1114,6 +1129,8 @@ class Store:
             raise veto
         if exc is not None and not isinstance(exc, Transient) and is_transient(exc):
             raise Transient(str(exc)) from exc
+        if unsettled is not None:
+            raise unsettled
         return False
 
     def atomic(self, fn, *args, **kwargs):

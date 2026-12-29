@@ -186,6 +186,11 @@ FUNCTIONS = {
     ("nova/people.py", "sync_member_records"): "the same for every member, in one query: only ids come back",
     ("nova/groups.py", "sync_group_records"): "Nova's own bookkeeping, as the hub: reads the group records it keeps in step "
                                               "with the groups' definitions, only to write what differs; nothing is shown",
+    ("nova/definition_records.py", "_free_definition_keys"): "only whether any record is keyed so, to choose the key of a type of Nova's own",
+    ("nova/definition_records.py", "definition_ref"): "whether a definition has its record yet: only the reference comes back, and what opens it "
+                                                      "asks for the member",
+    ("nova/definition_records.py", "_definitions_behind"): "Nova's own bookkeeping, as the hub: reads the definitions' records only to put them in "
+                                                           "step with their versions (or to say in ``verify`` which one is not); nothing is shown",
 }
 
 

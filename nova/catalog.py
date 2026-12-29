@@ -1184,8 +1184,8 @@ class CatalogMixin:
         withholds the record (the key would say more than its neutral name does)."""
         if not rec or self._unnamed_to_model(rec):
             return ""
-        if rec.get("resourceType") == MEMBER_TYPE and self.member_record_type() is not None:
-            return ""  # a person is named by their name
+        if rec.get("resourceType") in self.types_kept_apart():
+            return ""  # a person is named by their name, and so is a definition
         if ((rec.get("meta") or {}).get("withheld") or {}).get("scope"):
             return ""  # a record out of its reader's reach has no key to show: that would name it
         if hasattr(self, "restrictions") and self.restrictions.restricted(rec) and not (
@@ -1488,6 +1488,7 @@ class CatalogMixin:
                                         f"{t} does not extend it")
         problems += self._tree_problems(rt, known)
         problems += self.member_type_problems(rt)
+        problems += self.definition_type_problems(rt)
         problems += self._key_problems(rt)
         problems += self._reach_problems(rt)
         problems += self._part_problems(rt, known)
@@ -3068,6 +3069,8 @@ class CatalogMixin:
         users: list[tuple[str, str | None]] = []
         if kind == "type" and did == MEMBER_TYPE and self.member_record_type() is not None:
             users.append(("Nova keeps a record of it for each member", None))
+        if kind == "type" and did in self.definition_types():
+            users.append(("Nova keeps its records of the definitions as it", None))
         if kind == "workflow" and not in_flight:
             users += self._follow_notes(did, own=not by_module)
         for w in self.workflows():

@@ -1208,7 +1208,7 @@ gives one to another, and it is not counted among what someone has to do.
 **What a person has is in their Your work**, without any workflow: every open record they are the assignee of, with their work in
 progress once it has left the state it starts in, else with what is ready for them. It leaves when it is finished (a state its workflow or its
 type marks `terminal`), deleted or given to someone else. A record there is no work in is not listed: one of a type with no
-lifecycle, or with none of its states marked, such as a space or a folder. Nor is a member's own record. Work a workflow step gives them on a record is
+lifecycle, or with none of its states marked, such as a space or a folder. Nor is a member's own record, or a definition's. Work a workflow step gives them on a record is
 listed in its place: one row.
 
 They are told once, when someone else gives it to them: "Sarah Martin gave you ERR-12." A step's own notice says it for a

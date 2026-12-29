@@ -4,7 +4,8 @@ A record given to a person needs no workflow step to reach them. It is in their 
 (``nova/assignees.py``) until the work on it is finished (``Hub.finished``: a state its workflow or its type marks), it is
 deleted, or someone else has it. A record there is no work in is not listed: one of a type that goes through no stages, or
 whose stages say of none that the work is finished there, such as a space or a folder; and never a person's own record
-(``schema.MEMBER_BASE``), which says who they are. A type says which of its dates a record
+(``schema.MEMBER_BASE``), which says who they are, nor a definition's (``nova/definition_records.py``): whoever looks after a workflow
+has nothing to finish there, and what waits for an approval is in the work of the people who may approve it. A type says which of its dates a record
 is due by (``due``); past it (a date: the end of that day in the organization) it is urgent to whoever has it.
 
 They are told once, as it is given to them, by a notice of the built-in ``given-notice`` workflow (as a followed record's
@@ -22,6 +23,7 @@ from __future__ import annotations
 
 from . import clock, schema
 from . import views_query as vq
+from .definition_records import is_definition_type
 from .store import utcnow
 from .workflows import acts_only_source
 
@@ -39,8 +41,9 @@ class Given:
     @staticmethod
     def has_work(rt) -> bool:
         """Whether there is work in a record of the type: it goes through stages, and the work is finished in one of them. Never
-        in a member's own record, whatever stages an organization gives it."""
-        return bool(rt is not None and not rt.abstract and rt.stages and rt.stages.get("terminal") and not rt.is_a(schema.MEMBER_BASE))
+        in a member's own record, whatever stages an organization gives it, nor in a definition's."""
+        return bool(rt is not None and not rt.abstract and rt.stages and rt.stages.get("terminal") and not rt.is_a(schema.MEMBER_BASE)
+                    and not is_definition_type(rt))
 
     def due_at(self, rt, rec: dict) -> str | None:
         """When the record is due, as a track time (a date at the end of that day); None when it says no date."""

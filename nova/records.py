@@ -180,6 +180,31 @@ class LocalRecordStore:
         never sets it. ``version``: the number it is made at, when its history goes on from earlier versions (a record
         whose kind was changed: ``Hub.convert_record``). ``rank``: its place in the order under its parent (``meta.rank``,
         ``nova/ranks.py``), None where nobody put them in order."""
+        rec, row = self._new_row(rtype, data, key=key, workflow=workflow, assignee=assignee, reporter=reporter, kept=kept,
+                                 version=version, rank=rank)
+        self.db.records.insert(row)
+        return rec
+
+    def create_many(self, rows: list[tuple[str, dict, dict]]) -> list[dict]:
+        """``create`` of several records in one write, each ``(type, data, given)``, with what ``create`` takes by name in ``given``
+        (``assignee``, ``reporter``; not ``key``): they are all made or none is. The keys of a type are taken together."""
+        want: dict[str, int] = {}
+        for rtype, data, _ in rows:
+            if code := self.key_fn(rtype, {**data, "resourceType": rtype}):
+                want[code] = want.get(code, 0) + 1
+        last = {code: self.db.next_seq(f"key:{code}", n) - n for code, n in want.items()}
+        out = []
+        for rtype, data, given in rows:
+            key = None
+            if code := self.key_fn(rtype, {**data, "resourceType": rtype}):
+                last[code] += 1
+                key = f"{code}-{last[code]}"
+            out.append(self._new_row(rtype, data, key=key, **given))
+        self.db.records.insert_many([row for _, row in out])
+        return [rec for rec, _ in out]
+
+    def _new_row(self, rtype, data, *, key=None, workflow=None, assignee=None, reporter=None, kept=None, version=1, rank=None) -> tuple[dict, dict]:
+        """A new record (``create``) and the row it is kept as."""
         rec = {**data, "resourceType": rtype, "id": data.get("id") or new_id()}
         kept = self._model_mark() or kept
         rec["meta"] = {"versionId": str(version), "lastUpdated": utcnow(), **({"kept": kept} if kept else {})}
@@ -199,13 +224,12 @@ class LocalRecordStore:
         elif code:
             kn = self.db.next_seq(f"key:{code}")
             rec["meta"]["key"] = f"{code}-{kn}"
-        self.db.records.insert({"_id": f"{rtype}/{rec['id']}", "type": rtype, "id": rec["id"],
-                                "key": rec["meta"].get("key"), "kn": kn, **({"workflow": workflow} if workflow else {}),
-                                **({"assignee": assignee} if assignee else {}), **({"reporter": reporter} if reporter else {}),
-                                **self._numbered(rtype, rec), **self.scope_fn(rec), **self._by_model(),
-                                "subject": self.subject_fn(rec), "data": rec, "version": version,
-                                "updated_at": stamped(), **self._indexed(rec)})
-        return rec
+        return rec, {"_id": f"{rtype}/{rec['id']}", "type": rtype, "id": rec["id"],
+                     "key": rec["meta"].get("key"), "kn": kn, **({"workflow": workflow} if workflow else {}),
+                     **({"assignee": assignee} if assignee else {}), **({"reporter": reporter} if reporter else {}),
+                     **self._numbered(rtype, rec), **self.scope_fn(rec), **self._by_model(),
+                     "subject": self.subject_fn(rec), "data": rec, "version": version,
+                     "updated_at": stamped(), **self._indexed(rec)}
 
     def _model_mark(self) -> dict | None:
         """The mark of an agent's words for a record a model writes for a person (``nova/acting.py``), or None."""

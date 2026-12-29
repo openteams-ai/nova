@@ -132,6 +132,8 @@ def parse_mapping(hub, spec, of: str | None = None) -> Mapping:
                                   "type: the record type the rows are (\"type\": \"Contact\")"])
     if rt.abstract:
         problems.append(f"type: {rt.label} is abstract; its records are of the types under it")
+    if why := hub.kept_record_refusal(rt):
+        problems.append(f"type: {why}")
     fmt = spec.get("format", "csv")
     if fmt not in FORMATS:
         problems.append(f"format: {fmt!r} is not csv or ndjson")
