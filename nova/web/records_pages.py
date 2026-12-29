@@ -2291,12 +2291,15 @@ class RecordPages:
             return stops.get(f"{r.get('resourceType') or rtype}/{r['id']}") or (
                 self._state_loz(schema.first(r, lc["path"]), own(r)) if lc else "")
 
+        ref_of = lambda r: f"{r.get('resourceType') or rtype}/{r['id']}"  # noqa: E731
+        on = self.limits_on(me, [r if r.get("resourceType") else {**r, "resourceType": rtype} for r in recs])
+
         def cell(c, r):
             f = c.field_of(hub, r)
             return self._value_html(f, r) if f is not None and schema.shows(own(r), f, r) else ""
         rows = "".join(
             "<tr>" + (f'<td class="key">{e(key(r))}</td>' if keyed else "")
-            + f'<td><a href="{e(self.record_href(f"{r.get("resourceType") or rtype}/{r["id"]}"))}">{e(hub.title(r))}</a></td>'
+            + f'<td><a href="{e(self.record_href(ref_of(r)))}">{e(hub.title(r))}</a>{self.lock_beside(on, ref_of(r))}</td>'
             + (f"<td>{e(own(r).label if own(r) else r.get('resourceType') or '')}</td>" if kinds else "")
             + (f"<td>{status(r)}</td>" if staged else "")
             + "".join(f"<td>{cell(c, r)}</td>" for c in columns)
@@ -3182,10 +3185,12 @@ class RecordPages:
         return self.held_row(f'{self.key_tag_of(r, name, seen=True)}<a href="{e(self.record_href(ref))}">'
                              f'{keep_dates(self.held_name(rt, r, name, state))}</a>{flag}{more}{look}', self._when_of(rt, r), state)
 
-    def _part_rows(self, me, rt, recs) -> str:
-        """Records of one type as the rows of a list."""
+    def _part_rows(self, me, rt, recs, on: dict, within: str) -> str:
+        """Records of one type as the rows of a list. ``on``, ``within``: which limits hold for them, and the record they are listed on
+        (``lock_beside``)."""
         stops = self.stop_lozenges(me, recs) if rt.lifecycle else {}
-        return self.held_rows([self._held_record(rt, r, stops) for r in recs], (rt.label, "Date", "Status"))
+        return self.held_rows([self._held_record(rt, r, stops, more=self.lock_beside(on, f"{rt.id}/{r['id']}", within)) for r in recs],
+                              (rt.label, "Date", "Status"))
 
     def back_sections(self, me, ref: str, offered=frozenset()) -> tuple[str, set[str], list[dict]]:
         """The records that name this one in a reference field that says how the link reads from here (its ``back``:
@@ -3211,6 +3216,7 @@ class RecordPages:
             rows, seen = [], {r: rec for r in refs for rec in [self._seen(me, r)] if rec}
             listed |= set(seen)
             stops = self.stop_lozenges(me, list(seen.values()))  # an outcome its work wrote down, as its page says it
+            on = self.limits_on(me, [ref, *seen.values()])
             for r, rec in seen.items():
                 rt = hub.record_type(r.split("/", 1)[0])
                 up = schema.ref_of(schema.first(rec, rt.field(rt.parent)["path"])) if rt.parent else None
@@ -3223,7 +3229,7 @@ class RecordPages:
                 progress = (f' <span class="back-progress"><progress max="{len(counted)}" value="{done}" '
                             f'aria-hidden="true"></progress> {done} of {len(counted)} done</span>' if counted else "")
                 loz = stops.get(r) or (self._state_loz(st, rt) if st else "")
-                rows.append(self.held_row(self._family_link(r, rec) + progress, self._when_of(rt, rec), loz))
+                rows.append(self.held_row(self._family_link(r, rec) + self.lock_beside(on, r, ref) + progress, self._when_of(rt, rec), loz))
             if rows:
                 out.append(self.held_list(words, len(rows), self.held_rows(rows, ("Record", "Date", "Status")), anchor=f"back-{n}", cls="back-links"))
         return "".join(out), listed, adds
@@ -3283,6 +3289,7 @@ class RecordPages:
         # a client's results run to hundreds: the 50 most recent, and every one on a list of its own
         more = lambda t, n: (f'<p class="muted">The 50 most recent of {n}. <a href="/records/{e(t)}?linked='  # noqa: E731
                              f'{e(urllib.parse.quote(ref, safe=""))}">Show all {n}</a></p>' if n > 50 else "")
+        on = self.limits_on(me, [owned, *(r for recs in parts.values() for r in recs)] if parts else [])
         for t, recs in parts.items():
             rt = hub.record_type(t)
             f = self._owner_field(rt)
@@ -3292,7 +3299,7 @@ class RecordPages:
                 continue
             recs = sorted(recs, key=lambda r: schema.record_date(rt, r), reverse=True)  # by when, latest first
             shown.update(f'{t}/{r["id"]}' for r in recs[:50])
-            out.append(self.held_list(rt.plural, len(recs), self._part_rows(me, rt, recs[:50]) + more(t, len(recs)), anchor=f"part-{t}"))
+            out.append(self.held_list(rt.plural, len(recs), self._part_rows(me, rt, recs[:50], on, ref) + more(t, len(recs)), anchor=f"part-{t}"))
             rail.append((f"part-{t}", rt.plural, len(recs)))
         groups: dict[str, dict] = {}
         tree = hub.tree_types(rtype)  # the types of its tree: their parent links are its tree's, shown above and below
@@ -3324,6 +3331,7 @@ class RecordPages:
                     if not (visibility.withheld(r) or {}).get("whole"):
                         hub.note_view(me, x["ref"], how=f"linked to {ref}")
         links, own = [], []
+        on = self.limits_on(me, [owned, *(r for g in groups.values() for r in g["recs"].values())] if groups else [])
         subject = self.is_subject_type(rtype)
         for t in sorted(groups, key=lambda t: (hub.record_type(t).order, t)):
             rt, g = hub.record_type(t), groups[t]
@@ -3349,7 +3357,7 @@ class RecordPages:
                     and not (t in offered and self._keeps(rt, fld["name"]))):
                 adds.append(to_add(self._lower(rt.label), f'/records/{t}/new?{fld["name"]}={q}', self._lower(fld["label"])))
             (own if about else links).append(
-                self.held_list(rt.plural, len(recs), self._part_rows(me, rt, recs[:50]) + more(t, len(recs)), anchor=f"link-{t}",
+                self.held_list(rt.plural, len(recs), self._part_rows(me, rt, recs[:50], on, ref) + more(t, len(recs)), anchor=f"link-{t}",
                                beside=how, level=2 if about else 3))
             rail.append((f"link-{t}", rt.plural, len(recs), about))  # about them: listed with the chart's own
         out += own
@@ -5463,6 +5471,7 @@ class RecordPages:
         # with values changed or records added in place, all of it is drawn again after: its counts, order and sums follow
         area = '<div data-ip-area>{}</div>' if live and any(w.get("edit") or w.get("add") for w in computed) else "{}"
         computed = [w for w in computed if not w.get("absent")]   # a picture they may not open leaves no box, and no gap
+        self.widget_locks(me, computed, (ctx or {}).get("ref") or "")
         if live and any(w["kind"] == "picture" for w in computed):
             req["_pictured"] = True   # the page needs what draws them (``pictured``)
         if not any(w.get("grid") for w in computed):
@@ -5500,7 +5509,7 @@ class RecordPages:
             badges = w.get("every_kind") and len({r.get("resourceType") for _, r in w["tree"]}) > 1
             items = "".join(
                 f'<li style="--depth:{d}">{self._key_tag(w, r)}<a href="{e(self._view_href(w, r))}"'
-                f'{self._tree_tip(r) if w.get("every_kind") else ""}>{keep_dates(hub.title(r))}</a>'
+                f'{self._tree_tip(r) if w.get("every_kind") else ""}>{keep_dates(hub.title(r))}</a>{self.row_lock(w, r)}'
                 f'{self._kind_badge(w["type"], r) if badges else ""}'
                 + (' <span class="tree-cs">' + "".join(
                     f'<span class="tree-c{"" if cell else " none"}"><span class="vh">{e(c["label"])}: </span>{cell}</span> '
@@ -5824,7 +5833,7 @@ class RecordPages:
             title = self.hub.title(r)
             rest = " · ".join(x for c in cols if (x := str(self._cell_words(w["value"](r, c["path"])))) not in ("", title))
             return (f'<a href="{e(self._view_href(w, r))}">' + (f'<span class="month-at">{e(at)}</span> ' if at else "")
-                    + f'{self._key_tag(w, r)}{keep_dates(title)}</a>' + (f'<span class="about">{keep_dates(rest)}</span>' if rest else ""))
+                    + f'{self._key_tag(w, r)}{keep_dates(title)}</a>{self.row_lock(w, r)}' + (f'<span class="about">{keep_dates(rest)}</span>' if rest else ""))
 
         weekly = isinstance(first, views_calendar.Week)
 
@@ -5922,7 +5931,8 @@ class RecordPages:
         text = keep_dates(self._cell_words(val)) if text is None else text
         shown = (f'<a href="{e(self._view_href(w, r))}">{text or e(r.get("id", ""))}</a>'
                  + (self._kind_badge(w["type"], r) if w.get("every_kind") else "") if first else text)
-        return (self._key_tag(w, r) if tag and first else "") + (change(r, c, shown, first, True) if change else shown)
+        return ((self._key_tag(w, r) if tag and first else "") + (change(r, c, shown, first, True) if change else shown)
+                + (self.row_lock(w, r) if first else ""))
 
     def _board_moves(self, me, w):
         """The record type whose lifecycle a board widget shows (grouped by its state), when the member may move
@@ -6023,7 +6033,7 @@ class RecordPages:
             number = isinstance(x, (int, float, decimals.Decimal)) and not isinstance(x, bool)
             return f"{c['label']} {words}" if number and c.get("label") else words
         rest = " · ".join(said(c, x) for c, x in ((c, w["value"](r, c["path"])) for c in more) if x not in (None, ""))
-        inner = (f'<div class="t">{self._key_tag(w, r)}{keep_dates(self._cell_words(first) or r.get("id", ""))}</div>'
+        inner = (f'<div class="t">{self._key_tag(w, r)}{keep_dates(self._cell_words(first) or r.get("id", ""))}{self.row_lock(w, r)}</div>'
                  + (f'<div class="about">{keep_dates(rest)}</div>' if rest else ""))
         if moving and w.get("mixed"):
             moving = self._card_type(me, r)

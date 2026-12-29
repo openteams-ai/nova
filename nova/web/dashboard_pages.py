@@ -293,6 +293,7 @@ class DashboardPages:
             return {"total": 0, "note": None, "where": None, "html": f'<p class="muted">{pictures.NOT_OPEN.capitalize()}. It stays as it is.</p>'}
         if w.get("absent"):
             return {"problems": ["there is no such picture that you may open, or no such version of it"], "where": where}
+        self.widget_locks(me, [w], space or "")
         return {"total": w["total"], "note": w["note"], "where": where,
                 "html": self.view_widget(req, me, w, live=False)}
 

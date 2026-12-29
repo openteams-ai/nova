@@ -35,6 +35,8 @@ LIMIT_JS = r"""
 
 LIMIT_CSS = """
 svg.lock{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.row-lock{position:relative;display:inline-block;margin-left:4px;color:var(--subtle);vertical-align:-3px}.row-lock svg.lock{display:block}
+.ot-row .row-lock{flex:none}.search-suggest a:hover .row-lock{color:inherit}
 .rec-title{display:flex;flex:1;flex-wrap:wrap;align-items:center;gap:0 12px;min-width:min(420px,100%)}
 .record .rec-title h1{flex:0 1 auto;min-width:0}
 .rec-limit{display:inline-flex;align-items:center;gap:4px;min-height:24px;color:var(--subtle);font-size:14px;line-height:20px;text-decoration:none}

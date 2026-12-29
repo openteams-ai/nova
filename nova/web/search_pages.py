@@ -70,8 +70,8 @@ class SearchPages:
         rows: list[str] = []
         first = ""   # the record a typed key names, when one: not listed twice
         if len(q) >= 2:
-            def row(href, title, kind):
-                rows.append(f'<a role="option" href="{e(href)}"><b>{e(title)}</b> <small class="muted">{e(kind)}</small></a>')
+            def row(href, title, kind, lock=""):
+                rows.append(f'<a role="option" href="{e(href)}"><b>{e(title)}</b>{lock} <small class="muted">{e(kind)}</small></a>')
             found = self.hub.find_listed(me, q)  # a key names its record: it comes first, as Enter opens it
             if found and "ref" in found:
                 try:  # as the member may read it: a record they may not is no suggestion
@@ -80,13 +80,15 @@ class SearchPages:
                     rec = None
                 if rec:
                     rtype, rid = found["ref"].split("/", 1)
-                    row(*self._record_row({**rec, "resourceType": rtype, "id": rid}))
-                    first = found["ref"]
+                    first, rec = found["ref"], {**rec, "resourceType": rtype, "id": rid}
+                    row(*self._record_row(rec), self.lock_beside(self.limits_on(me, [rec]), first))
             for m in self._search_people(me, q, SUGGESTED):
                 row(self.member_href(m["id"]), m.get("name") or m["id"], "Person" if m["kind"] == "person" else "Agent")
-            for r in self._search_records(me, q, SUGGESTED):
-                if f'{r["resourceType"]}/{r["id"]}' != first:
-                    row(*self._record_row(r))
+            recs = self._search_records(me, q, SUGGESTED)
+            on = self.limits_on(me, recs)
+            for r in recs:
+                if (ref := f'{r["resourceType"]}/{r["id"]}') != first:
+                    row(*self._record_row(r), self.lock_beside(on, ref))
             for r in self._search_work(me, q, SUGGESTED, scan=100):
                 row(self.run_href(r), self.hub.run_title(me, r), "Work")
         body = "".join(rows) + (f'<a class="all" href="/search?q={html.escape(q, quote=True)}">'
@@ -106,14 +108,15 @@ class SearchPages:
         recs = self._search_records(me, q, FOUND + 1)
         work = self._search_work(me, q, FOUND)
         hub.note_list(me, recs[:FOUND], how="search", what="records", text=q)
+        on = self.limits_on(me, recs[:FOUND])
 
         def block(title, items):
             return f"<h2>{e(title)}</h2><ul>{''.join(items)}</ul>" if items else ""
         body = (block("People", [f'<li><a href="{e(self.member_href(m["id"]))}">{e(m.get("name") or m["id"])}</a> '
                                  f'<span class="muted">{e(self._role_words(m["roles"]) if m.get("roles") else "")}'
                                  f'{"" if m["kind"] == "person" else " (agent)"}</span></li>' for m in people])
-                + block("Records", [f'<li><a href="{e(h)}">{e(t)}</a> <span class="muted">{e(k)}</span></li>'
-                                    for h, t, k in (self._record_row(r) for r in recs[:FOUND])])
+                + block("Records", [f'<li><a href="{e(h)}">{e(t)}</a>{self.lock_beside(on, ref)} <span class="muted">{e(k)}</span></li>'
+                                    for ref, (h, t, k) in ((f'{r["resourceType"]}/{r["id"]}', self._record_row(r)) for r in recs[:FOUND])])
                 + block("Work", [f'<li><a href="{e(self.run_href(r))}">{e(hub.run_title(me, r))}</a> '
                                  f'<span class="muted">{e(r["status"] if r["status"] != "running" else "in progress")}</span></li>'
                                  for r in work])

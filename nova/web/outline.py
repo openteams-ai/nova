@@ -156,6 +156,7 @@ class Tree:
         self.stops = pages.stop_lozenges(me, list(flat(nodes))) if me is not None else {}
         self.spaces, self.kinds = set(self.hub.space_types()), {}
         self.below = _kinds_below(nodes)   # what is under each node, counted once for the tree
+        self.limits = pages.limits_on(me, flat(nodes)) if me is not None else {}   # where a limit on seeing begins: a lock beside the row
         self.current, self.adds = current, adds
         self.keep: set[str] = set(opened)   # the nodes above the current one, and the current one
         self.held = self.hub._package_content_types() if self.hub.package_types() else frozenset()   # what a package governs
@@ -260,7 +261,7 @@ class Tree:
                 f'<a class="ot-name ot-{kind}" href="{e(pages.record_href(node["ref"]))}"{drag}{tip}'
                 f'{" aria-current=page" if here else ""}><svg class="ot-ico" viewBox="0 0 24 24" aria-hidden="true">'
                 f'{ICON[kind]}</svg>{key}<span class="ot-title">{e(title)}</span></a>'
-                f'{_dot(pages, rec, rt, self.stops.get(node['ref']), always=bool(rt is not None and rt.package))}{_hold_mark(gov)}{count}</{tag}>')
+                f'{_dot(pages, rec, rt, self.stops.get(node['ref']), always=bool(rt is not None and rt.package))}{_hold_mark(gov)}{pages.lock_beside(self.limits, node["ref"], under)}{count}</{tag}>')
 
     def plus(self, node: dict) -> str:
         """The row's "+": one small menu of what may be made in this node, beside (not inside) the row, so the row's own

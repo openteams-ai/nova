@@ -140,6 +140,7 @@ class UnderPages:
         names = {"type": "Type", "status": "Status", "who": "Assignee", "due": "Due"}
         shown = [c for c in names if (others if c == "type" else any(x[c] for x in cells.values()) or c == "status" and len(plain) < len(recs))]
         orders = self._put_in_order(me, lists[ref][0])
+        on = self.limits_on(me, [ref, *plain])   # a lock beside each that a limit begins at
         out = []
         for k, r, level, at in rows:
             if r is None:
@@ -157,7 +158,7 @@ class UnderPages:
             cell = {"type": e(hub.record_type(r["resourceType"]).label), **(cells.get(k) or {"status": '<span class="loz moved">Withheld</span>'})}
             drag, keys = ((f' data-place="{e(k)}" draggable="true"', ' aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"') if not level and k in orders else ("", ""))
             out.append(f'<tr role="row"{"" if k in cells else ' class="withheld"'} style="--lvl:{level}"{drag}><td role="cell" class="t">{inside}{fold}'
-                       f'{self.key_tag_of(r, title)}<a href="{e(self.record_href(k))}"{keys}>{e(title)}</a></td>'
+                       f'{self.key_tag_of(r, title)}<a href="{e(self.record_href(k))}"{keys}>{e(title)}</a>{self.lock_beside(on, k, at)}</td>'
                        + "".join(f'<td role="cell" class="c-{c}">{cell.get(c, "")}</td>' for c in shown) + "</tr>")
         folds = " folds" if any(under.kids.get(k) for k in recs) else ""   # (its roles are said, as a phone draws a row as a line or two)
         ranked, slot = (f' data-ranked="{e(json.dumps({"kind": "list", "in": ref}))}"', " data-slot") if orders else ("", "")

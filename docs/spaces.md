@@ -25,6 +25,9 @@ place for all of them.
 - **Who marks a space private and changes its lists** is who may edit a space (the Edit list of `spaces`) and sees it: someone who may
   edit spaces and whom a private space does not list cannot open it or add themselves.
   No group reaches every private space. So a private space that lists nobody is refused, in words, since no one could open it again.
+- **A single record can be limited too** ([Who may see or change one record](customizing.md#who-may-see-or-change-one-record-a-limit)). A lock
+  stands beside it in its type's list, the tree, what holds it, a view's table, list, board, tree or calendar, and what a search finds. Links made
+  by hand, the bars of a timeline and the cards of work show none.
 - **At once, both ways.** Someone added sees everything in the space on their next request. Someone taken off, or whose group is
   taken off, sees nothing of it, and the open work they had there goes back to be given to someone else. A record moved into the space
   takes what it holds with it. One moved out is open to whoever may read the place it is in now, and its History says of what was

@@ -35,6 +35,11 @@ def lock_svg() -> str:
     return f'<svg class="lock" viewBox="0 0 24 24" aria-hidden="true">{ICONS["locked"]}</svg>'
 
 
+# beside a record in a list that a limit on seeing holds for: said to a screen reader, and in the pointer's tooltip
+LOCK = f'<span class="row-lock" title="Limited: only some people may see it">{lock_svg()}<span class="visually-hidden"> Limited</span></span>'
+ROWS = ("table", "list", "tree", "board", "calendar")   # the kinds of widget that show each record by its title
+
+
 class LimitPages:
     def limit_routes(self, R):
         one = r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/limits"
@@ -74,6 +79,58 @@ class LimitPages:
     def limit_link(self, rt, ref: str) -> str:
         """The panel, in the record's menu: for whoever may open the record. Not for one that never has a limit."""
         return "" if self.hub.never_limited(rt) else f'<a href="{e(self.record_href(ref))}/limits" data-modal>{TITLE}…</a>'
+
+    # ------------------------------------------------------------------------------------------ a lock beside a row
+    def limits_on(self, me: dict, recs) -> dict[str, str]:
+        """For the records of a list, each itself or by its reference: the mark of the nearest limit on seeing that holds for it, by reference,
+        "" where none does (``Hub.limits_told_of``: one question for the whole list, and none again for a record already asked of for this
+        page). A mark is only compared (``lock_beside``), never shown: it may name what the reader can't open."""
+        local = getattr(self, "_local", None)
+        held = getattr(local, "limits", None)
+        if held is None or held[0] is not me:
+            held = (me, {})
+            if local is not None:
+                local.limits = held
+        refs = dict.fromkeys(r if isinstance(r, str) else f"{r['resourceType']}/{r['id']}" for r in recs if r)
+        if new := [dict(zip(("resourceType", "id"), ref.split("/", 1))) for ref in refs if ref not in held[1]]:
+            held[1].update(self.hub.limits_told_of(me, new, reach=self.reach_of(me)))
+        return held[1]
+
+    @staticmethod
+    def lock_beside(on: dict, ref: str, within: str | None = None) -> str:
+        """The lock beside a record in a list (``on``: ``limits_on``), where a limit begins to hold: none where it is the one that holds
+        for ``within`` too, the row above or the record whose page the list is on, as that has said it."""
+        return LOCK if on.get(ref) and on[ref] != on.get(within or "") else ""
+
+    def widget_locks(self, me: dict, widgets: list[dict], within: str = "") -> None:
+        """Beside which of the records that these computed widgets show a lock stands, kept on each (``row_lock``). ``within``: the
+        record the view is of."""
+        refs, recs = {}, [within]
+        for w in widgets:
+            if w.get("source") != "records" or w["kind"] not in ROWS:
+                continue
+            split, above, path = w.get("split") or {}, {}, []
+            for depth, r in w.get("tree") or ():   # (a row of a tree is compared with the one it sits under)
+                ref = f"{r.get('resourceType') or w['type']}/{r['id']}"
+                path[depth:] = [ref]
+                above[ref] = path[depth - 1] if depth and len(path) > depth else within
+            rows = [*(r for _, r in w.get("tree") or ()), *(w.get("rows") or ()), *(split.get("unsectioned") or ()),
+                    *(r for x in split.get("sections") or () for r in x["rows"]),
+                    *(r for lane in [w.get("groups") or {}, w.get("days") or {}, *(w.get("lanes_of") or {}).values()] for rs in lane.values() for r in rs)]
+            recs += [r if r.get("resourceType") else {**r, "resourceType": w["type"]} for r in rows]
+            refs[id(w)] = above
+        on = self.limits_on(me, recs) if refs else {}
+        for w in widgets:
+            if id(w) in refs:
+                w["limits"] = (on, refs[id(w)], within)
+
+    def row_lock(self, w: dict, r: dict) -> str:
+        """The lock beside a row or card of a widget (``widget_locks``)."""
+        if "limits" not in w:
+            return ""
+        on, above, within = w["limits"]
+        ref = f"{r.get('resourceType') or w['type']}/{r['id']}"
+        return self.lock_beside(on, ref, above.get(ref, within))
 
     # ------------------------------------------------------------------------------------------ the panel
     def page_limits(self, req, rtype, rid, *, asked: dict | None = None, error: Exception | None = None, look: bool = False):
