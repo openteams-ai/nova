@@ -33,6 +33,8 @@ def _view(**widget) -> str:
     ({"where": "not (record.name == 'Task/a1b2')"}, "where: it names 'Task/a1b2'"),                                # an address
     ({"quick": [{"label": "Mine", "where": "record.who == 'ada'"}]}, "where: it names 'ada'"),                     # a quick filter's too
     ({"progress": {"type": "Task", "via": "of", "done": "record.of == 'TSK-3'"}}, "done: it names 'TSK-3'"),
+    ({"type": "Record", "query": "type = Task AND who = ada"}, "query: it names 'ada'"),                           # a search's: a person,
+    ({"type": "Record", "query": 'type in (Task) AND status = open AND under "The slab"'}, "query: it names 'The slab'"),   # and a place
     ({"links": [{"label": "The slab", "href": "/records/Task/a1b2?tab=work"}]}, "a link leads to '/records/Task/a1b2?tab=work'"),
 ])
 def test_each_record_or_person_a_view_names_is_found_with_its_place(widget, says):
@@ -41,6 +43,7 @@ def test_each_record_or_person_a_view_names_is_found_with_its_place(widget, says
 
 
 def test_what_names_no_record_is_left_alone():
+    assert named(HERE, _view(type="Record", query='type = Task AND status = open AND text ~ "the slab" AND who = me ORDER BY key')) == []
     assert named(HERE, _view(where="record.status in ['open', 'A-1'] and record.who == me and record.of == null and record.code == 'x/y'",
                              links=[{"label": "All", "href": "/records/Task?f.status=open"}, {"label": "Site", "href": "https://example.com/records/a/b"}])) == []
 
