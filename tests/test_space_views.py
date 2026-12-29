@@ -11,7 +11,8 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import M, make_doc, off_the_list
-from nova import mcp_setup, schema
+from nova import mcp_setup, query, schema
+from nova import views as viewmod
 from nova.hub import Denied, Invalid, NotFound
 from nova.live import live_of
 from nova.view_records import ViewRecordsMixin
@@ -28,7 +29,6 @@ def save(h, who, space, **doc):
 
 
 def rows(h, who, vid) -> list[str]:
-    from nova import views as viewmod
     return sorted(h.title(r) for r in viewmod.compute(h, M(h, who), h.view(vid))[0]["rows"])
 
 
@@ -99,8 +99,19 @@ def test_a_search_is_saved_as_a_tab_of_a_space_with_no_approval(spaces):  # noqa
     assert rows(h, "liam", v.id) == ["Older"] and "Older" in said and "In Hidden plans" not in said and "Some records may not be shown." in said
     assert "Oh, these" not in space_page(app, hidden, "rana")
     save(h, "rana", manual, id="both", widget=[{**TABLE, "type": "Record", "query": 'type = Document ORDER BY title'}])
-    from nova import views as viewmod
     assert [h.title(r) for r in viewmod.compute(h, rana, h.view("both"))[0]["rows"]] == ["In Manual", "Older"]   # (what changed last is "Older")
+
+
+def test_a_search_saved_as_a_view_keeps_the_columns_it_showed(spaces):  # noqa: F811
+    """With no columns chosen they are those of the type's own list: the view has them too."""
+    h, manual, _ = spaces
+    rana, app = M(h, "rana"), App(h, dev=True)
+    found = page(app, "/search/advanced?" + urllib.parse.urlencode({"q": "type = Document"}), "rana")
+    cols = html.unescape(re.search(r'action="/views/from-search".*?name="cols" value="([^"]*)"', found, re.S)[1])
+    shown = [c.name for c in query.columns_of(h, rana, h.record_type("Document"))]
+    assert shown and cols.split(",") == shown
+    assert post(app, "/views/from-search", "rana", q="type = Document", cols=cols, name="As found", space=manual)[0] == 303
+    assert [c["path"] for c in h.view("as-found").widgets[0]["columns"]] == ["title", "state", *(c for c in shown if c not in ("title", "state"))]
 
 
 def test_a_reader_has_no_way_to_make_or_change_one(spaces):  # noqa: F811
@@ -257,7 +268,6 @@ def test_a_search_is_saved_as_a_board_or_a_calendar(spaces, monkeypatch):  # noq
     from datetime import datetime, timezone
 
     from nova import clock
-    from nova import views as viewmod
     h, manual, _ = spaces
     rana, app = M(h, "rana"), App(h, dev=True)
     monkeypatch.setattr(clock, "real", lambda: datetime(2026, 12, 11, 15, 0, tzinfo=timezone.utc))
@@ -278,7 +288,6 @@ def test_every_space_opens_with_a_list_a_board_and_a_calendar_of_all_it_holds(sp
     from datetime import datetime, timezone
 
     from nova import clock
-    from nova import views as viewmod
     h, manual, hidden = spaces
     monkeypatch.setattr(clock, "real", lambda: datetime(2031, 5, 14, 15, 0, tzinfo=timezone.utc))
     make_doc(h, M(h, "rana"), {"title": "Of today", "owned_by": {"reference": manual}})

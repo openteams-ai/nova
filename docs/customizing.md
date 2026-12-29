@@ -1100,15 +1100,15 @@ without an id, by a tool or the API, has one of its title.
   each. A deleted space takes its views out of sight, and they are back when it is. A
   [picture of data](#a-picture-of-your-data-and-the-drawing-it-is-drawn-with) kept in the space has *Show as a tab…* in its menu, which
   makes such a view of it.
-- **The three every space has.** *List*, *Board* and *Calendar* are the first tabs of every space's page: everything kept in the space
-  or listed by it, of any type, with who has each and when it is due, the calendar by the day each is due, with how many have none below it.
-  Nobody wrote them and nothing is stored. *Change this view* makes one the
-  space's own, in place of its own only; its first version is Nova's, so History puts that back. They keep their places and aren't
-  deleted from there.
-- **From a search.** *Save as a view* under the results of an advanced search makes a list, a board or a calendar of it, for a space
-  or, for those who may, the whole organization. A calendar is by the day each is due when each type the search names says one, else by the first date each has, else by when
-  each record last changed. The widget keeps the search as it was typed (`"type": "Record", "query": "type = Task ORDER BY due"`), so
-  the view lists what the search lists, for whoever opens it.
+- **The three every space has.** *List*, *Board* and *Calendar* are on every space's page, before its own views: everything kept
+  in the space or listed by it, of any type, with who has each and when it is due, the calendar by the day each is due, with how
+  many have none below it. Nobody wrote them and nothing is stored. *Change this view* makes one the space's own, in place of its
+  own only; its first version is Nova's, so History puts that back. They keep their places and aren't deleted from there.
+- **From a search.** *Save as a view* under the results of an advanced search makes a list, a board or a calendar of it, for a
+  space or, for those who may, the whole organization. A calendar is by the day each is due when each type the search names says
+  one, else by the first date each has, else by when each record last changed. The widget keeps the search as it was typed
+  (`"type": "Record", "query": "type = Task ORDER BY due"`), so the view lists what the search lists, for whoever opens it, under
+  the columns the search showed.
 - **As a file.** *Save as a file* on a view's page gives the file a module or an overlay ships, and *From a file* on the Views page reads
   one in as a new view. A file can't point at one organization's records: a condition or a link that names a record or a person is
   refused, with the widget it is in, and is changed first.

@@ -210,7 +210,7 @@ class SearchPages:
                   if recs else "")
         bar = (f'<div class="q-bar">{self._query_count(src, names, page, found)}'
                f'{self._query_columns(me, src, names, found.types, cols) if recs else ""}</div>')
-        return drawn(notes + bar + table + self._query_pages(src, names, page, found) + self.save_search_form(me, src, names), actions=export)
+        return drawn(notes + bar + table + self._query_pages(src, names, page, found) + self.save_search_form(me, src, names or [c.name for c in cols]), actions=export)
 
     def _query_columns(self, me, src: str, names: list[str], types: list, cols: list) -> str:
         """The columns a reader may add to the results or take from them: fields of the types the query names, that they may
