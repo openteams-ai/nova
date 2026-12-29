@@ -1234,7 +1234,8 @@ the record has now. The page comes back as it was open.
 A measure is `sum`, `min` or `max` of the field of that name, in whatever types under it have one: a number, or for `min` and `max` also
 a date. Numbers of different units are given side by side. A total that no record under it has a value for isn't shown.
 
-A reader sees what they may open. The page says when some is left out, and not how much.
+A reader sees what they may open, and of a record being revised the version in use, unless they are shown its draft. The page says when
+some is left out, and not how much.
 
 ### What a tree's page offers to add
 

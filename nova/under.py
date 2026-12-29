@@ -105,7 +105,8 @@ class UnderMixin:
             if len(seen) > MAX_UNDER:
                 out.progress, out.totals = None, []
                 return out
-            for r, rec in told.items() if asked else ():
+            shown = self._as_added(member, told) if asked else {}
+            for r, rec in shown.items():
                 if here[r][0] not in patterns and r not in patterns:
                     self._add_up(out.totals, rec, kind(r.partition("/")[0]), masks.get(r))
             work = {r: rec for r, rec in told.items() if r not in withheld and here[r][0] not in patterns and kind(r.partition("/")[0])["counted"]}
@@ -114,6 +115,22 @@ class UnderMixin:
                 out.deep = out.deep or here[r][0] != ref
             layer = [r for r in told if withheld.get(r) != "whole"]
         return out
+
+    def _revised(self, recs: dict[str, dict]) -> list[str]:
+        """Those of ``recs`` ({ref: record}) that are being revised."""
+        out = []
+        for r, rec in recs.items():
+            lc = self.record_type(r.partition("/")[0]).lifecycle or {}
+            if lc.get("in_use") and schema.first(rec, lc["path"]) in lc.get("revising", []):
+                out.append(r)
+        return out
+
+    def _as_added(self, member: dict, recs: dict[str, dict]) -> dict[str, dict]:
+        """``recs`` ({ref: record}) as their pages show them to ``member``, for what is added up: of one being revised whose draft they are
+        not shown, what its version in use holds (``Hub.as_shown``)."""
+        revised = self._revised(recs)
+        whole = self.as_shown(member, self.records.read_many(revised).values()) if revised else ()
+        return {**recs, **{f"{x['resourceType']}/{x['id']}": x for x in whole}}
 
     def _add_up(self, totals: list[dict], rec: dict, k: dict, mask: dict | None) -> None:
         """One record's part of each of ``totals``: numbers of one unit together, as units are not added to each other, and a date or a time
@@ -182,11 +199,7 @@ class UnderMixin:
     def _how_far(self, recs: dict[str, dict]) -> dict[str, str]:
         """How far each of ``recs`` ({ref: record}) is (``RecordType.progress``), by the state its page shows: one being revised while a
         version of it is in use is where that is."""
-        revising = []
-        for r, rec in recs.items():
-            lc = self.record_type(r.partition("/")[0]).lifecycle
-            if lc.get("in_use") and schema.first(rec, lc["path"]) in lc.get("revising", []):
-                revising.append(r)
+        revising = self._revised(recs)
         in_use = self.in_force_states(list(self.records.read_many(revising).values())) if revising else {}
         out = {}
         for r, rec in recs.items():

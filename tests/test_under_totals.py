@@ -81,3 +81,22 @@ def test_what_was_put_aside_is_not_in_a_total(timed):
     hub.move_record(hub.member("una"), rot, "dropped", comment="Seen twice.")
     got = added(hub, "una", ids["Harbour"])
     assert got["Hours"][0] == {"h": Decimal("4.0")} and got["First seen"][0] == {None: "2026-12-03"}
+
+
+def test_a_draft_s_numbers_are_added_up_only_for_who_is_shown_the_draft(timed):
+    """Undo: ``_as_added`` out of ``Hub.under``, so that what is stored is added up."""
+    hub, ids = timed
+    approve(hub, {"id": "Method", "key": "MTD", "label": "Method", "scheme": "berths", "title": "{name}", "owner": ["Basin", "Locker"],
+                  "field": [{"name": "name", "required": True}, {"name": "owned_by", "label": "Kept in"}, HOURS, {"name": "due", "type": "date"},
+                            {"name": "state", "type": "choice", "choices": ["draft", "issued"]}],
+                  "lifecycle": {"field": "state", "initial": "draft", "in_use": "issued", "transition": [
+                      {"from": ["draft"], "to": "issued"}, {"from": ["issued"], "to": "draft"}]}})
+    splice = make(hub, "Method", "Splice a rope", ids["Shelf"], hours="1.0", due="2026-12-21")
+    was = added(hub, "bo", ids["Harbour"])   # bo reads the scheme berths, and writes nothing in it
+    assert was["Hours"][0] == {"h": Decimal("5.0")} and was["Last due"][0] == {None: "2026-12-21"}
+    hub.move_record(hub.member("una"), splice, "issued")
+    hub.move_record(hub.member("una"), splice, "draft")
+    hub.update_record(hub.member("una"), splice, {"hours": "6.0", "due": "2027-01-15"})
+    now = added(hub, "una", ids["Harbour"])
+    assert now["Hours"][0] == {"h": Decimal("10.0")} and now["Last due"][0] == {None: "2027-01-15"}
+    assert added(hub, "bo", ids["Harbour"]) == was
