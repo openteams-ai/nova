@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from conftest import item_for, quiet
-from nova import filetext, internet, keep, mcp, scratch, web_access
+from nova import drawing_agent, filetext, internet, keep, mcp, scratch, web_access
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid
 from nova.models import ModelGateway
@@ -225,7 +225,7 @@ def test_no_way_of_reading_nova_gives_the_researcher_the_company_s_or_the_analys
 
     leaks = set()   # (when, the page or tool, the marked word it gave): all of them are told at once, at the end
 
-    def looked(when):
+    def looked(when, picture=""):
         for r in refs:
             rtype, rid = r.split("/", 1)
             assert team.allowed(team.member("priya"), "view", ("type", rtype)), r
@@ -246,7 +246,8 @@ def test_no_way_of_reading_nova_gives_the_researcher_the_company_s_or_the_analys
                 rtype, rid = r.split("/", 1)
                 values = {"rtype": rtype, "iid": iid, "wid": BATCH, "ver": "1", "mid": AGENT, "oid": "1", "pid": rid, "bid": "x", "sid": "organization",
                           "key": team.key_of(r) or rid, "seq": seqs[-1], "name": "file", "field": "file", "version": "1", "vid": "sbir-batches",
-                          "aid": "x", "tid": "x", "kinds": "types", "did": rtype, "mod": "dms", "rid": run["id"] if "/runs/" in text else rid}
+                          "aid": "x", "tid": "x", "kinds": "types", "did": rtype, "mod": "dms", "rid": run["id"] if "/runs/" in text else rid,
+                          "run": picture or run["id"]}   # a picture somebody asked for in words (#511), by the run of the asking
                 # each file, and each dialog that hands a piece of work on (its ways are read from the route: a new one is tried too)
                 said_verbs = re.search(r"\(\?P<verb>([\w|-]+)\)", text)
                 verbs = [{"verb": v} for v in said_verbs[1].split("|")] if said_verbs else [{}]
@@ -255,7 +256,7 @@ def test_no_way_of_reading_nova_gives_the_researcher_the_company_s_or_the_analys
                     if path is None:
                         unknown.add(text)
                         continue
-                    for query in ("", f"?q={MARK}&text={MARK}&search={MARK}&blob={blob}&ref={r}&record={r}&run={run['id']}"):
+                    for query in ("", f"?q={MARK}&text={MARK}&search={MARK}&blob={blob}&ref={r}&record={r}&run={run['id']}&at={r}"):
                         if path + query in said:
                             continue
                         status, _, body = app.handle("GET", path + query, {"authorization": f"Bearer {tok}"}, b"")
@@ -287,10 +288,17 @@ def test_no_way_of_reading_nova_gives_the_researcher_the_company_s_or_the_analys
     team.engine.release(bot, iid)
     agents(team)
     assert stop(team, ref) == "under-review" and "Research from the web" in words_of(team, ref)
-    looked("after its words are in the document"), tools("after its words are in the document")
+    # a person of the company asks for a picture in words that say what is the company's and the analyst's; the answer waits
+    monkeypatch.setattr(drawing_agent, "agent_for", lambda hub: hub.member(AGENT))
+    asked = drawing_agent.ask(team, team.member("priya"), space, f"{COMPANY} beside {ANALYST}")
+    looked("after its words are in the document", picture=asked), tools("after its words are in the document")
     assert not leaks, "\n".join(" | ".join(x) for x in sorted(leaks))
     # the control: the same marks are there for a person of the SBIR groups
     key = team.issue_token(team.member("priya"), "priya", "test")
+    at = lambda picture, t: app.handle("GET", f"/api/pictures/{picture}?at={space}", {"authorization": f"Bearer {t}"}, b"")   # noqa: E731
+    (yes, _, waits), (no, _, told), (none, _, nothing) = at(asked, key), at(asked, tok), at("run_none", tok)
+    assert yes == 200 and json.loads(waits) == {"waits": True}   # all that this address says, and only to who asked
+    assert no == none == 404 and told == nothing                 # the researcher isn't told that anybody asked
     _, _, body = app.handle("GET", f"/api/records/{ref}", {"authorization": f"Bearer {key}"}, b"")
     assert ANALYST in (body.decode() if isinstance(body, bytes) else str(body)) and ANALYST in words_of(team, ref)
 
