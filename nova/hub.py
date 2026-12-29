@@ -67,6 +67,7 @@ from .agent_frames import NEVER_FROM_AN_OVERLAY, FramesMixin
 from .agent_workers import WorkersMixin
 from .policy import PolicyMixin
 from .groups import GROUPS_SEEN, GroupsMixin
+from .people import MEMBER_TYPE, MEMBERS_SEEN, PeopleMixin, is_member_type
 from .deletion import DeletionMixin
 from .access_edit import AccessEditMixin
 from .leaveout import LeaveOutMixin
@@ -339,8 +340,8 @@ class _OutsideCalls:
 
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin,
-          RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin, DeletionMixin,
-          WorkersMixin, GatesMixin):
+          RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, AccessEditMixin,
+          DeletionMixin, WorkersMixin, GatesMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None):
@@ -1816,6 +1817,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (``refs_of``). Without it (an upgrade merging two types) the old versions stay under the old ref."""
         old_type, rid = ref.split("/", 1)
         rt = self._creatable(rtype)
+        if is_member_type(self.record_type_for_reading(old_type)):
+            raise Denied(self.member_record_refusal(rt, "turned into another record"))
         new_id = into.split("/", 1)[1] if into else rid
         new_ref = f"{rtype}/{new_id}"
         with self.db:
@@ -3678,8 +3681,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _is_grant_tuple(t) -> bool:
         """Whether a tuple is one a pack's access keys give (``_grant_tuples``), not a membership, a sponsor or a
         starter: a scheme's or an organization's power, or an exit's taker, given to a group. That everyone sees the
-        groups is Nova's own (``groups.GROUPS_SEEN``)."""
-        return bool(_group_of(t[2]) is not None and tuple(t) != GROUPS_SEEN and (
+        groups and the members is Nova's own (``groups.GROUPS_SEEN``, ``people.MEMBERS_SEEN``)."""
+        return bool(_group_of(t[2]) is not None and tuple(t) not in (GROUPS_SEEN, MEMBERS_SEEN) and (
             (t[0].startswith("scheme:") and t[1] in SCHEME_RELATIONS.values())
             or (t[0] == "organization:main" and t[1] in ("policy_owner", "member_admin", "break_glass"))
             or (t[0].startswith("exit:") and t[1] == "taker")))
@@ -5306,9 +5309,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if sponsor:
                 tuples.append((member_ref(m["id"]), "sponsor", member_ref(sponsor)))
             self.authz.write(tuples)
-            self.track.append(actor, "member.added", member_ref(m["id"]), cause=cause,
-                              data={"kind": kind, "name": m["name"], "roles": roles, "sponsor": sponsor,
-                                    "profile": profile})
+            ev = self.track.append(actor, "member.added", member_ref(m["id"]), cause=cause,
+                                   data={"kind": kind, "name": m["name"], "roles": roles, "sponsor": sponsor,
+                                         "profile": profile})
+            self._keep_member_record(m["id"], ev)
             if kind == "agent":  # its profile is a versioned record from the start: version 1 is what it was added with
                 self._record_profile(actor, m["id"], profile, "added with the agent")
         return self.member(m["id"])
@@ -6251,10 +6255,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if asked_by:
             data["asked_by"] = asked_by
         data.update(alone or {})
-        self.track.append(actor, "member.disabled" if status == "disabled" else "member.enabled", member_ref(mid),
-                          data=data,
-                          signed=({"member": mid, "meaning": self._alone_meaning(f"I switch {target['name']} off")}
-                                  if alone else None))
+        ev = self.track.append(actor, "member.disabled" if status == "disabled" else "member.enabled", member_ref(mid),
+                               data=data,
+                               signed=({"member": mid, "meaning": self._alone_meaning(f"I switch {target['name']} off")}
+                                       if alone else None))
+        self._keep_member_record(mid, ev)
         released: list[str] = []
         if status == "disabled":
             # switching someone off ends their credentials for good: switching them on again does not revive them
@@ -6266,9 +6271,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     self.db.members.set(agent["id"], {"status": "disabled"})
                     self._revoke_all(actor, agent["id"], f"its sponsor {target['name']} was switched off and "
                                                          f"{actor['name']} chose that it stops")
-                    self.track.append(actor, "member.disabled", member_ref(agent["id"]),
-                                      data={"reason": f"its sponsor {target['name']} was disabled; "
-                                                      f"{actor['name']} chose that it stops"})
+                    ev = self.track.append(actor, "member.disabled", member_ref(agent["id"]),
+                                           data={"reason": f"its sponsor {target['name']} was disabled; "
+                                                           f"{actor['name']} chose that it stops"})
+                    self._keep_member_record(agent["id"], ev)
                     released += self.engine.release_claims_of(agent["id"], actor, "its sponsor was disabled", off=True)
             released += self.engine.release_claims_of(mid, actor, reason or "disabled", give=plan.get("work"), off=True)
         return released
@@ -6403,8 +6409,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if target["sponsor"] != sponsor:  # the old sponsor's tokens for it end with the hand-over
             self._revoke_all(actor, mid, "its sponsor changed")
         self.db.members.set(mid, {"sponsor": sponsor})
-        self.track.append(actor, "member.sponsor_changed", member_ref(mid),
-                          data={"from": target["sponsor"], "to": sponsor, **({"reason": why} if why else {})})
+        ev = self.track.append(actor, "member.sponsor_changed", member_ref(mid),
+                               data={"from": target["sponsor"], "to": sponsor, **({"reason": why} if why else {})})
+        self._keep_member_record(mid, ev)
         self.engine.move_sponsor_work(mid, sponsor, actor)
 
     # ------------------------------------------------------------------ an agent's profile: a controlled record
@@ -6934,6 +6941,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """A type records are created as: one of this organization's, not abstract (its records are of the types under
         it), whoever creates it: a form, the API, an agent, a workflow, the portal or a conversion."""
         rt = self._type(rtype)
+        if is_member_type(rt):
+            raise Denied(self.member_record_refusal(rt))
         if rt.abstract:
             under = [self.record_type(t).label for t in self.of_base(rtype)]
             raise Invalid(f"{rt.label} is abstract: no record is created as one, only as a type under it"
@@ -6977,16 +6986,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return False
         rt = self._type(rtype)
         kinds = (self.concrete([rtype]) if rt.abstract else []) or [rtype]
-        return any(not schema.made_only_by_workflow(self.record_type(t) or rt) for t in kinds)
+        return any(not schema.made_only_by_workflow(self.record_type(t) or rt) and not is_member_type(self.record_type(t))
+                   for t in kinds)
 
     def may_move(self, member: dict, rtype: str) -> bool:
-        """Whether the member may move records of the type between states by hand: the scheme's Move list."""
-        return self.allowed(member, "move", ("type", rtype)) and self.writes_directly(member)
+        """Whether the member may move records of the type between states by hand: the scheme's Move list. Never a member's
+        record: it has no states."""
+        return self.allowed(member, "move", ("type", rtype)) and self.writes_directly(member) \
+            and not is_member_type(self.record_type(rtype))
 
     def may_delete(self, member: dict, rtype: str) -> bool:
         """Whether the member may delete records of the type (``delete_record``; a move into a ``gone`` state is one): the
-        Delete list."""
-        return self.allowed(member, "delete", ("type", rtype)) and self.writes_directly(member)
+        Delete list. Never a member's record: it stays, whatever became of the account."""
+        return self.allowed(member, "delete", ("type", rtype)) and self.writes_directly(member) \
+            and not is_member_type(self.record_type(rtype))
 
     @staticmethod
     def writes_directly(member: dict) -> bool:
@@ -7370,6 +7383,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         unless ``aside``, not a record its lifecycle put aside (``gone``: a folder removed, a draft discarded). A ``match``
         that asks for that state of the type (``asks_for_gone``) sees them. None: no limit."""
         frag = self.reach_filter(member, kin)
+        if kin is None and hasattr(self.records, "reindex") and self.member_record_type() is not None:
+            # a search of everything finds people as people (their account), not a second time as records: asked for by type
+            of = {"type": {"$ne": MEMBER_TYPE}}
+            frag = {"$and": [frag, of]} if frag else of
         if aside or not hasattr(self.records, "reindex"):
             return frag
         types = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types()
@@ -10293,7 +10310,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Denied(web_access.barred_words(member, "change a file", self.answer_only_why(member)))
         elif _reply:  # an agent is let change what its grant says; it writes no record directly, and this is a comment
             self.require_allowed(member, "edit", ("type", rtype), f"reply in a comment of {self.records_words(rtype)}")
-        if member.get("kind") != "automation" and _signature is None and _commented is None:
+        if member.get("kind") != "automation" and _signature is None and _commented is None and not is_member_type(rt):
             self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id,
                                 action=self._move_list(rt, data) if _moved else "edit")   # a move of the record is the Move list's
         words = self._file_words(rt, data)  # a file's words, read before the transaction
@@ -10438,6 +10455,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._check_refs_readable(member, rt, after, before)
             self._check_people_named(member, rt, after, before, run_id)
             self._check_change_by(member, rt, after, before, run_id)
+            if is_member_type(rt):   # who may, field by field (nova/people.py), in place of the Edit list
+                self._check_member_write(member, rt, ref, before, after, run_id)
             if not _reply:  # a reply in a comment is a comment, which the draft's keepers need not be asked for
                 self._check_edit_by(member, rt, ref, before, after, run_id)
             self._check_record(rt, after, before, member)
@@ -10479,6 +10498,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for blob in named:
                 self.db.note_file(blob, records=ref)
             note = comment.strip()[:500] if comment and comment.strip() else None
+            if is_member_type(rt):
+                self._account_follows(ref, before, rec)
             self._write_version(rt, rec, member, run_id, comment=comment, authors=authors, commented=_commented is not None,
                                 comment_links=comment_links)
             changed = sorted(k for k in set(before) | set(rec) if k != "meta" and before.get(k) != rec.get(k))

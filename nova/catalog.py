@@ -27,6 +27,7 @@ from . import type_changes
 from . import views as viewmod
 from . import views_history, views_query, web_access
 from .pack import parse_skill
+from .people import MEMBER_TYPE
 from .store import ASC, DESC
 from .workflows import DefinitionError, no_comments
 
@@ -994,6 +995,8 @@ class CatalogMixin:
         withholds the record (the key would say more than its neutral name does)."""
         if not rec or self._unnamed_to_model(rec):
             return ""
+        if rec.get("resourceType") == MEMBER_TYPE and self.member_record_type() is not None:
+            return ""  # a person is named by their name
         if ((rec.get("meta") or {}).get("withheld") or {}).get("scope"):
             return ""  # a record out of its reader's reach has no key to show: that would name it
         if hasattr(self, "restrictions") and self.restrictions.restricted(rec) and not (
@@ -1291,6 +1294,7 @@ class CatalogMixin:
                         problems.append(f"base.{bname}: {base.id}'s {bname} is {schema.a_an(' or '.join(bf['target']))}; "
                                         f"{t} does not extend it")
         problems += self._tree_problems(rt, known)
+        problems += self.member_type_problems(rt)
         problems += self._key_problems(rt)
         problems += self._reach_problems(rt)
         problems += self._part_problems(rt, known)
@@ -2683,6 +2687,8 @@ class CatalogMixin:
         and the runs open on it; for a record type, the types under it. ``retire`` and ``_retirable`` refuse while
         there is any."""
         users: list[tuple[str, str | None]] = []
+        if kind == "type" and did == MEMBER_TYPE and self.member_record_type() is not None:
+            users.append(("Nova keeps a record of it for each member", None))
         if kind == "workflow" and not in_flight:
             users += self._follow_notes(did, own=not by_module)
         for w in self.workflows():

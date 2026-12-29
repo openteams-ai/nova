@@ -152,6 +152,9 @@ FUNCTIONS = {
                                           "nothing of the record is shown",
     ("nova/web/records_pages.py", "_record_moves"): "a card of a list or board already reached (search_records); the "
                                                    "raw copy is what the moves are worked out from, never shown",
+    ("nova/people.py", "_keep_member_record"): "Nova's own bookkeeping, as the hub: reads the member's record only to put it in step with "
+                                              "their account; nothing is shown",
+    ("nova/people.py", "sync_member_records"): "the same for every member, in one query: only ids come back",
     ("nova/groups.py", "sync_group_records"): "Nova's own bookkeeping, as the hub: reads the group records it keeps in step "
                                               "with the groups' definitions, only to write what differs; nothing is shown",
 }

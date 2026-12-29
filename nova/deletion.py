@@ -24,6 +24,7 @@ import re
 
 from . import acting, hooks, reach as reachmod, schema, visibility
 from .db import utcnow
+from .people import is_member_type
 from .store import ASC, DESC
 
 
@@ -186,6 +187,8 @@ class DeletionMixin:
         if rec is None:
             return "It is not there."
         rt = self.type_for(self._type(rec["resourceType"]), rec)
+        if is_member_type(rt):
+            return _sentence(self.member_record_refusal(rt, "deleted"))
         if not self.may_delete(member, rt.id):
             return _sentence(self._who_words("delete", rt.data_class,
                                              f"deleting {schema.with_article(schema.mid_sentence(rt.label))}"))
@@ -208,7 +211,9 @@ class DeletionMixin:
         """Refuses, in words, to put aside a record its type has no state for: one that is released (now, or once), final or
         locked, one that closes a period, one below a package or a record that holds it as it is, one in a closed period, one that was signed, a limit on a file that is in
         force, one that still holds records, and one with work open on it."""
-        from .hub import Invalid
+        from .hub import Denied, Invalid
+        if is_member_type(rt):   # whichever way it is asked: the Delete list does not matter
+            raise Denied(self.member_record_refusal(rt, "deleted"))
         lc = rt.lifecycle or {}
         st = rt.state_of(rec) if lc else None
         if st is not None and (schema.sealed(rt, st) or st in (lc.get("locked") or []) or st == lc.get("in_use")

@@ -546,11 +546,13 @@ COLUMN_TYPES = ("string", "text", "number", "decimal", "boolean", "date", "datet
 MAX_ROWS = 1000
 RESERVED = {"resourceType", "id", "meta"}
 BY = ("anyone", "workflow")
-FIELD_BY = (*BY, "move")  # a field's: also the lifecycle move that asks for it (``by = "move"``)
+FIELD_BY = (*BY, "move", "account")  # a field's: also the lifecycle move that asks for it (``by = "move"``), and the account a
+# member's record is kept in step with (``by = "account"``: only a base type of the core's says it, ``nova/people.py``)
 OPS = ("create", "edit", "view")   # what a screen is shown for (a transition names its own screen)
 SCREEN_ID = re.compile(r"[a-z][a-z0-9-]*")
 BASE_DIR = Path(__file__).parent / "base"
 ROOT = "Record"  # every record type is a Record
+MEMBER_BASE = "OrganizationMember"  # the core base of the record kept for each member (``nova/people.py``)
 FIELD_PATH = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*")  # keys only: what a store can range over
 
 
@@ -816,7 +818,7 @@ KEYS = {
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
               "roles", "required_unless", "scale", "unit", "column", "min_rows", "max_rows", "from_file", "graph",
               "identifier", "agents", "people", "empty", "note", "key_code", "rank", "same", "default", "change_by",
-              "back", "row_key", "office", "attach", "accept"},
+              "back", "row_key", "office", "attach", "accept", "self_change"},
     "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "gone", "abandoned", "in_use",
                   "labels", "tones", "edit_by", "comment_by", "obsolete"},
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
@@ -840,7 +842,7 @@ KEYS = {
                 "request_inputs"},
 }
 FIELD_BOOLS = ("required", "list", "show", "advanced", "fact", "match", "live", "pin", "identifier", "agents",
-               "people", "note", "key_code", "rank", "row_key", "office", "attach")
+               "people", "note", "key_code", "rank", "row_key", "office", "attach", "self_change")
 # A key that is another table's word for what this one calls something else, and is nowhere near it in spelling: a
 # screen lists its ``fields``; a move ``asks`` for them.
 OTHER_WORD = {"transition": {"fields": "asks"}}
@@ -953,7 +955,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
         problems += [f"{where}: {k} is said of the table, not of a column" for k in
                      ("path", "list", "scheme", "pin", "column", "min_rows", "max_rows", "live", "fact",
                       "match", "advanced", "required_unless", "with", "from_file", "identifier", "key_code", "rank", "same",
-                      "default", "change_by", "back", "office", "attach", "accept")
+                      "default", "change_by", "back", "office", "attach", "accept", "self_change")
                      if k in raw]
     scale = raw.get("scale")
     if typ == "decimal":
@@ -1161,6 +1163,9 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
     if raw.get("note") is True and table is None and (by != "workflow" or raw.get("pin") is True
                                                       or "*" in str(raw.get("path") or "")):
         problems.append(_not_a_note(where))
+    if raw.get("self_change") is True and (typ == "member" or by != "anyone" or raw.get("change_by") is not None):
+        problems.append(f"{where}: self_change (the person a record is about may change the field themselves) is not for a "
+                        f"field that names a member, nor for one with by or change_by of its own")
     unless = raw.get("required_unless")
     if unless is not None:
         if raw.get("required") is not True:
@@ -1210,6 +1215,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
          "same": raw["same"].strip() if isinstance(raw.get("same"), str) and raw["same"].strip() else None,
          "empty": str(raw.get("empty") or "").strip() or None, "note": raw.get("note") is True,
          "form_default": raw["default"] if raw.get("default") is not None else None,
+         "self_change": raw.get("self_change") is True,
          "back": back.strip() if isinstance(back, str) and back.strip() else None,
          "change_by": ({"fields": list(raw["change_by"].get("fields") or []), "roles": list(raw["change_by"].get("roles") or [])}
                        if _change_by_shape(raw.get("change_by")) else None)}
@@ -1478,6 +1484,13 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
             fields.append(f)
             names.add(OWNER_FIELD)
             paths.add(f["path"])
+    if not base_ok:  # what only a member's record says (``nova/people.py``)
+        for raw in own.get("field") if isinstance(own.get("field"), list) else []:
+            if isinstance(raw, dict) and raw.get("by") == "account":
+                problems.append(f"field {raw.get('name')}: by 'account' is for Nova's own fields of a member's record")
+            if isinstance(raw, dict) and raw.get("self_change") is True and doc.get("extends") != MEMBER_BASE:
+                problems.append(f"field {raw.get('name')}: self_change is for a field of a member's record: the person it is "
+                                f"about may change it themselves")
     by_name = {f["name"]: f for f in fields}
     for f in fields:  # filled with a file's words: from one file, in an attachment field of this type
         src = by_name.get(f["from_file"]) if f["from_file"] else None
@@ -3504,7 +3517,7 @@ ADDED_KEYS = ("field", "check", "signature", "link", "unique", "screen")  # the 
 FIELD_STAYS = ("type", "path", "list", "data_class",   # (a field's ``scheme``: held in the field as ``data_class``)
                "by", "pin", "note", "rel", "with", "live", "scale", "unit",
                "required_unless", "columns", "from_file", "graph", "identifier", "people", "key_code", "rank", "same", "change_by",
-               "office")
+               "office", "self_change")
 
 
 def parse_all(sources: dict[str, str]) -> dict[str, RecordType]:

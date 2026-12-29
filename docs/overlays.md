@@ -377,6 +377,15 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   in the organization (never an agent); it is named in a list, never defined, and it may not be given any of the
   organization's own powers. A module names no groups, because groups are the organization's own choice. Nova's group
   record (`Group`) shows a group's members and its history, and people join a group on the people page.
+- **People.** Nova also keeps one record of the type `Member` for each person, agent and service, with the member's id. The
+  overlay never lists them and never writes one: Nova makes each with its account and changes it in the same step. The account
+  stays the truth for signing in, groups, access and switching off, so the record's name, email, kind, whether it is switched on
+  and an agent's sponsor are changed there and nowhere else. The job title, phone and manager are changed on the record by whoever
+  manages members; a field that says `"self_change": true` (the phone) also by the person it is about, who never changes who their
+  own manager is. No page, import, tool, workflow or own action makes, converts or deletes one, and none but a person changes one.
+  Everyone views them; Nova's agents do not, unless a group of theirs is on the View list of the scheme `access-members`. An
+  organization may add fields to the type (none of them `required`: Nova makes the record as someone signs in, knowing a name and an
+  email). An organization, or a module, that has a type called `Member` for something else keeps it, and no such records are kept.
 - **Schemes.** A scheme is a name for one set of five lists, each a list of group ids: **View, Create, Edit, Delete and Move**.
   Move is moving a record between its states. Delete is moving it into a state that is gone (no record is ever erased). View
   is also allowed to anyone who may create, edit, delete or move. A scheme is declared as `{"id", "name", "description",

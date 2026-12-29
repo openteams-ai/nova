@@ -13,7 +13,8 @@ import access_matrix as am
 ROOT = Path(__file__).resolve().parent.parent
 BEFORE = Path(__file__).parent / "access_before"
 # kinds of record, and the workflows watching a page adds, that came after the tables were made: not in them, and not a change
-NEWER = ("type:UserGroup:", "type:WatchedPage:", "exit:dms-page-changed/", "exit:dms-page-unreadable/",
+NEWER = ("type:UserGroup:", "type:Member:",   # #627: the members' records, which every person may view
+         "type:WatchedPage:", "exit:dms-page-changed/", "exit:dms-page-unreadable/",
          "type:SolicitationPage:", "workflow:dms-check-page-now:",   # #162: a solicitation's page, a kind of watched page, its watchers may check it now
          "workflow:dms-template-definitions:",   # #78: Refresh the field list, started by hand on a draft template
          "workflow:dms-leave-blank:", "workflow:dms-needed-after-all:")   # #476: a document of a package intentionally left blank
