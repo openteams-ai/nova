@@ -54,7 +54,8 @@ class UsedPages:
             return ""
         rows = "".join(f'<tr><th scope="row">{self.record_link(s)}</th>'
                        + "".join(f"<td>{self.record_link(spaces[s][k.type]) if k.type in spaces[s] else ''}</td>" for k in kinds) + "</tr>" for s in seen)
-        table = (f'<div class="tablewrap"><table><thead><tr><th scope="col">Space</th>{"".join(f"<th scope=col>{e(k.label)}</th>" for k in kinds)}'
+        what = ", ".join(dict.fromkeys(self.hub.record_type(s.partition("/")[0]).label for s in seen))
+        table = (f'<div class="tablewrap"><table><thead><tr><th scope="col">{e(what)}</th>{"".join(f"<th scope=col>{e(k.label)}</th>" for k in kinds)}'
                  f'</tr></thead><tbody>{rows}</tbody></table></div>') if rows else ""
         more = f'<p class="muted">{"And " if seen else ""}{schema.counted(hidden, "space")} you may not open.</p>' if hidden else ""
         return (f'<section class="children contents setup-spaces" aria-labelledby="set-up-h"><h2 id="set-up-h">Spaces and what they are set up by '
