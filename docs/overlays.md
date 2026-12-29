@@ -485,7 +485,8 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
 
 (`Hub.allowed(member, action, target)` in `nova/hub.py` is the one checker: `("type", rtype)` for view, create, edit, delete and
 move, `("workflow", id)` for start, `("exit", workflow, edge)` and `("org",)` for the organization's powers. `may_read`,
-`may_write`, `may_create` and `require_writer` ask it.)
+`may_write`, `may_create` and `require_writer` ask it. About a record that is there, ask `Hub.may(member, action, record)`
+instead: the record's own lists, and whether it is in their reach; asked of a type, these say only that there is somewhere they may.)
 
 **An older overlay.** One that still says `roles`, `data_classes`, `grants`, `role_words`, `members[].roles`, a type's or a
 field's `data_class`, a workflow's `trigger.starters` or a work's `role` is refused where it is read, with a message that names

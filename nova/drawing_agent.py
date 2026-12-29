@@ -115,7 +115,7 @@ def kinds(hub, member: dict, rec: dict) -> list[str]:
     for t in hub.concrete([pictures.PICTURE]):
         kind = hub.record_type(t)
         try:
-            if (kind.owner and any(rt.is_a(x) for x in kind.owner["target"]) and hub.may_create(member, t)
+            if (kind.owner and any(rt.is_a(x) for x in kind.owner["target"]) and hub.may_create(member, t, rec)
                     and not places.not_offered(kind, f"{rt.id}/{rec['id']}")):
                 out.append(t)
         except HubError:   # a type retired meanwhile

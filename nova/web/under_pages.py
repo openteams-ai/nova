@@ -86,7 +86,7 @@ class UnderPages:
             krt = hub.record_type(t)
             if t not in types and t not in drawn and self._owned_in(krt, rec) and schema.written_by(krt, krt.field(krt.owner["field"])) == "anyone":
                 types[t] = krt.owner["field"]
-        return {t: types[t] for t in sorted((t for t in types if not hub.record_type(t).abstract and self._may_create(me, t)
+        return {t: types[t] for t in sorted((t for t in types if not hub.record_type(t).abstract and self._may_create(me, t, rec)
                                              and self.offered_in(hub.record_type(t), rec)),
                                             key=lambda t: (first.index(t) if t in first else len(first), hub.record_type(t).label))}
 
@@ -167,11 +167,11 @@ class UnderPages:
                 + f'</tr></thead><tbody role="rowgroup"{slot}>{"".join(out)}</tbody></table></div>')
 
     def _put_in_order(self, me, recs: list[dict]) -> set[str]:
-        """Those of the records right under it that the reader may put in order: of a type they may edit, and not held as they are by a
+        """Those of the records right under it that the reader may put in order: those they may edit, and not held as they are by a
         package. None when there is only one. (``Hub.place`` asks the rest, and says why not.)"""
         hub = self.hub
-        may = {t: hub.may_write(me, t) for t in {r["resourceType"] for r in recs}}
-        return {_ref(r) for r in recs if may[r["resourceType"]] and hub.package_lock(r) is None} if len(recs) > 1 else set()
+        may = hub.those(me, "edit", recs, reach=self.reach_of(me)) if len(recs) > 1 else set()
+        return {_ref(r) for r in recs if _ref(r) in may and hub.package_lock(r) is None}
 
     def _under_cells(self, me, r: dict, kept: dict | None, stop: str | None, back: str) -> dict[str, str]:
         """A record's status as its page says it, who has it and when it is due: the last two for a record there is work in, and

@@ -130,9 +130,9 @@ class MovesMixin:
         elif to in ((rt.lifecycle or {}).get("gone") or ()):
             # putting a record aside is deleting it: the Delete list's (and, below, the move's own ``only_by``), whether or not
             # who asks is on the Move list
-            if not self.may_on(actor, rt, rec, "delete"):
+            if not self.listed(actor, "delete", rec):
                 return self._who_words("delete", rt.data_class, f"putting {schema.with_article(label)} aside")
-        elif not self.may_on(actor, rt, rec, "move"):
+        elif not self.listed(actor, "move", rec):
             return self._who_words("move", rt.data_class, f"moving {schema.with_article(label)}")
         why = (self.only_by_refusal(actor, rt, t, rec) if actor.get("kind") != "automation" else None) or self.setup_record_refusal(actor, rt, ref, t)
         if why:
@@ -466,7 +466,7 @@ class MovesMixin:
         rt = self._type(rtype)
         if not rt.lifecycle:
             raise Invalid(f"{schema.with_article(schema.mid_sentence(rt.label))} has no states to move through")
-        self.require_allowed(actor, "view", ("scheme", rt.data_class), f"read {self.records_words(rtype)}")
+        self.require_listed(actor, "view", ref, f"read {self.records_words(rtype)}")
         values = dict(values or {})
         with self.db:
             rec = self.records.read(rtype, rid)
@@ -1035,7 +1035,7 @@ class MovesMixin:
         tells the same history nested by stage (``Hub.record_journey``)."""
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
-        self.require_allowed(viewer, "view", ("type", rtype), f"read {self.records_words(rtype)}")
+        self.require_listed(viewer, "view", ref, f"read {self.records_words(rtype)}")
         view = visibility.Viewer(self, viewer)
         names: dict = {}
         who = lambda mid: self._who(names, mid)

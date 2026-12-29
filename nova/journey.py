@@ -160,7 +160,7 @@ class JourneyMixin:
         "server", "tool", "at", "version": None} | None}``; each document as it was in the version read."""
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
-        self.require_allowed(viewer, "view", ("type", rtype), f"read {self.records_words(rtype)}")
+        self.require_listed(viewer, "view", ref, f"read {self.records_words(rtype)}")
         self.require_reach(viewer, ref)
         return _Journey(self, viewer, self.type_at(rt, ref), ref).build()
 

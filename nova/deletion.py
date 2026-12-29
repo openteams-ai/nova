@@ -194,7 +194,7 @@ class DeletionMixin:
         rt = self.type_for(self._type(rec["resourceType"]), rec)
         if why := self.kept_record_refusal(rt, "deleted"):
             return _sentence(why)
-        if not self.may_on(member, rt, rec, "delete") and not is_view_type(rt):   # (a view: ``_check_deletable`` says why)
+        if not is_view_type(rt) and not self.listed(member, "delete", rec):   # (a view: ``_check_deletable`` says why)
             return _sentence(self._who_words("delete", rt.data_class,
                                              f"deleting {schema.with_article(schema.mid_sentence(rt.label))}"))
         if self.is_gone(rec, rt):
@@ -273,7 +273,7 @@ class DeletionMixin:
         if kept := self.kept_record_refusal(rt, "deleted"):   # the same for everybody, so said before who may delete
             raise Denied(kept)
         if not is_view_type(rt):   # (a view's own answer is asked once it is read: its space, or the lists)
-            self.require_writer(member, rt, f"delete {self.records_words(rtype)}", action="delete")
+            self.require_writer(member, ref, f"delete {self.records_words(rtype)}", action="delete")
         rec = self.read_record(member, ref, raw=True)
         rt = self.type_for(rt, rec)
         if self.is_gone(rec, rt):

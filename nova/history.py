@@ -270,7 +270,7 @@ class HistoryMixin:
         The record is noted as viewed, once."""
         rtype, _, rid = ref.partition("/")
         rt = self.type_at(self._type(rtype), ref)
-        self.require_allowed(viewer, "view", ("type", rtype), f"read {self.records_words(rtype)}")
+        self.require_listed(viewer, "view", ref, f"read {self.records_words(rtype)}")
         self.require_reach(viewer, ref)
         rows: list[dict] = []
         with self.db.reads_once(), self.definitions_read_once():  # the definitions, lists and members it reads over and over are read once

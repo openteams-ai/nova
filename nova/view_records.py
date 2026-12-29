@@ -22,6 +22,7 @@ from . import defaults, definitions, pictures, remarks, schema, type_changes, vi
 from . import views as viewmod
 from .authz import SCHEME_RELATIONS
 from .db import utcnow
+from .permissions import about
 from .schema import VIEW_BASE
 from .shipped import NOVA, canonical
 from .store import ASC, DESC
@@ -373,25 +374,20 @@ class ViewRecordsMixin:
         an organization whose policy owners are named by person begins with it empty: until it names somebody, a policy owner may."""
         tid = self.view_type()
         if tid and self.authz.read(obj=f"scheme:{self.class_of(tid)}", relation=SCHEME_RELATIONS[action]):
-            return self._by_lists(member, tid, action)
+            return all(s.ok for s in self.type_lists(member, action, tid))
         return self.is_policy_owner(member)
 
-    def _by_lists(self, member: dict, tid: str, action: str) -> bool:
-        return {"create": self.may_create, "edit": self.may_write, "delete": self.may_delete, "move": self.may_move}[action](member, tid)
-
-    def may_on(self, member: dict, rt, rec: dict, action: str = "edit") -> bool:
-        """Whether a member may ``action`` (create, edit, delete, move) this record, as far as who they are goes: by the lists of its
-        type, and for a view by :meth:`view_change_refusal`, which its space answers when it has one."""
-        if is_view_type(rt):
-            return self.view_change_refusal(member, schema.ref_of(rec.get("space")), action) is None
-        return self._by_lists(member, rt.id, action)
-
-    def may_on_some(self, member: dict, rtype: str, action: str = "edit") -> bool:
-        """Whether there may be records of the type that a member may ``action``: what a list of tools or a New asks. By the type's lists,
-        and for views also when there is a type of space they may edit; each record is asked for itself (:meth:`may_on`)."""
-        if rtype != self.view_type():
-            return self._by_lists(member, rtype, action)
-        return self.view_change_refusal(member, None, action) is None or self._may_edit_spaces(member)
+    def may_change_view(self, member: dict, action: str, where=None) -> bool:
+        """What ``Hub.may`` asks of a view in place of its type's lists: :meth:`view_change_refusal`, for a view (or its ``Type/id``), or
+        for a new one in a space. ``where`` None: whether there is any they may ``action``, one of the organization's or of a space."""
+        if where is None:
+            return self.view_change_refusal(member, None, action) is None or self._may_edit_spaces(member)
+        t, rec = about(where)
+        if t == self.view_type():
+            space = schema.ref_of(((self.records.read(*rec.split("/", 1)) if isinstance(rec, str) else rec) or {}).get("space"))
+        else:
+            space = rec if isinstance(rec, str) else f"{t}/{rec['id']}"
+        return self.view_change_refusal(member, space, action) is None
 
     def _may_edit_spaces(self, member: dict) -> bool:
         """Whether there is a type of space a member may edit: one of its records may still not be theirs."""

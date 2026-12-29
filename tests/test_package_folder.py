@@ -12,7 +12,7 @@ import tomllib
 
 import pytest
 
-from conftest import M, item_for, set_access, snapshot_hub
+from conftest import M, item_for, off_the_list, set_access, snapshot_hub
 from nova import schema
 from nova.hub import Denied, Invalid
 from nova.schema import DefinitionError
@@ -612,10 +612,9 @@ def test_who_may_not_open_the_package_is_told_a_package_it_is_in_and_no_more(yar
         return got
     name = h.key_of(ref(b)) or "Annual file"
     assert not [n for n, w in said().items() if name not in w]
-    may = h.may_read
-    shut = lambda m, t: may(m, t) and t not in ("Binder", "Crate")   # noqa: E731
-    monkeypatch.setattr(h, "may_read", shut)
-    others = said()
+    with monkeypatch.context() as closed:
+        off_the_list(h, closed, ("Binder", "Crate"))
+        others = said()
     assert not [(n, x) for n, w in others.items() for x in (name, "Annual file", "BND", "Binder", "binder", "drafting") if x in w], others
     words = {"a package below it": "a crate is not made below a package it is in: a package holds records, never another package",
              "move it by hand": "it is moved by the workflow of a package it is in, not by a person",
@@ -624,10 +623,9 @@ def test_who_may_not_open_the_package_is_told_a_package_it_is_in_and_no_more(yar
              "make one in another state": "it is moved by the workflow of a package it is in, not by a person",
              "one with work open": "): it is moved there when that is done", "a folder with work open in it": "). It is moved there when that is done"}
     assert not {n: w for n, w in others.items() if words[n] not in w}
-    monkeypatch.setattr(h, "may_read", may)
     h.engine.stop(una, filling["id"], "set aside", None)
     release(h, b)
-    monkeypatch.setattr(h, "may_read", shut)
+    off_the_list(h, monkeypatch, ("Binder", "Crate"))
     with pytest.raises(Invalid) as no:
         leaf(h, sec, "New")
     assert str(no.value).startswith("A package it is in takes nothing new.")
@@ -1016,6 +1014,8 @@ def test_the_space_tree_marks_a_locked_package_and_what_it_governs(yard):
         def open_to_add(rt, rec, **kw): return True
         @staticmethod
         def stop_lozenges(me, recs): return {}
+        @staticmethod
+        def reach_of(me): return h.reach(me)
 
     def drawn():
         return outline.outline_html(Pages, una, h.outline(una, "Shelf"), "Shelf")

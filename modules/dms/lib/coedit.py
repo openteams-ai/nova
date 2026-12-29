@@ -620,9 +620,9 @@ class Coedit:
             if not w.may_edit(writer, rec, fld, name=att.get("name") or "", ctype=att.get("contentType") or ""):
                 refuse(f"{writer['name']} may not edit this document, so {asks} cannot ask an agent to")
             # the agent itself: it reads the record, may change it where the scheme lets it, and is let in the draft
-            hub.require_allowed(agent, "view", ("type", rtype), "read this record")
+            hub.require_listed(agent, "view", ref, "read this record")
             hub.read_record(agent, ref)
-            if not hub.allowed(agent, "edit", ("type", rtype)):
+            if not hub.may(agent, "edit", ref, by_hand=False):
                 refuse(f"{agent['name']} may not change {hub.records_words(rtype)}, so it cannot edit this document")
             from nova.mentions import mentions_of
             mentions_of(hub)._reach_checks(agent, ref)
@@ -1083,9 +1083,9 @@ class Coedit:
                 raise EditRefused("the revision in force takes no reply")
             if not w.may_reply(writer, rec, fld, name=att.get("name") or "", ctype=att.get("contentType") or ""):
                 raise EditRefused(f"{writer['name']} may not comment in this document now, so it takes no reply")
-            hub.require_allowed(agent, "view", ("type", rtype), "read this record")
+            hub.require_listed(agent, "view", ref, "read this record")
             hub.read_record(agent, ref)
-            hub.require_allowed(agent, "edit", ("type", rtype), f"reply in a comment of {hub.records_words(rtype)}")
+            hub.require_listed(agent, "edit", ref, f"reply in a comment of {hub.records_words(rtype)}")
             from nova.mentions import mentions_of
             mentions_of(hub)._reach_checks(agent, ref)
         except EditRefused:

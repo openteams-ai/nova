@@ -221,7 +221,7 @@ class Wopi:
             writer = None
         if not writer or writer.get("kind") != "person" or writer.get("status") != "active":
             raise Denied("the person whose comment asked for this edit is no longer here to ask it")
-        self.hub.require_allowed(member, "view", ("type", sess["ref"].split("/", 1)[0]), "read this record")
+        self.hub.require_listed(member, "view", sess["ref"], "read this record")
         from nova.mentions import mentions_of
         mentions_of(self.hub)._reach_checks(member, sess["ref"])
         return writer, row.get("run")
@@ -350,7 +350,7 @@ class Wopi:
         file's ``name`` and ``ctype`` say whether its kind can be compared): what they save is kept as comments only."""
         if self.may_comment(member, rec, field, name=name, ctype=ctype):
             return True
-        return (member.get("status") == "active" and self.hub.may_write(member, rec["resourceType"])
+        return (member.get("status") == "active" and bool(self.hub.may(member, "edit", rec))
                 and bool(self._field(rec["resourceType"], field).get("office")) and not self.locked(rec)
                 and not self.edit_by_refusal(member, rec))
 
@@ -471,7 +471,7 @@ class Wopi:
             hub.track.append(member, "file.commented", ref, data={"field": sess["field"], "blob": work, "was": sess["base"]})
         else:
             authors = [a for a in dict.fromkeys([*(sess.get("joined") or []), *(sess.get("editors") or []), member["id"]])
-                       if a == member["id"] or self._may_still_write(a, rtype)]
+                       if a == member["id"] or self._may_still_write(a, ref)]
             names = [self._name(m) for m in authors]
             rec = hub.update_record(member, ref, {path: value}, comment=EDITED_BY + ", ".join(names), authors=authors,
                                     _files=(work,), expected_version=expected, run_id=run_id)
@@ -664,12 +664,12 @@ class Wopi:
                 return m
         return fallback
 
-    def _may_still_write(self, mid: str, rtype: str) -> bool:
+    def _may_still_write(self, mid: str, ref: str) -> bool:
         try:
             m = self.hub.member(mid)
         except HubError:
             return False
-        return m.get("status") == "active" and self.hub.may_write(m, rtype)
+        return m.get("status") == "active" and self.hub.listed(m, "edit", ref)
 
     def _join(self, sess: dict, mid: str) -> None:
         """This member has the document open to edit. A sitting that ended without saying so (its lock ran out, and
@@ -731,7 +731,7 @@ class Wopi:
             a = self._named(rec, field, name)
             if not a or not parent:
                 return {"where": "record", "why": "the record does not hold that file now"}
-            why = self._never_replies(agent, ref.split("/", 1)[0], a)
+            why = self._never_replies(agent, ref, a)
             if why:  # not now, and not when the file is closed: said on the record at once, never held
                 return {"where": "record", "why": why}
             sess = self.db.find_one({"ref": ref, "field": field, "base": a["blob"], "in_force": {"$ne": True}})
@@ -748,13 +748,13 @@ class Wopi:
             why = str(exc)
         return {"where": "record", "why": why} if why else {"where": "file", "id": reply["_id"]}
 
-    def _never_replies(self, agent: dict, rtype: str, a: dict) -> str:
+    def _never_replies(self, agent: dict, ref: str, a: dict) -> str:
         """Why ``agent``'s answer goes into this file neither while it is open nor when it is closed ('' when it may): a file
-        whose comments hold no reply, or an agent that may not change records of this type (a web agent the pack lets comment
+        whose comments hold no reply, or an agent that may not change the record (a web agent the pack lets comment
         holds no write: its reply is let through on its own, ``_replying``)."""
         if lib.collabora.extension(a.get("name") or "", a.get("contentType") or "") not in lib.filecomments.LINK_KINDS:
             return NO_THREADS
-        if not (self.hub.is_web_agent(agent) or self.hub.allowed(agent, "edit", ("type", rtype))):
+        if not (self.hub.is_web_agent(agent) or self.hub.may(agent, "edit", ref, by_hand=False)):
             return f"{agent['name']} may read the document but not change it"
         return ""
 
@@ -791,7 +791,7 @@ class Wopi:
             a = self._named(rec, field, reply["name"])
             if not a:
                 return "the record does not hold that file now"
-            why = self._never_replies(agent, rtype, a)
+            why = self._never_replies(agent, ref, a)
             if why:
                 return why
             ext = lib.collabora.extension(a.get("name") or reply["name"], a.get("contentType") or "")
@@ -1126,7 +1126,7 @@ class Wopi:
                 acting, rec, sess["field"], name=sess["name"], ctype=sess.get("contentType") or "")
                 or (asked and self.comment_state(rec)))
         if refused:
-            if sess.get("past") is None and self.locked(rec) and self.hub.may_write(acting, rec["resourceType"]) \
+            if sess.get("past") is None and self.locked(rec) and self.hub.may(acting, "edit", rec) \
                     and not self.edit_by_refusal(acting, rec) \
                     and len(body) <= self.hub.MAX_FILE:   # the record locked while they were typing: the text they sent is kept
                 self._keep(member, sess, body, "the record was locked when this was saved", run_id)

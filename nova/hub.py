@@ -90,6 +90,7 @@ from .drawings import DRAWINGS_OPEN
 from . import setup_flow, specifications
 from .groups import GROUPS_SEEN, GroupsMixin
 from .people import MEMBER_TYPE, MEMBERS_SEEN, PeopleMixin, is_member_type
+from .permissions import PermissionsMixin
 from .setup_flow import SetupFlowMixin
 from .setup_space import SETUP_REF, SETUP_SEEN, SETUP_TYPE, SetupSpaceMixin, is_setup_type
 from .definition_drafts import DefinitionDraftsMixin
@@ -398,7 +399,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
           RetypeMixin, HandOverMixin, TypeHandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, ViewRecordsMixin, ViewFilesMixin, AccessEditMixin,
           DeletionMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, PullBackMixin, AssigneesMixin, AgentDraftsMixin, ReportersMixin, UnderMixin, SpaceListsMixin, ShippedRecordsMixin,
           upgrades.UpgradesMixin, PackageHistoryMixin, SetupSpaceMixin, DefinitionRecordsMixin, DefinitionDraftsMixin, BackToDefaultMixin, WhereUsedMixin,
-          SetupFlowMixin):
+          SetupFlowMixin, PermissionsMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None, database: Store | None = None):
@@ -2158,8 +2159,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           f"and {', '.join(new.state_label(x) for x in new.states()) or 'none'}): a record does not "
                           f"change between them")
         if member.get("kind") != "automation":
-            self.require_writer(member, old, f"change {self.records_words(old_type)}")
-            self.require_writer(member, new, f"write {self.records_words(rtype)}")
+            self.require_writer(member, ref, f"change {self.records_words(old_type)}")
+            self.require_writer(member, rtype, f"write {self.records_words(rtype)}", at=ref)   # as another kind, where it is kept
         with self.db:
             before = self.records.read(old_type, rid)
             if not before:
@@ -7149,56 +7150,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rt = self.record_type_for_reading(rtype)
         return rt.data_class if rt else None
 
-    def may_read(self, member: dict, rtype: str) -> bool:
-        return self.allowed(member, "view", ("type", rtype))
-
-    def may_write(self, member: dict, rtype: str) -> bool:
-        return self.allowed(member, "edit", ("type", rtype)) and self.writes_directly(member) \
-            and not self._nova_writes(self.record_type(rtype))
-
-    def may_create(self, member: dict, rtype: str) -> bool:
-        """Whether the member may make a record of the type by hand, so a page offers New for it and MCP a create
-        tool: they may write it, and it (or, for an abstract type, one of the types under it) is not one only a
-        workflow makes (``schema.made_only_by_workflow``: its check refuses every record a person could give)."""
-        if not (self.allowed(member, "create", ("type", rtype)) and self.writes_directly(member)):
-            return False
-        rt = self._type(rtype)
-        kinds = (self.concrete([rtype]) if rt.abstract else []) or [rtype]
-        return any(not schema.made_only_by_workflow(self.record_type(t) or rt) and not self.kept_record_refusal(self.record_type(t))
-                   for t in kinds)
-
-    def may_move(self, member: dict, rtype: str) -> bool:
-        """Whether the member may move records of the type between states by hand: the scheme's Move list. Never a member's
-        record: it has no states. Nor a definition's: its versions move it."""
-        return self.allowed(member, "move", ("type", rtype)) and self.writes_directly(member) \
-            and not self.kept_record_refusal(self.record_type(rtype))
-
-    def may_delete(self, member: dict, rtype: str) -> bool:
-        """Whether the member may delete records of the type (``delete_record``; a move into a ``gone`` state is one): the
-        Delete list. Never a member's or a definition's record: it stays, whatever became of the account or the definition."""
-        return self.allowed(member, "delete", ("type", rtype)) and self.writes_directly(member) \
-            and not self.kept_record_refusal(self.record_type(rtype))
-
-    @staticmethod
-    def writes_directly(member: dict) -> bool:
-        """Whether the member may change records by hand (a page, the API, a tool), given the write grant. People and
-        services may. An agent may only if its approved profile says so (``direct_writes``, off unless a second
-        policy owner approved it): what bounds an agent (its skills, its highest risk, the sponsor's hold, who else
-        must check its work) is checked on the work it is given, so a write outside any work would have none of it.
-        An agent's answer to a step is written by the workflow."""
-        return member.get("kind") != "agent" or bool((member.get("profile") or {}).get("direct_writes"))
-
-    def require_writer(self, member: dict, rt, what: str, *, run_id: str | None = None, action: str = "edit") -> None:
-        """The scheme's Edit list (``action``: Move, for a move of the record between states) and, for a write outside
-        any run, ``writes_directly``."""
-        self.require_allowed(member, action, ("scheme", rt.data_class), what)
-        if run_id is None and not self.writes_directly(member):
-            self.db.surviving(lambda: self.track.append(member, "access.denied", f"scheme:{rt.data_class}",
-                                                        data={"relation": "editor", "what": what,
-                                                              "why": "an agent without direct writes"}))
-            raise Denied(f"{member['name']} may not {what}: an agent changes records through the work it is given, "
-                         f"not directly (its profile does not allow direct writes)")
-
     def read_record(self, member: dict, ref: str, *, raw: bool = False, stored: bool = False) -> dict:
         """The record as the member may see it: without the fields of a data class they may not read (``raw``: the
         whole record, for what is computed over it and never shown, like a signature's hash). A record being revised
@@ -7207,7 +7158,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (the page that draws the draft beside the revision in force, a move, a signature) and shows the draft's
         words to no one who may not see them."""
         rtype, rid = ref.split("/", 1)
-        self.require_allowed(member, "view", ("type", rtype), f"read {self.records_words(rtype)}")
+        self.require_listed(member, "view", ref, f"read {self.records_words(rtype)}")
         rec = self.records.read(rtype, rid)
         if not rec:
             raise NotFound(f"there is no {ref}")
@@ -7224,10 +7175,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         own automation sees all of it."""
         if member is None or member.get("kind") == "automation":
             return True
-        rtype, _, rid = ref.partition("/")
-        if rtype == self.view_type():
-            return self.may_on(member, self.record_type(rtype), self.records.read(rtype, rid) or {}) or self.holds_work_on(member, ref)
-        return self.may_write(member, rtype) or self.holds_work_on(member, ref)
+        return bool(self.may(member, "edit", ref)) or self.holds_work_on(member, ref)
 
     def _holds_step_on(self, member: dict, ref: str, steps: list[str]) -> bool:
         """Whether open work of one of these steps of a run walking the record is the member's: given to them, or claimed by
@@ -7298,17 +7246,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if member is None or member.get("kind") == "automation":
             return {}
         revised: dict[str, dict | None] = {}   # by type: its lifecycle, where the member may be kept from a draft of it
-        views = self.view_type()   # (who changes a view is asked of each: its space, or the lists)
         held = []
         for rec in recs:
             t = (rec or {}).get("resourceType") or ""
             if t not in revised:
                 rt = self.record_type_for_reading(t) if t else None
                 lc = rt.lifecycle if rt else None
-                revised[t] = lc if lc and lc.get("in_use") and lc.get("revising") and (t == views or not self.may_write(member, t)) else None
-            if revised[t] and schema.first(rec, revised[t]["path"]) in revised[t]["revising"] and not (
-                    t == views and self.may_on(member, self.record_type(t), rec)):
+                revised[t] = lc if lc and lc.get("in_use") and lc.get("revising") else None
+            if revised[t] and schema.first(rec, revised[t]["path"]) in revised[t]["revising"]:
                 held.append(rec)
+        writes = self.those(member, "edit", held) if held else ()
+        held = [rec for rec in held if f"{rec['resourceType']}/{rec['id']}" not in writes]
         return {ref: row for ref, row in self.in_force_rows(held).items() if not self.holds_work_on(member, ref)} if held else {}
 
     def faces(self, member: dict | None, kin) -> dict[str, dict]:
@@ -7875,7 +7823,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         the member does this in (as for :meth:`update_record`): an agent asked in a comment to edit a file keeps its save."""
         rt = self._type(rtype)
         if member.get("kind") != "automation" and not _commenting:
-            self.require_writer(member, rt, f"attach files to {self.records_words(rtype)}", run_id=run_id)
+            self.require_writer(member, rtype, f"attach files to {self.records_words(rtype)}", run_id=run_id)   # (for any record of it: named by the write)
         if not data:
             raise Invalid("the file is empty")
         if len(data) > self.MAX_FILE:
@@ -7899,7 +7847,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         part (``nova/agent_reads.py``). ``within``: the bytes stay in Nova, and what the member is given of them is the caller's to
         see to."""
         rtype, _, rid = ref.partition("/")
-        self.require_allowed(member, "view", ("type", rtype), f"read {self.records_words(rtype)}")
+        self.require_listed(member, "view", ref, f"read {self.records_words(rtype)}")
         self.require_reach(member, ref)  # before the file is looked up: out of reach is refused as the record is
         if self.kept_from_files(member):
             self.track.append(member, "access.denied", ref, data={
@@ -7979,7 +7927,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         file from them."""
         rtype, _, rid = ref.partition("/")
         dc = self.class_or_none(rtype)
-        if not rid or dc is None or not self.allowed(member, "view", ("scheme", dc)) \
+        if not rid or dc is None or not self.listed(member, "view", ref) \
                 or (not but_model and self.kept_from_files(member)) or self.reach(member).keeps_from(ref):
             return False
         cur = self.records.read(rtype, rid)
@@ -8105,7 +8053,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def record_history(self, member: dict, ref: str) -> list[dict]:
         rtype, rid = ref.split("/", 1)
-        self.require_allowed(member, "view", ("type", rtype), f"read {self.records_words(rtype)}")
+        self.require_listed(member, "view", ref, f"read {self.records_words(rtype)}")
         self.require_reach(member, ref)
         self.note_view(member, ref, how="history")
         rows = self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", DESC)])
@@ -8483,7 +8431,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         out: dict[str, list[str]] = {}
         for r in self.db.links.find({"from_ref": ref, "hand": True}, sort=[("rel", ASC), ("to_ref", ASC)]):
             rt = self.record_type(r["to_ref"].split("/")[0])
-            if rt and self.allowed(member, "view", ("scheme", rt.data_class)):
+            if rt and self.listed(member, "view", r["to_ref"]):
                 out.setdefault(r["rel"], []).append(r["to_ref"])
         return out
 
@@ -8501,8 +8449,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _hand_link(self, member, ref, rel, to, make, cause, run_id) -> dict:
         rtype, rid = ref.split("/", 1)
         rt = self._type(rtype)
-        if member.get("kind") != "automation" and not is_view_type(rt):
-            self.require_writer(member, rt, f"link {self.records_words(rtype)}", run_id=run_id)
+        if member.get("kind") != "automation" and not is_view_type(rt):   # (a view's own answer: ``_check_view_write``)
+            self.require_writer(member, ref, f"link {self.records_words(rtype)}", run_id=run_id)
         # both ends are in the member's reach, and one that is missing is refused as one out of reach is: a link
         # or an unlink must not tell which records exist (nor what is linked to them)
         rec = self.reached_record(member, ref, f"{'link' if make else 'unlink'} this {self._label_of(rtype)}")
@@ -8526,7 +8474,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not rec:
                 raise NotFound(f"there is no {ref}")
             if make:
-                self.require_allowed(member, "view", ("scheme", trt.data_class), f"read {ttype} records") \
+                self.require_listed(member, "view", to, f"read {ttype} records") \
                     if member.get("kind") != "automation" else None
                 target = self.records.read(ttype, tid)
                 if not target:
@@ -8575,10 +8523,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ``rec``: the record as it is stored, when the caller has read it."""
         rtype, _, rid = ref.partition("/")
         rt = self.record_type(rtype)
-        if rt is None or not self.may_on_some(member, rtype):
-            return False
-        rec = rec or self.records.read(rtype, rid)
-        if not rec or not self.may_on(member, rt, rec):
+        rec = (rec or self.records.read(rtype, rid)) if rt is not None else None
+        if not rec or not self.may(member, "edit", rec):
             return False
         try:
             self._link_frozen(rt, rec, member, None)
@@ -8614,7 +8560,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rt = self.record_type(t)
             if t == self.view_type() and r["rel"] == "space":
                 continue
-            if rt and r["from_ref"] not in gone and self.allowed(member, "view", ("scheme", rt.data_class)) and not reach.keeps_from(r["from_ref"]):
+            if rt and r["from_ref"] not in gone and self.may(member, "view", r["from_ref"], reach=reach):
                 out.append({"rel": r["rel"], "ref": r["from_ref"], "hand": bool(r.get("hand"))})
         return out
 
@@ -10360,7 +10306,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._check_view_write(member, rt, None, data)   # a view: its space, or the lists
         data = self._view_named(rt, data)
         if member.get("kind") != "automation" and not is_view_type(rt):
-            self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id)
+            self.require_writer(member, rtype, f"write {self.records_words(rtype)}", run_id=run_id)
         data = schema.exact(rt, dict(data))  # its decimals exact, at their places
         if member.get("kind") == "person" and run_id is None and not imported and not authors:
             kf = rt.base_field("keeper")  # a keeper left empty, where the type says it starts as whoever makes the record
@@ -10735,7 +10681,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if why is None and by_hand:
             why = self.only_by_refusal(member, rt, t, before)
         if why is None and new in (rt.lifecycle.get("gone") or []) and signature is None and run_id is None \
-                and member.get("kind") != "automation" and not self.may_on(member, rt, before, "delete"):
+                and member.get("kind") != "automation" and not self.listed(member, "delete", before):
             # put aside: the Delete list's, whichever way the move is written (its page, the API, a tool)
             why = self._who_words("delete", rt.data_class, f"putting {schema.with_article(schema.mid_sentence(rt.label))} aside")
         if why is None and signature is None and acting.reads_as_model(member) \
@@ -10851,10 +10797,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not self.web_file_reply(member, "record.updated", ref):
                 raise Denied(web_access.barred_words(member, "change a file", self.answer_only_why(member)))
         elif _reply:  # an agent is let change what its grant says; it writes no record directly, and this is a comment
-            self.require_allowed(member, "edit", ("type", rtype), f"reply in a comment of {self.records_words(rtype)}")
+            self.require_listed(member, "edit", ref, f"reply in a comment of {self.records_words(rtype)}")
         if member.get("kind") != "automation" and _signature is None and _commented is None and not is_member_type(rt) \
                 and not is_view_type(rt):   # (a member's record and a view's are asked for below, as themselves)
-            self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id or (_screen[1] if _screen else None),
+            self.require_writer(member, ref, f"write {self.records_words(rtype)}", run_id=run_id or (_screen[1] if _screen else None),
                                 action=self._move_list(rt, data) if _moved else "edit")   # a move of the record is the Move list's
         if self._nova_writes(rt):   # whoever writes, a workflow too (nova/definition_records.py)
             raise Denied(self.kept_record_refusal(rt, "changed"))
@@ -10997,7 +10943,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 clashes = self._check_clashes(rt, after, member, over)
             if authors:
                 for a in authors:
-                    if a != member.get("id") and not self.may_write(self.member(a), rtype):
+                    if a != member.get("id") and not self.listed(self.member(a), "edit", before):
                         raise Denied(f"{a} may not write {self.records_words(rtype)}")
             if ((locked or self._by_workflow(member, run_id) and not (comment and comment.strip()))
                     and not moved and _signature is None and not named and not clashes
@@ -11175,7 +11121,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                      f"owns it, so it is not moved to a place")
         if fixed and not (above or below):
             raise Invalid(fixed)
-        self.require_writer(member, rt, f"move {self.records_words(rtype)} to another place")
+        self.require_writer(member, ref, f"move {self.records_words(rtype)} to another place")
         target = self.resolve_ref(to) or to
         with self.db:
             before = self.records.read(rtype, rid)
@@ -11280,7 +11226,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ref = self.resolve_ref(ref) or ref  # named by a type above its own (a list of the family): the record's own
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
-        if not self.may_write(member, rtype):
+        if not self.listed(member, "edit", ref):
             raise Denied(f"{member['name']} may not edit {schema.mid_sentence(rt.label)} records, and putting one in a place is "
                          f"editing it")
         rf = rt.field(rank) if rank else schema.rank_field(rt)
@@ -11938,10 +11884,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if is_member_type(rt):   # by whom each field is for, not by the type's Edit list (``people.py``)
             if not self.may_change_members(member, ref):
                 return "a member's record is changed by whoever manages members"
-        elif is_view_type(rt):   # its space, or the lists: whoever the one question about a view says (``view_records.py``)
-            if why := self.view_change_refusal(member, schema.ref_of(rec.get("space"))):
-                return why
-        elif rt.abstract or not self.allowed(member, "edit", ("type", rt.id)) or not (given or self.writes_directly(member)):
+        elif rt.abstract or not self.listed(member, "edit", rec, by_hand=not given):
             return f"{member['name']} may not write {self.records_words(rt.id)}"
         why = self.edit_lock_refusal(member, rt, rec, closed=closed) or self.edit_by_refusal(member, self.type_for(rt, rec), ref, rec)
         if why:
@@ -12361,7 +12304,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.track.append(member, "access.denied", ref, data={"what": f"sign {meaning}", "why": why})
                 raise Denied(f"signing {meaning!r}: {why}")
         else:
-            self.require_allowed(member, "edit", ("scheme", rt.data_class), f"sign {self.records_words(rtype)}")
+            self.require_listed(member, "edit", ref, f"sign {self.records_words(rtype)}")
         if any(s["by"] == member["id"] and s["meaning"] == meaning and s["current"]
                for s in self.signatures(member, ref)):
             raise Invalid(f"you have already signed this version as {meaning!r}")

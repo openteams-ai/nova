@@ -24,9 +24,9 @@ def before_a_move(hub, member: dict, refs: list[str], space: str) -> list[str]:
     kinds = list(ANSWERS.items())
     held = hub.records.read_many([r for r in refs if any(hub.is_a(r.partition("/")[0], t) for t, _ in kinds)])
     reach = hub.reach(member)
-    if not held or not hub.may_read(member, space.partition("/")[0]) or hub.kept_from(member, space, reach=reach):   # (the move itself is refused there)
+    if not held or not hub.may(member, "view", space, reach=reach):   # (the move itself is refused there)
         return []
-    recs = [hub.face_of(member, rec, reach) for ref, rec in held.items()
-            if hub.may_read(member, rec["resourceType"]) and not hub.is_gone(rec) and not hub.kept_from(member, ref, reach=reach)]
+    recs = [hub.face_of(member, rec, reach) for rec in held.values()
+            if hub.may(member, "view", rec, reach=reach) and not hub.is_gone(rec)]
     there = hub.face_of(member, hub.records.read(*space.split("/", 1)), reach)
     return [said for t, answer in kinds if (mine := [r for r in recs if hub.is_a(r["resourceType"], t)]) for said in answer(hub, member, mine, there)]

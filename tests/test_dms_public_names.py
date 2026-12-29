@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import M, tree_org
+from conftest import M, off_the_list, tree_org
 from dmstree import doc, space
 from test_dms_required_fields import dlib
 from nova import pack as packmod
@@ -209,7 +209,7 @@ def test_a_record_is_readable_only_when_its_type_and_the_record_are(dms, monkeyp
     monkeypatch.setattr(h, "reachable", lambda records: [])
     assert not may(h, M(h, "sam"), where, d)   # the record itself is out of reach
     monkeypatch.undo()
-    monkeypatch.setattr(h, "may_read", lambda actor, rtype: rtype != "Document")
+    off_the_list(h, monkeypatch, ("Document",))
     assert not may(h, M(h, "sam"), where, d)   # its type is
 
 

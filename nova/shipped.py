@@ -466,8 +466,8 @@ class ShippedRecordsMixin:
         with self.db:
             rec, offer = self.read_record(member, ref, raw=True), self.shipped_offer(ref)
             rt = self.type_for(self._type(rec["resourceType"]), rec)
-            if not self.may_on(member, rt, rec):   # (a view: by its own answer)
-                self.require_writer(member, rt, f"write {self.records_words(rt.id)}")
+            if not self.listed(member, "edit", rec):   # (a view: by its own answer)
+                self.require_writer(member, rec, f"write {self.records_words(rt.id)}")
             if why := self.edit_by_refusal(member, rt, ref, rec):
                 raise Denied(why)
             if offer is None:

@@ -8,7 +8,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 from chrome_helper import chrome_tab
-from conftest import M
+from conftest import M, off_the_list
 from gates_yard import FIELDS, a_yard, job_type
 from nova import schema, screens
 from nova.schema import Screen
@@ -107,7 +107,7 @@ def test_a_tab_with_nothing_filled_in_says_so_to_whoever_can_fill_it_in_and_is_n
     """Undo: the line that keeps only the tabs that say something (``screensmod.saying``)."""
     ref = a_job(hub)
     assert "Nothing is filled in here yet" in panel(page(hub, server, ref, q="?tab=screen-when-how-long"))
-    monkeypatch.setattr(hub, "may_write", lambda member, rtype: False)   # one who only reads it
+    off_the_list(hub, monkeypatch, ("Job",), act="edit")   # one who only reads it
     got = page(hub, server, ref, q="?tab=screen-when-how-long")
     assert "screen-job" not in got and [t[0] for t in tabs(got)][:2] == ["details", "links"] and tabs(got)[0][2]
     hub.records.update("Job", ref.split("/")[1], {**hub.records.read(*ref.split("/")), "hours": 3})

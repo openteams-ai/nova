@@ -160,9 +160,10 @@ class Tree:
         self.keep: set[str] = set(opened)   # the nodes above the current one, and the current one
         self.held = self.hub._package_content_types() if self.hub.package_types() else frozenset()   # what a package governs
         self.me = me
-        self.edits = self._edited_types(nodes) if me is not None else frozenset()   # the types the member may edit
+        self.edits = self._edited(list(flat(nodes))) if me is not None else set()   # the rows the member may edit
         self.read_types: dict = {}   # each type a row asks of once (``orderable``)
-        self.drag = frozenset(t for t in self.edits if moves_by_place(self.hub, self.hub.record_type(t)))   # of them, those that move (a row drags)
+        self.drag = frozenset(t for t in {r.partition("/")[0] for r in self.edits}
+                              if moves_by_place(self.hub, self.hub.record_type(t)))   # of their types, those that move (a row drags)
         self.places = self.hub.places(me) if self.drag else None   # why a place refuses a type, asked of each place once
         self.refused: dict[str, dict[str, str]] = {}
         self.held_by: dict[str, list[str]] = {}   # for each type of row, the types in ``drag`` it may hold (``takes``)
@@ -178,30 +179,22 @@ class Tree:
     def kind(self, rec: dict) -> str:
         return _kind(self.pages, self.spaces, rec["resourceType"], self.kinds)
 
-    def _edited_types(self, nodes: list[dict]) -> frozenset:
-        """The types of the rows the member may edit. ``Hub.place`` moves the records of some of them to another place (``drag``:
+    def _edited(self, recs: list[dict]) -> set[str]:
+        """The rows the member may edit, by reference. ``Hub.place`` moves the records of some types to another place (``drag``:
         ``places.moves_by_place``, which reads the type) and puts any of them in order where it is. Whether a row is moved or put
         in order also depends on its package (``movable``, ``orderable``)."""
-        found: dict[str, bool] = {}
-
-        def walk(ns):
-            for n in ns:
-                t = n["rec"]["resourceType"]
-                if t not in found:
-                    found[t] = self.hub.record_type(t) is not None and self.hub.may_write(self.me, t)
-                walk(n["kids"])
-        walk(nodes)
-        return frozenset(t for t, may in found.items() if may)
+        return self.hub.those(self.me, "edit", [r for r in recs if self.hub.record_type(r["resourceType"]) is not None],
+                              reach=self.pages.reach_of(self.me))
 
     def movable(self, node: dict, gov) -> bool:
-        """Whether the row is moved to another place: the member may edit its type, and no package holds it where it is (what a
+        """Whether the row is moved to another place: the member may edit it, and no package holds it where it is (what a
         package locks stays put, as ``Hub.place`` says)."""
-        return node["rec"]["resourceType"] in self.drag and not _held(gov)
+        return node["rec"]["resourceType"] in self.drag and node["ref"] in self.edits and not _held(gov)
 
     def orderable(self, node: dict, gov, under: str | None) -> bool:
         """Whether the row is put in order among those beside it (``Hub.place`` where it is, ``nova/order.py``): it is kept under the
         row above it (``under``; a space, at the top of the tree, is under none), and may be changed as one that is moved may."""
-        up = self.hub.order_parent(node["rec"], self.read_types) if under and node["rec"]["resourceType"] in self.edits and not _held(gov) else None
+        up = self.hub.order_parent(node["rec"], self.read_types) if under and node["ref"] in self.edits and not _held(gov) else None
         return bool(up) and up.partition("/")[2] == under.partition("/")[2]
 
     def takes(self, t: str) -> list[str]:
@@ -341,7 +334,7 @@ def adder(pages, me, kinds: list[str], *, by_owner: bool = True):
     it (``?parent=<ref>``, in a tree of pages), but none in a record sealed or closed (``open_to_add``). The same links
     the record page's own buttons make."""
     hub = pages.hub
-    makers: dict[str, bool] = {}   # whether the member may make a record of a type, asked once
+    makers: dict[tuple, bool] = {}   # whether the member may make a record of a type there, asked once for the places the same lists hold for
     places = hub.places(me)   # the spaces the nodes are in, each record read once
     locks: dict[tuple, object] = {}   # the package that locks what is below an owner, asked once for each owner and type
 
@@ -367,9 +360,10 @@ def adder(pages, me, kinds: list[str], *, by_owner: bool = True):
                 continue
             if not pages.offered_in(rt, node["rec"], places):   # a kind that belongs to some places only, or that the space does not offer
                 continue
-            if t not in makers:
-                makers[t] = pages._may_create(me, t)
-            if makers[t]:
+            made = (t, hub.lists_for(t, node["rec"]))
+            if made not in makers:
+                makers[made] = pages._may_create(me, t, node["rec"])
+            if makers[made]:
                 field = rt.owner["field"] if by_owner else "parent"
                 out.append((f"New {pages._lower(rt.label)}", f"/records/{t}/new?{field}={urllib.parse.quote(node['ref'])}"))
         return out

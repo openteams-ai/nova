@@ -41,6 +41,11 @@ SIMPLE, NESTED, SCALAR = schema.FORM_SIMPLE, schema.FORM_NESTED, schema.SCALAR  
 INLINE = {"application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "text/plain"}
 
 
+def _row_ref(w: dict, r: dict) -> str:
+    """The record a widget's row is, by its own type: a list of a family holds kinds."""
+    return f"{r.get('resourceType') or w['type']}/{r['id']}"
+
+
 def lines_html(text: str) -> str:
     """Text as a reader reads it: in the page's own type, its line breaks kept (never a code box)."""
     return f'<div class="lines">{e(text)}</div>' if "\n" in text else e(text)
@@ -238,7 +243,7 @@ class RecordPages:
         rt = hub.record_type(rtype)
         if not rt or hub.accounts_only(rtype):
             raise NotFound(f"there is no {ref}")
-        hub.require_allowed(me, "view", ("scheme", rt.data_class), f"read {hub.records_words(rtype)}")
+        hub.require_listed(me, "view", ref, f"read {hub.records_words(rtype)}")
         rec = hub.read_record(me, ref)  # refused when out of their reach, as opening it is
         base = f"/records/{rtype}/{urllib.parse.quote(rid)}/export?format="
         hints = {"json": "Its fields as JSON, for another system",
@@ -581,7 +586,7 @@ class RecordPages:
     def _record_closed(self, me, ref: str) -> bool:
         """Whether a record of a kind this organization has is not for this reader to open: their groups may not read its kind, or
         it is out of their reach under scopes. (``record_link`` and ``linked_words`` both ask it, so they never differ.)"""
-        return me is None or not self.hub.may_read(me, ref.partition("/")[0]) or self.reach_of(me).keeps_from(ref)
+        return me is None or not self.hub.may(me, "view", ref, reach=self.reach_of(me))
 
     def linked_words(self, text: str, links) -> str:
         """Words as HTML, with each record key Nova itself named in them (``links``, from the code that wrote the words:
@@ -1015,7 +1020,7 @@ class RecordPages:
         same = now == (word, was)
         out += (" (changed since)" if same else f" (now {e(now[1])})" if now[0] == word
                 else f" (now {e(now[0])} {e(now[1])})") + "</span>"
-        if rec.get("id") and rec.get("resourceType") and self.hub.may_write(me, rec["resourceType"]):
+        if rec.get("id") and rec.get("resourceType") and self.hub.may(me, "edit", rec, reach=self.reach_of(me)):
             out += (f'<form method="post" action="/records/{e(rec["resourceType"])}/{e(rec["id"])}/repin" class="inline">'
                     f'<input type="hidden" name="field" value="{e(f["name"])}">'
                     f'<input type="hidden" name="target" value="{e(ref)}">'
@@ -1063,7 +1068,7 @@ class RecordPages:
             if not ref:
                 return None
             t = ref.split("/")[0]
-            if me is None or not hub.may_read(me, t) or reach.keeps_from(ref):
+            if me is None or not hub.may(me, "view", ref, reach=reach):
                 return "", target, False
             r = hub.records.read(*ref.split("/", 1))
             return (self.record_href(ref), hub.title(r), True) if r else None
@@ -2492,7 +2497,7 @@ class RecordPages:
         rt = hub.record_type(rtype)
         if not rt or rtype in hub.member_types():
             raise Invalid(f"there is no record type {rtype}")
-        if not hub.may_on_some(me, rtype):
+        if not hub.may_write(me, rtype):
             raise Denied(f"{me['name']} may not add {schema.mid_sentence(rt.plural)}")
         lc = rt.lifecycle
         q = req["query"]
@@ -2754,10 +2759,10 @@ class RecordPages:
         except (Denied, Invalid):
             return False
 
-    def _may_create(self, me, rtype) -> bool:
-        """Whether a page offers this member New (Create, Add) for the type: ``Hub.may_create``, and for a view its space (``Hub.may_on_some``)."""
+    def _may_create(self, me, rtype, at=None) -> bool:
+        """Whether a page offers this member New (Create, Add) for the type: ``Hub.may_create``. ``at``: under this record."""
         try:
-            return bool(self.hub.may_on_some(me, rtype, "create"))
+            return self.hub.may_create(me, rtype, at)
         except (Denied, Invalid):
             return False
 
@@ -3233,7 +3238,7 @@ class RecordPages:
         for t, recs in parts.items():
             rt = hub.record_type(t)
             f = self._owner_field(rt)
-            if takes and self._may_create(me, t) and (owned is None or self.offered_in(rt, owned)):
+            if takes and self._may_create(me, t, owned or ref) and (owned is None or self.offered_in(rt, owned)):
                 adds.append(to_add(self._lower(rt.label), f'/records/{t}/new?{f["name"]}={q}'))
             if not recs:
                 continue
@@ -3742,7 +3747,7 @@ class RecordPages:
         """Whether the member may change this record now (the permission, and the state it is in: a locked one is
         not edited)."""
         lc = rt.lifecycle
-        return self.hub.may_on(me, rt, rec) and not (lc and schema.first(rec, lc["path"]) in lc.get("locked", []))
+        return bool(self.hub.may(me, "edit", rec, reach=self.reach_of(me))) and not (lc and schema.first(rec, lc["path"]) in lc.get("locked", []))
 
     def _unread_html(self, rec: dict, a: dict) -> str:
         """Under a file whose words could not be read when they were last asked for: that, when, and Try again."""
@@ -3999,7 +4004,8 @@ class RecordPages:
         force = hub.in_use_version(me, ref) if lc and lc.get("in_use") and st in lc.get("revising", ()) and not hub.sees_draft(me, ref) else None
         told = {**force["data"], "meta": {**(rec.get("meta") or {}), "rows_left_out": schema.rows_left_out(force["data"])}} if force else rec
         deleted = hub.deleted_mark(rec) is not None   # deleted: read, never written, until it is restored
-        may_write = False if retired or deleted else hub.may_change_members(me, ref) if someone else hub.may_on(me, rt, rec)
+        may_write = False if retired or deleted else hub.may_change_members(me, ref) if someone else \
+            bool(hub.may(me, "edit", rec, reach=self.reach_of(me)))
         # a draft only some people edit (its lifecycle's ``edit_by``): to the others no Edit, no live editing, no file or
         # link to add, and a line that they can comment
         barred = hub.edit_by_refusal(me, rt, ref, hub.records.read(rtype, rid) or rec) if may_write else None
@@ -4124,7 +4130,7 @@ class RecordPages:
         if final and not editing:
             reverse = (f' <a class="btn secondary" href="/records/{e(rtype)}/new?{e(rt.reverses["field"])}='
                        f'{e(urllib.parse.quote(ref, safe=""))}" data-modal>Reverse it</a>'
-                       if rt.reverses and rt.is_final(st) and self._may_create(me, rtype) else "")
+                       if rt.reverses and rt.is_final(st) and self._may_create(me, rtype, rec) else "")
             notes.append(f'<div class="flash info"><p>{e(self._a_label(rt))} that is '
                          f'<b>{e(schema.mid_sentence(rt.status_label(st)))}</b> is '
                          + ("final: nothing changes it." + (" A record that reverses it corrects it." if rt.reverses
@@ -5625,6 +5631,7 @@ class RecordPages:
              f'<span class="over-note"{"" if over else " hidden"}>Over the limit</span>' if wip
              else f'<span class="n">{c["n"]}</span>')
         rows = c["rows"]
+        mine = self._placed_by(me, w, rows) if placing else set()
         if placing:
             attrs += " data-slot"
             if len(c["states"]) > 1:  # one order over the states it holds (a rank is no one state's)
@@ -5632,7 +5639,7 @@ class RecordPages:
                 rows = sorted(rows, key=lambda r: (not (v := schema.first(r, path)), v or ""))
         return (f'<section class="col{" over" if over else ""}"{attrs} aria-label="{e(label)}"><header>'
                 f'<span class="col-name">{e(label)}</span>{n}</header>'
-                + "".join(self._placeable(self._view_tile(w, r, moving, back, me), w, r) if placing
+                + "".join(self._placeable(self._view_tile(w, r, moving, back, me), w, r) if _row_ref(w, r) in mine
                           else self._view_tile(w, r, moving, back, me) for r in rows)
                 + ("" if head else self._column_rest(c, label, w))
                 + (self._column_box(req, me, w, True, c, label) if req is not None else "") + "</section>")
@@ -5680,11 +5687,16 @@ class RecordPages:
         return (f"<div class='section'>{head}{self._quick_chips(req, w)}<div class='lanes'>{top}{''.join(out)}</div>"
                 f"</div>")
 
+    def _placed_by(self, me, w, rows: list[dict]) -> set[str]:
+        """Those of a widget's rows its reader may put in a place, by reference: the ones they may edit (``Hub.place_record``)."""
+        return self.hub.those(me, "edit", [r if r.get("resourceType") else {**r, "resourceType": w["type"]} for r in rows],
+                              reach=self.reach_of(me))
+
     @staticmethod
     def _placeable(html_: str, w, r) -> str:
         """A row or card of a widget in manual order that its reader may place: dragged to a place (``assets.py``,
         ``ranked``), by the record it is and the version the page drew."""
-        ref = f"{r.get('resourceType') or w['type']}/{r['id']}"  # the record's own type: a list of a family holds kinds
+        ref = _row_ref(w, r)
         ver = str((r.get("meta") or {}).get("versionId", ""))
         return re.sub(r"^<(a|div|li) ", lambda m: f'<{m.group(1)} data-place="{e(ref)}" data-version="{e(ver)}" '
                                                   f'draggable="true" ', html_, count=1)
@@ -5695,11 +5707,13 @@ class RecordPages:
         the type drags a row to a place, and to another section, which sets the field with its place."""
         rt = self.hub.record_type(w["type"])
         may = bool(live and rt and self._may_write(me, rt.id))
+        split = w.get("split")
+        shown = [*w["rows"], *(r for x in split["sections"] for r in x["rows"]), *split["unsectioned"]] if split else w["rows"]
+        mine = self._placed_by(me, w, shown) if may else set()
 
         def row(r) -> str:
             li = f'<li class="rank-row">{self._list_row(w, r, cols, change)}</li>'
-            return self._placeable(li, w, r) if may else li
-        split = w.get("split")
+            return self._placeable(li, w, r) if _row_ref(w, r) in mine else li
         if split is None:
             items = "".join(row(r) for r in w["rows"])
             body = (f'<section class="rank-sec" data-slot><ul class="dash-list rank-items" data-items>{items}</ul>'
@@ -5952,7 +5966,7 @@ class RecordPages:
     def _card_type(self, me, r):
         """The type of a card on a board of records of any type, when it has states and the member may move its records; else None."""
         rt = self.hub.record_type(r.get("resourceType") or "")
-        return rt if rt is not None and rt.lifecycle and self._may_write(me, rt.id) else None
+        return rt if rt is not None and rt.lifecycle and self.hub.may(me, "edit", r, reach=self.reach_of(me)) else None
 
     # ------------------------------------------------------------------------------------------ modules
     def page_modules(self, req, error=None):

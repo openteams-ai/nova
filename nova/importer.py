@@ -586,7 +586,7 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
         raise Denied(f"{member['name']} may not import records: an agent changes records through the work it is "
                      f"given, and a person or a service imports them")
     m = parse_mapping(hub, spec, of)
-    hub.require_writer(member, m.rt, f"import {hub.records_words(m.rt.id)}")
+    hub.require_writer(member, m.rt.id, f"import {hub.records_words(m.rt.id)}")
     if not data:
         raise Invalid("the file is empty")
     if len(data) > hub.MAX_FILE:

@@ -1,0 +1,192 @@
+{
+  "amara": {
+    "comment": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Fault", "PartsOrder", "Consent", "Hazard", "Calibration", "Reading", "Visit", "QuestionnaireResponse", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space"]},
+    "counted": {"Calibration": 1, "Consent": 1, "Customer": 4, "Document": 3, "DocumentFolder": 2, "Fault": 2, "Hazard": 1, "Member": 13, "Note": 9, "Notebook": 2, "PartsOrder": 4, "QuestionnaireResponse": 1, "Reading": 2, "RecordSpecification": 1, "ScreenSpecification": 1, "Setup": 1, "Space": 2, "Template": 1, "UserGroup": 14, "View": 3, "Visit": 11, "WorkflowSpecification": 1},
+    "create": {"yes": ["a view of the open space", "a document in the open space", "a folder in the open folder", "a view of the organization", "a space"]},
+    "delete": {"not now": ["PartsOrder", "Space", "Document", "Notebook", "Note", "open space", "open template"], "yes": ["Fault", "Hazard", "Calibration", "Reading", "Visit", "View", "open document", "open document below", "view of the open space"]},
+    "edit": {"not now": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Document"], "yes": ["Member", "Hazard", "Calibration", "Reading", "Visit", "View", "Space", "DocumentFolder", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space"]},
+    "listed": {"Calibration": ["Calibration"], "Consent": ["Consent"], "Customer": ["Customer"], "Document": ["Document", "open document", "open document below"], "DocumentFolder": ["DocumentFolder", "open folder"], "Fault": ["Fault"], "Hazard": ["Hazard"], "Member": ["Member"], "Note": ["Note"], "Notebook": ["Notebook"], "PartsOrder": ["PartsOrder"], "QuestionnaireResponse": ["QuestionnaireResponse"], "Reading": ["Reading"], "RecordSpecification": ["RecordSpecification"], "ScreenSpecification": ["ScreenSpecification"], "Setup": ["Setup"], "Space": ["Space", "open space"], "Template": ["open template"], "UserGroup": ["UserGroup"], "View": ["View", "view of the open space"], "Visit": ["Visit"], "WorkflowSpecification": ["WorkflowSpecification"]},
+    "move": {"not now": ["Visit"], "yes": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Reading", "Document", "Note"]},
+    "view": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Fault", "PartsOrder", "Consent", "Hazard", "Calibration", "Reading", "Visit", "QuestionnaireResponse", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space"]}
+  },
+  "amara by a chat": {
+    "comment": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Fault", "PartsOrder", "Consent", "Hazard", "Calibration", "Reading", "Visit", "QuestionnaireResponse", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space"]},
+    "counted": {"Calibration": 1, "Consent": 1, "Customer": 4, "Document": 3, "DocumentFolder": 2, "Fault": 2, "Hazard": 1, "Member": 13, "Note": 9, "Notebook": 2, "PartsOrder": 4, "QuestionnaireResponse": 1, "Reading": 2, "RecordSpecification": 1, "ScreenSpecification": 1, "Setup": 1, "Space": 2, "Template": 1, "UserGroup": 14, "View": 3, "Visit": 11, "WorkflowSpecification": 1},
+    "create": {"yes": ["a view of the open space", "a document in the open space", "a folder in the open folder", "a view of the organization", "a space"]},
+    "delete": {"not now": ["PartsOrder", "Space", "Document", "Notebook", "Note", "open space", "open template"], "yes": ["Fault", "Hazard", "Calibration", "Reading", "Visit", "View", "view of the open space"]},
+    "edit": {"not now": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Document"], "yes": ["Member", "Fault", "PartsOrder", "Hazard", "Calibration", "Reading", "Visit", "View", "Space", "DocumentFolder", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space"]},
+    "listed": {"Calibration": ["Calibration"], "Consent": ["Consent"], "Customer": ["Customer"], "Document": ["Document", "open document", "open document below"], "DocumentFolder": ["DocumentFolder", "open folder"], "Fault": ["Fault"], "Hazard": ["Hazard"], "Member": ["Member"], "Note": ["Note"], "Notebook": ["Notebook"], "PartsOrder": ["PartsOrder"], "QuestionnaireResponse": ["QuestionnaireResponse"], "Reading": ["Reading"], "RecordSpecification": ["RecordSpecification"], "ScreenSpecification": ["ScreenSpecification"], "Setup": ["Setup"], "Space": ["Space", "open space"], "Template": ["open template"], "UserGroup": ["UserGroup"], "View": ["View", "view of the open space"], "Visit": ["Visit"], "WorkflowSpecification": ["WorkflowSpecification"]},
+    "move": {"not now": ["Visit"], "yes": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "PartsOrder", "Reading", "Document", "Note"]},
+    "view": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Fault", "PartsOrder", "Consent", "Hazard", "Calibration", "Reading", "Visit", "QuestionnaireResponse", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space"]}
+  },
+  "billing-agent": {
+    "comment": {"yes": ["Customer", "Visit"]},
+    "counted": {"Customer": 4, "Visit": 11},
+    "create": {},
+    "delete": {},
+    "edit": {},
+    "listed": {"Customer": ["Customer"], "Visit": ["Visit"]},
+    "move": {"not now": ["Visit"]},
+    "view": {"yes": ["Customer", "Visit"]}
+  },
+  "intake-agent": {
+    "comment": {"yes": ["Customer", "Visit", "QuestionnaireResponse"]},
+    "counted": {"Customer": 4, "QuestionnaireResponse": 1, "Visit": 11},
+    "create": {},
+    "delete": {},
+    "edit": {},
+    "listed": {"Customer": ["Customer"], "QuestionnaireResponse": ["QuestionnaireResponse"], "Visit": ["Visit"]},
+    "move": {"not now": ["Visit"]},
+    "view": {"yes": ["Customer", "Visit", "QuestionnaireResponse"]}
+  },
+  "jo": {
+    "comment": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Visit", "QuestionnaireResponse", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space"]},
+    "counted": {"Customer": 4, "Document": 3, "DocumentFolder": 2, "Member": 13, "Note": 9, "Notebook": 2, "QuestionnaireResponse": 1, "RecordSpecification": 1, "ScreenSpecification": 1, "Setup": 1, "Space": 2, "Template": 1, "UserGroup": 14, "View": 3, "Visit": 11, "WorkflowSpecification": 1},
+    "create": {},
+    "delete": {"not now": ["Customer", "QuestionnaireResponse"], "yes": ["Visit"]},
+    "edit": {"not now": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification"], "yes": ["Customer", "Visit", "QuestionnaireResponse"]},
+    "listed": {"Customer": ["Customer"], "Document": ["Document", "open document", "open document below"], "DocumentFolder": ["DocumentFolder", "open folder"], "Member": ["Member"], "Note": ["Note"], "Notebook": ["Notebook"], "QuestionnaireResponse": ["QuestionnaireResponse"], "RecordSpecification": ["RecordSpecification"], "ScreenSpecification": ["ScreenSpecification"], "Setup": ["Setup"], "Space": ["Space", "open space"], "Template": ["open template"], "UserGroup": ["UserGroup"], "View": ["View", "view of the open space"], "Visit": ["Visit"], "WorkflowSpecification": ["WorkflowSpecification"]},
+    "move": {"not now": ["Visit"], "yes": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification"]},
+    "view": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Visit", "QuestionnaireResponse", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space"]}
+  },
+  "jo by a chat": {
+    "comment": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Visit", "QuestionnaireResponse", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space"]},
+    "counted": {"Customer": 4, "Document": 3, "DocumentFolder": 2, "Member": 13, "Note": 9, "Notebook": 2, "QuestionnaireResponse": 1, "RecordSpecification": 1, "ScreenSpecification": 1, "Setup": 1, "Space": 2, "Template": 1, "UserGroup": 14, "View": 3, "Visit": 11, "WorkflowSpecification": 1},
+    "create": {},
+    "delete": {"not now": ["Customer", "QuestionnaireResponse"], "yes": ["Visit"]},
+    "edit": {"not now": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification"], "yes": ["Customer", "Visit", "QuestionnaireResponse"]},
+    "listed": {"Customer": ["Customer"], "Document": ["Document", "open document", "open document below"], "DocumentFolder": ["DocumentFolder", "open folder"], "Member": ["Member"], "Note": ["Note"], "Notebook": ["Notebook"], "QuestionnaireResponse": ["QuestionnaireResponse"], "RecordSpecification": ["RecordSpecification"], "ScreenSpecification": ["ScreenSpecification"], "Setup": ["Setup"], "Space": ["Space", "open space"], "Template": ["open template"], "UserGroup": ["UserGroup"], "View": ["View", "view of the open space"], "Visit": ["Visit"], "WorkflowSpecification": ["WorkflowSpecification"]},
+    "move": {"not now": ["Visit"], "yes": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification"]},
+    "view": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Visit", "QuestionnaireResponse", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space"]}
+  },
+  "liam": {
+    "comment": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Fault", "PartsOrder", "Hazard", "Calibration", "Reading", "Visit", "QuestionnaireResponse", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space"]},
+    "counted": {"Calibration": 1, "Customer": 4, "Document": 3, "DocumentFolder": 2, "Fault": 2, "Hazard": 1, "Member": 13, "Note": 9, "Notebook": 2, "PartsOrder": 4, "QuestionnaireResponse": 1, "Reading": 2, "RecordSpecification": 1, "ScreenSpecification": 1, "Setup": 1, "Space": 2, "Template": 1, "UserGroup": 14, "View": 3, "Visit": 11, "WorkflowSpecification": 1},
+    "create": {},
+    "delete": {"not now": ["PartsOrder"], "yes": ["Fault", "Hazard", "Calibration", "Reading", "Visit"]},
+    "edit": {"not now": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification"], "yes": ["Fault", "PartsOrder", "Hazard", "Calibration", "Reading", "Visit"]},
+    "listed": {"Calibration": ["Calibration"], "Customer": ["Customer"], "Document": ["Document", "open document", "open document below"], "DocumentFolder": ["DocumentFolder", "open folder"], "Fault": ["Fault"], "Hazard": ["Hazard"], "Member": ["Member"], "Note": ["Note"], "Notebook": ["Notebook"], "PartsOrder": ["PartsOrder"], "QuestionnaireResponse": ["QuestionnaireResponse"], "Reading": ["Reading"], "RecordSpecification": ["RecordSpecification"], "ScreenSpecification": ["ScreenSpecification"], "Setup": ["Setup"], "Space": ["Space", "open space"], "Template": ["open template"], "UserGroup": ["UserGroup"], "View": ["View", "view of the open space"], "Visit": ["Visit"], "WorkflowSpecification": ["WorkflowSpecification"]},
+    "move": {"not now": ["Visit"], "yes": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "PartsOrder", "Reading"]},
+    "view": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Fault", "PartsOrder", "Hazard", "Calibration", "Reading", "Visit", "QuestionnaireResponse", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space"]}
+  },
+  "liam by a chat": {
+    "comment": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Fault", "PartsOrder", "Hazard", "Calibration", "Reading", "Visit", "QuestionnaireResponse", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space"]},
+    "counted": {"Calibration": 1, "Customer": 4, "Document": 3, "DocumentFolder": 2, "Fault": 2, "Hazard": 1, "Member": 13, "Note": 9, "Notebook": 2, "PartsOrder": 4, "QuestionnaireResponse": 1, "Reading": 2, "RecordSpecification": 1, "ScreenSpecification": 1, "Setup": 1, "Space": 2, "Template": 1, "UserGroup": 14, "View": 3, "Visit": 11, "WorkflowSpecification": 1},
+    "create": {},
+    "delete": {"not now": ["PartsOrder"], "yes": ["Fault", "Hazard", "Calibration", "Reading", "Visit"]},
+    "edit": {"not now": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification"], "yes": ["Fault", "PartsOrder", "Hazard", "Calibration", "Reading", "Visit"]},
+    "listed": {"Calibration": ["Calibration"], "Customer": ["Customer"], "Document": ["Document", "open document", "open document below"], "DocumentFolder": ["DocumentFolder", "open folder"], "Fault": ["Fault"], "Hazard": ["Hazard"], "Member": ["Member"], "Note": ["Note"], "Notebook": ["Notebook"], "PartsOrder": ["PartsOrder"], "QuestionnaireResponse": ["QuestionnaireResponse"], "Reading": ["Reading"], "RecordSpecification": ["RecordSpecification"], "ScreenSpecification": ["ScreenSpecification"], "Setup": ["Setup"], "Space": ["Space", "open space"], "Template": ["open template"], "UserGroup": ["UserGroup"], "View": ["View", "view of the open space"], "Visit": ["Visit"], "WorkflowSpecification": ["WorkflowSpecification"]},
+    "move": {"not now": ["Visit"], "yes": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "PartsOrder", "Reading"]},
+    "view": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Fault", "PartsOrder", "Hazard", "Calibration", "Reading", "Visit", "QuestionnaireResponse", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space"]}
+  },
+  "meter-feed": {
+    "comment": {},
+    "counted": {"Calibration": 1, "Fault": 2, "Hazard": 1, "PartsOrder": 4, "Reading": 2},
+    "create": {},
+    "delete": {"not now": ["PartsOrder"], "yes": ["Fault", "Hazard", "Calibration", "Reading"]},
+    "edit": {"yes": ["Hazard", "Calibration", "Reading"]},
+    "listed": {"Calibration": ["Calibration"], "Fault": ["Fault"], "Hazard": ["Hazard"], "PartsOrder": ["PartsOrder"], "Reading": ["Reading"]},
+    "move": {"yes": ["Reading"]},
+    "view": {"yes": ["Fault", "PartsOrder", "Hazard", "Calibration", "Reading"]}
+  },
+  "noor": {
+    "comment": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Fault", "PartsOrder", "Hazard", "Calibration", "Reading", "Visit", "QuestionnaireResponse", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space"]},
+    "counted": {"Calibration": 1, "Customer": 4, "Document": 3, "DocumentFolder": 2, "Fault": 2, "Hazard": 1, "Member": 13, "Note": 9, "Notebook": 2, "PartsOrder": 4, "QuestionnaireResponse": 1, "Reading": 2, "RecordSpecification": 1, "ScreenSpecification": 1, "Setup": 1, "Space": 2, "Template": 1, "UserGroup": 14, "View": 3, "Visit": 11, "WorkflowSpecification": 1},
+    "create": {},
+    "delete": {"not now": ["PartsOrder", "QuestionnaireResponse"], "yes": ["Fault", "Hazard", "Calibration", "Reading", "Visit"]},
+    "edit": {"not now": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification"], "yes": ["Hazard", "Calibration", "Reading", "Visit", "QuestionnaireResponse"]},
+    "listed": {"Calibration": ["Calibration"], "Customer": ["Customer"], "Document": ["Document", "open document", "open document below"], "DocumentFolder": ["DocumentFolder", "open folder"], "Fault": ["Fault"], "Hazard": ["Hazard"], "Member": ["Member"], "Note": ["Note"], "Notebook": ["Notebook"], "PartsOrder": ["PartsOrder"], "QuestionnaireResponse": ["QuestionnaireResponse"], "Reading": ["Reading"], "RecordSpecification": ["RecordSpecification"], "ScreenSpecification": ["ScreenSpecification"], "Setup": ["Setup"], "Space": ["Space", "open space"], "Template": ["open template"], "UserGroup": ["UserGroup"], "View": ["View", "view of the open space"], "Visit": ["Visit"], "WorkflowSpecification": ["WorkflowSpecification"]},
+    "move": {"not now": ["Visit"], "yes": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Reading"]},
+    "view": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Fault", "PartsOrder", "Hazard", "Calibration", "Reading", "Visit", "QuestionnaireResponse", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space"]}
+  },
+  "noor by a chat": {
+    "comment": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Fault", "PartsOrder", "Hazard", "Calibration", "Reading", "Visit", "QuestionnaireResponse", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space"]},
+    "counted": {"Calibration": 1, "Customer": 4, "Document": 3, "DocumentFolder": 2, "Fault": 2, "Hazard": 1, "Member": 13, "Note": 9, "Notebook": 2, "PartsOrder": 4, "QuestionnaireResponse": 1, "Reading": 2, "RecordSpecification": 1, "ScreenSpecification": 1, "Setup": 1, "Space": 2, "Template": 1, "UserGroup": 14, "View": 3, "Visit": 11, "WorkflowSpecification": 1},
+    "create": {},
+    "delete": {"not now": ["PartsOrder", "QuestionnaireResponse"], "yes": ["Fault", "Hazard", "Calibration", "Reading", "Visit"]},
+    "edit": {"not now": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification"], "yes": ["Fault", "PartsOrder", "Hazard", "Calibration", "Reading", "Visit", "QuestionnaireResponse"]},
+    "listed": {"Calibration": ["Calibration"], "Customer": ["Customer"], "Document": ["Document", "open document", "open document below"], "DocumentFolder": ["DocumentFolder", "open folder"], "Fault": ["Fault"], "Hazard": ["Hazard"], "Member": ["Member"], "Note": ["Note"], "Notebook": ["Notebook"], "PartsOrder": ["PartsOrder"], "QuestionnaireResponse": ["QuestionnaireResponse"], "Reading": ["Reading"], "RecordSpecification": ["RecordSpecification"], "ScreenSpecification": ["ScreenSpecification"], "Setup": ["Setup"], "Space": ["Space", "open space"], "Template": ["open template"], "UserGroup": ["UserGroup"], "View": ["View", "view of the open space"], "Visit": ["Visit"], "WorkflowSpecification": ["WorkflowSpecification"]},
+    "move": {"not now": ["Visit"], "yes": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "PartsOrder", "Reading"]},
+    "view": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Fault", "PartsOrder", "Hazard", "Calibration", "Reading", "Visit", "QuestionnaireResponse", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space"]}
+  },
+  "portal": {
+    "comment": {},
+    "counted": {"Customer": 4, "QuestionnaireResponse": 1, "Visit": 11},
+    "create": {},
+    "delete": {"not now": ["Customer", "QuestionnaireResponse"], "yes": ["Visit"]},
+    "edit": {"yes": ["Customer", "Visit", "QuestionnaireResponse"]},
+    "listed": {"Customer": ["Customer"], "QuestionnaireResponse": ["QuestionnaireResponse"], "Visit": ["Visit"]},
+    "move": {"not now": ["Visit"]},
+    "view": {"yes": ["Customer", "Visit", "QuestionnaireResponse"]}
+  },
+  "rana": {
+    "comment": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Consent", "Visit", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space", "private space", "private folder", "private document", "private document below", "private template", "view of the private space"]},
+    "counted": {"Consent": 1, "Customer": 4, "Document": 5, "DocumentFolder": 3, "Member": 13, "Note": 9, "Notebook": 2, "RecordSpecification": 1, "ScreenSpecification": 1, "Setup": 1, "Space": 3, "Template": 2, "UserGroup": 14, "View": 4, "Visit": 11, "WorkflowSpecification": 1},
+    "create": {"yes": ["a view of the open space", "a document in the open space", "a folder in the open folder", "a view of the private space", "a document in the private space", "a folder in the private folder", "a view of the organization", "a space"]},
+    "delete": {"not now": ["Consent", "Space", "Document", "Notebook", "Note", "open space", "open template", "private space", "private template"], "yes": ["View", "open document", "open document below", "view of the open space", "private document", "private document below", "view of the private space"]},
+    "edit": {"not now": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Document"], "yes": ["Member", "Consent", "View", "Space", "DocumentFolder", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space", "private space", "private folder", "private document", "private document below", "private template", "view of the private space"]},
+    "listed": {"Consent": ["Consent"], "Customer": ["Customer"], "Document": ["Document", "open document", "open document below", "private document", "private document below"], "DocumentFolder": ["DocumentFolder", "open folder", "private folder"], "Member": ["Member"], "Note": ["Note"], "Notebook": ["Notebook"], "RecordSpecification": ["RecordSpecification"], "ScreenSpecification": ["ScreenSpecification"], "Setup": ["Setup"], "Space": ["Space", "open space", "private space"], "Template": ["open template", "private template"], "UserGroup": ["UserGroup"], "View": ["View", "view of the open space", "view of the private space"], "Visit": ["Visit"], "WorkflowSpecification": ["WorkflowSpecification"]},
+    "move": {"not now": ["Visit"], "yes": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Consent", "Document", "Note"]},
+    "view": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Consent", "Visit", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space", "private space", "private folder", "private document", "private document below", "private template", "view of the private space"]}
+  },
+  "rana by a chat": {
+    "comment": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Consent", "Visit", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space", "private space", "private folder", "private document", "private document below", "private template", "view of the private space"]},
+    "counted": {"Consent": 1, "Customer": 4, "Document": 5, "DocumentFolder": 3, "Member": 13, "Note": 9, "Notebook": 2, "RecordSpecification": 1, "ScreenSpecification": 1, "Setup": 1, "Space": 3, "Template": 2, "UserGroup": 14, "View": 4, "Visit": 11, "WorkflowSpecification": 1},
+    "create": {"yes": ["a view of the open space", "a document in the open space", "a folder in the open folder", "a view of the private space", "a document in the private space", "a folder in the private folder", "a view of the organization", "a space"]},
+    "delete": {"not now": ["Consent", "Space", "Document", "Notebook", "Note", "open space", "open template", "private space", "private template"], "yes": ["View", "view of the open space", "view of the private space"]},
+    "edit": {"not now": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Document"], "yes": ["Member", "Consent", "View", "Space", "DocumentFolder", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space", "private space", "private folder", "private document", "private document below", "private template", "view of the private space"]},
+    "listed": {"Consent": ["Consent"], "Customer": ["Customer"], "Document": ["Document", "open document", "open document below", "private document", "private document below"], "DocumentFolder": ["DocumentFolder", "open folder", "private folder"], "Member": ["Member"], "Note": ["Note"], "Notebook": ["Notebook"], "RecordSpecification": ["RecordSpecification"], "ScreenSpecification": ["ScreenSpecification"], "Setup": ["Setup"], "Space": ["Space", "open space", "private space"], "Template": ["open template", "private template"], "UserGroup": ["UserGroup"], "View": ["View", "view of the open space", "view of the private space"], "Visit": ["Visit"], "WorkflowSpecification": ["WorkflowSpecification"]},
+    "move": {"not now": ["Visit"], "yes": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Consent", "Document", "Note"]},
+    "view": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Consent", "Visit", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space", "private space", "private folder", "private document", "private document below", "private template", "view of the private space"]}
+  },
+  "sam": {
+    "comment": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Visit", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space", "private space", "private folder", "private document", "private document below", "private template", "view of the private space"]},
+    "counted": {"Customer": 4, "Document": 5, "DocumentFolder": 3, "Member": 13, "Note": 9, "Notebook": 2, "RecordSpecification": 1, "ScreenSpecification": 1, "Setup": 1, "Space": 3, "Template": 2, "UserGroup": 14, "View": 4, "Visit": 11, "WorkflowSpecification": 1},
+    "create": {"yes": ["a document in the open space", "a folder in the open folder", "a document in the private space", "a folder in the private folder"]},
+    "delete": {"not now": ["Document", "Notebook", "Note", "open template", "private template"], "yes": ["open document", "private document"]},
+    "edit": {"not now": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Document"], "yes": ["DocumentFolder", "Notebook", "Note", "open folder", "open document", "open document below", "open template", "private folder", "private document", "private document below", "private template"]},
+    "listed": {"Customer": ["Customer"], "Document": ["Document", "open document", "open document below", "private document", "private document below"], "DocumentFolder": ["DocumentFolder", "open folder", "private folder"], "Member": ["Member"], "Note": ["Note"], "Notebook": ["Notebook"], "RecordSpecification": ["RecordSpecification"], "ScreenSpecification": ["ScreenSpecification"], "Setup": ["Setup"], "Space": ["Space", "open space", "private space"], "Template": ["open template", "private template"], "UserGroup": ["UserGroup"], "View": ["View", "view of the open space", "view of the private space"], "Visit": ["Visit"], "WorkflowSpecification": ["WorkflowSpecification"]},
+    "move": {"not now": ["Visit"], "yes": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Note"]},
+    "view": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Visit", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space", "private space", "private folder", "private document", "private document below", "private template", "view of the private space"]}
+  },
+  "sam by a chat": {
+    "comment": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Visit", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space", "private space", "private folder", "private document", "private document below", "private template", "view of the private space"]},
+    "counted": {"Customer": 4, "Document": 5, "DocumentFolder": 3, "Member": 13, "Note": 9, "Notebook": 2, "RecordSpecification": 1, "ScreenSpecification": 1, "Setup": 1, "Space": 3, "Template": 2, "UserGroup": 14, "View": 4, "Visit": 11, "WorkflowSpecification": 1},
+    "create": {"yes": ["a document in the open space", "a folder in the open folder", "a document in the private space", "a folder in the private folder"]},
+    "delete": {"not now": ["Document", "Notebook", "Note", "open template", "private template"]},
+    "edit": {"not now": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Document"], "yes": ["DocumentFolder", "Notebook", "Note", "open folder", "open document", "open document below", "open template", "private folder", "private document", "private document below", "private template"]},
+    "listed": {"Customer": ["Customer"], "Document": ["Document", "open document", "open document below", "private document", "private document below"], "DocumentFolder": ["DocumentFolder", "open folder", "private folder"], "Member": ["Member"], "Note": ["Note"], "Notebook": ["Notebook"], "RecordSpecification": ["RecordSpecification"], "ScreenSpecification": ["ScreenSpecification"], "Setup": ["Setup"], "Space": ["Space", "open space", "private space"], "Template": ["open template", "private template"], "UserGroup": ["UserGroup"], "View": ["View", "view of the open space", "view of the private space"], "Visit": ["Visit"], "WorkflowSpecification": ["WorkflowSpecification"]},
+    "move": {"not now": ["Visit"], "yes": ["RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Note"]},
+    "view": {"yes": ["UserGroup", "Setup", "RecordSpecification", "WorkflowSpecification", "ScreenSpecification", "Member", "Customer", "Visit", "View", "Space", "DocumentFolder", "Document", "Notebook", "Note", "open space", "open folder", "open document", "open document below", "open template", "view of the open space", "private space", "private folder", "private document", "private document below", "private template", "view of the private space"]}
+  },
+  "scheduling-agent": {
+    "comment": {"yes": ["Customer", "Visit"]},
+    "counted": {"Customer": 4, "Visit": 11},
+    "create": {},
+    "delete": {},
+    "edit": {},
+    "listed": {"Customer": ["Customer"], "Visit": ["Visit"]},
+    "move": {"not now": ["Visit"]},
+    "view": {"yes": ["Customer", "Visit"]}
+  },
+  "scribe-agent": {
+    "comment": {"yes": ["Customer", "Fault", "PartsOrder", "Hazard", "Calibration", "Reading", "Visit", "QuestionnaireResponse"]},
+    "counted": {"Calibration": 1, "Customer": 4, "Fault": 2, "Hazard": 1, "PartsOrder": 4, "QuestionnaireResponse": 1, "Reading": 2, "Visit": 11},
+    "create": {},
+    "delete": {},
+    "edit": {},
+    "listed": {"Calibration": ["Calibration"], "Customer": ["Customer"], "Fault": ["Fault"], "Hazard": ["Hazard"], "PartsOrder": ["PartsOrder"], "QuestionnaireResponse": ["QuestionnaireResponse"], "Reading": ["Reading"], "Visit": ["Visit"]},
+    "move": {"not now": ["Visit"]},
+    "view": {"yes": ["Customer", "Fault", "PartsOrder", "Hazard", "Calibration", "Reading", "Visit", "QuestionnaireResponse"]}
+  },
+  "service-admin-agent": {
+    "comment": {"yes": ["Customer", "Fault", "PartsOrder", "Hazard", "Calibration", "Reading", "Visit", "QuestionnaireResponse"]},
+    "counted": {"Calibration": 1, "Customer": 4, "Fault": 2, "Hazard": 1, "PartsOrder": 4, "QuestionnaireResponse": 1, "Reading": 2, "Visit": 11},
+    "create": {},
+    "delete": {},
+    "edit": {},
+    "listed": {"Calibration": ["Calibration"], "Customer": ["Customer"], "Fault": ["Fault"], "Hazard": ["Hazard"], "PartsOrder": ["PartsOrder"], "QuestionnaireResponse": ["QuestionnaireResponse"], "Reading": ["Reading"], "Visit": ["Visit"]},
+    "move": {"not now": ["Visit"]},
+    "view": {"yes": ["Customer", "Fault", "PartsOrder", "Hazard", "Calibration", "Reading", "Visit", "QuestionnaireResponse"]}
+  }
+}

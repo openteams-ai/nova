@@ -622,7 +622,7 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
              "description": f"Read one {lab.lower()}, whole (the read is recorded, as on its page).",
              "inputSchema": _obj({"id": ID_PROP}, ["id"]), "annotations": {**READ, "title": f"Read {schema.a_an(lab.lower())}"},
              "_call": ("read", rt.id)})
-        if hub.may_on_some(member, rt.id, "delete") and not rt.abstract:   # the Delete list alone: who writes none may be on it
+        if hub.may_delete(member, rt.id) and not rt.abstract:   # the Delete list alone: who writes none may be on it
             add({"name": f"delete_{n}", "title": f"Delete {schema.a_an(lab.lower())}",
                  "description": f"Delete {schema.a_an(lab.lower())}, saying why. It is put aside, never erased: it leaves every list, "
                                 f"search and tree, keeps its history, and an administrator can restore it. Refused, in words, for "
@@ -633,14 +633,14 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                                      ["id", "version", "reason"]),
                  "annotations": {**CHANGE, "title": f"Delete {schema.a_an(lab.lower())}"}, "_call": ("delete", rt.id)})
         someone = is_member_type(rt)   # a person: changed field by field, each by whom it is for (``people.py``)
-        if not (hub.may_change_members(member) if someone else hub.may_on_some(member, rt.id)) or rt.abstract:  # an abstract type's records are its subtypes'
+        if not (hub.may_change_members(member) if someone else hub.may_write(member, rt.id)) or rt.abstract:  # an abstract type's records are its subtypes'
             continue
         unset = visibility.hidden_fields(hub, member, rt, write=True)  # a field of a class they may not write
         kept = hub.member_fields_kept(member, None, rt) if someone else ()
         fs = [f for f in editable(rt) if f not in unset and f["name"] not in kept]
         props, req = _fields_props(hub, fs, view=is_view_type(rt))
         start = f" It starts as {rt.lifecycle['initial']!r}." if rt.lifecycle and rt.lifecycle.get("initial") else ""
-        if hub.may_on_some(member, rt.id, "create"):  # not a type only a workflow makes (schema.made_only_by_workflow)
+        if hub.may_create(member, rt.id):  # not a type only a workflow makes (schema.made_only_by_workflow)
             for f in hub.space_defaults(rt.id):   # what the page's form starts with is asked of nobody here either
                 req = [r for r in req if r != f]
                 if f in props:

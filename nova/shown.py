@@ -64,7 +64,7 @@ def why_not(hub, member: dict, ref: str, name: str) -> str | None:
     what = schema.mid_sentence(rt.label)
     if hub.deleted_mark(rec) is not None:
         return f"the {what} is deleted"
-    if member.get("status") != "active" or not hub.may_read(member, rt.id) or hub.kept_from(member, ref, reaching=True):
+    if member.get("status") != "active" or not hub.may(member, "view", rec) or hub.kept_from(member, ref, reaching=True):
         return f"{member.get('name') or 'they'} may not edit this {what}"
     st = rt.state_of(rec) if rt.lifecycle else None
     if st is not None and st in (rt.lifecycle.get("locked") or []):

@@ -26,6 +26,7 @@ A record of a store other than Nova's own has none.
 from __future__ import annotations
 
 from . import schema
+from .authz import SCHEME_RELATIONS
 from .definition_records import is_definition_type
 from .people import MEMBER_TYPE, is_member_type
 from .setup_space import is_setup_type
@@ -152,10 +153,10 @@ class AssigneesMixin:
         if rt.assignee:
             f = next(f for f in rt.fields if f["path"] == rt.assignee)
             return self.edit_refusal(member, rt, f"{rec['resourceType']}/{rec['id']}", rec) or self.field_refusal(member, rt, f, rec)
-        if self.assignee_of(rec) == member["id"] or self.may_on(member, rt, rec) and self.writes_directly(member):
+        if self.assignee_of(rec) == member["id"] or self.listed(member, "edit", rec):
             return None
         if (is_definition_type(rt) or is_setup_type(rt)) and member.get("kind") == "person" and (
-                self.is_policy_owner(member) or self.allowed(member, "edit", ("type", rt.id))):
+                self.is_policy_owner(member) or self.can(member, SCHEME_RELATIONS["edit"], self.lists_for(rt.id, rec))):   # (whoever is on the list, though only Nova writes it)
             return None
         return f"{member['name']} may not write {self.records_words(rt.id)}"
 

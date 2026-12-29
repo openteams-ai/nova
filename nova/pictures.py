@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from . import data_request, drawings, schema, views_access, visibility
+from . import data_request, drawings, schema, visibility
 from .data_request import Answer, Request, RequestError
 
 PICTURE = "Visualization"
@@ -54,7 +54,7 @@ def _version(hub, member: dict, ref: str, version: int | None, space: str | None
     is put aside, there is no such version, it is not one ``member`` may open, or ``space``, whose view it is on, neither holds it nor lists it
     (#510). Writes nothing in the log."""
     rt = hub.record_type(ref.partition("/")[0])
-    if rt is None or not rt.is_a(PICTURE) or not hub.may_read(member, rt.id) or views_access.closed(hub, member, [ref]) or hub.gone_among([ref]):
+    if rt is None or not rt.is_a(PICTURE) or not hub.may(member, "view", ref) or hub.gone_among([ref]):
         return None
     if space and space not in hub.owner_chain(hub.records.read(*ref.split("/", 1))) and not hub.lists(space, ref):   # (moved, or taken out, since)
         return None

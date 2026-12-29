@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import M, make_doc
+from conftest import M, make_doc, off_the_list
 from nova import mcp_setup, schema
 from nova.hub import Denied, Invalid, NotFound
 from nova.live import live_of
@@ -210,13 +210,13 @@ def test_a_search_in_a_view_says_nothing_of_a_type_its_reader_may_not_read(space
     from nova import any_record, views_access
     h, manual, _ = spaces
     kind = manual.split("/")[0]
-    rana, may = M(h, "rana"), h.may_read
+    rana = M(h, "rana")
     w = {"kind": "table", "source": "records", "type": schema.ROOT, "limit": 5, "columns": []}
     found = lambda q: any_record.found(h, rana, {**w, "query": q}, None, views_access.seen_by(h, rana, w), limit=5)[1:]  # noqa: E731
     both, one = f'type in (Document, {kind}) ORDER BY updated', 'type = Document AND status != released ORDER BY number'
     docs, held = (len(h.search_records(rana, t, limit=None)) for t in ("Document", kind))
     assert found(one) == (2, None) and found(both) == (docs + held, None) and docs > 1 and held > 1
-    monkeypatch.setattr(h, "may_read", lambda m, t: t != "Document" and may(m, t))
+    off_the_list(h, monkeypatch, ("Document",))
     assert found(one) == (0, None) and found(both) == (held, None)
 
 

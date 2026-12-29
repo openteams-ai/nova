@@ -128,7 +128,7 @@ class PullBackMixin:
         if acted:
             who = (self.db.members.get(acted["actor"]) or {}).get("name") or "someone else"
             raise Invalid(f"{who} has started on it since you sent it on: ask them to send it back")
-        if not self.may_move(member, rt.id):
+        if not self.listed(member, "move", rec):
             raise Denied(self._who_words("move", rt.data_class, f"moving {schema.with_article(schema.mid_sentence(rt.label))}"))
         after = schema.put(dict(rec), rt.lifecycle["path"], self._status_at(rt, sent["wf"], sent["from"]))
         self._check_package_lock(rt, rec, after, member, None)

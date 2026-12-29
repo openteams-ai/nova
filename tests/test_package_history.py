@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 import station
-from conftest import M, item_for, tree_org
+from conftest import M, item_for, off_the_list, tree_org
 from dmstree import (decide, doc, folder, link, open_run, package, pdf, proposal_template, read, ref, release, release_document, space, status,
                      take_off_gate, target, use)
 from nova import export, mcp
@@ -345,8 +345,7 @@ def test_a_version_written_in_a_private_place_tells_a_reader_outside_only_that_t
 
 def packages_shut_to(h, monkeypatch, who: str) -> None:
     """``who`` may read documents and not packages, by their groups."""
-    may = h.may_read
-    monkeypatch.setattr(h, "may_read", lambda m, t: may(m, t) and not (t == "DocumentPackage" and (m or {}).get("id") == who))
+    off_the_list(h, monkeypatch, ("DocumentPackage",), who)
 
 
 def test_who_may_not_open_the_package_sees_no_count_change_when_it_moves(dms, monkeypatch, frozen_clock):
@@ -465,8 +464,7 @@ def test_the_work_that_started_a_record_is_not_said_to_who_may_not_open_what_tha
         how, = re.findall(r'<span class="jr-how[^>]*>(.*?)</span></summary>', panel(hub, "amara", made, hv="stages"), re.S)[:1]
         return got["how"], got["from"], got["label"], text(how), (got["by"] or {}).get("id")
     assert first()[:3] == ("started", result, "Call the customer") and "(“Call the customer”)" in first()[3] and first()[4] == "liam"
-    may, kind = hub.may_read, result.split("/")[0]
-    monkeypatch.setattr(hub, "may_read", lambda m, t: may(m, t) and not (t == kind and (m or {}).get("id") == "amara"))
+    off_the_list(hub, monkeypatch, (result.split("/")[0],), "amara")
     assert first()[:4] == ("created", None, None, "created") and first()[4] != "liam"
 
 
@@ -608,8 +606,7 @@ def test_only_the_document_an_agent_s_answer_wrote_tells_what_it_looked_up_for_i
 def test_what_was_looked_up_for_the_package_is_not_told_to_who_may_not_open_it(firm, monkeypatch):
     h = firm
     pack, docs, _ = worked(h, monkeypatch)
-    may = h.may_read
-    monkeypatch.setattr(h, "may_read", lambda m, t: may(m, t) and not (t == "SitePack" and (m or {}).get("id") == "chloe"))
+    off_the_list(h, monkeypatch, ("SitePack",), "chloe")
     d = docs["Technical volume"]
     assert "Looked up (1)" in panel(h, "ethan", d, hv="stages") and h.may_know_of(h.member("chloe"), d)
     assert calls(h, "chloe", d) == [("edit", [])]                       # that it was changed is the document's own

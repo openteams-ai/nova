@@ -37,7 +37,7 @@ class ShippedPages:
         me, hub, ref = req["me"], self.hub, f"{rtype}/{rid}"
         rec = hub.read_record(me, ref)
         rt = hub.type_for(hub._type(rtype), rec)
-        if not hub.may_on(me, rt, rec):
+        if not hub.may(me, "edit", ref):
             raise Denied(f"only someone who may edit {hub.records_words(rtype)} sees what its module offers")
         href, name, offer = self.record_href(ref), hub.short_title(rec), hub.shipped_offer(ref)
         crumbs = [*self.location_crumbs(me, rt, ref), (href, name), (None, "Newer text")]

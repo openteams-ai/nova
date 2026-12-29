@@ -22,7 +22,6 @@ without ever widening, and ends with the block. Outside the block nothing is cha
 
 from __future__ import annotations
 
-import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -96,8 +95,7 @@ def held(hub, member: dict) -> dict:
 def acting_for(hub, member: dict, client: str):
     """Run a block as a model (the Keycloak client ``client``) acting for ``member``. Yields the member as the model
     holds them: what every check and tool inside the block must be given."""
-    once = hub.__dict__.setdefault("_once", threading.local())  # what this thread named and reached for the reader
-    before = (getattr(once, "reader", None), getattr(once, "titles", None), getattr(once, "reach", None))
+    before = hub._reader_kept()  # what this thread named and reached for the reader
     token = _ACTING.set((*_ACTING.get(), (member["id"], str(client or "model"))))
     try:
         mine = {k: v for k, v in member.items() if k != "via_model"}
@@ -106,7 +104,7 @@ def acting_for(hub, member: dict, client: str):
         yield mine
     finally:
         _ACTING.reset(token)
-        once.reader, once.titles, once.reach = before
+        hub._reader_back(before)
 
 
 # ---------------------------------------------------------------------------------------- what a model may see

@@ -1105,6 +1105,18 @@ def set_access(hub, wid, *, start=None, exits=None, by="rana", approved_by="amar
     return hub.approve_policy(M(hub, approved_by), "access", f"workflow:{wid}", row["version"])
 
 
+def off_the_list(hub, monkeypatch, types, *who: str, act: str = "view") -> None:
+    """From now on ``who`` (everyone, when nobody is named) may not ``act`` on a record of ``types``, as if their groups were not on that
+    list. What else they may do stays as it is."""
+    from nova import permissions
+    may, no = hub.may, permissions.Answer((permissions.Step(permissions.LIST, False),))
+
+    def asked(member, action, what, **kw):
+        out = action == act and permissions.about(what)[0] in types and (not who or (member or {}).get("id") in who)
+        return no if out else may(member, action, what, **kw)
+    monkeypatch.setattr(hub, "may", asked)
+
+
 def give_workflow_to(hub, wid, group, *, start=True, **who):
     """``group`` starts workflow ``wid`` (unless ``start`` is False) and takes every exit out of a state that has work for a
     person (what a step's ``role`` once said), as ``set_access`` puts it."""

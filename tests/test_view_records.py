@@ -424,7 +424,7 @@ def test_a_draft_of_a_space_s_view_is_shown_to_whoever_may_edit_the_space_whatev
     asked = h.propose_access(rana, ("scheme", "views"), {"edit": [M(h, "liam")["roles"][0]]})
     h.approve_policy(M(h, "amara"), asked["kind"], asked["key"], asked["version"])
     liam = M(h, "liam")
-    assert h.may_write(liam, "View") and h.view_change_refusal(liam, manual) and not h.may_write(rana, "View")
+    assert h.can(liam, "editor", "scheme:views") and h.view_change_refusal(liam, manual) and not h.can(rana, "editor", "scheme:views")
     for read in (lambda who: h.read_record(who, "View/plans"), lambda who: next(r for r in h.search_records(who, "View", as_seen=True) if r["id"] == "plans")):
         assert [read(who)["name"] for who in (rana, liam)] == ["Better plans", "Plans"]
     assert [h.revising_refs(who, "View") for who in (rana, liam)] == [["View/plans"], []]
@@ -558,7 +558,7 @@ def test_who_edits_a_space_and_is_no_policy_owner_makes_views_there_and_none_for
     h.save_view(M(h, "rana"), json.dumps({"id": "whole", "title": "Everyone's", "widget": [{"kind": "count", "title": "n", "type": "Document"}]}))
     sam, app, kind = M(h, "sam"), App(h, dev=True), manual.split("/")[0]
     assert h.may_write(sam, kind) and not h.is_policy_owner(sam) and not any(
-        may(sam, "View") for may in (h.may_create, h.may_write, h.may_delete, h.may_move))   # the lists name others
+        h.can(sam, on, "scheme:views") for on in ("creator", "editor", "deleter", "mover"))   # the lists name others
     doc = json.dumps({"id": "mine", "title": "Mine", "widget": [{"kind": "count", "title": "n", "type": "Document"}]})
     data = {"name": "Of the API", "widgets": [{"kind": "count", "title": "n", "type": "Document"}]}
     # there: as its text, as a record, with a tool, and on its page

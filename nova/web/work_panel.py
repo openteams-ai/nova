@@ -143,7 +143,7 @@ class WorkPanel:
         out = []
         parent = hub.engine.parent_record(ref)
         reach = self.reach_of(me)
-        if parent and parent not in skip and hub.may_read(me, parent.split("/", 1)[0]) and not reach.keeps_from(parent):
+        if parent and parent not in skip and hub.may(me, "view", parent, reach=reach):
             out.append(f'<p class="wp-parent"><span class="muted">Made for</span> {self._family_link(parent, me=me)}</p>')
         # the move of another record whose automation started the work walking this one (``workflow.start``,
         # ``record.create``): "Started by “Needs a call” on <the lab result>"; one from before moves were noted on
@@ -153,8 +153,7 @@ class WorkPanel:
         # the same moment, is not the one that says where the record came from
         by = next((b for b in (hub.engine.started_by(r) for r in reversed(runs)) if b), None)
         src = str((by or {}).get("ref") or "")
-        if "/" in src and src != parent and src != ref and src not in skip and hub.may_read(me, src.split("/", 1)[0]) \
-                and not reach.keeps_from(src):
+        if "/" in src and src != parent and src != ref and src not in skip and hub.may(me, "view", src, reach=reach):
             label = (by or {}).get("label")
             # a move named: "Started by “Needs a call” on <the record>"; no move known (the work was started from the
             # record by an action, not by a person or an agent): "Started from <the record>", never "by" a record

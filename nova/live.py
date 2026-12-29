@@ -186,7 +186,7 @@ class Live:
         if self._framed(member, f"{rt.id}/{rec['id']}", rec):  # it would be editing a view it is given framed
             return ("it holds words an agent wrote after reading the web, which an agent is given framed as content "
                     "to read: a person edits it")
-        if not self.hub.may_on(member, rt, rec):
+        if not self.hub.listed(member, "edit", rec):
             return f"you may read {schema.mid_sentence(rt.plural)} but not change them"
         # refused whenever the save would refuse it for a lock (its own locked state, a package that holds it), in the
         # save's own words: what reopens it is the workflow it follows's
@@ -233,7 +233,7 @@ class Live:
         """Open the field to edit together (or, for someone who may only read it, to watch). The state to start
         from: the text, its sequence number, and who else is in."""
         rt, f = self._field(ref, field, member)
-        self.hub.require_allowed(member, "view", ("scheme", rt.data_class), f"read {self.hub.records_words(rt.id)}")
+        self.hub.require_listed(member, "view", ref, f"read {self.hub.records_words(rt.id)}")
         sid = self.sid(ref, field)
         with self._lock(sid):
             rec = self._record(ref)
@@ -272,7 +272,7 @@ class Live:
     def watch(self, member: dict, ref: str, field: str) -> dict:
         """The session as it stands, for someone reading the page while others edit it (nothing joined)."""
         rt, f = self._field(ref, field, member)
-        self.hub.require_allowed(member, "view", ("scheme", rt.data_class), f"read {self.hub.records_words(rt.id)}")
+        self.hub.require_listed(member, "view", ref, f"read {self.hub.records_words(rt.id)}")
         s = self.session(ref, field)
         return self._state(s, mode="watch", rec=None if s else self._record(ref), f=f, viewer=member)
 
@@ -406,7 +406,7 @@ class Live:
         """What happened after ``since``: the operations in order (each with the id its sender gave it, which is
         how a sender knows it was kept), and who is in the session. Waits up to ``wait`` seconds for news."""
         rt, f = self._field(ref, field, member)
-        self.hub.require_allowed(member, "view", ("scheme", rt.data_class), f"read {self.hub.records_words(rt.id)}")
+        self.hub.require_listed(member, "view", ref, f"read {self.hub.records_words(rt.id)}")
         sid = self.sid(ref, field)
         cond = self._cond(sid)
         deadline = self.clock() + max(0.0, min(wait, POLL_WAIT + 5))
@@ -457,13 +457,13 @@ class Live:
                     m = self.hub.member(cand)
                 except NotFound:
                     continue
-                if self.hub.may_write(m, rt.id):
+                if self.hub.listed(m, "edit", s["ref"]):
                     by = m
                     break
             if by is None:
                 return None  # nobody who wrote it may still write it: nothing is saved in their name
             authors = [a for a in authors if self.db.members.exists({"_id": a})
-                       and self.hub.may_write(self.hub.member(a), rt.id)]
+                       and self.hub.listed(self.hub.member(a), "edit", s["ref"])]
             comment = "Edited by " + names([self._name(a) for a in authors])
             for attempt in range(2):
                 try:
@@ -586,7 +586,7 @@ class Live:
         """The record's threads, oldest first, as a person reads them: what was deleted is left out (:meth:`shown`). A thread stored before a comment was always on the record may carry the
         ``file`` it was about (never written now): it is a comment on the record that says which file it was about."""
         rtype = ref.split("/", 1)[0]
-        self.hub.require_allowed(member, "view", ("type", rtype), f"read {self.hub.records_words(rtype)}")
+        self.hub.require_listed(member, "view", ref, f"read {self.hub.records_words(rtype)}")
         self._reached(member, ref, "read its comments")
         cs = [t for t in map(self.shown, self.db.live_comments.find({"ref": ref}, sort=[("at", 1), ("seq", 1)])) if t]
         if cs and self._framed(member, ref):  # the words a comment quotes are the page's: an agent is given them framed
@@ -639,7 +639,7 @@ class Live:
         rtype, rid = ref.split("/", 1)
         own = self._own_note(member, ref, run)
         if not own:
-            self.hub.require_allowed(member, "view", ("type", rtype), f"read {self.hub.records_words(rtype)}")
+            self.hub.require_listed(member, "comment", ref, f"read {self.hub.records_words(rtype)}")
         rec = self._record(ref)
         if not own:
             self._reached(member, ref, "comment on it")
@@ -753,7 +753,7 @@ class Live:
             raise Denied("a person accepts or rejects a suggestion")
         rtype = ref.split("/", 1)[0]
         if not is_view_type(self.hub.record_type(rtype)):   # (a view: its own answer is asked as it is written)
-            self.hub.require_allowed(member, "edit", ("type", rtype), f"change {self.hub.records_words(rtype)}")
+            self.hub.require_listed(member, "edit", ref, f"change {self.hub.records_words(rtype)}")
         sug = r["suggestion"]
         if sug["status"] != "open":
             raise Invalid(f"this suggestion was {sug['status']} already")
@@ -811,11 +811,7 @@ class Live:
         reads the internet. ``writes``: whether they may write the record, where it was asked already."""
         if self.hub.is_web_agent(member):
             return False
-        return c["by"] == member["id"] or (self._writes(member, ref) if writes is None else writes)
-
-    def _writes(self, member: dict, ref: str) -> bool:
-        rt = self.hub.record_type(ref.split("/", 1)[0])
-        return rt is not None and self.hub.may_on(member, rt, self._record(ref))
+        return c["by"] == member["id"] or (bool(self.hub.may(member, "edit", ref)) if writes is None else writes)
 
     def move(self, member: dict, ref: str, cid: str, edge: str) -> dict:
         """Take ``edge`` of a comment's workflow (:data:`COMMENT_SHAPE`): ``resolve`` or ``reopen``. One that does not leave
@@ -850,7 +846,7 @@ class Live:
 
     def _comment(self, member, ref, cid) -> dict:
         rtype = ref.split("/", 1)[0]
-        self.hub.require_allowed(member, "view", ("type", rtype), f"read {self.hub.records_words(rtype)}")
+        self.hub.require_listed(member, "view", ref, f"read {self.hub.records_words(rtype)}")
         self.hub.require_reach(member, ref)
         c = self.db.live_comments.get(cid)
         if not c or c["ref"] != ref or not self.shown(c):  # one with nothing left to read is gone
@@ -904,7 +900,7 @@ class Live:
         if not rt:
             raise NotFound(f"there is no record type {rtype}")
         if not is_view_type(rt):   # (a view: its own answer is asked as the version is written)
-            self.hub.require_allowed(member, "edit", ("scheme", rt.data_class), f"write {self.hub.records_words(rtype)}")
+            self.hub.require_listed(member, "edit", ref, f"write {self.hub.records_words(rtype)}")
         self.hub.require_reach(member, ref)
         if self.editing(ref):
             raise Invalid("people are editing it now: restore a version once they are done")

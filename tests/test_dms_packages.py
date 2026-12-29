@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import M, item_for, tree_org
+from conftest import M, item_for, off_the_list, tree_org
 from dmstree import (decide, doc, folder, link, package, pdf, proposal_template, read, ref, release, release_contents, release_document, space,
                      status, take_off_gate, target, tree_of, use)
 from nova import mcp
@@ -45,8 +45,7 @@ NOT_NAMED = "Locked: it is in a package that is not open to you, and stays as it
 
 def packages_closed_to(h, monkeypatch, *who: str) -> None:
     """From now on ``who`` may open no package and no template; they read and write documents as before."""
-    may = h.may_read
-    monkeypatch.setattr(h, "may_read", lambda m, t: may(m, t) and not (t in ("DocumentPackage", "Template") and (m or {}).get("id") in who))
+    off_the_list(h, monkeypatch, ("DocumentPackage", "Template"), *who)
 
 
 def test_a_document_s_page_asks_for_its_package_as_for_any_record(dms, server, monkeypatch):

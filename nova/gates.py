@@ -767,7 +767,7 @@ def _a_person(q: _Asked, x: dict):
 def _may(q: _Asked, x: dict):
     if x["may"] == "edit":
         rt = q.hub.type_for(q.rt, q.before)
-        holds = q.hub.may_write(q.who, rt.id) and q.hub.edit_by_refusal(q.who, rt, q.ref, q.before) is None
+        holds = q.hub.may(q.who, "edit", q.before) and q.hub.edit_by_refusal(q.who, rt, q.ref, q.before) is None
     else:   # what a decision takes: a person, by their own hand, in a group that takes one of this workflow's
         holds = _a_person(q, x) and any(q.hub.takes_work(q.who, s) for s in q.wf.steps if s.kind == "gate")
     return True if holds else f"only someone who may {x['may']} it makes this move"
