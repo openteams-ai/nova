@@ -724,6 +724,21 @@ def test_a_record_its_work_left_behind_is_not_closed_past_a_gate(hub):
     assert stored(hub, ref)["stage"] == "dropped"
 
 
+def test_a_new_record_is_not_left_behind_by_what_ends_before_its_own_workflow_begins(tmp_path, monkeypatch):
+    """Whatever listens for a new job hears of it first. Its end is not the job's, which nobody but its workflow moves here: nothing is
+    written, and the job's own workflow finds it as it was made. Once that has walked it and left it, it is put away as before."""
+    hears = {**other_flow("yard-push", "context.set", {"seen": "yes"}), "trigger": {"event": "record.created:Job"}}
+    hub = a_yard(tmp_path, monkeypatch, files={"workflows/yard-push.json": hears}, edit=the_yard)
+    ref = a_job(hub)
+    side = hub.db.runs.find_one({"record": ref, "workflow_id": "yard-push"})
+    assert side["status"] == "completed" and the_run(hub, ref)["status"] == "running"
+    assert stored(hub, ref)["stage"] == "asked" and hub.db.record_versions.count({"type": "Job", "id": ref.split("/")[1]}) == 1
+    assert not hub.db.events.find_one({"action": "record.transitioned", "subject": ref})
+    hub.db.runs.set(the_run(hub, ref)["id"], {"status": "completed"})
+    hub.engine._abandon(side, 0, stranded_only=True)
+    assert stored(hub, ref)["stage"] == "dropped"
+
+
 def test_an_open_editors_text_is_not_made_a_version_for_a_move_that_is_refused(hub, monkeypatch):
     use(hub, job_flow([DUE]))
     ref = a_job(hub, paint="blue")

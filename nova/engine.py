@@ -1942,6 +1942,13 @@ class Engine:
         return bool(hub.db.events.find_one({"action": "record.transitioned", "subject": run.get("record"),
                                             "seq": {"$gt": run.get("root_event") or 0}}, fields=["seq"]))
 
+    def _yet_to_begin(self, rt, rec: dict, ref: str) -> bool:
+        """Whether the record's own workflow has still to walk it for the first time (``rt``: with the workflow it follows). What else
+        listens for a new record hears of it before its own workflow starts, and may end at once: that leaves no record behind."""
+        wid = schema.starts_workflow(rt, rec)
+        return wid is not None and self.hub.record_workflow(rt) == wid \
+            and not self.hub.db.runs.find_one({"workflow_id": wid, "record": ref}, fields=["id"])
+
     @staticmethod
     def _goes_round(wf, step) -> bool:
         """Whether the move ``step`` makes goes back round a loop of its workflow (``states._loops``: the edge's
@@ -4046,8 +4053,8 @@ class Engine:
             to = to if exits and all(t["by"] == "workflow" for t in exits) else None
         if to and to != st:
             there = schema.put(rec, lc["path"], to)
-            if stranded_only and hub.move_gates(None, rt, ref, rec, there):
-                return   # nobody is there to be told: it stays where it is
+            if stranded_only and (self._yet_to_begin(rt, rec, ref) or hub.move_gates(None, rt, ref, rec, there)):
+                return   # not left behind; or nobody is there to be told: it stays where it is
             hub.update_record(actor, ref, there, cause=cause, run_id=run["id"], _along=(None, who))
 
     # ------------------------------------------------------------------ blocks
