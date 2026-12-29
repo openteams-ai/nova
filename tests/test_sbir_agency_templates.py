@@ -25,7 +25,7 @@ def agency_template(h, where, phase, title, released=True, file=None):
     """An SbirTemplate for ``where`` (an Agency ref) and ``phase`` with one document (``file``, else a plain one), released by Ethan (who wrote none of it) when ``released``."""
     from dmstree import doc, release
     from test_sbir import _VOLUME
-    space = f"DocumentSpace/{space_page(h)['id']}"
+    space = f"Space/{space_page(h)['id']}"
     t = h.create_record(h.member("priya"), "SbirTemplate", {"title": title, "owned_by": {"reference": space}, "keeper": "priya",
                                                               "agency": {"reference": where}, "phase": phase})
     ref = f"SbirTemplate/{t['id']}"
@@ -199,7 +199,7 @@ def test_the_phase_is_read_from_how_a_topic_names_it(firm):
 
 def test_an_sbir_template_must_name_an_agency_and_a_phase(navy):
     h, dod, nav = navy
-    space = {"reference": f"DocumentSpace/{space_page(h)['id']}"}
+    space = {"reference": f"Space/{space_page(h)['id']}"}
     with pytest.raises(Invalid):
         h.create_record(h.member("priya"), "SbirTemplate", {"title": "No agency", "owned_by": space, "phase": "I"})
     with pytest.raises(Invalid):

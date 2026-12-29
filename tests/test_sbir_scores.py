@@ -75,8 +75,8 @@ def _build(h):
     h._create_member(h.member("sophie"), {"id": REVIEWER, "kind": "agent", "name": "SBIR reviewer agent", "sponsor": "sophie", "roles": [REVIEWER],
                                            "profile": {"model": "standin", "max_risk": "low", "skills": ["sbir-reviewer"]}})
     h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["sbir-review", "sbir-dossier", "sbir-fill", "sbir-improve"]}})
-    space = next(s for s in h.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Documents")   # the fixture's own list of groups has no reviewer
-    h.records.update("DocumentSpace", space["id"], {**space, "reach_roles": [*space["reach_roles"], REVIEWER]})
+    space = next(s for s in h.records.search("Space", limit=None) if s["name"] == "SBIR Documents")   # the fixture's own list of groups has no reviewer
+    h.records.update("Space", space["id"], {**space, "reach_roles": [*space["reach_roles"], REVIEWER]})
     return ref
 
 
@@ -778,11 +778,11 @@ def test_its_words_reach_the_submission_only_by_the_one_unread_write(filled):
 
 def test_a_hub_that_had_its_space_before_gets_the_reviewers_reach_by_the_modules_upgrade(filled):
     h = filled
-    space = next(s for s in h.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Documents")
-    h.records.update("DocumentSpace", space["id"], {**space, "reach_roles": [r for r in space["reach_roles"] if r != REVIEWER]})
+    space = next(s for s in h.records.search("Space", limit=None) if s["name"] == "SBIR Documents")
+    h.records.update("Space", space["id"], {**space, "reach_roles": [r for r in space["reach_roles"] if r != REVIEWER]})
     h.db.set_setting("pack_upgrades_done", [u for u in h.db.get_setting("pack_upgrades_done") or [] if u != "sbir-3-reviewer-reach"])
     h.run_pack_upgrades()
-    assert REVIEWER in h.records.read("DocumentSpace", space["id"])["reach_roles"]
+    assert REVIEWER in h.records.read("Space", space["id"])["reach_roles"]
 
 
 def test_an_organization_whose_lists_name_the_old_exits_keeps_who_does_what(filled):

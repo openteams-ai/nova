@@ -25,6 +25,11 @@ NEWER = ("type:UserGroup:", "type:Member:",   # #627: the members' records, whic
 OWN_WORK_FOR_EVERYONE = ("exit:dms-training/read:take",)
 
 
+def as_called_now(action: str) -> str:
+    """A document space is a space since #555, and everyone may do with one what they could."""
+    return action.replace("type:DocumentSpace:", "type:Space:")
+
+
 def same_as_before(table: dict, before: dict, newer: tuple = NEWER) -> None:
     """``table`` (a matrix read now) says what ``before`` said, leaving aside what is ``newer`` than it."""
     left_out = lambda t: {k: [a for a in v if not a.startswith(newer + OWN_WORK_FOR_EVERYONE)] for k, v in t.items()}  # noqa: E731
@@ -39,7 +44,9 @@ def same_as_before(table: dict, before: dict, newer: tuple = NEWER) -> None:
 @pytest.mark.parametrize("case", sorted(am.CASES))
 def test_what_each_member_may_do_is_what_it_was(case, tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    same_as_before(am.case_matrix(ROOT, case, tmp_path), json.loads((BEFORE / f"{case}.json").read_text()))
+    before = {who: sorted(map(as_called_now, may)) for who, may in json.loads((BEFORE / f"{case}.json").read_text()).items()}
+    there = any(a.startswith("type:Space:") for may in before.values() for a in may)   # without document control there were no spaces
+    same_as_before(am.case_matrix(ROOT, case, tmp_path), before, NEWER if there else (*NEWER, "type:Space:"))
 
 
 def test_every_case_has_its_table():

@@ -238,7 +238,7 @@
           "workshop-customer-portal"
         ]
       },
-      "document-spaces": {
+      "spaces": {
         "view": ["everyone", "document-controller"],
         "create": ["document-controller"],
         "edit": ["document-controller"],

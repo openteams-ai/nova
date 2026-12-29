@@ -8,10 +8,13 @@
     "skills every organization starts from, and what it needs of modules (`requires`, added to the overlay's). The overlay",
     "changes any of it: a organization key at a time, any other table whole, a view or skill by its id.",
     "",
+    "requires: the modules every organization has. spaces: what an organization keeps its work in, whatever other modules it runs.",
+    "",
     "Loaded after the modules it and the overlay require, before the overlay (nova/pack.py: find_base, load_base).",
     "Default list views and screens for the types the modules bring are generated from the types present, not stored here."
   ],
-  "version": "1",
+  "version": "2",
+  "requires": ["spaces"],
   "base": {
     "requires_core": "1"
   }

@@ -263,7 +263,7 @@ def test_a_location_picker_costs_a_fixed_number_of_reads_however_many_places_the
     rana = M(h, "rana")
     top = space(h, "Many")
     app = App(h, dev=False)
-    f = {"path": "owned_by", "name": "owned_by", "type": "reference", "label": "Location", "target": ["DocumentSpace", "DocumentFolder"]}
+    f = {"path": "owned_by", "name": "owned_by", "type": "reference", "label": "Location", "target": ["Space", "DocumentFolder"]}
 
     def reads(n_more: int) -> tuple[int, int]:
         for i in range(n_more):

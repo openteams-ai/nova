@@ -170,7 +170,7 @@ def test_a_module_that_brings_a_type_another_module_has_is_refused_not_replaced(
     h.approve_module_code(M(h, "kai"), "beta")
     with pytest.raises(Invalid, match="Alpha"):
         h.install_module(M(h, "lee"), "beta")
-    assert h.db.get_setting("modules") == ["alpha"]
+    assert h.db.get_setting("modules") == ["spaces", "alpha"]
     assert [r["version"] for r in h.db.type_versions.find({"type_id": "Alpha"})] == [1]
     assert h.overlay_overrides() == []
 

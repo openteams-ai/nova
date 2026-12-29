@@ -23,7 +23,7 @@ LEFT_OUT = ("dms-training", "dms-training-ask", "dms-training-due", "dms-read-si
 
 def test_it_is_the_base_organization_with_document_control_and_the_sbir_module():
     ot = packmod.load("openteams", run_modules=False)
-    assert [m.id for m in ot.modules] == ["dms", "sbir"]
+    assert [m.id for m in ot.modules] == ["spaces", "dms", "sbir"]
     assert ot.id == "openteams" and ot.base == "base" and ot.organization["timezone"] == "America/Toronto"
 
 
@@ -39,7 +39,7 @@ def test_the_openteams_overlay_declares_its_sbir_settings():
     group = next(g for part in pack.all_parts() for g in part.settings if g["key"] == "sbir")
     assert {f["name"] for f in group["fields"]} >= {"lead", "space", "topics_folder", "submissions_folder"}
     assert not {"proposals_folder", "proposal_template"} & {f["name"] for f in group["fields"]}   # the proposal step is gone
-    assert pack.organization["requires_core"] == "1.95"
+    assert pack.organization["requires_core"] == "1.146"
 
 
 @pytest.fixture
@@ -57,7 +57,7 @@ def test_the_openteams_overlay_installs_without_the_six_and_keeps_the_review_and
         assert not firm.db.workflow_versions.exists({"workflow_id": wid}), wid
     assert {"dms-document", "sbir-batch"} <= ids("workflow")
     assert "TrainingRecord" not in ids("type") and "dms-training" not in ids("view")
-    assert {"Document", "DocumentSpace", "DocumentFolder"} <= ids("type") and "dms-documents" in ids("view")
+    assert {"Document", "Space", "DocumentFolder"} <= ids("type") and "dms-documents" in ids("view")
     assert firm.view("base-trainingrecord-list") is None and firm.record_type("TrainingRecord") is None
 
 
@@ -92,11 +92,11 @@ def test_the_overlay_names_no_subject_and_its_agency_is_a_plain_type_with_a_side
 def test_the_shipped_overlay_is_document_control_its_sbir_work_and_its_agencies_only():
     """This organization requires document control (dms), the SBIR module on it, and nothing else, no connector. What is its own is its pack.json."""
     pack = packmod.load("openteams")
-    assert pack.requires == ["dms", "sbir"] and [m.id for m in pack.modules] == ["dms", "sbir"] and pack.connectors == [] and pack.connector_settings == {}
+    assert pack.requires == ["spaces", "dms", "sbir"] and [m.id for m in pack.modules] == ["spaces", "dms", "sbir"] and pack.connectors == [] and pack.connector_settings == {}
     assert pack.subjects == [] and pack.subject == {}   # its work is about no one kind of thing: Agency is a plain type with a sidebar entry
     assert not (set(pack.type_sources) | set(pack.workflow_sources) | set(pack.skills) | set(pack.view_sources)) and not pack.scripts
     types = {t for part in pack.all_parts() for t in part.type_sources}
-    assert {"Agency", "SbirBatch", "SbirPackage", "DocumentSpace"} <= types and "WikiPage" not in types and "SbirProposal" not in types
+    assert {"Agency", "SbirBatch", "SbirPackage", "Space"} <= types and "WikiPage" not in types and "SbirProposal" not in types
     assert sorted(a["id"] for a in pack.members if a.get("kind") == "agent") == ["sbir-analyst", "sbir-researcher", "sbir-reviewer"]
     assert pack.internet["agents"] == ["sbir-analyst", "sbir-researcher", "sbir-reviewer"] and [s["id"] for s in pack.internet["mcp"]] == ["public-data"]
     assert pack.internet["search"]["provider"] == "searxng" and "url" not in pack.internet["search"]   # where it answers is the server's to say
@@ -105,7 +105,7 @@ def test_the_shipped_overlay_is_document_control_its_sbir_work_and_its_agencies_
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=89", "sbir>=9"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=100", "sbir>=16"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["groups"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"

@@ -1,5 +1,5 @@
 """The end walk's layout findings (2026-12-11): a record page never scrolls sideways (long values wrap), the workflow strip
-reads in order at every width, a narrow Document spaces page has no blank gap, the workflow and block pages have no side
+reads in order at every width, a narrow Spaces page has no blank gap, the workflow and block pages have no side
 column (their details come below the content), the sidebar has a heading only where it has links, and a Location option
 does not start with a lone "…"."""
 

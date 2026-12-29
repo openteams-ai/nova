@@ -151,7 +151,7 @@ def test_a_module_upgrade(tmp_path, modules, other, monkeypatch):  # noqa: F811
     version(modules / "yard" / "module.json", "module", "2")
     hub.approve_module_code(M(hub, LEE), "yard")
     undone_then_made(hub, other, monkeypatch, lambda: hub.upgrade_module(M(hub, KAI), "yard"), "type.installed")
-    assert hub.scoped_types() == {"Crew": "people"}
+    assert hub.scoped_types() == {"Space": "people", "Crew": "people"}
 
 
 def test_a_module_that_comes_and_one_that_goes(tmp_path, modules, other, monkeypatch):  # noqa: F811
@@ -163,7 +163,7 @@ def test_a_module_that_comes_and_one_that_goes(tmp_path, modules, other, monkeyp
     undone_then_made(hub, other, monkeypatch, lambda: hub.install_module(M(hub, KAI), "crews"), "type.installed")
     hub.uninstall_module(M(hub, LEE), "crews", "not used")
     undone_then_made(hub, other, monkeypatch, lambda: hub.approve_module_removal(M(hub, KAI), "crews"), "type.retired")
-    assert hub.scoped_types() == {}
+    assert hub.scoped_types() == {"Space": "people"}
 
 
 def test_a_workflow_that_is_used_here_again(tmp_path, modules, other, monkeypatch):  # noqa: F811
@@ -179,4 +179,4 @@ def test_an_upgrade_of_the_overlay(tmp_path, modules, other, monkeypatch):  # no
     version(root / "pack.json", "organization", "2")
     hub.review_pack(M(hub, LEE))
     undone_then_made(hub, other, monkeypatch, lambda: hub.upgrade_pack(M(hub, KAI)), "type.installed")
-    assert hub.scoped_types() == {"Crew": "people"}
+    assert hub.scoped_types() == {"Space": "people", "Crew": "people"}

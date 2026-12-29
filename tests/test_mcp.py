@@ -687,17 +687,17 @@ def test_update_does_not_take_a_place_and_move_to_place_moves_with_no_new_versio
     assert "owned_by" in jo["create_document"]["inputSchema"]["properties"]                # but chosen when it is made
     assert set(jo["move_to_place"]["inputSchema"]["required"]) == {"ref", "to"}
     one = a_document_space(hub)
-    two = hub.create_record({"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}, "DocumentSpace",
+    two = hub.create_record({"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}, "Space",
                             {"name": "Second"})
     made = call(hub, "dms", "jo", "create_document", {"title": "Hand hygiene", "owned_by": one})["structuredContent"]
     version = made["version"]
-    asked = call(hub, "dms", "jo", "update_document", {"id": made["ref"].split("/")[1], "version": version, "owned_by": f"DocumentSpace/{two['id']}"})
+    asked = call(hub, "dms", "jo", "update_document", {"id": made["ref"].split("/")[1], "version": version, "owned_by": f"Space/{two['id']}"})
     assert asked["isError"]                                                                 # the schema refuses an argument it does not have
-    out = call(hub, "dms", "jo", "move_to_place", {"ref": made["ref"], "to": f"DocumentSpace/{two['id']}"})
+    out = call(hub, "dms", "jo", "move_to_place", {"ref": made["ref"], "to": f"Space/{two['id']}"})
     assert not out["isError"], out
     assert out["structuredContent"]["version"] == version                                   # no new version
     now = hub.records.read(*made["ref"].split("/"))
-    assert (now["owned_by"].get("reference") if isinstance(now["owned_by"], dict) else now["owned_by"]) == f"DocumentSpace/{two['id']}"
+    assert (now["owned_by"].get("reference") if isinstance(now["owned_by"], dict) else now["owned_by"]) == f"Space/{two['id']}"
     assert hub.db.events.count({"action": "record.moved", "subject": made["ref"]}) == 1
     bad = call(hub, "dms", "jo", "move_to_place", {"ref": made["ref"], "to": made["ref"]})
     assert bad["isError"]                                                                   # not into itself, or a place that is none
@@ -706,7 +706,7 @@ def test_update_does_not_take_a_place_and_move_to_place_moves_with_no_new_versio
 def test_a_type_that_sits_under_its_own_kind_is_moved_not_updated_and_one_whose_parent_is_not_its_owner_is_updated(hub):
     from dmstree import ERRAND, in_force, link
     install_dms(hub)
-    in_force(hub, ERRAND, {**ERRAND, "id": "Stage", "owner": "DocumentSpace", "key": "STG", "label": "Stage", "plural": "Stages",
+    in_force(hub, ERRAND, {**ERRAND, "id": "Stage", "owner": "Space", "key": "STG", "label": "Stage", "plural": "Stages",
                            "field": [{**ERRAND["field"][0], "target": ["Stage"]}, ERRAND["field"][1]]})
     hub.set_roles(M(hub, "rana"), "jo", M(hub, "jo")["roles"] + ["document-author"])
     hub.approve_roles(M(hub, "amara"), "jo")

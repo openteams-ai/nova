@@ -60,7 +60,7 @@ def test_the_step_the_viewer_does_is_under_the_content_and_the_header_has_no_sta
     assert page.index('class="wf-strip"') < page.index('id="content"') < page.index('id="work"') < page.index('<nav class="tabs"')
 
 
-KINDS = (("DocumentSpace", "space"), ("DocumentFolder", "folder"), ("Template", "template"),
+KINDS = (("Space", "space"), ("DocumentFolder", "folder"), ("Template", "template"),
          ("DocumentPackage", "package"), ("Document", "document"))
 
 
@@ -68,7 +68,7 @@ KINDS = (("DocumentSpace", "space"), ("DocumentFolder", "folder"), ("Template", 
 def test_one_header_for_every_kind_with_the_title_one_primary_move_and_the_rest_in_the_menu(dms, server, kind):
     h = dms
     t = proposal_template(h)
-    r = {"DocumentSpace": t["where"], "DocumentFolder": t["vol2"], "Template": t["template"],
+    r = {"Space": t["where"], "DocumentFolder": t["vol2"], "Template": t["template"],
          "DocumentPackage": ref(package(h, "Gloves pack", t["where"])), "Document": t["cost"]}[kind]
     page = _page(server, h, "rana", r)
     head = page.split('<div class="pagehead">', 1)[1].split('id="content"', 1)[0]

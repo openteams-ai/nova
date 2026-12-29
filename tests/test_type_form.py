@@ -380,8 +380,8 @@ def test_a_field_no_form_draws_is_listed_and_not_offered_for_a_screen(hub, serve
 
 
 KINDS = {
-    "of nothing": {"id": "Slip", "scheme": "documents", "owner": ["DocumentSpace"], "field": [{"name": "due", "required": True}]},
-    "of Page": {**ENTRY, "scheme": "documents", "owner": ["DocumentSpace"], "field": [
+    "of nothing": {"id": "Slip", "scheme": "documents", "owner": ["Space"], "field": [{"name": "due", "required": True}]},
+    "of Page": {**ENTRY, "scheme": "documents", "owner": ["Space"], "field": [
         {"name": "due", "required": True}, {"name": "keeper", "required": True}, {"name": "title", "label": "Name"}]},
     "of Folder": {"id": "Binder", "extends": "Folder", "scheme": "documents", "base": {"body": False}},
     "of the organization's own": {"id": "Memo", "extends": "Document", "field": [
@@ -426,11 +426,11 @@ def test_records_of_a_type_the_form_keeps_in_a_space_or_under_its_own_kind_are_m
     rana, me = token(hub, "rana"), M(hub, "rana")
     form = controls(_shown(server, rana, {"id": "Chore", "label": "Chore", "plural": "Chores", "key": "CHOR", "scheme": "documents", **doc}))
     code, _ = call(server, "POST", "/define/types/build", rana,
-                   form=placed(form, "in", "DocumentSpace", own=True) + [("op", "propose"), ("note", "chores")])
+                   form=placed(form, "in", "Space", own=True) + [("op", "propose"), ("note", "chores")])
     assert code == 303
     hub.approve(M(hub, "amara"), "type", "Chore", hub.definition_versions("type", "Chore")[0]["version"])
     assert moves_by_place(hub, hub.record_type("Chore"))
-    space = f"DocumentSpace/{hub.create_record(me, 'DocumentSpace', {'name': 'Yard'})['id']}"
+    space = f"Space/{hub.create_record(me, 'Space', {'name': 'Yard'})['id']}"
     top = hub.create_record(me, "Chore", {"title": "Paint", "owned_by": {"reference": space}})
     low = hub.create_record(me, "Chore", {"title": "Sand", "owned_by": {"reference": f"Chore/{top['id']}"}})
     hub.place(me, f"Chore/{low['id']}", space)

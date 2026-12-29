@@ -37,7 +37,7 @@ def company_form(h, ref):
 
 def form_template(h, agency, title):
     """The released Phase I template of an agency, made of the company form."""
-    t = h.create_record(h.member("priya"), "SbirTemplate", {"title": title, "owned_by": {"reference": f"DocumentSpace/{space_page(h)['id']}"},
+    t = h.create_record(h.member("priya"), "SbirTemplate", {"title": title, "owned_by": {"reference": f"Space/{space_page(h)['id']}"},
                                                               "keeper": "priya", "agency": {"reference": agency}, "phase": "I"})
     company_form(h, f"SbirTemplate/{t['id']}")
     release(h, f"SbirTemplate/{t['id']}", who="priya", controller="ethan")

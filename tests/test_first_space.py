@@ -26,9 +26,9 @@ from test_tapas_auth import ALICE, Viewer, tapas_env  # noqa: F401 - tapas_env i
 
 INSTALLER = {"id": "test", "kind": "installer"}
 EVERY_GROUP = ["director", "document-author", "document-controller", station.LEAD, station.MANAGER, station.MEMBER]
-SUMMARY = "A place controlled documents are kept"
-NEW = '<a class="btn primary" href="/records/DocumentSpace/new" data-modal>New document space</a>'
-WHO = "<p>Only the Document controller group may make a document space."
+SUMMARY = "What an organization keeps its work in"
+NEW = '<a class="btn primary" href="/records/Space/new" data-modal>New space</a>'
+WHO = "<p>Only the Document controller group may make a space."
 
 
 # ------------------------------------------------------------------------------------------------ the first owner
@@ -65,9 +65,9 @@ def test_the_first_owner_however_made_is_in_every_group_a_person_may_be_in_and_m
     assert hub.member(station.AGENT)["roles"] == [station.AGENT] and hub.is_organization_owner(owner)
     told = hub.db.events.find_one({"action": "member.owner_first"})
     assert told["actor_kind"] == "installer" and sorted(told["data"]["roles"]) == EVERY_GROUP
-    assert hub.records.search("DocumentSpace", limit=None) == []
-    space = hub.create_record(owner, "DocumentSpace", {"name": "Field manual"})
-    assert hub.records.read("DocumentSpace", space["id"])["name"] == "Field manual"
+    assert hub.records.search("Space", limit=None) == []
+    space = hub.create_record(owner, "Space", {"name": "Field manual"})
+    assert hub.records.read("Space", space["id"])["name"] == "Field manual"
     with pytest.raises(Denied, match="nobody changes their own groups"):   # as ever: they were put there, and can't do it themselves
         hub.set_roles(owner, owner["id"], ["director"])
     assert hub.track.verify()["ok"]
@@ -106,7 +106,7 @@ def test_a_second_owner_has_the_groups_they_were_given_and_no_more(monkeypatch):
     hub.add_member(first, {"id": "second", "kind": "person", "name": "Second Owner", "roles": ["director"]})
     hub.approve_roles(first, "second", alone="we need a second owner")
     assert hub.is_policy_owner(hub.member("second")) and hub.member("second")["roles"] == ["director"]
-    assert not hub.may_create(hub.member("second"), "DocumentSpace")
+    assert not hub.may_create(hub.member("second"), "Space")
 
 
 # ------------------------------------------------------------------------------------------------ the page with nothing in it
@@ -127,7 +127,7 @@ def org(monkeypatch):
     return hub
 
 
-def page(hub, who, path="/records/DocumentSpace") -> str:
+def page(hub, who, path="/records/Space") -> str:
     tok = hub.issue_token(hub.member(who), who, "test")
     code, _, body = App(hub).handle("GET", path, {"authorization": f"Bearer {tok}"}, b"")
     assert code == 200, (path, code)
@@ -145,11 +145,11 @@ def lists(hub, scheme: str, **groups) -> None:
 
 
 def test_whoever_may_make_a_space_sees_the_button_and_what_one_is_for_in_the_content(org):
-    for path in ("/records/DocumentSpace", "/records/DocumentFolder"):   # a folder goes in a space: that comes first there too
+    for path in ("/records/Space", "/records/DocumentFolder"):   # a folder goes in a space: that comes first there too
         said = content(page(org, "cara", path))
-        assert "<p>No document spaces yet.</p>" in said and SUMMARY in said and NEW in said, path
+        assert "<p>No spaces yet.</p>" in said and SUMMARY in said and NEW in said, path
         assert "Only the" not in said and "Pick something" not in said and "New document folder" not in said, path
-    org.create_record(org.member("cara"), "DocumentSpace", {"name": "Field manual"})
+    org.create_record(org.member("cara"), "Space", {"name": "Field manual"})
     said = content(page(org, "cara"))   # with one in it the page is as it was
     assert "Pick something in the tree." in said and NEW not in said and SUMMARY not in said
 
@@ -159,12 +159,12 @@ def test_whoever_may_not_make_one_is_told_the_group_that_may_and_the_people_who_
     said = content(html)
     ask = '<a href="/records/Member/maya">Maya Test</a> or <a href="/records/Member/omar">Omar Test</a>'
     assert f"{WHO} To be put in the group, ask {ask}.</p>" in said and SUMMARY in said
-    assert "/records/DocumentSpace/new" not in html and "Pick something" not in html
+    assert "/records/Space/new" not in html and "Pick something" not in html
     assert 'href="/records/Member/maya"' in page(org, "noor", "/team")   # the Team page names them to anyone here
     # one of the two asks the other; whoever is alone in managing members can't be told to ask themselves
     assert f'{WHO} To be put in the group, ask <a href="/records/Member/omar">Omar Test</a>.</p>' in content(page(org, "maya"))
-    lists(org, "document-spaces", create=["document-controller", "document-author", station.LEAD])
-    assert "<p>Only the Document author, Document controller or HSE lead groups may make a document space. To be put in one of the groups, ask " \
+    lists(org, "spaces", create=["document-controller", "document-author", station.LEAD])
+    assert "<p>Only the Document author, Document controller or HSE lead groups may make a space. To be put in one of the groups, ask " \
         in content(page(org, "noor"))
     assert NEW in content(page(org, "abel"))
 
@@ -175,39 +175,39 @@ def test_the_only_person_who_manages_members_is_told_how_someone_else_can_put_th
     said = content(page(hub, "maya"))
     assert (f'{WHO} Nobody changes their own groups, and nobody else here manages members: on the <a href="/team">Team page</a>, put '
             'someone else in a group that does, and they can put you in the group. Or a policy owner changes who may make one, in '
-            '<a href="/define/types/DocumentSpace/access">Settings</a>.</p>') in said
+            '<a href="/define/types/Space/access">Settings</a>.</p>') in said
     person(hub, "noor")
     hub.db.members.set("maya", {"status": "disabled"})   # nobody to name (no page lets it come to that)
     assert f"{WHO} To be put in the group, ask a member admin.</p>" in content(page(hub, "noor"))
 
 
 def test_a_create_list_that_names_no_group_is_said_with_where_it_is_changed(org):
-    lists(org, "document-spaces", create=[])
-    nobody = "<p>Nobody may make a document space yet: no group is on the list of who may. A policy owner changes the access lists in "
+    lists(org, "spaces", create=[])
+    nobody = "<p>Nobody may make a space yet: no group is on the list of who may. A policy owner changes the access lists in "
     for who in ("noor", "cara"):
         html = page(org, who)
         assert nobody + "Settings.</p>" in content(html) and "/access" not in content(html), who
-        assert "/records/DocumentSpace/new" not in html
-    there = "/define/types/DocumentSpace/access"
+        assert "/records/Space/new" not in html
+    there = "/define/types/Space/access"
     assert f'{nobody}<a href="{there}">Settings</a>.</p>' in content(page(org, "maya"))
-    assert "Who may do what with <b>Document space</b> records" in page(org, "maya", there)
-    lists(org, "document-spaces", create=["everyone"])
+    assert "Who may do what with <b>Space</b> records" in page(org, "maya", there)
+    lists(org, "spaces", create=["everyone"])
     assert NEW in content(page(org, "noor"))
 
 
 def test_spaces_that_are_private_to_others_read_exactly_as_none(org):
     def drawn(who, path):   # the whole page, but for the number a form's control takes and the address of a style or script
         return re.sub(r'(?<=[?"-])\d+(?=")|nonce="[^"]*"', "", page(org, who, path))
-    paths = ("/records/DocumentSpace", "/records/DocumentFolder")
+    paths = ("/records/Space", "/records/DocumentFolder")
     before = {(who, p): drawn(who, p) for who in ("noor", "maya") for p in paths}
     cara = org.member("cara")
-    space = org.create_record(cara, "DocumentSpace", {"name": "Salvage plans", "private": True, "people": ["cara"]})
-    owner = {"reference": f"DocumentSpace/{space['id']}"}
+    space = org.create_record(cara, "Space", {"name": "Salvage plans", "private": True, "people": ["cara"]})
+    owner = {"reference": f"Space/{space['id']}"}
     org.create_record(cara, "DocumentFolder", {"title": "Wrecks", "owned_by": owner})
     assert "Salvage plans" in page(org, "cara") and "Pick something in the tree." in page(org, "cara")
     for (who, p), was in before.items():
         assert drawn(who, p) == was, (who, p)
-    assert "<p>No document spaces yet.</p>" in content(page(org, "noor"))
+    assert "<p>No spaces yet.</p>" in content(page(org, "noor"))
 
 
 def test_someone_who_reads_spaces_but_not_what_is_kept_in_them_is_told_the_same(org):
@@ -217,7 +217,7 @@ def test_someone_who_reads_spaces_but_not_what_is_kept_in_them_is_told_the_same(
     assert f"{WHO} To be put in the group, ask " in content(page(org, "noor"))
     html = page(org, "cara")
     assert SUMMARY in content(html) and html.count(NEW) == 1 and NEW in content(html)   # not a second one at the top of the page
-    org.create_record(org.member("cara"), "DocumentSpace", {"name": "Field manual"})
+    org.create_record(org.member("cara"), "Space", {"name": "Field manual"})
     html = page(org, "cara")
     assert html.count(NEW) == 1 and "tree-empty" not in html   # with one there, the button is at the top as before
 
@@ -258,7 +258,7 @@ def test_on_a_phone_the_words_and_the_button_fit_the_page(org, who, sees):
     t = threading.Thread(target=httpd.serve_forever, daemon=True)
     t.start()
     try:
-        with chrome_tab(f"http://127.0.0.1:{httpd.server_port}/records/DocumentSpace", cookie=("nova_as", who), window=(390, 844)) as (_, _, run):
+        with chrome_tab(f"http://127.0.0.1:{httpd.server_port}/records/Space", cookie=("nova_as", who), window=(390, 844)) as (_, _, run):
             got = run(f"""(() => {{
                 const b = document.querySelector('.tree-empty {sees}').getBoundingClientRect(), d = document.documentElement;
                 return {{ left: b.left, right: b.right, top: b.top, bottom: b.bottom, high: b.height, wide: d.scrollWidth - d.clientWidth }};

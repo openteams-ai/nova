@@ -536,9 +536,11 @@ keeps, so an update of Nova that brings a newer version leaves the one in force 
 upgraded to. A module can also be added to a running Nova as one signed file (`nova module add`, or **Add a module** on the Modules
 page; `docs/overlays.md`). These ship in `modules/`:
 
+- **spaces**, which every organization has (the base organization requires it): a **space** is what an organization keeps its work in, a project,
+  a department, a manual. It may be private to the people and groups it lists. What a space holds, the other modules say ([docs/spaces.md](docs/spaces.md)).
 - **dms**, document control: every controlled document (policies, SOPs, forms).
   - **A page in the page tree:** a `Document` extends the core's `Page` (title, body, parent, keeper), so it sits in the
-    one tree with every other kind of page and is linked by `[[Title]]`. dms needs only the core.
+    one tree with every other kind of page and is linked by `[[Title]]`. dms needs the core and spaces.
   - **Its text is its file:** an OpenDocument file (.odt, .ods, .odp) in its `file` field (`office = true`) is written
     together in Collabora Online while the document is a draft, each save a new version, and opens read-only once it is
     sent for review (see Office documents). A PDF is kept as filed.
@@ -571,7 +573,7 @@ page; `docs/overlays.md`). These ship in `modules/`:
   - **It brings no groups and no agents:** it names the ones it needs, and the organization's overlay gives them
     ([docs/sbir.md](docs/sbir.md)).
 
-Each module, and the overlay, names its **shortcuts** (`"shortcuts": ["Document", "DocumentSpace"]` in
+Each module, and the overlay, names its **shortcuts** (`"shortcuts": ["Document", "Space"]` in
 `"module"`, or in `"organization"`). These are the record types people work in most, listed in the sidebar and first in
 Start work. An entry `"start:<workflow>"` puts that workflow on the top bar as a button.
 
@@ -631,7 +633,7 @@ Document control and the other trees of pages rest on three core features that a
   views. A record never sits under itself. With `[navigator]` (`tops`, and lifecycle states to `hide`), a tree type
   gets a second navigation column: document control's spaces use it.
 - **Parts and links**: a record either is part of another or links to it.
-  - **Owner** (`owner = "Order"` or `owner = ["DocumentSpace", "DocumentFolder"]`, its own kind allowed for a tree): each record
+  - **Owner** (`owner = "Order"` or `owner = ["Space", "DocumentFolder"]`, its own kind allowed for a tree): each record
     has exactly one owner, of a type the type names. The core adds the required reference field `owned_by`, refuses a
     record with no owner or with one of another type, and keeps the owner's records in the lists and the search as any
     others. The owner is the default source of `key = { from = "owner" }` (the code of the root of the chain: NOVA-42
@@ -818,11 +820,11 @@ nova/          the core: hub, engine, workflows, blocks, sandbox, backends, trac
   agents/runner.py    an agent's loop: inbox → context → model → answer (or escalate)
   integrations/       Keycloak; Collabora (discovery, proof keys, blank documents) and its WOPI host
 base/                 the base organization: settings, views and skills every overlay starts from
-modules/              dms (document control), sbir (SBIR proposals)
+modules/              spaces (what work is kept in), dms (document control), sbir (SBIR proposals)
 overlays/             examples of overlays on the base (openteams);
                       a client's own overlay normally lives in its own repository
 connectors/           what comes from outside Nova and an overlay attaches (none ships today)
 tests/                rules, web (real HTTP), an organization of another kind (tests/packs holds the test organizations)
 deploy/               docker compose, Helm chart, LiteLLM config, env example
-docs/                 getting started, customizing, workflows, overlays, document control, SBIR proposals, the portal, Tapas
+docs/                 getting started, customizing, workflows, overlays, spaces, document control, SBIR proposals, the portal, Tapas
 ```

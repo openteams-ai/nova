@@ -1,0 +1,243 @@
+"""An organization from before spaces were a module's of their own (#555) takes the versions that make them one: its document spaces are
+spaces where they are, everyone sees and may do what they did, and its work goes on (``old_spaces``: what it was made with)."""
+
+import json
+import re
+from datetime import datetime
+
+import dms_groups
+import pytest
+
+import access_matrix as am
+import old_spaces
+from builders import sbir as ob
+from conftest import M, workshop_overlay
+from dmstree import doc, folder, ref
+from nova import pack as packmod
+from nova import remarks
+from nova.hub import Denied, Hub, member_ref
+from sbir_people import add_people
+from test_dms_private_spaces import fill, sees
+from test_module_added_pages import _get
+from test_sbir import batches, opened, read
+
+KINDS = ("DocumentFolder", "Document", "Template", "DocumentPackage")
+
+
+@pytest.fixture
+def nova(tmp_path, monkeypatch):
+    """``nova.before()`` puts the modules and the base organization of then in place, ``nova.after()`` the present ones."""
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    here = packmod.MODULES_DIR, packmod.BASE_DIR
+
+    class Which:
+        @staticmethod
+        def before(**what):
+            old = old_spaces.modules(tmp_path / "modules", **what), old_spaces.base(tmp_path / "base")
+            monkeypatch.setattr(packmod, "MODULES_DIR", old[0])
+            monkeypatch.setattr(packmod, "BASE_DIR", old[1])
+
+        @staticmethod
+        def after():
+            monkeypatch.setattr(packmod, "MODULES_DIR", here[0])
+            monkeypatch.setattr(packmod, "BASE_DIR", here[1])
+    return Which
+
+
+def organization(tmp_path, overlay, then=None):
+    h = Hub(tmp_path / "state", pack=str(overlay))
+    h.install(str(overlay))
+    if then:
+        then(h)
+    return Hub(tmp_path / "state")
+
+
+def seen(h, spaces: str) -> str:
+    """What each member sees of what document control keeps, and what a list and the tree of the spaces give them, as text."""
+    out = {}
+    for m in h.members():
+        for t in (spaces, *KINDS):
+            try:
+                out[f"{m['id']} {t}"] = [{k: v for k, v in r.items() if k != "meta"} for r in h.search_records(m, t, limit=None)]
+            except Denied as no:
+                out[f"{m['id']} {t}"] = str(no)
+        out[f"{m['id']} outline"] = h.outline(m, spaces)
+    return json.dumps(out, default=str)
+
+
+def might(h) -> dict:
+    """What each member, and a probe for each group, may do (``access_matrix``); the probes are taken out again."""
+    out = am.matrix(h)
+    h.authz.delete([t for t in h.authz.read(relation="member") if t[2].startswith("member:probe:")])
+    return out
+
+
+def called_now(text: str) -> str:
+    for old, new in (("DocumentSpace", "Space"), ("Document space", "Space"), ("document space", "space")):
+        text = text.replace(old, new)
+    return text
+
+
+def still_said(page: str) -> list[str]:
+    """Where a page still says document space, with the words around it."""
+    return [page[max(0, m.start() - 60):m.end() + 40] for m in re.finditer("ocument.?[Ss]pace", page)]
+
+
+def take_it(h, tmp_path, one, two):
+    """What the policy owners ``one`` and ``two`` do, in the order Nova asks for it. Returns what the upgrade of dms said."""
+    assert "base organization" in h.pack_problem and h.module_problems == {"spaces": "the organization pack names it, but it was never installed"}
+    h.approve_module_code(M(h, two), "spaces")
+    h.install_module(M(h, one), "spaces")
+    for mid in ("dms", *h.module_plan("dms")["along"]):
+        h.approve_module_code(M(h, two), mid)
+    out = h.upgrade_module(M(h, one), "dms")
+    h = Hub(tmp_path / "state")
+    h.review_pack(M(h, two))
+    h.upgrade_pack(M(h, one))
+    return out
+
+
+@pytest.mark.parametrize("private", [True, False], ids=["dms-92", "dms-87-before-a-space-could-be-private"])
+def test_the_document_spaces_are_spaces_where_they_are_and_everyone_sees_what_they_saw(tmp_path, nova, private):
+    nova.before(private=private)
+    h = organization(tmp_path, old_spaces.overlay(workshop_overlay(), tmp_path / "overlays"))
+    rana = M(h, "rana")
+    h.authz.write([(f"group:{g}", "member", member_ref(who)) for who, groups in (
+        ("rana", ["document-controller", "document-author"]), ("sam", ["document-author", "workshop-billing"])) for g in groups
+        if g not in h.member(who)["roles"]])
+    refs = {}
+    for name, more in (("Site plans", {}), ("Board papers", {"private": True, "people": ["rana", "liam"], "reach_roles": ["workshop-billing"]})):
+        refs[name] = fill(h, h.create_record(rana, "DocumentSpace", {"name": name, **(more if private else {})}))
+    every = [r for of in refs.values() for r in of.values()]
+    keys = [h.key_of(r) for r in every]
+    was, could = seen(h, "DocumentSpace"), json.dumps(might(h))
+    assert [k for k in keys if k.startswith("DSPACE")] == ["DSPACE-1", "DSPACE-2"] and "Board papers" in was
+
+    nova.after()
+    h = Hub(tmp_path / "state")
+    assert seen(h, "DocumentSpace") == was   # the new Nova, before anybody has done anything
+    out = take_it(h, tmp_path, "rana", "amara")
+
+    h = Hub(tmp_path / "state")
+    assert h.pack_problem is None and h.module_problems == {} and h.verify()["problems"] == [] and h.scope_problems() == []
+    assert seen(h, "Space") == called_now(was)
+    now = [r.replace("DocumentSpace/", "Space/") for r in every]
+    assert [h.key_of(r) for r in now] == keys and not h.db.records.exists({"type": "DocumentSpace"})
+    assert {who: sorted(x) for who, x in json.loads(called_now(could)).items()} == might(h)
+    board = [r.replace("DocumentSpace/", "Space/") for r in refs["Board papers"].values()]
+    if not private:   # it can be marked private from now on, and is so at once
+        h.update_record(M(h, "rana"), board[0], {"private": True, "people": ["rana", "liam"], "reach_roles": ["workshop-billing"]})
+    assert [sees(h, who, board) for who in ("rana", "liam", "sam", "amara", "noor")] == [True, True, True, False, False]
+    assert h.key_of(ref(h.create_record(M(h, "rana"), "Space", {"name": "New"}))) == "SPACE-1"
+    for p in out["proposed"]:   # what the other types say of spaces waits for a second policy owner, as any changed definition
+        if p["kind"] == "workflow":
+            h.approve_workflow(M(h, "amara"), p["id"], p["version"])
+        else:
+            h.approve(M(h, "amara"), p["kind"], p["id"], p["version"])
+    page = _get(h, "rana", f"/records/{every[0]}")   # by its old address
+    assert "Site plans" in page and 'href="/records/Space"' in page
+    assert still_said(page) == still_said(_get(h, "rana", "/records/Space")) == []
+
+
+def test_an_sbir_organization_goes_on_with_its_batch_in_its_private_space(tmp_path, nova):
+    nova.before()
+    h = organization(tmp_path, old_spaces.overlay(ob.ORG, tmp_path / "overlays", requires=("dms", "sbir")), add_people)
+
+    def at_work(h):
+        ob.use_standin(h)
+        h._lib = ob.sbir_code(h)
+        return h
+    batch = opened(at_work(h))
+    h.create_record(M(h, "priya"), "DocumentSpace", {"name": "Forms", "private": True, "people": ["priya"], "holds_templates": True})
+    was, could = seen(h, "DocumentSpace"), json.dumps(might(h))
+    spaces = {s["name"]: s for s in h.records.search("DocumentSpace", limit=None)}
+    (run,) = [r for r in h.engine.runs(record=batch) if r["status"] == "running"]
+    at = {x["id"]: x["step_id"] for x in h.db.items.find({"run_id": run["id"], "status": "open"})}
+    owners = [m["id"] for m in h.members("person") if h.is_policy_owner(m)]
+
+    nova.after()
+    h = Hub(tmp_path / "state")
+    assert h.module_plan("dms")["along"] == ["sbir"] and take_it(h, tmp_path, *owners[:2])["along"] == ["sbir"]
+
+    h = at_work(Hub(tmp_path / "state"))
+    assert h.module_version("sbir") == packmod.load_module("sbir", run_code=False).version and h.verify()["problems"] == []
+    assert seen(h, "Space") == called_now(was)
+    assert {who: sorted(x) for who, x in json.loads(called_now(could)).items()} == might(h)
+    bare = lambda s: {k: v for k, v in s.items() if k not in ("meta", "resourceType")}   # noqa: E731
+    assert {s["name"]: bare(s) for s in h.records.search("Space", limit=None)} == {n: bare(s) for n, s in spaces.items()}
+    assert {x["id"]: x["step_id"] for x in h.db.items.find({"run_id": run["id"], "status": "open"})} == at and at
+    h.engine._now = datetime(2027, 1, 1, 9, 0)
+    h.engine.start(M(h, "priya"), "sbir-batch")   # the next month's is filed in the same space
+    later = next(b for b in batches(h) if b["period"] == "2027-01")
+    home = f"Space/{spaces['SBIR Documents']['id']}"
+    assert h.owner_chain(later)[-1] == home == h.owner_chain(read(h, batch))[-1]
+    assert len(h.records.search("Space", limit=None)) == len(spaces)
+
+
+def harbour(tmp_path, version, own_space: bool):
+    """Harbour Survey's overlay over document control: in version 1 it replaces the document space with one of its own that may be
+    private; in version 2 it takes the module's, as spaces has it now (``hand_over``)."""
+    d = tmp_path / version / "harbour"
+    d.mkdir(parents=True)
+    people = {"lee": ("Lee Fraser", ["document-controller"]), "kai": ("Kai Murray", ["document-controller"]),
+              "ben": ("Ben Wilson", []), "mary": ("Mary Clark", ["surveyors"]), "joan": ("Joan Reid", ["document-author"])}
+    access = dms_groups.access(organization={"policy_owner": ["document-controller"], "member_admin": ["document-controller"]})
+    if own_space:
+        access["schemes"]["document-spaces"] = access["schemes"].pop("spaces")
+    (d / "pack.json").write_text(json.dumps({
+        "base": "base", "version": version, "requires": ["dms"],
+        "organization": {"requires_core": "1", "id": "harbour", "kind": "office", "name": "Harbour Survey", "timezone": "America/Halifax"},
+        "groups": [*dms_groups.GROUPS, {"id": "surveyors", "name": "Surveyors", "description": "Survey the harbour."}],
+        "members": [{"id": i, "name": name, "groups": groups, **({"owner": True} if i in ("lee", "kai") else {})} for i, (name, groups) in people.items()],
+        "access": access, **({} if own_space else {"hand_over": [{"to": "spaces", "types": ["Space"]}]})}))
+    if own_space:
+        said = remarks.raw((packmod.MODULES_DIR / "dms" / "types" / "DocumentSpace.json").read_text())
+        said["members"] = {"field": "people", "restricted": "private", "roles": "reach_roles"}
+        said["field"] += [{"name": "private", "label": "Private", "type": "boolean", "help": "only the survey team's spaces are"},
+                          {"name": "people", "label": "Also open to", "type": "member", "list": True, "agents": False},
+                          {"name": "reach_roles", "label": "Groups that may see it", "type": "choice", "choices_from": "groups", "list": True}]
+        (d / "types").mkdir()
+        (d / "types" / "DocumentSpace.json").write_text(json.dumps(said))
+    return d
+
+
+def test_an_organization_that_had_private_spaces_of_its_own_keeps_them_private_when_it_takes_the_module_s(tmp_path, nova):
+    """An overlay that replaced the document space to have private ones gives the type back: who could not open the private
+    space, a folder or a document in it still cannot, who was listed still can, and not one column of who sees it is lost."""
+    nova.before(private=False)
+    h = organization(tmp_path, harbour(tmp_path, "1", own_space=True))
+    lee, refs = M(h, "lee"), []
+    for name, more in (("Survey", {"private": True, "people": ["lee", "ben"], "reach_roles": ["surveyors"]}), ("Forms", {})):
+        space = h.create_record(lee, "DocumentSpace", {"name": name, **more})
+        plans = folder(h, "lee", f"{name} plans", space)
+        refs.append([ref(space), ref(plans), ref(doc(h, "lee", f"{name} plan", plans))])
+
+    def columns(h, rs):
+        return [{k: v for k, v in h.db.records.get(r).items() if k.startswith("scope")} for r in rs]
+
+    def as_before(h, private, open_):
+        for who in ("ben", "mary", "lee"):     # a person it lists, one of a group it lists, and its keeper
+            assert sees(h, who, private), who
+        for who in ("joan", "kai"):            # an author, and a document controller, of whom it lists neither
+            assert not sees(h, who, private), who
+        assert all(sees(h, who, open_) for who in ("ben", "mary", "lee", "joan", "kai"))
+        assert h.scope_problems() == [] and h.verify()["problems"] == []
+    kept = [columns(h, rs) for rs in refs]
+    assert kept[0][0] == {"scope": refs[0][0], "scope_closed": True, "scope_members": ["lee", "ben"], "scope_roles": ["surveyors"]}
+
+    nova.after()
+    h = Hub(tmp_path / "state")
+    out = take_it(h, tmp_path, "lee", "kai")
+    assert "Space" not in [p["id"] for p in out["proposed"]]   # the organization's own, until it gives it back
+    now = [[r.replace("DocumentSpace/", "Space/") for r in rs] for rs in refs]
+    kept = json.loads(json.dumps(kept).replace("DocumentSpace/", "Space/"))
+    h = Hub(tmp_path / "state")
+    as_before(h, *now)
+    assert [columns(h, rs) for rs in now] == kept and [o["id"] for o in h.overlay_overrides()] == ["Space"]
+    h.review_pack(M(h, "kai"), str(harbour(tmp_path, "2", own_space=False)))
+    out = h.upgrade_pack(M(h, "lee"))
+    assert out["handed_over"]["modules"]["spaces"]["back"] == ["type Space"]
+    for hub in (h, Hub(tmp_path / "state")):   # where it was upgraded, and once Nova is started again
+        assert hub.overlay_overrides() == [] and hub.record_type("Space").checks   # the module's own text
+        as_before(hub, *now)
+        assert [columns(hub, rs) for rs in now] == kept

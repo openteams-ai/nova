@@ -1,5 +1,5 @@
 {
-  "remark": "What this module adds to a document space: whether the SBIR templates are kept in it.",
+  "remark": "What this module adds to a space: whether the SBIR templates are kept in it.",
   "field": [
     {
       "name": "holds_templates",

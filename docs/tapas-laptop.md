@@ -170,7 +170,7 @@ scripts/laptop-nova.sh --run scripts/laptop-dms-load.py <folder> --keeper <perso
 ```
 
 The owner files each document and sends it for review; the approver signs it through the `dms-document` workflow. The
-folders become document folders in one document space (the documents sit in them). A file whose SHA-256 is already on a document is
+folders become document folders in one space (the documents sit in them). A file whose SHA-256 is already on a document is
 skipped, so it is safe to run again. At the end it warms the sources index. Keep the folder out of the repository: it
 is the owner's material.
 

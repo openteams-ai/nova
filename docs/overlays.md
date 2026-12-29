@@ -268,7 +268,7 @@ What an overlay says:
   ],
   "schemes": [
     {
-      "remark": "A scheme is a name for one set of five lists. A type names its scheme (types/Brief.json: \"scheme\": \"briefs\"); dms declares documents and document-spaces.",
+      "remark": "A scheme is a name for one set of five lists. A type names its scheme (types/Brief.json: \"scheme\": \"briefs\"); dms declares documents.",
       "id": "briefs",
       "name": "Client briefs",
       "restricted": true
@@ -422,7 +422,7 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   those lists, so they never disagree.
 - **Extra limits stay.** A record's own rules still apply on top of the groups: its keeper and earlier authors (`edit_by`),
   `not_by` (whoever wrote a revision cannot approve it), `only_by`, `change_by`, the groups a signature names, the privacy of a
-  document space, restrictions and break glass, and the rules for agents (an agent that reads words from outside writes
+  space, restrictions and break glass, and the rules for agents (an agent that reads words from outside writes
   drafts only; a `people_only` group is never an agent's, and an `agents_only` group is never a person's). A list can give an action to a group; these can take it away from
   one person. Wherever one of them says `roles` (`only_by`, `change_by`, `edit_by`, `change_kind_by`, a signature, a view,
   a scope's `override` and `roles`), it names groups, by the group's id.
@@ -732,7 +732,7 @@ under way. A list, one table for each module:
    "types": ["Matter", "MatterNote"],
    "schemes": ["matters"],
    "names": {"acme-matter-": "matters-", "acme.matter-": "matters."}},
-  {"to": "dms", "types": ["DocumentSpace"], "workflows": ["dms-page-changed"]}
+  {"to": "dms", "types": ["DocumentFolder"], "workflows": ["dms-page-changed"]}
 ]
 ```
 
@@ -1364,6 +1364,18 @@ may read and reach: a scheme whose View list has none of them, or a private plac
 restore, and the list says nothing of what is in such a place. A deleted record stays as private as the place it is in, and goes
 with it when that is moved or marked private.
 
+### A type whose records are spaces: `space`
+
+A type says that its records are what the organization keeps its work in, above everything they hold:
+
+```json
+{ "space": true }
+```
+
+Its list is then an outline of every space and what each holds, whatever that is and before anything is; `Hub.space_types()` lists these
+types. A space is kept in nothing, so the type has no `owner`. What a space holds are the types that name it as an owner of theirs.
+Every organization has one such type, `Space` ([spaces.md](spaces.md)), so a module rarely needs its own. Core 1.146.
+
 ### A type whose records hold one file: `one_file`
 
 A type says that each of its records holds one file:
@@ -1553,16 +1565,16 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   their subtasks are then one tree, the types of the family walk it together, and a widget's `"via": "owned_by"` reads every record below
   the one it is of. The owner's scope (`access`, `members`) reaches every record it owns, listed or hidden, to any depth.
 - **An owned record in a tree is owned by what it sits under.** A type with an `owner` that may be a record of its own tree
-  (`"owner": ["DocumentSpace", "DocumentFolder"]` and a `parent` that targets folders) has its owner and its parent as one record when it
+  (`"owner": ["Space", "DocumentFolder"]` and a `parent` that targets folders) has its owner and its parent as one record when it
   sits under a folder: naming the folder as the parent makes it the owner (and the owner, the parent); a record moved to an owner
   outside the tree (a space) sits at the top. Both given and different is the type's own check's to refuse (dms's
   `dms.folder-tree`). Such a record is moved, not edited: in the tree beside its records its row is dragged (or sent with *Move to…*) onto
-  any row whose type may own it, a space, a folder or another record of its own kind (`"owner": ["DocumentSpace", "Task"]` and a `parent`
+  any row whose type may own it, a space, a folder or another record of its own kind (`"owner": ["Space", "Task"]` and a `parent`
   that targets `Task`). A move sets both, makes no new version, and what is under the record goes with it. The create form asks for
   them once, by the owner field: a list of the places the record may go, each by its path, which leaves out the record itself and
   what is under it. The edit form then asks for neither. This needs every type `parent` may name to be one that may own it, or a kind of folder: a type of
   page that leaves `parent` at any page, or whose owner is only the space, is not dragged and keeps both fields on its forms. The
-  tree's navigator lists the records outside it that own its pages (document control's spaces), in place of its top pages. A type under another keeps the parent's scheme (unless it names its own), lifecycle and parent field, so a kind of page with a scheme and states
+  tree's navigator lists the records outside it that own its pages (spaces), in place of its top pages. A type under another keeps the parent's scheme (unless it names its own), lifecycle and parent field, so a kind of page with a scheme and states
   of its own extends `Page` and says the same owners itself.
 - **The records under one parent are put in order by hand**, whatever their types, with nothing to say in the type. Until somebody
   does, they are read by title; from then on in the order they were given, and a new one comes last. The order is part of where a

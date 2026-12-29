@@ -897,11 +897,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return True
 
     def _module_on_disk(self, mid: str) -> Path | None:
-        """The folder of the module of that name that came with this Nova: a name in the modules directory, never a path."""
-        if not wfmod.ID.fullmatch(mid or ""):
-            return None
-        where = packmod.MODULES_DIR / mid
-        return where if definitions.has_unit_file(where, "module") else None
+        """The folder of the module of that name that came with this Nova (``packmod.module_folder``): a name, never a path."""
+        return packmod.module_folder(mid) if wfmod.ID.fullmatch(mid or "") else None
 
     def _adopt_module(self, mid: str) -> Path | None:
         """Keep a copy of an installed module from the files that came with Nova, where they are what was put into force: for
@@ -1177,7 +1174,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         package waits for."""
         disk = {d.name for d in packmod.MODULES_DIR.iterdir() if definitions.has_unit_file(d, "module")} \
             if packmod.MODULES_DIR.is_dir() else set()
-        return sorted(disk | set(self.installed_modules()) | set(self.packages_waiting()))
+        return sorted(disk | set(packmod.base_requires()) | set(self.installed_modules()) | set(self.packages_waiting()))
 
     def module_as_in_force(self, mid: str) -> packmod.Pack | None:
         """An installed module as it is in force, read in full (nothing the organization leaves out is left out) and not run:
@@ -8776,7 +8773,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _navigator_host(self, rt: schema.RecordType, hosts: list):
         """Which of the types that give a tree's tops gives them for a page of ``rt``. A tree may hold several families of
-        pages, each owned by spaces of its own (one module's pages by its spaces, controlled documents by document spaces), and a
+        pages, each owned by spaces of its own (one module's pages by its spaces, another's by its own), and a
         page's navigator lists its own family's spaces and pages only. The host is the one whose owners ``rt`` shares; a kind
         with no owner is the host it may sit under (its ``parent`` names it), else the first."""
         if not hosts:
@@ -8792,7 +8789,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return hosts[0]
 
     def _navigator_spaces(self, rt: schema.RecordType, rtype: str) -> list[str]:
-        """The types that own the pages of a tree and are not in it (document control's spaces, ``owner = ["DocumentSpace",
+        """The types that own the pages of a tree and are not in it (spaces, ``owner = ["Space",
         "DocumentFolder"]``): what the navigator lists as tops when a type has some, in place of its top pages."""
         if not rt.owner or rt.part_of:
             return []

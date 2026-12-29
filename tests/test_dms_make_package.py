@@ -88,7 +88,7 @@ def test_a_folder_of_the_path_that_is_not_there_is_made_only_with_make_folders_e
     assert target(made["2027"]["parent"]) == f"DocumentFolder/{made['Archive']['id']}"                        # under the one before it
     assert target(read(h, out["package"])["parent"]) == f"DocumentFolder/{made['2027']['id']}"
     out = make(h, rec, {**PARAMS, "into": "No such space/Proposals", "make_folders": True})   # a space is never made
-    assert out["made"] is False and "no document space called “No such space”" in read(h, ref(rec))["change_summary"]
+    assert out["made"] is False and "no space called “No such space”" in read(h, ref(rec))["change_summary"]
 
 
 def test_a_missing_or_unreleased_template_gives_the_note_and_makes_nothing_not_even_a_folder(work):

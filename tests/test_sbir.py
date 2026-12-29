@@ -72,10 +72,10 @@ def firm_of(monkeypatch, pack=ORG):
             raise AssertionError(f"{exc}: {exc.problems}") from None
         h._create_member(h.member("priya"), {"id": "jacob", "kind": "person", "name": "Jacob Martin", "roles": []})   # holds nothing of it
         h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["sbir-review", "sbir-dossier", "sbir-fill"]}})
-        h.create_record(h.member("priya"), "DocumentSpace", {"name": "SBIR Documents", "private": True, "reach_roles": ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]})   # the private space the SBIR records live in
-        home = h.create_record(h.member("priya"), "DocumentSpace", {"name": COMPANY})   # an open space, with the company's own document
+        h.create_record(h.member("priya"), "Space", {"name": "SBIR Documents", "private": True, "reach_roles": ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]})   # the private space the SBIR records live in
+        home = h.create_record(h.member("priya"), "Space", {"name": COMPANY})   # an open space, with the company's own document
         make_doc(h, h.member("priya"), {"title": HANDBOOK, "words": "How the team works: weekly planning, review before release.",
-                                        "keeper": "priya", "owned_by": {"reference": f"DocumentSpace/{home['id']}"}})
+                                        "keeper": "priya", "owned_by": {"reference": f"Space/{home['id']}"}})
     h = snapshot_hub("sbir:firm" if pack == ORG else f"sbir:firm:{Path(pack).name}", str(pack), build)
     ob.use_standin(h)   # the test topic feed, in the place of SBIR.gov's website
     h._lib = sbir_code(h)
@@ -313,7 +313,7 @@ def agency_templates(h, fielded=False, where="SBIR Documents", build=None) -> di
     documents instead. ``{agency name: template ref}``."""
     from dmstree import doc, release
     out = {}
-    space = ref_of("DocumentSpace", space_page(h, where))
+    space = ref_of("Space", space_page(h, where))
     for name, code in STANDIN_AGENCIES:
         agency = agency_named(h, name, code)
         t = h.create_record(h.member("priya"), "SbirTemplate", {"title": f"{name} Phase I submission template", "owned_by": {"reference": space},
@@ -464,7 +464,7 @@ def test_the_module_loads_with_its_own_sbir_definitions_and_its_workflows_lead_t
     own = {"sbir-batch", "sbir-submission"}
     assert own <= set(m.workflow_sources) and {"sbir-review", "sbir-fill"} <= set(m.skills)
     assert not {"sbir-proposal", "sbir-withdraw-late"} & set(m.workflow_sources) and "sbir-application" not in m.skills
-    assert [x.id for x in org.modules] == ["dms", "sbir"] and m.requires == ["dms"]
+    assert [x.id for x in org.modules] == ["spaces", "dms", "sbir"] and m.requires == ["dms"]
     assert {"SbirBatch", "SbirPackage", "SbirTemplate"} <= set(m.type_sources) and "SbirProposal" not in m.type_sources
     assert {"sbir-batches", "sbir-submissions"} <= set(m.view_sources)
     sbir = {a for a in m.actions if a.startswith("sbir.")}
@@ -502,7 +502,7 @@ def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_submissions_ar
     assert not [a for a in ("create", "delete", "move") if "sbir-analyst" in lists["documents"][a]]
     assert {r["id"] for r in doc["groups"]} >= {"sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"}
     assert [d["id"] for d in defs.meaning(MODULE / "module")["schemes"]] == ["sbir"]
-    space = defs.meaning(ROOT / "modules" / "dms" / "types" / "DocumentSpace")
+    space = defs.meaning(ROOT / "modules" / "spaces" / "types" / "Space")
     assert space["members"] == {"field": "people", "restricted": "private", "roles": "reach_roles"}   # no role reaches every space: the SBIR space lists its own
     batch = defs.meaning(MODULE / "types" / "SbirBatch")
     assert batch["extends"] == "Document" and "scheme" not in batch and batch["layout"] == "record"   # a controlled document whose words are its Word file
@@ -517,7 +517,7 @@ def test_the_types_are_the_module_s_own_kinds_of_controlled_document_with_their_
     rt = firm.record_type("SbirBatch")
     assert rt.extends == "Document" and rt.scheme == "documents" and rt.layout == "record" and rt.states() == firm.record_type("Document").states()
     assert firm.is_a("SbirBatch", "Document") and firm.is_a("SbirBatch", "Page")
-    pkg = firm.record_type("SbirPackage")      # a submission is a package of documents, in the tree of the document space
+    pkg = firm.record_type("SbirPackage")      # a submission is a package of documents, in the tree of the space
     assert pkg.extends == "DocumentPackage" and pkg.scheme == "documents" and pkg.states() == ["drafting", "review", "approved", "released", "withdrawn"]
     assert firm.is_a("SbirPackage", "Folder") and firm.record_type("SbirProposal") is None
     assert set(firm.tree_types("Document")) >= {"Document", "DocumentFolder", "SbirBatch", "SbirPackage"}
@@ -1766,7 +1766,7 @@ def released_submission_template(h, where="SBIR Documents", file=None) -> str:
     """A released template titled "SBIR submission template" (the batch's accept edge finds it by that title) in the SBIR space (``where``
     names the space), with one document in it (``file``, else the plain one): written by Priya, released by Ethan, who wrote none of it."""
     from dmstree import doc, ref as ref_of_record, release, template
-    space = ref_of("DocumentSpace", space_page(h, where))
+    space = ref_of("Space", space_page(h, where))
     t = template(h, "priya", "SBIR submission template", space)
     _plain_documents(h, ref_of_record(t), file)
     ref = ref_of_record(t)
@@ -1811,7 +1811,7 @@ def test_a_package_template_kept_in_the_sbir_templates_space_makes_each_submissi
     proposed(firm, ("DEMO-C01-01",), ("ethan",))
     mine = submission(firm, "DEMO-C01-01")
     assert schema.ref_of(mine["made_from"]) == tpl and schema.ref_of(mine["owned_by"]) == month_folders(firm)["submissions"]
-    assert firm.owner_chain(mine)[-1] == ref_of("DocumentSpace", space_page(firm, "SBIR Documents"))   # filed with the work, not with the templates
+    assert firm.owner_chain(mine)[-1] == ref_of("Space", space_page(firm, "SBIR Documents"))   # filed with the work, not with the templates
 
 
 def filled(h, ref, rounds=20):
@@ -1899,7 +1899,7 @@ def red_cell(data: bytes, cell_ref: str) -> bool:
 
 def test_the_month_s_folders_are_made_once_and_found_again_by_what_nova_remembers_never_by_their_title(firm):
     opened(firm)
-    space = ref_of("DocumentSpace", space_page(firm))
+    space = ref_of("Space", space_page(firm))
     first = month_folders(firm)
     assert set(first) == {"month", "topics", "submissions"}          # no Proposals folder: a topic goes straight to a submission
     count = len(firm.records.search("DocumentFolder", limit=None))
@@ -2081,24 +2081,24 @@ def test_a_released_template_that_names_no_agency_and_phase_is_never_used_by_its
 def test_the_demo_makes_the_private_sbir_documents_space_and_a_started_batch_is_filed_in_it(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     team = sbir_org(monkeypatch)
-    [space] = [s for s in team.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Documents"]
+    [space] = [s for s in team.records.search("Space", limit=None) if s["name"] == "SBIR Documents"]
     assert space["private"] is True and sorted(space["reach_roles"]) == sorted(sbir_code(team).config.WORK_ROLES)   # the researcher agent's too, for its step about a batch
-    assert not [s for s in team.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Submissions"]
+    assert not [s for s in team.records.search("Space", limit=None) if s["name"] == "SBIR Submissions"]
     team.engine.start(team.member("priya"), "sbir-batch")
     [b] = batches(team)
-    assert team.owner_chain(b)[-1] == f"DocumentSpace/{space['id']}"        # the month's batch is filed in SBIR Documents
+    assert team.owner_chain(b)[-1] == f"Space/{space['id']}"        # the month's batch is filed in SBIR Documents
 
 
 def test_a_space_named_sbir_documents_in_lower_case_is_still_the_one_the_default_setting_names(firm):
     lb, priya = firm._lib, firm.member("priya")
-    [space] = [s for s in firm.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Documents"]
-    firm.update_record(priya, f"DocumentSpace/{space['id']}", {**space, "name": "SBIR documents"})   # as an older organization named it
+    [space] = [s for s in firm.records.search("Space", limit=None) if s["name"] == "SBIR Documents"]
+    firm.update_record(priya, f"Space/{space['id']}", {**space, "name": "SBIR documents"})   # as an older organization named it
     firm.db.set_setting("organization_local", {"sbir": {k: v for k, v in SETTINGS["sbir"].items() if k != "space"}})   # the setting says none: the default
     cfg = lb.config.settings(firm)
     assert cfg["space"] == "SBIR Documents"
     assert lb.pages.space_of(firm, cfg)["id"] == space["id"]
     ob.make(firm)                                                       # the set-up finds it, and makes no second one
-    assert [s["name"].casefold() for s in firm.records.search("DocumentSpace", limit=None)].count("sbir documents") == 1
+    assert [s["name"].casefold() for s in firm.records.search("Space", limit=None)].count("sbir documents") == 1
 
 
 def test_accepting_reads_the_roles_and_classes_made_under_settings_once_not_for_each_record_it_writes(firm, monkeypatch):
@@ -2428,7 +2428,7 @@ def test_the_test_organization_makes_no_batch_and_the_lead_starts_the_month_from
     docs = team.records.search("Document", limit=None)       # no controlled document of the organization's own (they are its own files): only the summary template
     assert sorted(d["title"] for d in docs) == ["SBIR monthly summary template"]       # no submission template: the organization loads its own, and accepting is refused until it does
     assert all(d["template"] and d["status"] == "released" for d in docs)
-    spaces = team.records.search("DocumentSpace", limit=None)
+    spaces = team.records.search("Space", limit=None)
     assert sorted(s["name"] for s in spaces) == ["SBIR Documents", "SBIR Templates"]  # the SBIR process alone: its two spaces
     roles = sorted(sbir_code(team).config.SBIR_ROLES)   # both private, reached by the SBIR roles alone, and the one the work is in by the web researcher's too (#464)
     assert all(s["private"] is True for s in spaces) and {s["name"]: sorted(s["reach_roles"]) for s in spaces} == {
@@ -2453,9 +2453,9 @@ def test_the_set_up_makes_the_space_and_no_batch_and_no_company_material(firm):
     assert not [r for r in firm.engine.runs(limit=50) if r["workflow_id"].startswith("sbir-")]   # nothing started either
     assert all(t["topic_number"].startswith("DEMO-") for s in standin_solicitations(firm) for t in s["solicitation_topics"])
     assert all(s["solicitation_number"].startswith("DEMO-") for s in standin_solicitations(firm))
-    assert [s["name"] for s in firm.records.search("DocumentSpace", limit=None)].count("SBIR Documents") == 1   # the space the firm has is not made twice
+    assert [s["name"] for s in firm.records.search("Space", limit=None)].count("SBIR Documents") == 1   # the space the firm has is not made twice
     ob.make(firm)
-    names = [s["name"] for s in firm.records.search("DocumentSpace", limit=None)]
+    names = [s["name"] for s in firm.records.search("Space", limit=None)]
     assert not batches(firm) and names.count("SBIR Documents") == 1 and names.count("SBIR Templates") == 1   # nor the templates' space
     # the demo makes no company material: no capability or past-performance document, no controlled document of the company's, no setting that names pages
     templates = {"SBIR monthly summary template"}   # the demo's one addition: the Word template of the monthly summary, released (test_sbir_templates.py)
@@ -2961,10 +2961,10 @@ def test_where_a_submission_is_is_told_alike_on_the_records_linked_to_it_on_the_
     assert viewmod.list_states(firm, firm.record_type("SbirPackage"), firm.member("ethan")) == ["drafting", "review", "approved", "released", "withdrawn"]
 
 
-# ------------------------------------------------------------------------------------------- kinds of page, in the document spaces' tree
+# ------------------------------------------------------------------------------------------- kinds of page, in the spaces' tree
 def space_page(h, title="SBIR Documents"):
-    """The document space of that name."""
-    return next(p for p in h.records.search("DocumentSpace", limit=None) if p["name"] == title)
+    """The space of that name."""
+    return next(p for p in h.records.search("Space", limit=None) if p["name"] == title)
 
 
 def doc_reader(h, who="wes"):
@@ -2980,7 +2980,7 @@ def month_folders(h, period="2026-12") -> dict:
 
 
 def submissions_folder(h, period="2026-12"):
-    """The Submissions folder of the month's folder in the SBIR document space, made with the month's batch."""
+    """The Submissions folder of the month's folder in the SBIR space, made with the month's batch."""
     return read(h, month_folders(h, period)["submissions"])
 
 
@@ -2988,7 +2988,7 @@ def test_the_batch_and_each_submission_sit_in_the_document_tree_in_their_month_s
     proposed(firm)
     lee = firm.member("priya")
     space = space_page(firm)
-    sref = ref_of("DocumentSpace", space)
+    sref = ref_of("Space", space)
     ref = ref_of("SbirBatch", batches(firm)[0])
     month = month_folders(firm)
     folder = month["submissions"]
@@ -3011,7 +3011,7 @@ def test_the_batch_and_each_submission_sit_in_the_document_tree_in_their_month_s
     assert {(1, "Topics"), (1, "Submissions"), (2, batch_title)} <= set(got) and (1, "Proposals") not in got
     assert sorted(firm.title(p) for p in submissions(firm)) == sorted(t for d, t in got if d == 2 and t.startswith("DEMO-"))   # each submission under its folder
     up = firm.ancestors(lee, pref(firm, "DEMO-C01-01"))   # the way up: the space, the month, then the folder
-    assert [r["resourceType"] for r in up] == ["DocumentSpace", "DocumentFolder", "DocumentFolder"]
+    assert [r["resourceType"] for r in up] == ["Space", "DocumentFolder", "DocumentFolder"]
     assert [r.get("title") for r in up[1:]] == ["December 2026", "Submissions"]
     assert set(firm.owned_directly(sref)) >= {month["month"]}
     assert firm.owner_chain(read(firm, pref(firm, "DEMO-C01-01"))) == [folder, month["month"], sref]
@@ -3026,7 +3026,7 @@ def test_a_member_without_an_sbir_role_sees_neither_the_space_nor_the_batch_nor_
     wes, jacob = doc_reader(firm), firm.member("jacob")   # Wes holds nothing, Jacob holds nothing of it: both read the controlled documents
     ref = ref_of("SbirBatch", batches(firm)[0])
     prop = pref(firm, "DEMO-C01-01")
-    space = ref_of("DocumentSpace", space_page(firm))
+    space = ref_of("Space", space_page(firm))
     folder = month_folders(firm)["submissions"]
     for who in (wes, jacob):
         assert firm.allowed(who, "view", ("scheme", "documents")) and not firm.allowed(who, "view", ("scheme", "sbir"))
@@ -3040,7 +3040,7 @@ def test_a_member_without_an_sbir_role_sees_neither_the_space_nor_the_batch_nor_
         assert not [r for r in firm.search_records(who, "Page", limit=None) if r["resourceType"] in ("SbirBatch", "SbirPackage")]
         assert firm.count_records(who, "Page") == len(firm.search_records(who, "Page", limit=None))
         assert not [x for x in firm.linked(who, space) if x["ref"].startswith("Sbir")]
-        assert space not in [f"DocumentSpace/{r['id']}" for r in firm.search_records(who, "DocumentSpace", limit=None)]
+        assert space not in [f"Space/{r['id']}" for r in firm.search_records(who, "Space", limit=None)]
         for target in (ref, prop, folder, space):
             with pytest.raises(Denied):
                 firm.read_record(who, target)
@@ -3051,14 +3051,14 @@ def test_a_member_without_an_sbir_role_sees_neither_the_space_nor_the_batch_nor_
 
 def test_a_private_space_of_another_kind_stays_private_to_the_sbir_roles(firm):
     """Owner decision D5 (2026-12-10): the SBIR roles reach the SBIR space because that space lists them, not every private space."""
-    quality = firm.create_record(firm.member("priya"), "DocumentSpace", {"name": "Quality manual", "private": True, "people": ["jacob", "priya"]})
-    ref = ref_of("DocumentSpace", quality)
+    quality = firm.create_record(firm.member("priya"), "Space", {"name": "Quality manual", "private": True, "people": ["jacob", "priya"]})
+    ref = ref_of("Space", quality)
     for who in ("daniel", "ethan", "chloe", AGENT):   # managers, SMEs and the analyst: no SBIR role is a key to it
         assert firm.reach(firm.member(who)).keeps_from(ref), who
         with pytest.raises(Denied):
             firm.read_record(firm.member(who), ref)
     assert all(firm.read_record(firm.member(who), ref)["name"] == "Quality manual" for who in ("jacob", "priya"))   # the people it lists
-    mine = ref_of("DocumentSpace", space_page(firm))
+    mine = ref_of("Space", space_page(firm))
     assert not firm.reach(firm.member("daniel")).keeps_from(mine) and not firm.reach(firm.member(AGENT)).keeps_from(mine)
 
 
@@ -3084,7 +3084,7 @@ def test_an_agent_other_than_the_analyst_cannot_reach_the_private_space(firm):
     other = firm.member("other-agent")
     ref = ref_of("SbirBatch", batches(firm)[0])
     prop = pref(firm, "DEMO-C01-01")
-    space = ref_of("DocumentSpace", space_page(firm))
+    space = ref_of("Space", space_page(firm))
     assert firm.allowed(other, "view", ("scheme", "documents"))              # it reads the controlled documents, as any holder of the role does
     assert firm.reach(other).keeps_from(ref) and firm.reach(other).keeps_from(prop) and firm.reach(other).keeps_from(space)
     for target in (ref, prop, space):
@@ -3105,7 +3105,7 @@ HOME = {"id": "test-pages-home", "title": "Pages", "widget": [
 
 
 def home(h):
-    """A written view of two every_kind widgets over the document spaces' tree."""
+    """A written view of two every_kind widgets over the spaces' tree."""
     from nova import views as viewmod
     return viewmod.parse(viewmod.to_text(HOME), h)
 
@@ -3166,8 +3166,8 @@ def test_the_search_finds_every_kind_of_page_the_reader_may_read(firm, web):
 def test_a_tree_item_says_its_full_title_and_where_it_stands_to_whoever_may_read_it(firm, web):
     proposed(firm)
     doc_reader(firm)
-    space = "DocumentSpace/" + space_page(firm)["id"]
-    open_space = "DocumentSpace/" + space_page(firm, COMPANY)["id"]
+    space = "Space/" + space_page(firm)["id"]
+    open_space = "Space/" + space_page(firm, COMPANY)["id"]
     lee_tok, wes_tok = token(firm, "priya"), token(firm, "wes")
     page = call(web, "GET", f"/records/{space}", lee_tok)[1]
     for b in batches(firm):
@@ -3193,31 +3193,31 @@ def test_every_kind_is_for_a_widget_of_records_of_a_type_in_a_tree_of_kinds(firm
     assert "is in no tree of kinds" in says(type=other, every_kind=True)[0]
 
 
-def test_the_space_is_made_when_it_is_missing_as_a_document_space(firm):
+def test_the_space_is_made_when_it_is_missing(firm):
     settings_with(firm, space="SBIR files")
-    assert not [p for p in firm.records.search("DocumentSpace", limit=None) if p["name"] == "SBIR files"]
+    assert not [p for p in firm.records.search("Space", limit=None) if p["name"] == "SBIR files"]
     ref = opened(firm)
     space = space_page(firm, "SBIR files")
     assert "A folder for each month" in space["description"] and "SBIR roles" in space["description"]
     from nova import schema
-    assert firm.owner_chain(read(firm, ref)) == [month_folders(firm)["topics"], month_folders(firm)["month"], ref_of("DocumentSpace", space)]
+    assert firm.owner_chain(read(firm, ref)) == [month_folders(firm)["topics"], month_folders(firm)["month"], ref_of("Space", space)]
     assert read(firm, ref)["title"] == "SBIR topics: December 2026"
     # found again next time, never made twice
     firm.engine._now = datetime(2027, 1, 1, 9, 0)
     firm.engine.start(firm.member("priya"), "sbir-batch")
-    assert len([p for p in firm.records.search("DocumentSpace", limit=None) if p["name"] == "SBIR files"]) == 1
+    assert len([p for p in firm.records.search("Space", limit=None) if p["name"] == "SBIR files"]) == 1
     second = [b for b in batches(firm) if b["period"] == "2027-01"][0]
     assert second["title"] == "SBIR topics: January 2027" and schema.ref_of(second["owned_by"]) == month_folders(firm, "2027-01")["topics"]
     assert read(firm, month_folders(firm, "2027-01")["month"])["title"] == "January 2027"
-    assert firm.owner_chain(second)[-1] == ref_of("DocumentSpace", space)
+    assert firm.owner_chain(second)[-1] == ref_of("Space", space)
 
 
 def test_the_space_is_found_by_its_key_too(firm):
-    key = firm.key_of(ref_of("DocumentSpace", space_page(firm)))
+    key = firm.key_of(ref_of("Space", space_page(firm)))
     settings_with(firm, space=key)
     ref = opened(firm)
-    assert firm.owner_chain(read(firm, ref))[-1] == ref_of("DocumentSpace", space_page(firm))
-    assert len([p for p in firm.records.search("DocumentSpace", limit=None) if p["name"] == "SBIR Documents"]) == 1
+    assert firm.owner_chain(read(firm, ref))[-1] == ref_of("Space", space_page(firm))
+    assert len([p for p in firm.records.search("Space", limit=None) if p["name"] == "SBIR Documents"]) == 1
 
 
 def test_the_batch_s_topics_are_in_its_word_document_from_keeping_to_assigning_and_its_text_is_never_a_body(firm, web):
@@ -3397,13 +3397,13 @@ def test_the_month_s_space_and_folders_take_the_names_the_settings_give_and_the_
     settings_with(firm, space="Grant files", topics_folder="Ideas", submissions_folder="Packs")
     ob.ensure_document_space(firm, firm.member("priya"))
     ref = opened(firm)
-    names = [s["name"] for s in firm.records.search("DocumentSpace", limit=None)]
+    names = [s["name"] for s in firm.records.search("Space", limit=None)]
     assert names.count("Grant files") == 1 and names.count("SBIR Documents") == 1   # the demo found the space the settings name
     assert read(firm, month_folders(firm)["topics"])["title"] == "Ideas"
     assert "proposals" not in month_folders(firm)
     assert read(firm, month_folders(firm)["submissions"])["title"] == "Packs"
     assert read(firm, ref)["parent"]["reference"] == month_folders(firm)["topics"]
-    assert read(firm, month_folders(firm)["month"])["owned_by"]["reference"] == ref_of("DocumentSpace", space_page(firm, "Grant files"))
+    assert read(firm, month_folders(firm)["month"])["owned_by"]["reference"] == ref_of("Space", space_page(firm, "Grant files"))
 
 
 def test_the_names_the_settings_leave_out_are_the_defaults_and_the_lead_is_the_one_who_holds_the_role(firm):
@@ -3471,7 +3471,7 @@ def test_the_sidebar_s_views_are_the_modules_and_no_generated_view_repeats_one(f
     # this organization leaves training out of document control: no Training view, and no list of training records either
     assert "dms-training" not in side and "trainingrecord" not in side.lower() and "Training" not in side
     assert firm.view("dms-training") is None and firm.view("base-trainingrecord-list") is None
-    assert 'href="/records/DocumentSpace"' in side and 'href="/records/Document"' not in side    # one entry for the documents: its spaces
+    assert 'href="/records/Space"' in side and 'href="/records/Document"' not in side    # one entry for the documents: its spaces
     assert call(web, "GET", "/records/Document", tok)[0] == 200 and call(web, "GET", "/views/base-document-list", tok)[0] == 200
 
 
@@ -3587,7 +3587,7 @@ SBIR_FOUR = ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]
 
 def test_the_monthly_collection_leaves_the_roles_a_document_controller_set_on_the_sbir_space(firm):
     priya = firm.member("priya")
-    ref = ref_of("DocumentSpace", space_page(firm))
+    ref = ref_of("Space", space_page(firm))
     rec = read(firm, ref)
     firm.update_record(priya, ref, {**rec, "reach_roles": ["sbir-analyst", "sbir-lead", "sbir-manager"]})   # sbir-sme dropped, in another order
     cfg = firm._lib.config.settings(firm)
@@ -3603,28 +3603,28 @@ def test_the_monthly_collection_leaves_the_roles_a_document_controller_set_on_th
     assert read(firm, ref)["meta"]["versionId"] == version
     # a space that lists none is given the four, the researcher agent's and the reviewer agent's
     bare = {k: v for k, v in read(firm, ref).items() if k != "reach_roles"}
-    firm.records.update("DocumentSpace", ref.split("/", 1)[1], bare)
+    firm.records.update("Space", ref.split("/", 1)[1], bare)
     firm._lib.pages.ensure_space(firm, {"id": "hub", "kind": "automation", "name": "Nova"}, cfg)   # nobody reaches it: Nova's own hand fills it in
     assert read(firm, ref)["reach_roles"] == [*SBIR_FOUR, "sbir-researcher", "sbir-reviewer"]
 
 
 def test_a_hub_installed_before_the_space_listed_roles_is_given_them_by_the_module_s_upgrade(firm):
-    ref = ref_of("DocumentSpace", space_page(firm))
-    firm.records.update("DocumentSpace", ref.split("/", 1)[1], {k: v for k, v in read(firm, ref).items() if k != "reach_roles"})   # as the old install left it
+    ref = ref_of("Space", space_page(firm))
+    firm.records.update("Space", ref.split("/", 1)[1], {k: v for k, v in read(firm, ref).items() if k != "reach_roles"})   # as the old install left it
     ethan = firm.member("ethan")
-    assert ref not in [f"DocumentSpace/{r['id']}" for r in firm.search_records(ethan, "DocumentSpace", limit=None)]   # no role reaches it
+    assert ref not in [f"Space/{r['id']}" for r in firm.search_records(ethan, "Space", limit=None)]   # no role reaches it
     assert "sbir-1-space-roles" in firm.pack.upgrades
     firm.db.set_setting("pack_upgrades_done", [u for u in firm.db.get_setting("pack_upgrades_done") or [] if u != "sbir-1-space-roles"])
     firm.run_pack_upgrades()
     assert read(firm, ref)["reach_roles"] == [*SBIR_FOUR, "sbir-researcher", "sbir-reviewer"] and read(firm, ref)["private"] is True
-    assert ref in [f"DocumentSpace/{r['id']}" for r in firm.search_records(ethan, "DocumentSpace", limit=None)]
+    assert ref in [f"Space/{r['id']}" for r in firm.search_records(ethan, "Space", limit=None)]
     assert firm.db.events.find_one({"action": "organization.upgrade_applied", "data.upgrade": "sbir-1-space-roles"})
 
 
 def test_taking_a_role_off_the_sbir_space_releases_its_holders_open_work_there(firm):
     priya = firm.member("priya")
     proposed(firm)
-    ref = ref_of("DocumentSpace", space_page(firm))
+    ref = ref_of("Space", space_page(firm))
     mine = [i for i in firm.db.items.find({"status": {"$in": ["open", "claimed"]}, "kind": {"$in": ["task", "gate"]}})
             if "ethan" in (i.get("claimed_by"), i.get("assignee"))]
     assert mine, "Ethan has an application to read"
@@ -3632,7 +3632,7 @@ def test_taking_a_role_off_the_sbir_space_releases_its_holders_open_work_there(f
     for i in mine:
         got = firm.db.items.get(i["id"])
         assert got["status"] == "open" and not got.get("claimed_by") and not got.get("assignee")
-        assert got["note"] == "removed from the document space"
+        assert got["note"] == "removed from the space"
     chloe_work = [i for i in firm.db.items.find({"status": {"$in": ["open", "claimed"]}, "kind": {"$in": ["task", "gate"]}})
                   if "chloe" in (i.get("claimed_by"), i.get("assignee"))]
     assert not chloe_work   # an SME too: the role was taken off for every holder
@@ -3640,13 +3640,13 @@ def test_taking_a_role_off_the_sbir_space_releases_its_holders_open_work_there(f
 
 def test_a_group_that_is_not_there_is_refused_on_a_space_in_words(firm):
     priya = firm.member("priya")
-    ref = ref_of("DocumentSpace", space_page(firm))
+    ref = ref_of("Space", space_page(firm))
     with pytest.raises(Invalid) as got:
         firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "sbir-wizard"]})
     assert "Groups that may see it: there is no group 'sbir-wizard': choose from the groups the organization has" in got.value.problems
     assert not any("role" in p for p in got.value.problems)   # the hub's message and the groups provider's both say group
     with pytest.raises(Invalid) as got:
-        firm.create_record(priya, "DocumentSpace", {"name": "Wizards", "private": True, "reach_roles": ["sbir-wizard"]})
+        firm.create_record(priya, "Space", {"name": "Wizards", "private": True, "reach_roles": ["sbir-wizard"]})
     assert any("there is no group 'sbir-wizard'" in p for p in got.value.problems)
     assert read(firm, ref)["reach_roles"] == SBIR_FOUR
     firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "director"]})   # a group the organization has is fine

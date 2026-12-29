@@ -30,7 +30,7 @@ def _upgrade(hub):
 
 def _held(hub, status="released"):
     rec = {"resourceType": "Document", "title": "Old", "status": status, "keeper": "rana", "body": "Wash hands twice.",
-           "owned_by": {"reference": f"DocumentSpace/{_space(hub)['id']}"}}
+           "owned_by": {"reference": f"Space/{_space(hub)['id']}"}}
     return f"Document/{hub.records.create('Document', rec)['id']}"
 
 

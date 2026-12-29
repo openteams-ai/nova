@@ -78,17 +78,17 @@ def opened(hub, window=(1440, 1000)):   # wide enough that the tree beside the s
 
 def test_a_job_kept_in_a_space_or_under_another_job_is_made_in_the_form_and_dragged_back_to_the_space(hub):
     tree_org(hub)
-    space = hub.create_record(M(hub, "rana"), "DocumentSpace", {"name": "Yard"})
+    space = hub.create_record(M(hub, "rana"), "Space", {"name": "Yard"})
     with opened(hub) as page:
         page.fill("t.id", "Job")
         page.fill("t.label", "Job")
         page.fill("t.plural", "Jobs")
         page.pick("t.scheme", "documents")
-        page.pick("t.extends", "Page")   # its records then stand in a document space's tree, where they can be dragged
+        page.pick("t.extends", "Page")   # its records then stand in a space's tree, where they can be dragged
         assert not page.seen('[name="t.in"]') and not page.seen('[name="t.owner"]'), "each answer's own questions come with it"
         page.click('input[name="t.kept"][value="in"]')
         assert page.seen('[name="t.in_own"]') and not page.seen('[name="t.owner"]')
-        page.click('label:has(> [name="t.in"][value="DocumentSpace"])')
+        page.click('label:has(> [name="t.in"][value="Space"])')
         page.click('[name="t.in_own"]')
         page.press('button[value="add-field"]')
         page.fill("f.1.name", "crew")
@@ -113,10 +113,10 @@ def test_a_job_kept_in_a_space_or_under_another_job_is_made_in_the_form_and_drag
             rec = next(r for r in hub.records.search("Job") if r["title"] == title)
             assert rec["crew"] == ["sam"] and target(rec["owned_by"]) == under
             return f"Job/{rec['id']}"
-        yard = f"DocumentSpace/{space['id']}"
+        yard = f"Space/{space['id']}"
         paint = make("Paint the shed", yard)
         sand = make("Sand the door", paint)
-        page.go("/records/DocumentSpace")
+        page.go("/records/Space")
         page.click('[data-ot="expand"]')
         assert page.seen(f'.otree a.ot-name[href$="{sand}"][draggable="true"]')
         page.drop(f'.otree a.ot-name[href$="{sand}"]', f'.otree [data-place="{yard}"]')

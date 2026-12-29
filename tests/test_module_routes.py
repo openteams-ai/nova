@@ -336,7 +336,8 @@ def test_the_server_names_the_modules_it_runs_by_their_digests(pier):
     app.tapas = True
     app.selfcheck_token = "t"
     got = app.api_selfcheck({"headers": {tapas.SELFCHECK_HEADER: "t", prefixmod.PEER_HEADER: "127.0.0.1"}})
-    assert got["modules"] == {"stage": {"digest": stage.digest, "sha256": stage.module_sha256, "folder": str(stage.dir)}}
+    assert set(got["modules"]) == {"spaces", "stage"}   # the base organization's own, and the one here
+    assert got["modules"]["stage"] == {"digest": stage.digest, "sha256": stage.module_sha256, "folder": str(stage.dir)}
 
 
 def test_a_modules_checks_are_loaded_only_from_the_files_the_server_runs(pier, monkeypatch):

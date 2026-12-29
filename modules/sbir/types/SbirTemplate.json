@@ -5,7 +5,7 @@
     "that agency is part of (same phase). There is no general fallback: a template that names no agency and phase is never used by itself, and a submission with none waits in Template missing, where its lead makes a new one (a draft copy, to revise, review and release) or chooses a released template. A topic whose row names no phase is a Phase I one.",
     "extends: a kind of Template: its states, locks, release signature and access are the template's; its workflow is dms-template",
     "agency, phase: both required, so no SBIR template is for no one; two released templates for one agency and phase are refused when a batch is accepted (a topic must have one answer), so revise the one in use instead of releasing a second; one for each phase of the same agency is fine",
-    "offered_in: a new SBIR template is offered (New, +) only in the SBIR Templates space and its folders, never in another document space"
+    "offered_in: a new SBIR template is offered (New, +) only in the SBIR Templates space and its folders, never in another space"
   ],
   "id": "SbirTemplate",
   "extends": "Template",

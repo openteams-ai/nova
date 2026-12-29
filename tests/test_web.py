@@ -1430,7 +1430,7 @@ def test_start_work_picks_a_record_type_and_settings_live_in_the_organization_me
     assert 'class="avatar-menu organization-menu"' in home and 'href="/define/types">Record types</a>' not in home
     side = home.split('<aside class="side"')[1].split("</aside>")[0]
     assert "Set up" not in side and "/define/types" not in side and "/workflows" not in side
-    assert 'href="/records/DocumentSpace"' in side                    # a module's shortcut is in the sidebar
+    assert 'href="/records/Space"' in side                    # a module's shortcut is in the sidebar
     assert 'href="/start" data-modal accesskey="c"' in home
     code, page = call(server, "GET", "/settings", rana)
     assert code == 200 and "Record types" in page and "Track" in page and 'action="/settings/organization"' in page

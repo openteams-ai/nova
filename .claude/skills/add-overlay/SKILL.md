@@ -26,7 +26,8 @@ repository holds examples only. Read these before writing anything:
 - `nova/pack.py`: the module docstring, `_layers` (what is refused) and `_overlaid` (how the files merge);
   `nova/overlay_scripts.py` (what `scripts/` may declare); `nova/connectors.py`; `nova/defaults.py` (what the base
   organization generates)
-- `base/base.json`: what the base organization is (it brings no types, code or subjects)
+- `base/base.json`: what the base organization is (it brings no types, code or subjects; it requires `spaces`, so every organization has
+  spaces and says who may make one, under `access`, `docs/spaces.md`)
 - the closest example overlay's `pack.json` and its `scripts/`, top to bottom
 
 ## 1. Is it an overlay?
@@ -53,7 +54,7 @@ overlay last (`_layers`, `_overlaid` in `nova/pack.py`):
 - **`"organization"` is merged key by key**, one level deep. Name only what differs. A nested object is one key:
   an `"outbox"` with a `"fax"` in it replaces the whole `outbox` another layer set, not just its fax.
 - **Every other top-level key replaces the base's whole**, with one exception: `types` is said
-  a type at a time. Today the base organization sets almost nothing (`base/base.json` holds `requires_core`), so
+  a type at a time. Today the base organization sets almost nothing (`base/base.json` holds `requires_core`, and requires the module `spaces`), so
   there is little to replace, but the rule is the trap if the base grows: copy the base's whole key into the overlay and
   edit the copy. What the overlay writes adds to what the modules bring: `groups` are the overlay's own (a module names none; a group id
   that is already taken is refused), `schemes` it may declare as a module does, `access` lists the groups for each scheme

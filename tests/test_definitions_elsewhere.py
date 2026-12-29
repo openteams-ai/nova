@@ -27,6 +27,7 @@ HERE = Path(__file__).parent / "packs"
 OPEN = {"id": "Crew", "key": "CRW", "label": "Crew", "plural": "Crews", "scheme": "crews", "title": "{name}",
         "field": [{"name": "name", "required": True}, {"name": "people", "type": "member", "list": True}]}
 MEMBERS = {**OPEN, "members": {"field": "people"}}
+AT_FIRST = {"Space": "people"}   # the types with members that every organization has
 SHIFT = {"id": "Shift", "key": "SHF", "label": "Shift", "plural": "Shifts", "scheme": "crews", "title": "{name}",
          "field": [{"name": "name", "required": True}]}
 SCHEME = {"schemes": [{"id": "crews", "name": "Crews", "record_types": []}]}
@@ -221,7 +222,7 @@ def two(tmp_path):
     """``(the server, the command line)``, the crew's type open."""
     state, _ = organization(tmp_path, OPEN)
     served, line = Hub(state), Hub(state)
-    assert served.scoped_types() == {}
+    assert served.scoped_types() == AT_FIRST
     return served, line
 
 
@@ -247,7 +248,7 @@ def test_a_write_goes_by_the_definitions_its_own_transaction_sees(two):
     served, line = two
     for_its_members(line)
     ref = night_crew(served)   # nothing asked the server to look: the request of this write began before the change, say
-    assert served.scoped_types() == {"Crew": "people"}
+    assert served.scoped_types() == {**AT_FIRST, "Crew": "people"}
     for hub in (served, line):
         with pytest.raises(Denied):
             hub.read_record(M(hub, "dale"), ref)
@@ -263,7 +264,7 @@ def test_the_overlay_s_code_and_settings_wait_for_a_restart(tmp_path):
     (root / "scripts" / "automate.py").write_text("ACTIONS = {'marina.hello': lambda *a: {'summary': 'Hello'}}\n")
     overlay_upgraded(line, root, **SCHEME)
     served.sync_modules()
-    assert served.scoped_types() == {"Crew": "people"}
+    assert served.scoped_types() == {**AT_FIRST, "Crew": "people"}
     assert served.pack.calendar["slot_minutes"] == 30 and "marina.hello" not in served.pack.actions
     again = Hub(state)
     assert again.pack.calendar["slot_minutes"] == 15 and "marina.hello" in again.pack.actions
@@ -291,18 +292,18 @@ def test_the_process_that_makes_a_change_does_not_read_everything_anew(two):
     kept = served._defs
     served.sync_modules()
     night_crew(served)
-    assert served._defs is kept and served.scoped_types() == {"Crew": "people"}
+    assert served._defs is kept and served.scoped_types() == {**AT_FIRST, "Crew": "people"}
 
 
 def test_a_page_has_one_set_of_definitions_to_its_end(two, other):
     served, line = two
     with served.definitions_read_once():
-        assert served.scoped_types() == {}
+        assert served.scoped_types() == AT_FIRST
         for_its_members(line)
         assert other.submit(served.sync_modules).result(LONG) is False
-        assert other.submit(served.scoped_types).result(LONG) == {"Crew": "people"}
+        assert other.submit(served.scoped_types).result(LONG) == {**AT_FIRST, "Crew": "people"}
         assert served.from_types() == [] and ("from types",) in served._defs   # worked out of its own rows ...
-    assert served.scoped_types() == {"Crew": "people"}
+    assert served.scoped_types() == {**AT_FIRST, "Crew": "people"}
     assert ("from types",) not in served._defs                                 # ... and kept for nobody else
 
 
@@ -311,9 +312,9 @@ def test_a_page_that_notes_something_down_goes_on_with_its_set(two):
     with served.db.reads_once(), served.definitions_read_once():
         for_its_members(line)
         with served.db:
-            assert served.scoped_types() == {}
+            assert served.scoped_types() == AT_FIRST
     with served.db:
-        assert served.scoped_types() == {"Crew": "people"}
+        assert served.scoped_types() == {**AT_FIRST, "Crew": "people"}
 
 
 def test_what_is_worked_out_while_a_change_comes_into_force_is_not_kept_with_it(two, other):

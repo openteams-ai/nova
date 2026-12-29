@@ -348,7 +348,7 @@
   ],
   "access": {
     "schemes": {
-      "document-spaces": {
+      "spaces": {
         "view": ["everyone", "sbir-analyst", "sbir-reviewer", "document-controller"],
         "create": ["document-controller"],
         "edit": ["document-controller"],

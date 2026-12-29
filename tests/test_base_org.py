@@ -41,7 +41,7 @@ def test_the_base_organization_ships_with_nova_and_brings_no_types():
     assert d == ROOT / "base" and (d / "base.json").exists()
     assert not (d / "types").exists() and not (d / "pack.py").exists()
     b = packmod.load_base()
-    assert b.dir == d and b.version and b.organization["requires_core"] and b.requires == []
+    assert b.dir == d and b.version and b.organization["requires_core"] and b.requires == ["spaces"]
     assert b.digest == packmod.load_base().digest  # the same files read the same
 
 
@@ -81,10 +81,10 @@ def test_an_overlay_stands_on_the_base_with_the_modules_it_requires(tmp_path):
     d = _overlay(tmp_path)
     p = packmod.load(str(d), run_code=False)
     assert p.base == "base" and p.kind == "organization" and p.id == "shopfront"
-    assert p.requires == ["gadgets"] and p.requires_version == {"gadgets": "2"}
-    assert [m.id for m in p.modules] == ["gadgets"] and p.subject_type == "Gadget"
+    assert p.requires == ["spaces", "gadgets"] and p.requires_version == {"gadgets": "2"}   # the base's own, then its own
+    assert [m.id for m in p.modules] == ["spaces", "gadgets"] and p.subject_type == "Gadget"
     assert p.role_ids() >= {"gadget-keeper"} and p.organization["requires_core"] == "1"  # the base's setting reaches it
-    assert not p.type_sources and "Gadget" in p.modules[0].type_sources  # the types are the module's
+    assert not p.type_sources and "Gadget" in p.modules[1].type_sources  # the types are the module's
     assert p.module is None and p.module_sha256 == ""
 
 
@@ -119,13 +119,13 @@ def test_requires_merge_with_the_base_s_and_the_organization_table(tmp_path, mon
 def test_a_requires_in_the_organization_table_is_the_same_as_one_at_the_top(tmp_path):
     d = _overlay(tmp_path, head="", organization='requires = ["gadgets>=2"]\n')
     p = packmod.load(str(d), run_code=False)
-    assert p.requires == ["gadgets"] and p.requires_version == {"gadgets": "2"}
+    assert p.requires == ["spaces", "gadgets"] and p.requires_version == {"gadgets": "2"}
 
 
 def test_modules_is_still_an_alias_and_adds_to_requires(tmp_path):
     d = _overlay(tmp_path, head='requires = ["gadgets>=2"]\nmodules = ["tags"]\n')
     p = packmod.load(str(d), run_code=False)
-    assert [m.id for m in p.modules] == ["gadgets", "tags"]
+    assert [m.id for m in p.modules] == ["spaces", "gadgets", "tags"]
     why = packmod.module_reasons(p, ["gadgets", "tags"])
     assert ("overlay", "shopfront") in why["tags"] and ("requires", "shopfront") in why["gadgets"]
 
@@ -180,7 +180,7 @@ def test_an_overlay_on_the_base_installs_its_modules_and_runs(tmp_path):
     hub = Hub(state, pack=str(d))
     hub.install(str(d))
     assert hub.pack.base == "base" and hub.subject_types() == {"Gadget"}
-    assert hub.db.get_setting("modules") == ["gadgets", "tags"]
+    assert hub.db.get_setting("modules") == ["spaces", "gadgets", "tags"]
     assert {r["id"] for r in hub.roles()} >= {"gadget-keeper"}
     assert hub.member("ola")["roles"] == ["gadget-keeper"]
     owner = hub.member("ola")
@@ -189,7 +189,7 @@ def test_an_overlay_on_the_base_installs_its_modules_and_runs(tmp_path):
     # it opens again from its own database, the base and the modules as they were put into force
     again = Hub(state)
     assert again.pack_problem is None and not again.module_problems and again.pack.base == "base"
-    assert [m.id for m in again.pack.modules] == ["gadgets", "tags"] and again.track.verify()["ok"]
+    assert [m.id for m in again.pack.modules] == ["spaces", "gadgets", "tags"] and again.track.verify()["ok"]
 
 
 def test_a_generated_list_adds_no_second_sidebar_entry_for_a_type_that_has_one(tmp_path):

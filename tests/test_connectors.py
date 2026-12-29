@@ -159,7 +159,7 @@ def test_a_connector_s_files_are_held_to_the_digest_that_was_reviewed(tmp_path):
 # ------------------------------------------------------------------------------------------------ attaching
 def test_an_overlay_attaches_a_connector_by_name(tmp_path):
     p = packmod.load(str(_overlay(tmp_path)))
-    assert [c.id for c in p.connectors] == ["beacon"] and [m.id for m in p.modules] == ["kit"]
+    assert [c.id for c in p.connectors] == ["beacon"] and [m.id for m in p.modules] == ["spaces", "kit"]
     assert p.all_parts()[-1].id == "beacon" and p.connector_settings == {}
     assert {"beacon-reader", "kit-lead"} <= p.role_ids() and "beacon-note" in p.all_skills()
     assert p.actions["beacon.ping"] and "beacon.sync" in p.ticks and "beacon.state" in p.panels
@@ -291,7 +291,7 @@ def _installed(tmp_path, attach='connectors = ["beacon"]\n'):
 
 def test_an_installed_connector_brings_its_definitions_and_its_additions(tmp_path):
     _, _, hub = _installed(tmp_path)
-    assert hub.db.get_setting("modules") == ["kit"] and hub.db.get_setting("connectors") == ["beacon"]
+    assert hub.db.get_setting("modules") == ["spaces", "kit"] and hub.db.get_setting("connectors") == ["beacon"]
     assert hub._owner_of("type", "BeaconSignal") == "beacon" and hub._owner_of("workflow", "beacon-follow") == "beacon"
     assert hub._owner_of("skill", "beacon-note") == "beacon" and hub._owner_of("view", "beacon-signals") == "beacon"
     assert {r["id"] for r in hub.roles()} >= {"beacon-reader", "kit-lead"}
@@ -407,7 +407,7 @@ def test_what_a_connector_changes_counts_for_nobody_else_until_it_is_committed(t
     with ThreadPoolExecutor(1) as other:
         hub.approve_connector_code(M(hub, owners[0]), "beacon")
         undone_then_made(hub, other, monkeypatch, lambda: hub.install_connector(M(hub, owners[1]), "beacon"), "type.installed")
-        assert hub.scoped_types() == {}
+        assert hub.scoped_types() == {"Space": "people"}
         (d / "types" / "BeaconCrew.json").write_text(json.dumps({
             "id": "BeaconCrew", "label": "Beacon crew", "plural": "Beacon crews", "scheme": "beacon", "title": "{name}",
             "members": {"field": "people"},
@@ -415,7 +415,7 @@ def test_what_a_connector_changes_counts_for_nobody_else_until_it_is_committed(t
         hub = Hub(state)
         hub.approve_connector_code(M(hub, owners[0]), "beacon")
         undone_then_made(hub, other, monkeypatch, lambda: hub.upgrade_connector(M(hub, owners[1]), "beacon"), "type.installed")
-    assert hub.scoped_types() == {"BeaconCrew": "people"}
+    assert hub.scoped_types() == {"Space": "people", "BeaconCrew": "people"}
 
 
 def test_a_connector_s_screens_go_in_before_the_types_that_name_them(tmp_path):

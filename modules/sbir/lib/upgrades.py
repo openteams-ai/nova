@@ -2,11 +2,11 @@
 
 
 def upgrade_space_roles(hub, actor):
-    """sbir-1-space-roles: the private SBIR document space lists the roles that reach it (``reach_roles``). A space made
+    """sbir-1-space-roles: the private SBIR space lists the roles that reach it (``reach_roles``). A space made
     before it did lists none, and the rule that let the SBIR roles in without listing them is gone, so the space is filled in
     with the SBIR groups. A space that lists roles already, or is not there, is left as it is. None until the space type
     has the field in force."""
-    space_type = hub.record_type("DocumentSpace")
+    space_type = hub.record_type("Space")
     if space_type is None or space_type.field("reach_roles") is None:
         return None
     try:
@@ -22,7 +22,7 @@ def upgrade_space_roles(hub, actor):
 
 def _reach(hub, actor, group: str):
     """Add ``group`` to the space the month's SBIR work is in: see :func:`upgrade_researcher_reach`."""
-    space_type = hub.record_type("DocumentSpace")
+    space_type = hub.record_type("Space")
     if space_type is None or space_type.field("reach_roles") is None:
         return None
     try:
@@ -33,7 +33,7 @@ def _reach(hub, actor, group: str):
     listed = list((space or {}).get("reach_roles") or [])
     if "sbir-analyst" not in listed or group in listed:
         return {"spaces": 0}
-    hub.update_record(actor, f"DocumentSpace/{space['id']}", {**space, "reach_roles": [*listed, group]})
+    hub.update_record(actor, f"Space/{space['id']}", {**space, "reach_roles": [*listed, group]})
     return {"spaces": 1}
 
 

@@ -87,7 +87,7 @@ def test_what_is_kept_in_a_private_space_the_policy_owner_is_not_in_is_looked_up
     """The space, a folder and a document in it, by title and by key: the same words as for one that does not exist."""
     dms_org(hub)
     app = _app(hub)
-    space = hub.create_record(M(hub, "amara"), "DocumentSpace", {"name": "Quarry survey", "private": True, "people": ["amara"]})
+    space = hub.create_record(M(hub, "amara"), "Space", {"name": "Quarry survey", "private": True, "people": ["amara"]})
     inside = [space, folder(hub, "amara", "Quarry soundings", space), doc(hub, "amara", "Quarry ledger", space)]
     assert hub.is_policy_owner(M(hub, "rana")) and all(hub.reach(M(hub, "rana")).keeps_from(ref(r)) for r in inside)
     nothing = _none(_ask(hub, "rana", "Quarry minutes", app)[1], "Quarry minutes")

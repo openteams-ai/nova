@@ -761,6 +761,21 @@ def _merged_ext(layers: list[Path]) -> dict:
     return {k: v for d in layers for k, v in _extensions(d).items()}
 
 
+def base_requires() -> list[str]:
+    """The modules the base organization requires, so that every organization has them, by id."""
+    doc = remarks.loads(remarks.read(definitions.unit_file(find_base(), "base")))
+    return [parse_require("the base organization", r)[0] for r in doc.get("requires") or []]
+
+
+def module_folder(mid: str) -> Path | None:
+    """The folder of the module of that name that came with this Nova: in the modules directory in use, else, for one the base
+    organization requires, beside the base organization, which it ships with (``NOVA_MODULES`` may name a directory without it)."""
+    if definitions.has_unit_file(MODULES_DIR / mid, "module"):
+        return MODULES_DIR / mid
+    beside = Path(BASE_DIR).resolve().parent / "modules" / mid
+    return beside if definitions.has_unit_file(beside, "module") and mid in base_requires() else None
+
+
 def find(name_or_path: str, kind: str = "organization") -> Path:
     """An organization (an overlay) by path, or by name in the overlays directories (a name in two is refused, never one
     picked); a module by path or by name in the modules."""
@@ -776,8 +791,8 @@ def find(name_or_path: str, kind: str = "organization") -> Path:
                              f"a name is kept by one only; pass the path of the one meant")
         if seen:
             return next(iter(seen))
-    elif definitions.has_unit_file(MODULES_DIR / name_or_path, marker):
-        return (MODULES_DIR / name_or_path).resolve()
+    elif kind == "module" and (d := module_folder(name_or_path)) is not None:
+        return d.resolve()
     raise FileNotFoundError(f"no {kind} {'overlay' if kind == 'organization' else ''} at {name_or_path}".replace("  ", " "))
 
 

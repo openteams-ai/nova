@@ -28,11 +28,11 @@
       "name": "where",
       "label": "Location",
       "type": "reference",
-      "target": ["DocumentSpace", "DocumentFolder"],
+      "target": ["Space", "DocumentFolder"],
       "of_record": false,
       "makes": "DocumentPackage",
       "required": true,
-      "help": "the document space or folder the new package is made in"
+      "help": "the space or folder the new package is made in"
     },
     {
       "name": "title",

@@ -47,7 +47,7 @@ def test_an_export_gives_the_same_organization_back_and_its_submission_goes_on(l
     h, two, ref = loaded
     assert two.db.name != h.db.name and two.verify()["ok"]
     assert two.pack_problem is None and two.module_problems == {}
-    assert {m.id: two.module_status(m.id)["state"] for m in two.pack.modules} == {"dms": "running", "sbir": "running"}
+    assert {m.id: two.module_status(m.id)["state"] for m in two.pack.modules} == {"spaces": "running", "dms": "running", "sbir": "running"}
     for c in SAME:
         here = {r["_id"]: r for r in h.db[c].find({})}
         assert here and {r["_id"]: r for r in two.db[c].find({})} == here, c

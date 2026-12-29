@@ -201,10 +201,10 @@ def _existing(hub, container: str) -> dict[str, str]:
 
 
 def _in(container: str) -> dict:
-    """Where a record made in ``container`` is kept: a document space owns it at its top; any other container is both its
+    """Where a record made in ``container`` is kept: a space owns it at its top; any other container is both its
     owner and its parent."""
     link = _link(container)
-    return {"owned_by": link} if container.startswith("DocumentSpace/") else {"owned_by": link, "parent": link}
+    return {"owned_by": link} if container.startswith("Space/") else {"owned_by": link, "parent": link}
 
 
 def _made_as(hub, kind: str, base: str) -> str:
@@ -476,7 +476,7 @@ def _own_fields(hub, kind: str, raw) -> dict:
 
 
 def act_use_template(engine, run, step, params, actor, released: dict | None = None):
-    """``dms.use-template``: make a document package in ``where`` (a document space or a folder), titled ``title`` and held
+    """``dms.use-template``: make a document package in ``where`` (a space or a folder), titled ``title`` and held
     by ``keeper``, from the released template (the run's record, or ``template``): its folders and documents as it was
     last released, made again as new drafts, each said to be made from it. A template with no released revision, or
     one that cannot be read, makes the package empty and says why in its ``gaps``. Filling Word and Excel fields is a
@@ -494,7 +494,7 @@ def act_use_template(engine, run, step, params, actor, released: dict | None = N
     if not title:
         raise ValueError("Give the new package a title.")
     if "/" not in where or not hub.records.read(*where.split("/", 1)):
-        raise ValueError("Say where the new package is kept: a document space or a folder.")
+        raise ValueError("Say where the new package is kept: a space or a folder.")
     kind = _package_kind(hub, params.get("kind"))
     if (why := _place_words(hub, where, tpl, "package", kind)):
         raise ValueError(why)
@@ -555,7 +555,7 @@ def act_template_from_folder(engine, run, step, params, actor):
     if not title:
         raise ValueError("Give the new template a title.")
     if "/" not in where or not hub.records.read(*where.split("/", 1)):
-        raise ValueError("Say where the new template is kept: a document space or a folder.")
+        raise ValueError("Say where the new template is kept: a space or a folder.")
     if (gone := _removed_words(hub, folder)):
         raise ValueError(gone)
     if where == folder or folder in hub.owner_chain(hub.records.read(*where.split("/", 1))):
@@ -607,11 +607,11 @@ def find_template(hub, named) -> tuple[str | None, str]:
 
 def _space_named(hub, text: str) -> str | None:
     found = hub.find_key(None, text)
-    if found and str(found.get("ref", "")).startswith("DocumentSpace/"):
+    if found and str(found.get("ref", "")).startswith("Space/"):
         return found["ref"]
-    for sp in sorted(hub.records.search("DocumentSpace", limit=None), key=lambda r: str(r.get("id"))):
+    for sp in sorted(hub.records.search("Space", limit=None), key=lambda r: str(r.get("id"))):
         if _plain(sp.get("name")).casefold() == text.casefold():
-            return f"DocumentSpace/{sp['id']}"
+            return f"Space/{sp['id']}"
     return None
 
 
@@ -624,17 +624,17 @@ def _folder_in(hub, container: str, name: str) -> str | None:
 
 
 def find_container(hub, where, maker: dict, run_id, make_folders: bool) -> tuple[str | None, str]:
-    """``(ref, "")`` of the document space or folder ``where`` names, else ``(None, why)`` in words. ``where``: a reference
+    """``(ref, "")`` of the space or folder ``where`` names, else ``(None, why)`` in words. ``where``: a reference
     (``DocumentFolder/<id>``), a key, a space's name or key, a folder's name when only one folder has it, or a path
     ``Space/Folder/Folder`` (the space by name or key, then folders by title). A folder of a path that is not there is made
     under the one before it, by ``maker`` and in the run's savepoint, when ``make_folders``; a space is never made."""
     text = _plain(_ref(where))
     if not text:
         return None, "no place is named for the package"
-    if _is(hub, text, "DocumentSpace") or _is(hub, text, "DocumentFolder"):
+    if _is(hub, text, "Space") or _is(hub, text, "DocumentFolder"):
         return (text, "") if hub.records.read(*text.split("/", 1)) else (None, f"{text} is not there")
     found = hub.find_key(None, text)
-    if found and str(found.get("ref", "")).startswith(("DocumentSpace/", "DocumentFolder/")):
+    if found and str(found.get("ref", "")).startswith(("Space/", "DocumentFolder/")):
         return found["ref"], ""
     parts = [p for p in (_plain(x) for x in text.split("/")) if p]
     here = _space_named(hub, parts[0])
@@ -646,7 +646,7 @@ def find_container(hub, where, maker: dict, run_id, make_folders: bool) -> tuple
         if named:
             return None, f"more than one folder is called “{parts[0]}”: name its space too (Space/{parts[0]})"
     if here is None:
-        return None, f"there is no document space called “{parts[0]}”"
+        return None, f"there is no space called “{parts[0]}”"
     for name in parts[1:]:
         nxt = _folder_in(hub, here, name)
         if nxt is None:

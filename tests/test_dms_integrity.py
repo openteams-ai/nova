@@ -79,8 +79,8 @@ def test_a_folder_and_a_space_say_what_they_hold(dms, server):
     assert "Technical volume" in holds and "Cost volume" not in holds    # not what is in another folder
     space_page = _page(server, h, "sam", t["where"])
     assert "<h2 id='contents-h'>Contents " in space_page and "Proposal pack" in space_page
-    empty = h.create_record(h.member("rana"), "DocumentSpace", {"name": "Empty shelf"})
-    assert "Nothing in it yet." in _page(server, h, "sam", f"DocumentSpace/{empty['id']}")
+    empty = h.create_record(h.member("rana"), "Space", {"name": "Empty shelf"})
+    assert "Nothing in it yet." in _page(server, h, "sam", f"Space/{empty['id']}")
 
 
 def test_any_kind_of_document_shows_its_number(dms):
@@ -88,7 +88,7 @@ def test_any_kind_of_document_shows_its_number(dms):
     kind = lambda t, b: t in ("Policy", "Document") and b == "Document"   # noqa: E731 - a kind of document, as is_a says it
     assert h.pack.summarize({"resourceType": "Policy", "number": "POL-1", "title": "Safety"}, is_a=kind) == "POL-1 Safety"
     assert h.pack.summarize({"resourceType": "Document", "number": "SOP-9", "title": "Wash"}, is_a=kind) == "SOP-9 Wash"
-    assert not h.pack.summarize({"resourceType": "DocumentSpace", "name": "Forms"}, is_a=kind)
+    assert not h.pack.summarize({"resourceType": "Space", "name": "Forms"}, is_a=kind)
 
 
 def test_new_document_offers_a_word_file_first_and_it_is_a_valid_one():

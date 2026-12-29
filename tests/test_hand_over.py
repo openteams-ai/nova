@@ -226,7 +226,7 @@ def test_the_upgrade_moves_the_definitions_and_the_work_goes_on(tmp_path, module
     assert out["handed_over"]["runs"] == 2 and out["handed_over"]["agents"] == 1 and out["proposed"] == [] and out["added"] == []
     for h in (h, Hub(state)):   # in the process that upgraded, and once Nova is started again
         assert h.pack_problem is None and h.module_problems == {} and h.names_not_given() == []
-        assert h.installed_modules() == ["rooms", "desk"]
+        assert h.installed_modules() == ["spaces", "rooms", "desk"]
         assert {r["_id"]: r for r in h.db.records.find({})} == records   # nothing else, and no new version
         assert {r["_id"]: r for r in h.db.record_versions.find({})} == versions
         assert h.db.runs.count(tickets) == runs == 2   # and nothing started again on a finished one
@@ -349,7 +349,7 @@ def test_an_export_after_it_gives_the_same_organization_back(tmp_path, modules_d
         monkeypatch.setenv("NOVA_DATABASE_NAME", other)
         two = Hub(tmp_path / "state-two")
         assert two.db.name == other and two.verify()["ok"]
-        assert {m.id: two.module_status(m.id)["state"] for m in two.pack.modules} == {"rooms": "running", "desk": "running"}
+        assert {m.id: two.module_status(m.id)["state"] for m in two.pack.modules} == {"spaces": "running", "rooms": "running", "desk": "running"}
         assert two._owner_of("workflow", "desk-ticket") == "desk" and two.workflow("north-desk-ticket")[0].id == "desk-ticket"
         for c in ("records", "record_versions", "runs", "items", "workflow_versions", "skill_versions", "view_versions", "tuples"):
             assert {r["_id"]: r for r in two.db[c].find({})} == {r["_id"]: r for r in h.db[c].find({})}, c
@@ -541,7 +541,7 @@ def test_a_failure_part_way_leaves_the_organization_and_this_process_as_they_wer
     with pytest.raises(Invalid, match="stopped here"):
         h.upgrade_pack(M(h, "lee"))
     assert everything(h) == before
-    assert [m.id for m in h.pack.modules] == ["rooms"] and "north.desk-count" in h.pack.actions
+    assert [m.id for m in h.pack.modules] == ["spaces", "rooms"] and "north.desk-count" in h.pack.actions
     assert {t: dict(getattr(h.pack, t)) for t in code} == code
     do(h, run, "answer", "lee", {"note": "Still works"})
     assert h.db.runs.get(run)["status"] == "completed"

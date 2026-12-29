@@ -44,7 +44,7 @@ def test_a_new_record_is_asked_for_one_location_and_each_place_is_named_by_its_p
     page = form(server, h, "/records/Errand/new")
     assert '<select name="owned_by"' in page and 'name="parent"' not in page
     got = options(page, "owned_by")
-    assert set(got) == {*at.values(), *(ref(s) for s in h.records.search("DocumentSpace", limit=None))}
+    assert set(got) == {*at.values(), *(ref(s) for s in h.records.search("Space", limit=None))}
     assert got[at["Blue door"]] == f'Blue door ({h.key_of(at["Blue door"])}), in Yard › Paint › Doors'
     names = {r: n for n, r in at.items()}
     assert [names[r] for r in got if r in names] == ["Office", "Post", "Yard", "Paint", "Doors", "Blue door", "Handles"]   # from its root down
@@ -121,7 +121,7 @@ def test_a_place_typed_by_its_path_is_found_when_there_are_too_many_to_list(tree
 
 def test_a_place_the_person_may_not_read_is_neither_offered_nor_named(tree, server):
     h, at = tree
-    shut = ref(h.create_record(M(h, "rana"), "DocumentSpace", {"name": "Vault", "private": True, "people": ["rana"]}))
+    shut = ref(h.create_record(M(h, "rana"), "Space", {"name": "Vault", "private": True, "people": ["rana"]}))
     inside = ref(errand(h, "Count the silver", shut))
     page = form(server, h, "/records/Errand/new", "sam")
     got = options(page, "owned_by")

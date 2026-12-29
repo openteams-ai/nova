@@ -1,4 +1,4 @@
-"""Controlled documents are kept in document spaces and document folders (dms 13): never loose, never under another kind of
+"""Controlled documents are kept in spaces and document folders (dms 13): never loose, never under another kind of
 page (a test-only Note, tests/notes.py). A document controller makes a space, whoever may write documents makes folders
 (which nest and have no review, no signature and no text of their own), and the upgrade moves what an older version left."""
 
@@ -13,7 +13,7 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
 def _space(hub, name="Manual"):
-    return hub.create_record(M(hub, "rana"), "DocumentSpace", {"name": name})
+    return hub.create_record(M(hub, "rana"), "Space", {"name": name})
 
 
 def _folder(hub, actor, title, owner, parent=None):
@@ -41,7 +41,7 @@ def test_a_folder_is_a_page_that_holds_pages_and_shows_no_text_of_its_own(dms):
     hub = dms
     rt = hub.record_type("DocumentFolder")
     assert hub.is_a("DocumentFolder", "Folder") and hub.is_a("DocumentFolder", "Page") and rt.abstract is False
-    assert {"DocumentSpace", "DocumentFolder"} <= set(hub.record_type("Document").owner["target"])   # and the others it may be kept in
+    assert {"Space", "DocumentFolder"} <= set(hub.record_type("Document").owner["target"])   # and the others it may be kept in
     body = rt.field("body")
     assert body is not None and body["type"] == "markdown" and body["show"] is False   # kept, as a Page has it, never shown
     assert rt.layout == "record"
@@ -57,7 +57,7 @@ def test_a_document_is_kept_in_a_space_or_a_folder_never_loose_and_never_under_a
         hub.create_record(rana, "Document", {"title": "In notes", "owned_by": {"reference": f"Notebook/{wspace['id']}"}})
     page = _named(hub, "Note", "Workshop handbook")
     space = _space(hub)
-    sref = f"DocumentSpace/{space['id']}"
+    sref = f"Space/{space['id']}"
     with pytest.raises(Invalid):   # not under a note
         hub.create_record(rana, "Document", {"title": "Under a page", "owned_by": {"reference": sref},
                                              "parent": f"Note/{page['id']}"})
@@ -81,7 +81,7 @@ def test_a_document_is_kept_in_a_space_or_a_folder_never_loose_and_never_under_a
 def test_folders_nest_and_a_folder_is_kept_in_a_space_or_a_folder_only(dms):
     hub = dms
     rana = M(hub, "rana")
-    sref = f"DocumentSpace/{_space(hub)['id']}"
+    sref = f"Space/{_space(hub)['id']}"
     a = _folder(hub, rana, "Quality", sref)
     b = _folder(hub, rana, "Procedures", f"DocumentFolder/{a['id']}", f"DocumentFolder/{a['id']}")
     c = _folder(hub, rana, "Service", f"DocumentFolder/{b['id']}", f"DocumentFolder/{b['id']}")
@@ -108,13 +108,13 @@ def test_controllers_make_spaces_and_writers_make_folders_and_nobody_else_makes_
     hub.set_roles(rana, "sam", sam["roles"] + ["document-author"])    # an author who is no controller
     sam = M(hub, "sam")
     with pytest.raises(Denied):
-        hub.create_record(sam, "DocumentSpace", {"name": "Mine"})
+        hub.create_record(sam, "Space", {"name": "Mine"})
     space = _space(hub)
-    sref = f"DocumentSpace/{space['id']}"
+    sref = f"Space/{space['id']}"
     with pytest.raises(Denied):    # nor renames one
         hub.update_record(sam, sref, {"name": "Renamed by an author"})
     hub.update_record(rana, sref, {"name": "Quality manual"})
-    assert hub.records.read("DocumentSpace", space["id"])["name"] == "Quality manual"
+    assert hub.records.read("Space", space["id"])["name"] == "Quality manual"
     folder = _folder(hub, sam, "Forms", sref)    # a writer of documents makes a folder in it, with no review or signature
     hub.update_record(sam, f"DocumentFolder/{folder['id']}", {"title": "Forms and templates"})
     assert hub.record_type("DocumentFolder").stages is None and hub.records.read("DocumentFolder", folder["id"])["status"] == "active"
@@ -124,8 +124,8 @@ def test_controllers_make_spaces_and_writers_make_folders_and_nobody_else_makes_
     with pytest.raises(Denied):
         hub.create_record(liam, "DocumentFolder", {"title": "Mine", "owned_by": {"reference": sref}})
     with pytest.raises(Denied):
-        hub.create_record(liam, "DocumentSpace", {"name": "Mine"})
-    assert hub.may_read(liam, "DocumentSpace")      # everyone reads where documents are kept
+        hub.create_record(liam, "Space", {"name": "Mine"})
+    assert hub.may_read(liam, "Space")      # everyone reads where documents are kept
 
 
 def _old(hub, title, parent=None, **kw):
@@ -159,9 +159,9 @@ def test_the_upgrade_moves_documents_into_a_space_and_folders_named_after_the_no
     bare = _old(hub, "Under nothing")
     kept_before = hub.records.read("Document", kept["id"])
     made, moved = _run_upgrade(hub)
-    spaces = [s for s in hub.records.search("DocumentSpace", limit=None) if s["name"] == "Controlled documents"]
+    spaces = [s for s in hub.records.search("Space", limit=None) if s["name"] == "Controlled documents"]
     assert len(spaces) == 1 and len(moved) == 4
-    sref = f"DocumentSpace/{spaces[0]['id']}"
+    sref = f"Space/{spaces[0]['id']}"
     folders = {f["title"]: f for f in hub.records.search("DocumentFolder", limit=None) if _ref(f.get("owned_by")) == sref}
     assert set(folders) == {"Workshop handbook", "How we work"}    # one folder for each page, at the top of the space
     fref = lambda t: f"DocumentFolder/{folders[t]['id']}"
@@ -177,16 +177,16 @@ def test_the_upgrade_moves_documents_into_a_space_and_folders_named_after_the_no
     assert "dms module 13" in str((ev.get("data") or {}).get("comment"))    # on the track, by Nova
     again, moved_again = _run_upgrade(hub)    # idempotent: nothing is moved or made twice
     assert again == [] and moved_again == []
-    assert len([s for s in hub.records.search("DocumentSpace", limit=None) if s["name"] == "Controlled documents"]) == 1
+    assert len([s for s in hub.records.search("Space", limit=None) if s["name"] == "Controlled documents"]) == 1
     assert len([f for f in hub.records.search("DocumentFolder", limit=None) if f["title"] == "Workshop handbook"]) == 1
 
 
 def test_the_upgrade_makes_no_space_when_every_document_is_kept_already(dms):
     hub = dms
-    assert not any(s["name"] == "Controlled documents" for s in hub.records.search("DocumentSpace", limit=None))
+    assert not any(s["name"] == "Controlled documents" for s in hub.records.search("Space", limit=None))
     made, moved = _run_upgrade(hub)
     assert made == [] and moved == []
-    assert not any(s["name"] == "Controlled documents" for s in hub.records.search("DocumentSpace", limit=None))
+    assert not any(s["name"] == "Controlled documents" for s in hub.records.search("Space", limit=None))
 
 
 def test_the_sidebar_has_one_entry_document_spaces_and_the_documents_board_stays_under_views(dms, server):
@@ -197,16 +197,16 @@ def test_the_sidebar_has_one_entry_document_spaces_and_the_documents_board_stays
     shown = {v.id: v for v in app._sidebar_views(rana)}
     assert "dms-documents" in shown and shown["dms-documents"].title == "Documents"
     listed = {v.id for v in hub.views_for(rana)}
-    for left_out in ("base-documentfolder-list", "base-document-list", "base-documentspace-list"):
+    for left_out in ("base-documentfolder-list", "base-document-list", "base-space-list"):
         assert left_out not in shown and (left_out in listed or hub.view(left_out) is not None)
     tok = token(hub, "rana")
     side = call(server, "GET", "/", tok)[1]
-    assert 'href="/records/DocumentSpace"' in side and 'href="/records/Document"' not in side
+    assert 'href="/records/Space"' in side and 'href="/records/Document"' not in side
     assert 'href="/records/DocumentFolder"' not in side and 'href="/views/dms-documents"' in side
     assert "Controlled documents</a>" not in side and "Document folders</a>" not in side
     assert call(server, "GET", "/records/DocumentFolder", tok)[0] == 200    # still open by its address
-    space = hub.records.search("DocumentSpace", limit=1)[0]
-    page = call(server, "GET", f"/records/DocumentSpace/{space['id']}", tok)
+    space = hub.records.search("Space", limit=1)[0]
+    page = call(server, "GET", f"/records/Space/{space['id']}", tok)
     tabs = re.search(r'<nav class="tabs".*?</nav>', page[1], re.S)
     assert page[0] == 200 and not (tabs and "Controlled documents" in tabs.group(0))   # what it holds is in the tree beside it
     form = call(server, "GET", "/records/DocumentFolder/new", tok)[1]
@@ -226,7 +226,7 @@ def test_a_documents_navigator_lists_document_spaces_and_a_notes_lists_notebooks
     rana = M(hub, "rana")
     tok = token(hub, "rana")
     space = _space(hub, "Quality manual")
-    sref = f"DocumentSpace/{space['id']}"
+    sref = f"Space/{space['id']}"
     folder = _folder(hub, rana, "Infection control", sref)
     fref = f"DocumentFolder/{folder['id']}"
     doc = make_doc(hub, rana, {"title": "Hand hygiene policy", "parent": fref})
@@ -241,8 +241,8 @@ def test_a_documents_navigator_lists_document_spaces_and_a_notes_lists_notebooks
         return _nav(html)
     for path in (f"/records/Document/{doc['id']}", f"/records/DocumentFolder/{folder['id']}", f"/records/{sref}"):
         nav = column(path)
-        assert "Document spaces" in nav, path
-        assert f'href="/records/{sref}"' in nav and f'href="/records/DocumentSpace/{other["id"]}"' in nav
+        assert "Spaces" in nav, path
+        assert f'href="/records/{sref}"' in nav and f'href="/records/Space/{other["id"]}"' in nav
         assert fref in nav and f"Document/{doc['id']}" in nav and f"Document/{top['id']}" in nav   # the open space's folders and documents
         assert "Notebook" not in nav and "Note/" not in nav and note["title"] not in nav
         menu = nav.split('<ul class="nav-menu">', 1)[1].split("</ul>", 1)[0]   # the top menu makes a space, and what the open space or folder takes
@@ -253,7 +253,7 @@ def test_a_documents_navigator_lists_document_spaces_and_a_notes_lists_notebooks
             assert menu.index(f"In {name}") < menu.index("New document folder") < menu.index("New space")
             opened = nav.split(f'aria-label="Add to {name}"', 1)[1].split("</ul>", 1)[0]
             links = lambda part: {(m.group(2), m.group(1)) for m in re.finditer(r'<a href="([^"]+)" data-modal>(New [^<]+)</a>', part)}
-            assert links(menu) - {("New space", "/records/DocumentSpace/new")} == links(opened) != set()   # the very links of the row's "+"
+            assert links(menu) - {("New space", "/records/Space/new")} == links(opened) != set()   # the very links of the row's "+"
         else:   # a document holds nothing: only a space may be made
             assert re.findall(r">(New [^<]+)</a>", menu) == ["New space"] and "In " not in menu, menu
         mine = nav.split(f'aria-label="Add to Quality manual"', 1)[1].split("</ul>", 1)[0]   # what a space takes is its own "+"
@@ -262,10 +262,10 @@ def test_a_documents_navigator_lists_document_spaces_and_a_notes_lists_notebooks
         assert f'href="/records/Document/new?owned_by={sref}"' in mine and "pagetree" not in nav and "+ Add under" not in nav
     nav = column(f"/records/Note/{note['id']}")      # and a note's lists notebooks and notes only
     assert f"Notebook/{book['id']}" in nav and note["title"] in nav
-    assert "DocumentSpace" not in nav and "DocumentFolder" not in nav and "Document/" not in nav
+    assert "Space" not in nav and "DocumentFolder" not in nav and "Document/" not in nav
     assert "Quality manual" not in nav and "Infection control" not in nav and "Hand hygiene policy" not in nav
     assert "New controlled document" not in nav and "New document folder" not in nav
-    assert "Document spaces" not in nav
+    assert "Spaces" not in nav
 
 
 def test_the_navigator_beside_a_record_draws_the_same_tree_as_the_outline_with_the_current_record_marked(dms, server):
@@ -275,7 +275,7 @@ def test_the_navigator_beside_a_record_draws_the_same_tree_as_the_outline_with_t
     hub = dms
     rana = M(hub, "rana")
     tok = token(hub, "rana")
-    sref = f"DocumentSpace/{_space(hub, 'Quality manual')['id']}"
+    sref = f"Space/{_space(hub, 'Quality manual')['id']}"
     a = _folder(hub, rana, "Procedures", sref)
     aref = f"DocumentFolder/{a['id']}"
     b = _folder(hub, rana, "Infection control", aref, aref)
@@ -319,11 +319,11 @@ def test_the_way_up_from_a_folder_at_the_top_of_its_space_reaches_the_space(dms)
     hub = dms
     rana = M(hub, "rana")
     space = _space(hub, "Breadcrumbs")
-    sref = f"DocumentSpace/{space['id']}"
+    sref = f"Space/{space['id']}"
     top = _folder(hub, rana, "Top", sref)
     inner = _folder(hub, rana, "Inner", f"DocumentFolder/{top['id']}", parent=f"DocumentFolder/{top['id']}")
     up = [(r["resourceType"], r["id"]) for r in hub.ancestors(rana, f"DocumentFolder/{inner['id']}")]
-    assert up == [("DocumentSpace", space["id"]), ("DocumentFolder", top["id"])]
+    assert up == [("Space", space["id"]), ("DocumentFolder", top["id"])]
 
 
 def _crumb_texts(html):
@@ -338,7 +338,7 @@ def test_the_path_of_every_record_in_a_space_starts_at_the_space_with_no_type_li
     rana = M(hub, "rana")
     tok = token(hub, "rana")
     space = _space(hub, "Crumb space")
-    sref = f"DocumentSpace/{space['id']}"
+    sref = f"Space/{space['id']}"
     top = _folder(hub, rana, "Top folder", sref)
     tref = f"DocumentFolder/{top['id']}"
     doc = make_doc(hub, rana, {"title": "Deep policy", "parent": tref})
@@ -353,8 +353,8 @@ def test_the_path_of_every_record_in_a_space_starts_at_the_space_with_no_type_li
         first[rec["id"]] = c
     assert first[doc["id"]][1] == "Top folder" and len(first[loose["id"]]) == 2, first
     # the space's own page keeps its type list: its way up reaches no space
-    code, html = call(server, "GET", f"/records/DocumentSpace/{space['id']}", tok)
-    assert _crumb_texts(html) == [hub.record_type("DocumentSpace").plural, hub.key_of(sref)]
+    code, html = call(server, "GET", f"/records/Space/{space['id']}", tok)
+    assert _crumb_texts(html) == [hub.record_type("Space").plural, hub.key_of(sref)]
 
 
 def test_a_note_in_a_notebook_has_the_notebook_first_in_its_path_the_same_way(dms, server):
@@ -373,7 +373,7 @@ def test_a_new_folders_in_folder_choices_are_its_owner_and_what_is_inside_it_nev
     rana = M(hub, "rana")
     tok = token(hub, "rana")
     mine, other = _space(hub, "Station documents"), _space(hub, "Quality manual")
-    mref, oref = f"DocumentSpace/{mine['id']}", f"DocumentSpace/{other['id']}"
+    mref, oref = f"Space/{mine['id']}", f"Space/{other['id']}"
     here = _folder(hub, rana, "Monthly reviews", mref)
     deeper = _folder(hub, rana, "June", f"DocumentFolder/{here['id']}")
     away = _folder(hub, rana, "Procedures", oref)
@@ -400,7 +400,7 @@ def test_a_documents_edit_form_does_not_offer_a_place_it_is_moved_not_edited(dms
     rana = M(hub, "rana")
     tok = token(hub, "rana")
     mine = _space(hub, "Station documents")
-    here = _folder(hub, rana, "Reviews", f"DocumentSpace/{mine['id']}")
+    here = _folder(hub, rana, "Reviews", f"Space/{mine['id']}")
     doc = make_doc(hub, rana, {"title": "Summary", "parent": f"DocumentFolder/{here['id']}"})
     code, html = call(server, "GET", f"/records/Document/{doc['id']}?edit=1", tok)
     assert code == 200 and '<select name="owned_by"' not in html and '<select name="parent"' not in html
@@ -411,7 +411,7 @@ def test_a_package_in_a_folder_says_its_folder_once_in_its_details(dms, server):
     rana = M(hub, "rana")
     tok = token(hub, "rana")
     space = _space(hub, "Station documents")
-    sref = f"DocumentSpace/{space['id']}"
+    sref = f"Space/{space['id']}"
     folder = _folder(hub, rana, "Proposals", sref)
     fref = f"DocumentFolder/{folder['id']}"
     inside = hub.create_record(rana, "DocumentPackage", {"title": "In a folder", "parent": {"reference": fref}, "owned_by": {"reference": fref}})
@@ -430,13 +430,13 @@ def test_a_package_in_a_folder_says_its_folder_once_in_its_details(dms, server):
 def test_the_new_space_dialog_has_cancel_alone_and_a_way_back_only_from_the_create_list(dms, server):
     hub = dms
     tok = token(hub, "rana")
-    code, html = call(server, "GET", "/records/DocumentSpace/new", tok)   # from the document tree's "+ New": Cancel is the way out
+    code, html = call(server, "GET", "/records/Space/new", tok)   # from the document tree's "+ New": Cancel is the way out
     assert code == 200 and ">Cancel</a>" in html and "← Back" not in html and 'name="_from"' not in html
-    code, html = call(server, "GET", "/records/DocumentSpace/new?from=start", tok)   # from the Create list: back to it, too
+    code, html = call(server, "GET", "/records/Space/new?from=start", tok)   # from the Create list: back to it, too
     assert code == 200 and ">Cancel</a>" in html and 'href="/start" data-modal>← Back</a>' in html and 'name="_from" value="start"' in html
-    code, html = call(server, "POST", "/records/DocumentSpace", tok, form={"_from": "start", "name": ""})   # a refusal keeps it
+    code, html = call(server, "POST", "/records/Space", tok, form={"_from": "start", "name": ""})   # a refusal keeps it
     assert code == 422 and 'href="/start" data-modal>← Back</a>' in html
-    code, html = call(server, "POST", "/records/DocumentSpace", tok, form={"name": ""})
+    code, html = call(server, "POST", "/records/Space", tok, form={"name": ""})
     assert code == 422 and "← Back" not in html
     code, html = call(server, "GET", "/start", tok)
-    assert 'href="/records/DocumentSpace/new?from=start" data-modal' in html
+    assert 'href="/records/Space/new?from=start" data-modal' in html

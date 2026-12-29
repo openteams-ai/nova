@@ -19,6 +19,7 @@ hand = [
 [generic]
 documents = "office documents, which the core stores and opens"
 Document = "an office document, as a file format"
+spaces = "blank characters, and the records of any type that says it is one (its `space` key): the core never means the module of that name"
 
 # Words a page of the neutral organization still shows, and the step that takes each out.
 [rendered]
@@ -31,3 +32,13 @@ Document = "an office document, as a file format"
 file = "public_data.py"
 words = ["Agency"]
 reason = "USAspending's own names of the columns it is asked for (Awarding Agency, Awarding Sub Agency); its API takes no others"
+
+[[allow]]
+file = "web/assets.py"
+words = ["Space"]
+reason = "the browser's own name of the space bar (KeyboardEvent.code)"
+
+[[allow]]
+file = "web/search_pages.py"
+words = ["Space"]
+reason = "the space bar, in the hint that says which keys do what"

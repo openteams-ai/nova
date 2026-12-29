@@ -663,7 +663,7 @@ DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
 def space_ref(h, name):
-    return next(f"DocumentSpace/{s['id']}" for s in h.records.search("DocumentSpace", limit=None) if s.get("name") == name)
+    return next(f"Space/{s['id']}" for s in h.records.search("Space", limit=None) if s.get("name") == name)
 
 
 def folder_in(h, owner, title):
@@ -678,7 +678,7 @@ def released_in(h, owner, title, body):
     word = h.add_file(h.member("priya"), "Document", office_write.docx(title, [("p", t) for t in body.split("\n\n")]),
                       f"{title}.docx", DOCX)
     data = {"title": title, "keeper": "priya", "file": word, "owned_by": link(owner),
-            **({} if owner.startswith("DocumentSpace/") else {"parent": link(owner)})}
+            **({} if owner.startswith("Space/") else {"parent": link(owner)})}
     ref = f"Document/{h.create_record(h.member('priya'), 'Document', data)['id']}"
     release(h, ref, "priya", "ethan")
     return ref
@@ -1059,8 +1059,8 @@ def test_the_analyst_reads_document_spaces_so_a_document_kept_in_a_space_is_list
         undo()
     # and the analyst still writes nothing there
     priya, analyst = h.member("priya"), h.member(AGENT)
-    assert h.may_read(analyst, "DocumentSpace") and not h.allowed(analyst, "create", ("type", "DocumentSpace"))
-    assert not h.allowed(analyst, "edit", ("type", "DocumentSpace")) and not h.allowed(analyst, "move", ("type", "DocumentSpace"))
+    assert h.may_read(analyst, "Space") and not h.allowed(analyst, "create", ("type", "Space"))
+    assert not h.allowed(analyst, "edit", ("type", "Space")) and not h.allowed(analyst, "move", ("type", "Space"))
 
 
 # ------------------------------------------------------------------------- a step's prompt is fitted to the model's window
@@ -1351,5 +1351,5 @@ def test_a_whole_space_as_a_source_is_everything_kept_in_it_however_deep_and_not
     assert not named & {d["ref"] for d in sources.resolve(firm, [sources.parse_source(f"record:{p['open']}")])} - {p["open"]}
     assert {d["ref"] for d in sources.resolve(firm, [sources.parse_source(f"tree:{p['policies']}")])} == {p["travel"]}
     docs = firm.record_type("Document")
-    assert sources.may_hold(firm, firm.record_type("DocumentSpace")) and sources.may_hold(firm, firm.record_type("DocumentFolder"))
+    assert sources.may_hold(firm, firm.record_type("Space")) and sources.may_hold(firm, firm.record_type("DocumentFolder"))
     assert not sources.may_hold(firm, docs)

@@ -1586,7 +1586,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
 
     def _space_path(self, me, path: str) -> str:
         """A record that lives in a space's tree (a folder, a document) is lit as its space's type when that
-        type has its entry in the sidebar ("Document spaces"), not as "All records": its page is one of that tree's."""
+        type has its entry in the sidebar ("Spaces"), not as "All records": its page is one of that tree's."""
         m = re.fullmatch(r"/records/([A-Za-z][A-Za-z0-9_]*)/([A-Za-z0-9_.-]+)(?:/.*)?", path)
         hub = self.hub
         if not m or m.group(2) == "new" or m.group(1) in hub.space_types() or hub.record_type(m.group(1)) is None:

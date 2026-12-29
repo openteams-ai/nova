@@ -25,8 +25,8 @@ def dms(hub):
 
 
 def tree_html(server, who: str, h) -> str:
-    """The outline of the document spaces as the server draws it for ``who``."""
-    code, page = call(server, "GET", "/records/DocumentSpace", token(h, who))
+    """The outline of the spaces as the server draws it for ``who``."""
+    code, page = call(server, "GET", "/records/Space", token(h, who))
     assert code == 200
     start = page.index('<div class="otree')
     return page[start:page.index("</ul></div>", start) + len("</ul></div>")]
@@ -431,7 +431,7 @@ def test_the_outline_of_a_space_draws_the_same_places_as_the_tree_beside_a_recor
     h = errands
     a = ref(errand(h, "Paint the shed", space(h, "Work")))
     rana = M(h, "rana")
-    page = outline_html(App(h), rana, h.outline(rana, "DocumentSpace"), "DocumentSpace")
+    page = outline_html(App(h), rana, h.outline(rana, "Space"), "Space")
     assert said(page, a, "data-takes") == "Errand" and "{place} is not a place an errand" in unescape(page[:page.index(">")])
 
 
@@ -517,8 +517,8 @@ def test_move_to_by_keyboard_lists_what_may_hold_it_and_leaves_out_what_never_do
     until(() => document.querySelector(".ot-note .ot-undo"), "the notice").then(say).catch((e) => {{ out.error = e.message; say(); }});
     """)
     kinds = lambda opts: {o["value"].split("/")[0] for o in opts}  # noqa: E731
-    assert kinds(got["document"]) == {"DocumentSpace", "DocumentFolder"} and top in {o["value"] for o in got["document"]}
-    assert kinds(got["errand"]) == {"DocumentSpace", "Errand"}
+    assert kinds(got["document"]) == {"Space", "DocumentFolder"} and top in {o["value"] for o in got["document"]}
+    assert kinds(got["errand"]) == {"Space", "Errand"}
     by = {o["value"]: o for o in got["errand"]}
     assert not by[ref(where)]["off"] and by[a]["off"] and "(where it is)" in by[a]["text"]
     assert by[done]["off"] and "it is closed" in by[done]["text"] and by[b]["off"] and "itself" in by[b]["text"]   # refused for now: listed, with why

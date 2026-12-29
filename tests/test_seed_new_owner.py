@@ -90,8 +90,8 @@ def _build(tmp: Path) -> dict:
     # an earlier load linked the owner's name to one of the seed's people
     hub.db.members.set("rana", {"external_id": OWNER})
     hub.track.append(installer, "member.linked_at_seed", "member:rana", data={"tapas_id": OWNER})
-    policies = hub.create_record(rana, "DocumentSpace", {"name": "Policies"})
-    private = hub.create_record(rana, "DocumentSpace", {"name": "Private", "private": True, "people": ["jo", "rana"]})
+    policies = hub.create_record(rana, "Space", {"name": "Policies"})
+    private = hub.create_record(rana, "Space", {"name": "Private", "private": True, "people": ["jo", "rana"]})
 
     def make(who, title, where=policies, **more):
         return ref(doc(hub, who, title, where, ("Doc.pdf", real_pdf()), **more))
@@ -375,7 +375,7 @@ def test_the_fields_that_give_a_right_or_work_are_found_by_what_the_types_say(or
         fields, barred = seed_owner.fields_of(hub, hub.record_type(tid), wfs)
         return {f["name"] for f in fields}, barred
     assert of("Document") == ({"keeper"}, set())   # not who revised it or proposed superseding it
-    assert of("DocumentSpace")[0] == {"people"}
+    assert of("Space")[0] == {"people"}
     assert of("TrainingRecord")[0] == set()        # it is about the trainee
     assert of("WatchedPage")[0] == {"watcher"}
     plain = _type(field=[{"name": "name", "type": "string"}, {"name": "responsible", "type": "member"},

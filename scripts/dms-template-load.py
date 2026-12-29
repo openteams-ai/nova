@@ -3,7 +3,7 @@
 
 It holds no content: the folder is an argument, and it works on any organization that has the `dms` module. The folder's
 subfolders become the template's document folders (in their order, each under its parent), and each file in them becomes a
-Document, kept by the starter, with the file attached as it is (never converted). The template is made in a document space
+Document, kept by the starter, with the file attached as it is (never converted). The template is made in a space
 (``--space``, made once, by the person who releases) as a draft kept by the starter; then, by the `dms-template` workflow's
 own edges, the starter sends it for review and ``--release-by`` (a different person, a document controller) releases it. The
 first release is revision 1. Nothing is written as a state.
@@ -177,13 +177,13 @@ def load(hub, folder, starter_id: str, release_by_id: str | None = None, title: 
         ctype = TYPES.get(p.suffix.lower()) or mimetypes.guess_type(p.name)[0] or "application/octet-stream"
         attached.append(hub.add_file(starter, "Document", p.read_bytes(), p.name, ctype))
     with hub.db:
-        space = next((r for r in hub.records.search("DocumentSpace", limit=None) if r.get("name") == space_name), None)
+        space = next((r for r in hub.records.search("Space", limit=None) if r.get("name") == space_name), None)
         if space is None:
-            space = hub.create_record(releaser or starter, "DocumentSpace", {
+            space = hub.create_record(releaser or starter, "Space", {
                 "name": space_name, "description": "Templates: folders of documents released as one."})
-            say(f"made the space {_ref('DocumentSpace', space)}")
+            say(f"made the space {_ref('Space', space)}")
         tpl = hub.create_record(starter, rtype, {"title": title, "keeper": starter["id"], **extra,
-                                                 "owned_by": {"reference": _ref("DocumentSpace", space)}})
+                                                 "owned_by": {"reference": _ref("Space", space)}})
         tref = _ref(rtype, tpl)
         where = {"": tref}
         for f in folders:
@@ -213,7 +213,7 @@ def main(argv=None) -> int:
     ap.add_argument("--starter", required=True, help="the member id who makes and keeps it (document-author)")
     ap.add_argument("--release-by", help="another member id (a document controller) who releases it")
     ap.add_argument("--title", help="the template's title (default: the folder's name)")
-    ap.add_argument("--space", default="Templates", help="the document space it is kept in (made once; default: %(default)s)")
+    ap.add_argument("--space", default="Templates", help="the space it is kept in (made once; default: %(default)s)")
     ap.add_argument("--type", default="Template", help="the record type to make (a kind of Template; default: %(default)s)")
     ap.add_argument("--value", action="append", default=[], metavar="field=value",
                     help="a field of that type; Type:field=X names the one record of Type whose field is X (repeatable)")

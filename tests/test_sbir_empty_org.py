@@ -57,7 +57,7 @@ def stuck_notice(h):
 
 def test_installing_the_organization_makes_no_people_and_no_sbir_records(empty):
     assert empty.members() == []
-    for rtype in ("Agency", "SbirBatch", "SbirPackage", "Document", "DocumentSpace", "DocumentFolder"):
+    for rtype in ("Agency", "SbirBatch", "SbirPackage", "Document", "Space", "DocumentFolder"):
         assert empty.records.search(rtype, limit=None) == [], rtype
     assert "sbir-lead" in set(empty.db.roles.distinct("_id")) and "sbir-analyst" in set(empty.db.roles.distinct("_id"))
     # the agencies the work follows are the setting's, and there is no lead until a group names one
@@ -71,7 +71,7 @@ def test_the_first_month_makes_both_spaces_and_a_plain_batch_document_for_the_on
     empty.engine.start(empty.member("lena"), "sbir-batch")
     (batch,) = batches(empty)
     assert batch["period"] == "2026-12" and batch["keeper"] == "lena" and batch["status"] == "draft"   # the only lead keeps it
-    spaces = {s["name"]: s for s in empty.records.search("DocumentSpace", limit=None)}
+    spaces = {s["name"]: s for s in empty.records.search("Space", limit=None)}
     assert set(spaces) == {"SBIR Documents", "SBIR Templates"} and all(s["private"] for s in spaces.values())
     assert not [d for d in empty.records.search("Document", limit=None) if d.get("template")]   # no template: none was made for it
     assert empty.records.search("Agency", limit=None) == []   # the agencies are still the setting's

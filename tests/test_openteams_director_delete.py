@@ -86,7 +86,7 @@ def test_someone_outside_the_lists_is_still_refused(firm):
 
 def test_the_delete_lists_hold_the_director_for_documents_spaces_and_the_agencies(firm):
     emma, jacob = director(firm), firm.member("jacob")
-    for kind in ("Document", "DocumentSpace", "Agency"):
+    for kind in ("Document", "Space", "Agency"):
         assert firm.may_delete(emma, kind), kind
         assert not firm.may_delete(jacob, kind), kind
     assert firm.may_read(emma, "Agency") and not firm.may_read(jacob, "Agency")
@@ -95,7 +95,7 @@ def test_the_delete_lists_hold_the_director_for_documents_spaces_and_the_agencie
 def test_a_director_is_on_no_move_list_of_these_schemes_and_takes_no_step_of_a_document(firm):
     """The owner's decision (2026-12-25): the Delete lists only."""
     emma = director(firm)
-    for kind in ("Document", "DocumentFolder", "DocumentSpace", "Agency", "SbirSolicitation"):
+    for kind in ("Document", "DocumentFolder", "Space", "Agency", "SbirSolicitation"):
         assert firm.may_delete(emma, kind) and not firm.may_move(emma, kind) and not firm.may_write(emma, kind), kind
     ref = draft(firm)
     for to in ("review", "released"):
@@ -120,7 +120,7 @@ def test_a_director_deletes_an_empty_folder_a_watched_page_and_a_draft_each_leav
         firm.delete_record(sophie, outer, "Not used")
     assert "It still holds 1 document folder. Move or delete it first." in str(no.value) + str(getattr(no.value, "problems", ""))
     listed = lambda: {ref(r) for t in ("Document", "DocumentFolder", "WatchedPage") for r in firm.search_records(sophie, t)}
-    tree = lambda: json.dumps(firm.outline(sophie, "DocumentSpace"), default=str)
+    tree = lambda: json.dumps(firm.outline(sophie, "Space"), default=str)
     every = [inner, outer, page, doc]
     assert set(every) <= listed()
     for r in every:
@@ -137,9 +137,9 @@ def test_a_director_deletes_nothing_in_a_private_space_that_does_not_list_them(f
     """The Delete lists widen no reach: the SBIR spaces are private and list the SBIR groups alone, so what is in them is not there
     for a director who holds none of those (a question for the owner, #231)."""
     emma, writer = director(firm), firm.member("priya")
-    space = firm.create_record(writer, "DocumentSpace", {"name": "Kept apart (invented)", "private": True, "reach_roles": ["sbir-lead"]})
-    folder = firm.create_record(writer, "DocumentFolder", {"title": "Plans (invented)", "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
-    for ref in (f"DocumentFolder/{folder['id']}", f"DocumentSpace/{space['id']}"):
+    space = firm.create_record(writer, "Space", {"name": "Kept apart (invented)", "private": True, "reach_roles": ["sbir-lead"]})
+    folder = firm.create_record(writer, "DocumentFolder", {"title": "Plans (invented)", "owned_by": {"reference": f"Space/{space['id']}"}})
+    for ref in (f"DocumentFolder/{folder['id']}", f"Space/{space['id']}"):
         assert firm.kept_from(emma, ref)
         with pytest.raises((Denied, NotFound)) as no:
             firm.delete_record(emma, ref, "Not used")

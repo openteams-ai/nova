@@ -8,6 +8,7 @@ from pathlib import Path
 import access_matrix as am
 from sbir_people import add_people
 from test_access_unchanged import NEWER, ROOT, same_as_before
+from test_access_unchanged import as_called_now as spaces_as_called_now
 
 NEWER_HERE = NEWER + (
     "exit:sbir-page-changed/",   # what exit:dms-page-changed/ is above, for a solicitation's page (its lists: test_openteams_access.py)
@@ -24,21 +25,22 @@ NEWER_HERE = NEWER + (
     "exit:sbir-submission/score-again:",   # #477: asked for by the SME; #535: a choice of the submission's own workflow
 )
 # What a member holds now that it did not before, by the owner's decision, matched exactly (no prefix) and only for the member
-# named: the owner decided on #270 (2026-12-18) that the analyst agent views document spaces (View only: no create, edit or
+# named: the owner decided on #270 (2026-12-18) that the analyst agent views spaces (View only: no create, edit or
 # move), so a document kept directly in a space is listed under that space. The test says the action is really there. The owner
 # decided on #126 and #231 (2026-12-25) that a director deletes any record of the three schemes, and views what the SBIR scheme
 # holds to do so: the Delete lists and that View, never Move. DIRECTOR_GIVEN is every type of them.
 DIRECTOR_GIVEN = tuple(f"type:{t}:delete" for t in (
     "Document", "DocumentFolder", "DocumentPackage", "Template", "WatchedPage", "SbirBatch", "SbirPackage", "SbirTemplate",
-    "DocumentSpace", "Agency", "SbirSolicitation", "SolicitationPage")) + tuple(
+    "Space", "Agency", "SbirSolicitation", "SolicitationPage")) + tuple(
     f"type:{t}:view" for t in ("Agency", "SbirSolicitation", "SolicitationPage"))
 MANAGER_TOO = tuple(a for a in DIRECTOR_GIVEN if not a.startswith("type:Agency:"))   # an SBIR manager viewed and deleted the agencies before
-GIVEN_LATER = {"sbir-analyst": ("type:DocumentSpace:view",), "probe:director": DIRECTOR_GIVEN,
+GIVEN_LATER = {"sbir-analyst": ("type:Space:view",), "probe:director": DIRECTOR_GIVEN,
                "sophie": MANAGER_TOO, "daniel": MANAGER_TOO}   # the two directors, both SBIR managers besides
 
 
 def as_called_now(action: str) -> str:
     """``exit:openteams-sbir-batch/keep:take`` under the workflow's name now, by the overlay's own ``hand_over``."""
+    action = spaces_as_called_now(action)
     given = json.loads((ROOT / "overlays" / "openteams" / "pack.json").read_text())["hand_over"]
     kind, _, rest = action.partition(":")
     for old, new in (pair for table in given for pair in table.get("names", {}).items()):
