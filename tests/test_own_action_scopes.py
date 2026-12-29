@@ -4,7 +4,10 @@ people (Acme and Bolt are limited to them, Cove is open), an audit under each, m
 import json
 
 from conftest import M, set_access
+from dmstree import link
 from nova import actions
+from nova.limits import SEE
+from test_limits import leaf, yard  # noqa: F401 - yard is a fixture
 from test_own_actions import a_problem, approved, in_force, problems
 from test_reach_core import _world
 
@@ -24,9 +27,9 @@ def copying(record="Audit", **over):
     return json.dumps({**doc, **over})
 
 
-def flow(wid, params):
-    return json.dumps({"id": wid, "title": f"Copy {wid}", "record": "Audit", "trigger": {},
-                       "start": {"to": "done", "do": [{"id": "tidy", "title": "Copy", "action": "own.tidy",
+def flow(wid, params, *before, record="Audit", **more):
+    return json.dumps({"id": wid, "title": f"Copy {wid}", "record": record, "trigger": {}, **more,
+                       "start": {"to": "done", "do": [*before, {"id": "tidy", "title": "Copy", "action": "own.tidy",
                                                        "on_fail": "failed", "params": params}]},
                        "state": [{"id": "done", "label": "Done", "terminal": True}, {"id": "failed", "label": "Failed", "terminal": True}]})
 
@@ -122,3 +125,107 @@ def test_the_approver_reads_and_signs_that_records_may_be_made_in_another_scope(
     assert said in (ev.get("signed") or ev["data"].get("signed") or {}).get("meaning", "")
     plain = copying("Plain", **quiet, reads=[], writes={"create": ["Memo"]})
     assert actions.class_flows(hub, hub.check_action(plain))["listed"] == []           # its records fall under no scope
+
+
+LEAVES = """def run(input):
+    p, f = input['params'], input['record']['fields']
+    said, on = p.get('text') or f['title'], p.get('on')
+    new = {'title': said, 'owned_by': {'reference': p.get('at')}, **({'parent': {'reference': p['under']}} if p.get('under') else {})}
+    return {'set': {'parent': p['put']} if p.get('put') else {'title': said} if on == 'set' else {},
+            'create': [{'type': 'Leaf', 'data': new}] if p.get('at') else [],
+            'comment': said if on == 'comment' else None, 'output': {'said': said} if on == 'output' else {}}
+"""
+
+
+def _leaves(h):
+    """An action that makes a leaf like the one it works on, kept ``at`` a place and ``under`` a leaf, or ``put``s its own under another; it
+    says a ``text`` it is given in what it makes, or ``on`` its own leaf: as its title, a comment or its answer."""
+    names = [{"name": n, "type": "string"} for n in ("at", "under", "put", "text", "on")]
+    approved(h, copying("Leaf", params=[*names, {"name": "by", "type": "member"}], output=[{"name": "said", "type": "string"}],
+                        writes={"set": ["parent", "title"], "create": ["Leaf"], "comment": True}, code=LEAVES))
+    n = iter(range(99))
+
+    def start(ref, *before, asked=None, **params):
+        wid = f"leaves-{next(n)}"
+        in_force(h, flow(wid, {"by": "amara", **params}, *before, record="Leaf", input=[{"name": "asked", "type": "string"}]))
+        set_access(h, wid, start=M(h, "amara")["roles"])
+        return h.engine.start(M(h, "amara"), wid, record=ref, inputs={"asked": asked} if asked else None)["id"]
+    return start
+
+
+def test_what_an_action_makes_from_a_limited_record_is_under_the_same_limits(yard):  # noqa: F811
+    """Each of them, its own and every one above it: the leaf is kept in a folder that is limited, and sits under a leaf that has a limit too."""
+    h, at = yard
+    start = _leaves(h)
+    up = leaf(h, "Up", at["level 1"])
+    mine, beside, free = leaf(h, "Zephyr", at["level 1"], up), leaf(h, "Beside", at["level 1"]), leaf(h, "Free", at["space"])
+    for ref in (at["level 1"], up):
+        h.set_limit(M(h, "sam"), ref, SEE, people=["sam", "amara"])
+    leaves = lambda: h.db.records.count({"type": "Leaf"})   # noqa: E731
+    step = lambda ref, **params: h.engine.run(start(ref, **params))["steps"]["tidy"]   # noqa: E731
+    before = leaves()
+    for params in ({"at": at["space"]}, {"at": at["level 1"]}, {"at": at["level 1"], "under": beside}, {"at": at["space"], "under": free}):
+        st = step(mine, **params)
+        assert st["state"] == "failed" and st["error"].endswith("what it makes must be kept under the same limits"), (params, st)
+    st = step(mine, put=beside)
+    assert st["state"] == "failed" and "a limit on who may see it no longer holds" in st["error"], st
+    assert leaves() == before and h.records.read(*mine.split("/"))["parent"] == link(up)
+    for params in ({"at": at["level 1"], "under": up}, {"at": at["level 2"], "under": mine}, {"put": leaf(h, "Another", at["level 1"], up)},
+                   {"on": "set"}, {"on": "comment"}, {"on": "output"}):
+        assert step(mine, **params)["state"] == "done", params
+    assert step(free, at=at["level 3"])["state"] == step(free, at=at["space"])["state"] == "done"   # of what isn't limited, anywhere
+    h.set_limit(M(h, "sam"), mine, SEE, people=["sam", "amara"])   # one of its own too: what is made from it is made under it
+    assert step(mine, at=at["level 1"], under=up)["state"] == "failed" and step(mine, at=at["level 1"], under=mine)["state"] == "done"
+
+
+def test_what_an_action_is_given_from_several_limited_records_stays_under_each_of_their_limits(yard):  # noqa: F811
+    """The leaf it works on is open to all; what it is given an earlier step took from one that is in a limited folder, and from one that is
+    limited itself. It may say that under both limits alone, and on its own leaf not at all."""
+    h, at = yard
+    start = _leaves(h)
+    free, one, two = leaf(h, "Free", at["space"]), leaf(h, "One", at["level 1"]), leaf(h, "Two", at["space"])
+    h.set_limit(M(h, "sam"), at["level 1"], SEE, people=["sam", "amara"])
+    h.set_limit(M(h, "sam"), two, SEE, people=["sam", "amara", "rana"])
+    took = [{"id": "first", "title": "First", "action": "context.set", "params": {"of": one, "words": "What One says"}},
+            {"id": "then", "title": "Then", "action": "context.set", "params": {"of": link(two), "words": "{{first.words}}, and Two"}}]
+    step = lambda ref=free, **params: h.engine.run(start(ref, *took, **params))["steps"]["tidy"]   # noqa: E731
+    words, before = "{{then.words}}", h.db.records.count({"type": "Leaf"})
+    for params in ({"at": at["space"]}, {"at": at["level 1"]}, {"at": at["space"], "under": two}):
+        st = step(text=words, **params)
+        assert st["state"] == "failed" and st["error"].endswith("what it makes must be kept under the same limits"), (params, st)
+    for on in ("set", "comment", "output"):
+        st = step(text=words, on=on)
+        assert st["state"] == "failed" and "was given what another record says" in st["error"] and "One" not in st["error"], (on, st)
+    assert h.db.records.count({"type": "Leaf"}) == before and h.records.read(*free.split("/"))["title"] == "Free"
+    assert step(text=words, at=at["level 1"], under=two)["state"] == "done"   # both hold there
+    st = step(text="{{first.words}}", at=at["level 1"])
+    assert st["state"] == "done", st   # and of the one alone, where the one holds
+    st = step(text="{{first.of}}", at=at["space"])
+    assert st["state"] == "done", st   # the name of a record, and no more, says nothing of what is in it
+    st = step(text="{{input.asked}}", asked=f"{one} says so", at=at["space"])
+    assert st["state"] == "failed" and st["error"].endswith("must be kept under the same limits"), st
+    st = step(leaf(h, f"After {one}", at["space"]), text="{{record.title}}", at=at["space"])
+    assert st["state"] == "done", st   # what its own leaf says is for whoever may see that
+    for ref in (at["level 1"], two):
+        h.lift_limit(M(h, "sam"), ref, SEE)
+    assert step(text=words, on="set")["state"] == "done"
+
+
+def test_a_limit_holds_for_what_an_action_read_before_it_was_set_or_the_record_moved(yard):  # noqa: F811
+    h, at = yard
+    start = _leaves(h)
+    h.jobs_async = True
+
+    def meanwhile(ref, do) -> dict:
+        run = start(ref, at=at["space"])
+        job = h.engine.job_start(run, "tidy")
+        call = h.engine.job_call(job)
+        do()
+        h.engine.job_finish(job, *call)
+        return h.engine.run(run)["steps"]["tidy"]
+    sam, late, moved, opened = M(h, "sam"), leaf(h, "Late", at["space"]), leaf(h, "Moved", at["level 1"]), leaf(h, "Opened", at["space"])
+    h.set_limit(sam, at["level 1"], SEE, people=["sam", "amara"])
+    h.set_limit(sam, opened, SEE, people=["sam", "amara"])
+    assert meanwhile(late, lambda: h.set_limit(sam, late, SEE, people=["sam", "amara"]))["state"] == "failed"
+    assert meanwhile(moved, lambda: h.update_record(sam, moved, {"owned_by": link(at["space"])}))["state"] == "failed"
+    assert meanwhile(opened, lambda: h.lift_limit(sam, opened, SEE))["state"] == "done"   # everybody may read what it read by now

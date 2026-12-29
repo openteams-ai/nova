@@ -225,6 +225,22 @@ def of_new(hub, rec: dict) -> dict:
     return _Over(hub).columns({"_id": f"{rec['resourceType']}/{rec['id']}", "data": rec})
 
 
+def holding(hub, *refs: str) -> set[str]:
+    """The records whose limits on seeing hold for any of these, by where each is kept now: itself, when it has one, and those above it."""
+    over = _Over(hub)
+    return {x for ref in refs for x in over.of(ref)} if refs and in_use(hub) else set()
+
+
+def missing(hub, held: Iterable[str], *, on: str = "", rec: dict | None = None) -> set[str]:
+    """Which of these limits (``holding``), of those there still are, do not hold for the record ``on``, or for a new one (``rec``) by what it says
+    of where it is kept: somebody whom such a limit keeps out could read it there."""
+    held = {row["_id"] for ref in held if (row := _row(hub, ref)) and (row.get("limits") or {}).get(SEE)}
+    if not held:
+        return held
+    over = _Over(hub)
+    return held - set(over.of(on) if rec is None else over.of_row({"_id": "", "data": rec}))
+
+
 def _fields(hub) -> list[str]:
     return [*COLUMNS, *where_kept(hub)]
 

@@ -432,6 +432,18 @@ def kept_by_reach(hub, member: dict | None, ref: str | None, reach=None) -> bool
 _REF_IN_WORDS = re.compile(r"\b([A-Z][A-Za-z0-9]*)/([A-Za-z0-9][A-Za-z0-9_.-]*)")
 
 
+def only_names(value) -> bool:
+    """Whether a value is a reference and no more (``Type/id``, or ``{"reference": ...}``), or a list of them, or nothing: it names records, and
+    says nothing of what is in them."""
+    if value in (None, ""):
+        return True
+    if isinstance(value, list):
+        return all(map(only_names, value))
+    if isinstance(value, dict):
+        return set(value) == {"reference"} and only_names(value["reference"])
+    return isinstance(value, str) and bool(_REF_IN_WORDS.fullmatch(value.strip()))
+
+
 class KeptMemo:
     """A :class:`~nova.reach.Reach` that remembers each record it was asked about, for one page or one pass over many
     events (a record is read once, however many times it is named). Built where the pass starts; it lives no longer."""

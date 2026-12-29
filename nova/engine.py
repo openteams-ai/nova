@@ -44,6 +44,7 @@ from . import frames
 from . import gates
 from . import person_paths
 from . import hooks
+from . import limits
 from . import reach as reachmod
 from . import schema
 from . import agent_screens
@@ -4184,6 +4185,8 @@ class Engine:
         block.read = {f["path"]: schema.first(rec, f["path"]) for n in a.set if rt and (f := rt.field(n))}
         block.scope = self._limited_scope(ref)
         block.follows = hub.reach(None).follows(ref)
+        block.limits, block.given = limits.holding(hub, ref), self._own_given(run, step, params)
+        block.given_limits = limits.holding(hub, *block.given)
         given = actionsmod.sandbox_input(hub, a, ref, rec, checked, self.now().date().isoformat(), utcnow())
         return block, actionsmod.OwnEngine, given, {"run": run["id"], "step": step.id, "version": block.version,
                                                     "params": checked}
@@ -4195,11 +4198,42 @@ class Engine:
         scope = (db.get(ref) or {}).get("scope")
         return scope if scope and (db.get(scope) or {}).get("scope_closed") else None
 
+    def _own_given(self, run: dict, step, params: dict) -> list[str]:
+        """The records, besides its own, whose words an own action's parameters may hold: those named in what the steps they quote gave or were
+        shown, followed back, and in what they take from the run's input. A parameter that is a reference and no more only names a record, and
+        who answered a step, and when, is of no record."""
+        def quoted(values) -> set[str]:
+            paths = (m.group(1).partition(".") for m in wfmod.TEMPLATE.finditer(json.dumps(values, default=decimals.jsonable)))
+            return {head for head, _, rest in paths if rest not in visibility.ANSWERED}
+
+        words = {k: v for k, v in (step.params or {}).items() if not visibility.only_names(params.get(k))}
+        steps, seen, todo = {s.id: s for s in self.hub.workflow_of(run)[0].steps}, set(), quoted(words)
+        told: list = [params.get(k) for k, v in words.items() if "input" in quoted(v)]
+        while todo:
+            seen.add(sid := todo.pop())
+            if (src := steps.get(sid)) is not None:
+                told += [(run.get("ctx") or {}).get(sid), [d.get("ref") for d in self.sources_shown(run, sid)]]
+                todo |= quoted(src.params or {}) - seen
+        own = str(run.get("record") or "")
+        return [ref for ref in visibility.refs_named(self.hub, told, True) if ref != own]
+
+    def _own_writes_kept(self, run: dict, block, before: set[str], moves: bool) -> None:
+        """What an own action wrote on the record it works on (a field, a comment, its answer) is read by whoever may see that record: it does not
+        put the record out of a limit on seeing (``before``: those that held for it), and brings it no words from under a limit that does
+        not hold for it."""
+        hub, ref = self.hub, str(run["record"])
+        if moves and limits.missing(hub, before, on=ref):
+            raise ValueError("the action would put the record it works on where a limit on who may see it no longer holds: only a person does that")
+        if limits.missing(hub, {*block.given_limits, *limits.holding(hub, *block.given)}, on=ref):
+            raise ValueError("the action was given what another record says, which is limited to some people, and would write on the record it works "
+                             "on, which others may see: give it nothing from there, or have it make a record that is kept under the same limits")
+
     def _own_scope_kept(self, run: dict, block, creates: list[dict]) -> None:
         """What an own action read in a limited scope stays in it: each record it makes falls under the scope its run's
         record was in when the code was given it. And what it read where one permission specification holds stays under that one:
-        its approver was shown who reads each type, and a space with another says otherwise. The automation reaches every scope
-        and is on every list, so nothing else refuses this."""
+        its approver was shown who reads each type, and a space with another says otherwise. What it read of records that are limited to some
+        people (its run's, and those its parameters quote: ``_own_given``) stays under each of those limits, the ones set while it ran too.
+        The automation reaches every scope and is on every list and every limit, so nothing else refuses this."""
         hub = self.hub
         reach = hub.reach(None)
         for made in creates if block.follows else ():
@@ -4207,6 +4241,11 @@ class Engine:
                 raise ValueError(f"the action would make {schema.a_an(hub.record_type(made['type']).label)} where another permission "
                                  f"specification holds than for the record it works on. Have it make that where the same one holds, or ask a "
                                  f"policy owner to give both spaces the same permission specification")
+        held = {*block.limits, *block.given_limits, *limits.holding(hub, str(run["record"]), *block.given)} if creates else ()
+        for made in creates if held else ():
+            if limits.missing(hub, held, rec={**made["data"], "resourceType": made["type"]}):
+                raise ValueError(f"the action would make {schema.a_an(hub.record_type(made['type']).label)} that people could see who may not see what "
+                                 f"it read, which is limited to some people: what it makes must be kept under the same limits")
         if not block.scope:
             return
         label = reachmod.plan_of(hub).labels.get(str(run["record"]).split("/", 1)[0]) or "scope"
@@ -4225,6 +4264,7 @@ class Engine:
         try:
             writes = actionsmod.check_writes(self.hub, a, res.get("output"))
             as_run = lambda fn, p, st=step: self._act(fn, run, st, p, actor, cause)  # noqa: E731
+            before = limits.holding(self.hub, str(run["record"]))
             if writes["set"]:
                 # the fields it sets are as the code read them: a person's edit made while it ran is not overwritten
                 now = self.hub.records.read(*str(run["record"]).split("/", 1)) or {}
@@ -4234,6 +4274,8 @@ class Engine:
                 # (a copy of the step with no params of its own: a parameter the action declares, such as ``ref``, is
                 # not the record.update parameter of that name)
                 as_run(act_record_update, {"set": writes["set"]}, dataclasses.replace(step, params={}))
+            if writes["set"] or writes["comment"] or any(v is not None for v in writes["output"].values()):
+                self._own_writes_kept(run, block, before, bool(writes["set"]))
             self._own_scope_kept(run, block, writes["create"])
             for made in writes["create"]:
                 as_run(act_record_create, made)

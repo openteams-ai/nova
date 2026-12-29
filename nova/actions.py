@@ -423,6 +423,9 @@ class OwnBlock:
         self.action, self.version, self.params = action, version, {}
         self.scope: str | None = None  # the limited scope its run's record was in when the code was given it
         self.follows: str | None = None  # the permission specification that held for that record then
+        self.limits: set[str] = set()  # the records whose limits on seeing held for it then
+        self.given: list[str] = []  # the other records whose words its parameters may hold, and the limits that held for them then
+        self.given_limits: set[str] = set()
         self.id, self.code, self.code_sha256 = action.key, action.code, action.code_sha256
 
 

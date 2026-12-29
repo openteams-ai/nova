@@ -851,6 +851,9 @@ a space may limit it. A person on the list also has to be able to open and chang
 or workflow does. It has to name somebody who can sign in, and whoever sets it stays on it. Nothing in Setup can be limited, nor what Nova
 keeps itself.
 
+An action of your own that is given something from a limited record may write it only where the same limits hold: anywhere else its step
+fails and says so. That counts for the record it works on, and for others that an earlier step told it of.
+
 Setting a limit makes no new version, and a signature on the record still holds. The record's History says who set it, for whom and why. A
 record that is moved keeps its own limit, leaves the ones above its old place and comes under those above the new one. When nobody left
 on a limit can sign in, the organization's owner can put a person on it, with a reason, and the policy owners are told: **Settings >
