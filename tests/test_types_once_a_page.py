@@ -2,6 +2,7 @@
 space that is in, and which types that space offers, so what costs a reading of all the types is kept. Counted, never timed: how often
 each type is worked out from its text, its workflow and its lists while one page is drawn, and how often the owners of a tree are."""
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -9,8 +10,10 @@ from conftest import M, tree_org
 from dmstree import doc, ref
 from nova.web.server import App
 from specs import RECORDS, SKETCH, approve, draft, offers, space
-from test_check_together import in_force
+from test_check_together import in_force, item
 from test_module_added_pages import _at
+from test_screens import put
+from test_trial_apart import LONG, tried
 
 MOST = 2   # of one type for one page: with every other, and by itself
 
@@ -80,3 +83,51 @@ def test_a_record_that_is_there_is_found_without_asking_what_is_under_its_type(k
     assert hub.resolve_record(ref(one)) == (ref(one), hub.records.read("Document", one["id"])) and asked == []
     assert hub.resolve_record(f"Page/{two['id']}")[0] == ref(two) and hub.resolve_record("Page/none") == (None, None)
     assert asked == ["Page", "Page"]
+
+
+# ------------------------------------------------------------------------------------------------ what is kept goes with the definitions
+SHED = {"id": "Shed", "label": "Shed", "plural": "Sheds", "scheme": "workshop-service", "title": "{name}", "space": True,
+        "field": [{"name": "name", "label": "Name", "required": True}]}
+TOOL = {**SKETCH, "id": "Tool", "label": "Tool", "plural": "Tools", "owner": ["Shed"], "screens": {"sign-off": "tool-back"}}
+BACK = {"id": "tool-back", "title": "Taken back", "tab": [{"fields": ["words"]}]}
+UNKNOWN, KNOWN = [False] * 4, [True] * 4
+
+
+def kept_of(hub) -> list[bool]:
+    """Whether a new kind of space, and what it holds, is in each thing that is kept with the definitions: asked of memory alone."""
+    return ["Shed" in hub.space_types(), "Tool" in hub.kept_in_spaces(), "sign-off" in {c["value"] for c in hub.kept_screen_names()},
+            "Tool" in hub.outline_kinds("Shed") if "Shed" in hub.space_types() else False]
+
+
+def read(hub) -> list[bool]:
+    """The same of the types as a request reads them: all together, one by one, and a list of one that is worked out from the rest."""
+    listed = hub.record_types()["RecordSpecification"].field("types")["columns"][0]["choices"]
+    return [{"Shed", "Tool"} <= set(hub.record_types()), hub.record_type("Tool") is not None, "Tool" in listed, "Tool" in hub.family("Record")]
+
+
+@pytest.fixture
+def other():
+    with ThreadPoolExecutor(1) as pool:
+        yield pool
+
+
+def test_what_a_request_tries_or_approves_is_in_its_next_reading_of_the_types(hub, other, monkeypatch):
+    """One request reads the types, tries new ones, reads them again, approves them and reads them once more. Another thread is told of
+    them from the commit on, not before."""
+    put(hub, "screen", BACK)
+    new = [item("type", SHED), item("type", TOOL)]
+    together = hub.propose_together(M(hub, "rana"), new)["together"]
+    elsewhere = lambda: other.submit(kept_of, hub).result(LONG)   # noqa: E731
+    assert elsewhere() == UNKNOWN
+    seen = []
+    monkeypatch.setattr(hub, "_scopes_given", lambda before, did, given=hub._scopes_given: (
+        given(before, did), seen.append((did, elsewhere(), kept_of(hub), read(hub))))[0])
+    with hub.definitions_read_once():
+        assert (kept_of(hub), read(hub)) == (UNKNOWN, UNKNOWN)
+        with hub._as_if_in_force(tried(*new)):
+            assert (kept_of(hub), read(hub), elsewhere()) == (KNOWN, KNOWN, UNKNOWN)
+        assert (kept_of(hub), read(hub), elsewhere()) == (UNKNOWN, UNKNOWN, UNKNOWN)
+        hub.approve_together(M(hub, "amara"), together)
+        assert (kept_of(hub), read(hub), elsewhere()) == (KNOWN, KNOWN, KNOWN)
+    assert seen[-1][1:] == (UNKNOWN, KNOWN, KNOWN), "until it is committed it is so for the one who approves alone"
+    assert (kept_of(hub), read(hub), elsewhere()) == (KNOWN, KNOWN, KNOWN)

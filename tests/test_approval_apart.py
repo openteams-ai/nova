@@ -21,7 +21,8 @@ from test_trial_apart import LONG, changed, told_from_memory
 
 OPEN = changed(CLIENT, members=None)              # every reader of its scheme may see every client
 MENDED = changed(PLAIN, summary="Can be read")
-LIMITED = {"scoped": {"Space": "people", "Client": "people"}, "clients are closed off": True, "unreadable": ["Plain"]}
+ALWAYS = {"Space": "people", "SpacePicture": "owned_by"}   # the types under a scope that every organization has
+LIMITED = {"scoped": {**ALWAYS, "Client": "people"}, "clients are closed off": True, "unreadable": ["Plain"]}
 
 
 @pytest.fixture
@@ -60,8 +61,8 @@ def several(hub):
     return lambda: hub.approve_together(M(hub, "amara"), tid)
 
 
-APPROVALS = {one: {"scoped": {"Space": "people"}, "clients are closed off": False, "unreadable": ["Plain"]},
-             several: {"scoped": {"Space": "people"}, "clients are closed off": False, "unreadable": []}}
+APPROVALS = {one: {"scoped": ALWAYS, "clients are closed off": False, "unreadable": ["Plain"]},
+             several: {"scoped": ALWAYS, "clients are closed off": False, "unreadable": []}}
 both = pytest.mark.parametrize("proposed", APPROVALS, ids=lambda f: f.__name__)
 
 
@@ -177,5 +178,5 @@ def test_a_reach_worked_out_while_a_type_is_approved_is_not_kept_after_it(hub, o
     assert worked_out.wait(LONG)
     hub.approve(M(hub, "amara"), "type", "Client", version)
     approved.set()
-    assert asked.result(LONG) == {"Space": "people"}  # it had asked before
+    assert asked.result(LONG) == ALWAYS  # it had asked before
     assert [t["clients are closed off"] for t in every_thread(hub, liam, other)] == [True, True]
