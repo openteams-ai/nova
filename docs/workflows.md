@@ -679,7 +679,7 @@ A workflow is about a record (`"record": "<Type>"`). The states form moves that 
   stuck, on the record's page and in its side panel. Lists, boards and filters read the state field alone.
 - **A workflow about no record cannot be written as states and edges**: the moves along its edges need a record
   ("state moves the run's record; the workflow is about none"). A scheduled workflow names its records with
-  `trigger.for_each` (one run per record).
+  `trigger.for_each` (one run per record; what a package that is only a pattern holds is left out).
 
 ### What the type says, and what its workflow says
 

@@ -27,8 +27,8 @@ class Package:
 
     @property
     def governs(self) -> bool:
-        """Whether it governs what is below it now (any hold but ``let_go``)."""
-        return self.hold != "let_go"
+        """Whether it governs what is below it now (``Hub.package_governs``)."""
+        return self._hub.package_governs(self.rt, self.state)
 
     @property
     def holder(self) -> str | None:
@@ -323,6 +323,15 @@ class OwnersMixin:
         if state is None and prt.lifecycle:
             state = prt.lifecycle.get("initial")
         return prt.package["hold"].get(state, "editable")
+
+    @staticmethod
+    def package_governs(prt, state) -> bool:
+        """Whether a package of this type governs what is below it when it is in ``state``: the workflows of what it holds are
+        suspended, and it alone moves them. It does in every state but one that lets go (``let_go``) and one in which they
+        follow their own workflows while it is still being made (``own_workflows``)."""
+        if state is None and prt.lifecycle:
+            state = prt.lifecycle.get("initial")
+        return prt.package["hold"].get(state, "editable") != "let_go" and state not in prt.package["own_workflows"]
 
     def package_of(self, rec: dict | None, rt=None, *, any_kind: bool = False) -> Package | None:
         """The package ``rec`` is below, or None: the nearest record up its owner chain whose type has ``[package]``,

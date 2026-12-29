@@ -51,7 +51,9 @@ answer that becomes a record, an engine calling the API.
                                   #   ``locked`` (what is below changes only by a run about the folder itself), ``frozen`` (by
                                   #   no one) and ``let_go`` (it no longer governs: the records below follow their own
                                   #   workflows again). While it governs, the records below of the ``contents`` types have
-                                  #   their own workflows suspended and their own state moved only by the folder's. One
+                                  #   their own workflows suspended and their own state moved only by the folder's.
+                                  #   ``own_workflows`` lists the editable states in which they follow their own all the
+                                  #   same, so each is worked on, reviewed and moved by itself while the folder is made. One
                                   #   signature on it (``signed``, one of its signature meanings) covers a manifest of all of
                                   #   them (each with the version and hash it had); ``sign_before`` lists the states (frozen
                                   #   or let go) that only a current signature lets it into
@@ -60,6 +62,7 @@ answer that becomes a record, an engine calling the API.
     locked = ["review"]
     frozen = ["closed"]
     let_go = ["released"]
+    own_workflows = ["drafting"]
     signed = "approved"
     sign_before = ["released"]
     [members]                     # optional: it is a scope: each of its records lists its members (people and agents) in
@@ -703,7 +706,7 @@ class RecordType:
     #   scope_path}: _check_number
     reverses: dict | None = None  # {field, path}: the reference to the final record of its type this one reverses
     covers: list[str] = field(default_factory=list)  # part types a signature on it covers, and its lock reaches
-    package: dict | None = None  # [package]: {contents, editable, locked, frozen, let_go, signed, sign_before, hold}: _check_package
+    package: dict | None = None  # [package]: {contents, editable, locked, frozen, let_go, own_workflows, signed, sign_before, hold}: _check_package
     period: dict | None = None  # [period]: {closed_by, date, path, scope, scope_path}: _check_period
     closing: dict | None = None  # [closing]: {through, path, states, scope, scope_path}: what closes a period
     members: Members | None = None  # [members]: it is a scope: its records list who is in them (_check_members)
@@ -960,7 +963,7 @@ KEYS = {
     "members": {"field", "override", "restricted", "roles"},
     "access": {"scope"},
     "period": {"closed_by", "date", "scope"},
-    "package": {"contents", "editable", "locked", "frozen", "let_go", "signed", "sign_before", "pattern"},
+    "package": {"contents", "editable", "locked", "frozen", "let_go", "own_workflows", "signed", "sign_before", "pattern"},
     "closing": {"through", "states", "scope"},
     "keep": {"text", "title", "by"},
     "booking": {"marked", "overbook", "overbook_label", "overbook_reason", "overbook_priority", "request",
@@ -2767,7 +2770,8 @@ HOLDS = ("editable", "locked", "frozen", "let_go")
 
 def _check_package(rt: RecordType, raw) -> list[str]:
     """``[package]``: a folder (a type under the core Folder) that governs the records below it of the ``contents`` types.
-    Every lifecycle state is in exactly one of ``editable``, ``locked``, ``frozen`` or ``let_go``; ``signed`` is a
+    Every lifecycle state is in exactly one of ``editable``, ``locked``, ``frozen`` or ``let_go``; each ``own_workflows``
+    state is an editable one; ``signed`` is a
     signature meaning the type carries; each ``sign_before`` state is frozen or let go. The catalog checks the types it
     names (``CatalogMixin._package_problems``). Sets ``rt.package`` (with ``hold``: each state's hold) when sound, and
     locks the package itself (``lifecycle.locked``) in every state but an editable one."""
@@ -2814,6 +2818,14 @@ def _check_package(rt: RecordType, raw) -> list[str]:
     if missing:
         out.append(f"package: every state has a hold (editable, locked, frozen or let_go): "
                    f"{', '.join(repr(m) for m in missing)} has none")
+    own = raw.get("own_workflows", [])
+    if not _strings(own) or len(set(own)) != len(own):
+        out.append("package.own_workflows: a list of lifecycle states, each once")
+    else:
+        for st in own:
+            if hold.get(st) != "editable":
+                out.append(f"package.own_workflows: {st!r} is not an editable state: what is below follows its own workflows "
+                           f"only where it may be changed")
     signed = raw.get("signed")
     if signed is not None and (not isinstance(signed, str) or not rt.signature(signed)):
         out.append(f"package.signed: {signed!r} is not a signature the type carries (its signatures: "
@@ -2835,7 +2847,7 @@ def _check_package(rt: RecordType, raw) -> list[str]:
     if out:
         return out
     rt.package = {"contents": list(contents), "editable": lists["editable"], "locked": lists["locked"],
-                  "frozen": lists["frozen"], "let_go": lists["let_go"], "signed": signed,
+                  "frozen": lists["frozen"], "let_go": lists["let_go"], "own_workflows": list(own), "signed": signed,
                   "sign_before": list(before), "hold": hold, "pattern": pattern}
     # the package itself is edited only while what it holds is: in a state that locks, freezes or lets go of its
     # contents (sent for review, withdrawn, released) its own fields (title, folder, keeper) are written by its
@@ -3897,6 +3909,8 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
         if k == "lifecycle" and v != pdoc.get(k) and _narrows_lifecycle(v) and isinstance(pdoc.get(k), dict):
             out[k], more = _lifecycle_narrowed(parent, pdoc[k], v)  # fewer of its parent's moves: its own
             problems += more
+        elif k == "package" and isinstance(v, dict) and set(v) == {"own_workflows"} and isinstance(pdoc.get(k), dict):
+            out[k] = {**pdoc[k], **v}  # its parent's holds, and when what is below them is worked on by itself
         elif k in FIXED_KEYS:
             if v != pdoc.get(k) \
                     and not (k in ("subject", "strict") and v == getattr(parent, k)):
