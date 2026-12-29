@@ -8110,7 +8110,7 @@ RECPHONE_CSS = r"""
 .record details.menu-pop>ul a{display:flex;align-items:center}
 .record nav.tabs a{display:inline-flex;align-items:center;min-height:44px;box-sizing:border-box;padding:0}
 /* a link among words is pressed above and below them too, over what is only read there */
-.record :is(.crumbs,.rec-line,.rec-alert,.rec-file-ways,.rec-tab) a:not(.btn),.record table.rec-details td>.btn.small,
+.record :is(.crumbs,.rec-line,.rec-alert,.rec-file-ways,.rec-tab) a:not(.btn,.tile,.tile-link),.record table.rec-details td>.btn.small,
 .record :is(.rl-more,.wfs-how,.kv-foot details,.hist-stages,.in-force-file)>summary{position:relative;z-index:1;padding-block:14px;margin-block:-14px}
 /* where such links stand under each other, their lines are as far apart */
 .record table.rec-details>tbody>tr:has(>td :is(a,button))>:is(th,td),.record .rec-tab table.history-table td:has(a),.record .rec-tab ul.plain>li:has(>a){padding-block:12px}

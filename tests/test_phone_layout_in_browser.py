@@ -5,6 +5,8 @@ whole width). The tree is measured by its own box too, on part of a view's grid 
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
+import json
+
 import pytest
 from conftest import M
 from measure_page import _measure
@@ -178,3 +180,15 @@ def test_on_a_desktop_a_table_field_stays_a_table_with_its_heads():
     got = _measure(_comment_page(), 1280, TABLE)
     assert got["page"] <= 1280 and got["thead"] != "none" and got["label"] in ("none", "normal"), got
     assert got["wideLabels"][0] == "When", got
+
+
+def test_on_a_phone_the_cards_of_a_board_on_a_record_s_tab_stand_apart(hub):
+    _folders(hub)
+    _view(hub, json.dumps({"id": "cards", "title": "Cards", "widget": [{"kind": "board", "title": "By place", "type": "Binder", "group_by": "up"}]}))
+    amara, v = M(hub, "amara"), hub.view("cards")
+    shown = App(hub, dev=False).view_widget({"me": amara, "query": {}, "path": "/views/cards"}, amara, viewmod.compute(hub, amara, v)[0], "Cards")
+    page = '<!doctype html><meta charset=utf-8><link rel="stylesheet" href="/static/app.css"><body><main class="record"><div class="rec-tab">' + shown + "</div></main></body>"
+    got = _measure(page, 390, """return [...document.querySelectorAll('.board .col')].map(c => [...c.children].map(x => { const r = x.getBoundingClientRect(); return [r.top, r.bottom]; }));""")
+    assert max(map(len, got)) >= 3, got   # its head and two cards at least
+    for col in got:
+        assert all(below[0] >= above[1] for above, below in zip(col, col[1:])), got
