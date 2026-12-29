@@ -10,7 +10,7 @@ and a ``[connector]`` table in place of ``module.json`` and ``[module]``:
                        grants and events as a module has them
     pack.py, lib/*.py  its hook tables (ACTIONS, PROVIDERS, GUARDS, STANDINS, OUTSIDE, UNREAD, PANELS, PAGES, TICKS, ...)
                        and code, reviewed by digest as a module's is
-    types/ workflows/ skills/ blocks/ views/
+    types/ screens/ workflows/ skills/ blocks/ views/
                        its own definitions, ids that start with the connector's (``<id>-`` for a workflow, skill,
                        block or view; a type's id starts with the connector's name, ``MailboxMessage`` for ``mailbox``)
     extends/           additions to definitions of the modules it ``needs`` (and of what they require), nothing else
@@ -91,7 +91,8 @@ def check_ids(c: packmod.Pack, pack_dir: Path, workflows: dict, blocks: dict) ->
         raise ValueError(f"the connector in {pack_dir.name}/ calls itself {cid}: a connector's id is its directory's "
                          f"name (lower-case letters, digits and dashes), so the overlay finds it again")
     prefix = cid + "-"
-    for what, ids in (("workflow", workflows), ("block", blocks), ("view", c.view_sources), ("skill", c.skills)):
+    for what, ids in (("workflow", workflows), ("block", blocks), ("view", c.view_sources), ("skill", c.skills),
+                      ("screen", c.screen_sources)):
         bad = [i for i in ids if not i.startswith(prefix)]
         if bad:
             raise ValueError(f"connector {cid}: {what} ids start with {prefix!r}: {', '.join(bad)}")

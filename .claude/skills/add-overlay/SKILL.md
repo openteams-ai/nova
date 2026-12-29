@@ -60,7 +60,7 @@ overlay last (`_layers`, `_overlaid` in `nova/pack.py`):
   a module's types name, and `members` is the organization's people, each with their `groups`. `internet`
   (with its `only` and `mcp`), `models.hosted` and `portal` are the overlay's, written whole.
 - **A definition replaces a module's or the base's by its id, as a whole file.** `workflows/<id>.json`, `skills/`,
-  `blocks/`, `types/` and `views/` files whose id matches one a required module (or the base) has are used in their
+  `blocks/`, `types/`, `screens/` and `views/` files whose id matches one a required module (or the base) has are used in their
   place, not merged with it; a new id is added. Copy the module's file and change it rather than writing only the lines
   that differ. The module's later upgrades then leave it alone, and `nova overlay status` says it is overridden.
 - **The overlay's code is `scripts/`.** An overlay has no `pack.py` or `lib/`; set neither. Do not set `version` unless the

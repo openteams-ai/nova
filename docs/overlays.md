@@ -25,10 +25,11 @@ here are examples. A real overlay lives in its client's own repository.
 ```
 pack.json          the organization: base, requires, settings, subjects, groups, schemes, members, access, calendar
 types/*.json       its own record types (a kind of a module's type), or a module's type replaced by id
+screens/*.json     what its forms show, for several record types to share, or a module's screen replaced by id
 workflows/*.json   its own workflows, or a module's replaced by id (the organization changes them through change control)
 skills/*.json      what its agents know how to do, or a module's skill replaced by id
 blocks/*.json      its own blocks, or a module's replaced by id
-views/*.json       its own screens and dashboards, or a module's or the base's replaced by id
+views/*.json       its own lists, boards and dashboards, or a module's or the base's replaced by id
 scripts/*.py       its own code: actions, guards and checks, stored-data upgrades (below)
 ```
 
@@ -87,7 +88,7 @@ type's `check` or `writes` code is not looked at here: a move that names code th
 ## Definitions are JSON, with remarks and no comments
 
 A definition's text (every definition file of a module, an overlay, the base organization and a connector: `pack.json`,
-`module.json`, `connector.json`, `base/base.json`, types, workflows, views, skills, blocks, and a module's `extends/`
+`module.json`, `connector.json`, `base/base.json`, types, screens, workflows, views, skills, blocks, and a module's `extends/`
 additions) is JSON, in one fixed layout written by one writer (`remarks.dumps`, in `nova/remarks.py`): two-space indent,
 keys in the order they were authored, a list of plain values on one line when it fits, and a trailing newline. JSON has no
 comments, and a TOML `#` comment is still refused when it is loaded, proposed or edited (the message names the file and
@@ -107,7 +108,7 @@ approve; an agent read the text and was steered by it). To explain a definition,
 ```
 
 File names are the id and `.json`: `pack.json` (an overlay), `module.json`, `connector.json`, `base/base.json`,
-`types/<Id>.json`, `workflows/<id>.json`, `skills/<id>.json`, `blocks/<id>.json`, `views/<id>.json` and
+`types/<Id>.json`, `screens/<id>.json`, `workflows/<id>.json`, `skills/<id>.json`, `blocks/<id>.json`, `views/<id>.json` and
 `extends/{types,views,workflows}/<id>.json`. The core's base types are `nova/base/*.json`.
 
 **What TOML's tables become.** The data is exactly what the TOML said; only the notation changes.
@@ -711,9 +712,9 @@ under way. A list, one table for each module:
 ```
 
 - `names` says how ids begin now: `acme-matter-review` becomes `matters-review` when the module has it under that name.
-  Every workflow, skill, block and view it renames is handed over without being listed. A record type keeps its id, so
+  Every workflow, skill, block, view and screen it renames is handed over without being listed. A record type keeps its id, so
   records, keys, signatures and links are not touched.
-- `types`, `workflows`, `skills`, `blocks` and `views` name what is handed over **without** a new name. `schemes` are the access
+- `types`, `screens`, `workflows`, `skills`, `blocks` and `views` name what is handed over **without** a new name. `schemes` are the access
   schemes the module defines now; the organization's lists on them stay.
 - A module the organization already runs can be named too: that gives back a definition the overlay had replaced (the second
   table above), and the module's own text is in force again.
@@ -1091,6 +1092,13 @@ It names no record type. Each type that uses it says which of its names mean it,
   that holds it.
 - A lifecycle move opens a screen the type draws itself (`screen` on the transition), not one it shares.
 - A screen that a type uses is not retired.
+
+**In files**, a screen is `screens/<id>.json` in an overlay, a module or a connector (whose screen ids start with its own id and a
+dash); the base organization brings none, as it brings no types. An overlay replaces a module's by its id. When a unit is upgraded,
+a new screen is in force at once, with the types that name it, and a changed one is proposed. One the organization changed itself
+stays as it is, with the new one proposed beside it. A changed screen and a changed type that fit only each other (a new required
+field, and the create screen that shows it) are proposed together and approved as one. A screen the new version no longer has is
+retired by the upgrade, or, while a type in force still shows it, by the next one.
 
 Code asks which screen has a name on a record in one place, `hub.screen_for(rt, name, rec)`; `hub.screens_of(rt, rec)` lists them all.
 The answer is data: `id`, `title` and `tabs`, each a label and the names of the type's own fields.

@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.116"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.117"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -162,6 +162,7 @@ CORE_CONTRACT = "1.116"  # 1.1: a decimal field (exact text) and a table field (
 # 1.114: an organization's first owner (``Hub.make_first_owner``) is in every group a person may be in as they are made (``Hub.groups_for_a_person``, which a loaded seed's new owner is given too), so they can make the first space (#561); before, only in those that approve changes and manage members. A module that finds its person by a group finds the owner in it too. An organization that has an owner is not changed. The page of a tree with nothing in it says who may make the first.
 # 1.115: a view's table or list of records may say ``edit`` (#510): a value of a field that holds one plain value (``schema.in_place_fields``) is changed where the list shows it, by whoever may change it on the record's page, saved as an edit there is. ``Hub.edit_refusal``, ``Hub.field_refusal`` and ``Hub.change_by_refusal`` say beforehand why someone may not.
 # 1.116: a screen (what a form shows, in what tabs and order) may be a definition of its own, used by several record types (#592): kind ``screen`` in ``Hub.KINDS``, its versions in ``screen_versions``, proposed and approved as a view is, and with a type together (``Hub.propose_together``). A type says in ``screens`` which one a name means for its records (``{"create": "case-intake"}``), beside the ones it draws itself (``screen``), which read as before. ``Hub.screen_for(type, name, record)`` answers which screen has a name on a record, ``Hub.screens_of`` lists them; ``RecordType.screen`` is gone (``own_screen`` is the type's own only).
+# 1.117: a module, a connector or an overlay ships shared screens in ``screens/*.json`` (``Pack.screen_sources``, #592), a module's or connector's under ids that start with its own. An upgrade puts a new one in force before the types that name it, and proposes a changed one: together with a type changed with it when neither fits alone.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

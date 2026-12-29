@@ -2,6 +2,7 @@
 (``nova/connectors.py``). The fixture is tests/packs/connectors/beacon (invented, neutral) over the kit module of
 tests/packs/thin-modules, attached to a copy of the thin root (tests/packs/thin-root) in each test."""
 
+import json
 import shutil
 import tomllib
 from pathlib import Path
@@ -391,6 +392,37 @@ def test_a_changed_connector_is_reviewed_by_one_policy_owner_and_put_into_force_
     assert after.track.verify()["ok"]
     with pytest.raises(Invalid, match="is the one in force"):
         after.upgrade_connector(M(after, owners[1]), "beacon")
+
+
+def test_a_connector_s_screens_go_in_before_the_types_that_name_them(tmp_path):
+    from conftest import M
+    d = _connector(tmp_path)
+    state, root, hub = _installed(tmp_path)
+    owners = [m["id"] for m in hub.members("person") if hub.is_policy_owner(m)]
+
+    def upgraded(field):
+        """The connector with one more type and one more screen, which shows the type's ``field``."""
+        signal = json.loads((HERE / "connectors" / "beacon" / "types" / "BeaconSignal.json").read_text())
+        signal["field"].append({"name": field, "label": field.title(), "type": "string", "required": True})
+        (d / "types" / "BeaconPing.json").write_text(json.dumps({
+            **signal, "id": "BeaconPing", "label": "Ping", "plural": "Pings", "screens": {"create": "beacon-intake"}}))
+        (d / "screens").mkdir(exist_ok=True)
+        (d / "screens" / "beacon-intake.json").write_text(json.dumps(
+            {"id": "beacon-intake", "title": "Beacon intake", "tab": [{"fields": ["name", field]}]}))
+        again = Hub(state)
+        again.approve_connector_code(M(again, owners[0]), "beacon")
+        return again, again.upgrade_connector(M(again, owners[1]), "beacon")
+    again, out = upgraded("colour")
+    assert out["added"] == ["screen beacon-intake", "type BeaconPing"] and out["proposed"] == []
+    assert "colour" in again.screen_for(again.record_type("BeaconPing"), "create").fields
+    again, out = upgraded("tone")   # both change, and neither fits the other as it was: they are approved as one
+    [tid] = {again.db[again.KINDS[p["kind"]][0]].get(f"{p['id']}@{p['version']}")["together"] for p in out["proposed"]}
+    again.approve_together(M(again, owners[0]), tid)
+    assert "tone" in again.screen_for(again.record_type("BeaconPing"), "create").fields
+    (d / "screens" / "beacon-intake.json").rename(d / "screens" / "intake.json")
+    (d / "screens" / "intake.json").write_text((d / "screens" / "intake.json").read_text().replace("beacon-intake", "intake"))
+    with pytest.raises(ValueError, match="screen ids start with 'beacon-': intake"):
+        conn.load_connector("beacon")
 
 
 def test_a_connector_the_overlay_names_later_is_reviewed_and_installed_by_two_policy_owners(tmp_path):
