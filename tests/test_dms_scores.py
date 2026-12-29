@@ -455,6 +455,7 @@ def test_the_cards_stay_until_the_type_in_force_has_the_fields_and_an_older_scor
     assert S.upgrade_fields(h, NOVA) is None                                                              # it waits for the type
     h.update_record(M(h, "sam"), pkg, {"status": "review"})
     decide(h, pkg, "approve", workflow="dms-package")
+    h.records.rank({pkg: {"in": read(h, pkg)["owned_by"]["reference"], "at": "m"}})                       # somebody put it in order where it is
     signed, was = h.signatures(M(h, "amara"), pkg), read(h, pkg)
     assert was["status"] == "released" and signed and all(x["current"] for x in signed)
     in_force(h, new)

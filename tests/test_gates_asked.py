@@ -482,6 +482,8 @@ WRITES = {
     ("modules/dms/pack.py", "upgrade_documents_to_pages"): "an upgrade's",
     ("modules/dms/pack.py", "upgrade_spaces"): "an upgrade's",
     ("modules/dms/pack.py", "upgrade_fields_from_file"): "an upgrade's",
+    ("modules/dms/lib/scores.py", "upgrade_fields"): "an upgrade's: a package's score, in the fields its page shows it by, which are a workflow's notes; never "
+                                                     "its state",
 }
 
 

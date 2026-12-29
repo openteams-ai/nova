@@ -641,7 +641,8 @@ def upgrade_fields(hub, actor: dict) -> dict | None:
         held = assessment_of(rec)
         got = tidy(hub, assessment_of(rec))
         said = {**({FIELD: got} if got != held else {}), **{k: v for k, v in as_fields(got).items() if v is not None}}
-        hub.records.place(kind, rid, schema.exact(hub.record_type(kind), {**{k: v for k, v in rec.items() if k not in SAID}, **said}))
+        hub.records.place(kind, rid, schema.exact(hub.record_type(kind), {**{k: v for k, v in rec.items() if k not in SAID}, **said}),
+                          rank=(rec.get("meta") or {}).get("rank"))   # its place in the order under its parent, which stays
         written += 1
         wrong += not agrees(hub.records.read(kind, rid))
     return {"packages": written, "not_the_same": wrong, "more": len(rows) == hub.UPGRADE_BATCH}
