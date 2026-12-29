@@ -289,7 +289,7 @@ class DefinitionRecordsMixin:
     # ------------------------------------------------------------------ its history
     ACTS = {"proposed": "Proposed", "approved": "Approved", "installed": "Installed", "upgraded": "Upgraded", "extended": "Added to by a module",
             "unextended": "A module's additions taken out", "overridden": "Replaced by the organization's own", "remarked": "Remarks changed",
-            "renamed": "Renamed", "handed_over": "Handed over to a module", "withdrawn": "Withdrawn or declined", "retired": "Retired",
+            "renamed": "Renamed", "handed_over": "Handed over to a module", "withdrawn": "Withdrawn or declined", "joined": "Put together with other changes", "retired": "Retired",
             "retire_proposed": "Asked to retire", "retire_withdrawn": "Stays in force"}
 
     def _history_definition(self, b) -> list[dict]:

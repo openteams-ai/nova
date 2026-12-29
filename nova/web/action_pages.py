@@ -354,7 +354,9 @@ class ActionPages:
         rows = []
         for v in versions:
             extra = ""
-            if v["status"] == "proposed":
+            if v["status"] == "proposed" and v.get("together"):   # decided on the page of all of them, not here
+                extra = self._part_of_set("action", v)
+            elif v["status"] == "proposed":
                 # what Approve signs is this version's own code and writes, so its card shows them, whatever is in force
                 refusals = []
                 try:
@@ -387,7 +389,7 @@ class ActionPages:
                                 f'{"Withdraw" if v["author"] == me["id"] else "Decline"}</button></form>')
                 extra = (f'<div class="card"><h3>Before you approve</h3>{body}<details{" open" if act else ""}><summary>'
                          f'Changes to the text</summary><pre class="diff">{self._diff(diff)}</pre></details>'
-                         f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div></div>')
+                         f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div>{self._join_form(me, "action", v)}</div>')
             back = ""
             if owner and v["status"] == "retired":
                 back = (f'<form method="post" action="/actions/{e(aid)}/{v["version"]}/rollback" class="inline">'

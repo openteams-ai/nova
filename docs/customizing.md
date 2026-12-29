@@ -26,8 +26,11 @@ Two things hold at every level:
   other policy owners, on their work and in the list of what waits for a second policy owner; it is closed once the
   change is approved, declined or withdrawn. A second change to the record structure is made on top of the first one
   waiting, never from the version in force, so it does not drop it.
-  A record type, its workflow and a view may be proposed together. They then wait as one entry, on one page that shows
-  what each of them changes as if all were in force, and are approved or declined once. The page of each links there.
+  Definitions of any kinds may be proposed together: a record type, its workflow, and the screen, skill, gate, block or action the
+  workflow uses. They then wait as one entry, on one page that shows what each of them changes as if all were in force, with the
+  code of each block and action whole, and are approved or declined once: all of them come into force, or none. The page of each links there.
+  Whoever proposed several changes one by one makes them one later: on the page of one of them, **Approve it together with other changes**
+  lists their others that wait. Who may write a kind is the same either way: an agent never proposes code, nor what it is itself told to do.
   The workflow editor offers this too: when the record type does not name the workflow, so that its records would not
   follow it, the editor says so and has **Propose both**, which changes the type to name it. If the type names another
   workflow, the editor says that only new records follow this one: those made before keep the other, and its open work goes on.

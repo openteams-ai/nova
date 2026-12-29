@@ -6354,7 +6354,11 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         raise Redirect(f"/blocks/{out['block_id']}#v{out['version']}")
 
     def _block_body(self, blk, me) -> str:
-        io = self._record_of(me, blk) + (f'<div class="section"><h2>Inputs</h2>{self._fields_table(blk.inputs)}</div>'
+        return self._record_of(me, blk) + self._block_runs(blk)
+
+    def _block_runs(self, blk) -> str:
+        """What a block takes, gives and does, whole: the same for every reader (which record types it fits is not, ``_record_of``)."""
+        io = (f'<div class="section"><h2>Inputs</h2>{self._fields_table(blk.inputs)}</div>'
               f'<div class="section"><h2>Outputs</h2>{self._fields_table(blk.outputs) if blk.outputs else "<p class=muted>The outputs of the skill " + e(blk.extends or "") + ".</p>"}</div>')
         if blk.runtime == "python":
             what = (f'<h2>Code</h2><pre class="code">{e(blk.code.strip())}</pre><p class="muted">SHA-256 {e(blk.code_sha256)}</p>'
@@ -6409,7 +6413,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         rows, alone = [], hub.versions_approved_alone("block.approved", f"block:{bid}")
         for v in versions:
             extra = ""
-            if v["status"] == "proposed":
+            if v["status"] == "proposed" and v.get("together"):   # decided on the page of all of them, not here
+                extra = self._part_of_set("block", v)
+            elif v["status"] == "proposed":
                 try:
                     pblk, _ = hub.block(bid, v["version"])
                     impact = hub.block_impact(bid, v["version"], me)
@@ -6436,7 +6442,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                 extra = (f'<div class="card"><h3>Before you approve</h3>{warn}'
                          f'{self._block_body(pblk, me) if pblk and not blk else ""}<details{" open" if blk else ""}><summary>'
                          f'Changes to the text</summary><pre class="diff">{self._diff(diff)}</pre></details>'
-                         f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div></div>')
+                         f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div>{self._join_form(me, "block", v)}</div>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'
                         f'{e(v["status"])}</span></td><td>{self.who(v["author"])}</td><td>{e(v["note"])}</td>'
                         f'<td>{self._approved_by(v, alone)}</td></tr>'

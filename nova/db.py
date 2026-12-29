@@ -120,12 +120,12 @@ SHAPES = {
     "sessions": ("session_hash", "session_hash member created_at expires_at revoked"),
     "signin_failures": ("member, or the portal's key", "member count first_at locked_until"),
     # definitions under change control: one document per version. was: on a version an overlay handed over to a module
-    # (nova/handover.py), what it was before: its id and its text as approved, where it was renamed, and whose it was. together: on a record type's, screen's, workflow's or view's version
-    # proposed with others, the id they all share (``Hub.propose_together``): approved, declined and withdrawn as one
+    # (nova/handover.py), what it was before: its id and its text as approved, where it was renamed, and whose it was. together: on a version
+    # proposed with others, of whatever kind, the id they all share (``Hub.propose_together``): approved, declined and withdrawn as one
     "workflow_versions": ('"workflow_id@version"', "workflow_id version status source author note created_at "
                                                    "approved_by approved_at module based_on replaced_by together was"),
     "block_versions": ('"block_id@version"', "block_id version status source author note created_at approved_by "
-                                             "approved_at module based_on replaced_by was"),
+                                             "approved_at module based_on replaced_by together was"),
     "type_versions": ('"type_id@version"', "type_id version status source author note created_at approved_by "
                                            "approved_at module based_on replaced_by together was"),
     "view_versions": ('"view_id@version"', "view_id version status source author note created_at approved_by "
@@ -133,11 +133,11 @@ SHAPES = {
     "screen_versions": ('"screen_id@version"', "screen_id version status source author note created_at approved_by "
                                                "approved_at module based_on replaced_by together was"),
     "action_versions": ('"action_id@version"', "action_id version status source author note created_at approved_by "
-                                               "approved_at module based_on replaced_by was"),
+                                               "approved_at module based_on replaced_by together was"),
     "skill_versions": ('"skill_id@version"', "skill_id version status source author note created_at approved_by "
-                                             "approved_at module based_on replaced_by was"),
+                                             "approved_at module based_on replaced_by together was"),
     "gate_versions": ('"gate_id@version"', "gate_id version status source author note created_at approved_by "
-                                           "approved_at module based_on replaced_by was"),
+                                           "approved_at module based_on replaced_by together was"),
     "agent_profile_versions": ('"agent_id@version"', "agent_id version status profile source author note created_at "
                                                      "approved_by approved_at based_on reduction"),
     # the models off the premises the organization listed for an agent itself: one policy owner's proposal of the agent's

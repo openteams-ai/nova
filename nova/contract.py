@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.168"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.169"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -205,6 +205,7 @@ CORE_CONTRACT = "1.168"  # 1.1: a decimal field (exact text) and a table field (
 # 1.166: a way out's or a task's ``screen`` may be a list of ``{"when", "screen"}``, the first that holds of the record being asked (#592); the action ``screen.show`` asks someone to fill in a screen of a record after something happened: at once if they are there (``Engine.someone_there``), else in Your work, as a run of the hub's workflow ``show-screen`` (``nova/shown.py``), which holds nothing up.
 # 1.167: an agent fills in the screens its work asks (#592): the fields it may read, each ``record.<name>``, are among the step's for a model (an agent, or a chat acting for a person), a field left empty says why (``left_empty``), and work whose way out asks a screen and is signed is for people only; ``screen.show`` takes an agent (``to``) with its ``skill`` (``nova/agent_screens.py``).
 # 1.168: definitions are records (#623): the core base type ``Definition`` (what a definition is called and for, where it stands, the versions in force and in review, the module that brought it) and a type under it that Nova keeps for each kind of definition but views (``WorkflowDefinition``, ``TypeDefinition``, ...), one record for each definition, with its id, written in the transaction that writes its versions (``nova/definition_records.py``). Nobody makes, changes, imports, converts or deletes one, no workflow or action is about one, and no other type is under ``Definition``.
+# 1.169: definitions of every kind may be proposed and approved as one (#623): ``Hub.propose_together`` and ``Hub.check_together`` take a skill, gate, block and own action too, and ``Hub.join_together`` makes several changes that a member proposed one by one, and that still wait, into one (``<kind>.joined`` on the track, ``Hub.joinable``).
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

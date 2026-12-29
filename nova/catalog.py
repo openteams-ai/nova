@@ -2765,18 +2765,19 @@ class CatalogMixin:
 
     def check_together(self, items: list[dict], during=None, member: dict | None = None) -> list[dict]:
         """What is wrong with several definitions meant to come into force at once, each checked as if all of them were
-        (a new record type and the workflow that moves it; a field renamed in both), with nothing stored. ``items``:
-        ``{kind, id, source}`` each, a record type, screen, workflow or view. For each, in the same order: ``{kind, id, source,
+        (a new record type and the workflow that moves it; an own action and the workflow that uses it), with nothing stored. ``items``:
+        ``{kind, id, source}`` each, of any kind of definition. For each, in the same order: ``{kind, id, source,
         problems, impact, broken}``: its text as it would be stored, what is wrong with it, what it would change (for
         the approver) and the workflows in force, none of them in ``items``, that it would break.
 
         Each text is read alone first: when one cannot be, only that is said, for what the others say of it would only
         repeat it. ``during``: called once with the answer while they still are as if in force (a page draws them then).
         ``member``: who asks (``check_workflow``)."""
+        from . import actions, blocks
         from .hub import HubError, Invalid
         names = [(x["kind"], x["id"]) for x in items]
         if bad := [k for k, _ in names if k not in self.TOGETHER]:
-            raise Invalid(f"only record types, screens, workflows and views are checked together, not {schema.a_an(bad[0])}")
+            raise Invalid(f"there is no kind of definition {bad[0]!r}")
         if twice := [n for i, n in enumerate(names) if n in names[:i]]:
             raise Invalid(f"the {twice[0][0]} {twice[0][1]} is named twice")
         out = {n: {"kind": n[0], "id": n[1], "source": x["source"], "problems": [], "impact": [], "broken": []}
@@ -2805,14 +2806,24 @@ class CatalogMixin:
             return []
 
         def in_force(kind, did):
+            """The definition in force, read; None: none, or one that cannot be read."""
             try:
-                return self.workflow(did)[0] if kind == "workflow" else self._def_get(kind, did)
-            except (HubError, DefinitionError):  # none, or one that cannot be read
+                if kind in DEFINITIONS:
+                    return self._def_get(kind, did)
+                return {"workflow": self.workflow, "block": self.block, "action": self.action}[kind](did)[0]
+            except (HubError, DefinitionError):
                 return None
+
+        def impact(kind, did, new) -> list[str]:
+            """What it would change, for the approver."""
+            if kind in DEFINITIONS:
+                return self.impact_of(kind, did, before[kind, did], self._def_get(kind, did))
+            return {"workflow": self.agent_impact_of, "block": self.block_impact_of, "action": self.action_impact_of}[kind](
+                before[kind, did], new)
         types = [did for kind, did in given if kind == "type"]
         flows = {did for kind, did in given if kind == "workflow"}
         before = {n: in_force(*n) for n in given}
-        held = {did: self._workflows_broken_by("type", did, flows) for did in types}
+        held = {n: self._workflows_broken_by(*n, flows) for n in given}
         with self._as_if_in_force([(*n, out[n]["source"]) for n in given]):
             unread = {did: ps for did in types if (ps := problems_of(lambda: self._def_get("type", did)))}
             unread.update({did: got["problems"] for (kind, did), got in out.items() if kind == "type" and got["problems"]})
@@ -2826,25 +2837,28 @@ class CatalogMixin:
                 new = []
                 if kind == "workflow":
                     got["problems"] = problems_of(lambda: new.append(self.check_workflow(given[kind, did], member=member)))
-                    if new:  # a block counts only when it is approved: none comes into force with these
+                    if new:  # a block counts only when it is approved: in force, or one of these
                         got["problems"] = self._block_problems(new[0], approving=True)
+                elif kind == "action":
+                    got["problems"] = problems_of(lambda: (actions.too_long(given[kind, did]),
+                                                           new.append(self.check_definition(kind, given[kind, did]))))
                 else:
                     got["problems"] = problems_of(lambda: new.append(self.check_definition(kind, given[kind, did])))
+                    if kind == "block" and new:
+                        got["problems"] = blocks.types(new[0]).said
                 if got["problems"]:
                     continue
-                got["impact"] = (self.agent_impact_of(before[kind, did], new[0]) if kind == "workflow" else
-                                 self.impact_of(kind, did, before[kind, did], self._def_get(kind, did)))
-                if kind == "type":
-                    got["broken"] = [p for p in self._workflows_broken_by("type", did, flows) if p not in held[did]]
+                got["impact"] = impact(kind, did, new[0])
+                got["broken"] = [p for p in self._workflows_broken_by(kind, did, flows) if p not in held[kind, did]]
             if during:
                 during(list(out.values()))
         return list(out.values())
 
-    TOGETHER = ("type", "screen", "workflow", "view")  # what is proposed together, in the order it is put in force
+    # every kind (``Hub.KINDS``) is proposed together with others, in the order they are put in force: what a workflow uses before it
+    TOGETHER = ("type", "screen", "skill", "gate", "block", "action", "workflow", "view")
 
     def rows_together(self, tid: str) -> list[tuple[str, dict]]:
-        """The versions proposed together under this id, whatever became of them, as ``(kind, row)``: the record types,
-        then the screens, the workflows and the views."""
+        """The versions proposed together under this id, whatever became of them, as ``(kind, row)``, in the order of ``TOGETHER``."""
         return [(kind, row) for kind in self.TOGETHER
                 for row in self.db[self.KINDS[kind][0]].find({"together": tid}, sort=[(self.KINDS[kind][1], ASC)])]
 
@@ -2881,7 +2895,7 @@ class CatalogMixin:
         return got
 
     def propose_together(self, actor: dict, items: list[dict], note: str = "") -> dict:
-        """Propose several record types, screens, workflows and views as one change: all are stored or none is, and a policy owner
+        """Propose several definitions, of any kinds, as one change: all are stored or none is, and a policy owner
         approves them once (``approve_together``). ``items``: ``{kind, id, source}`` each, and optionally ``based_on`` (the
         version still waiting that its text carries on; when that one is part of a set, every one of the set is built on)
         and ``extra`` (more for its event). Each stays a version of its own definition; they share the ``together`` id
@@ -2892,6 +2906,8 @@ class CatalogMixin:
         if len(items) < 2:
             raise Invalid("two definitions or more are proposed together: one is proposed on its own")
         tid = ids.new("set-")
+        for x in items:
+            self._check_writer(x["kind"], actor, x["id"], x["source"])
         with self.db:
             got = self._fit_together(items, "the definitions have problems together: nothing was proposed", actor)
             built_on = {(x["kind"], f"{x['id']}@{x['based_on']}") for x in items if x.get("based_on") is not None}
@@ -2913,6 +2929,58 @@ class CatalogMixin:
                 out.append({"kind": x["kind"], "id": x["id"], "version": new["version"]})
             self._tell_of_together(actor, tid, note)
         return {"together": tid, "definitions": out}
+
+    def join_together(self, actor: dict, versions: list[tuple[str, str, int]]) -> dict:
+        """Make several changes a member proposed one by one, and that still wait, into one: from here on they are read, approved and
+        declined together (``approve_together``). ``versions``: ``(kind, id, version)`` each. Each stays the version it is; only who
+        proposed all of them says so. The notices about each one alone are closed, and the approvers get one about them all."""
+        from .hub import Denied, Invalid
+        if actor.get("status") != "active":
+            raise Denied("an inactive member cannot propose changes")
+        versions = list(dict.fromkeys(versions))
+        if len(versions) < 2:
+            raise Invalid("choose what it is approved together with")
+        tid = ids.new("set-")
+        with self.db:
+            rows = []
+            for kind, did, version in versions:
+                row = self.db[self.KINDS[kind][0]].get(f"{did}@{version}") if kind in self.TOGETHER else None
+                if row is None or row["status"] != "proposed":
+                    raise Invalid(f"version {version} of {did} no longer waits for approval")
+                if row["author"] != actor["id"] or row.get("module"):
+                    raise Denied(f"{self._together_name(kind, row)} was proposed by somebody else: only who proposed all of them says "
+                                 f"that they are approved as one")
+                if row.get("together"):
+                    raise Invalid(f"{self._together_name(kind, row)} is part of a larger change already, with {self._others_together(kind, row)}")
+                if (newer := self.stale_by(row)) is not None:
+                    raise Invalid(f"version {newer} of {self._together_name(kind, row)} was approved after this was proposed: propose it again")
+                if later := self._later_waiting(kind, row):   # approving that one would take this out of the change
+                    raise Invalid(f"version {later} of {self._together_name(kind, row)} was built on this one and waits too: choose that one")
+                rows.append((kind, did, row))
+            self._fit_together([{"kind": kind, "id": did, "source": row["source"]} for kind, did, row in rows],
+                               "they do not fit together: nothing was changed", actor)
+            for kind, did, row in rows:
+                self._settle_approval(self._waits(kind, row))
+                self.db[self.KINDS[kind][0]].update({"_id": row["_id"], "status": "proposed"}, {"$set": {"together": tid}})
+                self.track.append(actor, f"{kind}.joined", f"{kind}:{did}", data={"version": row["version"], "together": tid})
+            self._tell_of_together(actor, tid, "")
+        return {"together": tid, "definitions": [{"kind": kind, "id": did, "version": row["version"]} for kind, did, row in rows]}
+
+    def _later_waiting(self, kind: str, row: dict) -> int | None:
+        """The version still waiting that was built on this one, if there is one."""
+        table, col = self.KINDS[kind]
+        later = self.db[table].find_one({col: row[col], "status": "proposed", "based_on": row["version"]})
+        return later["version"] if later else None
+
+    def joinable(self, member: dict, kind: str, row: dict) -> list[tuple[str, dict]]:
+        """The other changes of theirs that a member may have approved as one with this one (``join_together``), as ``(kind, row)``."""
+        if (row["author"] != member["id"] or row["status"] != "proposed" or row.get("together") or row.get("module")
+                or self.stale_by(row) is not None or self._later_waiting(kind, row)):
+            return []
+        return [(k, r) for k in self.TOGETHER for r in self.db[self.KINDS[k][0]].find(
+            {"status": "proposed", "author": member["id"]}, sort=[(self.KINDS[k][1], ASC), ("version", ASC)])
+            if (k, r[self.KINDS[k][1]]) != (kind, row[self.KINDS[kind][1]]) and not r.get("together") and not r.get("module")
+            and self.stale_by(r) is None and not self._later_waiting(k, r)]
 
     def _tell_of_together(self, actor: dict, tid: str, note: str) -> None:
         """One notice for the whole set, to each policy owner who may approve it (``_tell_of_proposal`` is one
@@ -2953,12 +3021,8 @@ class CatalogMixin:
             for did in types:
                 self.give_workflows(did)
             for kind, did, row in rows:
-                unread = (web_access.unread_in(self._parsed_workflow(row["source"]), self.pack)
-                          if kind == "workflow" else [])
-                said = meaning or (f"I approve version {row['version']} of {self._together_name(kind, row)}, together "
-                                   f"with {self._others_together(kind, row)}")
-                self._activate(kind, actor, did, row["version"], row, said,
-                               extra={"unread": unread} if unread else None, together=whole)
+                said, extra = self._signs(kind, row, self._read_to_sign(kind, row["source"]), meaning, self._others_together(kind, row))
+                self._activate(kind, actor, did, row["version"], row, said, extra=extra or None, together=whole)
             self._defs_reset()
             for wid, cur in flows.items():
                 wf = self.workflow(wid)[0]
@@ -2970,6 +3034,12 @@ class CatalogMixin:
         if types:
             drawings.keep(self)
         return {"together": tid, "definitions": [{k: x[k] for k in ("kind", "id", "version")} for x in whole["definitions"]]}
+
+    def _read_to_sign(self, kind: str, source: str):
+        """A proposed text read for what approving it signs (``Hub._signs``); None where that is only its version."""
+        if kind == "workflow":
+            return self._parsed_workflow(source)
+        return self.check_definition(kind, source, legacy=True) if kind in ("block", "action") else None
 
     # ------------------------------------------------------------------ retire and roll back, for every kind
     def workflow_module(self, did: str, row: dict | None = None) -> str | None:
