@@ -9,6 +9,7 @@ what a person may not open is neither found nor counted, and it knows no setting
 from __future__ import annotations
 
 import html
+import re
 import unicodedata
 import urllib.parse
 from collections import Counter
@@ -46,8 +47,9 @@ class Found:
 
 
 def plain(words: str) -> str:
-    """Words as the search compares them: no capitals, no accents."""
-    return "".join(c for c in unicodedata.normalize("NFD", words) if not unicodedata.combining(c)).casefold()
+    """Words as the search compares them: no capitals, accents or punctuation."""
+    letters = "".join(c for c in unicodedata.normalize("NFD", words) if not unicodedata.combining(c)).casefold()
+    return " ".join(re.sub(r"[^\w\s]+", " ", letters).split())
 
 
 def rank(asked: list[str], name: str, more: str = "") -> int | None:
