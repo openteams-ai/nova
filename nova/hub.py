@@ -13730,6 +13730,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             unread = web_access.unread_in(wf, self.pack)
             self._activate("workflow", actor, wid, version, row, meaning,
                            extra={"unread": unread} if unread else None)
+            self._defs_reset()   # it is one of those to choose from now (``kept_workflows``)
             self._sync_starters(wf)
         self._upgrades_after(actor)  # records of its type that nothing walks yet are picked up now
         return {"workflow_id": wid, "version": version}

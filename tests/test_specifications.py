@@ -82,6 +82,13 @@ def test_the_choices_of_a_column_come_from_what_the_organization_has(yard):
     assert '<option value="LoanNote">Loan note</option>' in page
 
 
+def test_a_workflow_is_one_of_the_choices_as_soon_as_it_is_approved(yard):
+    doc = json.loads(yard.workflow("lend-by-post")[1]["source"])
+    assert len(yard.kept_workflows()) == 2   # (asked before: the list is kept with the definitions)
+    in_force(yard, ("workflow", {**doc, "id": "lend-by-hand", "title": "Lend by hand"}))
+    assert "lend-by-hand" in [c["value"] for c in yard.kept_workflows()]
+
+
 def test_a_type_that_is_read_to_work_a_list_out_keeps_its_own_lists(yard):
     """In one request: the loans' type is read for the list of workflows, without its lists, and asked about after that."""
     loan = json.loads(yard.record_type("EquipmentLoan").source)
