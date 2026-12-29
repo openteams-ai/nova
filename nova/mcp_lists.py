@@ -62,7 +62,7 @@ def change(hub, member: dict, what: str, a: dict) -> dict:
     else:
         hub.take_out_of_space(member, ref, space)
     rows, _ = hub.spaces_listing(member, ref)
-    said, at = hub.key_of(ref) or ref, hub.title(hub.redact(member, hub.records.read(*space.split("/", 1))))
+    said, at = hub.key_of(ref) or ref, hub.title(hub.face_of(member, hub.records.read(*space.split("/", 1))))
     return {"also_in": [{"space": f"{r['space']['resourceType']}/{r['space']['id']}", "title": hub.title(r["space"]),
                          **{k: r[k] for k in ("section", "needed_by") if r[k]}} for r in rows],
             "link": f"/records/{ref}", "_text": f"{at} lists {said} too" if what == "add_to_space" else f"{at} no longer lists {said}"}

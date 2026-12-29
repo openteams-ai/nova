@@ -1122,7 +1122,7 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         return _query(hub, member, a)
     if what == "assign" or what in mcp_lists.KINDS:
         out = mcp_assign.give(hub, member, a, seq, batch) if what == "assign" else mcp_lists.change(hub, member, what, a)
-        rec = hub.redact(member, hub.records.read(*a["record"].split("/", 1)))
+        rec = hub.face_of(member, hub.records.read(*a["record"].split("/", 1)))
         return {**_summary(hub, hub.record_type(rec["resourceType"]), rec), **out}
     if what == "comment":
         return mcp_comments.add(hub, member, a, seq)

@@ -150,7 +150,7 @@ class SpaceListsMixin:
             if not self._opens(member, row["space"]):
                 hidden = True
                 continue
-            out.append({"space": self.redact(member, there), "section": self._section_said(member, row["section"]), "needed_by": row.get("needed_by")})
+            out.append({"space": self.face_of(member, there), "section": self._section_said(member, row["section"]), "needed_by": row.get("needed_by")})
         return sorted(out, key=lambda x: self.title(x["space"]).casefold()), hidden
 
     def listed_by_space(self, member: dict, space: str) -> tuple[list[dict], bool]:
@@ -166,7 +166,7 @@ class SpaceListsMixin:
             if not self._opens(member, row["ref"]):
                 hidden = True
                 continue
-            out.append({"record": self.redact(member, rec), "section": row["section"], "needed_by": row.get("needed_by")})
+            out.append({"record": self.face_of(member, rec), "section": row["section"], "needed_by": row.get("needed_by")})
         return out, hidden
 
     def _listings(self, viewer: dict, ref: str, cut) -> list[dict]:
@@ -179,7 +179,7 @@ class SpaceListsMixin:
             if cut and cut[1] is not None and ev["seq"] >= cut[1]:
                 continue
             at, d = ev["data"]["space"], ev["data"]
-            there = self.redact(viewer, self.records.read(*at.split("/", 1))) if self._opens(viewer, at) else None
+            there = self.face_of(viewer, self.records.read(*at.split("/", 1))) if self._opens(viewer, at) else None
             name = self.title(there) if there else "a space you may not open"
             gone = ev["action"] == "record.unlisted"
             out.append({"seq": ev["seq"], "at": ev["at"], "actor": ev["actor"], "kind": "listed", "version": None, "space": name,
@@ -201,7 +201,7 @@ class SpaceListsMixin:
 
     def _section_said(self, member: dict, ref: str | None) -> str:
         rec = self.records.read(*ref.split("/", 1)) if ref and self._opens(member, ref) else None
-        return self.title(self.redact(member, rec)) if rec and not self.is_gone(rec) else ""
+        return self.title(self.face_of(member, rec)) if rec and not self.is_gone(rec) else ""
 
 
 def _same(a: dict | None, b: dict | None) -> bool:

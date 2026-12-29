@@ -66,7 +66,7 @@ class SpaceListPages:
         for x in found:
             r, k, title = x["record"], at(x["record"]), hub.title(x["record"])
             home = specifications.space_of(hub, kept.get(k))
-            home = f'<a href="{e(self.record_href(at(home)))}">{e(hub.title(hub.redact(me, home)))}</a>' if home and hub._opens(me, at(home)) else ""
+            home = f'<a href="{e(self.record_href(at(home)))}">{e(hub.title(hub.face_of(me, home)))}</a>' if home and hub._opens(me, at(home)) else ""
             change = f"/records/{k}/spaces/{ref}?{urllib.parse.urlencode({'_back': back})}"
             rows.append({"name": f'{self.key_tag_of(r, title)}<a href="{e(self.record_href(k))}">{e(title)}</a>', "in": home,
                          "section": e(hub._section_said(me, x["section"])), **self._under_cells(me, r, kept.get(k), stops.get(k), back),

@@ -6,7 +6,7 @@ import re
 import pytest
 
 from conftest import M
-from nova import approved, specifications
+from nova import approved, mcp, specifications
 from nova.hub import Denied, Invalid, NotFound
 from tasks_yard import a_yard, go, space, stored, task
 from test_module_added_pages import _get, _post
@@ -219,3 +219,33 @@ def test_from_the_page_of_the_space_it_is_changed_and_taken_out_and_comes_back_t
 def test_a_type_that_no_space_lists_has_no_such_line(yard):
     hub, home, *_ = yard
     assert "Also in" not in _get(hub, "mel", f"/records/{home}?tab=details")
+
+
+METHOD = {"id": "Method", "key": "MTD", "label": "Method", "scheme": "berths", "title": "{name}", "owner": ["Space"],
+          "field": [{"name": "name", "required": True}, {"name": "owned_by", "label": "Kept in"},
+                    {"name": "state", "type": "choice", "choices": ["draft", "issued"]}],
+          "lifecycle": {"field": "state", "initial": "draft", "in_use": "issued", "transition": [
+              {"from": ["draft"], "to": "issued", "label": "Issue"}, {"from": ["issued"], "to": "draft", "label": "Revise"}]}}
+
+
+def test_a_record_being_revised_is_listed_as_its_version_in_force_to_who_is_not_shown_the_draft(yard):
+    """Bo reads methods and writes none, though every space is Bo's to edit. Undo: ``redact`` in place of ``face_of`` in ``listed_by_space`` (the
+    page) or in ``mcp._run`` (the answer of the two tools)."""
+    hub, home, other, _ = yard
+    hub.approve(M(hub, "finn"), "type", "Method", hub.propose("type", M(hub, "una"), json.dumps(METHOD), "methods are kept in spaces")["version"])
+    splice = f"Method/{hub.create_record(M(hub, 'una'), 'Method', {'name': 'Splice a rope', 'owned_by': {'reference': home}})['id']}"
+    hub.move_record(M(hub, "una"), splice, "issued")
+    hub.add_to_space(M(hub, "bo"), splice, other)
+    was = part(_get(hub, "bo", f"/records/{other}"))
+    assert "Splice a rope" in was and "Issued" in was
+    hub.move_record(M(hub, "una"), splice, "draft")
+    hub.update_record(M(hub, "una"), splice, {"name": "Whip a rope"})
+    assert "Whip a rope" in part(_get(hub, "una", f"/records/{other}"))   # who writes them is shown the draft
+    assert part(_get(hub, "bo", f"/records/{other}")) == was
+
+    def answers(who: str) -> list[str]:
+        tools = mcp.tools(hub, mcp.CORE, M(hub, who))
+        return [json.dumps(mcp.call_tool(hub, mcp.CORE, M(hub, who), name, {"record": splice, "space": other}, ts=tools))
+                for name in ("add_to_space", "take_out_of_space")]
+    assert all("Splice a rope" in x and '"state": "issued"' in x and "Whip" not in x for x in answers("bo"))
+    assert all("Whip a rope" in x and '"state": "draft"' in x for x in answers("una"))
