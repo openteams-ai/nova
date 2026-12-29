@@ -11,7 +11,9 @@ import pytest
 from conftest import M
 from nova import portal, schema
 from nova.hub import Denied, Invalid
+from nova.reach import Reach
 from nova.records import LocalRecordStore
+from nova.visibility import KeptMemo
 
 AT_FIRST = {"Space": "people", "SpacePicture": "owned_by"}   # what every organization has: spaces list their members, and their pictures are under them
 CLIENT = """id = "Client"
@@ -945,3 +947,13 @@ def test_the_notice_of_a_failed_step_quotes_no_error_about_a_record_of_another_l
     assert said(refs["plain"], refs["audit_acme"]) == ""
     assert said(refs["audit_acme"], refs["audit_acme"]) == ": no price for Acme"
     assert said(refs["plain"], refs["audit_cove"]) == ": no price for Acme"    # an open client keeps nobody out
+
+
+def test_what_remembers_a_reach_stands_in_for_one_wherever_one_is_given():
+    """``KeptMemo`` is handed to all that take a reach (``Hub.may``, ``set_apart``): it answers whatever one does, each record asked of once."""
+    asked = []
+    said = {n: object() for n in dir(Reach) if not n.startswith("_") and n not in ("kept_by", "keeps_from")}
+    memo = KeptMemo(types.SimpleNamespace(**said, kept_by=lambda ref: asked.append(ref) or ("limit" if ref == "Memo/a" else None)))
+    assert {n: getattr(memo, n) for n in said} == said and "limits_on" in said
+    assert [memo.kept_by("Memo/a"), memo.keeps_from("Memo/a"), memo.kept_by("Memo/b"), memo.keeps_from("Memo/b")] == ["limit", True, None, False]
+    assert asked == ["Memo/a", "Memo/b"]

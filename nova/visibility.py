@@ -309,17 +309,21 @@ class KeptMemo:
 
     def __init__(self, reach):
         self.reach = reach
-        self.sees_all = reach.sees_all
-        self.follows = reach.follows
-        self.limited_somewhere = reach.limited_somewhere
-        self._asked: dict[str, bool] = {}
+        self._asked: dict[str, str | None] = {}
+
+    def __getattr__(self, name: str):
+        """What it keeps nothing of is asked of the reach itself: it stands in for one wherever one is given (``Hub.may``)."""
+        return getattr(self.reach, name)
+
+    def kept_by(self, ref) -> str | None:
+        if not isinstance(ref, str):
+            return self.reach.kept_by(ref)
+        if ref not in self._asked:
+            self._asked[ref] = self.reach.kept_by(ref)
+        return self._asked[ref]
 
     def keeps_from(self, ref) -> bool:
-        if not isinstance(ref, str):
-            return bool(self.reach.keeps_from(ref))
-        if ref not in self._asked:
-            self._asked[ref] = bool(self.reach.keeps_from(ref))
-        return self._asked[ref]
+        return self.kept_by(ref) is not None
 
 
 def _memo(hub, member, reach) -> KeptMemo:
