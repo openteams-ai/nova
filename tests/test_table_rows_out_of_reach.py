@@ -192,7 +192,7 @@ def test_a_row_that_only_links_to_a_record_stays_without_the_link_wherever_it_is
 
     def ways(who) -> dict[str, str]:
         who_ = M(h, who)
-        got = {"history": json.dumps([(r["before"], r["after"], r.get("links")) for r in h.history_rows(who_, ref(b))], default=str),
+        got = {"history": json.dumps([(r["before"], r["after"], r.get("full_before"), r.get("full_after"), r.get("links")) for r in h.history_rows(who_, ref(b))], default=str),
                "compare": web(f"/records/{ref(b)}/compare?a={last - 3}&b={last}", who),
                "table": "\n".join(history.value_lines(h, who_, h.records.read("Binder", b["id"]), rt.field("work"), rt, strict=True)),
                "page": page(h, b, who)}
@@ -239,11 +239,12 @@ def test_a_link_left_out_of_a_row_is_not_said_not_found_and_not_lost(yard, close
 
 def test_only_a_column_that_refers_to_a_record_may_say_the_row_only_links_to_it(yard):  # noqa: F811
     """Undo: the check in ``schema._spec``."""
-    why = "row_link is for a column of a table that refers to a record"
+    def refused(fields: str) -> str:
+        with pytest.raises(Invalid) as e:
+            yard.propose("type", M(yard, "una"), _with(BINDER, fields), "files on them")
+        return str(e.value.problems)
     for bad in (WORK.replace('name = "words"\n', 'name = "words"\nrow_link = true\n'), '[[field]]\nname = "one"\ntype = "reference"\ntarget = ["Leaf"]\nrow_link = true\n'):
-        with pytest.raises(Invalid, match=why):
-            yard.propose("type", M(yard, "una"), _with(BINDER, bad), "files on them")
-    with pytest.raises(Invalid, match="row_link is true or false"):
-        yard.propose("type", M(yard, "una"), _with(BINDER, LINKED.replace("row_link = true", 'row_link = "yes"')), "files on them")
+        assert "row_link is for a column of a table that refers to a record" in refused(bad)
+    assert "row_link is true or false" in refused(LINKED.replace("row_link = true", 'row_link = "yes"'))
     old, new = (yard.draft_type(_with(BINDER, x)) for x in (WORK, LINKED))
     assert "column Leaf: whether a row is about the record it refers to" in str(type_changes.compare(old, new).changed["work"])   # who approves it is told
