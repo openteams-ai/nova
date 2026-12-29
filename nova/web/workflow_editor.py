@@ -17,7 +17,7 @@ from .. import expr, gates, remarks, states
 from ..bpmn import slug
 
 HEAD = ("id", "title", "record", "summary")
-DROP_FALSE = {"persons_only", "required", "terminal"}  # false is what leaving them out says
+DROP_FALSE = {"persons_only", "from_their_chat", "required", "terminal"}  # false is what leaving them out says
 CONDITIONS = ("when", "until", "agent_criteria")
 
 

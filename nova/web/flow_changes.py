@@ -15,7 +15,7 @@ from ..states import _additions
 WORDS = {
     **dict.fromkeys(("assign_to", "default_to", "people_role"), "who gets it"),
     **dict.fromkeys(("due", "priority", "escalate_to"), "when it is due"),
-    **dict.fromkeys(("risk", "skill", "persons_only", "not_by"), "who may do it"),
+    **dict.fromkeys(("risk", "skill", "persons_only", "from_their_chat", "not_by"), "who may do it"),
     **dict.fromkeys(("meaning", "meanings", "meanings_if_did", "signer", "agent_criteria", "say_why", "why_words",
                      "unsigned", "checked"), "the decision and signature"),
     **dict.fromkeys(("instructions", "review_of"), "instructions"),

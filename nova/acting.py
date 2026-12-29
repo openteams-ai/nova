@@ -6,7 +6,8 @@ a model reads them and acts, so:
 * every group marked ``people_only`` is left out of the person's standing (``Hub.roles_of``, ``Hub.can``), the
   organization's ``owner`` implies nothing, and no organization power is held except through a group;
 * wherever Nova requires a person (a signature, a gate, an approval, work for people only, high-risk work), the model is
-  refused (:func:`why_not`), and it makes no emergency access;
+  refused (:func:`why_not`), and it makes no emergency access. Plain work of whoever has the record is theirs to do from
+  their chat only where its step says so (:func:`_their_own`);
 * what it writes is marked as an agent's words (``Records``, ``nova/keep.py``), and every event says ``via: "model"``.
 
 It is otherwise the person: it is not an agent, and it creates, changes, moves (never into force) and finishes
@@ -24,6 +25,8 @@ from __future__ import annotations
 import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
+
+from .workflows import goes_with_the_record
 
 # (member id, client) for each block open in this context, the innermost last
 _ACTING: ContextVar[tuple] = ContextVar("nova_acting_for", default=())
@@ -155,14 +158,28 @@ HIDDEN = "this item is not yours to open"
 A_PERSONS = "only a person does this: open it in Nova"
 
 
+def _their_own(hub, member: dict, item: dict, wf, step) -> bool:
+    """Whether a chat may do this work, kept for one person, for that person: they have it only because they have the record it is
+    about, no group takes it, no way out of it is a move somebody signs, and the step says so (``"from_their_chat": true``), both in the
+    version of the workflow the record is on and in the one in force now, so an organization that takes the key off is obeyed at once."""
+    if item.get("role") or (item.get("claimed_by") or item.get("assignee")) != member["id"]:
+        return False
+    run = hub.engine.run(item["run_id"])
+    if any((made := hub.engine.way_move(run, step, o)) and made[2].get("sign") for o in step.outcomes or [""]):
+        return False
+    return all(s.from_their_chat and goes_with_the_record(s) for s in (step, hub.workflow(wf.id)[0].step(step.id)))
+
+
 def why_not(hub, member: dict, item: dict) -> str | None:
     """Why a model may not open, take or finish this item for the person, or None."""
     if hides_item(hub, member, item):
         return HIDDEN
-    if item.get("kind") == "gate" or item.get("persons_only"):
+    if item.get("kind") == "gate":
         return A_PERSONS
     try:
-        _, _, step = hub.engine.step_of(item)
+        _, wf, step = hub.engine.step_of(item)
+        if item.get("persons_only") and not _their_own(hub, member, item, wf, step):
+            return A_PERSONS
     except Exception:  # noqa: BLE001 - a step that cannot be read is no model's work
         return A_PERSONS
     if not step.agents_may or step.signer == "person" or step.risk == "high":

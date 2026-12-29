@@ -241,6 +241,7 @@
                 "fields_from": {},
                 "for": {},
                 "for_each": {},
+                "from_their_chat": {},
                 "gates": {
                   "type": "array",
                   "items": {

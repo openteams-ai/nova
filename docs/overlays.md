@@ -1371,6 +1371,9 @@ On the record it is `meta.assignee`, a member's id; no write of a record sets it
 A member's own record is with the person it is about, and an agent's or a service's with its owner, by their account. Nobody
 gives one to another, and it is not counted among what someone has to do.
 
+Work given to whoever has the record is done on its page. A step of your workflow that says `"from_their_chat": true` lets a chat
+start and finish that work for whoever has the record: what it gives away is that a model may move the record on in their name, without them opening it.
+
 A workflow gives a record to someone with `record.assign`, and reads who has it and what is known of them
 (`record.assignee.manager`): [workflows.md](workflows.md#the-people-a-record-names). A view, a list and a search read them
 too: [the people a record names, in a view](#the-people-a-record-names-in-a-view).

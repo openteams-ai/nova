@@ -191,7 +191,7 @@ class FlowDetails:
         elif role:
             out.append({"k": "Done by", "t": f"A person or an agent that holds {role}"})
         else:
-            out.append({"k": "Done by", "t": "A named person"})
+            out.append({"k": "Done by", "t": "A named person" + (", on its page or from their own chat" if w.from_their_chat else "")})
         if w.assign_to:
             who = ctx.say(w.assign_to)
             out.append({"k": "Offered first to", "t": _sentence(who) + (" (anyone with the group may take it if they cannot)"

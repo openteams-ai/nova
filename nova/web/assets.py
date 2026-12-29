@@ -3618,6 +3618,8 @@ function editor(root, boot) {
           help: "an agent can take the work only with a skill it has", options: () => skills,
           chosen: () => (s.skill ? [{ value: s.skill, words: (cat.skills[s.skill] || { title: s.skill }).title }] : []),
           add: (way) => { s.skill = way.value; changed(false); }, drop: () => { s.skill = undefined; changed(false); } }),
+        s.from_their_chat || (kind === "task" && /^\{\{\s*(run\.)?record\.meta\.assignee\s*\}\}$/.test(s.assign_to || ""))
+          ? bool("Whoever has the record may do it from their own chat too", s, "from_their_chat", { rebuild: false }) : null,
         workGates(s, kind)));
     }
     if (kind === "gate") {

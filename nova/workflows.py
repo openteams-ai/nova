@@ -432,6 +432,7 @@ class Step:
     # above, ``persons_only`` and ``not_by``, are what they come to. ``own_gates``: those it is written with
     gates: list[dict] = field(default_factory=list)
     own_gates: list[dict] = field(default_factory=list)
+    from_their_chat: bool = False    # work given to whoever has the record alone: a chat acting for that very person may do it for them (``acting._their_own``)
     block: str | None = None
     due: str | None = None
     escalate_to: str | None = None
@@ -752,7 +753,7 @@ def parse(source: str, catalog=None) -> Workflow:
             why_words={str(k): str(v).strip() for k, v in raw["why_words"].items()} if isinstance(raw.get("why_words"), dict) else {},
             unsigned=[str(o) for o in raw["unsigned"]] if isinstance(raw.get("unsigned"), list) else [],
             agent_criteria=raw.get("agent_criteria"), action=raw.get("action"), params=dict(raw.get("params", {}) or {}),
-            persons_only=bool(raw.get("persons_only", False)), gates=raw.get("gates") or [], own_gates=raw.get("own_gates") or [], block=raw.get("block") or None,
+            persons_only=bool(raw.get("persons_only", False)), from_their_chat=raw.get("from_their_chat") is True, gates=raw.get("gates") or [], own_gates=raw.get("own_gates") or [], block=raw.get("block") or None,
             due=raw.get("due"), escalate_to=raw.get("escalate_to"), priority=raw.get("priority", "normal"), assign_to=raw.get("assign_to"),
             default_to=([raw["default_to"]] if isinstance(raw.get("default_to"), str) else [str(x) for x in raw["default_to"]]
                         if isinstance(raw.get("default_to"), list) else []),
@@ -984,6 +985,12 @@ def parse(source: str, catalog=None) -> Workflow:
                 problems.append(f"{where}: agent_criteria has no effect when only a person may sign")
         elif raw.get("unsigned") is not None:
             problems.append(f"{where}: unsigned is for a decision (a gate): only a decision is signed")
+        if not isinstance(raw.get("from_their_chat", False), bool):
+            problems.append(f"{where}: from_their_chat is true or false")
+        elif step.from_their_chat and (kind != "task" or step.signer == "person" or step.persons_only or step.risk == "high"
+                                       or not goes_with_the_record(step)):
+            problems.append(f"{where}: from_their_chat is for plain work given to whoever has the record (\"assign_to\": "
+                            f"\"{{{{record.meta.assignee}}}}\"): never a decision, signed or high-risk work, or work for people only")
         if step.block:
             if kind == "gate":
                 problems.append(f"{where}: a decision cannot use a block; a block is a task or an automation")

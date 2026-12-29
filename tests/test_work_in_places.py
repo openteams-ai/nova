@@ -44,9 +44,9 @@ FLOW = {"id": "yard-chore", "title": "A chore", "record": "Chore", "start": {"to
                   "do": [{"id": "again-to", "action": "record.assign", "params": {"to": "{{do.by}}", "or_stay": True}}]}]}
 
 
-def built(tmp_path_factory, monkeypatch, key="work-in-places", dock=DOCK):
+def built(tmp_path_factory, monkeypatch, key="work-in-places", dock=DOCK, exits=None):
     def edit(doc):
-        doc["access"]["workflows"]["yard-chore"] = {"start": ["shipwright", "yard-lead"]}
+        doc["access"]["workflows"]["yard-chore"] = {"start": ["shipwright", "yard-lead"], **({"exits": exits} if exits else {})}
     return a_yard(tmp_path_factory.getbasetemp() / key, monkeypatch, key=key, edit=edit,
                   files={"types/Dock.json": dock, "types/Rack.json": RACK, "types/Chore.json": CHORE, "workflows/yard-chore.json": FLOW})
 

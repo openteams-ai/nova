@@ -1340,6 +1340,10 @@ with a button per edge (unsigned).
   ending it is the move, made on the press.
 - `"review_of": "draft"`: the person sees earlier work's output as a draft, prefilled into the form.
 - `"gates": [{"gate": "a-person"}]`: agents may not take it (`"persons_only": true` in older workflows).
+- `"from_their_chat": true` (core 1.185): whoever has the record may do this work from their own chat too, not only on its page. It is
+  only for a plain task given to them alone (`"assign_to": "{{record.meta.assignee}}"`, and no group on its ways out). Without it a chat
+  is refused. A decision, a signature, high-risk work and work for people only stay on the page, and no agent of its own gets the work.
+  It holds while the version of the workflow in force says it: take it off, and chats are refused at once, on records under way too.
 - `"internet": ["search", "fetch", "mcp:<server id>"]`: what an agent that reads the web may read for this step, and only a
   plain skill task for a group a web agent is in may say it. It is read in a first stage of at most 100 calls and 24000 characters
   (`web_chars` for each element of a list worked in parts),
