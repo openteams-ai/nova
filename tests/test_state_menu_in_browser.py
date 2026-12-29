@@ -76,7 +76,11 @@ def test_a_move_that_asks_for_something_asks_it_over_the_list(hub):  # noqa: F81
         assert d.run(SHUT) and _state(hub, ref) == "mending"
         d.run("document.querySelector('dialog[open] [name=cause]').focus()")
         d.call("Input.insertText", text="A worn cable")
-        d.click("dialog[open] form button:not([type=button])")
+        button = d.at("dialog[open] form button:not([type=button])")
+        d.chrome.events.clear()
+        d.mouse("mousePressed", *button)
+        d.mouse("mouseReleased", *button)
+        d.chrome.event("Page.loadEventFired")   # it is made, and the page is loaded again: nothing is asked of the one that goes
         d.until(f"!document.querySelector('dialog[open]') && !document.querySelector({json.dumps(state(ref))})")   # mended: the list has it no more
         assert _state(hub, ref) == "mended"
 
