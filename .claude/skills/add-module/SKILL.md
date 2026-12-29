@@ -42,6 +42,7 @@ states, which schemes its types name (a scheme is a set of lists of groups, and 
 modules/<id>/
   module.json         "module" and the schemes its types name (no groups, no lists; the groups its files name are said under "needs_groups")
   types/*.json        record types
+  screens/*.json      screens several of its types share, ids "<id>-..."
   workflows/*.json    workflows, ids "<id>-..."
   views/*.json        views, ids "<id>-..."
   skills/*.json       skills, ids "<id>-..." (by convention)
@@ -59,7 +60,7 @@ with a deprecation notice; `nova overlay convert modules/<id>` converts it. The 
 Hard rules the loader enforces (`load`, `add_module` in `nova/pack.py`):
 
 - The directory's name is the module's id (`"id"` in `"module"`).
-- Workflow, block, view and prompt ids start with `<id>-`.
+- Workflow, block, view, screen and prompt ids start with `<id>-`.
 - Scheme ids, and the names in `ACTIONS`, `PROVIDERS`, `GUARDS`, `CHECKS`, `WRITES`, `STANDINS`, `TICKS`, `OUTSIDE` and
   `UNREAD`, that clash with the organization or another module are refused. A `TICKS` id starts with the module's id and a
   dot (`<module>.sync`), and `every` is 30 seconds or more.

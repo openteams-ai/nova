@@ -1043,6 +1043,7 @@ specific to one kind of business.
 modules/visitors/
   module.json        what it is, and the schemes its types name
   types/*.json       record types
+  screens/*.json     what the forms of several record types show
   views/*.json       views
   workflows/*.json   workflows
   skills/*.json      skills
