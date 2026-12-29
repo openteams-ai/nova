@@ -808,7 +808,7 @@ class RecordWork:
         for m in cascade[1:]:
             if not m.get("ran"):
                 continue  # a move that ran nothing (the next pass entering where it began): nothing to say
-            body.append(f'<h4 class="ra-then">Then, “{e(m.get("label") or "")}”</h4>'
+            body.append(f'<h4 class="ra-then">{"Then, “" + e(m["label"]) + "”" if m.get("label") else "Then"}</h4>'
                         + self._ran_list_html(me, m.get("ran") or []))
         live = ""
         if not settled and any(r.get("state") == "failed" for r in ran):  # said plainly: what ran stays done, it stays put
@@ -840,7 +840,7 @@ class RecordWork:
             summary = "Moved on by itself" + (f", {summary}" if ran else "")
         return (f'<section id="activity" class="rw-activity" aria-labelledby="rw-activity-h" data-at="{e(at_attr)}"'
                 f'{data_live}><details class="ra-fold"{opened}><summary><h3 id="rw-activity-h" class="ra-h">'
-                f'After “{e(lead.get("label") or "")}”</h3>'
+                + ("After “" + e(lead["label"]) + "”" if lead.get("label") else "After its last move") + '</h3>'   # (which way it took is not everyone's to know)
                 + (f' <span class="muted small ra-when">{when}</span>' if when else "")
                 + f' <span class="muted small ra-sum">{e(summary)}</span></summary>'
                 + "".join(body) + live + "</details></section>")

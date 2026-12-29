@@ -586,6 +586,17 @@ def _block(page: str) -> str:
     return page.split('<section id="activity"', 1)[1].split("</section>", 1)[0]
 
 
+def test_a_move_whose_name_is_not_the_readers_to_know_is_not_named_with_empty_quotes(hub, monkeypatch):
+    ref, _ = _called_back(hub)
+    app, me, moves = App(hub, dev=False), M(hub, "amara"), hub.record_activity(M(hub, "amara"), ref)
+    named = [m for m in moves if m.get("ran")][-1]
+    monkeypatch.setattr(app, "activity_of", lambda *_: [{**named, "after_person": True}, {**named, "after_person": False}])
+    assert "After “Call the customer”" in app._activity_html(me, ref, "") and "Then, “Call the customer”" in app._activity_html(me, ref, "")
+    monkeypatch.setattr(app, "activity_of", lambda *_: [{**named, "label": "", "after_person": True}, {**named, "label": "", "after_person": False}])
+    said = app._activity_html(me, ref, "")
+    assert ">After its last move</h3>" in said and ">Then</h4>" in said and "“”" not in said
+
+
 def test_a_closed_result_shows_what_its_last_move_set_going_and_the_follow_up_as_it_is_now(
         hub, server):
     """The block in the work section: after "Call the customer", every automation on that edge with its outcome and
