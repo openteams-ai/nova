@@ -87,6 +87,11 @@ color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--b
 @media (hover:none){.otree .ot-add{opacity:1}}
 @media (max-width:640px){
   .ot-bar{padding-left:12px}.otree .ot-top{padding:4px}
+  /* a title in the outline on a phone, as in the column below */
+  .otree .ot-title{-webkit-line-clamp:3}
+  .otree .ot-list .ot-list .ot-list>.ot-node>details>ul.ot-list,
+  .otree .ot-list .ot-list .ot-list .ot-list .ot-node>details>ul.ot-list{margin-left:1px;padding-left:2px}
+  .otree .ot-list .ot-list .ot-list .ot-name .key{display:none}
   .ot-name{padding:3px 2px}
 }
 /* ---- the column beside a record: the same tree, narrower (nova/web/records_pages.py navigator) */
@@ -103,9 +108,15 @@ color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--b
 .ot-nav .ot-top{padding:0}
 .ot-nav .ot-top>.ot-node+.ot-node{margin-top:0}
 .subnav .ot-nav a.ot-name{color:var(--fg);padding:3px 4px}
-/* a column too narrow for a title and its key gives the room to the title (the tooltip keeps the key) */
+/* a column too narrow for a title and its key gives the room to the title (the tooltip keeps the key): at its usual width, and deep
+   in a wider one. From the fourth level on the indent is a third of what it is above, and a title may take three lines, so one of
+   forty letters is read whole at the seventh level as at the first */
 .otree.ot-nav{container-type:inline-size}
-@container (max-width:280px){.ot-nav .ot-name .key{display:none}}
+.ot-nav .ot-title{-webkit-line-clamp:3}
+.ot-nav .ot-list .ot-list .ot-list>.ot-node>details>ul.ot-list,
+.ot-nav .ot-list .ot-list .ot-list .ot-list .ot-node>details>ul.ot-list{margin-left:1px;padding-left:2px}
+.ot-nav .ot-list .ot-list .ot-list .ot-list .ot-name .key{display:none}
+@container (max-width:360px){.ot-nav .ot-name .key{display:none}}
 /* narrower still, the title comes before the buttons that move a row: with the pointer only the "+" shows (the row is still
    dragged, and moved from its own page); the keyboard, and a selection under way, still show them */
 @container (max-width:240px){
