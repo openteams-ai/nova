@@ -198,6 +198,10 @@ CREDENTIAL_COLLECTIONS = frozenset({"tokens", "passphrases", "setup_codes", "ses
                                     "portal_codes", "portal_sessions", "portal_counts", "portal_submits"})
 
 
+# What no seed carries, for it is this server's and not the organization's: when each agent's worker was last seen here.
+SERVER_COLLECTIONS = frozenset({"agent_workers"})
+
+
 def without_credentials(name: str, doc: dict) -> dict | None:
     """``doc`` of the collection ``name`` as it may leave in a download, or None: not at all. A member loses the hash
     of their Tapas identity (it is kept again at their next MCP call), a sign-in message its code."""
@@ -216,13 +220,16 @@ def without_credentials(name: str, doc: dict) -> dict | None:
 def _write(store, dest: Path, hdf5: bool, keep=None) -> dict:
     """The seed of ``store``'s hub written into ``dest``; returns its manifest. ``keep``: ``cli._dump_to``."""
     from .db import utcnow
+
+    def carried(name: str, doc: dict) -> dict | None:
+        return None if name in SERVER_COLLECTIONS else keep(name, doc) if keep else doc
     if hdf5:
         from . import seed_h5
         sink = seed_h5.Sink(dest)
     else:
         sink = cli._DirSink(dest)
     try:
-        dumped = cli._dump_to(store, sink, keep)
+        dumped = cli._dump_to(store, sink, carried)
         manifest = {"format": SEED_FORMAT, "core": CORE_CONTRACT, **_put_in_force(store), "saved_at": utcnow(),
                     "head": dumped["head"], "collections": dumped["collections"], "files": dumped["files"],
                     **({"left_out": "credentials"} if keep else {}),

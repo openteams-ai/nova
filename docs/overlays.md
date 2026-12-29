@@ -29,6 +29,7 @@ workflows/*.json   its own workflows, or a module's replaced by id (the organiza
 skills/*.json      what its agents know how to do, or a module's skill replaced by id
 blocks/*.json      its own blocks, or a module's replaced by id
 views/*.json       its own screens and dashboards, or a module's or the base's replaced by id
+prompts/*.json     its own ready-made prompts, or a module's replaced by id (docs/customizing.md, section 5)
 scripts/*.py       its own code: actions, guards and checks, stored-data upgrades (below)
 ```
 
@@ -107,7 +108,7 @@ approve; an agent read the text and was steered by it). To explain a definition,
 ```
 
 File names are the id and `.json`: `pack.json` (an overlay), `module.json`, `connector.json`, `base/base.json`,
-`types/<Id>.json`, `workflows/<id>.json`, `skills/<id>.json`, `blocks/<id>.json`, `views/<id>.json` and
+`types/<Id>.json`, `workflows/<id>.json`, `skills/<id>.json`, `blocks/<id>.json`, `views/<id>.json`, `prompts/<id>.json` and
 `extends/{types,views,workflows}/<id>.json`. The core's base types are `nova/base/*.json`.
 
 **What TOML's tables become.** The data is exactly what the TOML said; only the notation changes.
@@ -182,7 +183,7 @@ and `x.toml`, the load is refused with a message. `[practice]` written in an old
 both formats.
 
 **The JSON Schemas.** `nova schema export [--out docs/schema]` writes a JSON Schema of each kind of definition (type,
-workflow, view, skill, block, action (one written in Nova), pack for an overlay, module, connector, base) into `docs/schema/*.json`, with `remark`
+workflow, view, skill, block, prompt, action (one written in Nova), pack for an overlay, module, connector, base) into `docs/schema/*.json`, with `remark`
 allowed everywhere. Point an editor at one from the top of a definition: `"$schema": "../../docs/schema/type.json"`, with the
 path relative to the file.
 
@@ -838,7 +839,8 @@ same model listed twice for one agent is a problem in the pack.
 Or, for Claude only, a second policy owner approves the agent's profile with that model (see
 [customizing.md](customizing.md)), or a listing proposed under **Settings → Where data goes**: the approval is the
 organization's decision, and it lists the model for that agent beside the overlay's, as Anthropic in region `us` (the
-API does not say where it runs). The track records it
+API does not say where it runs). Under Settings the model is chosen from those the server's keys reach now, never typed; with
+none to choose the form says why (hosted models are off, there is no key, the provider did not answer). The track records it
 (`agent.hosted_listed`: the agent, the model, who asked and who approved; never a key). An overlay's own listing needs no
 such approval and is never lost.
 

@@ -11,12 +11,13 @@ the base organization (``base/``) and on the modules it ``requires``. It is a di
     skills/*.json      what agents know how to do: instructions and the shape of their answer
     blocks/*.json      reusable, parameterised steps: python code, injected prompts, external engine calls
     views/*.json       screens and dashboards (``nova/views.py``)
+    prompts/*.json     ready-made prompts a person's MCP client offers (``nova/prompts.py``)
     scripts/*.py       its own code (``nova/overlay_scripts.py``): actions, providers, stand-ins, guards, checks, ticks,
                        ``UPGRADES``, ``OUTSIDE`` and ``UNREAD`` (literal tables); ids start with
                        the overlay's name. It has no pack.py or lib/
 
 It gets the base organization's roles, views and skills and each required module's definitions, and replaces what it
-has itself: a type, workflow, skill, block or view by its id. An overlay builds on the base organization only, never
+has itself: a type, workflow, skill, block, view or prompt by its id. An overlay builds on the base organization only, never
 on another overlay. Two organizations on the same module can choose different modules.
 
 An overlay may also say a module's type's ``key``, ``label``, ``plural`` and ``summary`` (``[types.<TypeId>]``) without
@@ -29,7 +30,7 @@ A ``facts``, ``summarize`` or stand-in that takes an ``is_a`` argument is given 
 treats a record by its type's family rather than by its exact type. Each ``lib/<name>.py`` runs first, in name order,
 as a module of its own that sees ``pack`` (pack.py's module) and ``lib``; pack.py then runs. One hash covers pack.py
 and every lib file, and only the bytes that were hashed run (``code_sha256``). It adds roles, data classes, grants, events, types, workflows, blocks, skills
-and views to whatever organization it is installed in; its workflow, block and view ids start with ``<module id>-``.
+views and prompts to whatever organization it is installed in; its workflow, block, view and prompt ids start with ``<module id>-``.
 
 A **connector** (``connectors/<id>/connector.json``, ``nova/connectors.py``) comes from outside Nova (a code host, mail,
 chat) and attaches to the overlay (``connectors = ["<id>"]``, settings under ``[connectors.<id>]``) rather than sitting
@@ -56,7 +57,7 @@ import types
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import definitions, hooks, remarks
+from . import definitions, hooks, prompts, remarks
 from . import overlay_scripts
 from .fields import check_spec, normalize
 from .sign_in_groups import check_map
@@ -139,6 +140,7 @@ class Pack:
     block_sources: dict = field(default_factory=dict)
     type_sources: dict = field(default_factory=dict)
     view_sources: dict = field(default_factory=dict)
+    prompts: dict = field(default_factory=dict)      # prompts/*.json: id -> the prompt as read (``nova/prompts.py``)
     events: list = field(default_factory=list)
     version: str = "0"
     kind: str = "organization"           # or "module", or "connector" (``nova/connectors.py``)
@@ -1286,6 +1288,13 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     for p in [p for d in layers for p in definitions.files(d / "blocks")]:
         src = remarks.read(p)
         blocks[remarks.loads(src)["id"]] = src
+    ready = {}  # its ready-made prompts
+    for p in [p for d in layers for p in definitions.files(d / "prompts")]:
+        try:
+            one = prompts.parse(remarks.read(p))
+        except ValueError as exc:
+            raise ValueError(f"prompt {p.name}: {exc}") from None
+        ready[one["id"]] = one
     pack_id = doc["organization"].get("id") if kind != "organization" \
         else doc["organization"].get("kind", pack_dir.name)
     pack_id = pack_id or pack_dir.name
@@ -1319,7 +1328,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                 record_labels=doc.get("record_labels", {}), module=mod, subjects=_subjects(doc, kind),
                 block_sources=blocks, type_sources={k: v for d in layers for k, v in _sources(d / "types").items()},
                 view_sources={k: v for d in layers for k, v in _sources(d / "views").items()},
-                events=list(doc.get("events", [])), version=str(doc.get("version") or doc["organization"].get("version", "0")),
+                prompts=ready, events=list(doc.get("events", [])), version=str(doc.get("version") or doc["organization"].get("version", "0")),
                 kind=kind, module_sha256=mod_sha, digest=digest(pack_dir), byte_digest=byte_digest(pack_dir), requires=[r for r, _ in needs],
                 requires_version={r: v for r, v in needs if v},
                 extensions=_merged_ext(layers), portal=dict(doc.get("portal") or {}),
@@ -1347,7 +1356,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
             raise ValueError(f"module {pack_id}: replaces lists the ids of workflows an older version had and this one "
                              f"does not (each starts with {pack_id + '-'!r}), the work done another way")
         prefix = pack_id + "-"
-        for what, ids in (("workflow", workflows), ("block", blocks), ("view", pack.view_sources)):
+        for what, ids in (("workflow", workflows), ("block", blocks), ("view", pack.view_sources), ("prompt", ready)):
             bad = [i for i in ids if not i.startswith(prefix)]
             if bad:
                 raise ValueError(f"module {pack_id}: {what} ids start with {prefix!r}: {', '.join(bad)}")

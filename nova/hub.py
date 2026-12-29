@@ -63,6 +63,7 @@ from .tapas_people import TapasMixin
 from .handover import HandOverMixin
 from .retype import RetypeMixin
 from .agent_frames import NEVER_FROM_AN_OVERLAY, FramesMixin
+from .agent_workers import WorkersMixin
 from .policy import PolicyMixin
 from .groups import GROUPS_SEEN, GroupsMixin
 from .deletion import DeletionMixin
@@ -337,7 +338,8 @@ class _OutsideCalls:
 
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin,
-          RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin, DeletionMixin):
+          RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin, DeletionMixin,
+          WorkersMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None):
@@ -1561,7 +1563,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _upgrade_pack_in(self, actor, target: OverlayTarget, cfg, before, new_grants, old_grants, new_roles, new_classes,
                          held, alone: dict | None = None, handed: handover.HandOver | None = None) -> dict:
         p = target.pack
-        with self.db:
+        with self._definitions_change():
             previous = self.db.get_setting(overlay_store.IN_FORCE)
             files = overlay_store.keep(self.db, target.folder, target.files, p.version, actor["id"])
             self.db.set_setting(overlay_store.IN_FORCE, files)
@@ -1779,9 +1781,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                             "batches": n, **so_far})
                     out.append({"upgrade": uid, **so_far})
                     return "done"
+
+                def apart():  # its transaction may be run again: each try has its own, and the reset below comes after the commit
+                    with self._definitions_apart():
+                        return batch()
                 self._upgrading = True
                 try:
-                    step = self.db.atomic(batch)
+                    step = self.db.atomic(apart)
                 finally:
                     self._upgrading = False
                     self.upgrade_state = {}
@@ -2875,7 +2881,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._subjects()
         p = self.pack
         installer = {"id": f"pack:{p.id}", "kind": "installer"}
-        with self.db:
+        with self._definitions_change():
             self.db.set_setting("pack", str(source))  # where the overlay came from
             kept = overlay_store.keep(self.db, folder, files, p.version, installer["id"])
             self.db.set_setting(overlay_store.IN_FORCE, kept)
@@ -3106,7 +3112,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except (FileNotFoundError, ValueError) as exc:
             raise Invalid(str(exc)) from None
         try:
-            with self.db:
+            with self._definitions_change():
                 self.db.set_setting("connectors", [*(self.db.get_setting("connectors", []) or []), cid])
                 root = self.track.append(actor, "connector.installed", f"connector:{cid}",
                                          data={"connector": cid, "version": new.version,
@@ -3172,7 +3178,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(str(exc)) from None
         proposed, added, remarked = [], [], []
         try:
-            with self.db:
+            with self._definitions_change():
                 root = self.track.append(actor, "connector.upgraded", f"connector:{cid}",
                                          data={"connector": cid, "version": new.version,
                                                "pack_py_sha256": new.module_sha256, "digest": new.digest,
@@ -3306,7 +3312,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         extra = self._require_code_review(actor, m, None, alone)
         m = self._load_reviewed(m, self.pack.left_out)
         try:
-            with self.db:
+            with self._definitions_change():
                 reach = self._put_module_in(actor, m, offered, extra)
         except Exception:
             packmod.remove_module(self.pack, m)
@@ -3789,7 +3795,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(str(exc)) from None
         proposed = []
         try:
-            with self.db:
+            with self._definitions_change():
                 self._settle_approval(f"module:{new.id}")
                 root = self.track.append(actor, "module.upgraded", f"module:{new.id}",
                                          data={"module": new.id, "version": new.version,
@@ -4032,7 +4038,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.sync_modules()
         m, owned, resting = self._check_removable(name)
         reason = req.get("reason", "")
-        with self.db:
+        with self._definitions_change():
             self.db.del_setting(f"module_removal:{name}")
             self._settle_approval(f"module-removal:{name}")
             root = self.track.append(actor, "module.removed", f"module:{name}",
@@ -5075,9 +5081,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         take-over or an acknowledgement. An agent the pack lets comment (``web_comments``) may also answer a mention
         (``/api/mentions/<id>/reply``; the hub checks it is its own, and open) or read the record the mention is on
         (``/api/mentions/<id>/sources``; ``Mentions.read_tool`` makes the same web checks itself) and acknowledge its own open mention
-        notice (``/api/items/<id>/ack``; checked here, and again by the bottom guard)."""
+        notice (``/api/items/<id>/ack``; checked here, and again by the bottom guard). Any of them says that its own worker is
+        running (``/api/me/alive``), which writes nothing of the organization's."""
         if not (self.is_web_agent(member) and method == "POST"):
             return False
+        if path == "/api/me/alive":
+            return True
         if self.WEB_ROUTES.fullmatch(path) is not None:
             return True
         if not self.web_comments(member):
@@ -12204,7 +12213,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 and actor.get("status") == "active" and self.is_policy_owner(actor)
                 and remarks.same_meaning(row["source"], written)
                 and not self.db[table].exists({col: did, "status": "proposed"})):
-            with self.db:
+            with self._definitions_change():
                 version = self._remarked(actor, kind, did, written, (note or "Remarks and layout only")[:200], row, None)
             return {f"{kind}_id": did, "version": version, "remarked": True}
         return self._propose(kind, actor, did, source, note, module, extra, tell=True, based_on=based_on)
@@ -12784,7 +12793,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("the workflow no longer validates", exc.problems) from None
         meaning = meaning or f"I approve version {version} of the {wf.title} workflow"
         self._check_hand_over(wf, self._workflow_in_force(wid))
-        with self.db:
+        with self._definitions_change():
             unread = web_access.unread_in(wf, self.pack)
             self._activate("workflow", actor, wid, version, row, meaning,
                            extra={"unread": unread} if unread else None)
@@ -12868,7 +12877,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("the block no longer validates", exc.problems) from None
         what = {"python": "its Python code", "prompt": "its prompt", "external": f"its call to {b.engine}"}[b.runtime]
         meaning = meaning or f"I approve version {version} of the {b.title} block, including {what}"
-        with self.db:
+        with self._definitions_change():
             self._activate("block", actor, bid, version, row, meaning,
                            extra={"runtime": b.runtime, "code_sha256": b.code_sha256} if b.code else {"runtime": b.runtime})
         return {"block_id": bid, "version": version}
@@ -12953,7 +12962,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if meaning.strip():
             said += f". My note: {meaning.strip()}"
         held = self._workflows_broken_by("action", aid)  # what is already wrong with them: not this change's to answer for
-        with self.db:
+        with self._definitions_change():
             self._activate("action", actor, aid, version, row, said,
                            extra={"code_sha256": a.code_sha256, "writes": a.declared_writes(), "flows": flows})
             if broken := [p for p in self._workflows_broken_by("action", aid) if p not in held]:

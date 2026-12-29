@@ -677,7 +677,12 @@ managers", "Ask an analyst to call the client"):
   strip (`nova/web/history_band.py`); a type with no lifecycle has none. The form above the table filters by who (a
   member's name finds every row that names them: what they did, wrote with others or set going), what, and the days (in
   the organization's time zone) and reverses the order, all on the server and in the address; it is paged by fifty saves,
-  with Newer and Older.
+  with Newer and Older. On top of the table is a row for each piece of work going on now: since when, the agent (or the
+  automation) that has it, the turning icon with "Queued" or "Working on it", and what the work is. It has changed nothing
+  yet, so it is there whatever the order, the page and the filters, is not in the count and is not in the export; work that
+  waits for a person is not one, and a reader who may not see the work gets no row. While there is one, the table fetches
+  itself again (`GET /records/<Type>/<id>/changes`, with the page's filters, answered `304` until something changes; a
+  Refresh link without JavaScript), so the row goes and the change the work made comes without a reload.
   **By stage** (one click away, `?tab=history&hv=stages`) is the record's whole journey, nested (`Hub.record_journey`, `nova/journey.py`). Across
   the top are the stages it has been in, in order: a stop its own workflow keeps is one, but another workflow's
   stop is where that run is, not the record (a record another workflow has filed elsewhere is still where it was),
@@ -688,7 +693,8 @@ managers", "Ask an analyst to call the client"):
   automation: the legend's marks); and each move out of it (the edge's label, or the type's own words for a move
   made by hand, then the state it went to; a label that is that state's own word is said once, as the state) with
   its automations nested under it. On the rail, each stage carries the mark of whoever put the
-  record there. Open work says who it now waits on, and who passed it up or gave it back, and why. A move by hand
+  record there. Open work says who it now waits on, and who passed it up or gave it back, and why; work in an agent's queue
+  or under way has the turning icon. A move by hand
   that the workflow then followed carries what followed ("Then, by automation"). Automations of the taken edge that were not needed, and work
   not needed in a stage, each fold to one line (the ways out not taken are not listed); nothing is listed of a state the record never reached. A move that
   did not go through stays in the stage it was tried from, with what went wrong and each retry. The section
@@ -1918,7 +1924,7 @@ run that finishes late before the tick sees it is marked too). Schedules: `hourl
 
 ## Blocks: reusable, parameterised work
 
-A block is work the organization builds once (on **Blocks** in the sidebar) and uses in any workflow. Work or an edge
+A block is work the organization builds once (on **Blocks**, under Settings) and uses in any workflow. Work or an edge
 automation names it with `block` and fills its inputs with `params`; the block's outputs become its output, so later
 work reads `<id>.<output>` as usual.
 

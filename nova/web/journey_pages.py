@@ -14,6 +14,7 @@ from __future__ import annotations
 import html
 
 from ..hub import Invalid
+from .holder import SPIN, agent_work_mark
 
 e = html.escape
 
@@ -52,20 +53,26 @@ class JourneyPages:
         """The History section alone, for the page's script to fetch while it is live: read as the page is, with an
         ETag that changes only when the journey could have (``Hub.record_journey_token``), so a page that asks again
         and again is answered 304 without anything being built."""
-        from .server import Rendered
-        me, hub = req["me"], self.hub
-        ref = f"{rtype}/{rid}"
-        rt = hub.record_type(rtype)
-        if not rt or rtype in hub.member_types():
-            raise Invalid(f"there is no record type {rtype}")
-        hub.read_record(me, ref)  # refuses as the page does
-        tag = '"' + hub.record_journey_token(me, ref) + '"'
-        asked = (req["headers"].get("if-none-match") or "").strip()
-        if asked and tag in [t.strip().removeprefix("W/") for t in asked.split(",")]:
-            raise Rendered(304, "", headers={"ETag": tag})
+        me, ref = req["me"], f"{rtype}/{rid}"
+        rt, tag = self._alone(req, ref, lambda: self.hub.record_journey_token(me, ref))
         url = e(self.record_href(ref)) if rt.part_of else f"/records/{e(rtype)}/{e(rid)}"
         body = self._journey_html(me, rt, ref, url)
         return ({"Content-Type": "text/html; charset=utf-8", "ETag": tag}, body.encode())
+
+    def _alone(self, req, ref: str, token):
+        """What a section of a record's page asked for alone begins with: refused as the page is, and answered 304 when the
+        asker already has it as it is (``token()``). The record's type, and the ETag to answer with."""
+        from .server import Rendered
+        rtype = ref.partition("/")[0]
+        rt = self.hub.record_type(rtype)
+        if not rt or rtype in self.hub.member_types():
+            raise Invalid(f"there is no record type {rtype}")
+        self.hub.read_record(req["me"], ref)  # refuses as the page does
+        tag = '"' + token() + '"'
+        asked = (req["headers"].get("if-none-match") or "").strip()
+        if asked and tag in [t.strip().removeprefix("W/") for t in asked.split(",")]:
+            raise Rendered(304, "", headers={"ETag": tag})
+        return rt, tag
 
     # ------------------------------------------------------------------------------------------ the section
     def _journey_html(self, me, rt, ref: str, url: str) -> str:
@@ -251,7 +258,7 @@ class JourneyPages:
                     f'{said}{why}{at(ln["at"])}</li>')
         return self._work_html(ln, day)
 
-    SPIN = '<span class="jr-spin" aria-hidden="true"></span> '  # turning while something is being done right now
+    SPIN = SPIN
 
     def _work_html(self, ln: dict, day=None) -> str:
         status, what, by = ln["status"], ln["what"], ln.get("by")
@@ -283,18 +290,20 @@ class JourneyPages:
             if ln.get("error"):
                 said += f' <span class="muted small">{e(str(ln["error"])[:200])}</span>'
         elif status in ("queued", "running"):
-            said = (self.SPIN if status == "running" else "") + self.STEP_WORDS[status]
+            said = agent_work_mark(status, self.STEP_WORDS[status])
         elif status == "open":
             # who it is waiting for: the one it is assigned to, else whoever of the role takes it
             to = ln.get("assigned")
             said = "to do" + (f', for {e(to["name"])}' if to else f', for the {e(ln["for"])}' if ln.get("for") else "")
             said += "" if to else ", no one has taken it"
             if ln.get("people") or ln.get("unseen"):  # once per person: who each piece is with, and how many are left
-                said = f'to do, for {self._people_said(ln)}'
+                said = (self.SPIN if ln.get("going") else "") + f'to do, for {self._people_said(ln)}'
+            elif ln.get("going"):  # in an agent's queue: it takes the work by itself
+                said = agent_work_mark("queued", f'{self.STEP_WORDS["queued"]}, for {self._names(ln["going"]["by"])}')
         elif status == "taken":
             said = self.SPIN + "being worked on" if cls == "agent" else "to do, taken"
             if ln.get("people") or ln.get("unseen"):
-                said = f'to do, taken by {self._people_said(ln)}'
+                said = (self.SPIN if ln.get("going") else "") + f'to do, taken by {self._people_said(ln)}'
         elif status == "held":
             said = "waiting for approval"
         elif status == "withdrawn":
@@ -311,7 +320,7 @@ class JourneyPages:
         tail = f'{took}' if status == "done" else ""
         when = ln.get("done_at") or ln.get("at")
         at = f' <span class="jr-at muted small">{self._clock(when, day)}{e(tail)}</span>' if when else ""
-        going = " jr-going" if status in ("queued", "running", "taken") and cls != "person" else ""
+        going = " jr-going" if ln.get("going") or status in ("queued", "running", "taken") and cls != "person" else ""
         passed, p = "", ln.get("passed")
         if p and not p["up"]:  # someone who gave it back, said under the work it left open (passed up: its own line)
             why = f': “{e(p["note"][:300])}”' if p.get("note") else ""

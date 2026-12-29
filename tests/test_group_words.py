@@ -1,6 +1,6 @@
 """Say "group", not "role": the words people read, and the few places the walk of the access pages found that said
 something false or nothing at all (the transition dialog, the Team page's reasons, the CLI, a refusal, an approval's
-confirmation, the settings ribbon). The boatyard (una and finn own policy; bo and mel do not) is the organization, and
+confirmation, the settings' sidebar). The boatyard (una and finn own policy; bo and mel do not) is the organization, and
 the test-only field station (tests/packs/station) for the pages of document control its walk visited."""
 
 import html
@@ -179,15 +179,15 @@ def test_approving_a_group_change_on_the_team_page_says_so(yard):  # noqa: F811
     assert "Approved. The change to their groups is in force." in _text(_get(hub, "finn", headers["Location"])[2])
 
 
-# ---------------------------------------------------------------------------------------------- the settings ribbon, the report
+# ---------------------------------------------------------------------------------------------- the settings' sidebar, the report
 def _lit(page: bytes) -> list[str]:
-    """The ribbon links lit as the current page."""
-    return re.findall(r'<a class="rib on" href="([^"]+)"', page.decode())
+    """The sidebar's links lit as the current page."""
+    return re.findall(r'<a class="nav on" href="([^"]+)"', page.decode())
 
 
-def test_overview_is_lit_on_its_own_page_only(yard):  # noqa: F811
+def test_organization_is_lit_on_its_own_page_only(yard):  # noqa: F811
     hub, _ = yard
-    assert _lit(_get(hub, "una", "/settings")[2]) == ["/settings"]
+    assert _lit(_get(hub, "una", "/settings")[2]) == _lit(_get(hub, "una", "/settings/organization")[2]) == ["/settings"]
     assert _lit(_get(hub, "una", "/settings/access")[2]) == ["/settings/access"]
     code, _, page = _get(hub, "mel", "/settings/access")          # not hers to read: a clean refusal that lights nothing
     assert code == 403 and _lit(page) == []
@@ -197,9 +197,10 @@ def test_overview_is_lit_on_its_own_page_only(yard):  # noqa: F811
 
 def test_the_access_report_is_described_as_the_report_of_who_looked_at_a_file(yard):  # noqa: F811
     hub, _ = yard
-    page = _text(_get(hub, "una", "/settings")[2])
-    assert "who opened, changed or exported a file, and when" in page and "who may read and write what" not in page
-    assert "Who may do what" in page
+    page = _get(hub, "una", "/settings")[2].decode()
+    said = dict(re.findall(r'<a class="nav" href="([^"]+)" title="([^"]+)"', page))   # each setting says what it holds
+    assert said["/access"] == "who opened, changed or exported a file, and when" and "who may read and write what" not in page
+    assert "Who may do what" in _text(page.encode()) and "" not in said.values()
 
 
 # ---------------------------------------------------------------------------------------------- refusals name groups
