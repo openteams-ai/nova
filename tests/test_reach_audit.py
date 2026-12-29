@@ -165,6 +165,11 @@ FUNCTIONS = {
     ("nova/web/revision_pages.py", "drop_offer"): "whether the record is a revision that may be dropped, for the page of it that ``read_record`` "
                                                   "opened; a button or why there is none, nothing of the record",
     ("nova/web/server.py", "_subject_words"): "the key alone of a record a power put in force, for the policy owners' list of what was approved alone",
+    ("nova/agent_reads.py", "of"): "which rows of a file an agent is given, for a module to say from the record as it is stored: whoever hands out the "
+                                   "file's words asked reach first (a source's readable, a mention's read_record, a step's own record, read_file), and "
+                                   "the answer only takes from them",
+    ("nova/mentions.py", "_given_in_part"): "whether the file an agent was mentioned in is one it is given only in part, asked once its reach is "
+                                            "(``context``, ``read_tool``); the answer is one fixed sentence or none",
     ("nova/sources.py", "_record"): "the hub's own reading of a source's record, used only to resolve what a "
                                     "workflow step's sources name: what comes of it reaches a person or a model "
                                     "only through readable (the type, kept_from reach and directive, the redacted "
