@@ -32,6 +32,7 @@ Arguments are data: checked against the tool's schema and handed to the hub. Not
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
@@ -581,12 +582,13 @@ def tools(hub, sid: str, member: dict) -> list[dict]:
     """The tools this member sees on this server, generated from the definitions in force. Each carries ``_call``
     (what it does), stripped before it is listed. An agent with internet access (``nova/web_access.py``) is shown the
     tools that read, and no other: it writes nothing in Nova, and what it reads from the web must not be given one."""
-    member = acting.held(hub, member)
-    out = _tools(hub, sid, member)
-    if hub.is_answer_only(member):
-        out = [t for t in out if t["_call"][0] in web_access.READ_CALLS]
-    several = mcp_several.tool(out, _obj) if member.get("kind") == "person" else None  # a plan a person agreed to
-    return [*out, several] if several else out
+    with hub.db.reads_once(cached_only=True):   # who may do what is asked of each type: read once for them all
+        member = acting.held(hub, member)
+        out = _tools(hub, sid, member)
+        if hub.is_answer_only(member):
+            out = [t for t in out if t["_call"][0] in web_access.READ_CALLS]
+        several = mcp_several.tool(out, _obj) if member.get("kind") == "person" else None  # a plan a person agreed to
+        return [*out, several] if several else out
 
 
 def _tools(hub, sid: str, member: dict) -> list[dict]:
@@ -974,7 +976,10 @@ def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dic
                 raise Invalid("the arguments have problems", problems)
             out = mcp_several.run(hub, member, args["changes"], list(mine.values()), one)
         else:
-            out = _answer(hub, sid, member, tool, args, seq, f"{how} {sid}/{name}")
+            # one that only reads asks who may do what once, as a page does; one that writes asks the database each time
+            once = hub.db.reads_once(cached_only=True) if tool["annotations"]["readOnlyHint"] else contextlib.nullcontext()
+            with once:
+                out = _answer(hub, sid, member, tool, args, seq, f"{how} {sid}/{name}")
         failed = bool(out.pop("_error", False))  # a call the hub answered in words that it could not do
         text = out.pop("_text", None) or json.dumps(out, default=str)[:400]
         return seq, {"content": [{"type": "text", "text": text}], "structuredContent": out, "isError": failed}

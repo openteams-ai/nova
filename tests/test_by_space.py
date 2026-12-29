@@ -469,6 +469,26 @@ def test_a_list_asks_the_database_no_more_with_more_specifications_or_more_rows(
     assert asks() == few
 
 
+def test_a_tool_that_reads_asks_the_database_no_more_with_more_specifications(two, database):
+    h, yard, shed = two
+    first = quote(h, "jo", shed, "The first")
+    key = h.records.read(*first.split("/"))["meta"]["key"]
+
+    def asks() -> list[int]:
+        out = []
+        for sid, name, args in (("organization", "search_quote", {"text": "first"}), ("organization", "read_quote", {"id": first}), ("core", "find_by_key", {"key": key})):
+            for _ in range(2):
+                database.clear()
+                assert not (got := mcp.call_tool(h, sid, M(h, "jo"), name, args))["isError"], got
+            out.append(len(database))
+        return out
+    few = asks()
+    assert all(few)
+    for n, groups in enumerate((["workshop-manager"], DESK, ["workshop-billing"])):
+        space(h, f"Shed {n}", specification(h, f"Another {n}", Quote=all_of(groups)))
+    assert asks() == few
+
+
 def test_a_space_is_made_and_opened_also_while_standard_cannot_be_made(places, monkeypatch):  # noqa: F811
     """It goes by the access lists until Standard is there, and by Standard from then on."""
     h, at = places
