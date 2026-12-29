@@ -1465,9 +1465,9 @@ function inSight(col, on, over = 0) {
   if (a.top < s.top + over || a.bottom > s.bottom) col.scrollTop += a.top - s.top - (s.height - a.height) / 2;
 }
 window.NovaInSight = inSight;
-function litInSight() {
+function litInSight() {   // (the panel of the spaces stays as far down as it was: outline_assets.py, keeping)
   const side = document.getElementById("side");
-  if (side) inSight(side, side.querySelector("a.nav.on"));
+  if (side && !side.querySelector(".ot-panel")) inSight(side, side.querySelector("a.nav.on"));
 }
 litInSight();
 // The narrow-screen menu: a real button, so it is reachable and announced.

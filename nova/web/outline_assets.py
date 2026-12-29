@@ -300,7 +300,7 @@ OUTLINE_JS = r"""
       else if (ev.key === "ArrowUp") to = vis[i - 1];
       else if (ev.key === "Home") to = vis[0];
       else if (ev.key === "End") to = vis[vis.length - 1];
-      else if (ev.key === "ArrowRight" && d) { if (!d.open) d.open = true; else to = d.querySelector("ul a.ot-name"); }
+      else if (ev.key === "ArrowRight" && d) { if (!d.open) d.open = true; else to = d.querySelector(":scope > ul a.ot-name"); }
       else if (ev.key === "ArrowLeft") { if (d && d.open) d.open = false; else to = parentLink(a); }
       else return;
       ev.preventDefault();
