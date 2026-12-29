@@ -10,6 +10,7 @@ from conftest import M, off_the_list, tree_org
 from dmstree import doc, folder, ref, space
 from nova.limits import CHANGE, SEE
 from nova.web.server import App
+from test_portal_uploads_and_checklists import school, signed_in  # noqa: F401
 from test_record_head import KEYS, UNTIL, menu, site, top, visit_run, words  # noqa: F401
 from test_record_on_a_phone import FAINT, SMALL
 from test_limits import may_limit
@@ -322,3 +323,24 @@ def test_a_customers_file_says_beside_their_name_that_something_limits_it(hub):
     hub.lift_limit(jo, at, SEE)
     hub.set_limit(jo, at, CHANGE, ["jo"])
     assert "Changes are limited" in words(banner(own))
+
+
+def test_what_a_limit_takes_from_the_portal_is_told_before_it_is_set(school, monkeypatch):  # noqa: F811
+    """Whoever sees the record there, by name only to a reader who may open theirs, and that what they still send is not limited. Where it is their
+    own record: that they can send nothing more, unless the portal's member is let in, and then it is kept in that record, so limited too."""
+    _, who, _ = signed_in(school)
+    of = ref(school.create_record(M(school, "ruth"), "Enrolment", {"sailor": who, "season": "2027", "status": "open", "still_needed": ["A waiver"]}))
+    lead = school.roles_of("ruth")[0]
+    for tid in ("Sailor", "Enrolment"):
+        may_limit(school, tid, lead)
+    told = lambda at, *more, kind=SEE: words(part(ask(school, "POST", f"/records/{at}/limits", "ruth", only("member:ruth", *more, kind=kind))[2], "follows"))   # noqa: E731
+    stops, sends = "Booking and sending in the portal stops", "What they still send comes in as a record of its own, which is not limited."
+    assert f"They will no longer see it in the portal: Jo Hatfield. {sends}" in told(of) and stops not in told(of)
+    assert "portal" not in told(of, kind=CHANGE)
+    said = told(who)
+    assert "They will no longer see it in the portal: Jo Hatfield" in said and stops in said and sends not in said
+    said = told(who, *(f"group:{g}" for g in school.roles_of("sail-portal")))
+    assert "They will no longer see it" in said and stops not in said and sends not in said
+    assert school.limits_told(M(school, "ruth"), of).see is None   # nothing is saved yet
+    off_the_list(school, monkeypatch, {"Sailor"}, "ruth")
+    assert f"Somebody will no longer see it in the portal. {sends}" in told(of) and "Jo Hatfield" not in told(of)

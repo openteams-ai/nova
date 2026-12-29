@@ -11,7 +11,7 @@ import hashlib
 import html
 import json
 
-from .. import permission_lines, schema, specifications
+from .. import permission_lines, portal, schema, specifications
 from ..access_edit import EVERYONE
 from ..authz import IMPLIED
 from ..hub import Conflict, Denied, Invalid, NotFound, _and
@@ -282,6 +282,8 @@ class LimitPages:
                 rows.insert(0, f"<li>{KEPT[k]}</li>")
             if got.get("nobody"):   # first: it is what stops, where the rest goes on with somebody else
                 rows.insert(0, f'<li class="limit-warn"><b>Nobody left can do this work:</b> {self._limit_names(got["nobody"])}. It waits until somebody who takes it is on the limit.</li>')
+            if k == SEE and who[k] is not None:
+                rows += self._limit_portal(me, rec, who[k][1])
             for key, words in (("work", "Open work that goes back to its group"), ("records", "Open records that go to whoever has what they are kept in")):
                 if got.get(key):
                     rows.append(f"<li><b>{words}:</b> {self._limit_names(got[key])}</li>")
@@ -290,6 +292,21 @@ class LimitPages:
             follows.append(f'<h3>{"Who sees it" if k == SEE else "Who changes it"}, once saved</h3><ul class="plain">{"".join(rows)}</ul>')
         parts["follows"] = f'{"".join(follows)}<input type="hidden" name="told" value="{self._limit_mark(who)}">' if fine else ""
         return parts, fine
+
+    def _limit_portal(self, me: dict, rec: dict, groups) -> list[str]:
+        """What a limit on seeing takes from whoever signs in to the portal (``portal.shows``). What they see there goes, whoever is on it: by name
+        those whom the reader may open, else that there is somebody. What they send goes on, and is kept in no record that is limited: but where
+        it is their own that is, for it is sent as the portal's member, who is stopped then unless a group of theirs is on the limit."""
+        got, rows = portal.shows(self.hub, rec, me), []
+        if got.somebody:
+            on = "" if got.sends else ". What they still send comes in as a record of its own, which is not limited."
+            others = [schema.counted(got.others, "other person", "other people")] if got.others else []
+            rows.append(f"<li><b>They will no longer see it in the portal:</b> {self._limit_names([*got.names, *others])}{on}</li>" if got.names else
+                        f"<li><b>Somebody will no longer see it in the portal.</b>{on[1:]}</li>")
+        if got.sends and not set(sends := self.hub.roles_of(portal.config(self.hub.pack)["member"])) & set(groups):
+            rows.append(f"<li><b>Booking and sending in the portal stops</b> for whoever this is about, unless {'one of ' if sends[1:] else ''}the "
+                        f"{e(self._limit_named(sends))} may see it too.</li>")
+        return rows
 
     @staticmethod
     def _limit_names(names: list[str]) -> str:
