@@ -1,7 +1,7 @@
 """Views and dashboards: screens an organization or a module defines as data, under change control (a definition of kind
 "view"). A view is a JSON file (``views/<id>.json``): ``id``, ``title``, ``summary``, ``nav`` (show it in the sidebar),
-``roles`` (who sees it and may open it; empty: everyone; a policy owner always may; records still need read access) and
-``widget``, a list of widgets::
+``roles`` (the groups that may see it: with the policy owners they are the limit its record gets, ``nova/view_records.py``; left out: everyone, or for one
+that is there already whoever may now; records still need read access) and ``widget``, a list of widgets::
 
     {
       "id": "results-today",
@@ -283,6 +283,7 @@ COLUMNS = 12          # the grid's columns
 MAX_ROWS = 200        # how far down a widget may sit
 MAX_HEIGHT = 24       # rows one widget may span
 HREF = re.compile(r"(/(?!/)[^\s\"'<>]*|https://[^\s\"'<>]+)")  # a page of the hub, or a secure address elsewhere
+VIEW_PAGE = re.compile(r"/views/([a-z][a-z0-9-]*)(?:[/?#].*)?")   # and of those, a view's
 
 # What each kind of widget shows and which keys it uses: the editor's palette and side panel are built from this.
 KINDS = {
@@ -2201,6 +2202,14 @@ def shows_nothing(hub, member: dict, view: View) -> bool:
         pictures.is_there(hub, member, w["picture"], w["version"], view.space) for w in view.widgets)
 
 
+def _links(hub, member: dict, w: dict) -> dict:
+    """A widget of links, for the member: one to a view they may not open isn't there."""
+    to = {ln["href"]: hub.view(m.group(1)) for ln in w["links"] if (m := VIEW_PAGE.fullmatch(ln["href"]))}
+    mine = {v.id for v in hub.views_open_to(member, to.values())}
+    links = [ln for ln in w["links"] if to.get(ln["href"]) is None or to[ln["href"]].id in mine]
+    return {**w, "links": links, "note": None, "total": len(links), "rows": [], "value": _value}
+
+
 def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[int, list[int]] | None = None,
             months: dict[int, date] | None = None) -> list[dict]:
     """Each widget computed for the member. A view of one record over a period is computed for ``ctx``
@@ -2214,14 +2223,14 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
         return [_picture(hub, member, w, view.space) if w["kind"] == "picture" else
                 {**w, "note": f"it is of one {label}: open it from that {label}'s page", "total": 0, "rows": [],
                  "value": _value} if w["kind"] != "links" else
-                {**w, "note": None, "total": len(w["links"]), "rows": [], "value": _value} for w in view.widgets]
+                _links(hub, member, w) for w in view.widgets]
     out = []
     for n, w in enumerate(view.widgets, 1):
         w = _labelled(hub, _with_quick(w, n, quick))
         if w["kind"] == "calendar":
             w = {**w, "place": n, "first": (months or {}).get(n) or hub.engine.now().date().replace(day=1)}
         if w["kind"] == "links":
-            out.append({**w, "note": None, "total": len(w["links"]), "rows": [], "value": _value})
+            out.append(_links(hub, member, w))
             continue
         if w["kind"] == "picture":
             out.append(_picture(hub, member, w, view.space))

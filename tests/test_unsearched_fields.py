@@ -142,6 +142,7 @@ def test_a_type_under_one_that_says_it_keeps_it_so():
 
 
 # ---------------------------------------------------------------------- views
+pytestmark = pytest.mark.usefixtures("at_a_page")   # who sets a limit does it on a page
 PLANNED = {"id": "planned", "title": "Harbour walk", "summary": "What the crew does on a quiet morning", "remark": "Ask the tidekeeper", "roles": ["yard-lead"],
            "widget": [{"kind": "table", "title": "Unticked", "type": "Checklist", "columns": ["name", "note"], "sort": "name"}]}
 

@@ -81,17 +81,17 @@ class SettingsPages:
         does not give a person says neither its names nor how many there are."""
         _, kind = self.SETTINGS_HELD.get(setting, ("", None))
         if kind:   # every member reads the definitions the organization runs
-            return self._held_definitions(kind, setting)
+            return self._held_definitions(me, kind, setting)
         return self._held_team(me) if setting == "/team" else self._held_modules(me) if setting == "/modules" else []
 
-    def _held_definitions(self, kind: str, page: str) -> list[Held]:
+    def _held_definitions(self, me, kind: str, page: str) -> list[Held]:
         """A kind's definitions with a version in force or proposed, each named as its own page and the lists of them name it."""
         hub = self.hub
         if kind == "view":   # records (nova/view_records.py): the whole organization's, and those that waited when they became records
             waits = Counter(w["view_id"] for w in hub.waiting_view_changes())
             waits.update(r["id"] for r in hub.leave_out_requests() if r["kind"] == "view")
-            return self._by_name([Held(v.title if v else vid, f"{page}/{vid}", waits=waits[vid]) for vid in dict.fromkeys([*hub._def_ids("view"), *waits])
-                                  for v in [hub.view(vid)]])
+            return self._by_name([Held(v.title if v else vid, f"{page}/{vid}", waits=waits[vid])
+                                  for vid in hub.view_ids_in_sight(me, dict.fromkeys([*hub._def_ids("view"), *waits])) for v in [hub.view(vid)]])
         table, col = hub.KINDS[kind]
         rows, waits = {}, Counter()
         for r in hub.db[table].find({"status": {"$in": ["active", "proposed"]}}, sort=[("version", 1)],

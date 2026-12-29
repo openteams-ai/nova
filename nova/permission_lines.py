@@ -43,7 +43,7 @@ ACTS = ("view", "create", "edit", "move", "comment", "delete", "limit")
 LETS_IN = ACTS[:-1]   # whoever is on one of these lists may view too. Who may limit a record gets nothing else by it
 USUAL = "usual_permission_specification"   # the setting that says :func:`usual`
 AS_VIEW = "view"    # said of comments: whoever may view
-SPACES_LIMIT = "edit"   # who may limit a space, by Standard: whoever may edit it. Any other type's list has nobody on it until somebody is put there
+SPACES_LIMIT = "edit"   # who may limit a space or a view, by Standard: whoever may edit it. Any other type's list has nobody on it until somebody is put there
 NOBODY = "scheme:no lists"   # what holds for a type that is not named: no id of a scheme has a space in it, so nobody is ever on it
 MADE = "What the organization's record types and access lists say: nobody may do more, or less, than before"
 KEPT = "Kept in step with the organization's record types and access lists"
@@ -283,7 +283,7 @@ def others(hub) -> dict[str, dict[str, str]]:
 def relation_in(hub, act: str, lists: str, rtype: str) -> str:
     """Under which relation the authorizer has the list for ``act`` on records of the type ``rtype``, among ``lists`` (``scheme:<id>``): its own,
     or that of the list which the line names in a word. A line that says nothing of it, and the access lists, let whoever may view comment,
-    whoever may edit a space limit it, and nobody limit anything else."""
+    whoever may edit a space or a view limit it, and nobody limit anything else."""
     said = hub._worked_out(("lists said in a word",), lambda: {
         f"scheme:{sid}": {a: line[a] for a in ("comment", "limit") if a in line} for sid, (_, line) in named_lists(hub).items()})
     word = said.get(lists, {}).get(act, AS_VIEW if act == "comment" else SPACES_LIMIT if act == "limit" and limited_by_editors(hub, rtype) else act)
@@ -353,8 +353,9 @@ def line_for(named_: dict[str, str], rt) -> str:
 
 
 def limited_by_editors(hub, rtype: str) -> bool:
-    """Whether whoever may edit a record of the type may limit it, where nothing else is said: a space. Of any other, those on its Limit list may."""
-    return rtype in space_types(hub)
+    """Whether whoever may edit a record of the type may limit it, where nothing else is said: a space, and a view, whose editors have always said
+    which groups it is for (who edits one is its own answer: ``Hub.may_change_view``). Of any other, those on its Limit list may."""
+    return rtype in space_types(hub) or rtype == hub.view_type()
 
 
 def limit_said(hub, types) -> str:
@@ -368,7 +369,7 @@ def limit_said(hub, types) -> str:
 # ------------------------------------------------------------------------------------------------ Standard
 def standard(hub) -> list[dict]:
     """The lines of Standard as the types and the lists are now: one for each scheme, with the types that name it and no kind that would follow
-    the type above it anyway. Spaces have a line of their own: whoever may edit one may limit who is in it."""
+    the type above it anyway. Spaces, and views, have a line of their own: whoever may edit one may limit it."""
     types, groups = hub.record_types_for_reading(), {rel: {} for rel in LINE_RELATIONS.values()}
     for obj, rel, sub in hub.authz.read():
         if rel in groups and obj.startswith("scheme:") and sub.startswith("group:"):

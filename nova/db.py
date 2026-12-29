@@ -177,7 +177,7 @@ SHAPES = {
     # fields as those files say them; took: the text the record last took; content: what it said right after; added: rows of
     # other parts, {part: {field: [...]}}; aside: why it was put aside with its module; before: {version, of, wrote}, what an
     # upgrade to version ``of`` wrote and the version before; waiting: why it could not be written yet
-    "shipped_records": ('"Type/id"', "module version text took content added aside before waiting at"),
+    "shipped_records": ('"Type/id"', "module version text took content added aside before waiting limited at"),
     "records": ('"Type/id"', "type id key kn workflow assignee reporter number number_of subject scope scope_members scope_roles scope_closed view_in data "
                              # limits: who may see and who may change it, {see|change: {people groups by at why}}; limit: the nearest limit on
                              # seeing at or above it; limit_above: of a limited one, those above it (nova/limits.py)

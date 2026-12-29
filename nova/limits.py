@@ -449,10 +449,19 @@ class LimitsMixin:
             ref, now = self._to_limit(member, ref, kind, seen, writes=True)
             if not now:
                 raise Invalid("There is no such limit on it.")
+            self.take_limit_off(member, ref, kind, why)
+
+    def take_limit_off(self, actor: dict, ref: str, kind: str, why: str = "", *, cause: int | None = None) -> None:
+        """Take a limit off with its marks and its event, and ask nobody: what :meth:`write_limit` is to setting one. Nothing where there is none."""
+        with self.db:
+            now = ((self.db.records.get(ref) or {}).get("limits") or {}).get(kind)
+            if not now:
+                return
             self.db.records.update({"_id": ref}, {"$unset": {f"limits.{kind}": ""}})
             if kind == SEE:
                 mark(self, [ref])
-            self.track.append(member, "limit.lifted", ref, data={"kind": kind, "people": [], "groups": [], "was": _who(now), "why": _why(why)})
+                self._view_column(ref)
+            self.track.append(actor, "limit.lifted", ref, cause=cause, data={"kind": kind, "people": [], "groups": [], "was": _who(now), "why": _why(why)})
 
     def write_limit(self, actor: dict, ref: str, kind: str, people, groups, why: str = "", *, cause: int | None = None) -> Limit:
         """Write a limit on ``ref`` with its marks and its event, and ask nobody: for :meth:`set_limit`, which has, and for what decides by
@@ -474,6 +483,7 @@ class LimitsMixin:
             self.db.records.update({"_id": ref}, {"$set": {f"limits.{kind}": now}})
             if kind == SEE and not was:
                 mark(self, [ref])
+                self._view_column(ref)
             seq = self.track.append(actor, "limit.changed" if was else "limit.set", ref, cause=cause, data={
                 "kind": kind, **_who(now), **({"was": _who(was)} if was else {}), "why": now["why"]})
             if lost is None or lost:

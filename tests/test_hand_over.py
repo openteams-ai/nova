@@ -410,6 +410,16 @@ def test_a_view_the_organization_changed_or_that_names_an_old_name_says_the_new_
     assert h.is_gone(h.records.read("View", "north-desk-board")) and h.db.record_versions.exists({"type": "View", "id": "north-desk-board"})
 
 
+@pytest.mark.usefixtures("at_a_page")
+def test_a_view_that_was_limited_is_limited_to_the_same_people_under_its_new_name(tmp_path, modules_dir, state):
+    h = Hub(state)
+    h.set_limit(M(h, "lee"), "View/north-desk-board", "see", people=["lee"])
+    h, _ = hand_over(tmp_path, modules_dir, state)
+    assert h.view("desk-board").ref == "View/desk-board" and h._limited_to("View/desk-board") == (("lee",), ())
+    assert [h.view_refusal(M(h, who), h.view("desk-board")) for who in ("lee", "kai")] == [None, "there is no such view"]
+    assert h.verify()["ok"], h.verify()["problems"]
+
+
 def test_a_record_that_says_which_workflow_it_follows_says_the_new_name(tmp_path, modules_dir, state):
     h = Hub(state)
     ticket, _ = start(h)

@@ -85,8 +85,7 @@ class DashboardPages:
         types.append(self._any_type(types))
         flows = [{"id": w["workflow"].id, "title": w["workflow"].title} for w in hub.workflows()]
         roles = [{"id": r["id"], "name": r.get("name") or r["id"]} for r in hub.roles()]
-        pages = [{"label": v.title, "href": f"/views/{v.id}"} for v in
-                 (hub.view(i) for i in hub.view_ids()) if v]
+        pages = [{"label": v.title, "href": f"/views/{v.id}"} for v in hub.views_open_to(me, [hub.view(i) for i in hub.view_ids()])]
         pages += [{"label": t["plural"] or t["label"], "href": f"/records/{t['id']}"} for t in types if not t.get("kinds")]
         pages += [{"label": "Inbox", "href": "/"}, {"label": "Board", "href": "/board"},
                   {"label": "Start work", "href": "/start"}, {"label": "Runs", "href": "/runs"}]
@@ -191,7 +190,7 @@ class DashboardPages:
         for w, g in zip(doc["widget"], viewmod.placed(doc["widget"])):
             w["grid"] = g
         boot = json.dumps({"doc": doc, "spec": viewmod.editor_spec(), "catalog": self._dashboard_catalog(req["me"], space),
-                           "locked_id": bool(did), "problems": problems or []}, default=str).replace("</", "<\\/")
+                           "locked_id": bool(did), "asks_groups": now is None or not now.ref or bool(now.roles), "problems": problems or []}, default=str).replace("</", "<\\/")
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
                  + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         asked = f"&amp;space={e(urllib.parse.quote(space, safe=''))}" if space and not did else ""
@@ -200,7 +199,7 @@ class DashboardPages:
                  f'it lists what is kept there, at any depth, and is a tab of its page.</p>') if space else ""
         body = (
             f'<p class="muted">Place widgets on the grid and set each one up on the right. The preview uses the '
-            f'records and work you can see. Everyone who sees the view sees the change once it is saved.</p>{where}{probs}'
+            f'records and work you can see. Everyone who sees the view sees the change once it is saved.</p>{where}{self.view_for(req["me"], now)}{probs}'
             + f'<div id="dash-editor" class="dz" data-text="{text_link}"{f' data-space="{e(space)}"' if space else ""}>'
             '<div class="dz-bar">'
             '<div class="seg dz-mode" role="group" aria-label="Show"><button type="button" data-mode="canvas" '
@@ -222,7 +221,7 @@ class DashboardPages:
             '<input type="hidden" name="source">' + self.view_version_field(did)
             + (f'<input type="hidden" name="did" value="{e(did)}">' if did else f'<input type="hidden" name="space" value="{e(space)}">' if space else "")
             + f'<label>What changes and why<input name="note" value="{e(note)}"></label>'
-            '<div class="actions"><button class="primary">Save</button>'
+            f'<div class="actions"><button class="primary">Save</button>{self.view_and_me(problems)}'
             f'<a class="btn subtle" href="{text_link}">Edit as text instead</a></div></form></div>'
             f'<noscript><p>The canvas needs JavaScript. <a href="{text_link}">Edit the view as text.</a></p></noscript>'
             f'<script type="application/json" id="dz-boot">{boot}</script>')

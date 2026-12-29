@@ -13,7 +13,8 @@ import pytest
 from chrome_helper import chrome_tab
 from nova.web.server import App, make_handler
 from test_change_in_place_in_browser import sideways
-from test_view_records import spaces, workshop  # noqa: F401 - fixtures
+from test_shipped_records import modules  # noqa: F401 - a fixture
+from test_view_records import folder, hub, lists, spaces, workshop  # noqa: F401 - fixtures
 from test_workflow_editor_in_browser import Driven
 
 pytestmark = pytest.mark.integration   # it needs a browser
@@ -60,6 +61,26 @@ def test_a_view_is_made_from_the_space_s_page_and_is_a_tab_of_it(spaces, window)
         assert not d.run("!!document.querySelector(\".view-acts form[action$='/earlier']\")")
     assert [v.title for v in h.views_of_space(h.member("rana"), manual)] == ["List", "Board", "Calendar", "Kept here", "Documents of Manual"]
     assert json.loads(h.view("kept-here").source)["widget"][0]["type"] == "Document"
+
+
+def test_whoever_ticks_groups_they_are_not_in_puts_themselves_on_it_with_one_press(hub):  # noqa: F811
+    lists(hub, create=["yard-hand"], edit=["yard-hand"])
+    with opened(hub, "/define/views/new", (1280, 900), who="ada") as d:
+        d.until("document.querySelector('#dz-title') && window.PH")
+        d.click("#dz-title")
+        d.type("What the leads look at")
+        d.click('#dz-panel .dz-chips input[value="yard-lead"]')
+        d.click('#dz-palette [data-kind="table"]')
+        d.run(KIND.replace("Document", "Checklist"))
+        d.until("document.querySelector('#dz-canvas').textContent.includes('Before a launch')")
+        d.click("#dz-propose button.primary")
+        d.chrome.event("Page.loadEventFired")
+        d.until("document.querySelector('#dz-propose button[name=and_me]') && document.querySelector('#dz-title')")
+        assert "add yourself, or a group you are in" in d.run(MAIN) and hub.view("what-the-leads-look-at") is None
+        d.click("#dz-propose button[name=and_me]")
+        d.chrome.event("Page.loadEventFired")
+        assert d.run("location.pathname") == "/views/what-the-leads-look-at" and "Before a launch" in d.run(MAIN)
+    assert hub._limited_to("View/what-the-leads-look-at") == (("ada",), ("yard-lead",))
 
 
 def test_the_three_tabs_every_space_has_fit_a_phone(spaces):  # noqa: F811

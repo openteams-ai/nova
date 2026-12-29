@@ -732,9 +732,12 @@ class AccessEditMixin:
         start it and which of its exits they may take, and the organization's powers. Each is what the checker (``allowed``; ``may``) says. An exit
         with no list of its own is taken by the type's Move list (``via_work``); an automatic exit is taken by no one."""
         labels = self._review_labels()
-        types = [{"id": t, "label": labels[t], "scheme": rt.data_class, "scheme_name": self._class_label(rt.data_class),
-                  "can": {**{a: self.allowed(member, a, ("type", t)) for a in ACTIONS}, "limit": bool(self.may(member, "limit", t))}}
-                 for t, rt in self._types_for_review()]
+        types = []
+        for t, rt in self._types_for_review():
+            can = {a: self.allowed(member, a, ("type", t)) for a in ACTIONS}
+            # what is said of views is who changes those of the whole organization: whoever may edit a space limits the views of it besides
+            can["limit"] = bool(self.may(member, "limit", t)) and (can["edit"] or t != self.view_type())
+            types.append({"id": t, "label": labels[t], "scheme": rt.data_class, "scheme_name": self._class_label(rt.data_class), "can": can})
         flows = []
         for wf, edges in self._workflows_for_review():
             flows.append({"id": wf.id, "title": wf.title, "start": self.allowed(member, "start", ("workflow", wf.id)),

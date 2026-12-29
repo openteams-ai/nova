@@ -3,7 +3,7 @@
     "Core base type: a view, a page of widgets (``nova/views.py``) that a record holds (``nova/view_records.py``). Nova keeps one type under",
     "it in every organization, and the sidebar, a record's tabs and ``/views/<id>`` read its records.",
     "space: the space it belongs to: whoever may open that sees it, and whoever may edit that changes it. None: the whole organization's.",
-    "groups: whom it is for, of the whole organization's own; a plain list, asked in one place (``ViewRecordsMixin.view_refusal``).",
+    "Whom it is for, where that is not everyone, is no field of it: it is the record's limit on who may see it (``nova/limits.py``).",
     "widgets: the widgets, as the list a view's file has; every save checks them (``views.parse``).",
     "search: false on all but its name and summary: people look for a view by what it is called and what it is for, and what it is made",
     "of names types and fields that not everyone who may open the view may read."
@@ -42,14 +42,6 @@
       "label": "Tab on every",
       "type": "string",
       "help": "the record type each of whose records has this view as a tab",
-      "search": false
-    },
-    {
-      "name": "groups",
-      "label": "For the groups",
-      "type": "string",
-      "list": true,
-      "help": "empty for everyone",
       "search": false
     },
     {

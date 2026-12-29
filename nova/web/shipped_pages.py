@@ -56,6 +56,7 @@ class ShippedPages:
         body = (f'{err}<p>What would change if this took the text of version {e(offer["version"])} of {e(said)}.</p>'
                 '<p class="muted diff-key">Taken out: <del>like this</del>. Put in: <ins>like this</ins>.</p>'
                 + (diff or "<p class='muted'>The two say the same.</p>")
+                + (f'<p>It is for {e(hub.group_words(offer["for"]))}: with the text, that and the policy owners become who may see it.</p>' if offer["for"] else "")
                 + '<div class="filters">' + button("take", "Take the newer text", "primary", "Take the newer text? What was changed here stays in the history.")
                 + button("keep", "Keep ours", "secondary", "Keep it as it is here? This version is not offered again.")
                 + f'<a class="btn secondary" href="{e(href)}">Back</a></div>')

@@ -505,6 +505,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             try:  # one record for each group: made when the hub opens, for an organization that had none
                 self.keep_groups()
                 self.carry_views()   # and one for each view, from before views were records
+                self.limit_views()   # which groups each of them is for is its limit
                 self.upgrade_note = self.tell_of_making()   # and who made records by the Edit list and no longer does
             except Exception as exc:  # noqa: BLE001 - the hub still opens; the next start tries again
                 self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "organization.groups_failed",

@@ -21,6 +21,8 @@ from nova.web.view_pages import ViewPages
 from dmstree import in_force
 from test_view_records import get, own, page, post, spaces, workshop  # noqa: F401 - spaces, workshop: fixtures
 
+pytestmark = pytest.mark.usefixtures("at_a_page")   # who sets a limit does it on a page
+
 TABLE = {"kind": "table", "title": "Here", "type": "Document", "columns": ["title"]}
 
 
@@ -82,6 +84,30 @@ def test_what_a_view_of_a_space_can_t_hold_is_said(spaces, doc, why):  # noqa: F
     with pytest.raises(Invalid) as no:
         save(h, "rana", manual, **doc)
     assert why in " ".join(no.value.problems) and h.view("more") is None
+
+
+def test_a_tab_of_a_space_with_a_limit_is_there_for_whoever_is_on_it_alone(spaces):  # noqa: F811
+    h, manual, _ = spaces
+    rana, app = M(h, "rana"), App(h, dev=True)
+    save(h, "rana", manual)
+    first = h.views_of_space(rana, manual)[0]
+    h.save_view(rana, first.source, space=manual)   # the space's own in the place of its List
+    seen = lambda who: {v.id for v in h.views_of_space(M(h, who), manual)}   # noqa: E731
+    assert {"more", first.id} <= seen("rana") & seen("liam")
+    for vid in ("more", first.id):
+        h.set_limit(rana, h.view_ref(vid), "see", people=["rana"])
+    assert {"more", first.id} <= seen("rana") and not {"more", first.id} & seen("liam") and seen("liam")   # no other List in its place
+    assert get(app, "/views/more", "liam")[0] == 404 and "view-more" not in space_page(app, manual, "liam") and "view-more" in space_page(app, manual, "rana")
+
+
+def test_whoever_may_edit_the_space_limits_its_views_whatever_the_lists_say(spaces):  # noqa: F811
+    h, manual, _ = spaces
+    save(h, "rana", manual)
+    asked = h.propose_access(M(h, "rana"), ("scheme", "views"), {"edit": [M(h, "liam")["roles"][0]]})
+    h.approve_policy(M(h, "amara"), asked["kind"], asked["key"], asked["version"])
+    rana, liam = M(h, "rana"), M(h, "liam")
+    assert h.can(liam, "editor", "scheme:views") and not h.can(rana, "editor", "scheme:views")
+    assert h.may(rana, "limit", "View/more") and not h.may(liam, "limit", "View/more")
 
 
 # ------------------------------------------------------------------ made, changed, moved, copied, deleted

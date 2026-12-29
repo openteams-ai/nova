@@ -864,8 +864,8 @@ always whole.
 
 Words that were written before the limit was set stay as they were: a key in a comment, in History or in the text of a document.
 
-Who may limit records of a type is on the **Limit** list of its access. It starts empty, for everything but spaces: whoever may edit
-a space may limit it. A policy owner fills it in on the type's Access tab, and another policy owner approves that, as for the other lists; a permission
+Who may limit records of a type is on the **Limit** list of its access. It starts empty, for everything but spaces and views: whoever
+may edit one may limit it. A policy owner fills it in on the type's Access tab, and another policy owner approves that, as for the other lists; a permission
 specification says it in its Limit column, for the spaces that follow it. A person on the list also has to be able to open and change the record. Only a
 person sets, changes or lifts a limit, and they do it themselves, signed in on a page of Nova's: no agent, chat, tool, own action, workflow or import does,
 and no API token, also not their own. A limit has to name somebody who can sign in, and whoever sets it stays on it. Nothing in Setup can be limited, nor
@@ -1082,10 +1082,17 @@ widgets. Its id is its address (`/views/<id>`): one made without an id, by a too
 - **Whose it is.** A view belongs to a space, or to none: then it is the whole organization's, in the sidebar (`nav`) or a tab on
   every record of a type (`of`). It can belong to one space only. The editor of a space's view offers the types that can be kept
   there.
-- **Who sees it.** One of a space: whoever may open that space. To anyone else its address, its record's page, whatever is asked
-  of it and the API answer as if there were no such view, since its id could be guessed from its title. (A record with a random id
-  says that they may not open it, and whom to ask.) One of the whole organization: everyone, or the groups in `roles`. A view
-  gives nobody access: what it shows is worked out for whoever opens it, from the records they may read.
+- **Who sees it.** One of a space: whoever may open that space. One of the whole organization: everyone. Either may have a
+  [limit](#who-may-see-or-change-one-record-a-limit) on who may see it, as any record may. To anyone else there is no such view: not in the
+  sidebar, among the tabs, in a list or a search, or for a chat, and its address, its record's page, whatever is asked of it and the API
+  answer as if there were none, since its id could be guessed from its title. (A record with a random id says that they may not open it, and
+  whom to ask.) A view gives nobody access: what it shows is worked out for
+  whoever opens it, from the records they may read.
+- **For some groups.** `roles` in the text of a view of the whole organization, or the groups ticked in the editor of a new one, become its
+  limit when it is saved: those groups, and the policy owners. Whoever says whom a view is for has to be among them: *Save it for them and
+  me*, offered when you aren't, puts you on it by name. From then on it is on the view's page, under *Who may see this…*, where people can be
+  named too. Whoever may change a view may limit it, themselves, on a page of Nova's; a chat, a tool or an API token can't. A text saved without `roles` leaves the limit as it is, and so does an
+  older version that is put back. The limit of a view that a module ships follows the module's file, until somebody here sets another.
 - **Who makes and changes it.** One of a space: whoever may edit the space. One of the whole organization: whoever the lists of the
   type View name (Settings, Access), and nobody else, a policy owner included. The policy owners' groups are on them at first. A list
   that names nobody leaves it to the policy owners, as in an organization that names those by person. Anyone else who
@@ -1113,10 +1120,11 @@ widgets. Its id is its address (`/views/<id>`): one made without an id, by a too
   the columns the search showed.
 - **As a file.** *Save as a file* on a view's page gives the file a module or an overlay ships, and *From a file* on the Views page reads
   one in as a new view. A file can't point at one organization's records: a condition or a link that names a record or a person is
-  refused, with the widget it is in, and is changed first.
+  refused, with the widget it is in, and is changed first. So is a limit that names people; one that names groups is in the file as `roles`.
 
 Organizations made before views were records keep theirs: each view in force became a record with its id at the first start, and its
-older versions are read under its History. A change that was waiting for approval was not put in force: the view's page (Settings,
+older versions are read under its History. The groups a view named became its limit in the same way, and the same people open it as before; where
+that would not be so, nothing was changed and Nova's track says which views and who. A change that was waiting for approval was not put in force: the view's page (Settings,
 Views) shows it, and someone who may change the view takes it or drops it.
 
 A number, a table, a list, a board or a calendar may be of any type of record (`"type": "Record"`): what changed lately,

@@ -2664,23 +2664,15 @@ class CatalogMixin:
 
     def views_for(self, member: dict) -> list[viewmod.View]:
         """The views a member sees in the sidebar (records inside them are still filtered by what they may read)."""
-        mine = set(member.get("roles") or [])
-        out = []
-        for vid in self._def_ids("view"):
-            v = self.view(vid)
-            if v and v.nav and (not v.roles or mine & set(v.roles)) and not viewmod.shows_nothing(self, member, v):
-                out.append(v)
+        nav = [v for vid in self._def_ids("view") if (v := self.view(vid)) and v.nav]
+        out = [v for v in self.views_open_to(member, nav) if not viewmod.shows_nothing(self, member, v)]
         return out + [v for v in defaults.nav_views(self) if v.id not in {x.id for x in out}]
 
     def record_views(self, member: dict, rtype: str) -> list[viewmod.View]:
         """The views of one record (``of``) a member sees as tabs on the page of a record of ``rtype``: those of a type
-        it is, for the member's roles (what they count still needs read access)."""
-        mine = set(member.get("roles") or [])
-        out = []
-        for vid in self._def_ids("view"):
-            v = self.view(vid)
-            if v and v.of and self.is_a(rtype, v.of) and (not v.roles or mine & set(v.roles)) and not viewmod.shows_nothing(self, member, v):
-                out.append(v)
+        it is, that the member may open (what they count still needs read access)."""
+        tabs = [v for vid in self._def_ids("view") if (v := self.view(vid)) and v.of and self.is_a(rtype, v.of)]
+        out = [v for v in self.views_open_to(member, tabs) if not viewmod.shows_nothing(self, member, v)]
         out += [v for v in defaults.owner_views(self, rtype) if v.id not in {x.id for x in out}]
         return sorted(out, key=lambda v: v.title.casefold())
 

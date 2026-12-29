@@ -55,15 +55,15 @@ def holds(h) -> None:
     for x in standard(h):
         now = h.scheme_lists(x["lists"])
         assert {a: x[a] for a in ACTIONS} == {a: now[a] for a in ACTIONS} and x["comment"] == "view", x["lists"]
-        assert x["limit"] == ("edit" if set(x["types"]) & set(h.space_types()) else now["limit"]), x["lists"]
+        assert x["limit"] == ("edit" if set(x["types"]) & {*h.space_types(), h.view_type()} else now["limit"]), x["lists"]
 
 
 # ------------------------------------------------------------------------------------------------ the update
 def test_it_says_what_the_types_and_the_lists_say(org):
     holds(org)
-    spaces = set(org.space_types())
+    by_editors = {*org.space_types(), org.view_type()}   # whoever may edit one may limit it
     goes_by = lambda t: next(x for a in (t, *org.record_type_for_reading(t).ancestors) if (x := line_of(org, a)))   # noqa: E731
-    assert spaces and {t for t in org.record_types() if goes_by(t)["limit"]} == spaces and all(x["limit"] in ([], "edit") for x in standard(org))
+    assert org.space_types() and {t for t in org.record_types() if goes_by(t)["limit"]} == by_editors and all(x["limit"] in ([], "edit") for x in standard(org))
     for x in standard(org):   # a kind that goes by the type above it is not named beside it
         for t in x["types"]:
             above = [line_of(org, a) for a in org.record_type_for_reading(t).ancestors]

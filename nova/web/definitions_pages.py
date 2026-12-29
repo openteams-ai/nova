@@ -55,7 +55,8 @@ HELP = {
                'one tab.</li><li>It names no record type: a record type that uses it says so in its <code>"screens"</code>, and has '
                'every field the screen shows. A change here shows on all of them.</li>'),
     "view": ('<li><code>id</code>, <code>title</code>, <code>summary</code>, <code>nav</code> (in the sidebar) and '
-             '<code>roles</code> (who sees it there).</li><li><code>"widget"</code>, a list: <code>kind</code> (count, '
+             '<code>roles</code> (the groups that may see it, and the policy owners: from then on its limit, which is on its page under '
+             '“Who may see this…”; leave it out and who may see it stays as it is).</li><li><code>"widget"</code>, a list: <code>kind</code> (count, '
              'table, list, board, chart, line, tree, timeline, calendar, links), <code>source</code> (records, items, runs, signatures), '
              '<code>type</code> (<code>Record</code>: any type), <code>where</code> (a condition over <code>record</code> or '
              '<code>row</code>; <code>under</code> is anywhere under a place), '
@@ -117,8 +118,10 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         hub, me = self.hub, req["me"]
         rows, used = [], self.gates_used() if kind == "gate" else {}
         novas = hub.fixed_types() if kind == "type" else ()   # the types of the definitions' own records: nobody's to change
-        for d in hub.definitions(kind):
-            if d["id"] in novas:
+        found = hub.definitions(kind)
+        shown = {*hub.view_ids_in_sight(me, [d["id"] for d in found])} if kind == "view" else ()
+        for d in found:
+            if d["id"] in novas or kind == "view" and d["id"] not in shown:
                 continue
             df, row = d["definition"], d["row"]
             label = getattr(df, "label", None) or getattr(df, "title", None) or d["id"]
@@ -160,7 +163,7 @@ class DefinitionPages(DraftPages, SetupFlowPages):
                               for t, m in sorted(bad.items())) + '</ul></div>')
         if kind == "view":
             rows += [f'<tr><td><a href="/define/views/{e(v)}">{e(v)}</a> <span class="loz moved">waits</span></td><td>a new view that waited for approval</td>'
-                     f'<td>not yet in force</td><td></td></tr>' for v in self.views_waiting_new()]
+                     f'<td>not yet in force</td><td></td></tr>' for v in hub.view_ids_in_sight(me, self.views_waiting_new())]
         said = "Every view of the whole organization. A change is in force once it is saved, and every version is kept." if kind == "view" else (
             f"Every {noun} the organization runs, under change control: a change is proposed, and a policy owner who did not write it "
             f"approves and signs it.")
@@ -754,6 +757,9 @@ class DefinitionPages(DraftPages, SetupFlowPages):
         from ..leaveout import NOUNS, PAGES
         hub, me = self.hub, req["me"]
         entries = hub.left_out_entries(kind)
+        if kind == "view" and hub.view_type():   # (one that was limited while it was here is still named to nobody else)
+            reach = self.reach_of(me)
+            entries = [x for x in entries if not reach.limit_kept_from(hub.view_ref(x["id"]))]
         if not entries:
             return ""
         owner = me["kind"] == "person" and hub.is_policy_owner(me)
@@ -890,10 +896,10 @@ class DefinitionPages(DraftPages, SetupFlowPages):
                   + (f'<input type="hidden" name="did" value="{e(did)}">' if did else f'<input type="hidden" name="space" value="{e(space)}">' if space else "")
                   + (self.view_version_field(did) + f'<label>What changes and why<input name="note" value="{e(note)}"></label>' if kind == "view" else
                      f'<label>What changes and why *<input name="note" value="{e(note)}" required></label>') +
-                  f'<div class="actions"><button class="primary">{"Save" if kind == "view" else "Propose"}</button>{self._keep_button(kind)}{to_form}</div></form>')
+                  f'<div class="actions"><button class="primary">{"Save" if kind == "view" else "Propose"}</button>{self.view_and_me(problems) if kind == "view" else ""}{self._keep_button(kind)}{to_form}</div></form>')
         said = "Everyone who sees the view sees the change once it is saved." if kind == "view" else \
             self.then_approved(req["me"])
-        body = (f'<p class="muted">{said}</p>{self._draft_said(req["me"], kind, did, begun)}{probs}'
+        body = (f'<p class="muted">{said}</p>{self.view_for(req["me"], now) if kind == "view" else ""}{self._draft_said(req["me"], kind, did, begun)}{probs}'
                 f'<details class="card"><summary>How to write {schema.a_an(e(noun))}</summary><ul>{HELP[kind]}{HELP_REMARK}</ul></details>'
                 + (f'<div class="fb-layout">{editor}{self._module_aside(additions)}</div>' if additions else editor))
         name = did if did and kind == "view" else self._name_of(kind, did, self.hub.definition_versions(kind, did)) if did else ""

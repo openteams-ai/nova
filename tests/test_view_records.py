@@ -18,6 +18,8 @@ from nova.shipped import NOVA
 from nova.web.server import App
 from test_shipped_records import modules, the_yard, upgrade, version, write  # noqa: F401 - modules: a fixture
 
+pytestmark = pytest.mark.usefixtures("at_a_page")   # who sets a limit does it on a page
+
 ROOT = Path(__file__).resolve().parent.parent
 BOARD = "yard-checklists"
 WIDGETS = [{"kind": "count", "title": "How many", "type": "Checklist"},
@@ -64,7 +66,11 @@ def as_before(hub, *waiting: dict) -> None:
     them and no note of having carried them over. ``waiting``: changes proposed and not approved."""
     db, tid = hub.db, hub.view_type()
     for vid, row in sorted(hub._own_view_rows().items()):
-        put_old(hub, vid, row["source"], module=hub._owner_of("view", vid) or "")
+        text = row["source"]
+        if on := hub._limited_to(hub.view_ref(vid)):   # its text said whom it is for; the policy owners opened it anyway
+            text = remarks.dumps({**json.loads(text), "roles": sorted({*on[1]} - {"yard-lead"}) or [*on[1]]})
+            hub.take_limit_off(NOVA, hub.view_ref(vid), "see")
+        put_old(hub, vid, text, module=hub._owner_of("view", vid) or "")
     for doc in waiting:
         put_old(hub, doc["id"], remarks.dumps(doc), status="proposed", author="kai")
     for coll in ("records", "record_versions", "titles"):
@@ -182,8 +188,8 @@ def test_an_export_from_before_is_carried_over_when_it_is_loaded(tmp_path, hub, 
         cli.main(["--state", str(tmp_path / "two"), "seed", "load", str(tmp_path / "seed"), "--database", other, *pinned(tmp_path / "seed")])
         monkeypatch.setenv("NOVA_DATABASE_NAME", other)
         two = Hub(tmp_path / "two")
-        assert two.db.name == other and the(two)["name"] == "Checklists" and two.view("for-leads").roles == ["yard-lead"]
-        assert two.verify()["ok"]
+        assert two.db.name == other and the(two)["name"] == "Checklists" and two._limited_to("View/for-leads") == ((), ("yard-lead",))
+        assert two.verify()["ok"], two.verify()["problems"]
     finally:
         client_for(TEST_URI).drop_database(other)
 
@@ -314,7 +320,7 @@ def may_with_views(hub, who) -> dict:
                       does(lambda: hub.create_record(me, "View", {"name": f"Fresh {who}", "widgets": WIDGETS})),
                       does(lambda: hub.update_record(me, f"View/{BOARD}", {"summary": f"By {who}"})),
                       does(lambda: app.live.restore(me, f"View/{BOARD}", 1)),
-                      does(lambda: hub.delete_record(me, f"View/{new if hub.view(new) else 'for-leads'}", "no use"))}
+                      does(lambda: hub.delete_record(me, f"View/{new if hub.view(new) else BOARD}", "no use"))}
     out["the editor's Save"] = {post(app, "/define/views/design", who, source=json.dumps({**LEADS, "id": f"{new}-2", "roles": []}))[0] == 303}
     if "update_view" in tools:
         version = the(hub)["meta"]["versionId"]
@@ -375,7 +381,7 @@ def test_a_view_for_some_groups_is_kept_from_the_others_as_it_was(hub):
     app = App(hub, dev=True)
     assert "For the leads" in page(app, "/views/for-leads", "kai")
     code, said = get(app, "/views/for-leads", "ada")
-    assert code == 403 and "is a view for Yard lead" in said
+    assert code == 404 and "There is no view for-leads" in said and "Yard lead" not in said   # (its limit: tests/test_view_limits.py)
     assert "for-leads" not in {v.id for v in hub.views_for(M(hub, "ada"))}
 
 

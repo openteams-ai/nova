@@ -5439,7 +5439,7 @@ class RecordPages:
         v = self._view_here(me, vid)  # its groups, or its space, keep it from others by its address too, not only in the sidebar
         if v.space:   # seen through its space alone: the tab it is there
             raise self._redirect(self.space_tab_href(v.space, v.id))
-        out = [f"<p class='muted'>{e(v.summary)}</p>"] if v.summary else []
+        out = [self.view_limited(me, v), f"<p class='muted'>{e(v.summary)}</p>" if v.summary else ""]
         if v.of:  # a view of one record: which one, and over what days
             out.append(self.view_of_html(req, me, v, req["query"].get("of") or None))
         else:

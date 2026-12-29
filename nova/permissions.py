@@ -43,7 +43,7 @@ PERSON = "a person"                  # it is a person who asks, and no model for
 BY_HAND = "by hand"                  # they change records by hand (``writes_directly``)
 KEPT = "kept by Nova"                # it is no record that Nova keeps itself (``Hub.kept_record_refusal``: a member's, a definition's)
 MADE_BY_HAND = "made by hand"        # its type is not one that only a workflow makes
-OWN_RULE = "a view's own rule"       # a view is changed by who may edit the space it belongs to (``view_records.view_change_refusal``)
+OWN_RULE = "a view's own rule"       # a view is changed, and limited, by who may edit the space it belongs to (``view_records.view_change_refusal``)
 REACH = "reach"                      # the record, or the place, is in their reach
 LIMIT = "limit"                      # they are on every limit on seeing at or above it (``nova/limits.py``)
 CHANGE_LIMIT = "limit on changing"   # they are on its own limit on changing it, for what changes it
@@ -144,7 +144,8 @@ class PermissionsMixin:
             raise ValueError(f"{action!r} is not an action on records ({', '.join(ACTIONS)})")
         every = [self.lists_for(rtype, where, reach)] if where is not None else self._lists_of_one(member, action, rtype)
         if action == "limit":
-            yield from self.on_lists(member, action, rtype, every)
+            for s in self.on_lists(member, action, rtype, every):
+                yield Step(OWN_RULE, self.may_change_view(member, "edit", where), act=action) if s.rule == LIST and rtype == self.view_type() else s
         for act in ALSO.get(action, (action,)):
             if act not in READS and rtype == self.view_type():
                 yield Step(OWN_RULE, self.may_change_view(member, act, where))

@@ -28,11 +28,10 @@ class SidebarTypes:
 
     @cached_property
     def for_others(self) -> set[str]:
-        """The types a written view lists for roles the person does not hold: the organization says who lists them."""
-        mine = set(self.me.get("roles") or [])
-        return {w["type"] for vid in self.hub._def_ids("view") for v in [self.hub.view(vid)]
-                if v and v.nav and not v.of and v.roles and not mine & set(v.roles)
-                for w in v.widgets if isinstance(w.get("type"), str)}
+        """The types a written view lists that the person may not open: the organization says who lists them."""
+        nav = [v for vid in self.hub._def_ids("view") if (v := self.hub.view(vid)) and v.nav and not v.of]
+        mine = {v.id for v in self.hub.views_open_to(self.me, nav)}
+        return {w["type"] for v in nav if v.id not in mine for w in v.widgets if isinstance(w.get("type"), str)}
 
     def hangs(self, t: str) -> bool:
         """A tree (pages, say) or a picture under a type with its entry: browsed from that record's page."""

@@ -1860,8 +1860,9 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
 
             def view_link(v):
                 return nav(f"/views/{v.id}", f"{v.title} (view)" if v.title.casefold() in listed else v.title, "view")
-            # views written for a role the person holds come first, under their own heading; the rest follow as Views
-            mine_by_role = [v for v in views if v.roles and set(v.roles) & set(me.get("roles") or [])]
+            # views limited to a group the person is in come first, under their own heading; the rest follow as Views
+            theirs = self.hub.views_for_groups_of(me, views)
+            mine_by_role = [v for v in views if v.id in theirs]
             rest = [v for v in views if v not in mine_by_role]
             if mine_by_role:
                 parts.append('<div class="sec">For your groups</div>')

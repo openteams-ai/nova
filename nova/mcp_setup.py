@@ -14,12 +14,13 @@ open its data servers to everyone and this one to a few.
 """
 from __future__ import annotations
 
+import dataclasses
 import difflib
 
 from . import acting, config_ops, mcp, mcp_names, remarks, schema, setup_flow, specifications
 from .catalog import DefinitionError
 from .hub import Denied, HubError, Invalid, NotFound, _and
-from .view_records import data_of
+from .view_records import data_of, groups_of
 
 KINDS = ("type", "workflow", "view", setup_flow.KIND)
 KIND_WORDS = {"type": "record type", "workflow": "workflow", "view": "view", setup_flow.KIND: "Setup's workflow"}
@@ -122,19 +123,18 @@ def _name(hub, kind: str, did: str, source: str) -> str:
         return did
 
 
-def _ids(hub, kind: str) -> list[str]:
-    """The definitions of a kind in force, and those that wait to be."""
+def _ids(hub, member: dict, kind: str) -> list[str]:
+    """The definitions of a kind in force, and those that wait to be; of the views, those the member may be told of."""
     if kind == "view":
-        return sorted({*hub._def_ids("view"), *(w["view_id"] for w in hub.waiting_view_changes())})
+        return sorted(hub.view_ids_in_sight(member, {*hub._def_ids("view"), *(w["view_id"] for w in hub.waiting_view_changes())}))
     table, col = hub.KINDS[kind]
     return sorted(hub.db[table].distinct(col, {"status": {"$in": ["active", "proposed"]}}))
 
 
 def _row(hub, member: dict, kind: str, did: str, version: int | None = None) -> dict | None:
-    """The version in force of a definition, or the one named; a view of a space only for whoever may open the space."""
+    """The version in force of a definition, or the one named; a view only for whoever may open its space and is on its limit."""
     if kind == "view":
-        now = hub.view(did)
-        if now is not None and hub.view_out_of_sight(member, now):
+        if hub.view_id_out_of_sight(member, did):
             return None
         row = hub._view_row(did, version)
         return row and {**row, "source": hub.view_told(member, did, row["source"])}
@@ -156,7 +156,7 @@ def _list(hub, member: dict, a: dict) -> dict:
     kind = _kind(a)
     out = []
     novas = hub.fixed_types() if kind == "type" else ()   # Nova's own, which nobody changes
-    for did in (d for d in _ids(hub, kind) if d not in novas):
+    for did in (d for d in _ids(hub, member, kind) if d not in novas):
         row = _row(hub, member, kind, did)
         shown = row or (hub.waiting_view_changes(did)[0] if kind == "view" else
                         hub.db[hub.KINDS[kind][0]].find_one({hub.KINDS[kind][1]: did, "status": "proposed"}, sort=[("version", 1)]))
@@ -312,11 +312,15 @@ def _prepare(hub, member: dict, a: dict) -> dict:
         else:
             # (a view of a space the person may not open is, to them, not there)
             now = hub._def_get(kind, did) if kind != "view" else hub._def_parse(kind, got["active"]["source"]) if got["active"] else None
-            got["impact"] = hub.impact_of(kind, did, now, hub._def_parse(kind, written)) if now or not got.get("space") else \
+            new = hub._def_parse(kind, written)
+            if kind == "view" and now:   # (whom it is for doesn't change from here: ``view_roles_refusal``)
+                now = dataclasses.replace(now, roles=new.roles)
+            got["impact"] = hub.impact_of(kind, did, now, new) if now or not got.get("space") else \
                 [f"A new tab on the page of {hub.title(hub.records.read(*got['space'].split('/', 1)))}, for whoever may open it."]
         got["refused_at_approval"] = hub.broken_by_text(kind, did, written)
     if kind == "view" and not problems:
-        why = hub.view_change_refusal(member, got["space"], "edit" if got["active"] else "create")
+        why = hub.view_change_refusal(member, got["space"], "edit" if got["active"] else "create") \
+            or hub.view_roles_refusal(member, hub.records.read(hub.view_type(), did), got["space"], groups_of(data_of(written)))
         problems += [why] if why else \
             hub.view_problems({**data_of(written), "sidebar": None, "id": did, "space": {"reference": got["space"]}}) if got["space"] else []
     _whole_sets(hub, [got])

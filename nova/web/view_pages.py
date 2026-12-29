@@ -12,7 +12,8 @@ import urllib.parse
 from .. import any_record, defaults, definitions, query, remarks, schema, visibility
 from .. import views as viewmod
 from ..hub import Conflict, Denied, Invalid, NotFound
-from ..view_records import is_view_type, text_of
+from ..view_records import NOT_ON_IT, is_view_type, text_of
+from .limit_pages import TITLE as LIMIT_TITLE
 from .records_pages import REQ, Download, multipart
 
 e = html.escape
@@ -58,7 +59,34 @@ class ViewPages:
     def view_buttons(self, me, v) -> str:
         """The buttons of a view's page: change it, and what is said of it."""
         change = f'<a class="btn" href="/define/views/{e(v.id)}/edit">Change this view</a>' if self.may_change_view(me, v) else ""
-        return change + (f'<a class="btn subtle" href="/define/views/{e(v.id)}">History</a>' if not v.generated else "")
+        return change + (f'<a class="btn subtle" href="/define/views/{e(v.id)}">History</a>' if not v.generated else "") + self.view_limit_button(me, v)
+
+    # who may see it is its limit, read and set on its record's panel (``LimitPages``), as any record's is
+    def view_limit_href(self, v, back: str = "") -> str:
+        return f"{self.record_href(v.ref)}/limits" + (f"?_back={urllib.parse.quote(back, safe='/')}" if back else "")
+
+    def view_limit_button(self, me, v, back: str = "") -> str:
+        """Beside what else may be done with a view, for whoever may change it. (Anyone else who opens it finds it in its record's menu.)"""
+        return (f'<a class="btn subtle" href="{e(self.view_limit_href(v, back or f"/views/{v.id}"))}" data-modal>{LIMIT_TITLE}…</a>'
+                if v.ref and self.may_change_view(me, v) else "")
+
+    def view_limited(self, me, v) -> str:
+        """The word a record has beside its title when something limits who may see it, on the view's own page."""
+        word = self.limit_word(me, self.hub.record_type(v.ref.partition("/")[0]), v.ref) if v.ref else ""
+        return f'<p class="view-limited">{word}</p>' if word else ""
+
+    def view_for_whom(self, me, v) -> str:
+        """Who may see a view, in words: the people and groups on its limit, or everyone."""
+        told = self.hub.limits_told(me, v.ref, reach=self.reach_of(me))
+        words = self.limit_who(told.see) if told.see else self.limited_words(told, me) if told.limited else ""
+        return words or ("everyone who may open the space" if v.space else "everyone")
+
+    def view_for(self, me, v) -> str:
+        """In an editor of a view there is: who may see it, and where that is changed. Nothing for a new one, whose editor asks it."""
+        if v is None or not v.ref or v.roles:   # (``roles``: it still says itself which groups it is for)
+            return ""
+        return (f'<p class="view-for">Who may see it: {e(self.view_for_whom(me, v))}. <a href="{e(self.view_limit_href(v))}" target="_blank">'
+                f'Change who may see it</a></p>')
 
     def view_note(self, me, rt, rec: dict) -> str:
         """On the page of a view's record: where the view itself is, and where its widgets are changed."""
@@ -130,7 +158,8 @@ class ViewPages:
 
         def button(verb: str, words: str) -> str:
             return f'<form method="post" action="{base}/{verb}" class="inline"><button class="secondary">{words}</button></form>'
-        acts = [f'<a class="btn subtle" href="{e(self.record_href(v.ref))}">History and comments</a>' if v.ref else "", self.view_file_link(v.id)]
+        acts = [f'<a class="btn subtle" href="{e(self.record_href(v.ref))}">History and comments</a>' if v.ref else "",
+                self.view_limit_button(me, v, self.space_tab_href(v.space, v.id)), self.view_file_link(v.id)]
         if self.may_change_view(me, v):
             acts = [f'<a class="btn" href="/define/views/{e(v.id)}/edit">Change this view</a>',
                     button("earlier", "Move left") if n and n[0] != v.id else "", button("later", "Move right") if n and n[-1] != v.id else "", *acts,
@@ -266,6 +295,8 @@ class ViewPages:
         """``/define/views/<id>``: the view's text and its versions, each of which may be put back."""
         me, hub = req["me"], self.hub
         now = hub.view(vid)
+        if now is None and hub.view_id_out_of_sight(me, vid):   # deleted, or seen by nobody yet
+            raise NotFound(f"there is no view {vid}")
         if now is not None and not now.generated:
             now = self._view_here(me, vid)
         told = lambda rows: [{**r, "source": hub.view_told(me, vid, r["source"])} for r in rows]  # noqa: E731
@@ -320,9 +351,10 @@ class ViewPages:
             hub.take_view_change(me, vid, ver, verb == "take")
         else:
             row = next((v for v in hub.definition_versions("view", vid) if v["version"] == ver and v["status"] == "retired"), None)
-            if row is None or hub.view_change_refusal(me, (hub._view_row(vid) or {}).get("space")):
+            if row is None or hub.view_id_out_of_sight(me, vid) or hub.view_change_refusal(me, (hub._view_row(vid) or {}).get("space")):
                 raise NotFound(f"there is no version {ver} of a view {vid} to put back")
-            hub.save_view(me, remarks.dumps(definitions.own_data(row["source"])), f"Back to version {ver}")
+            says = {k: x for k, x in definitions.own_data(row["source"]).items() if k != "roles"}   # who may see it stays as it is
+            hub.save_view(me, remarks.dumps(says), f"Back to version {ver}")
         raise self._redirect(f"/define/views/{vid}")
 
     def save_view_from(self, req, again):
@@ -332,12 +364,18 @@ class ViewPages:
         source, note = str(f.get("source", "")), str(f.get("note", ""))
         did = str(f.get("did") or "") or None
         try:
-            out = self.hub.save_view(req["me"], source, note, expected_version=f.get("_version") or None, space=str(f.get("space") or "") or None)
+            out = self.hub.save_view(req["me"], source, note, expected_version=f.get("_version") or None, space=str(f.get("space") or "") or None,
+                                     and_me=f.get("and_me") == "1")
         except (Invalid, Denied) as exc:
             code = 409 if isinstance(exc, Conflict) else 403 if isinstance(exc, Denied) else 422
             raise Rendered(code, again(req, did if did and (self.hub.view_as_written(did) or self.hub.view(did)) else None, source=source, note=note,
                                        problems=getattr(exc, "problems", None) or [str(exc)])) from None
         raise self._redirect(self.view_href(out["view_id"], out["ref"]))
+
+    @staticmethod
+    def view_and_me(problems) -> str:
+        """In the form of an editor of views, once somebody asked for groups they are in none of: the one press that puts them on it too."""
+        return ('<button class="secondary" name="and_me" value="1">Save it for them and me</button>' if any(str(p).endswith(NOT_ON_IT) for p in problems or []) else "")
 
     def view_version_field(self, did: str | None) -> str:
         """The version an editor was opened on: when somebody saved the view since, nothing is saved over it. 0: the one nobody has changed."""

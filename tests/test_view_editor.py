@@ -10,7 +10,7 @@ import pytest
 from conftest import M
 from nova import views as viewmod
 from nova.workflows import DefinitionError
-from test_web import call, server, token  # noqa: F401 - server is a fixture
+from test_web import browser, call, server, token  # noqa: F401 - server is a fixture
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -169,7 +169,9 @@ def test_a_draft_is_written_checked_and_previewed_with_the_member_s_own_data(hub
 def test_saving_from_the_canvas_puts_the_view_in_force(hub, server):
     rana, amara = token(hub, "rana"), token(hub, "amara")
     source = viewmod.to_text(DOC)
-    code, page = call(server, "POST", "/define/views/design", rana, form={"source": source, "note": "for the desk"})
+    form = {"source": source, "note": "for the desk"}
+    assert call(server, "POST", "/define/views/design", rana, form=form)[0] == 403 and hub.view("front-desk-day") is None   # whom it is for is said on a page
+    code, page = browser(server, f"nova_session={hub.start_session(M(hub, 'rana'))}")("POST", "/define/views/design", form)
     assert code == 303 and hub.view("front-desk-day").title == "Front desk day"
     # the view is laid out on its grid, and opens on the canvas again with its widgets placed
     code, page = call(server, "GET", "/views/front-desk-day", amara)
@@ -187,7 +189,7 @@ def test_saving_from_the_canvas_puts_the_view_in_force(hub, server):
 
 def test_two_people_changing_a_view_at_once_lose_nothing(hub, server):
     rana, amara = token(hub, "rana"), token(hub, "amara")
-    call(server, "POST", "/define/views/design", rana, form={"source": viewmod.to_text(DOC), "note": ""})
+    browser(server, f"nova_session={hub.start_session(M(hub, 'rana'))}")("POST", "/define/views/design", {"source": viewmod.to_text(DOC), "note": ""})
     form = {"note": "", "did": "front-desk-day", "_version": "1"}
     assert call(server, "POST", "/define/views/design", rana, form={**form, "source": viewmod.to_text({**DOC, "title": "Desk"})})[0] == 303
     code, page = call(server, "POST", "/define/views/design", amara, form={**form, "source": viewmod.to_text({**DOC, "title": "Counter"})})

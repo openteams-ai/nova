@@ -107,7 +107,7 @@ class ShippedRecordsMixin:
         return out
 
     def _said_by_record(self, rt, rec: dict) -> dict:
-        """What a record says, as a file could: its fields, without what Nova or its lifecycle keeps in it."""
+        """What a record says, as a file could: its fields, without what Nova or its lifecycle keeps in it (nor whom a view is for: its limit)."""
         kept = self.own_standing(rt)
         return {k: v for k, v in (rec or {}).items() if k not in ("resourceType", "id", "meta") and k not in kept}
 
@@ -123,7 +123,7 @@ class ShippedRecordsMixin:
         paths = [rt.lifecycle["path"]] if rt.lifecycle else []
         stamps = schema.stamped(rt)
         paths += [f["path"] for f in rt.fields if f.get("by") in ("workflow", "move") or f["name"] in stamps]
-        paths += schema.listed_paths(rt)
+        paths += [*schema.listed_paths(rt), *(["groups"] if rt.is_a(schema.VIEW_BASE) else [])]   # (whom a view is for was said in it, and is its limit)
         return [*paths, *([rt.number["path"]] if rt.number else [])]
 
     def _where_it_stands(self, rt, rec: dict, data: dict) -> dict:
@@ -189,8 +189,9 @@ class ShippedRecordsMixin:
         if did:
             out[did].append(ref)
 
+    # (``limited``, of a view: the limit Nova made of the groups its file names, ``ViewRecordsMixin._ship_limit``)
     SHIPPED_EMPTY = {"version": "", "text": None, "took": None, "content": None, "added": {}, "aside": None, "before": None,
-                     "waiting": None}
+                     "waiting": None, "limited": None}
 
     def _ships_words(self, module: str) -> str:
         return f"the {module} module" if module else "the organization's own files"
@@ -233,12 +234,14 @@ class ShippedRecordsMixin:
         if rec is None and row is not None and row["content"] is not None:
             return self._note_shipped(row, now)   # (it is another kind's now: a person converted it, and it is theirs)
         if rec is None:
-            whole = self._with_added(text, added)
+            whole = self._but_groups(rt, self._with_added(text, added))
             if why := begins_at.refusal(self, rt, {"resourceType": rtype, "id": rid, **whole}):
                 raise Invalid(why)
             self.create_record(NOVA, rtype, {**whole, "id": rid}, cause=cause, as_it_was=True)   # (what is asked on the way there was looked at just now)
             rec = self.records.read(rtype, rid)
-            self._note_shipped(row, {**now, "took": text, "added": added, "content": self._said_by_record(rt, rec), "aside": None})
+            now.update(took=text, added=added, content=self._said_by_record(rt, rec), aside=None, limited=None)
+            self._ship_limit(rt, ref, now, cause)
+            self._note_shipped(row, now)
             return "made"
         if now["aside"]:   # put aside with its module, which is back
             if (self.deleted_mark(rec) or {}).get("by") == NOVA["id"]:
@@ -251,16 +254,21 @@ class ShippedRecordsMixin:
         own = says
         for rows in now["added"].values():
             own = without_rows(own, rows)
-        same_here = now["content"] is not None and canonical(says) == canonical(now["content"])
-        fresh = same_here and canonical(text) != canonical(now["took"])
+        same_here = now["content"] is not None and canonical(says) == canonical(self._but_groups(rt, now["content"]))
+        fresh = same_here and self._newer(rt, now)
+        made = now["limited"]
+        relimited = now["content"] is not None and self._ship_limit(rt, ref, now, cause)
+        before = str((rec.get("meta") or {}).get("versionId", ""))
         if fresh:
             after = {**{k: None for k in now["took"] or {}}, **self._with_added(text, added)}
         elif canonical(added) != canonical(now["added"]):
             after = {**{k: None for k in own if k not in says}, **{k: None for rows in now["added"].values() for k in rows},
                      **self._with_added(own, added)}
         else:
-            return self._note_shipped(row, now)
-        before = str((rec.get("meta") or {}).get("versionId", ""))
+            if relimited:   # its text is the same, and its file says another group may see it
+                now["before"] = {"version": before, "of": w["version"], "wrote": before, "took": now["took"], "limited": made}
+            self._note_shipped(row, now)
+            return "updated" if relimited else None
         after = self._where_it_stands(rt, rec, after)
         self.update_record(NOVA, ref, after, cause=cause, comment=f"From {self._ships_words(w['module'])}, version {w['version']}",
                            wrote={"shipped": w["module"], "version": w["version"]})
@@ -268,10 +276,20 @@ class ShippedRecordsMixin:
         now["added"] = added
         if fresh:
             now.update(took=text, before={"version": before, "of": w["version"], "wrote": rec["meta"]["versionId"], "took": now["took"]})
+        if relimited:
+            now["before"] = {**(now["before"] if fresh else {"version": before, "of": w["version"], "wrote": rec["meta"]["versionId"], "took": now["took"]}), "limited": made}
         if same_here:
             now["content"] = self._said_by_record(rt, rec)
         self._note_shipped(row, now)
         return "updated"
+
+    def _newer(self, rt, row: dict) -> bool:
+        """Whether the part's file says something else than the text that was taken of it (whom a view is for is beside its text)."""
+        return canonical(self._but_groups(rt, row["text"])) != canonical(self._but_groups(rt, row["took"]))
+
+    def _changed_here(self, rt, ref: str, rec: dict, row: dict) -> bool:
+        """Whether somebody here changed a record a part ships, or who may see it, where it is a view."""
+        return canonical(self._said_by_record(rt, rec)) != canonical(self._but_groups(rt, row["content"])) or rt.is_a(schema.VIEW_BASE) and self._limited_here(ref, row)
 
     @staticmethod
     def _with_added(text: dict, added: dict) -> dict:
@@ -293,8 +311,7 @@ class ShippedRecordsMixin:
             if not removed and rt is not None:
                 self.db.shipped_records.delete({"_id": ref})
             return None   # (its type left with the module, and its records stay to be read; or it was deleted here)
-        says = canonical(self._said_by_record(rt, rec))
-        if row["content"] is None or not removed and says != canonical(row["content"]):   # (None: nothing of the module's was written in it)
+        if row["content"] is None or not removed and self._changed_here(rt, ref, rec, row):   # (None: nothing of the module's was written in it)
             self.db.shipped_records.delete({"_id": ref})   # changed here: the organization's own from now on
             return None
         why = removed or f"{self._ships_words(row['module']).capitalize()} no longer has it"
@@ -349,13 +366,14 @@ class ShippedRecordsMixin:
                 if row["aside"]:
                     out.append(f"{ref}: put back")
             elif canonical(text) != canonical(row["text"]):
-                mine = rt is not None and canonical(self._said_by_record(rt, rec)) != canonical(row["content"])
-                out.append(f"{ref}: " + ("changed here: it stays, and is offered the new text" if mine else "takes the new text"
-                                         + self._view_for_words(rt, rec, text)))
+                mine = rt is not None and canonical(self._said_by_record(rt, rec)) != canonical(self._but_groups(rt, row["content"]))
+                newer = rt is None or self._newer(rt, {**row, "text": text})
+                out.append(f"{ref}: " + ("takes the new text" if not mine else "changed here: it stays" + (", and is offered the new text" if newer else ""))
+                           + (self._view_for_words(rt, row, text) if row["content"] is not None else ""))
         for ref, row in sorted(rows.items()):
             rt, rec = self.record_type(ref.split("/", 1)[0]), self.records.read(*ref.split("/", 1))
             if ref not in ships and rt is not None and rec is not None and not self.is_gone(rec, rt):
-                mine = canonical(self._said_by_record(rt, rec)) != canonical(row["content"])
+                mine = self._changed_here(rt, ref, rec, row)
                 out.append(f"{ref}: no longer in it: " + ("changed here, so it stays as the organization's own" if mine else "put aside"))
         return out
 
@@ -436,15 +454,17 @@ class ShippedRecordsMixin:
 
     def shipped_offer(self, ref: str) -> dict | None:
         """The newer text of the part that ships the record, which was changed here and so did not take it: ``{"module", "version",
-        "data"}`` (``data``: the fields as the record would have them, None for one it would lose), or None."""
+        "data", "for"}`` (``data``: the fields as the record would have them, None for one it would lose; ``for``: the groups a view would then be for,
+        none where that stays), or None."""
         row = self.db.shipped_records.get(ref)
         if not row or row["aside"] or row["text"] is None or canonical(row["text"]) == canonical(row["took"]):
             return None
         rec = self.records.read(*ref.split("/", 1))
-        if rec is None or self.is_gone(rec):
+        if rec is None or self.is_gone(rec) or not self._newer(self._type(rec["resourceType"]), row):
             return None
         data = {**{k: None for k in row["took"] or {}}, **self._with_added(row["text"], row["added"])}
-        return {"module": row["module"], "version": row["version"], "data": self._where_it_stands(self._type(rec["resourceType"]), rec, data)}
+        rt = self._type(rec["resourceType"])
+        return {"module": row["module"], "version": row["version"], "data": self._where_it_stands(rt, rec, data), "for": self._offered_for(rt, ref, row)}
 
     def take_shipped(self, member: dict, ref: str, expected_version: str | None = None) -> dict:
         """Someone who may edit the record takes the text its module offers, in place of what was changed here."""
@@ -457,7 +477,9 @@ class ShippedRecordsMixin:
             out = self.update_record(member, ref, offer["data"], expected_version=expected_version,
                                      comment=f"Took version {offer['version']} of {self._ships_words(offer['module'])}")
             row, rec = self.db.shipped_records.get(ref), self.records.read(*ref.split("/", 1))
-            self._note_shipped(row, {**row, "took": row["text"], "content": self._said_by_record(self._type(rec["resourceType"]), rec)})
+            now = {**row, "took": row["text"], "content": self._said_by_record(rt := self._type(rec["resourceType"]), rec)}
+            self._take_shipped_limit(member, rt, ref, now)
+            self._note_shipped(row, now)
         return out
 
     def keep_ours(self, member: dict, ref: str) -> None:
@@ -489,9 +511,13 @@ class ShippedRecordsMixin:
             rt = self.record_type(ref.split("/", 1)[0])
             if old is None or rt is None:
                 continue
-            says = self._said_by_record(rt, old["data"])
-            self.update_record(NOVA, ref, {**{k: None for k in self._said_by_record(rt, rec)}, **says}, cause=cause,
-                               comment=f"Back to what it said before version {version} of the {name} module")
-            self._note_shipped(row, {**row, "took": was["took"], "before": None})   # (the text it went back from is offered)
+            says, back = self._said_by_record(rt, old["data"]), f"Back to what it said before version {version} of the {name} module"
+            if canonical(says) != canonical(self._said_by_record(rt, rec)):
+                self.update_record(NOVA, ref, {**{k: None for k in self._said_by_record(rt, rec)}, **says}, cause=cause, comment=back)
+            now = {**row, "took": was["took"], "before": None}   # (the text it went back from is offered)
+            if "limited" in was and not self._limited_here(ref, row):
+                self._limit_as_shipped(ref, now, was["limited"], back, cause)
+                now["limited"] = {"for": (was["limited"] or {}).get("for") or [], "people": [], "groups": []}   # (somebody's choice from here on)
+            self._note_shipped(row, now)
             out.append(ref)
         return out

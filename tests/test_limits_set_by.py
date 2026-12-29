@@ -439,11 +439,15 @@ def test_an_organization_that_is_saved_and_loaded_again_has_the_limits_it_had(se
 # who calls ``Hub.write_limit``, which asks nobody, and why it may. Everything else sets a limit by ``Hub.set_limit``
 MAY_WRITE = {
     ("nova/limits.py", "LimitsMixin.set_limit"): "it has asked",
+    ("nova/limits.py", "LimitsMixin.lift_limit"): "it has asked",
+    ("nova/view_records.py", "ViewRecordsMixin._limit_as_shipped"): "whom a module's view is for is in the module's file, until a person sets another limit here",
+    ("nova/view_records.py", "ViewRecordsMixin._rename_views"): "an upgrade's: a view under another id keeps the limit it had",
+    ("nova/view_records.py", "ViewRecordsMixin._view_goes_by_limit"): "an upgrade's: the groups that a view's record named are its limit",
 }
 # what writes ``limits`` beside a record itself. Anything else goes through ``write_limit`` or ``lift_limit``
 KEEPS = {
     ("nova/limits.py", "LimitsMixin.write_limit"): "the one place that sets one",
-    ("nova/limits.py", "LimitsMixin.lift_limit"): "the one place that takes one off: it has asked",
+    ("nova/limits.py", "LimitsMixin.take_limit_off"): "the one place that takes one off",
     ("nova/limits.py", "LimitsMixin.open_limit"): "the organization's owner puts one person on a limit that nobody can open any more: it has asked",
     ("nova/limits.py", "LimitsMixin._limits_carried"): "a record that became another one keeps those it had",
 }
@@ -473,7 +477,7 @@ def _says_limits(call) -> bool:
 
 def test_a_new_caller_of_what_asks_nobody_is_noticed():
     calls = list(_calls())
-    writes = {(path, name) for path, name, c in calls if c.func.attr == "write_limit"}
+    writes = {(path, name) for path, name, c in calls if c.func.attr in ("write_limit", "take_limit_off")}
     assert writes == set(MAY_WRITE), "a limit is set by Hub.set_limit; what Nova writes by itself is listed here, with why nobody is asked"
     keeps = {(path, name) for path, name, c in calls if c.func.attr in WRITES and getattr(c.func.value, "attr", "") == "records" and _says_limits(c)}
     assert keeps == set(KEEPS), "a limit is written by nova/limits.py alone"

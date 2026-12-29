@@ -739,9 +739,8 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
              "description": f"Start the {wf.title} workflow (version in force). {wf.summary}".strip(),
              "inputSchema": _obj(props, req), "annotations": {**WRITE, "title": f"Start {wf.title}"},
              "_call": ("start", wf.id)})
-    mine = set(member.get("roles") or [])
-    for v in _views(hub, sid):
-        if v.roles and not mine & set(v.roles) or viewmod.shows_nothing(hub, member, v):
+    for v in hub.views_open_to(member, _views(hub, sid)):
+        if viewmod.shows_nothing(hub, member, v):
             continue
         props, req = {}, []
         if v.of:  # a view of one record: which, and (over a period) the days

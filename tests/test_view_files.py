@@ -14,6 +14,8 @@ from nova.web.server import App
 from test_shipped_records import modules, upgrade  # noqa: F401 - modules: a fixture
 from test_view_records import BOARD, LEADS, folder, get, hub  # noqa: F401 - folder, hub: fixtures
 
+pytestmark = pytest.mark.usefixtures("at_a_page")   # who sets a limit does it on a page
+
 TASK = schema.parse(json.dumps({"id": "Task", "key": "TSK", "label": "Task", "plural": "Tasks", "scheme": "work", "title": "{name}", "field": [
     {"name": "name", "type": "string"}, {"name": "status", "type": "string"}, {"name": "of", "type": "reference", "target": ["Task"]},
     {"name": "who", "type": "member"}, {"name": "code", "type": "string"}]}))
@@ -56,7 +58,7 @@ def test_a_view_saved_as_a_file_and_read_back_is_the_same(hub):  # noqa: F811
     app, kai = App(hub, dev=True), M(hub, "kai")
     code, text = get(app, "/define/views/for-leads/file", "kai")
     assert code == 200 and view_records.data_of(text) == view_records.data_of(json.dumps(LEADS)) and '"id": "for-leads"' in text
-    assert get(app, "/define/views/for-leads/file", "ada")[0] == 403   # not one of its groups
+    assert get(app, "/define/views/for-leads/file", "ada")[0] == 404   # not on its limit
     made = hub.read_view(kai, text, name="for-leads.json")
     assert made["view_id"] == "for-leads-2" and made["made"]   # a new view: the one it came from stays as it is
     assert hub.view("for-leads-2").widgets == hub.view("for-leads").widgets and hub.db.record_versions.get("View/for-leads-2@1")["actor"] == "kai"

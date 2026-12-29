@@ -13798,9 +13798,10 @@ def test_an_edge_automation_that_fails_lands_the_record_where_on_fail_says_and_t
     assert run["status"] == "completed" and hub.records.read("Memo", memo["id"])["status"] == "sent"
 
 
-def test_a_view_for_some_roles_refuses_anyone_else_by_its_address_too(hub):
-    """A view that names roles is in the sidebar of those who hold one, and its address refuses anyone else, saying
-    why (``view_refusal``); a policy owner, who changes views, may open it. What it shows still needs read access."""
+@pytest.mark.usefixtures("at_a_page")
+def test_a_view_for_some_roles_is_not_there_for_anyone_else_by_its_address_too(hub):
+    """A view that names roles is in the sidebar of those who hold one, and of the policy owners, who change views; at its address
+    there is none for anyone else (``view_refusal``). What it shows still needs read access."""
     from nova import views as viewmod
     from nova.web.server import App
     from test_view_editor import DOC
@@ -13810,8 +13811,8 @@ def test_a_view_for_some_roles_refuses_anyone_else_by_its_address_too(hub):
     v = hub.view("front-desk-day")
     assert v in hub.views_for(noor) and v not in hub.views_for(jo)
     assert hub.view_refusal(noor, v) is None and hub.view_refusal(rana, v) is None
-    assert hub.view_refusal(jo, v) == "“Front desk day” is a view for Assistant; you hold none of those groups"
-    with pytest.raises(Denied, match="is a view for Assistant"):
+    assert hub.view_refusal(jo, v) == "there is no such view" and v in hub.views_for(rana)
+    with pytest.raises(NotFound, match="there is no view front-desk-day"):
         app.page_view({"me": jo, "query": {}, "path": "/views/front-desk-day"}, "front-desk-day")
 
 

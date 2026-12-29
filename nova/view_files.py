@@ -107,6 +107,13 @@ class ViewFilesMixin:
         if why := self.view_refusal(member, v):
             raise Denied(why)
         doc = definitions.own_data(self.view_told(member, vid, v.source))
+        if v.ref and not v.space and (on := self._limited_to(v.ref)):   # its limit, as a file says it: by the groups, but for the policy owners', who are on it anyway
+            people, groups = on
+            own = self.view_limit([])
+            if set(people) - set(own["people"]):
+                raise Invalid("this view can't be saved as a file: some people are on its limit by name, and a file names groups only", [
+                    "Limit it to groups first, on the view's page under “Who may see this…”"])
+            doc = {**{k: x for k, x in doc.items() if k != "widget"}, "roles": sorted(set(groups) - set(own["groups"])) or sorted(groups), "widget": doc.get("widget")}
         if at := defaults.layout_of(vid):   # one of the tabs a space has from the start: its id is of that space alone
             doc["id"] = at[0]
         text = remarks.dumps(doc)

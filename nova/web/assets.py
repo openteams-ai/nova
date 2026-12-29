@@ -7159,8 +7159,8 @@ function dashEditor(root) {
       ...(root.dataset.space ? [] : [  // a space's view is a tab of its page, for whoever may open the space
         el("label", { class: "radio dz-check" }, el("input", { type: "checkbox", id: "dz-nav", checked: doc.nav !== false,
           onchange: (ev) => set(doc, "nav", ev.target.checked ? undefined : false) }), "Show it in the sidebar"),
-        chips("Whose sidebar (none chosen: everyone's)", cat.roles.map((r) => [r.id, r.name]), doc.roles,
-          (v) => set(doc, "roles", v))]),
+        ...(boot.asks_groups ? [chips("Who may see it (none chosen: everyone)", cat.roles.map((r) => [r.id, r.name]), doc.roles,  // later on its page, as its limit
+          (v) => set(doc, "roles", v)), el("p", { class: "muted small" }, "The policy owners may see it too.")] : [])]),
       el("p", { class: "muted small" }, "Whoever opens it sees only the records and work they may see."));
   }
   function drawWidgetPanel(w) {
@@ -7672,10 +7672,12 @@ function dashEditor(root) {
 
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
+    const by = ev.submitter;   // (which button it was is sent by hand too: "for them and me")
     if (!form.reportValidity()) return;
     let source = toml.value;
     if (mode === "canvas") { const res = await draft(); if (!res) return; source = res.source; }
     form.elements.source.value = source;
+    if (by && by.name) form.append(el("input", { type: "hidden", name: by.name, value: by.value }));
     HTMLFormElement.prototype.submit.call(form);
   });
 
