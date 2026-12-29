@@ -81,6 +81,12 @@ def _event(rows, at, **sets):
     return [*rows[:at], json.dumps(doc), *rows[at + 1:]]
 
 
+def _said_otherwise(rows, was, now):
+    """The one record that says ``was`` says ``now``: whichever row it is, beside the records Nova keeps itself."""
+    (at,) = (i for i, row in enumerate(rows) if was in row)
+    return [*rows[:at], rows[at].replace(was, now), *rows[at + 1:]]
+
+
 BOTH = {
     "a row lost": ("exotics", lambda r: r[:-1], f"exotics collection has {ROWS} documents, the manifest says {ROWS + 1}"),
     "an event changed": ("events", lambda r: _event(r, 2, action="x"), "event 3 was changed after it was recorded"),
@@ -89,7 +95,7 @@ BOTH = {
     "a signature on nothing": ("events", lambda r: _event(r, 1, signature="hmac-sha256:00"),
                                "event 2 has a signature and nothing it signed"),
     "a row unreadable": ("exotics", lambda r: ["{", *r[1:]], "exotics collection does not read"),
-    "a record changed": ("records", lambda r: [r[0].replace("Lane", "Lana"), *r[1:]], "digest"),
+    "a record changed": ("records", lambda r: _said_otherwise(r, "Lane", "Lana"), "digest"),
 }
 
 
