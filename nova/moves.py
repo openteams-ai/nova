@@ -986,8 +986,9 @@ class MovesMixin:
         """Each move of the record to another place (``Hub.place``, ``record.moved``) as ``{"seq", "at", "actor", "kind":
         "relocated", "from", "to", "from_label", "to_label"}``: the places named by where they are, as the viewer may read
         them; and each time it was put in order where it is, or in a list (``record.placed``), an ``edit`` that is ``placed`` (``sections``:
-        the fields that say which section it is in, each ``(field, from, to)``). Neither makes a version, so they have none."""
-        events = self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": {"$in": ["record.moved", "record.placed"]}},
+        the fields that say which section it is in, each ``(field, from, to)``); and each key it was given in place of another, of the
+        kind ``rekeyed``, the two keys as its labels. None makes a version, so they have none."""
+        events = self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": {"$in": ["record.moved", "record.placed", "record.rekeyed"]}},
                                      sort=[("seq", ASC)])
         if cut and cut[1] is not None:
             events = [e for e in events if e["seq"] < cut[1]]
@@ -999,16 +1000,18 @@ class MovesMixin:
             seen_ = [x for x in put if x[0]["path"].split(".")[0] not in gone]
             ordered.append({"seq": e["seq"], "at": e["at"], "actor": e["actor"], "kind": "edit", "placed": True, "version": None,
                             "changed": [f["label"] for f, _, _ in seen_], "sections": seen_, "unread": len(seen_) < len(put), "hide": None, "comment": None})
+        keyed = [{"seq": e["seq"], "at": e["at"], "actor": e["actor"], "kind": "rekeyed", "version": None, "from_label": e["data"]["from_key"],
+                  "to_label": e["data"]["key"], "unread": False, "hide": None, "comment": None} for e in events if (e.get("data") or {}).get("from_key")]
         events = [e for e in events if e["action"] == "record.moved"]
         if not events:
-            return ordered
+            return [*ordered, *keyed]
         idx = self.places(viewer)
         word = lambda r: idx.label(r) if r and idx.get(r) is not None and idx.reaches(r) else "a place you may not read"  # noqa: E731
         return [*ordered, *({"seq": e["seq"], "at": e["at"], "actor": e["actor"], "kind": "relocated", "version": None,
                  "from": (e.get("data") or {}).get("from"), "to": (e.get("data") or {}).get("to"),
                  "from_label": word((e.get("data") or {}).get("from")), "to_label": word((e.get("data") or {}).get("to")),
                  "unread": False, "hide": None, "comment": None}
-                for e in events)]
+                for e in events), *keyed]   # (where it went, then its key there)
 
     def _assignments(self, ref: str, cut) -> list[dict]:
         """Each change of who has the record (``Hub.assign``, ``record.assigned``), as ``_relocations`` tells a move to another
@@ -1060,6 +1063,8 @@ class MovesMixin:
                     text += f"; signed {c['signed']['meaning']!r} by {who(c['signed']['actor'])}"
             elif kind == "relocated":
                 text = f"Moved from {c['from_label']} to {c['to_label']}"
+            elif kind == "rekeyed":
+                text = f"Key changed from {c['from_label']} to {c['to_label']}"
             elif kind == "assigned":
                 if c["run"]:   # a step gave it to them: the run's own account says so
                     continue

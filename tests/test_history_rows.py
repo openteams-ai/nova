@@ -74,6 +74,13 @@ def a_vessel(hub, name="Wren"):
     return f"Vessel/{hub.create_record(M(hub, 'una'), 'Vessel', {'name': name, 'hull': 'H-7'})['id']}"
 
 
+def test_another_key_is_a_row_with_the_one_it_had_and_a_line_of_what_was_done(yard):
+    ref = made(yard)
+    yard.track.append(ann(yard), "record.rekeyed", ref, data={"from_key": "LOG-4", "key": "SEA-1"})
+    assert [cells(r) for r in rows(yard, "ann", ref)][-1] == ("field", "Key", "LOG-4", "SEA-1")
+    assert yard.record_timeline(ann(yard), ref)[-1]["text"] == "Key changed from LOG-4 to SEA-1"
+
+
 def test_a_field_edit_is_told_in_words_a_row_for_each_field_with_what_it_was_and_what_it_became(yard):
     hub = yard
     wren = a_vessel(hub)

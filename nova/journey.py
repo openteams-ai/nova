@@ -44,7 +44,7 @@ _STEP_ACTIONS = ["run.started", "run.completed", "run.cancelled", "run.stopped",
                  "step.queued", "step.started", "item.claimed", "item.completed", "item.held", "item.released",
                  "item.escalated", "item.asked_again", "gate.decided", "action.ran", "item.answer_refused",
                  "item.taken_over", "item.passed_on", "item.overdue"]
-_OWN_ACTIONS = ["record.created", "record.updated", "record.transitioned", "record.signed", "record.moved",
+_OWN_ACTIONS = ["record.created", "record.updated", "record.transitioned", "record.signed", "record.moved", "record.rekeyed",
                 "record.placed", "record.deleted", "record.restored", "record.assigned", "record.reported", "record.stayed",
                 "record.listed", "record.unlisted", "record.drafts"]
 _GOING = ("queued", "running")
@@ -102,6 +102,7 @@ class JourneyMixin:
                      "frames" (an agent's step done with Frames: "name version" each)}
                   | {"kind": "edit", "at", "by", "changed", "unread", "comment", "placed" (drags in a row: how many), "retrievals"}
                   | {"kind": "relocated", "at", "by", "from", "to"} (moved to another place: no version)
+                  | {"kind": "rekeyed", "at", "by", "from", "to"} (it got another key, in another space: no version)
                   | {"kind": "assigned", "at", "by", "from", "to"} (someone gave it to another person, by name: no version)
                   | {"kind": "reported", "at", "by", "from", "to"} (who asked for it was corrected: no version)
                   | {"kind": "stayed", "at", "by", "text", "why"} (a workflow meant to give it to someone who can't have it)
@@ -697,7 +698,7 @@ class _Journey:
             if c.get("hide"):
                 st["_lines"].append((c["seq"], {"kind": "fold", "what": "change", "count": 1, "classes": c["hide"],
                                                 "titles": []}))
-            elif c["kind"] in ("relocated", "assigned", "reported"):
+            elif c["kind"] in ("relocated", "rekeyed", "assigned", "reported"):
                 if c.get("run"):   # a step gave it to them: the step's own line says so
                     continue
                 st["_lines"].append((c["seq"], {"kind": c["kind"], "at": c["at"], "by": self.who(c["actor"]),

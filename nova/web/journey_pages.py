@@ -211,9 +211,9 @@ class JourneyPages:
                 text += f": {ln['comment']}"
             return (f'<li class="jr-line jr-edit"><span class="jr-mark" aria-hidden="true">✎</span> {e(text)} '
                     f'<span class="jr-who">{self._by(ln["by"])}</span>{at(ln["at"])}{looked}</li>')
-        if kind == "relocated":
+        if kind in ("relocated", "rekeyed"):
             return (f'<li class="jr-line jr-edit"><span class="jr-mark" aria-hidden="true">→</span> '
-                    f'Moved from {e(ln["from"])} to {e(ln["to"])} <span class="jr-who">{self._by(ln["by"])}</span>'
+                    f'{"Moved" if kind == "relocated" else "Key changed"} from {e(ln["from"])} to {e(ln["to"])} <span class="jr-who">{self._by(ln["by"])}</span>'
                     f'{at(ln["at"])}</li>')
         if kind in ("assigned", "reported"):
             return (f'<li class="jr-line jr-edit"><span class="jr-mark" aria-hidden="true">→</span> '

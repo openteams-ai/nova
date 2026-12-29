@@ -323,6 +323,10 @@ class HistoryMixin:
                 out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0,
                                  kind="field", change="Moved", before=c["from_label"], after=c["to_label"]))
                 continue
+            if c["kind"] == "rekeyed":   # with the move that gave it, where it was moved
+                out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=1,
+                                 kind="field", change="Key", before=c["from_label"], after=c["to_label"]))
+                continue
             if c["kind"] in ("assigned", "reported"):   # who has it, who asked for it: no version either
                 out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0,
                                  kind="field", change="Assignee" if c["kind"] == "assigned" else "Reporter", before=c["from_label"], after=c["to_label"]))
