@@ -43,12 +43,15 @@ def _page(firm, ref, who="priya"):
 def test_a_withdrawn_submission_shows_its_reason_once_on_its_page(fielded, firm, where):
     """The edges write the reason in two fields (the submission's own and the package's); Details showed both, "Why withdraw it" and
     "Why it was withdrawn". The page says it once as it is opened, on no tab that has to be found first, whether it was withdrawn before
-    release (the package is withdrawn) or after. Undo: ``withdrawn_reason`` on the tab Agency."""
+    release (the package is withdrawn) or after; "All values", folded under the details, holds every value of the tab, so it too, once
+    (#610). Undo: ``withdrawn_reason`` on the tab Agency."""
     ref = to_stage(firm, fielded["DEMO-C01-01"], where)
     withdraw(firm, ref, WHY)
     page = _page(firm, ref)
-    assert page.count("Why it was withdrawn") == 1 and "Why withdraw it" not in page
-    assert page.count(WHY) >= 1
+    before, fold = page.split("<summary>All values</summary>")
+    folded, _, after = fold.partition("</details>")
+    assert (before + after).count("Why it was withdrawn") == 1 and "Why withdraw it" not in page
+    assert folded.count("Why it was withdrawn") == 1 and before.count(WHY) >= 1
     assert read(firm, ref)["withdrawn_reason"] == WHY      # the one the page shows is kept for every way of withdrawing
 
 
