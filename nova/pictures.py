@@ -48,27 +48,33 @@ def home(rt, rec: dict) -> str | None:
     return next((ref for w in ways if (ref := schema.ref_of(schema.first(rec, w)))), None)
 
 
-def _version(hub, member: dict, ref: str, version: int) -> dict | None:
-    """Version ``version`` of the picture ``ref`` as it was written, or None: it is no picture, it is put aside, there is no such version,
-    or it is not one ``member`` may open. Writes nothing in the log."""
+def _version(hub, member: dict, ref: str, version: int | None, space: str | None) -> dict | None:
+    """Version ``version`` of the picture ``ref`` as it was written (None: the newest one ``member`` is shown), or None: it is no picture, it
+    is put aside, there is no such version, it is not one ``member`` may open, or
+    it is not kept in ``space``, whose view it is on. Writes nothing in the log."""
     rt = hub.record_type(ref.partition("/")[0])
     if rt is None or not rt.is_a(PICTURE) or not hub.may_read(member, rt.id) or views_access.closed(hub, member, [ref]) or hub.gone_among([ref]):
         return None
+    if space and space not in hub.owner_chain(hub.records.read(*ref.split("/", 1))):   # (moved to another one since)
+        return None
     cut = hub._told_through(member, ref)   # a reader with no part in a revision is not shown what was written in it
-    if cut and version > cut[0]:
+    if version is None:
+        version = cut[0] if cut else hub.record_version(ref)
+    elif cut and version > cut[0]:
         return None
     return (hub.db.record_versions.get(f"{ref}@{version}") or {}).get("data")
 
 
-def is_there(hub, member: dict, ref: str, version: int) -> bool:
+def is_there(hub, member: dict, ref: str, version: int | None, space: str | None = None) -> bool:
     """Whether :func:`at_version` has something for ``member``."""
-    return _version(hub, member, ref, version) is not None
+    return _version(hub, member, ref, version, space) is not None
 
 
-def at_version(hub, member: dict, ref: str, version: int) -> dict | None:
+def at_version(hub, member: dict, ref: str, version: int | None, space: str | None = None) -> dict | None:
     """The picture ``ref`` for a view that keeps its ``version``: its title, what it asks for and what draws it as they were then, and the place
-    it is kept in now. None: nothing is shown (:func:`_version`). A drawing's code follows the drawing: the version of it in force."""
-    then = _version(hub, member, ref, version)
+    it is kept in now. ``version`` None: the view follows it. ``space``: the one the view is of. None: nothing is shown (:func:`_version`). A
+    drawing's code follows the drawing: the version of it in force."""
+    then = _version(hub, member, ref, version, space)
     if then is None:
         return None
     now, rt = hub.read_record(member, ref), hub.record_type(ref.partition("/")[0])

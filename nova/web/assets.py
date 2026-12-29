@@ -6936,7 +6936,7 @@ function dashEditor(root) {
       if (f) w.date = colKey(w, f); else delete w.date;
     }
     if (w.kind === "links" && !(w.links || []).length) w.links = cat.pages.length ? [{ ...cat.pages[0] }] : [{ label: "Inbox", href: "/" }];
-    if (w.kind === "picture" && !w.picture && cat.pictures.length) { w.picture = cat.pictures[0].ref; w.version = cat.pictures[0].version; }
+    if (w.kind === "picture" && !w.picture && cat.pictures.length) { keepPicture(w, cat.pictures[0]); }
   }
   function add(kind, at) {
     const ks = spec.kinds[kind], [gw, gh] = ks.size;
@@ -7545,17 +7545,23 @@ function dashEditor(root) {
     placePanel(w);
   }
 
+  // on a space's view a picture is followed: whoever changes the space's views changes its pictures too
+  function keepPicture(w, p) { w.picture = p.ref; if (root.dataset.space) delete w.version; else w.version = p.version; }
   function picturePanel(w) {
     const now = cat.pictures.find((p) => p.ref === w.picture), known = cat.pictures.map((p) => [p.ref, p.label]);
     if (w.picture && !now) known.unshift([w.picture, w.picture]);  // one the person who changes the view may not open stays as it is
     if (!known.length) panel.append(el("p", { class: "muted" }, "There is no picture that you may open yet."));
     else panel.append(field("Picture", select_(known, w.picture, (v) => {
       const p = cat.pictures.find((x) => x.ref === v);
-      if (p) { w.picture = p.ref; w.version = p.version; changed(); drawCanvas(); drawPanel(); }
+      if (p) { keepPicture(w, p); changed(); drawCanvas(); drawPanel(); }
     }), "Its own title is used unless you give one. Whoever may not open it sees nothing here."));
     if (w.version) panel.append(el("p", { class: "muted" }, `The view shows version ${w.version}: a later change to the picture is not shown until the view is changed.`));
-    if (now && now.version !== w.version) panel.append(el("button", { type: "button", class: "secondary", id: "dz-newest",
+    if (now && w.version && now.version !== w.version) panel.append(el("button", { type: "button", class: "secondary", id: "dz-newest",
       onclick: () => { w.version = now.version; changed(); drawCanvas(); drawPanel(); } }, `Show version ${now.version}, the newest`));
+    if (!w.version && w.picture) panel.append(el("p", { class: "muted" }, "The view shows the picture as it is whenever it is opened."));
+    if (root.dataset.space && now) panel.append(el("button", { type: "button", class: "subtle", id: "dz-follow",
+      onclick: () => { if (w.version) delete w.version; else w.version = now.version; changed(); drawCanvas(); drawPanel(); } },
+      w.version ? "Follow the picture" : `Keep version ${now.version}`));
     placePanel(w);
   }
 

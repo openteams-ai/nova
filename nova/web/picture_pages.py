@@ -10,9 +10,10 @@ import html
 import json
 from decimal import Decimal
 
-from .. import decimals, drawings, pictures, schema
+from .. import decimals, drawings, pictures, remarks, schema
 from .. import views_query as vq
 from ..data_request import EVERYWHERE, HERE, RECORD, Answer, Column
+from ..hub import Denied, Invalid
 from . import prefix as prefixmod
 from . import viewport
 from .charts import line_chart
@@ -58,6 +59,67 @@ PICTURE_JS = """document.addEventListener("DOMContentLoaded", () => document.que
 
 
 class PicturePages:
+    # ------------------------------------------------------------------ a tab of its space
+    def _picture_space(self, rt, rec: dict) -> str | None:
+        """The space a picture is kept in; None for one kept elsewhere, and for a record that is no picture."""
+        space = pictures.home(rt, rec) if rt is not None and rt.is_a(pictures.PICTURE) else None
+        return space if space and space.partition("/")[0] in self.hub.space_types() else None
+
+    def _picture_tab(self, me: dict, space: str, ref: str):
+        """The tab of the space that is this picture alone."""
+        return next((v for v in self.hub.views_of_space(me, space) if [w.get("picture") for w in v.widgets] == [ref]), None)
+
+    def tab_link(self, me: dict, rt, rec: dict) -> str:
+        """In a picture's menu: the tab of its space that shows it, or making it one, for whoever may change the space's views."""
+        space, ref = self._picture_space(rt, rec), f"{rt.id}/{rec['id']}"
+        if space is None or self.hub.is_gone(rec, rt):
+            return ""
+        if (v := self._picture_tab(me, space, ref)) is not None:
+            return f'<a href="{e(self.space_tab_href(space, v.id))}">Open its tab</a>'
+        if self.hub.view_change_refusal(me, space, "create"):
+            return ""
+        return f'<a href="/records/{e(ref)}/tab" data-modal>Show as a tab…</a>'
+
+    def page_picture_tab(self, req, rtype, rid, *, name: str | None = None, error: Exception | None = None):
+        """Making a picture a tab of its space: what the tab is called. The name is the view's, which whoever may open the space reads."""
+        me, ref, url = req["me"], f"{rtype}/{rid}", f"/records/{e(rtype)}/{e(rid)}"
+        rec = self.hub.read_record(me, ref)
+        space, title = self._space_to_show_in(me, ref, rec), self.hub.title(rec)
+        err = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if error else ""
+        there = e(self.hub.short_title(self.hub.read_record(me, space)))
+        form = (f'<form method="post" action="{url}/tab" class="stack">'
+                f'<label>Name <input name="name" required maxlength="200" value="{e(title if name is None else name)}"></label>'
+                f'<p class="muted">It is a tab of {there}, and changes when the picture does. Whoever may not open the picture has no tab, but '
+                f'a search may still find this name.</p>'
+                f'<div class="filters"><button class="primary">Show as a tab</button><a class="btn secondary" href="{url}" data-modal-close>Cancel</a></div></form>')
+        return self.layout(req, "Show as a tab", f"<div data-modal-body>{err}{form}</div>", crumbs=[(url, title), (None, "Show as a tab")])
+
+    def _space_to_show_in(self, me: dict, ref: str, rec: dict) -> str:
+        """The space a picture may be made a tab of, by ``me`` and now; where it is one already, on to that tab."""
+        space = self._picture_space(self.hub.record_type(ref.partition("/")[0]), rec)
+        if space is None:
+            raise Invalid("only a picture that is kept in a space is a tab of one")
+        if (v := self._picture_tab(me, space, ref)) is not None:
+            raise self._redirect(self.space_tab_href(space, v.id))
+        if why := self.hub.view_change_refusal(me, space, "create"):
+            raise Denied(why)
+        return space
+
+    def post_picture_tab(self, req, rtype, rid):
+        """A picture becomes a tab of its space: a view of the space that is this picture, and follows it."""
+        from .server import Rendered
+        me, hub, ref = req["me"], self.hub, f"{rtype}/{rid}"
+        space, name = self._space_to_show_in(me, ref, hub.read_record(me, ref)), str(self.form(req).get("name") or "").strip()
+        try:
+            if not name:
+                raise Invalid("Give the tab a name.")
+            out = hub.save_view(me, remarks.dumps({"id": hub.free_view_id(name), "title": name, "widget": [{"kind": "picture", "picture": ref}]}),
+                                "A picture as a tab", space=space)
+        except Invalid as exc:
+            raise Rendered(422, self.page_picture_tab(req, rtype, rid, name=name, error=exc)) from None
+        raise self._redirect(self.view_href(out["view_id"], out["ref"]))
+
+    # ------------------------------------------------------------------ the picture
     def picture_html(self, me: dict, rt, rec: dict, ref: str, *, live: bool = True, code: drawings.Code | None = None) -> str:
         """The picture ``rec`` as ``me`` has it. ``live`` False: a page that starts no frame (one shown again after a refusal). ``code``: what
         draws it when neither is saved yet (``draw_pages.py``)."""

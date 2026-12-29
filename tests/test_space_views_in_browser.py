@@ -24,11 +24,11 @@ MAIN = "document.querySelector('main').textContent"
 
 
 @contextlib.contextmanager
-def opened(hub, path, window):
+def opened(hub, path, window, who="rana"):
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=True)))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
-        with chrome_tab(f"http://127.0.0.1:{httpd.server_port}{path}", cookie=("nova_as", "rana"), window=window) as (chrome, tab, _):
+        with chrome_tab(f"http://127.0.0.1:{httpd.server_port}{path}", cookie=("nova_as", who), window=window) as (chrome, tab, _):
             yield Driven(chrome, tab)
     finally:
         httpd.shutdown()

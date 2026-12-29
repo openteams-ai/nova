@@ -132,8 +132,8 @@ A ``links`` widget is places to go, not records::
     {"kind": "picture", "picture": "Chart/01jd2v", "version": 3}
 
 A ``picture`` widget is a picture of data (``nova/pictures.py``) as it was at that version, under its own title unless
-``title`` gives another. Its data is asked for as whoever looks. Someone who may not open it has no box for it, and a view
-of nothing else is not offered to them::
+``title`` gives another. Without ``version``, which only a view of a space may leave out, it follows the picture. Its data is
+asked for as whoever looks. Someone who may not open it has no box for it, and a view of nothing else is not offered to them::
 
     {
       "kind": "line", "type": "Order", "measure": "sum(total)", "x": "placed_on:month", "series": "customer.owner"
@@ -311,7 +311,7 @@ KINDS = {
                  "sources": ("records",), "options": ["filter", "date", "columns", "limit"], "size": [12, 8]},
     "links": {"label": "Links", "about": "Places to go: other views, lists, pages", "sources": (),
               "options": ["links"], "size": [4, 3]},
-    "picture": {"label": "Picture", "about": "A picture of data that was made in Nova, as it was when it was put here", "sources": (),
+    "picture": {"label": "Picture", "about": "A picture of data that was made in Nova", "sources": (),
                 "options": ["picture"], "size": [6, 5]},
 }
 SOURCE_LABELS = {"records": "Records", "items": "Tasks", "runs": "Workflows", "signatures": "Sign-offs"}
@@ -514,8 +514,8 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
     if kind == "picture":
         if not schema.REF_TEXT.fullmatch(str(w.get("picture") or "")):
             problems.append(f"{where}: say which picture it shows, by its address (Type/id)")
-        if not isinstance(w.get("version"), int) or isinstance(w.get("version"), bool) or w["version"] < 1:
-            problems.append(f"{where}: say which version of the picture it shows, in a whole number: a later one is not shown by itself")
+        if w.get("version") is not None and (not isinstance(w["version"], int) or isinstance(w["version"], bool) or w["version"] < 1):
+            problems.append(f"{where}: version is which version of the picture it keeps, a whole number")
         problems += [f"{where}: a picture asks for its own data, so it has no {k}" for k in w if k not in ("kind", "title", "grid", "picture", "version")
                      and k in WIDGET_KEYS and w[k] not in (None, "", [], False)]
     else:
@@ -2168,11 +2168,11 @@ def _nothing_of(w: dict, why: str) -> dict:
     return {**w, **nothing, "groups": {}, "value": _value, "refused": True}
 
 
-def _picture(hub, member: dict, w: dict) -> dict:
+def _picture(hub, member: dict, w: dict, space: str | None) -> dict:
     """A picture on a view: the record as it was at the widget's version (``rec``), its data to be answered for the viewer by whoever shows it.
-    ``absent``: they may not open it, and then nothing is shown in its place, not even that there is something."""
+    ``absent``: they may not open it, or it is not kept in ``space``, whose view this is; then nothing is shown in its place, not even that there is something."""
     from . import pictures
-    rec = pictures.at_version(hub, member, w["picture"], w["version"])
+    rec = pictures.at_version(hub, member, w["picture"], w["version"], space)
     return {**w, "title": w["title"] or (hub.title(rec) if rec else ""), "note": None, "total": 0, "rows": [], "value": _value, "rec": rec,
             "absent": rec is None}
 
@@ -2181,7 +2181,7 @@ def shows_nothing(hub, member: dict, view: View) -> bool:
     """Whether a view is pictures alone, none of which ``member`` may open: it is not offered to them, as a tab or in the sidebar."""
     from . import pictures
     return bool(view.widgets) and all(w["kind"] == "picture" for w in view.widgets) and not any(
-        pictures.is_there(hub, member, w["picture"], w["version"]) for w in view.widgets)
+        pictures.is_there(hub, member, w["picture"], w["version"], view.space) for w in view.widgets)
 
 
 def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[int, list[int]] | None = None,
@@ -2194,7 +2194,7 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
     if view.of and not ctx.get("of"):
         vt = hub.record_type(view.of)
         label = schema.mid_sentence(vt.label if vt else view.of)
-        return [_picture(hub, member, w) if w["kind"] == "picture" else
+        return [_picture(hub, member, w, view.space) if w["kind"] == "picture" else
                 {**w, "note": f"it is of one {label}: open it from that {label}'s page", "total": 0, "rows": [],
                  "value": _value} if w["kind"] != "links" else
                 {**w, "note": None, "total": len(w["links"]), "rows": [], "value": _value} for w in view.widgets]
@@ -2207,7 +2207,7 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             out.append({**w, "note": None, "total": len(w["links"]), "rows": [], "value": _value})
             continue
         if w["kind"] == "picture":
-            out.append(_picture(hub, member, w))
+            out.append(_picture(hub, member, w, view.space))
             continue
         seen = views_access.seen_by(hub, member, w, ctx)
         if seen.note:

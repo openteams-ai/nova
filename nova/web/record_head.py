@@ -199,7 +199,7 @@ class RecordHead:
         more += [f'<a href="{h["href"]}" data-modal>{e(h["label"])}{f" ({e(h["title"])})" if many else ""}</a>' for h in parts["hand"]]
         if editable and rt.is_a("Booking") and schema.is_active(rt, rec):  # another time, member
             more.append(f'<a href="{url}/reschedule" data-modal>Move to another time…</a>')
-        more.append(self.draw_link(me, rt, rec))
+        more += [self.draw_link(me, rt, rec), self.tab_link(me, rt, rec)]
         more.append(self.follow_button(me, ref))
         if rt.stages:
             more.append(f'<a class="wfs-view" href="{url}/workflow" data-modal>View workflow</a>')

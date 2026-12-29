@@ -34,7 +34,7 @@ class DashboardPages:
         R("GET", r"/api/places", self.api_places)
 
     # ------------------------------------------------------------------------------------------ what it offers
-    def _dashboard_catalog(self, me: dict | None = None) -> dict:
+    def _dashboard_catalog(self, me: dict | None = None, space: str | None = None) -> dict:
         hub = self.hub
         types, theirs = [], person_paths.known(hub.record_type)
         for tid, rt in sorted(hub.record_types().items(), key=lambda kv: kv[1].label.lower()):
@@ -90,13 +90,17 @@ class DashboardPages:
         pages += [{"label": t["plural"] or t["label"], "href": f"/records/{t['id']}"} for t in types if not t.get("kinds")]
         pages += [{"label": "Inbox", "href": "/"}, {"label": "Board", "href": "/board"},
                   {"label": "Start work", "href": "/start"}, {"label": "Runs", "href": "/runs"}]
-        return {"types": types, "workflows": flows, "roles": roles, "pages": pages, "pictures": self._pictures(me) if me else []}
+        return {"types": types, "workflows": flows, "roles": roles, "pages": pages, "pictures": self._pictures(me, space) if me else []}
 
-    def _pictures(self, me: dict) -> list[dict]:
-        """The pictures ``me`` may open, the last changed first, each with the version it is at: what a widget keeps."""
+    def _pictures(self, me: dict, space: str | None) -> list[dict]:
+        """The pictures ``me`` may open, the last changed first, each with the version it is at: what a widget keeps. ``space``: those
+        kept in it, for a view of it."""
         hub = self.hub
         kinds = [t for t in hub.concrete([pictures.PICTURE]) if hub.may_read(me, t)]
         recs = hub.search_records(me, kinds, limit=self.PICTURES) if kinds else []
+        if space:
+            at = hub.places_under(me, [space]) or {space}   # (None, too many places: those right in it)
+            recs = [r for r in recs if pictures.home(hub.record_type(r["resourceType"]), r) in at]
         hub.note_list(me, recs, how="search", what="pictures")
         return [{"ref": ref, "label": " ".join(x for x in ((r.get("meta") or {}).get("key"), hub.title(r)) if x), "version": hub.record_version(ref)}
                 for r in recs for ref in [f"{r['resourceType']}/{r['id']}"]]
@@ -180,7 +184,7 @@ class DashboardPages:
                                              problems=list(problems or []) + exc.problems)
         for w, g in zip(doc["widget"], viewmod.placed(doc["widget"])):
             w["grid"] = g
-        boot = json.dumps({"doc": doc, "spec": viewmod.editor_spec(), "catalog": self._dashboard_catalog(req["me"]),
+        boot = json.dumps({"doc": doc, "spec": viewmod.editor_spec(), "catalog": self._dashboard_catalog(req["me"], space),
                            "locked_id": bool(did), "problems": problems or []}, default=str).replace("</", "<\\/")
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
                  + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""

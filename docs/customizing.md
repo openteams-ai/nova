@@ -1018,7 +1018,9 @@ without an id, by a tool or the API, has one of its title.
   where it lists what is there. It holds widgets of records only (not work, runs or sign-offs), and a type that is kept in no space is
   refused. A widget of records of any type has what the space only [lists of others](spaces.md#in-the-list-of-another-space-too) too, as
   far as its viewer may open them; a widget of one type has what is kept there. Whoever may edit the space has *New view* beside the tabs, and *Change*, *Move left*, *Move right*, *Copy* and *Delete* under
-  each. A deleted space takes its views out of sight, and they are back when it is.
+  each. A deleted space takes its views out of sight, and they are back when it is. A
+  [picture of data](#a-picture-of-your-data-and-the-drawing-it-is-drawn-with) kept in the space has *Show as a tab…* in its menu, which
+  makes such a view of it.
 - **The three every space has.** *List*, *Board* and *Calendar* are the first tabs of every space's page: everything kept in the space
   or listed by it, of any type, with who has each and when it is due, the calendar by the day each is due, with how many have none below it.
   Nobody wrote them and nothing is stored. *Change this view* makes one the
@@ -1260,6 +1262,10 @@ network, no page, no storage. No library's styles, pictures or pointer events wo
   that cannot be answered for this reader. The table is still there.
 - **A drawing that took the page down** (code can use all the browser's memory) is not started by itself when the page opens again: it has
   a **Draw it** button.
+- **As a tab of its space.** A picture kept in a space has **Show as a tab…** in its menu, for whoever may edit the space. You give the
+  tab a name. The tab is a [view of the space](#a-view) that shows the picture and nothing else, and it changes when the picture does.
+  Whoever may not open the picture has no such tab, but a search may still find its name, so don't put in the name what they may not
+  know. A deleted picture has no tab, and the tab is back when the picture is.
 
 #### Asking for a picture in words
 

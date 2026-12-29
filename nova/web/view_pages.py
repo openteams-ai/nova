@@ -9,6 +9,7 @@ import html
 import urllib.parse
 
 from .. import any_record, defaults, definitions, query, remarks, schema, visibility
+from .. import views as viewmod
 from ..hub import Conflict, Denied, Invalid, NotFound
 from ..view_records import is_view_type
 from .records_pages import REQ, Download, multipart
@@ -120,6 +121,7 @@ class ViewPages:
     def space_view_html(self, req, me, v) -> str:
         """A space's view as its tab: what it lists, and what may be done with it."""
         base, own = f"/views/{e(v.id)}", [x.id for x in self.hub.views_of_space(me, v.space) if not defaults.layout_of(x.id)]
+        copy = self.copy_view_form(me, v)
         n = own if v.id in own else []   # (the three every space has stay the first)
 
         def button(verb: str, words: str) -> str:
@@ -130,21 +132,28 @@ class ViewPages:
                     button("earlier", "Move left") if n and n[0] != v.id else "", button("later", "Move right") if n and n[-1] != v.id else "", *acts,
                     f'<a class="btn subtle" href="{e(self.delete_href(v.ref, self.record_href(v.space)))}" data-modal>Delete</a>' if v.ref and not defaults.layout_of(v.id) else ""]
         said = f"<p class='muted'>{e(v.summary)}</p>" if v.summary else ""
+        if any(w["kind"] == "picture" for w in v.widgets):   # a picture is of one space: neither a file nor another space takes it
+            acts.remove(self.view_file_link(v.id))
+            copy = ""
         return (f'{said}{self.view_of_html(req, me, v, v.space, keep={"tab": f"view-{v.id}"})}'
                 f'<p class="muted small">Some records may not be shown.</p>'   # of every space's view, so that the line itself says nothing
-                f'<div class="filters view-acts">{"".join(acts)}{self.copy_view_form(me, v)}</div>')
+                f'<div class="filters view-acts">{"".join(acts)}{copy}</div>')
 
     def views_in_spaces(self, me, limit: int = 500) -> str:
-        """On the Views page: the views of the spaces the reader may open, by space."""
+        """On the Views page: the views of the spaces the reader may open, by space. One that shows them nothing is no tab: it is named
+        to those who may change the space's views, and leads to its record, where it is deleted."""
         hub, by = self.hub, {}
         for r in hub.search_records(me, hub.view_type(), limit=limit) if hub.view_type() else ():
             if (space := schema.ref_of(r.get("space"))) and hub._may_open_space(me, space):
-                by.setdefault(space, []).append(r)
+                bare = all(w.get("kind") == "picture" for w in r.get("widgets") or [{}]) and (v := hub.view(r["id"])) is not None \
+                    and viewmod.shows_nothing(hub, me, v)
+                if not bare or not hub.view_change_refusal(me, space):
+                    by.setdefault(space, []).append((r, self.record_href(f"{r['resourceType']}/{r['id']}") if bare else self.space_tab_href(space, r["id"])))
         if not by:
             return ""
         named = sorted((hub.short_title(hub.records.read(*s.split("/", 1))), s) for s in by)
-        rows = "".join(f'<tr><td><a href="{e(self.space_tab_href(s, r["id"]))}">{e(r["name"])}</a></td><td><a href="{e(self.record_href(s))}">{e(name)}</a></td></tr>'
-                       for name, s in named for r in sorted(by[s], key=lambda r: (r["name"].casefold(), r["id"])))
+        rows = "".join(f'<tr><td><a href="{e(href)}">{e(r["name"])}</a></td><td><a href="{e(self.record_href(s))}">{e(name)}</a></td></tr>'
+                       for name, s in named for r, href in sorted(by[s], key=lambda x: (x[0]["name"].casefold(), x[0]["id"])))
         return ('<div class="section" id="in-spaces"><h2>In spaces</h2><p class="muted">Each is a tab of its space\'s page, and only those who may open '
                 'the space see it.</p><div class="tablewrap"><table><thead><tr><th scope="col">View</th><th scope="col">Space</th></tr></thead>'
                 f'<tbody>{rows}</tbody></table></div></div>')

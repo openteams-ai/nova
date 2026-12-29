@@ -9,7 +9,7 @@ import pytest
 from conftest import M
 from mcp_yard import call, ok
 from nova import views as viewmod
-from nova.hub import Invalid, member_ref
+from nova.hub import Invalid
 from nova.web.server import App
 from nova.workflows import DefinitionError
 from test_pictures import CODE, Plans
@@ -19,7 +19,7 @@ COUNT = {"kind": "count", "title": "All jobs", "type": "Job"}
 
 
 class Boards(Plans):
-    """The yard with its plans, and views that Rana writes."""
+    """The yard with its plans, and views of the whole organization that Rana makes."""
 
     def view(self, vid: str, *widgets: dict, **more) -> int:
         text = json.dumps({"id": vid, "title": vid.capitalize(), "nav": True, **more, "widget": list(widgets)})
@@ -96,7 +96,7 @@ def test_the_widget_says_a_picture_and_a_version_and_nothing_else(boards):
             viewmod.parse(json.dumps({"id": "x", "title": "X", "widget": [w]}))
         return " | ".join(exc.value.problems)
     ref = boards.plan()
-    assert "which picture it shows" in wrong(kind="picture", version=1) and "which version" in wrong(kind="picture", picture=ref)
+    assert "which picture it shows" in wrong(kind="picture", version=1) and "a whole number" in wrong(kind="picture", picture=ref, version="2")
     assert "so it has no where" in wrong(kind="picture", picture=ref, version=1, where="record.status == 'done'")
     assert "version is for a picture" in wrong(kind="count", type="Job", version=1)
     kept = viewmod.to_text({"id": "x", "title": "X", "widget": [{"kind": "picture", "picture": ref, "version": 1, "type": "Job", "sort": "due"}]})
@@ -104,6 +104,9 @@ def test_the_widget_says_a_picture_and_a_version_and_nothing_else(boards):
     with pytest.raises(Invalid) as exc:
         boards.view("jobs", {"kind": "picture", "picture": "Job/1", "version": 1})
     assert "'Job' is not a type of picture" in " | ".join(exc.value.problems)
+    with pytest.raises(Invalid) as exc:   # one of the whole organization follows no picture
+        boards.view("follows", {"kind": "picture", "picture": ref})
+    assert "say which version of the picture it shows" in " | ".join(exc.value.problems) and boards.hub.view("follows") is None
 
 
 def test_the_editor_offers_the_pictures_its_reader_may_open_with_the_version_each_is_at(boards):
@@ -132,15 +135,3 @@ def test_a_view_still_shows_a_picture_whose_type_has_another_name(boards):
     kind, rid = plan.split("/")
     boards.hub._views_say_types({kind: "Figure", "Job": "Task"})   # what a module's upgrade does after it has moved the records
     assert [w.get("picture") or (w["type"], w["title"]) for w in boards.hub.records.read("View", "morning")["widgets"]] == [f"Figure/{rid}", ("Task", plan)]
-
-
-def test_a_space_s_view_may_show_a_picture_and_is_a_tab_for_who_may_open_one(boards):
-    hub, plan = boards.hub, boards.plan(by="amara", under=boards.shut)
-    hub.authz.write([("group:document-controller", "member", member_ref("amara"))])
-    [kind], amara = hub.space_types(), M(hub, "amara")
-    space = f"{kind}/{hub.create_record(amara, kind, {**hub.space_defaults(kind), 'name': 'Works'})['id']}"
-    for vid, more in (("drawn", ()), ("both", (COUNT,))):
-        hub.save_view(amara, json.dumps({"id": vid, "title": vid.capitalize(), "widget": [boards.widget(plan), *more]}), space=space)
-    tabs = {who: {v.id for v in hub.views_of_space(M(hub, who), space)} & {"drawn", "both"} for who in ("amara", "liam")}
-    assert tabs == {"amara": {"drawn", "both"}, "liam": {"both"}}
-    assert "Load" in boards.get("amara", f"/records/{space}?tab=view-both")[1] and plan not in boards.get("liam", f"/records/{space}?tab=view-both")[1]

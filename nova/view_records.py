@@ -240,11 +240,13 @@ class ViewRecordsMixin:
 
     def views_of_space(self, member: dict, space: str) -> list[viewmod.View]:
         """The views of one space that the member sees, in the order of its tabs: the three every space has (``defaults.space_views``, or
-        what the space has in their place), then its own. None where they may not open it."""
+        what the space has in their place), then its own, but for one of pictures alone none of which they may open. None where they may
+        not open the space."""
         if not self.view_type() or not self._may_open_space(member, space):
             return []
         rows = self.db.records.find({"view_in": space, "data.meta.deleted": None}, fields=["data"])
         found = [self._def_of_row("view", self._view_row_of(rec)) for r in rows if (rec := self._view_in_force(r["data"]))]
+        found = [v for v in found if not viewmod.shows_nothing(self, member, v)]
         found.sort(key=lambda v: (v.tab is None, v.tab or 0, v.title.casefold(), v.id))
         own = {v.id: v for v in found}
         first = [own.pop(v.id, v) for v in defaults.space_views(self, space)]
@@ -396,6 +398,10 @@ class ViewRecordsMixin:
                            "whole organization")
             elif isinstance(w, dict) and (rt := self.record_type(w["type"]) if isinstance(w.get("type"), str) else None) and not rt.owner and rt.id != schema.ROOT:
                 out.append(f"widget {w.get('title') or i}: {schema.a_an(schema.mid_sentence(rt.label))} is kept in no space, so a view of one has none to list")
+        if not space:   # (whoever changes a space's views changes its pictures: a tab there may follow one)
+            out += [f"widget {w.get('title') or i}: say which version of the picture it shows: on a view of the whole organization a later one is not shown by itself"
+                    for i, w in enumerate(rec["widgets"] if isinstance(rec.get("widgets"), list) else [], 1)
+                    if isinstance(w, dict) and w.get("kind") == "picture" and w.get("version") is None]
         text = text_of(str(rec.get("id") or "a-new-view"), rec)
         try:
             if space and not out:   # as it is written first, so that what is wrong is said of that
@@ -425,6 +431,7 @@ class ViewRecordsMixin:
             raise Invalid("this organization keeps no views")
         data, ref = data_of(source), self.view_ref(v.id)
         rec = self.records.read(*ref.split("/", 1))
+        self._pictures_kept_there(member, v, rec, space or schema.ref_of((rec or {}).get("space")))
         first = defaults.view(self, v.id) if defaults.layout_of(v.id) else None   # in place of one of the tabs its space has from the start
         if rec is None and not space and first is not None and self._may_open_space(member, first.space):   # (else it is told as of a space there is not)
             space = first.space
@@ -447,6 +454,17 @@ class ViewRecordsMixin:
             out = self.update_record(member, ref, {**gone, **data}, comment=note or None, cause=cause,
                                      expected_version=None if expected_version is None else str(expected_version))
         return {"view_id": v.id, "version": int(out["meta"]["versionId"]), "ref": ref, "made": rec is None}
+
+    def _pictures_kept_there(self, member: dict, v: viewmod.View, before: dict | None, space: str | None) -> None:
+        """A view of a space shows the space's own pictures: one put on it now is there for who puts it. One that was on it already
+        is left alone, moved or closed to them since."""
+        from . import pictures
+        from .hub import Invalid
+        had = {w.get("picture") for w in (before or {}).get("widgets") or []}
+        if space and (bad := [f"widget {w['title'] or i}: no such picture is kept in this space, or it is not one that you may open"
+                              for i, w in enumerate(v.widgets, 1) if w["kind"] == "picture" and w["picture"] not in had
+                              and not pictures.is_there(self, member, w["picture"], w["version"], space)]):
+            raise Invalid("the view has problems", bad)
 
     def copy_view(self, member: dict, vid: str, space: str) -> dict:
         """A view made again in a space: a new view there, that lists what is kept there. The one it came from stays as it is."""

@@ -3162,12 +3162,16 @@ A `picture` widget shows a [picture of data](customizing.md#a-picture-of-your-da
 ```
 
 - **It keeps that version.** The view shows the title, the requests and the chart or drawing of version 3, whatever the picture says
-  now. In the editor, **Show version 5, the newest** moves it on, and that is a change to the view like any other: proposed and approved.
+  now. In the editor, **Show version 5, the newest** moves it on, and that is a change to the view like any other. A view of the whole
+  organization always says a version.
   A drawing's own code is approved by itself, so its version in force draws it.
 - **The data is the viewer's, and today's.** It is asked for when the page opens, as whoever looks, and `here` is the record the picture is
   kept in now.
-- **Someone who may not open the picture sees no box, title or gap.** A view of nothing else is not in their sidebar or among a
-  record's tabs.
+- **On a view of a space, `version` may be left out.** Then the view follows the picture: whoever changes the space's views changes its
+  pictures too. The editor's button **Keep version 5** holds it still, and **Follow the picture** lets it go again. Such a view shows only
+  pictures kept in that space, at any depth. One moved to another space is gone from it.
+- **Someone who may not open the picture sees no box, title or gap.** A view of nothing else is not in their sidebar or among the
+  tabs of a record or a space.
 - **It takes `title` and `grid`, nothing else.** With no `title`, the picture's own is used. Prefer that: the text of a view can be read by
   people who may not open the picture.
 

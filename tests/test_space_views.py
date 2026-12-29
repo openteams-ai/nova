@@ -51,6 +51,13 @@ def test_each_widget_is_of_what_is_kept_there(widget, where):
     assert said == {**widget, "where": where}
 
 
+def test_it_may_hold_links_alone(spaces):  # noqa: F811
+    h, manual, _ = spaces
+    links = {"kind": "links", "title": "Where to go", "links": [{"label": "The calendar", "href": "/schedule"}]}
+    save(h, "rana", manual, widget=[links])
+    assert "The calendar" in space_page(App(h, dev=True), manual, "liam", "more")
+
+
 def test_it_lists_what_is_kept_in_its_space_at_any_depth_and_nothing_else(spaces):  # noqa: F811
     h, manual, _ = spaces
     rana, at = M(h, "rana"), manual

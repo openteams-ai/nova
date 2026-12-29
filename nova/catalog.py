@@ -2364,7 +2364,7 @@ class CatalogMixin:
             sees = self.record_type(v.of)
             label = schema.mid_sentence(sees.label if sees else v.of)
             ties = [w for w in v.widgets if w.get("via") or w.get("under_of")   # a widget of what is anywhere under it
-                    or w["kind"] == "picture"]                                  # or a picture, which says itself what it is of
+                    or w["kind"] in viewmod.UNSOURCED]                          # or one that lists nothing: links, or a picture, which says itself what it is of
             if not ties:
                 problems.append(f"of: a view is of a record work is about ({', '.join(sorted(self.subject_types()))}); "
                                 f"{v.of} is not one (or say via in a widget: the field of its records that points "
