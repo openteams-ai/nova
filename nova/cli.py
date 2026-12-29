@@ -56,13 +56,14 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import stat
 import sys
 from pathlib import Path
 
 from .anchors import SetupError
 from .store import Shut
-from .hub import Hub, HubError
+from .hub import Hub, HubError, LockOutNeeded
 from .store import LOAD_MARK
 from . import definitions
 from . import pack as packmod
@@ -2195,6 +2196,9 @@ def main(argv=None):
         raise SystemExit(f"error: {exc}") from None
     except Shut as exc:
         raise SystemExit(f"{exc}: nobody can use it until that has ended. Try again then") from None
+    except LockOutNeeded as exc:   # with the command that does it, as it is to be typed
+        again = shlex.join(["nova", *(sys.argv[1:] if argv is None else argv), "--lock-out"])
+        raise SystemExit(f"error: {exc}:\n  {again}") from None
     except HubError as exc:
         # a refusal with several problems says each one (a type that does not parse, a form with three bad fields)
         said = [str(x) for x in (getattr(exc, "problems", None) or []) if str(x) != str(exc)]

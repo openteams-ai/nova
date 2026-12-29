@@ -179,7 +179,7 @@ class LockOutNeeded(Invalid):
         self.about = f"{'at least' if late else 'about'} {records:,} records" + (f" ({', '.join(types)})" if types else "") if records else \
             "what is installed"
         super().__init__(f"It changes {self.about}, {self.why}, so everyone is locked out of Nova while it "
-                         f"runs. Nothing is changed yet: start it again with the lock-out (--lock-out) when that suits")
+                         f"runs. Nothing was changed. When that suits, start it again with everyone locked out")
 
 
 class ProviderMissing(Invalid):

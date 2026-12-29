@@ -78,7 +78,8 @@ What an upgrade does to the records there is part of that step. Up to about 300 
 anyone sends or opens meanwhile waits for it, 14 seconds on a busy test server for an organization of 85 records whose modules and
 overlay were all upgraded together. More than that, or what is not done after 45 seconds, is done with **everyone locked out**.
 Such an upgrade is refused at first, with nothing changed, and says about how many records it changes. It is started again, when that
-suits, with `--lock-out`, or with "Lock everyone out and start" on the module's page:
+suits, with `--lock-out` (the refusal gives the whole command, as it is to be typed), or with "Lock everyone out and start" on the
+module's page:
 
 ```sh
 nova module upgrade pumps --as kai               # It changes about 2,300 records (Pumps), more than are changed while people work ...

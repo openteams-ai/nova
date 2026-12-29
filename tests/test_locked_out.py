@@ -4,6 +4,7 @@ another process; and wherever it is stopped, what there is afterwards is the old
 
 The organization is tests/test_upgrade_whole.py's: three pumps on file, of which version 2 of their module notes something."""
 import json
+import shlex
 import subprocess
 
 import pytest
@@ -76,7 +77,7 @@ def test_what_takes_too_long_is_done_with_everyone_locked_out_too(waits, monkeyp
                 raise st.Transient("Transaction with { txnNumber: 7 } has been aborted.")
             m.setattr(st.Store, "_tallied", lambda self, *a, **kw: None)
             m.setattr(Hub, "run_pack_upgrades", ended)
-        with pytest.raises(LockOutNeeded, match=f"{says}, which takes longer here than people can be kept waiting, .*Nothing is changed yet"):
+        with pytest.raises(LockOutNeeded, match=f"{says}, which takes longer here than people can be kept waiting, .*Nothing was changed"):
             upgraded(hub)
     is_old(state, hub, refs, before, ran)
     upgraded(hub, lock_out=True)
@@ -87,7 +88,7 @@ def test_whoever_starts_it_is_told_first_and_then_it_is_whole(waits):
     state, hub, refs = waits
     hub.db["records"].c.create_index([("version", 1)], name="by_hand")   # whoever looks after the database added one: it is kept
     before, ran, found_by = everything(hub), runs(hub), indexes(hub, hub.db.collections())
-    with pytest.raises(LockOutNeeded, match=r"It changes about 3 records \(Pumps\).*everyone is locked out.*Nothing is changed yet"):
+    with pytest.raises(LockOutNeeded, match=r"It changes about 3 records \(Pumps\).*everyone is locked out.*Nothing was changed"):
         upgraded(hub)
     is_old(state, hub, refs, before, ran)
     served = Hub(state)
@@ -102,9 +103,12 @@ def test_whoever_starts_it_is_told_first_and_then_it_is_whole(waits):
 def test_the_command_line_says_it_and_takes_the_word_for_it(waits, capsys):
     state, hub, refs = waits
     line = ["--state", str(state), "module", "upgrade", "pump", "--as", "kai"]
-    with pytest.raises(SystemExit, match="everyone is locked out of Nova while it runs.*--lock-out"):
+    with pytest.raises(SystemExit) as told:
         cli.main(line)
-    cli.main([*line, "--lock-out"])
+    says, again = str(told.value).split(":\n  ")
+    assert "everyone is locked out of Nova while it runs. Nothing was changed. When that suits, start it again" in says
+    assert shlex.split(again) == ["nova", *line, "--lock-out"]
+    cli.main(shlex.split(again)[1:])
     assert "upgraded pump to 2" in capsys.readouterr().out
     is_new(state, hub, refs)
 
