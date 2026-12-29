@@ -323,7 +323,8 @@ def import_it(hub, ref, who):
         raise Invalid(json.dumps(got["problems"]))
 
 
-# way -> (the way out it takes, the act). ``hand``: of a job no run walks; ``moves``: while its work is open. The act raises when refused
+# way -> (the way out it takes, the act). ``hand``: of a job no run walks (``taken in``: its first move, as a tool makes none that a
+# signature also makes); ``moves``: while its work is open. The act raises when refused
 WAYS = {
     "a decision": ("pass", lambda h, b, r, w: do(h, w, r, "pass")),
     "a decision on its page": ("pass", lambda h, b, r, w: form(h, b, r, w, f"/items/{the_item(h, r)['id']}/decide", outcome="pass",
@@ -338,7 +339,10 @@ WAYS = {
     "a write of its state": ("hand", lambda h, b, r, w: written(h, r, w)),
     "a write by the API": ("hand", lambda h, b, r, w: api(h, b, r, w, "PATCH", f"/api/records/{r}",
                                                             {"stage": "working", "_version": version(h, r)})),
-    "a move by a tool": ("hand", lambda h, b, r, w: tool(h, r, w, "move_job", id=r.split("/")[1], to="working", version=version(h, r))),
+    "a move by a tool": ("taken in", lambda h, b, r, w: tool(h, r, w, "move_job", id=r.split("/")[1], to="checking", version=version(h, r),
+                                                             assign=M(h, "una")["name"])),
+    "its work done by a tool that moves it": ("finish", lambda h, b, r, w: tool(h, r, w, "move_job", id=r.split("/")[1], to="done",
+                                                                                version=version(h, r), answer={"note": "so"})),
     "a move while its work is open": ("moves", lambda h, b, r, w: by_hand(h, r, w)),
     "a signature that moves it": ("hand", lambda h, b, r, w: h.sign_record(M(h, w), r, SLIP)),
     "an import": ("hand", lambda h, b, r, w: import_it(h, r, w)),
@@ -349,12 +353,14 @@ WAYS = {
 def ready(hub, way, gates, **data):
     """A job where the way starts, in a workflow with these gates on the way out it takes."""
     on = WAYS[way][0]
-    flow = job_flow(gates, {"hand": "pass", "moves": "pass"}.get(on, on))
+    flow = job_flow(gates, {"hand": "pass", "moves": "pass", "taken in": "ask"}.get(on, on))
     if on == "moves":
         flow["state"][1]["work"][0]["moves"] = ["working"]
     use(hub, flow)
-    if on == "hand":
+    if on in ("hand", "taken in"):
         ref = a_job(hub, paint="blue", **data)
+        if on == "taken in":
+            return ref
         hub.update_record(M(hub, "bo"), ref, {"stage": "checking"})
         assert not hub.db.runs.exists({"record": ref, "status": "running"})
         return ref
@@ -749,6 +755,11 @@ def page(hub, base, who, ref):
     return text
 
 
+def greyed(text, label) -> bool:
+    """Whether the record's strip draws the way out as one that can't be taken yet, with the line that says why."""
+    return bool(re.search(rf'<button type="button" class="secondary" aria-disabled="true" aria-describedby="[\w-]+">{label}</button>', text))
+
+
 def test_a_way_out_that_is_not_yours_is_not_offered_and_the_page_says_whose_it_is(hub, server):  # noqa: F811
     use(hub, job_flow([KEEPER]))
     ref = to_checking(hub, keeper="bo")
@@ -775,11 +786,33 @@ def test_a_way_out_that_waits_for_the_record_is_grey_with_what_it_waits_for(hub,
     use(hub, job_flow([DUE]))
     ref = to_checking(hub)
     text = page(hub, server, "bo", ref)
-    assert re.search(r'<button type="button" class="secondary" aria-disabled="true" aria-describedby="[\w-]+">Pass</button>', text) and ">Pass…</a>" not in text
+    assert greyed(text, "Pass") and ">Pass…</a>" not in text
     assert "Pass: Due has to be filled in." in text
     hub.update_record(M(hub, "una"), ref, {"due": "2026-11-20"})
     text = page(hub, server, "bo", ref)
     assert ">Pass…</a>" in text and "Due has to be filled in" not in text
+
+
+def test_a_way_out_made_on_the_press_waits_for_its_gate_too(hub, server):  # noqa: F811
+    """Work that asks for nothing ends on the press of its button: a button there is none of while the gate is shut."""
+    flow = job_flow([DUE], on="finish")
+    flow["state"][2]["work"] = [{"id": "work", "title": "Work", "kind": "task", "persons_only": True}]
+    flow["edge"] = [e for e in flow["edge"] if e["id"] != "drop"]
+    use(hub, flow)
+    ref = to_checking(hub)
+    do(hub, "bo", ref, "pass")
+    text = page(hub, server, "bo", ref)
+    assert greyed(text, "Finish") and "Finish: Due has to be filled in." in text
+    item = the_item(hub, ref)["id"]
+    before = facts(hub, ref)
+    with pytest.raises(Invalid, match="Due has to be filled in"):   # as a page drawn before would send it
+        form(hub, server, ref, "bo", f"/items/{item}/complete")
+    assert facts(hub, ref) == before
+    hub.update_record(M(hub, "una"), ref, {"due": "2026-11-20"})
+    text = page(hub, server, "bo", ref)
+    assert ">Finish</button>" in text and not greyed(text, "Finish")
+    form(hub, server, ref, "bo", f"/items/{item}/complete")
+    assert stored(hub, ref)["stage"] == "done"
 
 
 def test_a_move_by_hand_a_gate_keeps_is_listed_with_why(hub):

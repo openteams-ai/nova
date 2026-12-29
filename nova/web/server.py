@@ -3524,8 +3524,9 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
         w = self._work_parts(me, item, iid, step, kept, back=back, on_record=on_record)
         if w["buttons"] is None:  # it cannot be taken, or shown: only what says why
             return w["head"]
-        asks = [b for b in w["buttons"] if not b.get("sends") and not b.get("shut")]
-        each = "Each" if len(asks) == len(w["buttons"]) else "Each with “…”"  # the others are done on the press
+        can = [b for b in w["buttons"] if not b.get("shut")]
+        asks = [b for b in can if not b.get("sends")]
+        each = "Each" if len(asks) == len(can) else "Each with “…”"  # the others are done on the press
         said = ("" if not asks else "Each opens what that decision signs and what follows it." if w["kind"] == "gate"
                 else f"{each} opens what to note for it and what follows it." if w["outcomes"]
                 else "Opens what this step asks you to fill in.")
