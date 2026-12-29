@@ -6,7 +6,7 @@ control is not needed. It names no groups: it declares one **scheme**, `tasks`, 
 
 | List | Who it is for |
 |---|---|
-| View | whoever may see the tasks (of a private space: only those the space lists, too) |
+| View | whoever may see the tasks (of a private space: only those on its limit, too) |
 | Create, Edit | whoever writes them, and says who has one |
 | Move | whoever starts, finishes and approves them |
 | Delete | whoever may delete one |

@@ -4,7 +4,7 @@ A space is the level above everything an organization keeps: a project, a depart
 organization has them, because the base organization requires the module (`"requires": ["spaces"]` in `base/base.json`). The module
 needs only the core. Of what a space holds it brings one thing, pictures; the rest is other modules' to say.
 
-A `Space` (key `SPACE`) has a name, what it is for, and who may see it when it is private. The sidebar's entry **Spaces** opens as an
+A `Space` (key `SPACE`) has a name and what it is for. The sidebar's entry **Spaces** opens as an
 outline: every space folded, each opening to what it holds, to the bottom.
 
 The module names no groups. It declares one **scheme**, `spaces`; the organization's lists (`access`,
@@ -13,19 +13,25 @@ What else is kept in a space has schemes of its own.
 
 ## Private spaces
 
-A space is open to whoever may read spaces and what is in them, unless it is marked **Private**. A private space, and
-everything kept in it at any depth, is seen only by the people it lists (**Also open to**) and by who holds a group it lists (**Groups that
-may see it**). For everyone else it is not there: not in the tree, a list, a search, a count, a link's name, an answer over MCP or what an
-agent is shown. (A number or a name that must be unique and is used there is still taken: the refusal says that and nothing more, and a new
-view with the title of one there gets an address that ends in `-2`.) This is the core's scoped access (`members` on the type,
-`nova/reach.py`), so it is asked in one place for all of them.
+A space is open to whoever may read spaces and what is in them, unless it is limited to some people and groups. A private space, and
+everything kept in it at any depth, is seen only by the people on its limit and by who is in a group on it. For everyone else it isn't
+there: not in the tree, a list, a search, a count, a link's name, an answer over MCP or what an agent is shown. (A number that must be
+unique and is used there is still taken: the refusal says that and nothing more, and a new view with the title of one there gets an address that ends in
+`-2`.) It is the same
+[limit](customizing.md#who-may-see-or-change-one-record-a-limit) that any record can have, so all that is said there holds here.
 
-- **It only narrows.** Someone it lists still needs the right to read what is in it (the View lists of `spaces` and of each type's
-  scheme), and to write, move or approve there, the lists that say so. The form offers people only: an agent is let in by its group.
-- **Who marks a space private and changes its lists** is who may edit a space (the Edit list of `spaces`) and sees it: someone who may
-  edit spaces and whom a private space does not list cannot open it or add themselves.
-  No group reaches every private space. So a private space that lists nobody is refused, in words, since no one could open it again.
-- **A single record can be limited too** ([Who may see or change one record](customizing.md#who-may-see-or-change-one-record-a-limit)). A lock
+- **Making a space private.** In the form of a new space, under **Who may see it**, choose *Only these people and groups*. For a space
+  that is there: **Who may see this…** in the "…" menu of its page. Whoever does it is on the limit themselves.
+- **It only narrows.** Someone on it still needs the right to read what is in it (the View lists of `spaces` and of each type's
+  scheme), and to write, move or approve there, the lists that say so. Only people are picked by name: an agent is let in by its group.
+- **Who makes a space private and changes its limit** is who may edit a space (the Edit list of `spaces`) and sees it: someone who may
+  edit spaces and is not on a private one's limit cannot open it or add themselves. Whoever makes a new space may make it private too.
+  No group reaches every private space.
+- **Only a person, on the page.** A space has no field that says who may see it, so a form, the API, a chat or an import that sends one is
+  refused. A module's code may make a space that is private from the start, as `sbir` does.
+- **Somebody has to be on it who can sign in.** When everyone on it has left, the organization's owner finds the space under **Settings >
+  Limits nobody can open** and puts one person on it.
+- **A single record in a space can be limited too.** Then a person has to be on both limits. A lock
   stands beside it in its type's list, the tree, what holds it, a view's table, list, board, tree or calendar, and what a search finds. Links made
   by hand, the bars of a timeline and the cards of work show none.
 - **At once, both ways.** Someone added sees everything in the space on their next request. Someone taken off, or whose group is
@@ -39,11 +45,11 @@ The "…" menu of a record's page has **Why can't someone open this?**, for whoe
 they may open it. Pick a person, and it says of each of the seven things (view, create, edit, move, comment, delete, limit) whether they may, and why:
 
 - *Only the Office staff group may open documents in Website, and Daniel Tremblay is not in it.*
-- *The space Website is private, and Daniel Tremblay is not one of its members.*
+- *The space Website is limited to Office staff, and Daniel Tremblay is not one of them.*
 - *The folder Contracts is limited to Legal, and Daniel Tremblay is not one of them.*
 
 Where they may not, it gives the first thing that stops them, and under it what would have to change and who can change it: who can put them in a
-group, whoever may edit the space or limit the record, or a policy owner who proposes another list, which a second one approves. Where they
+group, whoever may limit the space or the record, or a policy owner who proposes another list, which a second one approves. Where they
 may, it says what lets them.
 
 - **It is the answer Nova itself acts on** (`Hub.may`), put into words, so the two never differ. It says who may, not whether it can be done now: nobody
@@ -130,7 +136,7 @@ What follows from them:
   **Choose another for records in no space** on the page of the one in use, and another policy owner approves it, as for a space. A type that is never
   kept in a space stays with its own **Access** tab.
 - **The space's page says how it works**: each of its specifications by name, with what it says in the version the space follows. A
-  specification's page lists the spaces that use it; one the reader may not open is counted, not named. The name of the permission specification is
+  specification's page lists the spaces that use it; one whose lists keep the reader out is counted, not named, and of a private one nothing is said. The name of the permission specification is
   told to whoever may open the space, what it says to who may open it. A policy owner is told, too, how many of the space's records nobody is shown. A
   type's **Access** tab says what each other specification in force says of it.
 - **It counts once it is approved.** Send it for review; a policy owner who did not write it approves it, and is shown the spaces it
@@ -219,8 +225,9 @@ space and the day that space needs it by.
 - **The space's page has it under *Also listed here***, below its contents, with the space it is kept in, its status and who has it, and
   it is in the space's *List*, *Board* and *Calendar*, there on the day it is due by its own date. How far the space's own work is doesn't
   count it.
-- **It opens the record to nobody.** Who may not open it does not see it in the list; the space says that it lists something they may not
-  open, and no more. In the same way a private space is not named on the record's page to whoever is not in it.
+- **It opens the record to nobody.** Who may not open it does not see it in the list. Where the lists of the space it is kept in keep them out,
+  the list says that there is something they may not open, and no more. Of a record that is limited to others, or kept in a private space, it
+  says nothing, and the record's page says nothing of a private space that lists it.
 - **Whoever may edit the space says what it lists**, of the records they may open themselves. A space lists only types that its record
   specification offers, never another space, and nothing it already holds.
 - **Taking it out leaves the record** where it is kept. One that is deleted is off the list until it is restored.
@@ -234,7 +241,7 @@ Nova makes one space itself, with the organization: **Setup** (`Setup/setup`, `n
 [definition](customizing.md#1-change-a-running-organization-in-the-browser) the organization runs by: its workflows, record types, screens,
 skills, blocks, own actions and gates, and the [specifications](#how-a-space-works-its-specifications) spaces are set up by. The other spaces only use them. It opens from **Settings, Setup**, and its page says how many
 definitions of each kind are drafts, wait for approval, are in force or were retired. Below that it lists every space with the
-specifications it is set up by. A space the reader may not open is counted there, not named.
+specifications it is set up by. A space whose lists keep the reader out is counted there, not named, and of a private one nothing is said.
 
 - **It is always there.** Nobody makes a second one, renames it, makes it private, empties it or deletes it: not on a page, by import or
   in the chat, and whatever the lists say. If somebody takes it away in the database, `nova verify` says so and the next start puts it back.
@@ -303,3 +310,34 @@ It is refused, and nothing is changed, while a version of one of these definitio
 the other cases [Overlays and modules](overlays.md#a-module-gives-one-of-its-types-to-another-module-hand_over-in-modulejson)
 lists. An overlay that replaced `DocumentSpace` with a text of its own keeps that text, as `Space`, until it takes the module's:
 `"hand_over": [{"to": "spaces", "types": ["Space"]}]` in its next version.
+
+## An organization that had private spaces
+
+Until `spaces` 8 a space said in three fields who may see it: **Private**, **Also open to** and **Groups that may see it**. From `spaces` 9
+that is its limit, and the fields are gone. Everybody sees what they saw, nobody's work goes back, and nothing has to be done to a space.
+
+1. **Start Nova on this version** (core contract 1.238). As it opens, every private space gets a limit with the people and groups its fields
+   name. Until the module is upgraded the fields still say it: a change of them changes the limit with it, and the page **Who may see
+   this…** says that the space's own fields decide. Where somebody had also set a limit on a space on that page, both held; the limit there
+   is now lets in who was let in by both, until the fields are changed.
+2. **Upgrade `spaces` to 9**, and `sbir` to 31 with it where that is installed (*Upgrade everything that waits* takes them in their order).
+   Each limit is then the space's own, with the reason *It was a private space.* What the fields said stays in the space's versions.
+
+What is different after it:
+
+- **A list of people on a space that was not private** let nobody in or out, but work about what is in the space was given to these people only.
+  Now it can be given to anyone who may see it and do it.
+- **Whoever is kept out is told nothing.** Before, a notice about something in a private space reached them without its words. Now none does.
+- **A page that lists where a specification or a definition is used** counted the private spaces that its reader is not in. It says nothing of
+  them now, not to whoever approves a change either.
+- **Giving somebody a group** waits for a second policy owner while the group is on the limit of a space that the one who gives it isn't on, as
+  for any limit.
+- **A view, a saved filter or a script of your own** that names one of the three fields finds no such field: take it out.
+- **A module or an overlay with a type of its own that lists its members** (`members`, [Overlays and
+  modules](overlays.md#access-scoped-to-a-records-members)) keeps its fields, and they go on deciding: the limit of such a record is written from them
+  with every change. One thing is new: where such records are kept in a space (`"owner": ["Space"]`), or sit under a record that is limited,
+  that limit holds for them too. Somebody whom only the record itself lists no longer sees it until they are on the limit above as well.
+
+Each of the two steps is one transaction: whole, or not at all. With 400 private spaces that hold 120,000 records, on a busy test server, that
+first start took 35 seconds in all and the upgrade 2. To go back to an earlier `spaces` is refused while a space is limited to
+others than its old fields say, since it would give that limit away.

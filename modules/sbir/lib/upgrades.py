@@ -2,46 +2,30 @@
 
 
 def upgrade_space_roles(hub, actor):
-    """sbir-1-space-roles: the private SBIR space lists the roles that reach it (``reach_roles``). A space made
-    before it did lists none, and the rule that let the SBIR roles in without listing them is gone, so the space is filled in
-    with the SBIR groups. A space that lists roles already, or is not there, is left as it is. None until the space type
-    has the field in force."""
-    space_type = hub.record_type("Space")
-    if space_type is None or space_type.field("reach_roles") is None:
-        return None
-    try:
-        cfg = lib.config.settings(hub)   # noqa: F821
-    except ValueError:
-        return {"spaces": 0}
-    space = lib.pages.space_of(hub, cfg)   # noqa: F821
-    if space is None or list(space.get("reach_roles") or []):
-        return {"spaces": 0}
-    lib.pages.fill_roles(hub, actor, space)   # noqa: F821
-    return {"spaces": 1}
+    """sbir-1-space-roles: the SBIR space listed the roles that reach it. It is limited to them now, as each private space there was is limited to
+    those it listed (the spaces module, version 9), so there is nothing to do."""
+    return {"spaces": 0}
 
 
 def _reach(hub, actor, group: str):
-    """Add ``group`` to the space the month's SBIR work is in: see :func:`upgrade_researcher_reach`."""
-    space_type = hub.record_type("Space")
-    if space_type is None or space_type.field("reach_roles") is None:
-        return None
+    """Put ``group`` on the limit of the space the month's SBIR work is in: see :func:`upgrade_researcher_reach`."""
     try:
         cfg = lib.config.settings(hub)   # noqa: F821
     except ValueError:
         return {"spaces": 0}
     space = lib.pages.space_of(hub, cfg)   # noqa: F821
-    listed = list((space or {}).get("reach_roles") or [])
-    if "sbir-analyst" not in listed or group in listed:
+    on = lib.pages.limited(hub, space) if space else None   # noqa: F821
+    if on is None or "sbir-analyst" not in on["groups"] or group in on["groups"]:
         return {"spaces": 0}
-    hub.update_record(actor, f"Space/{space['id']}", {**space, "reach_roles": [*listed, group]})
+    hub.write_limit(actor, f"Space/{space['id']}", "see", on["people"], [*on["groups"], group], on["why"])
     return {"spaces": 1}
 
 
 def upgrade_researcher_reach(hub, actor):
-    """sbir-2-researcher-reach: the private space the month's SBIR work is in lists the researcher agent's group too, so that the agent
-    can take its step about a batch there. Only a space that lists the analyst's group gets it (one whose list a document
-    controller changed to leave the agents out stays so), and the templates space never does. A space that has the group, or
-    is not there, is left as it is. None until the space type has the field in force."""
+    """sbir-2-researcher-reach: the private space the month's SBIR work is in is open to the researcher agent's group too, so that the agent
+    can take its step about a batch there. Only a space that is limited to the analyst's group among others gets it (one whose limit somebody
+    changed to leave the agents out stays so), and the templates space never does. A space that has the group, or
+    is not there, is left as it is."""
     return _reach(hub, actor, "sbir-researcher")
 
 

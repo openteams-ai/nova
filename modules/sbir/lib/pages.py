@@ -13,6 +13,8 @@ History. What people are writing in the file in the office editor at that moment
 
 import re
 
+from nova import limits
+
 MAX_TITLE = 200
 DOC_LINK = re.compile(r"\[\[([^\[\]\n|]{1,200})(?:\|([^\[\]\n]{1,200}))?\]\]")
 
@@ -58,44 +60,38 @@ def templates_space_of(hub, cfg: dict) -> dict | None:
 
 
 def space_roles(templates: bool) -> list[str]:
-    """The groups an SBIR space lists as reaching it: the four SBIR ones, and for the space the work is in the researcher agent's too
+    """The groups an SBIR space is limited to: the four SBIR ones, and for the space the work is in the researcher agent's too
     (it takes a step about the batch there; it may view nothing in it)."""
     return list(_lb().config.SBIR_ROLES if templates else _lb().config.WORK_ROLES)
 
 
-def fill_roles(hub, actor, space: dict, templates: bool = False) -> dict:
-    """The SBIR space, private and listing the SBIR roles when it lists none (a space made before it listed roles, or before it
-    could). A list that is there is the document controllers' to change (dropping one role, say) and is left as it is: only
-    an empty or missing one is filled in, and nothing here compares the list with the SBIR groups. Returns the space as it is
-    after."""
-    if hub.record_type("Space").field("reach_roles") is None:
-        return space
-    want = {"private": True, **({"holds_templates": True} if templates and hub.record_type("Space").field("holds_templates") else {})}
-    if not list(space.get("reach_roles") or []):
-        want["reach_roles"] = space_roles(templates)
-    if all(space.get(k) == v for k, v in want.items()):
-        return space
-    return hub.update_record(actor, f"Space/{space['id']}", {**space, **want})
-
-
 def ensure_space(hub, actor, cfg: dict, owner: str = "", which: str = "space") -> dict:
-    """The space: found, or made as a private space with one line saying what is in it. A space that is found and is not private
-    is made so (SBIR work is private: only the SBIR roles, which the space lists itself, and who it lists see what is in it);
-    one that lists no groups gets the SBIR ones (:func:`space_roles`), and a list a document controller changed is left alone. A name that is a key and
+    """The space: found, or made as a private space with one line saying what is in it: one that only the SBIR groups may see (:func:`space_roles`),
+    and with it what is kept there. Who may see one that is there is for whoever edits it to say, on its page, and nothing here changes it;
+    but the SBIR work is private, so one that everybody may see is refused, in words. A name that is a key and
     finds nothing cannot be made: said in words. ``which``: ``"space"`` (where each month's work is filed) or ``"templates_space"``
-    (where the SBIR templates are kept: private with the same roles, so they are read by no more people than the work). ``owner`` is not
+    (where the SBIR templates are kept: private with the same groups, so they are read by no more people than the work). ``owner`` is not
     used (a space has no keeper); it stays so a caller that gives it still works."""
     templates = which == "templates_space"
-    found = (templates_space_of if templates else space_of)(hub, cfg)
-    roles = space_roles(templates)
+    marks = {"holds_templates": True} if templates and hub.record_type("Space").field("holds_templates") else {}
+    found, name = (templates_space_of if templates else space_of)(hub, cfg), cfg[which]
     if found is not None:
-        return fill_roles(hub, actor, found, templates)
-    name = cfg[which]
+        if not limited(hub, found):
+            raise ValueError(f"The SBIR {'templates are' if templates else 'work is'} private, and the space named for {'them' if templates else 'it'} under Settings, SBIR work, "
+                             f"{found.get('name')}, is open to everyone who may see spaces. Limit it first to the SBIR groups, on its page, under Who may see this")
+        return hub.update_record(actor, f"Space/{found['id']}", {**found, **marks}) if any(found.get(k) != v for k, v in marks.items()) else found
     if re.fullmatch(r"[A-Z]+-\d+", name):
         raise ValueError(f"The SBIR {'template ' if templates else ''}space named under Settings, SBIR work, is {name!r}, a key that is not there: name the space by its name, or make it")
-    return hub.create_record(actor, "Space", {**hub.space_defaults("Space"), "name": name[:100], "description": TEMPLATES_SPACE_LINE if templates else SPACE_LINE, "private": True,
-                                                      **({"reach_roles": roles} if hub.record_type("Space").field("reach_roles") else {}),
-                                                      **({"holds_templates": True} if templates and hub.record_type("Space").field("holds_templates") else {})})
+    with hub.db:
+        made = hub.create_record(actor, "Space", {**hub.space_defaults("Space"), "name": name[:100],
+                                                  "description": TEMPLATES_SPACE_LINE if templates else SPACE_LINE, **marks})
+        hub.write_limit(actor, f"Space/{made['id']}", limits.SEE, [], space_roles(templates), "SBIR work is private")
+    return made
+
+
+def limited(hub, space: dict) -> dict | None:
+    """The limit on who may see the space, as its row keeps it; None: whoever may see spaces sees it."""
+    return ((hub.row_of(f"Space/{space['id']}") or {}).get("limits") or {}).get(limits.SEE)
 
 
 def under(space: dict) -> dict:

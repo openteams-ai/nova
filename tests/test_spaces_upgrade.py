@@ -10,7 +10,7 @@ import pytest
 
 import access_matrix as am
 import old_spaces
-from conftest import M, workshop_overlay
+from conftest import M, private_to, workshop_overlay
 from dmstree import doc, folder, ref
 from nova import drawings, pictures, remarks, schema, specifications
 from nova import pack as packmod
@@ -18,6 +18,8 @@ from nova.hub import Denied, Hub, member_ref
 from test_dms_private_spaces import fill, sees
 from test_module_added_pages import _get
 from test_pictures import CODE
+
+pytestmark = pytest.mark.usefixtures("at_a_page")
 
 KINDS = ("DocumentFolder", "Document", "Template", "DocumentPackage")
 
@@ -171,8 +173,11 @@ def test_the_document_spaces_are_spaces_where_they_are_and_everyone_sees_what_th
     assert [h.key_of(r) for r in now] == keys and not h.db.records.exists({"type": "DocumentSpace"})
     assert {who: sorted(x) for who, x in json.loads(called_now(could)).items()} == but_specifications(h, might(h))
     board = [r.replace("DocumentSpace/", "Space/") for r in refs["Board papers"].values()]
-    if not private:   # it can be marked private from now on, and is so at once
-        h.update_record(M(h, "rana"), board[0], {"private": True, "people": ["rana", "liam"], "reach_roles": ["workshop-billing"]})
+    if private:   # what its fields said is its limit
+        assert private_to(h, board[0]) == (["liam", "rana"], ["workshop-billing"])
+    else:         # it can be limited from now on, and is so at once
+        assert not h.db.records.exists({"limit": {"$gt": ""}})
+        h.set_limit(M(h, "rana"), board[0], "see", ["rana", "liam"], ["workshop-billing"])
     assert [sees(h, who, board) for who in ("rana", "liam", "sam", "amara", "noor")] == [True, True, True, False, False]
     assert h.key_of(ref(h.create_record(M(h, "rana"), "Space", {**h.space_defaults("Space"), "name": "New"}))) == "SPACE-1"
     for p in out["proposed"]:   # what the other types say of spaces waits for a second policy owner, as any changed definition
@@ -273,7 +278,7 @@ def harbour(tmp_path, version, own_space: bool):
 
 def test_an_organization_that_had_private_spaces_of_its_own_keeps_them_private_when_it_takes_the_module_s(tmp_path, nova):
     """An overlay that replaced the document space to have private ones gives the type back: who could not open the private
-    space, a folder or a document in it still cannot, who was listed still can, and not one column of who sees it is lost."""
+    space, a folder or a document in it still cannot, who was listed still can, and it is limited to the people and groups its own fields listed."""
     nova.before(private=False)
     h = organization(tmp_path, harbour(tmp_path, "1", own_space=True))
     lee, refs = M(h, "lee"), []
@@ -283,7 +288,8 @@ def test_an_organization_that_had_private_spaces_of_its_own_keeps_them_private_w
         refs.append([ref(space), ref(plans), ref(doc(h, "lee", f"{name} plan", plans))])
 
     def columns(h, rs):
-        return [{k: v for k, v in h.db.records.get(r).items() if k.startswith("scope")} for r in rs]
+        rows = [h.db.records.get(r) for r in rs]
+        return [[r["scope"], r.get("limit") or "", private_to(h, r["_id"])] for r in rows]
 
     def as_before(h, private, open_):
         for who in ("ben", "mary", "lee"):     # a person it lists, one of a group it lists, and its keeper
@@ -293,7 +299,8 @@ def test_an_organization_that_had_private_spaces_of_its_own_keeps_them_private_w
         assert all(sees(h, who, open_) for who in ("ben", "mary", "lee", "joan", "kai"))
         assert h.scope_problems() == [] and h.verify()["problems"] == []
     kept = [columns(h, rs) for rs in refs]
-    assert kept[0][0] == {"scope": refs[0][0], "scope_closed": True, "scope_members": ["lee", "ben"], "scope_roles": ["surveyors"]}
+    assert kept[0] == [[refs[0][0], refs[0][0], (["ben", "lee"], ["surveyors"])], *[[refs[0][0], refs[0][0], None]] * 2]
+    kept = json.loads(json.dumps(kept))
 
     nova.after()
     h = Hub(tmp_path / "state")
@@ -303,14 +310,14 @@ def test_an_organization_that_had_private_spaces_of_its_own_keeps_them_private_w
     kept = json.loads(json.dumps(kept).replace("DocumentSpace/", "Space/"))
     h = Hub(tmp_path / "state")
     as_before(h, *now)
-    assert [columns(h, rs) for rs in now] == kept and [o["id"] for o in h.overlay_overrides()] == ["Space"]
+    assert json.loads(json.dumps([columns(h, rs) for rs in now])) == kept and [o["id"] for o in h.overlay_overrides()] == ["Space"]
     h.review_pack(M(h, "kai"), str(harbour(tmp_path, "2", own_space=False)))
     out = h.upgrade_pack(M(h, "lee"))
     assert out["handed_over"]["modules"]["spaces"]["back"] == ["type Space"]
     for hub in (h, Hub(tmp_path / "state")):   # where it was upgraded, and once Nova is started again
-        assert hub.overlay_overrides() == [] and hub.record_type("Space").checks   # the module's own text
+        assert hub.overlay_overrides() == [] and hub.record_type("Space").members is None   # the module's own text
         as_before(hub, *now)
-        assert [columns(hub, rs) for rs in now] == kept
+        assert json.loads(json.dumps([columns(hub, rs) for rs in now])) == kept
 
 
 def test_a_view_that_names_the_type_of_space_there_was_names_the_one_there_is_and_shows_the_same(tmp_path, nova):

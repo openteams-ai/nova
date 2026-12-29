@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from builders.sbir import ORG, sbir_code, use_standin
-from conftest import quiet, snapshot_hub
+from conftest import private_to, quiet, snapshot_hub
 from nova import web_access
 from nova.agents.runner import run_all_local
 from nova.hub import Hub
@@ -72,7 +72,7 @@ def test_the_first_month_makes_both_spaces_and_a_plain_batch_document_for_the_on
     (batch,) = batches(empty)
     assert batch["period"] == "2026-12" and batch["keeper"] == "lena" and batch["status"] == "draft"   # the only lead keeps it
     spaces = {s["name"]: s for s in empty.records.search("Space", limit=None)}
-    assert set(spaces) == {"SBIR Documents", "SBIR Templates"} and all(s["private"] for s in spaces.values())
+    assert set(spaces) == {"SBIR Documents", "SBIR Templates"} and all(private_to(empty, s) for s in spaces.values())
     assert not [d for d in empty.records.search("Document", limit=None) if d.get("template")]   # no template: none was made for it
     assert empty.records.search("Agency", limit=None) == []   # the agencies are still the setting's
     # collected from the stand-in, reviewed by the analyst agent: a plain document, because no summary template is released

@@ -15,7 +15,7 @@ import pytest
 
 import station
 from chrome_helper import chrome_tab
-from conftest import snapshot_hub
+from conftest import private, snapshot_hub
 from nova import cli
 from nova.hub import Denied, Hub, member_ref
 from nova.web.server import App, make_handler
@@ -201,7 +201,7 @@ def test_spaces_that_are_private_to_others_read_exactly_as_none(org):
     paths = ("/records/Space", "/records/DocumentFolder")
     before = {(who, p): drawn(who, p) for who in ("noor", "maya") for p in paths}
     cara = org.member("cara")
-    space = org.create_record(cara, "Space", {**org.space_defaults("Space"), "name": "Salvage plans", "private": True, "people": ["cara"]})
+    space = private(org, org.create_record(cara, "Space", {**org.space_defaults("Space"), "name": "Salvage plans"}), ["cara"])
     owner = {"reference": f"Space/{space['id']}"}
     org.create_record(cara, "DocumentFolder", {"title": "Wrecks", "owned_by": owner})
     assert "Salvage plans" in page(org, "cara") and "Pick something in the tree." in page(org, "cara")

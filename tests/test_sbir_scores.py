@@ -11,7 +11,7 @@ from datetime import timedelta
 
 import pytest
 
-from conftest import item_for, quiet, snapshot_onto
+from conftest import item_for, private, private_to, quiet, snapshot_onto
 from dmslib import filecomments
 from nova import web_access
 from nova.agents.runner import AgentRunner, LocalClient, run_all_local
@@ -76,7 +76,7 @@ def _build(h):
                                            "profile": {"model": "standin", "max_risk": "low", "skills": ["sbir-reviewer"]}})
     h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["sbir-review", "sbir-dossier", "sbir-fill", "sbir-improve"]}})
     space = next(s for s in h.records.search("Space", limit=None) if s["name"] == "SBIR Documents")   # the fixture's own list of groups has no reviewer
-    h.records.update("Space", space["id"], {**space, "reach_roles": [*space["reach_roles"], REVIEWER]})
+    private(h, space, [], [*private_to(h, space)[1], REVIEWER])
     return ref
 
 
@@ -784,10 +784,10 @@ def test_its_words_reach_the_submission_only_by_the_one_unread_write(filled):
 def test_a_hub_that_had_its_space_before_gets_the_reviewers_reach_by_the_modules_upgrade(filled):
     h = filled
     space = next(s for s in h.records.search("Space", limit=None) if s["name"] == "SBIR Documents")
-    h.records.update("Space", space["id"], {**space, "reach_roles": [r for r in space["reach_roles"] if r != REVIEWER]})
+    private(h, space, [], [g for g in private_to(h, space)[1] if g != REVIEWER])
     h.db.set_setting("pack_upgrades_done", [u for u in h.db.get_setting("pack_upgrades_done") or [] if u != "sbir-3-reviewer-reach"])
     h.run_pack_upgrades()
-    assert REVIEWER in h.records.read("Space", space["id"])["reach_roles"]
+    assert REVIEWER in private_to(h, space)[1]
 
 
 def test_an_organization_whose_lists_name_the_old_exits_keeps_who_does_what(filled):

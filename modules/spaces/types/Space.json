@@ -4,11 +4,8 @@
     "holds is the records other modules' types keep in one (\"owner\": [\"Space\"]), not fields of it. Who makes a space decides where work is",
     "kept, so it has a scheme of its own.",
     "space: true is what tells the core that a record of this type is a space (Hub.space_types): its page is the outline of what it holds.",
-    "members: a space marked private is a scope (nova/reach.py): only the people it lists and the groups it lists reach it and everything kept",
-    "in it, at any depth. It only narrows: who reads what a space holds is still the View list of each type's own scheme to say. A space that is",
-    "not marked is open to all of them.",
-    "Who edits a space (the Edit list of the scheme spaces) marks it private and changes its lists, while the space is within their own reach.",
-    "No group reaches every private space, so one that lists nobody is refused (check): no one could open it again.",
+    "Nothing here says who may see a private one: it is a space with a limit on seeing (nova/limits.py), as any record may have one, and the",
+    "limit holds for everything kept in it, at any depth. Whoever edits a space sets one on its page, or in its form as they make it.",
     "Its specifications (nova/specifications.py) say how it works: which types of record it offers, which workflow each follows, which",
     "screens each is shown on and who may do what with each. Each is a record of its own that spaces share, and the core finds them by what",
     "these fields point at. A space is not made without them. Whoever makes a space chooses who may do what there among the specifications",
@@ -24,19 +21,6 @@
   "order": 9,
   "summary": "What an organization keeps its work in: a project, a department, a manual, with everything it holds.",
   "space": true,
-  "members": {
-    "field": "people",
-    "restricted": "private",
-    "roles": "reach_roles"
-  },
-  "check": [
-    {
-      "remark": "a private space nobody is listed on would be seen by no one, and no one could open it again (no group reaches every space)",
-      "when": "record.private == true",
-      "must": "count(record.people.*) > 0 or count(record.reach_roles.*) > 0",
-      "message": "a private space says who may see it: list people or groups, or nobody could open it again"
-    }
-  ],
   "field": [
     {
       "name": "name",
@@ -82,28 +66,6 @@
       "target": ["PermissionSpecification"],
       "required": true,
       "help": "who may do what with each type of record in the space"
-    },
-    {
-      "name": "private",
-      "label": "Private",
-      "type": "boolean",
-      "help": "a private space, and everything kept in it, is seen only by the people and groups listed below; any other space is open to everyone who may see what it holds"
-    },
-    {
-      "name": "people",
-      "label": "Also open to",
-      "type": "member",
-      "list": true,
-      "agents": false,
-      "help": "the people who may see a private space and what is in it, besides the groups listed below"
-    },
-    {
-      "name": "reach_roles",
-      "label": "Groups that may see it",
-      "type": "choice",
-      "choices_from": "groups",
-      "list": true,
-      "help": "the groups whose members may see a private space and what is in it"
     }
   ]
 }

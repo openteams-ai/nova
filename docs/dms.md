@@ -117,8 +117,8 @@ no new version of a document), remove the inner folders and then the outer ones,
 
 ### Private spaces (version 88)
 
-A space marked **Private**, and every folder, document, template and package kept in it at any depth, is seen only by the people and the
-groups it lists: see [Private spaces](spaces.md#private-spaces). A document number held there is still taken: the refusal says that and
+A private space, and every folder, document, template and package kept in it at any depth, is seen only by the people and the
+groups on its limit: see [Private spaces](spaces.md#private-spaces). A document number held there is still taken: the refusal says that and
 nothing more.
 
 Until version 100 a space was a type of this module, `DocumentSpace`. It is the module spaces' `Space` now, with the same records and the

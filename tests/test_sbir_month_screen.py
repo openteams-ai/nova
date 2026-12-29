@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from conftest import private
 from nova.hub import Invalid
 from test_sbir import (WF, batches, decide, filled, firm, opened, pref, proposed, read, ref_of, released_for_the_agency,  # noqa: F401
                        reviewed, run_of, started, submission, submissions, submitted_to_the_agency, to_management, web)
@@ -259,7 +260,7 @@ def test_a_withdrawn_submission_says_why_in_grey_and_leaves_the_page_a_month_aft
 # -------------------------------------------------------------------------------------------------------- who sees what
 def apart(h, *refs):
     """The records moved to another private space, which only Daniel is in."""
-    home = h.create_record(h.member("priya"), "Space", {**h.space_defaults("Space"), "name": "Management only", "private": True, "people": ["daniel", "priya"]})
+    home = private(h, h.create_record(h.member("priya"), "Space", {**h.space_defaults("Space"), "name": "Management only"}), ["daniel", "priya"])
     for ref in refs:
         h.place(h.member("priya"), ref, f"Space/{home['id']}", agreed=True)   # (what it asks first: tests/test_move_space.py)
 

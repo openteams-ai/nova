@@ -12,7 +12,7 @@ from bson import json_util
 
 from builders import dms as dms_data
 from builders import workshop as workshop_data
-from conftest import TEST_URI, M, item_for, quiet, workshop_overlay
+from conftest import M, TEST_URI, item_for, private, private_to, quiet, workshop_overlay
 from dmstree import decide, doc, ref, status
 from nova import remarks, schema, seed_owner
 from nova import seed as seedmod
@@ -48,6 +48,9 @@ ERRAND = {
                    "fields": [{"name": "note", "label": "Note", "type": "text"}]}]},
               {"id": "done", "label": "Done", "tone": "done", "terminal": True}],
     "edge": [{"id": "finish", "label": "Finish", "from": "todo", "to": "done"}]}
+CREW = {"id": "Crew", "label": "Crew", "plural": "Crews", "scheme": "documents", "title": "{name}", "members": {"field": "people", "restricted": "private"},
+        "summary": "Who works together: a private one is for its own people.", "field": [
+            {"name": "name", "type": "string", "required": True}, {"name": "people", "type": "member", "list": True}, {"name": "private", "type": "boolean"}]}
 _BUILT: dict = {}
 
 
@@ -61,7 +64,8 @@ def _overlay(dest: Path) -> str:
     data["organization"]["desk"] = {"lead": "jo", "phone": "902 555 0100"}
     next(g for g in data["groups"] if g["id"] == "workshop-meter-interface")["agents_only"] = True
     data["access"]["workflows"]["errand"] = {"start": ["everyone"], "exits": {"finish": ["everyone"]}}
-    (d / "types" / "Errand.json").write_text(json.dumps(ERRAND_TYPE))
+    for doc in (ERRAND_TYPE, CREW):
+        (d / "types" / f"{doc['id']}.json").write_text(json.dumps(doc))
     (d / "pack.json").write_text(remarks.dumps(data))
     (d / "workflows" / "errand.json").write_text(json.dumps(ERRAND))
     return str(d)
@@ -91,13 +95,14 @@ def _build(tmp: Path) -> dict:
     hub.db.members.set("rana", {"external_id": OWNER})
     hub.track.append(installer, "member.linked_at_seed", "member:rana", data={"tapas_id": OWNER})
     policies = hub.create_record(rana, "Space", {**hub.space_defaults("Space"), "name": "Policies"})
-    private = hub.create_record(rana, "Space", {**hub.space_defaults("Space"), "name": "Private", "private": True, "people": ["jo", "rana"]})
+    shut = private(hub, hub.create_record(rana, "Space", {**hub.space_defaults("Space"), "name": "Private"}), ["jo", "rana"])
 
     def make(who, title, where=policies, **more):
         return ref(doc(hub, who, title, where, ("Doc.pdf", real_pdf()), **more))
-    out = {"space": ref(policies), "private": ref(private)}
+    out = {"space": ref(policies), "private": ref(shut)}
+    out["crew"] = ref(hub.create_record(rana, "Crew", {"name": "Night crew", "private": True, "people": ["jo", "rana"]}))
     out["draft"] = make("jo", "Ladder checks")
-    out["hidden"] = make("jo", "Pay review", private)
+    out["hidden"] = make("jo", "Pay review", shut)
     out["review"] = make("sam", "Spill kit", keeper="sam")
     hub.move_record(M(hub, "sam"), out["review"], "review", {}, assign={"dms-document/approve": "liam"})
     out["released"] = make("sam", "Hand wash", keeper="sam", trainees=["noor"])
@@ -281,7 +286,7 @@ def test_no_open_work_is_left_with_nobody_or_with_someone_switched_off(org):
     told = [hub.db.items.get(e["subject"].removeprefix("item:")) for e in closed]
     assert told and len(told) == _event(hub)["data"]["notices_closed"] and {n["status"] for n in told} == {"done"}
     given = {"draft": _work(hub, org["draft"], "revise"), "review": _work(hub, org["review"], "approve"),
-             "errand": _work(hub, org["errand"], "do", "errand")}
+             "errand": _work(hub, org["errand"], "do", "errand"), "in the private space": _work(hub, org["hidden"], "revise")}
     assert {k: i["assignee"] for k, i in given.items()} == dict.fromkeys(given, MID)
     assert given["draft"]["note"] == "the seed's people were switched off when this Nova was loaded"
     assert set(_event(hub)["data"]["work"]["given"]) >= {i["_id"] for i in given.values()}
@@ -328,18 +333,22 @@ def test_the_records_they_keep_are_the_owners_and_each_change_is_a_version_that_
 
 
 def test_a_signed_record_nobody_else_could_go_on_with_is_the_owners_all_the_same(org, monkeypatch):
-    monkeypatch.setattr(seed_owner, "_signed", lambda hub: {org["private"], org["draft"]})
+    monkeypatch.setattr(seed_owner, "_signed", lambda hub: {org["crew"], org["draft"]})
     hub = org["load"]()
     said = _event(hub)["data"]["records"]
-    assert said["changed_after_signing"] == [org["private"]] and said["kept_as_signed"] == [org["draft"]]
-    assert hub.records.read(*org["private"].split("/", 1))["people"] == [MID]
+    assert said["changed_after_signing"] == [org["crew"]] and said["kept_as_signed"] == [org["draft"]]
+    assert hub.records.read(*org["crew"].split("/", 1))["people"] == [MID] and private_to(hub, org["crew"]) == ([MID], [])
     assert hub.records.read(*org["draft"].split("/", 1))["keeper"] == "jo"
 
 
 def test_a_private_space_only_they_were_in_opens_to_the_owner(org, loaded):
+    """By its limit, which is no version of the space; and so does a record whose own fields say who may see it, by these."""
     hub = loaded
     me = M(hub, MID)
-    assert hub.records.read(*org["private"].split("/", 1))["people"] == [MID]
+    assert _event(hub)["data"]["limits"] == 1
+    assert hub.db.record_versions.count({"type": "Space", "id": org["private"].split("/")[1]}) == 1
+    assert private_to(hub, org["crew"]) == ([MID], []) and hub.read_record(me, org["crew"])["name"] == "Night crew"
+    assert private_to(hub, org["private"]) == ([MID], [])
     assert hub.read_record(me, org["hidden"])["title"] == "Pay review" and not hub.reach(me).keeps_from(org["hidden"])
     assert hub.reach(M(hub, GRACE)).keeps_from(org["hidden"])
 
@@ -375,7 +384,7 @@ def test_the_fields_that_give_a_right_or_work_are_found_by_what_the_types_say(or
         fields, barred = seed_owner.fields_of(hub, hub.record_type(tid), wfs)
         return {f["name"] for f in fields}, barred
     assert of("Document") == ({"keeper"}, set())   # not who revised it or proposed superseding it
-    assert of("Space")[0] == {"people"}
+    assert of("Crew")[0] == {"people"} and of("Space")[0] == set()   # (who may see a space is its limit: ``_hand_limits``)
     assert of("TrainingRecord")[0] == set()        # it is about the trainee
     assert of("WatchedPage")[0] == {"watcher"}
     plain = _type(field=[{"name": "name", "type": "string"}, {"name": "responsible", "type": "member"},

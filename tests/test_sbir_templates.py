@@ -11,6 +11,7 @@ import pytest
 from nova import filetext
 from builders import sbir as ob
 from builders.sbir import sbir_code, sbir_org
+from conftest import private_to
 from test_dms_templates import fake  # noqa: F401  (a fake Collabora: dms's own check of a template reads its fields through it)
 from test_sbir import (AGENT, FakeSbir, NOON, accept, assign_topics, batches, company_documents, decide, file_of, history_comments,
                                  kept, note_of, opened, read, ref_of, release, released_submission_template, reviewed, run_of, said_by,
@@ -328,7 +329,7 @@ def test_the_test_organization_keeps_the_templates_in_their_own_private_space_an
     templates, documents = sbir_space(org, "SBIR Templates"), sbir_space(org, "SBIR Documents")
     assert templates and documents and templates["id"] != documents["id"]
     for space, more in ((templates, []), (documents, ["sbir-researcher", "sbir-reviewer"])):   # the work's space is reached by the researcher and the reviewer agents too
-        assert space["private"] is True and sorted(space["reach_roles"]) == sorted([*roles, *more])   # the templates are read by no more people than the work
+        assert private_to(org, space) == ([], sorted([*roles, *more]))   # the templates are read by no more people than the work
     assert [d["owned_by"]["reference"] for d in templates_of(org)] == [f"Space/{templates['id']}"]
     org.engine.start(org.member("priya"), "sbir-batch")
     (batch,) = [b for b in org.records.search("SbirBatch", limit=None)]
@@ -344,7 +345,7 @@ def test_making_the_templates_makes_the_private_templates_space_when_it_is_not_t
     made = tpl(firm).make_drafts(firm, firm.member("priya"), cfg)
     assert [m["kind"] for m in made] == ["summary"]
     space = sbir_space(firm, "SBIR Templates")
-    assert space["private"] is True and sorted(space["reach_roles"]) == sorted(sbir_code(firm).config.SBIR_ROLES)
+    assert private_to(firm, space) == ([], sorted(sbir_code(firm).config.SBIR_ROLES))
     assert all(d["owned_by"]["reference"] == f"Space/{space['id']}" and not d.get("parent") for d in templates_of(firm))
     assert not firm.records.search("DocumentFolder", limit=None)                   # no Templates folder
     assert [s["name"] for s in firm.records.search("Space", limit=None)].count("SBIR Templates") == 1

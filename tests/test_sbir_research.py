@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from conftest import item_for, prepared, quiet, stands
+from conftest import item_for, prepared, private, private_to, quiet, stands
 from nova import drawing_agent, filetext, internet, keep, mcp, scratch, web_access
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid
@@ -71,8 +71,7 @@ def team(firm, monkeypatch):   # noqa: F811
     monkeypatch.setattr(internet, "search", firm.web.search)
     monkeypatch.setattr(internet, "fetch", firm.web.fetch)
     add_researcher(firm)
-    space = space_page(firm)
-    firm.update_record(firm.member("priya"), f"Space/{space['id']}", {**space, "reach_roles": list(firm._lib.config.WORK_ROLES)})
+    private(firm, space_page(firm), [], firm._lib.config.WORK_ROLES)
     stands(firm, "sbir:with a researcher")
     return firm
 
@@ -591,9 +590,9 @@ def test_an_upgrade_lists_the_researcher_s_group_on_the_work_space_only_and_leav
     def again():
         firm.db.set_setting("pack_upgrades_done", [u for u in firm.db.get_setting("pack_upgrades_done") or [] if u != up])
         firm.run_pack_upgrades()
-        return read(firm, ref)["reach_roles"]
-    four = ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]
-    assert read(firm, ref)["reach_roles"] == four
-    assert again() == [*four, BOT] and again() == [*four, BOT]
-    firm.update_record(firm.member("priya"), ref, {**read(firm, ref), "reach_roles": ["sbir-lead"]})   # the agents taken off by hand
+        return private_to(firm, ref)[1]
+    four = ["sbir-analyst", "sbir-lead", "sbir-manager", "sbir-sme"]
+    assert private_to(firm, ref) == ([], four)
+    assert again() == sorted([*four, BOT]) and again() == sorted([*four, BOT])
+    private(firm, ref, [], ["sbir-lead"])   # the agents taken off by hand
     assert again() == ["sbir-lead"]

@@ -3,6 +3,7 @@
     "Spaces: the level above everything an organization keeps. A space is a project, a department, a manual: what belongs together, and who may",
     "see it. The base organization requires this module, so every organization has spaces; it requires no other. It knows nothing of what a",
     "space holds: a module that requires it says so on its own types (\"owner\": [\"Space\"]).",
+    "7: a private space is a space with a limit on who may see it, as any record may have one (#682). Its fields Private, Also open to and Groups that may see it are gone; each space that was private stays limited to the same people and groups.",
     "5: a space has a fourth specification (#682): who may do what with each type of record there. A new space is not made without it, and its form starts with Standard, which says what the organization's access lists say. A space made before is given Standard when this version is in force, so nobody may do more, or less, than before.",
     "4: a space has a third specification (#577), for its screens: which shared screen each type of record is shown on there, for a new one, a change and its page. A new space is not made without it, and its form starts with Standard, which is every type on its usual screens. A space made before is given Standard when this version is in force, so nothing changes for it.",
     "1: the type Space, which was document control's document space (dms 100 hands it over, with its records and its lists).",
@@ -12,7 +13,7 @@
     "requires_core": "1.243",
     "id": "spaces",
     "name": "Spaces",
-    "version": "8",
+    "version": "9",
     "starts_with": {
       "schemes": {
         "spaces": {
@@ -24,20 +25,21 @@
       }
     },
     "changes": [
+      "9: who may see a private space is said where it is said for any other record: Who may see this, on its page (#682). The fields Private, Also open to and Groups that may see it are gone from a space's form, and neither the API, a tool nor an import takes them. Each space that was private stays limited to the same people and groups, so nobody sees more, or less, than before, and no work goes back to anybody. A new space can be made private in its form, as before. Needs core 1.238.",
       "8: an organization that has not said who may do what with its spaces starts with everyone seeing, making and changing them (#753). One that has said so keeps its lists. No stored data changes. Needs core 1.243.",
       "5: a space says who may do what with each type of record in it (#682), by a permission specification. Its form starts with Standard, which says what the organization's access lists say, and a space made before is given it, so nobody may do more, or less, than before.",
       "3: a space says how it works (#577), by a record specification (which types of record it offers) and a workflow specification (which workflow each follows), records that spaces share and a policy owner approves. A new space is not made without them: its form starts with Standard, which is every type on its usual workflow. A space made before is given Standard when this version is in force, so nothing changes for it.",
       "2: a space holds pictures: charts and drawings of what is kept in it, each worked out for whoever looks.",
       "1: spaces are a module of their own, which every organization has: a space is where work of any kind is kept, not documents alone."
     ],
-    "summary": "A space is what an organization keeps its work in: a project, a department, a manual. It may be private to the people it lists.",
+    "summary": "A space is what an organization keeps its work in: a project, a department, a manual. It may be limited to some people and groups.",
     "shortcuts": ["Space"]
   },
   "schemes": [
     {
       "id": "spaces",
       "name": "Spaces",
-      "description": "The spaces themselves: their names, what each is for, and who may see a private one; and the pictures of what a space holds. What else is kept in a space has schemes of its own. The organization says who makes or changes one."
+      "description": "The spaces themselves: their names, what each is for, and who may see one that is limited; and the pictures of what a space holds. What else is kept in a space has schemes of its own. The organization says who makes or changes one."
     }
   ]
 }

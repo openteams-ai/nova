@@ -25,7 +25,7 @@ import pytest
 import defs
 from builders import sbir as ob
 from builders.sbir import ORG, sbir_code, sbir_org
-from conftest import item_for, make_doc, prepared, quiet, snapshot_hub, stands
+from conftest import item_for, make_doc, prepared, private, private_to, quiet, snapshot_hub, stands
 from dmslib import Wopi
 from sbir_people import install_with_people
 from nova import engine as engmod, keep, mcp_client, pack as packmod, remarks, schema, web_access, workflows
@@ -35,6 +35,8 @@ from nova.web.server import App, make_handler
 from oldhub import lose_copies
 from test_dms_templates import fake as collabora  # noqa: F401  (a fake Collabora, to fill the batch's Monthly summary)
 from test_web import call, token
+
+pytestmark = pytest.mark.usefixtures("at_a_page")
 
 ROOT = Path(__file__).parent.parent
 MODULE = Path(__file__).resolve().parents[1] / "modules" / "sbir"
@@ -72,7 +74,7 @@ def firm_of(monkeypatch, pack=ORG):
             raise AssertionError(f"{exc}: {exc.problems}") from None
         h._create_member(h.member("priya"), {"id": "jacob", "kind": "person", "name": "Jacob Martin", "roles": []})   # holds nothing of it
         h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["sbir-review", "sbir-dossier", "sbir-fill"]}})
-        h.create_record(h.member("priya"), "Space", {**h.space_defaults("Space"), "name": "SBIR Documents", "private": True, "reach_roles": ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]})   # the private space the SBIR records live in
+        private(h, h.create_record(h.member("priya"), "Space", {**h.space_defaults("Space"), "name": "SBIR Documents"}), [], ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"])   # the private space the SBIR records live in
         home = h.create_record(h.member("priya"), "Space", {**h.space_defaults("Space"), "name": COMPANY})   # an open space, with the company's own document
         make_doc(h, h.member("priya"), {"title": HANDBOOK, "words": "How the team works: weekly planning, review before release.",
                                         "keeper": "priya", "owned_by": {"reference": f"Space/{home['id']}"}})
@@ -474,7 +476,7 @@ def test_the_module_loads_with_its_own_sbir_definitions_and_its_workflows_lead_t
     own = {"sbir-batch", "sbir-submission"}
     assert own <= set(m.workflow_sources) and {"sbir-review", "sbir-fill"} <= set(m.skills)
     assert not {"sbir-proposal", "sbir-withdraw-late"} & set(m.workflow_sources) and "sbir-application" not in m.skills
-    assert [x.id for x in org.modules] == ["spaces", "dms", "sbir"] and m.requires == ["dms"]
+    assert [x.id for x in org.modules] == ["spaces", "dms", "sbir"] and m.requires == ["dms", "spaces"]
     assert {"SbirBatch", "SbirPackage", "SbirTemplate"} <= set(m.type_sources) and "SbirProposal" not in m.type_sources
     assert {"sbir-batches", "sbir-submissions"} <= set(m.view_sources)
     sbir = {a for a in m.actions if a.startswith("sbir.")}
@@ -513,7 +515,7 @@ def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_submissions_ar
     assert {r["id"] for r in doc["groups"]} >= {"sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"}
     assert [d["id"] for d in defs.meaning(MODULE / "module")["schemes"]] == ["sbir"]
     space = defs.meaning(ROOT / "modules" / "spaces" / "types" / "Space")
-    assert space["members"] == {"field": "people", "restricted": "private", "roles": "reach_roles"}   # no role reaches every space: the SBIR space lists its own
+    assert space["space"] is True and "members" not in space   # no group sees every space: the SBIR space is limited to its own
     batch = defs.meaning(MODULE / "types" / "SbirBatch")
     assert batch["extends"] == "Document" and "scheme" not in batch and batch["layout"] == "record"   # a controlled document whose words are its Word file
     package = defs.meaning(MODULE / "types" / "SbirPackage")
@@ -2129,7 +2131,7 @@ def test_the_demo_makes_the_private_sbir_documents_space_and_a_started_batch_is_
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     team = sbir_org(monkeypatch)
     [space] = [s for s in team.records.search("Space", limit=None) if s["name"] == "SBIR Documents"]
-    assert space["private"] is True and sorted(space["reach_roles"]) == sorted(sbir_code(team).config.WORK_ROLES)   # the researcher agent's too, for its step about a batch
+    assert private_to(team, space) == ([], sorted(sbir_code(team).config.WORK_ROLES))   # the researcher agent's too, for its step about a batch
     assert not [s for s in team.records.search("Space", limit=None) if s["name"] == "SBIR Submissions"]
     team.engine.start(team.member("priya"), "sbir-batch")
     [b] = batches(team)
@@ -2479,8 +2481,8 @@ def test_the_test_organization_makes_no_batch_and_the_lead_starts_the_month_from
     spaces = team.records.search("Space", limit=None)
     assert sorted(s["name"] for s in spaces) == ["SBIR Documents", "SBIR Templates"]  # the SBIR process alone: its two spaces
     roles = sorted(sbir_code(team).config.SBIR_ROLES)   # both private, reached by the SBIR roles alone, and the one the work is in by the web researcher's too (#464)
-    assert all(s["private"] is True for s in spaces) and {s["name"]: sorted(s["reach_roles"]) for s in spaces} == {
-        "SBIR Documents": sorted([*roles, "sbir-researcher", "sbir-reviewer"]), "SBIR Templates": roles}
+    assert {s["name"]: private_to(team, s) for s in spaces} == {
+        "SBIR Documents": ([], sorted([*roles, "sbir-researcher", "sbir-reviewer"])), "SBIR Templates": ([], roles)}
     lb, priya = sbir_code(team), team.member("priya")
     team.engine.start(priya, "sbir-batch")     # as the lead does, from the SBIR space
     [b] = batches(team)
@@ -3099,7 +3101,7 @@ def test_a_member_without_an_sbir_role_sees_neither_the_space_nor_the_batch_nor_
 
 def test_a_private_space_of_another_kind_stays_private_to_the_sbir_roles(firm):
     """Owner decision D5 (2026-12-10): the SBIR roles reach the SBIR space because that space lists them, not every private space."""
-    quality = firm.create_record(firm.member("priya"), "Space", {**firm.space_defaults("Space"), "name": "Quality manual", "private": True, "people": ["jacob", "priya"]})
+    quality = private(firm, firm.create_record(firm.member("priya"), "Space", {**firm.space_defaults("Space"), "name": "Quality manual"}), ["jacob", "priya"])
     ref = ref_of("Space", quality)
     for who in ("daniel", "ethan", "chloe", AGENT):   # managers, SMEs and the analyst: no SBIR role is a key to it
         assert firm.reach(firm.member(who)).keeps_from(ref), who
@@ -3628,7 +3630,7 @@ def test_the_type_form_adds_a_field_to_the_sbir_submission_and_saves_only_the_ne
     assert any(t.get("by") == "workflow" and t.get("label") == "Send for review" for t in after["lifecycle"]["transition"]) and after["check"]
 
 
-# ---- the SBIR space's roles: kept as a document controller set them, filled in for a space that lists none
+# ---- the groups the SBIR space is limited to: those somebody set on its page stay
 
 SBIR_FOUR = ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]
 
@@ -3636,37 +3638,28 @@ SBIR_FOUR = ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]
 def test_the_monthly_collection_leaves_the_roles_a_document_controller_set_on_the_sbir_space(firm):
     priya = firm.member("priya")
     ref = ref_of("Space", space_page(firm))
-    rec = read(firm, ref)
-    firm.update_record(priya, ref, {**rec, "reach_roles": ["sbir-analyst", "sbir-lead", "sbir-manager"]})   # sbir-sme dropped, in another order
-    cfg = firm._lib.config.settings(firm)
-    firm._lib.pages.ensure_space(firm, priya, cfg)
-    assert sorted(read(firm, ref)["reach_roles"]) == ["sbir-analyst", "sbir-lead", "sbir-manager"]   # not put back to the four
+    three = ["sbir-analyst", "sbir-lead", "sbir-manager"]
+    private(firm, ref, [], three)   # sbir-sme dropped
+    cfg, version = firm._lib.config.settings(firm), read(firm, ref)["meta"]["versionId"]
+    assert firm._lib.pages.ensure_space(firm, priya, cfg)["id"] == ref.split("/")[1]
+    assert private_to(firm, ref) == ([], three)   # not put back to the four
     settings_with(firm)
     ob.ensure_document_space(firm, priya)   # nor does the demo
-    assert sorted(read(firm, ref)["reach_roles"]) == ["sbir-analyst", "sbir-lead", "sbir-manager"]
-    # the same four in another order is the same list: nothing is written
-    firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": list(reversed(SBIR_FOUR))})
-    version = read(firm, ref)["meta"]["versionId"]
-    firm._lib.pages.ensure_space(firm, priya, cfg)
-    assert read(firm, ref)["meta"]["versionId"] == version
-    # a space that lists none is given the four, the researcher agent's and the reviewer agent's
-    bare = {k: v for k, v in read(firm, ref).items() if k != "reach_roles"}
-    firm.records.update("Space", ref.split("/", 1)[1], bare)
-    firm._lib.pages.ensure_space(firm, {"id": "hub", "kind": "automation", "name": "Nova"}, cfg)   # nobody reaches it: Nova's own hand fills it in
-    assert read(firm, ref)["reach_roles"] == [*SBIR_FOUR, "sbir-researcher", "sbir-reviewer"]
+    assert private_to(firm, ref) == ([], three) and read(firm, ref)["meta"]["versionId"] == version
 
 
-def test_a_hub_installed_before_the_space_listed_roles_is_given_them_by_the_module_s_upgrade(firm):
-    ref = ref_of("Space", space_page(firm))
-    firm.records.update("Space", ref.split("/", 1)[1], {k: v for k, v in read(firm, ref).items() if k != "reach_roles"})   # as the old install left it
-    ethan = firm.member("ethan")
-    assert ref not in [f"Space/{r['id']}" for r in firm.search_records(ethan, "Space", limit=None)]   # no role reaches it
-    assert "sbir-1-space-roles" in firm.pack.upgrades
-    firm.db.set_setting("pack_upgrades_done", [u for u in firm.db.get_setting("pack_upgrades_done") or [] if u != "sbir-1-space-roles"])
-    firm.run_pack_upgrades()
-    assert read(firm, ref)["reach_roles"] == [*SBIR_FOUR, "sbir-researcher", "sbir-reviewer"] and read(firm, ref)["private"] is True
-    assert ref in [f"Space/{r['id']}" for r in firm.search_records(ethan, "Space", limit=None)]
-    assert firm.db.events.find_one({"action": "organization.upgrade_applied", "data.upgrade": "sbir-1-space-roles"})
+def test_an_sbir_space_that_everybody_may_see_takes_no_sbir_work_until_somebody_limits_it(firm):
+    """Who may see a space is for a person to say, on its page: nothing the module does closes one, and none of its work goes where everybody may see it."""
+    ref, nova = ref_of("Space", space_page(firm)), {"id": "hub", "kind": "automation", "name": "Nova"}
+    firm.take_limit_off(nova, ref, "see")
+    cfg = firm._lib.config.settings(firm)
+    for actor in (firm.member("priya"), nova):
+        with pytest.raises(ValueError, match="The SBIR work is private, and the space named for it under Settings, SBIR work, SBIR Documents, is open to everyone who may see spaces. "
+                                             "Limit it first to the SBIR groups, on its page, under Who may see this"):
+            firm._lib.pages.ensure_space(firm, actor, cfg)
+    assert private_to(firm, ref) is None
+    private(firm, ref, ["priya"])
+    assert firm._lib.pages.ensure_space(firm, nova, cfg)["id"] == ref.split("/")[1] and private_to(firm, ref) == (["priya"], [])
 
 
 def test_taking_a_role_off_the_sbir_space_releases_its_holders_open_work_there(firm):
@@ -3676,11 +3669,11 @@ def test_taking_a_role_off_the_sbir_space_releases_its_holders_open_work_there(f
     mine = [i for i in firm.db.items.find({"status": {"$in": ["open", "claimed"]}, "kind": {"$in": ["task", "gate"]}})
             if "ethan" in (i.get("claimed_by"), i.get("assignee"))]
     assert mine, "Ethan has an application to read"
-    firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [r for r in SBIR_FOUR if r != "sbir-sme"]})
+    private(firm, ref, [], [r for r in SBIR_FOUR if r != "sbir-sme"])
     for i in mine:
         got = firm.db.items.get(i["id"])
         assert got["status"] == "open" and not got.get("claimed_by") and not got.get("assignee")
-        assert got["note"] == "removed from the space"
+        assert got["note"] == "may not open it any more"
     chloe_work = [i for i in firm.db.items.find({"status": {"$in": ["open", "claimed"]}, "kind": {"$in": ["task", "gate"]}})
                   if "chloe" in (i.get("claimed_by"), i.get("assignee"))]
     assert not chloe_work   # an SME too: the role was taken off for every holder
@@ -3690,14 +3683,14 @@ def test_a_group_that_is_not_there_is_refused_on_a_space_in_words(firm):
     priya = firm.member("priya")
     ref = ref_of("Space", space_page(firm))
     with pytest.raises(Invalid) as got:
-        firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "sbir-wizard"]})
-    assert "Groups that may see it: there is no group 'sbir-wizard': choose from the groups the organization has" in got.value.problems
-    assert not any("role" in p for p in got.value.problems)   # the hub's message and the groups provider's both say group
+        firm.set_limit(priya, ref, "see", ["priya"], [*SBIR_FOUR, "sbir-wizard"])
+    assert got.value.problems == ["There is no group sbir-wizard."]
     with pytest.raises(Invalid) as got:
-        firm.create_record(priya, "Space", {**firm.space_defaults("Space"), "name": "Wizards", "private": True, "reach_roles": ["sbir-wizard"]})
-    assert any("there is no group 'sbir-wizard'" in p for p in got.value.problems)
-    assert read(firm, ref)["reach_roles"] == SBIR_FOUR
-    firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "director"]})   # a group the organization has is fine
+        firm.create_record(priya, "Space", {**firm.space_defaults("Space"), "name": "Wizards"}, limit=["member:priya", "group:sbir-wizard"])
+    assert got.value.problems == ["There is no group sbir-wizard."] and not [s for s in firm.records.search("Space", limit=None) if s["name"] == "Wizards"]
+    assert private_to(firm, ref) == ([], sorted(SBIR_FOUR))
+    firm.set_limit(priya, ref, "see", ["priya"], [*SBIR_FOUR, "director"])   # a group the organization has is fine
+    assert private_to(firm, ref) == (["priya"], sorted([*SBIR_FOUR, "director"]))
 
 
 # ------------------------------------------------------------------------------------------ the strip shows the workflow

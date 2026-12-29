@@ -242,16 +242,13 @@ def ensure_document_space(hub, maker: dict, which: str = "space") -> str:
     """One of the organization's SBIR spaces, found or made by ``maker`` (a document controller): ``"space"`` is the one its
     settings name for the work ("SBIR Documents" when they name none; each month's folders are made in it when the month's batch is
     opened, ``sbir_pages.month_folders``), ``"templates_space"`` the one the SBIR templates are kept in ("SBIR Templates"). Returns
-    the space's ref. Both are private and list the SBIR roles."""
+    the space's ref. Both are limited to the SBIR groups."""
     cfg = lib.config.settings(hub)
     pages = lib.pages
     found = (pages.templates_space_of if which == "templates_space" else pages.space_of)(hub, cfg)
-    if found is None:
-        found = pages.ensure_space(hub, maker, cfg, which=which)
-    else:
-        # SBIR work is private, whatever space it was kept in before; the roles it lists are filled in only when it lists none
-        pages.fill_roles(hub, maker, found)
-    return f"Space/{found['id']}"
+    if found is not None and not pages.limited(hub, found):   # SBIR work is private, whatever space it was kept in before
+        hub.write_limit(maker, f"Space/{found['id']}", "see", [], pages.space_roles(which == "templates_space"))
+    return f"Space/{pages.ensure_space(hub, maker, cfg, which=which)['id']}"
 
 
 def build(hub, pack=ORG) -> None:

@@ -14,7 +14,7 @@
     "requires_core": "1.243",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "30",
+    "version": "31",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "starts_with": {
       "remark": "spaces, documents and the dms workflows: what the groups made with this module may do there, beside whoever may already",
@@ -110,6 +110,7 @@
       }
     },
     "changes": [
+      "31: a space it makes, for the month's work and for the templates, is limited to the SBIR groups on its page, as any record may be (#682), in place of the fields that said so. Where Settings names a space that is there and is open to everyone who may see spaces, the month's work stops and says so, until somebody limits that space; before, the module made it private by itself. A space that is limited already stays as it is. No stored data changes. Review it with spaces 9: the two are upgraded in one go. Needs core 1.238.",
       "30: an organization that installs this module without the groups it needs gets them with it, and who may do what (#753), shown before the install. One that has its own keeps them. No stored data changes. Needs core 1.243.",
       "28: what Nova writes on a batch or a submission says nothing of a record that fewer people may see than it, by a limit (#682): a submission in a batch's summary, table and history, a document in the count of what is left to fill, the research and the scores, a template, a batch or a solicitation's profile in a submission's comments. A profile that is limited to fewer people than a submission sets nothing on it. No stored data changes. Needs core 1.234 and dms 112.",
       "27: a topic that is open to both programs, or to both phases, says SBIR and STTR, and Phase I and II, where it said BOTH, as SBIR.gov's file writes it (#125): in the batch's Word document, on the page of topics and submissions, and in what the analyst reads. The month's summary counts such a topic for each program. A batch that is there keeps the words of its Word document. A submission of such a topic is a Phase I proposal in everything, as its template already was: it is scored by the agency's criteria for Phase I, and its research and its analyst are given what the solicitation asks of Phase I, where they were given none of it. A month's second batch that finds nothing new says so of itself, and not that the month had no topics. Why the topics were not read leaves the page of a batch once its topics are read from the attached export. The page of topics and submissions says Topics not read yet of a batch that waits for them, where it said 0 topics. Where a person is asked for the month's export, it is called what its form on the Details tab calls it. No work, move or right changes, and no stored data changes.",
@@ -141,7 +142,7 @@
       "1: the first version (#489). Watched agencies, monthly batches of topics, solicitation profiles, submissions with their templates, research, fill, scores and changes, the watched pages of solicitations, and the settings group SBIR work."
     ],
     "summary": "SBIR and STTR proposals: each month's new topics reviewed, the ones to pursue picked, and a submission for each drafted from the company's documents, approved, released and sent.",
-    "requires": ["dms>=112"],
+    "requires": ["dms>=112", "spaces>=9"],
     "shortcuts": ["Agency"],
     "needs_groups": [
       {
