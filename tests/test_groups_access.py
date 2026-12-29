@@ -22,8 +22,11 @@ from nova import authz
 from nova import pack as packmod
 from nova import schema
 from nova.authz import AUTHZ_MODEL_DSL, IMPLIED, LocalAuthorizer, model_json, newer
+from nova.drawings import DRAWING_SCHEME
 from nova.hub import Denied, Hub, Invalid
 from test_core_is_neutral import NEUTRAL
+
+LATER = {DRAWING_SCHEME}   # Nova's own schemes that no older Nova had (#511): everyone may write what is in them
 
 ACTIONS = ("view", "create", "edit", "delete", "move")
 
@@ -138,9 +141,10 @@ def test_a_database_with_role_and_data_class_tuples_is_written_again_as_groups_a
     now = raw_tuples(hub)
     assert ("scheme:yardwork", "viewer", "group:everyone#member") in now and ("group:shipwright", "member", "member:bo") in now
     assert ("scheme:yardwork", "editor", "group:shipwright#member") in now and ("organization:main", "policy_owner", "group:yard-lead#member") in now
-    # the database as an older Nova left it: the same tuples under the names it knew
+    # the database as an older Nova left it: the same tuples under the names it knew (what came later, it had no entry for)
     older: set[tuple] = set()
-    for obj, rel, sub in now:
+    had = {t for t in now if t[0].removeprefix("scheme:") not in LATER}
+    for obj, rel, sub in had:
         if obj.startswith("group:") or obj.startswith("scheme:") or sub.startswith("group:"):
             if sub.startswith("group:"):
                 sub = "role:" + sub[6:-7] + "#assignee"
@@ -155,7 +159,7 @@ def test_a_database_with_role_and_data_class_tuples_is_written_again_as_groups_a
                 older.add((obj, rel, sub))
         else:
             older.add((obj, rel, sub))
-    for t in now:
+    for t in had:
         hub.db.tuples.delete({"_id": f"{t[0]}#{t[1]}@{t[2]}"})
     for obj, rel, sub in older:
         hub.db.tuples.update({"_id": f"{obj}#{rel}@{sub}"}, {"$setOnInsert": {"object": obj, "relation": rel, "subject": sub}}, upsert=True)
@@ -523,7 +527,8 @@ def table(hub) -> dict:
     out = {}
     from nova.groups import GROUP_TYPE
     from nova.people import MEMBER_TYPE
-    types = sorted(t for t in hub.record_types() if hub.record_type(t) is not None and t not in (GROUP_TYPE, MEMBER_TYPE))   # what there was before
+    # what there was before: not Nova's own later types, nor a space, which every organization has since #555
+    types = sorted(t for t, rt in hub.record_types().items() if t not in (GROUP_TYPE, MEMBER_TYPE) and rt.data_class not in {*LATER, "spaces"})
     flows = sorted(w["workflow"].id for w in hub.workflows())
     for m in sorted(hub.members(), key=lambda x: x["id"]):
         row = {"roles": sorted(m["roles"]), "status": m["status"], "kind": m["kind"]}
@@ -553,8 +558,8 @@ def test_every_members_access_on_the_workshop_is_what_it_was_before_groups(hub):
     assert json.loads(json.dumps(table(hub))) == want
     # what the older code could not be asked, Move and Delete, was the write grant: it still is, under the old keys
     for m in hub.members():
-        for t in hub.record_types():
-            if hub.record_type(t) is not None:
+        for t, rt in hub.record_types().items():
+            if rt.data_class not in LATER:
                 assert hub.may_move(m, t) == hub.may_delete(m, t) == hub.may_write(m, t), (m["id"], t)
     assert len(want) >= 10 and any(r["org"] for r in want.values()) and any(r["hidden"] for r in want.values())
     # the one type there was not before: the group records, which every active person may read and nobody writes by hand
@@ -562,6 +567,20 @@ def test_every_members_access_on_the_workshop_is_what_it_was_before_groups(hub):
         assert hub.may_read(m, "UserGroup") == (m["status"] == "active" and m["kind"] == "person"), m["id"]
         assert not (hub.may_write(m, "UserGroup") or hub.may_create(m, "UserGroup") or hub.may_move(m, "UserGroup")
                     or hub.may_delete(m, "UserGroup")), m["id"]
+
+
+def test_everyone_may_write_a_drawing_and_nobody_is_given_delete(hub):
+    """What makes one count is its approval, so every active person writes one. No code of Nova's gives anybody Delete on them, a policy
+    owner neither: an organization puts a group on that list itself."""
+    given = {(obj, rel, sub) for obj, rel, sub in raw_tuples(hub) if obj.removeprefix("scheme:") in LATER}
+    assert given == {(f"scheme:{s}", rel, "group:everyone#member") for s in LATER for rel in ("viewer", "creator", "editor", "mover")}
+    types = [t for t, rt in hub.record_types().items() if rt.data_class in LATER]
+    assert {hub.record_type(t).data_class for t in types} == LATER
+    for m in hub.members():
+        person = m["status"] == "active" and m["kind"] == "person"
+        for t in types:
+            assert hub.may_read(m, t) == hub.may_create(m, t) == hub.may_write(m, t) == hub.may_move(m, t) == person, (m["id"], t)
+            assert not hub.may_delete(m, t), (m["id"], t)
 
 
 # ---------------------------------------------------------------------------------------------- the schemas on disk
