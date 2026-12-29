@@ -2,6 +2,7 @@
 base with no pack under it, installs the modules it requires (id and least version) first, and names its
 ``[[subjects]]`` types from them. The fixtures: tests/packs/base-modules (``gadgets``, ``tags``)."""
 
+import re
 import shutil
 from pathlib import Path
 
@@ -10,6 +11,8 @@ import pytest
 import defs
 from nova import pack as packmod
 from nova.hub import Hub
+from nova.web.server import App
+from panel_yard import entries, marked
 
 ROOT = Path(__file__).resolve().parent.parent
 MODS = Path(__file__).parent / "packs" / "base-modules"
@@ -192,15 +195,17 @@ def test_an_overlay_on_the_base_installs_its_modules_and_runs(tmp_path):
     assert [m.id for m in again.pack.modules] == ["spaces", "gadgets", "tags"] and again.track.verify()["ok"]
 
 
-def test_a_generated_list_adds_no_second_sidebar_entry_for_a_type_that_has_one(tmp_path):
-    """The base organization's list of every type stays out of the sidebar where a subject or a shortcut already
-    gives that type its entry; the types with none keep theirs."""
-    from nova.web.server import App
+def test_a_type_that_no_space_holds_has_one_line_in_the_left_panel_which_leads_to_its_list(tmp_path):
+    """Under "Not in a space": a subject to its own pages, a shortcut and any other to its records. The list of each that the base
+    organization generates is a view of everybody's (``views_for``), and no line beside it."""
     d = _overlay(tmp_path, head='requires = ["gadgets>=2", "tags>=1"]\n', organization='shortcuts = ["Tag"]\n')
     hub = Hub(tmp_path / "state", pack=str(d))
     hub.install(str(d))
     ola = hub.member("ola")
     assert {"base-gadget-list", "base-tag-list"} <= {v.id for v in hub.views_for(ola)}  # generated, in the hub's views
-    side = App(hub, dev=False)._sidebar({"path": "/", "query": {}}, ola)
-    assert 'href="/gadgets"' in side and 'href="/records/Tag"' in side  # the subject's entry, the shortcut's entry
-    assert "/views/base-gadget-list" not in side and "/views/base-tag-list" not in side
+    app = App(hub, dev=False)
+    for page, line in (("/records/Tag", "/records/Tag"), ("/gadgets", "/gadgets")):
+        side = app._sidebar({"path": page, "query": {}}, ola)
+        lines = re.findall(r'<a class="ot-name ot-line" href="([^"]+)"', side.split("Not in a space</span>", 1)[1])
+        assert sorted(x for x in lines if x in ("/gadgets", "/records/Tag", "/records/Gadget")) == ["/gadgets", "/records/Tag"]
+        assert marked(side) == [line] and entries(side) == ["Your work"] and "/views/" not in side

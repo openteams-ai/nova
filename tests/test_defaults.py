@@ -8,6 +8,7 @@ import re
 import pytest
 
 from nova import defaults
+from panel_yard import marked
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
 from test_page_tree import pages  # noqa: F401  (two kinds of page in one tree)
 
@@ -64,18 +65,18 @@ def test_a_view_counts_and_searches_as_any_view_does(yard):  # noqa: F811
     assert counted[0]["total"] == 2 and len(counted[1]["rows"]) == 2
 
 
-def test_a_generated_list_is_in_the_sidebar_only_where_the_type_has_no_entry(yard):  # noqa: F811
+def test_a_generated_list_is_a_view_of_everybody_s_and_no_line_of_the_left_panel(yard):  # noqa: F811
     hub, _ = yard
-    mel = hub.member("mel")
+    app, mel = _app(hub), hub.member("mel")
     ids = [v.id for v in hub.views_for(mel)]   # the organization stands on the base, so every type has its list
     assert ids[0] == "yard-board" and "base-job-list" in ids and "base-survey-list" in ids and "base-holder-list" in ids
-    assert not any(i.startswith("base-survey-in") for i in ids)          # an owner's tab is no sidebar link
-    side = [v.id for v in _app(hub)._sidebar_views(mel)]
-    assert "base-holder-list" not in side and "base-vessel-list" not in side   # the subjects' own entries cover them
-    assert {"yard-board", "base-survey-list"} <= set(side)
-    assert "base-job-list" not in side                       # the yard board is written and shows Job: not listed twice
-    page = _get(_app(hub), "/")[1]
-    assert 'href="/views/base-survey-list"' in page and 'href="/views/base-job-list"' not in page and 'href="/views/base-holder-list"' not in page
+    assert not any(i.startswith("base-survey-in") for i in ids)          # an owner's is a tab of that record's page
+    assert {i: _get(app, f"/views/{i}")[0] for i in ids} == dict.fromkeys(ids, 200)
+    page = _get(app, "/records/Haulout")[1]
+    side = page.split('<aside class="side"', 1)[1].split("</aside>", 1)[0]
+    lines = re.findall(r'<a class="ot-name ot-line" href="([^"]+)"', side.split("Not in a space</span>", 1)[1])
+    assert lines == ["/holders", "/records/Haulout", "/vessels"] and marked(page) == ["/records/Haulout"]   # each kind once; a job and a survey are parts, on the page they are part of
+    assert "/views/" not in side
 
 
 def test_the_defaults_are_off_where_the_organization_is_not_on_the_base(yard, monkeypatch):  # noqa: F811
@@ -190,28 +191,24 @@ def test_the_defaults_are_kept_while_the_types_stand(yard):  # noqa: F811
     assert defaults.generate(hub) is defaults.generate(hub)
 
 
-def test_a_generated_list_a_written_view_limits_to_other_roles_is_left_out_of_the_sidebar(yard, at_a_page):  # noqa: F811
-    """Undo: drop ``roled_away`` from ``App._sidebar_views``: mel (dock office) is shown the survey list again, which
-    the yard's own view (shipwrights only) is the organization's way of listing."""
+def test_a_written_view_limited_to_a_group_is_there_for_who_is_in_it_and_the_generated_list_stays_everybody_s(yard, at_a_page):  # noqa: F811
+    """The organization says who its own list of surveys is for; the list every type has is a view of everybody's, by its address as before."""
     hub, _ = yard
     app = _app(hub)
-    mel, bo, una = hub.member("mel"), hub.member("bo"), hub.member("una")
-    for who in (mel, bo, una):      # no written view of Survey yet: everyone is given the generated list
-        assert "base-survey-list" in {v.id for v in app._sidebar_views(who)}
+    mine = lambda who: {v.id for v in hub.views_for(hub.member(who))}  # noqa: E731
+    assert all("base-survey-list" in mine(who) for who in ("mel", "bo", "una"))
     _own_view(hub, 'id = "yard-surveys"\ntitle = "Surveys"\nroles = ["shipwright"]\n'
                    '[[widget]]\nkind = "count"\ntype = "Survey"\n')
-    side = lambda who: {v.id for v in app._sidebar_views(who)}  # noqa: E731
-    assert "yard-surveys" in side(bo) and "base-survey-list" not in side(bo)      # held the role: the written view covers it
-    assert "yard-surveys" not in side(mel) and "base-survey-list" not in side(mel)  # no role: the generated one is left out too
-    assert "base-survey-list" in {v.id for v in hub.views_for(mel)}                 # it is still theirs by its address
-    assert _get(app, "/views/base-survey-list")[0] == 200
-    assert "base-holder-list" not in side(mel) and "yard-board" in side(mel) | side(bo) | side(una)   # other lists as before
-    page = _get(app, "/")[1]
-    assert 'href="/views/base-survey-list"' not in page
+    assert {who: "yard-surveys" in mine(who) for who in ("mel", "bo", "una")} == {"mel": False, "bo": True, "una": True}   # (una owns policy)
+    for who, there in ((MEL, False), (UNA, True), ({**MEL, "cookie": "nova_as=bo"}, True)):   # its page, and Setup's list of the organization's views
+        assert (_get(app, "/views/yard-surveys", who)[0] == 200) is there
+        code, page = _get(app, f"/records/{hub.view_type()}", who)
+        assert code == 200 and ("yard-surveys" in page) is there and "yard-board" in page
+    assert all("base-survey-list" in mine(who) for who in ("mel", "bo", "una")) and _get(app, "/views/base-survey-list")[0] == 200
 
 
-def test_start_offers_a_new_record_of_a_type_only_to_who_finds_it_in_the_sidebar(yard, at_a_page):  # noqa: F811
-    """The same rule for both. Undo: ``and side.listed(t)`` in ``RecordPages._start_types``."""
+def test_start_offers_a_new_record_of_a_type_only_to_who_has_a_list_of_it(yard, at_a_page):  # noqa: F811
+    """``SidebarTypes.listed``. Undo: ``and side.listed(t)`` in ``RecordPages._start_types``."""
     hub, _ = yard
     app, mel, una = _app(hub), hub.member("mel"), hub.member("una")
     start = lambda who: {t for t, _, _ in app._start_types(who)}   # noqa: E731
