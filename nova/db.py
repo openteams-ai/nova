@@ -108,7 +108,8 @@ SHAPES = {
     # changed_by: the person who proposed the organization's change to a role or data class its own pack brought (approved by
     # another); pack_text: what the pack said of it when that was first changed, which an upgrade of the pack is compared with
     "roles": ("id", "id name description module people_only agents_only made_by changed_by pack_text"),
-    "data_classes": ("id", "id name description module made_by changed_by pack_text"),
+    # copy_of: the scheme whose lists a record type's own one was copied from (``Hub.propose_own_access``); restricted: as the overlay says it
+    "data_classes": ("id", "id name description module made_by changed_by pack_text copy_of restricted"),
     # a change to the organization's access, settings and outside reach proposed under Settings, one document per version, approved
     # by a policy owner other than whoever proposed it: kind is data_class, role, setting, hosted, internet or frames; key says which
     # (the class or role id, the setting's key, "agent|model", "allow_domains", "everyone"); payload is what it would put in force

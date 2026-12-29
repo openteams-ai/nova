@@ -208,7 +208,7 @@ def message_classes(hub, run, step) -> set[str]:
         src = steps.get(name)
         if src is None:
             continue
-        shown = {c.split(":", 1)[1] for c in src.context if c.startswith("record:")}
+        shown = src.schemes
         out |= shown | visibility.given_classes(wf, src, held)
         if src.kind in ("task", "gate") and not shown:
             out.add(sensitive)
@@ -4927,8 +4927,7 @@ class Engine:
         if why:
             yield why
         held = visibility.input_classes(hub, wf)
-        for dc in dict.fromkeys([*(c[7:] for c in step.context if c.startswith("record:")),
-                                 *sorted(visibility.given_classes(wf, step, held))]):
+        for dc in dict.fromkeys([*sorted(step.schemes), *sorted(visibility.given_classes(wf, step, held))]):
             if not hub.allowed(member, "view", ("scheme", dc)):
                 yield f"it needs to read {dc} records"
         # an earlier step's whole output carries the data classes that step read (a draft note is restricted); naming
@@ -5057,7 +5056,7 @@ class Engine:
             return False
         sponsor = self.hub.db.members.get(m["sponsor"]) if m.get("sponsor") else None
         wf = self.hub.workflow(run["workflow_id"], run["version"])[0] if run else None
-        needs = {c[7:] for c in step.context if c.startswith("record:")} | (
+        needs = step.schemes | (
             visibility.given_classes(wf, step, visibility.input_classes(self.hub, wf)) if wf else set())
         return bool(sponsor and sponsor.get("status") == "active" and capability in m["profile"].get("skills", [])
                     and all(self.hub.allowed(m, "view", ("scheme", c)) for c in needs))  # it may read what the work reads
@@ -6224,20 +6223,20 @@ class Engine:
         per_visit: list[str] = []  # the providers whose answer is new at each visit of the step (a loop's next piece)
         for c in step.context:
             if c.startswith("record:"):
-                dc = c[7:]
+                given = step.gives(c[7:])
                 recs, seen = [], set()
                 # the run's record, and the file of whom it is about (its subject, or the record itself)
                 about = run.get("subject") or run["record"]
                 for ref in dict.fromkeys(r for r in (run["record"], about) if r):
                     rtype, rid = ref.split("/", 1)
                     main = hub.records.read(rtype, rid)
-                    if main and hub.class_or_none(rtype) == dc and ref not in seen:
+                    if main and hub.class_or_none(rtype) in given and ref not in seen:
                         recs.append(main)
                         seen.add(ref)
                 if about and not step.own_record_only:  # the others of that class about them
                     for r in hub.without_gone(hub.records.search(subject=about, limit=None)):
                         ref = f"{r['resourceType']}/{r['id']}"
-                        if hub.class_or_none(r["resourceType"]) == dc and ref not in seen:
+                        if hub.class_or_none(r["resourceType"]) in given and ref not in seen:
                             recs.append(r)
                             seen.add(ref)
                 from . import keep  # an agent's kept words, written after it read outside ones, are framed for an agent

@@ -94,7 +94,7 @@ class Restrictions:
                 if p.get("active") is False or not p.get("subject"):
                     continue
                 d = {"ref": f"{t}/{rec['id']}", "subject": p["subject"],
-                     "classes": set(p.get("classes") or []), "types": set(p.get("types") or []),
+                     "classes": hub.with_copies(p.get("classes") or []), "types": set(p.get("types") or []),
                      "records": set(p.get("records") or []), "members": set(p.get("members") or []),
                      "roles": set(p.get("roles") or [])}
                 if d["classes"] or d["types"] or d["records"]:

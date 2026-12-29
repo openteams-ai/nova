@@ -409,6 +409,12 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   may name a scheme too, and then only that scheme's View and Edit lists apply to the field. A step's `context` of
   `record:<scheme>` and a restriction's classes name schemes the same way. A module declares the schemes its types need and
   leaves their lists to the overlay.
+- **A type's own lists.** A type that shares a scheme with others can be given a copy of it in the browser: **Give this type its
+  own access**, on its Access tab (core 1.150). One policy owner proposes it and another approves it. The copy starts as the lists
+  stand, so nobody gains or loses anything; after that a change to either changes only its own. The type's kinds go with it unless
+  they name a scheme themselves. A step of a workflow about the type that names the shared scheme goes on reading the type's
+  records, and whoever does it needs View on both until the step names the new one. A step of any other workflow is no longer given
+  them, and the proposal names those workflows. A restriction that names the shared scheme goes on withholding the type's records.
 - **Workflows.** A workflow's **Start** list says who may start it by hand, and each **exit** (an edge out of a state) may have
   a list of its own: `access.workflows.<workflow id>.start` and `.exits.<edge id>`. An exit with no list of its own uses the
   Move list of the type the workflow is about. The lists are kept in the overlay's `access`, not on the edge, so an overlay can

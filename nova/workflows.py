@@ -488,6 +488,20 @@ class Step:
     # organization's ``access`` lists and a person may change. A step read by a hub is given that hub's way of finding
     # them (``Hub.work_takers``), a step read from files the pack's (``Pack.step_takers``); read alone, it has none.
     _resolve: object = field(default=None, repr=False, compare=False)
+    # the scheme the type its workflow is about was given for its own, and the schemes that one was copied from
+    # (``Hub.own_scheme``): a step read by a hub that names one of those goes on reading that type's records
+    _own: object = field(default=None, repr=False, compare=False)
+
+    def gives(self, scheme: str) -> set[str]:
+        """The schemes whose records ``record:<scheme>`` in this step's context gives: that one, and the own one of the type
+        its workflow is about when it is a copy of that one."""
+        own, copied = self._own() if self._own is not None else ("", ())
+        return {scheme, own} if scheme in copied else {scheme}
+
+    @property
+    def schemes(self) -> set[str]:
+        """Every scheme whose records the step's context reads (``record:<scheme>``): whoever does the step may view each."""
+        return {x for c in self.context if c.startswith("record:") for x in self.gives(c[7:])}
 
     @property
     def takers(self) -> list[str]:

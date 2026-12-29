@@ -118,11 +118,18 @@ def test_a_group_made_here_and_what_it_may_do_are_exported_with_the_organization
     seen = hub.scheme_lists("workshop-service")["view"]
     lists = hub.propose_access(rana, ("scheme", "workshop-service"), {"view": [*seen, "night-shift"]})
     hub.approve_policy(amara, "access", lists["key"], lists["version"])
+    own = hub.propose_own_access(rana, "Reading")          # and a type given a copy of the lists it shared, since changed
+    hub.approve_policy(amara, "own_access", "Reading", own["version"])
+    lists = hub.propose_access(rana, ("scheme", "reading"), {"view": ["night-shift"]})
+    hub.approve_policy(amara, "access", lists["key"], lists["version"])
     path, _ = exported(App(hub, dev=True), cookie("rana"), tmp_path)
     restored = restore(path, monkeypatch, tmp_path, target())
     assert "night-shift" in M(restored, "liam")["roles"] and restored.group_name("night-shift") == "Night shift"
     assert "night-shift" not in restored.undefined_role_ids()
     assert restored.scheme_lists("workshop-service")["view"] == sorted([*seen, "night-shift"])
+    assert restored.record_type("Reading").data_class == "reading" and restored.scheme_lists("reading") == hub.scheme_lists("reading")
+    assert restored.scheme_lists("reading")["view"] == ["night-shift"] and restored.with_copies(["workshop-service"]) == {
+        "workshop-service", "reading"}
 
 
 def test_the_files_are_those_of_the_snapshot_the_records_were_read_from(hub, tmp_path, monkeypatch):

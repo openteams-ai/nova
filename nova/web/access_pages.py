@@ -34,6 +34,7 @@ class AccessPages:
     def access_routes(self, R):
         R("GET", r"/define/types/(?P<did>[\w-]+)/access", self.page_type_access)
         R("POST", r"/define/types/(?P<did>[\w-]+)/access", self.post_type_access)
+        R("POST", r"/define/types/(?P<did>[\w-]+)/access/own", self.post_own_access)
         R("GET", r"/workflows/(?P<wid>[\w-]+)/access", self.page_workflow_access)
         R("POST", r"/workflows/(?P<wid>[\w-]+)/access", self.post_workflow_access)
         R("GET", r"/settings/access", self.page_access_review)
@@ -258,7 +259,9 @@ class AccessPages:
             body = (f'<div class="card stack">{"".join(blocks)}</div>'
                     f'<p class="muted">A policy owner proposes changes here; another approves them. You may read what is in force.</p>')
         page = (self._flash(error, done, req) + self.access_tabs(req, f"/define/types/{did}", "access", "Definition") + "".join(intro)
-                + self._waiting(req, "access", f"scheme:{sid}") + body + self._last_change(f"scheme:{sid}"))
+                + (self._own_access_card(did) if sharing and owner else "")
+                + self._waiting(req, "own_access", did) + self._waiting(req, "access", f"scheme:{sid}") + body
+                + self._last_change(f"scheme:{sid}"))
         return self.layout(req, f"{rt.label}: access", page, crumbs=[("/define/types", "Record types"), (f"/define/types/{did}", rt.label),
                                                                      (None, "Access")])
 
@@ -273,6 +276,25 @@ class AccessPages:
         except (Invalid, Denied) as exc:
             self._render(req, self.page_type_access, did=did, error=str(exc), kept=lists)
         return self.page_type_access(req, did, done="Proposed. A second policy owner approves it.")
+
+    def _own_access_card(self, did: str) -> str:
+        """For a type that shares its lists: the way to a copy of its own, or why it can't have one."""
+        if self.hub.policy_pending("own_access", did):
+            return ""
+        why = self.hub.own_access_refusal(did)
+        if why:
+            return f'<p class="muted">It is not given lists of its own: {e(why)}.</p>'
+        return (f'<form method="post" action="/define/types/{e(did)}/access/own" class="card stack"><p>It can have lists of its own, '
+                f'starting from a copy of these. A change to them then changes no other type.</p>{NOTE}<div class="filters">'
+                f'<button>Give this type its own access</button></div></form>')
+
+    def post_own_access(self, req, did):
+        try:
+            self.hub.propose_own_access(req["me"], did, str(self.form(req).get("note", "")))
+        except Invalid as exc:
+            self._render(req, self.page_type_access, did=did, error=str(exc))
+        from .server import Redirect
+        raise Redirect(f"/define/types/{did}/access?done=proposed")
 
     # ------------------------------------------------------------------------------------------ a workflow's Access tab
     def page_workflow_access(self, req, wid, error: str = "", done: str = "", kept: dict | None = None):

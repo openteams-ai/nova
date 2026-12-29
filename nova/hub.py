@@ -21,6 +21,7 @@ import weakref
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 from . import acting
@@ -12182,7 +12183,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """A workflow read for this hub: each step finds the groups that take its work in the access lists now in force
         (``work_takers``), so a change to a list is read by the workflows already read."""
         for s in wf.steps:
-            s._resolve = self.work_takers
+            s._resolve, s._own = self.work_takers, partial(self.own_scheme, wf.record)
         return wf
 
     def _parsed_workflow(self, source: str):
@@ -13031,7 +13032,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     problems.append(f"{where}: a prompt block step takes its fields from the block; remove fields")
                 # whatever the prompt is filled from is shown to the agent, so it must be in what the step reads:
                 # the eligibility rules (data classes, earlier steps' data) then cover it
-                covered = set(s.context)
+                covered = {*s.context, *(f"record:{x}" for x in s.schemes)}
                 for value in s.params.values():
                     for m in wfmod.TEMPLATE.finditer(str(value)):
                         path = m.group(1)
