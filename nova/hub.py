@@ -55,6 +55,7 @@ from .credentials import CredentialsMixin
 from .outbox import OutboxMixin
 from .moves import MovesMixin
 from .activity import ActivityMixin
+from .gates import GatesMixin
 from .history import HistoryMixin
 from .journey import JourneyMixin
 from .owners import OwnersMixin, Package
@@ -339,7 +340,7 @@ class _OutsideCalls:
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin,
           RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin, DeletionMixin,
-          WorkersMixin):
+          WorkersMixin, GatesMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None):
@@ -1541,7 +1542,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if handed is not None and done:   # but not with what the overlay gave away: that is the modules' now
                 self._gave_away(handed)
 
-    CODE_TABLES = ("actions", "providers", "standins", "guards", "checks", "writes", "outside", "unread")
+    CODE_TABLES = ("actions", "providers", "standins", "guards", "checks", "gates", "writes", "outside", "unread")
 
     def _reviewed_code_tables(self, p: packmod.Pack) -> dict | None:
         """While a pack is upgraded, the definitions it brings are checked against what its reviewed code names (its
@@ -3514,7 +3515,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             sk = m.skills.get(did)
             return sk.source if sk is not None else None
         return {"type": m.type_sources, "block": m.block_sources, "workflow": m.workflow_sources,
-                "view": m.view_sources}[kind].get(did)
+                "view": m.view_sources, "gate": m.gate_sources}[kind].get(did)
 
     @staticmethod
     def _text_sha(src: str | None) -> str:
@@ -3721,6 +3722,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             yield "type", tid, self._with_others_additions("type", tid, src, m.id)
         for sid, sk in m.skills.items():
             yield "skill", sid, sk.source
+        for gid, src in m.gate_sources.items():
+            yield "gate", gid, src
         for bid, src in m.block_sources.items():
             yield "block", bid, src
         for wid, src in m.workflow_sources.items():
@@ -4048,7 +4051,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for r in resting:
                 self.engine.stop(actor, r["id"], f"the {name} module was removed", root)
             owned["type"].sort(key=lambda t: -len(getattr(self.record_type(t), "ancestors", ())))  # under ones first
-            for kind in ("view", "workflow", "block", "skill", "type"):
+            for kind in ("view", "workflow", "gate", "block", "skill", "type"):
                 table, col = self.KINDS[kind]
                 for did in owned[kind]:
                     if self.db[table].exists({col: did, "status": "active"}):
@@ -4204,7 +4207,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _install_definitions(self, installer: dict, p: packmod.Pack, module: str, root: int, *,
                              types: bool = True) -> None:
         """Version 1 of each definition, active, in dependency order: types (unless ``types=False``: they are in
-        already), skills, blocks, workflows, views."""
+        already), skills, gates, blocks, workflows, views."""
         def put(kind, did, src, title, extra=None):
             self._install_put(installer, module, root, kind, did, src, title, extra)
 
@@ -4215,6 +4218,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._install_types(installer, [(p, module)], root)
         for sid, sk in p.skills.items():
             put("skill", sid, sk.source, sk.title)
+        for gid, src in p.gate_sources.items():
+            try:
+                g = self._def_parse("gate", src, self)
+            except wfmod.DefinitionError as exc:
+                raise problems_of("gate", gid, exc) from None
+            put("gate", gid, src, g.title)
         self._defs_reset()
         for bid, src in p.block_sources.items():
             try:
@@ -4249,7 +4258,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if problems:
                 raise Invalid(f"the record type {tid} in {p.id} has problems", problems)
         for wid, wf in read.items():   # and each workflow that starts by itself, now that its type is in
-            if problems := self._start_field_problems(wf):
+            if problems := self._start_field_problems(wf) + self.gate_problems(wf):
                 raise Invalid(f"the workflow {wid} in {p.id} has problems", problems)
 
     @property
@@ -5398,7 +5407,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out.append({"what": f"Version {row['version']} of what {target['name']} may do", "by": row["author"],
                         "at": row["created_at"], "href": f"/team/{row['agent_id']}"})
         pages = {"workflow": "/workflows/{}", "block": "/blocks/{}", "action": "/actions/{}", "type": "/define/types/{}",
-                 "view": "/define/views/{}", "skill": "/define/skills/{}"}
+                 "view": "/define/views/{}", "skill": "/define/skills/{}", "gate": "/define/gates/{}"}
         for row in self.db.settings.find({"_id": {"$regex": "^retire_request:"}}):
             req = row["value"] or {}
             kind, _, did = row["_id"].removeprefix("retire_request:").partition(":")
@@ -11868,19 +11877,29 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 **({"withheld_note": rest["note"]} if rest and not rest["allowed"] and not rest["override"] else {})}
 
     # ------------------------------------------------------------------ workflows and change control
+    @staticmethod
+    def home_workflows() -> dict[str, str]:
+        """The hub's own workflows, id to source: the homes of its notices (an event no workflow took, an emergency access,
+        a member's account, a change waiting for approval, a mention, a record someone follows). Written by the hub
+        (``workflows.acts_only_source``) and read at version 0: never stored among the versions, proposed or edited."""
+        from .credentials import ACCOUNT_SOURCE, ACCOUNT_WORKFLOW
+        from .engine import UNHANDLED_SOURCE, UNHANDLED_WORKFLOW
+        from .following import FOLLOW_SOURCE, FOLLOW_WORKFLOW
+        from .mentions import MENTION_SOURCE, MENTION_WORKFLOW
+        from .restrictions import OVERRIDE_SOURCE, OVERRIDE_WORKFLOW
+        return {UNHANDLED_WORKFLOW: UNHANDLED_SOURCE, OVERRIDE_WORKFLOW: OVERRIDE_SOURCE, ACCOUNT_WORKFLOW: ACCOUNT_SOURCE,
+                APPROVAL_WORKFLOW: APPROVAL_SOURCE, MENTION_WORKFLOW: MENTION_SOURCE, FOLLOW_WORKFLOW: FOLLOW_SOURCE}
+
+    def _own_id_problems(self, wid: str) -> list[str]:
+        """Why a workflow may not be proposed under ``wid``: Nova's own workflow of that id has a page, and it would become
+        this one's. An organization that has one of the id already goes on changing it."""
+        if wid not in self.home_workflows() or self.versions(wid):
+            return []
+        return [f"id: {wid!r} is the id of one of Nova's own workflows: give this one another id"]
+
     def workflow(self, wid: str, version: int | None = None) -> tuple[wfmod.Workflow, dict]:
         if version == 0:
-            # the homes of the hub's own notices (an event no workflow took, an emergency access, a member's account,
-            # a change waiting for approval, a mention): written by the hub (``workflows.acts_only_source``), never
-            # proposed
-            from .credentials import ACCOUNT_SOURCE, ACCOUNT_WORKFLOW
-            from .engine import UNHANDLED_SOURCE, UNHANDLED_WORKFLOW
-            from .following import FOLLOW_SOURCE, FOLLOW_WORKFLOW
-            from .mentions import MENTION_SOURCE, MENTION_WORKFLOW
-            from .restrictions import OVERRIDE_SOURCE, OVERRIDE_WORKFLOW
-            homes = {UNHANDLED_WORKFLOW: UNHANDLED_SOURCE, OVERRIDE_WORKFLOW: OVERRIDE_SOURCE,
-                     ACCOUNT_WORKFLOW: ACCOUNT_SOURCE, APPROVAL_WORKFLOW: APPROVAL_SOURCE, MENTION_WORKFLOW: MENTION_SOURCE,
-                     FOLLOW_WORKFLOW: FOLLOW_SOURCE}
+            homes = self.home_workflows()
             if wid in homes:
                 return wfmod.parse(homes[wid]), {
                     "workflow_id": wid, "version": 0, "status": "active", "source": homes[wid], "author": "hub",
@@ -11969,7 +11988,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     # owner approves, and the approval is signed with the source's hash. Runs use what was active when they started.
     KINDS = {"workflow": ("workflow_versions", "workflow_id"), "block": ("block_versions", "block_id"),
              "type": ("type_versions", "type_id"), "view": ("view_versions", "view_id"),
-             "skill": ("skill_versions", "skill_id"), "action": ("action_versions", "action_id")}
+             "skill": ("skill_versions", "skill_id"), "action": ("action_versions", "action_id"),
+             "gate": ("gate_versions", "gate_id")}
 
     SEALS = ("approved", "installed", "extended", "unextended", "upgraded", "overridden", "remarked", "renamed")
 
@@ -12168,7 +12188,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         said = remarks.meaning(source)
         return str(said.get("title") or said.get("label") or did) if isinstance(said, dict) else did
 
-    PAGES = {"type": ("types", "type"), "view": ("views", "view"), "skill": ("skills", "skill")}
+    PAGES = {"type": ("types", "type"), "view": ("views", "view"), "skill": ("skills", "skill"), "gate": ("gates", "gate")}
 
     def _tell_of_proposal(self, kind: str, actor: dict, did: str, version: int, note: str, seq: int,
                           source: str) -> None:
@@ -12379,8 +12399,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for p in self._own_action_problems(wf) if p not in problems]
         if not legacy:
             problems += [p for p in leads_back(wf.shape or {}) if p not in problems]
+            problems += self._own_id_problems(wf.id)
         problems += [p for p in self._state_problems(wf) if p not in problems]
         problems += [p for p in self._field_problems(wf) if p not in problems]
+        problems += [p for p in self.gate_problems(wf) if p not in problems]
         problems += [p for p in self._link_problems(wf) if p not in problems]
         problems += [p for p in self._start_field_problems(wf) if p not in problems]
         problems += [p for p in self._same_input_problems(wf) if p not in problems]

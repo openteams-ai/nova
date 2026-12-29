@@ -25,6 +25,8 @@ import urllib.parse
 from .. import clock
 from .. import schema
 from .. import visibility
+from ..following import FOLLOW_WORKFLOW
+from ..mentions import MENTION_WORKFLOW
 from ..visibility import Viewer
 from .holder import SPIN
 from .records_pages import REQ, keep_dates
@@ -39,10 +41,15 @@ def names_an_agent(name: str) -> bool:
 
 
 class RecordWork:
+    # the notices that are one person's own, in their Your work: no work about the record they hang on, so not on its Work tab
+    NOTICES = (FOLLOW_WORKFLOW, MENTION_WORKFLOW)
+
     # ------------------------------------------------------------------------------------------ where work lives
     def run_href(self, run) -> str:
         """Where a piece of work is worked on: its record's page, on its Work tab, at that work expanded
-        (``#work-<the work's item>``), else, for work about no record, the run's own page. ``run``: a run, or its id."""
+        (``#work-<the work's item>``), else, for work about no record, the run's own page. A notice of a mention or of a
+        change to a record someone follows is no work about the record, so that tab does not list it (``NOTICES``): it leads
+        to the comment it was made in, else to the record. ``run``: a run, or its id."""
         if isinstance(run, str):
             row = self.hub.db.runs.get(run) if run else None
             if not row:
@@ -50,6 +57,10 @@ class RecordWork:
             run = {**row, "id": row.get("id") or row.get("_id") or run}
         ref = run.get("record")
         if ref and "/" in str(ref):
+            if run.get("version") == 0 and run.get("workflow_id") in self.NOTICES:
+                row = self.hub.db.mentions.get((run.get("ctx") or {}).get("mention") or "") or {}
+                at = str(row.get("anchor") or "")
+                return self.record_href(ref) + (f"#{at}" if at.startswith("c-") else "")
             return f"{self.record_href(ref)}?tab=work#work-{run.get('item') or run['id']}"
         return f"/runs/{run['id']}"
 

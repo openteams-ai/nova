@@ -20,7 +20,7 @@ import re
 import threading
 
 from . import acting
-from . import definitions, hooks, ids, remarks
+from . import definitions, gates, hooks, ids, remarks
 from . import defaults, expr, schema
 from . import reach as reachmod
 from . import type_changes
@@ -99,6 +99,7 @@ DEFINITIONS = {
     "type": ("type_versions", "type_id", "record type"),
     "view": ("view_versions", "view_id", "view"),
     "skill": ("skill_versions", "skill_id", "skill"),
+    "gate": ("gate_versions", "gate_id", "gate"),
 }
 
 
@@ -361,6 +362,8 @@ class CatalogMixin:
             return schema.parse(source, catalog, parent=parent, numbers=self._type_numbers())
         if kind == "view":
             return viewmod.parse(source, catalog)
+        if kind == "gate":
+            return gates.parse(source, catalog)
         return parse_skill(source)
 
     def _def_get(self, kind: str, did: str, version: int | None = None):
@@ -2238,6 +2241,10 @@ class CatalogMixin:
                              f"{did!r} carry it out.")
             if old is not None and [f["name"] for f in old.output] != [f["name"] for f in new.output]:
                 notes.append("The shape of the answer changes: steps that read it may need updating.")
+        elif kind == "gate":
+            asked = [w["workflow"].title for w in self.workflows() if did in gates.named_in(w["workflow"])]
+            notes.append(f"Asked by {', '.join(asked)}: this version is what their moves are asked from now on, work under way "
+                         f"too." if asked else "No workflow asks it yet.")
         elif kind == "view":
             if old is None:
                 notes.append(f"A new screen, {new.title}" + (f", for {', '.join(new.roles)}" if new.roles else
@@ -2272,9 +2279,9 @@ class CatalogMixin:
         return notes
 
     def _workflows_broken_by(self, kind: str, did: str, apart=()) -> list[str]:
-        """Active workflows that no longer validate after a change to a skill, record type, block or own action they depend on
+        """Active workflows that no longer validate after a change to a skill, record type, block, gate or own action they depend on
         (a type's change is one to every type under it). ``apart``: the ids of those left out, checked elsewhere."""
-        if kind not in ("skill", "type", "block", "action"):
+        if kind not in ("skill", "type", "block", "action", "gate"):
             return []
         problems, kin = [], set(self.family(did)) if kind == "type" else set()
         for w in self.workflows():
@@ -2284,6 +2291,7 @@ class CatalogMixin:
             uses = ((kind == "skill" and any(s.skill == did for s in wf.steps)) or
                     (kind == "type" and wf.record in kin) or
                     (kind == "block" and any(s.block == did for s in wf.steps)) or
+                    (kind == "gate" and did in gates.named_in(wf)) or
                     (kind == "action" and any(s.action == f"own.{did}" for s in wf.steps)))
             if not uses:
                 continue
@@ -2662,7 +2670,7 @@ class CatalogMixin:
         users = self.retire_blockers(kind, did, in_flight=in_flight, by_module=by_module)
         if users:
             words = [t for t, _ in users]
-            if kind == "workflow":
+            if kind == "workflow" or any(w.startswith("the gate ") for w in words):
                 raise Invalid(f"it is still in use: {'; '.join(words)}")
             raise Invalid(words[0] if words[0].startswith("record types are under") else
                           f"active workflows still use it: {', '.join(words)}")
@@ -2671,7 +2679,7 @@ class CatalogMixin:
     def retire_blockers(self, kind: str, did: str, in_flight: bool = False, by_module: bool = False
                         ) -> list[tuple[str, str | None]]:
         """What keeps a definition from being retired, each as (words, a page that changes it, or None): a workflow
-        that uses a block, skill or record type; for a workflow, the types that name it, the records that follow it
+        that uses a block, skill, gate or record type; for a workflow, the types that name it, the records that follow it
         and the runs open on it; for a record type, the types under it. ``retire`` and ``_retirable`` refuse while
         there is any."""
         users: list[tuple[str, str | None]] = []
@@ -2684,6 +2692,7 @@ class CatalogMixin:
             if ((kind == "block" and any(s.block == did for s in wf.steps)) or
                     (kind == "action" and any(s.action == f"own.{did}" for s in wf.steps)) or
                     (kind == "skill" and any(s.skill == did for s in wf.steps)) or
+                    (kind == "gate" and did in gates.named_in(wf)) or
                     (kind == "type" and wf.record == did)):
                 users.append((wf.title, f"/workflows/{wf.id}"))
         if kind == "type":
@@ -2693,6 +2702,8 @@ class CatalogMixin:
             if under and not users:
                 users.append((f"record types are under it ({', '.join(under)}): retire those first, or move them "
                               f"under another type", f"/define/types/{under[0]}"))
+            users += [(f"the gate {g.title}", f"/define/gates/{gid}") for gid in self._def_ids("gate")
+                      if (g := self._def_get("gate", gid)) and did in g.types]
         return users
 
     def _retire_replaced(self, actor: dict, did: str, new: str, reason: str) -> None:

@@ -132,6 +132,8 @@ SHAPES = {
                                                "approved_at module based_on replaced_by was"),
     "skill_versions": ('"skill_id@version"', "skill_id version status source author note created_at approved_by "
                                              "approved_at module based_on replaced_by was"),
+    "gate_versions": ('"gate_id@version"', "gate_id version status source author note created_at approved_by "
+                                           "approved_at module based_on replaced_by was"),
     "agent_profile_versions": ('"agent_id@version"', "agent_id version status profile source author note created_at "
                                                      "approved_by approved_at based_on reduction"),
     # the models off the premises the organization listed for an agent itself: one policy owner's proposal of the agent's
@@ -175,7 +177,7 @@ SHAPES = {
     "live_ops": ('"session@seq"', "session seq cid op by at outside"),
     "live_ended": ("the session's", "reason at text seq"),
     "live_comments": ("id", "id ref field file quote before after body by agent at mentions replies resolved "
-                                "resolved_at resolved_by kept outside model seq run deleted deleted_by deleted_at upgrade"),
+                                "resolved_at resolved_by moves kept outside model seq run deleted deleted_by deleted_at upgrade"),
     # Nova's own chat with an agent was removed (Tapas is the chat); what it kept stays here untouched, shown by nothing,
     # and copied by ``nova backup``: a conversation was its person's
     "chats": ("id", "id person agent title at updated_at busy n resources thinking thinking_level archived context"),
@@ -245,6 +247,7 @@ INDEXES = {
     "view_versions": [("view_id", "status"), "status"],
     "skill_versions": [("skill_id", "status"), "status"],
     "action_versions": [("action_id", "status"), "status"],
+    "gate_versions": [("gate_id", "status"), "status"],
     "agent_profile_versions": [("agent_id", "status")],
     "hosted_listings": ["agent_id"],
     "policy_changes": [("kind", "key", "status"), "status"],

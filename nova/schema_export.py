@@ -18,7 +18,7 @@ import re
 from pathlib import Path
 
 from . import pack as packmod
-from . import actions, blocks, fields, prompts, schema, states, views
+from . import actions, blocks, fields, gates, prompts, schema, states, views
 
 DRAFT = "https://json-schema.org/draft/2020-12/schema"
 TEXT = {"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}   # text, or its lines
@@ -88,8 +88,7 @@ def _workflow() -> dict:
     auto = _table(k["automation"], {"params": {"type": "object"}}, closed=True)
     state = _table({"id", "label", "tone", "help", "work", "in_order", "remark"}, {"work": _list(work), "id": {"type": "string"}, "in_order": {"type": "boolean"}},
                    closed=False)
-    edge = _table({"id", "label", "from", "to", "when", "do", "help", "main", "outcome", "remark"},
-                  {"do": _list(auto), "main": {"type": "boolean"}}, closed=False)
+    edge = _table(states.EDGE_KEYS | {"outcome", "remark"}, {"do": _list(auto), "gates": _list({"type": "object"}), "main": {"type": "boolean"}}, closed=False)
     root = {"trigger": _table(k["trigger"], closed=True),
             "start": _table(k["start"], {"do": _list(auto)}, closed=True), "state": _list(state), "edge": _list(edge),
             "summary": TEXT, "id": {"type": "string"}, "title": {"type": "string"}, "input": {"type": "array"}}
@@ -122,6 +121,18 @@ def _prompt() -> dict:
     out = _table(prompts.KEYS, {**_prose("summary", "prompt"), "id": {"type": "string"}, "title": {"type": "string"},
                                 "argument": _list(argument)}, closed=True, top=True, title="A Nova prompt (prompts/<id>.json)")
     out["required"] = ["id", "title", "prompt"]
+    return out
+
+
+def _gate() -> dict:
+    setting = _table(gates.SETTING_KEYS, {"name": {"type": "string"}, "type": {"enum": list(gates.SETTING_TYPES)},
+                                          "of": _list({"enum": sorted(schema.FIELD_TYPES)}), "many": {"type": "boolean"},
+                                          "required": {"type": "boolean"}, "choices": {"type": "array"}}, closed=True)
+    out = _table(gates.KEYS, {"id": {"type": "string", "pattern": f"^{gates.ID.pattern}$"}, "title": {"type": "string"},
+                              "about": {"enum": list(gates.ABOUT)}, "types": _list({"type": "string"}), "settings": _list(setting),
+                              "must": {"type": "string"}, "code": {"type": "string"}, **_prose("summary", "message")},
+                 closed=True, top=True, title="A Nova gate: what has to hold before a record takes a way out of a state")
+    out["required"] = ["id", "title", "about", "types", "message"]
     return out
 
 
@@ -222,7 +233,7 @@ def _extension() -> dict:
 def schemas() -> dict[str, dict]:
     """``{file name: schema}`` for every kind of definition."""
     out = {"type": _type(), "workflow": _workflow(), "view": _view(), "skill": _skill(), "block": _block(), "prompt": _prompt(),
-           "action": _action(), "pack": _pack(), "module": _module(), "connector": _connector(), "base": _base(), "extension": _extension()}
+           "action": _action(), "gate": _gate(), "pack": _pack(), "module": _module(), "connector": _connector(), "base": _base(), "extension": _extension()}
     return {f"{name}.json": {"$schema": DRAFT, "$id": f"{name}.json", **body} for name, body in out.items()}
 
 
@@ -245,12 +256,12 @@ def schema_for(path: Path) -> str | None:
     if path.suffix != ".json":
         return None
     if path.stem in ("pack", "module", "connector", "base") and "extends" not in parts \
-            and path.parent.name not in ("types", "workflows", "skills", "blocks", "views", "prompts"):
+            and path.parent.name not in ("types", "workflows", "skills", "blocks", "views", "prompts", "gates"):
         return f"{path.stem}.json"
     if path.parent.parent.name == "extends" or (len(parts) > 2 and parts[-3] == "extends"):
         return "extension.json"
     return {"types": "type.json", "workflows": "workflow.json", "skills": "skill.json", "blocks": "block.json",
-            "views": "view.json", "prompts": "prompt.json", "base": "type.json"}.get(path.parent.name)
+            "views": "view.json", "prompts": "prompt.json", "gates": "gate.json", "base": "type.json"}.get(path.parent.name)
 
 
 def validate(sch: dict, data, where: str = "") -> list[str]:

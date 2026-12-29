@@ -1,0 +1,18 @@
+{
+  "id": "in-group",
+  "title": "The person is in a group",
+  "summary": "Whoever makes the move is in one of the groups.",
+  "about": "person",
+  "types": ["Record"],
+  "settings": [
+    {
+      "name": "groups",
+      "label": "Groups",
+      "type": "group",
+      "many": true,
+      "required": true
+    }
+  ],
+  "code": "in-group",
+  "message": "Only a person in the right group may make this move."
+}

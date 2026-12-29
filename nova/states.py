@@ -198,8 +198,6 @@ def came_along(shape: dict, stop: str) -> str | None:
 
 # what the workflow works out from its states and edges, and no author writes on work or on an automation
 WORKED_OUT = ("state", "route", "needs", "on_edge", "edge_label", "at_state", "exits", "outcome_when", "outcome_labels", "answers", "follows")
-# what an edge says
-EDGE_KEYS = {"id", "label", "from", "to", "when", "do", "help", "main"}
 # what a workflow says, and where: a key that is none of these is a slip of the pen, refused rather than ignored
 KEYS = {
     "workflow": {"id", "title", "summary", "record", "trigger", "input", "deadline", "new_record", "on_cancel",
@@ -220,6 +218,7 @@ KEYS = {
 }
 
 
+EDGE_KEYS = {"id", "label", "from", "to", "when", "gates", "do", "help", "main"}
 # a key no longer read, with what says it now: refused in those words, not as a typo
 REMOVED_KEY = {
     "trigger": {"starters": "who may start a workflow by hand is its Start list: access.workflows.<workflow id>.start in the "
@@ -689,6 +688,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     """The steps a states-and-edges workflow runs as, and its shape for its page:
     ``{"start": edge, "states": [state], "edges": [edge]}``, each edge with ``steps`` (its automations' ids) and
     ``lands`` (the states it can end in)."""
+    from .gates import shape_problems as gate_shape   # (gates.py reads workflows.py, which reads this)
     raw_states = doc.get("state") or []
     raw_edges = doc.get("edge") or []
     start = doc.get("start") or {}
@@ -734,9 +734,12 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             problems.append(f"{where}: from {frm!r} is not one of the workflow's states")
         if to not in known:
             problems.append(f"{where}: to {to!r} is not one of the workflow's states")
-        if extra := set(e) - EDGE_KEYS:
-            problems.append(f"{where}: an edge takes id, label, from, to, when (offered only when it holds), help, "
-                            f"main (the way on drawn as the main button) and do (its automations), not {', '.join(sorted(extra))}")
+        if set(e) - EDGE_KEYS:
+            problems.append(f"{where}: an edge takes id, label, from, to, when (offered only when it holds), gates (what has to "
+                            f"hold), help, main (the way on drawn as the main button) and do (its automations), not {', '.join(sorted(set(e) - EDGE_KEYS))}")
+        asks = e.get("gates")
+        wrong = gate_shape(asks, f"{where}: gates") if asks not in (None, []) else []
+        problems += wrong
         main = e.get("main", False)
         if not isinstance(main, bool):
             problems.append(f"{where}: main is true or false: whether this is the way on its records' pages draw as the main button")
@@ -746,7 +749,8 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                 problems.append(f"{where}: main is said of one way out of a state, and {twice['id']!r} has it already")
         edges.append({"id": eid, "label": str(e.get("label") or eid.replace("-", " ").capitalize()),
                       "from": frm, "to": to, "when": e.get("when") or None, "help": str(e.get("help") or ""),
-                      **({"main": True} if main is True else {}), "do": _automations(e, where, problems)})
+                      **({"main": True} if main is True else {}),
+                      "do": _automations(e, where, problems), **({"gates": asks} if asks and not wrong else {})})
         placed(problems, since, "edge", edge_at[i])
     if start.get("to") is not None and start["to"] not in known:
         problems.append(f"start: to {start['to']!r} is not one of the workflow's states")
