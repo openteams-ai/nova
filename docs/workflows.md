@@ -2502,7 +2502,8 @@ record.keeper.manager.location != 'Halifax'
 
 It is read this way in every condition of a workflow, in a placeholder (`{{record.reporter.manager}}` in `assign_to`, `default_to` or an
 action's `params`), in an organization's own gate and in the `fields` of `named-in`. Nova's other gates
-read the record's own fields only: the group in `in-group`, the dates of `date-compared`.
+read the record's own fields only: the group in `in-group`, the dates of `date-compared`, whom `not-earlier` keeps back. To keep back the
+manager of whoever asked for the record, use a gate of your own that says `record.reporter.manager != me`.
 
 - The person comes first, then at most three names. Each is one value, never a list.
 - A field of the type called `assignee` or `reporter` is the one that is meant.

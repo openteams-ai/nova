@@ -11,7 +11,7 @@ from gates_yard import FIELDS, a_task, a_yard, job_flow, job_type
 from test_gates_asked import do, facts, stored, to_checking, use
 
 from nova import expr, gates, kinds, person_paths, schema, visibility
-from nova.hub import Denied, HubError, Invalid
+from nova.hub import Denied, Hub, HubError, Invalid
 from nova.people import member_type_source
 from nova.person_paths import People
 from nova.web.server import App, cond_words
@@ -203,6 +203,33 @@ def test_a_gate_nobody_can_open_says_why(hub, fields, manager, words):
     assert str(pytest.raises(Denied, do, hub, "una", ref, "pass").value).endswith(f"may not take 'Pass': {words}")
 
 
+@pytest.mark.parametrize("path, kept, let", [("reporter.manager", "bo", "una"), ("assignee", "una", "bo")])
+def test_whom_a_record_names_is_kept_back_by_a_gate_of_ones_own_and_not_by_one_that_cannot_find_them(hub, monkeypatch, path, kept, let):
+    flow = job_flow([{"gate": "not-earlier", "fields": [path]}])
+    with pytest.raises(Invalid) as e:
+        use(hub, flow)
+    assert e.value.problems == [f"edge pass: gate not-earlier: fields: a Yard job has no field {path!r} of its own, and this gate reads no other: name one that "
+                                f"holds a person, or put a gate of your own on the way out, which may say record.{path} == me, or != me"]
+    with monkeypatch.context() as was:   # as one approved before that was refused
+        was.setattr(gates.GatesMixin, "_setting_problems", lambda *a: [])
+        use(hub, flow)
+    ref = to_checking(hub)
+    hub.records.assign(*ref.split("/"), "una")
+    before = facts(hub, ref)
+    for who in (kept, let):
+        with pytest.raises(HubError) as no:
+            do(hub, who, ref, "pass")
+        assert f"it keeps someone back by {path!r}, which it cannot read" in str(no.value)
+    assert facts(hub, ref) == before
+    own_gate(hub, f"record.{path} != me")   # what the refusal says to use instead
+    use(hub, job_flow([{"gate": "own"}]))
+    ref = to_checking(hub)
+    hub.records.assign(*ref.split("/"), "una")
+    assert str(pytest.raises(Denied, do, hub, kept, ref, "pass").value).endswith("Ask further up")
+    do(hub, let, ref, "pass")
+    assert stored(hub, ref)["stage"] == "working"
+
+
 def test_an_organizations_own_gate_reads_people_and_says_who_is_missing(hub):
     own_gate(hub, "record.reporter.manager == me")
     own_gate(hub, "record.assignee == record.reporter.manager", "record", "with-them")
@@ -245,7 +272,9 @@ def step(**over):
     ({**WATCH, "start": {"do": [{"id": "say", "title": "Say", "action": "record.update", "params": {"set": {"what": "{{record.reporter.salary}}"}}}]}},
      "params: record.reporter.salary: only some may see"),
     (job_flow([{"gate": "named-in", "fields": ["reporter.location"]}]), "gate named-in: fields: the reporter's location is not a person"),
-    (job_flow([{"gate": "field-value", "field": "reporter.location", "is": "filled"}]), "a Yard job has no field 'reporter.location'")])
+    (job_flow([{"gate": "field-value", "field": "reporter.location", "is": "filled"}]), "a Yard job has no field 'reporter.location'"),
+    (step(gates=[{"gate": "not-earlier", "fields": ["reporter.manager"]}]), "gates: not-earlier: fields: the record has no field 'reporter.manager' of its own"),
+    (step(gates=[{"gate": "not-earlier", "fields": ["reporter"]}]), "gate not-earlier: fields: a Yard job has no field 'reporter' of its own")])
 def test_a_workflow_that_reads_what_is_not_there_or_not_everyones_is_refused(hub, doc, words):
     with pytest.raises(DefinitionError) as e:
         hub.check_workflow(json.dumps(doc))
@@ -268,6 +297,45 @@ def test_only_novas_own_gates_are_given_a_path():
     own = gates.stock()["named-in"]
     assert ask(own, "reporter.manager") == [] and "the reporter's location is not a person" in ask(own, "reporter.location")[0]
     assert "has no field 'reporter.manager'" in ask(replace(own, id="yard-named"), "reporter.manager")[0]   # a module's code reads the record's own fields
+
+
+class Asks(Desk, gates.GatesMixin):
+    """The gates, asked of the desk's people about a job that Sam asked for and Ann has."""
+    not_by_refusal = Hub.not_by_refusal
+
+    def __init__(self):
+        super().__init__()
+        self.db.runs, self.engine = SimpleNamespace(find=lambda *a, **k: []), SimpleNamespace(_did=lambda *a: False)
+
+    def allowed(self, member, action, what):
+        return False
+
+    def named_refs(self, ref, field):
+        return []
+
+    def says(self, x, who, rt=JOB, **data):
+        q = gates._Asked(self, someone(who), SimpleNamespace(id="yard-job", steps=[]), "Job/1", rt, job(**data), job(**data), None, frozenset(), People(self))
+        return gates._ASKS[gates.stock()[x["gate"]].code](q, x)
+
+
+@pytest.mark.parametrize("path, who", [("assignee", "ann"), ("reporter", "sam"), ("reporter.manager", "lee")])
+@pytest.mark.parametrize("gate, setting", [(g.id, s["name"]) for g in gates.stock().values() for s in g.settings if s["type"] == "field"])
+def test_a_stock_gate_is_let_name_a_person_only_where_its_code_finds_them(gate, setting, path, who):
+    hub, own = Asks(), gates.stock()[gate]
+    x = {"gate": gate, setting: [path] if next(s for s in own.settings if s["name"] == setting).get("many") else path}
+    if not any(p.startswith(f"{setting}: ") for p in hub._setting_problems(own, x, None, JOB, {})):   # it may be written, so it is asked
+        assert (hub.says(x, who) is True) != (hub.says(x, "kim") is True), "it answers the same whoever that is"
+
+
+@pytest.mark.parametrize("asks, named", [
+    ({"fields": ["reporter.manager"]}, "'reporter.manager'"), ({"fields": ["keeper", "assignee"]}, "'assignee'"), ({"fields": ["due"]}, "'due'"),
+    ({"fields": ["payer.manager"]}, "a field of the record"), ({"wrote_in": ["gone", "holder"]}, "'gone'")])
+def test_a_gate_that_keeps_back_someone_it_cannot_find_lets_nobody_through(asks, named):
+    rt = schema.parse(json.dumps(job_type(field=[*FIELDS, {"name": "payer", "label": "Payer", "type": "member", "scheme": "books"}])))
+    for who in ("ann", "sam", "lee", "kim"):
+        got = Asks().says({"gate": "not-earlier", **asks}, who, rt)
+        assert isinstance(got, gates.Refusal) and not got.never
+        assert got.words == f"it keeps someone back by {named}, which it cannot read: nobody takes this way out until its workflow is mended"
 
 
 @pytest.mark.parametrize("gate, setting, more", [

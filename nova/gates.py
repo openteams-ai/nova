@@ -57,6 +57,7 @@ SETTING_KEYS = {"name", "label", "help", "type", "of", "many", "required", "choi
 SETTING_TYPES = ("field", "group", "work", "state", "state_above", "value", "number", "choice", "yes")
 GROUPS = ("any", "all")
 ON_WORK = ("a-person", "not-earlier")   # the gates a piece of work lists: who may take it
+READS_PEOPLE = ("named-in",)   # Nova's own whose code goes on from the record to whom it names (``people_named``): "reporter.manager"
 MAX_DEPTH = 5   # how deep any and all may nest: more than anyone reads
 STOCK_DIR = Path(__file__).with_name("base") / "gates"
 
@@ -262,7 +263,9 @@ def work_problems(w: dict, where: str) -> list[str]:
     """What is wrong with how a piece of work lists its ``gates``."""
     if w.get("kind", "task") not in ("task", "gate"):
         return [f"{where}: gates say who may take a piece of work, and nobody takes this one: Nova does it"]
-    wrong = shape_problems(w["gates"], f"{where}: gates")
+    wrong = shape_problems(w["gates"], f"{where}: gates") or [
+        f"{where}: gates: not-earlier: fields: {_not_its_own(n, 'the record')}" for x in w["gates"] if x.get("gate") == "not-earlier"
+        for n in (x["fields"] if isinstance(x.get("fields"), list) else []) if isinstance(n, str) and "." in n]
     return wrong or [f"{where}: gates: work lists {' and '.join(ON_WORK)}, which say who may take it; put "
                      f"{'any and all' if 'gate' not in x else x['gate']} on its ways out" for x in w["gates"] if x.get("gate") not in ON_WORK]
 
@@ -377,14 +380,14 @@ class GatesMixin:
                 out.append(f"{s['name']}: a list ({_asked_for(s)})")
                 continue
             for one in v if s.get("many") else [v]:
-                why = self._setting_problem(s, one, wf, rt, edge, reach=g.id in stock())
+                why = self._setting_problem(s, one, wf, rt, edge, reach=g.id in READS_PEOPLE)
                 if why:
                     out.append(f"{s['name']}: {why}")
         return out or (_CROSS[g.code](x, rt, edge, wf) if g.id in stock() and g.code in _CROSS else [])
 
     def _setting_problem(self, s: dict, v, wf, rt, edge: dict, reach: bool = False) -> str | None:
-        """``reach``: where a person is asked for, one reached through the record may be named (``reporter.manager``). For Nova's own
-        gates: a module's code is given the name as it is written, and reads the record's own fields."""
+        """``reach``: where a person is asked for, one reached through the record may be named (``reporter.manager``): only for a gate
+        whose code reads one. Any other is given the name as it is written, and reads the record's own fields."""
         kind = s["type"]
         if kind == "yes":
             return None if isinstance(v, bool) else "true or false"
@@ -398,8 +401,8 @@ class GatesMixin:
             return f"{_asked_for(s)}, not {v!r}"
         if kind == "field":
             f = rt.field(v)
-            if f is None and reach and "member" in (s.get("of") or ()) and person_paths.reaches(rt, v):
-                return person_paths.problem(self, rt, v, person=True)
+            if f is None and "member" in (s.get("of") or ()) and person_paths.reaches(rt, v):
+                return person_paths.problem(self, rt, v, person=True) if reach else _not_its_own(v, schema.a_an(rt.label))
             if f is None:
                 near = difflib.get_close_matches(v, [y["name"] for y in rt.fields], n=1)
                 return f"{schema.a_an(rt.label)} has no field {v!r}" + (f' (did you mean "{near[0]}"?)' if near else "")
@@ -578,6 +581,12 @@ class GatesMixin:
 
     def gate_words(self, rt, to, no: Refusal) -> str:
         return (f"to move {schema.with_article(schema.mid_sentence(rt.label))} to {schema.mid_sentence(rt.state_label(to))}: {no.words}")
+
+
+def _not_its_own(name: str, whose: str) -> str:
+    """What a gate that reads the record's own fields says of a person reached through the record, and what does it instead."""
+    return (f"{whose} has no field {name!r} of its own, and this gate reads no other: name one that holds a person, or put a gate of your "
+            f"own on the way out, which may say record.{name} == me, or != me")
 
 
 def _asked_for(s: dict) -> str:
@@ -768,6 +777,12 @@ def _only_nova(q: _Asked, x: dict):
 
 
 def _not_earlier(q: _Asked, x: dict):
+    lost = [str(n) for k, kind in (("fields", "member"), ("wrote_in", "reference")) for n in x.get(k) or []
+            if (q.rt.field(n) or {}).get("type") != kind]
+    if lost:   # let in before that was refused, or its type is another since: nobody is kept back by it, so nobody goes by it
+        told = [n for n in lost if q.rt.field(n.split(".")[0]) is None or q.named([n.split(".")[0]])]
+        what = " and ".join(map(repr, told)) if told == lost else "a field of the record"
+        return Refusal(f"it keeps someone back by {what}, which it cannot read: nobody takes this way out until its workflow is mended")
     engine = q.hub.engine
     run = q.run or next(iter(q.hub.db.runs.find({"workflow_id": q.wf.id, "record": q.ref}, sort=RUNS_NEWEST, limit=1)), None)
     did = [w for w in x.get("work") or [] if run is not None and engine._did(run, w, q.who["id"])]
