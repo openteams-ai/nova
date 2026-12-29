@@ -133,7 +133,9 @@ def test_a_connector_waits_for_a_module_that_is_not_installed_and_the_overlay_do
     assert done["overlay"] is None and [c["connector"] for c in done["connectors"]] == ["beacon"] and not done["waiting"]
 
 
-def test_an_overlay_upgrade_with_its_connector(organization, tmp_path, monkeypatch):
+@pytest.fixture
+def overlay_2(organization, tmp_path, monkeypatch):
+    """``state`` and a hub whose overlay waits at version 2 with a connector: a type and a group more, and the connector's own."""
     monkeypatch.setattr(conn, "CONNECTORS_DIRS", [HERE / "connectors"])
     state, _ = organization
     d = _overlay(tmp_path)
@@ -147,7 +149,11 @@ def test_an_overlay_upgrade_with_its_connector(organization, tmp_path, monkeypat
         p["connectors"] = ["beacon"]
         p["access"]["schemes"].update(beacon={"view": ["beacon-reader", "kit-lead"]})
     defs.edit(d / "pack", second)
-    hub = Hub(state)
+    return state, Hub(state)
+
+
+def test_an_overlay_upgrade_with_its_connector(overlay_2, monkeypatch):
+    state, hub = overlay_2
     hub.review_pack(M(hub, "lee"))
     with pytest.raises(Denied, match="beacon connector as it is on disk has not been reviewed"):
         hub.upgrade_overlay(M(hub, "kai"))
@@ -158,3 +164,19 @@ def test_an_overlay_upgrade_with_its_connector(organization, tmp_path, monkeypat
     with pytest.raises(Invalid, match="is the one in force"):
         hub.upgrade_overlay(M(hub, "kai"))
     assert "beacon.ping" in hub.pack.actions
+
+
+def test_the_owner_upgrades_the_overlay_with_its_connector_alone_on_their_own_review(overlay_2):
+    """Their own review, and a reason, put both into force; without the reason nothing is, and each event says it was done alone (#121)."""
+    _, hub = overlay_2
+    lee = M(hub, "lee")
+    hub.review_pack(lee)
+    hub.approve_connector_code(lee, "beacon")
+    with pytest.raises(Denied, match="reviewed by another"):
+        hub.upgrade_overlay(lee)
+    assert not hub.record_type("Buoy")
+    hub.upgrade_overlay(lee, "the other owner is away")
+    assert hub.record_type("Buoy") and hub.record_type("BeaconSignal")
+    for action in ("organization.upgraded", "connector.installed"):
+        data = hub.track.trusted({"action": action})[-1]["data"]
+        assert data["alone"] == "owner" and "approved alone" in data["signed"]["meaning"], action

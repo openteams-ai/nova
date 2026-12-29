@@ -1068,7 +1068,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               {"manifest": package.manifest_bytes, "signature": package.signature_bytes, "sha256": package.sha256})
             self._prune_module(mid)
             if restores:
-                self._modules_changed()
+                self._modules_changed(here=False)   # (``sync_modules``, below, opens it here)
             else:
                 self._settle_approval(f"module:{mid}")   # who was told of the version reviewed before: it is not what waits now
             return restores
@@ -2325,12 +2325,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         happens)."""
         return tuple(self.installed_modules()), self.db.get_setting("modules_rev")
 
-    def _modules_changed(self) -> None:
+    def _modules_changed(self, here: bool = True) -> None:
         """Inside the transaction of a change of what runs here (``_told_what_runs``): the other processes on this database open the
-        organization anew. This one has it, unless another process had changed it before and it has not looked yet."""
+        organization anew. This one has it, unless another process had changed it before and it has not looked yet, or only the
+        database was changed (``here`` is False: files put back that this process does not run yet): then it opens it anew too."""
         before = self.db.get_setting("modules_rev")
         self.db.set_setting("modules_rev", secrets.token_hex(8))
-        if self._modules_seen is None or self._modules_seen[1] == before:
+        if here and (self._modules_seen is None or self._modules_seen[1] == before):
             self._modules_seen = self._modules_mark()
 
     def _modules_noted(self, *mids: str) -> None:

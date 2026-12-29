@@ -354,7 +354,7 @@ def test_every_way_to_approve_alone_is_walked_here():
     assert named == {"approve", "approve_action", "approve_agent_profile", "approve_block", "approve_leave_out",
                      "approve_module_removal", "approve_policy", "approve_retirement", "approve_roles", "approve_switch_off",
                      "approve_together", "approve_workflow", "approve_access", "approve_record",
-                     "install_connector", "install_module", "upgrade_connector", "upgrade_module", "upgrade_pack",
+                     "install_connector", "install_module", "upgrade_connector", "upgrade_module", "upgrade_overlay", "upgrade_pack",
                      "waiting_approvals", "leave_out_waiting"}
     assert set(policy.KINDS) == {"setting", "hosted", "internet", "overlay", "access", "frames", "sign_in", "group", "own_access"}
     approves = {n for n, _ in inspect.getmembers(Hub, callable) if re.match(r"approve(_|$)", n)}

@@ -75,7 +75,8 @@ def test_a_condition_asks_by_type_state_key_and_when_it_changed(yard, frozen_clo
         return set(names(shown(hub, "una", where=where)))
     assert by("record.state == 'checking'") == by("record.state == 'Being checked'") == {"Bent cleat"}   # its name or its words
     assert by(f"{WORK} and not record.state in ['todo', 'open']") == {"Paint the bollards", "Bent cleat"}
-    assert by("record.type != 'Chore' and record.state != null") == {"Bent cleat", "Settle the scrape"}
+    # (what spaces are set up by at first is a record with a state too, which everyone may read: #577)
+    assert by("record.type != 'Chore' and record.state != null") == {"Bent cleat", "Settle the scrape", "Standard"}
     assert by("record.key in ['chr-1', 'FLT-1']") == {"Sweep the slip", "Bent cleat"}
     assert by("record.updated > today") == set() and "Tide table" in by("record.updated <= today")
     assert by("record.type == 'Fault' or record.key == 'CHR-1'") == {"Bent cleat", "Sweep the slip"}

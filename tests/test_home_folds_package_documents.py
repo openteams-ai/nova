@@ -129,13 +129,15 @@ def test_a_package_made_for_a_person_is_told_once_and_what_is_given_to_them_or_t
     assert title == f"{sam} gave you {name(other)}."
     later = _made(hub, "Document", "One more", "rana", pkg)                            # made in it by a separate act
     hub.assign(M(hub, "amara"), other, "rana")                                         # and given to them after the package was
-    assert _told(hub, "rana", later, other) == [
-        (f"{sam} gave you {name(later)}.", f"{name(later)} is in {name(pkg)}, which you have."),
-        (f"{M(hub, 'amara')['name']} gave you {name(other)}.", f"{name(other)} is in {name(pkg)}, which you have.")]
-    (row,) = [g for g in hub.given.of(M(hub, "rana")) if g["ref"] == pkg]
-    assert {ref for ref, _ in row["parts"]} == {*theirs, later, other}
+    assert _told(hub, "rana", later, other) == [(f"{sam} gave you {name(later)}.", f"{name(later)} is in {name(pkg)}, which you have.")]
+    # a document is worked on by itself while its package is made (#76): its own workflow gives them its step, and that is what they are told
+    (run,) = [r for r in hub.engine.runs(record=other) if r["workflow_id"] == "dms-document"]
+    assert [i["title"] for i in hub.db.items.find({"kind": "notice", "status": "open", "assignee": "rana", "run_id": run["id"]})] == [
+        "“Write the revision and send it for review” is yours to do."]
+    (row,) = [g for g in hub.given.of(M(hub, "rana"), hub.engine.inbox(M(hub, "rana"))) if g["ref"] == pkg]
+    assert {ref for ref, _ in row["parts"]} == {*theirs, later}                        # its step is a line of its own
     (said,) = [r for r in ok(chat_call(hub, "rana", "list_inbox"))["records"] if r["record"] == pkg]
-    assert said["holds"] == "5 controlled documents"
+    assert said["holds"] == "4 controlled documents"
 
 
 def test_what_a_person_has_in_a_package_made_with_it_by_another_run_or_in_someone_elses_is_told(office):
