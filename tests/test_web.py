@@ -177,7 +177,10 @@ def test_an_agent_cannot_sign(hub, server):
     hub.set_roles(M(hub, "rana"), "service-admin-agent", ["workshop-service-assistant", "workshop-technician"])
     hub.approve_roles(M(hub, "amara"), "service-admin-agent")  # service access for an agent: a second owner
     code, body = call(server, "POST", f"/api/items/{iid}/decide", tok, {"outcome": "reorder"})
-    assert code == 403 and "person" in json.loads(body)["error"]
+    assert code == 404 and json.loads(body)["error"] == hub.engine.NO_ITEM   # not even its page is open to it
+    with pytest.raises(Denied, match="person"):
+        hub.engine.decide(M(hub, "service-admin-agent"), iid, "reorder")
+    assert hub.engine.item(iid)["status"] == "open"
 
 
 def test_the_top_search_box_says_what_it_does_without_a_pack_s_nouns(hub, server):
@@ -198,7 +201,7 @@ def test_front_desk_does_not_see_the_draft_note(hub, server):
     page = follow(server, f"/runs/{run['id']}", jo)[1]  # on the visit's page, where the work is worked on
     assert draft not in page and "a step you may not see" in page
     code, _ = call(server, "GET", f"/api/items/{item_for(hub, run, 'edit')}/context", jo)
-    assert code == 403
+    assert code == 404
 
 
 
