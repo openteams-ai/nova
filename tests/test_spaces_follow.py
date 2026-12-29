@@ -10,6 +10,7 @@ import specs
 from conftest import M
 from nova import importer, schema, specifications, views
 from nova.hub import HubError, Invalid
+from nova.web import under_pages
 from nova.web.server import App
 from specs import RECORDS, WORKFLOWS, approve, change, draft, follows, offers, space
 from test_carried_workflow import HAND, POST, POSTED, carried, followed, moves, runs
@@ -128,15 +129,18 @@ def test_the_pages_offer_what_the_space_offers_in_its_order(two):
     assert specifications.in_order(hub, None, kinds) == kinds
 
 
-def test_what_a_space_offers_no_more_is_not_offered_beside_what_is_kept_there(two):
+def test_what_a_space_offers_no_more_is_not_offered_beside_what_is_kept_there(two, monkeypatch):
+    """Neither under the notes of a loan, by title or by its form, nor beside those the page has no room for there."""
+    monkeypatch.setattr(under_pages, "SHOWN", 1)
     hub, _, shed = two
     ref = named(hub, shed, RECORDS)
     approve(hub, change(hub, ref, types=offers("EquipmentLoan", "LoanNote")))
     lent = lend(hub, shed)
-    hub.create_record(M(hub, "amara"), "LoanNote", {"words": "Bent", "owned_by": {"reference": lent}})
+    for words in ("Bent", "Mended"):
+        hub.create_record(M(hub, "amara"), "LoanNote", {"words": words, "owned_by": {"reference": lent}})
     page = lambda: _get(hub, "amara", f"/records/{lent}")   # noqa: E731
-    offered = ("New loan note", "Add a loan note under this one")
-    assert all(x in page() for x in offered)
+    offered = ("New loan note", 'action="/records/LoanNote/add"', "Add a loan note under this one")
+    assert [x in page() for x in offered] == [True, True, False]
     approve(hub, change(hub, ref, types=offers("EquipmentLoan")))
     assert "Bent" in page() and not any(x in page() for x in offered)
 

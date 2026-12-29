@@ -89,8 +89,8 @@ def test_a_space_that_offers_no_pictures_offers_to_draw_none(spaces):
     hub = spaces.hub
     listed = specs.approve(hub, specs.draft(hub, specs.RECORDS, types=specs.offers("Errand")))
     plain = specs.space(hub, "Errands alone", record_specification=listed)
-    page = spaces.form("rana", f"/records/{plain}")
-    assert "Errand/new" in page and "SpacePicture/new" not in page and "/draw" not in page
+    page = {s: spaces.form("rana", f"/records/{s}") for s in (spaces.website, plain)}
+    assert [[x in page[s] for x in ("SpacePicture/new", "/draw")] for s in page] == [[True, True], [False, False]]
     may = lambda space: drawing_agent.kinds(hub, M(hub, "rana"), hub.read_record(M(hub, "rana"), space))   # noqa: E731
     assert (may(spaces.website), may(plain)) == (["SpacePicture"], [])
     with pytest.raises(Invalid, match="Errands alone does not offer pictures"):

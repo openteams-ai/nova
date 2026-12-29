@@ -12,7 +12,7 @@ from nova.hub import Invalid
 from nova.shown import SCREEN_WORKFLOW
 from specs import SCREENS, approve, change, draft, space
 from test_carried_workflow import BY_HAND
-from test_check_together import FLOW
+from test_check_together import FLOW, in_force
 from test_gates_asked import do
 from test_module_added_pages import _get, _post
 from test_spaces_follow import lend
@@ -70,8 +70,8 @@ def test_a_list_offers_to_change_what_the_screen_of_each_row_s_space_asks(two):
 def test_the_edit_screen_an_automation_shows_is_that_of_the_record_s_space(two):
     hub, home, shed = two
     shows = {"id": "ask", "title": "Ask more", "action": "screen.show", "params": {"screen": "edit", "to": "amara"}}
-    put(hub, "type", {**BY_HAND, **specs.HOME, "screens": {"edit": "loan-seen"}})
-    put(hub, "workflow", but(FLOW, edge=[{**FLOW["edge"][0], "do": [shows]}, FLOW["edge"][1]]))
+    in_force(hub, ("type", {**BY_HAND, **specs.HOME, "screens": {"edit": "loan-seen"}}),
+             ("workflow", but(FLOW, edge=[{**FLOW["edge"][0], "do": [shows]}, FLOW["edge"][1]])))
     for h, want in ((home, ["due"]), (shed, ["item"])):
         ref = lend(hub, h)
         do(hub, "amara", ref, step="lend")
@@ -137,4 +137,5 @@ def test_a_changed_screen_is_shown_in_the_space_at_once_and_its_page_says_where_
     put(hub, "screen", but(SHORT, tab=[{"label": "Loan", "fields": ["item", "owned_by", "due"]}]))
     assert "due" in asks(new_form(hub, shed))
     ref, = hub.given_as("loan-short")
-    assert f'href="/records/{ref}"' in _get(hub, "amara", "/define/screens/loan-short")
+    used = _get(hub, "amara", "/define/screens/loan-short").partition("Where it is used</h2>")[2].partition("</div>")[0]
+    assert f'href="/records/{ref}"' in used
