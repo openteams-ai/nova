@@ -798,7 +798,8 @@ PANELS = {"dms.fields-to-fill": {"of": "Document", "show": panel_fields_to_fill}
           "dms.left-blank": {"of": "Document", "show": lib.left_blank.panel_document},   # noqa: F821 - lib/left_blank.py
           "dms.left-blank-in-package": {"of": "DocumentPackage", "show": lib.left_blank.panel_package},   # noqa: F821
           "dms.page-watch": {"of": "WatchedPage", "show": panel_page_watch},
-          **lib.scores.PANELS}   # noqa: F821 - lib/scores.py: a package's scores and suggestions
+          **lib.scores.PANELS,   # noqa: F821 - lib/scores.py: a package's scores and suggestions
+          **lib.openchanges.PANELS}   # noqa: F821 - lib/openchanges.py: the tracked changes still open in a file
 TICKS = {"dms.watch-pages": {"every": 900, "run": tick_watch_pages, "name": "Page watch"}}
 
 
@@ -975,6 +976,8 @@ CHECKS = {"dms.folder-tree": check_folder_tree, "dms.folder-removable": check_fo
           "dms.template-file": lib.template_check.check_template_file,   # noqa: F821 - lib/template_check.py: a .dotx, .xltx or .potx upload
           "dms.left-blank": lib.left_blank.check_file,   # noqa: F821 - lib/left_blank.py: a document left blank is not written in
           "dms.package-filled": lib.package_fields.check_package_filled}   # noqa: F821 - lib/package_fields.py: every field filled
+
+GATES = dict(lib.openchanges.GATES)   # noqa: F821 - lib/openchanges.py: no approval while a change an agent made is open
 
 SPACE_NAME = "Controlled documents"  # the space an upgrade finds or makes for documents that had no space
 

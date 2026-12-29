@@ -1071,7 +1071,8 @@
       "id": "to-management",
       "label": "Send to management",
       "from": "drafting",
-      "to": "review"
+      "to": "review",
+      "gates": [{"gate": "dms-agent-changes-settled"}]
     },
     {
       "id": "score-again",
@@ -1135,6 +1136,7 @@
       "label": "Approve it for the agency",
       "from": "review",
       "to": "controller",
+      "gates": [{"gate": "dms-agent-changes-settled"}],
       "do": [
         {
           "id": "approved-by",
@@ -1220,7 +1222,8 @@
       "id": "approve-release",
       "label": "Approve the documents for release",
       "from": "controller",
-      "to": "approved"
+      "to": "approved",
+      "gates": [{"gate": "dms-agent-changes-settled"}]
     },
     {
       "id": "return",
