@@ -265,10 +265,12 @@ def test_a_view_followed_through_a_reference_out_of_reach_reads_nothing(hub):
 
 
 # --------------------------------------------------------------------------------------------------- exports
-def test_an_export_holds_what_the_reader_reaches_and_a_whole_one_says_how_many_it_left_out(hub):
+def test_an_export_holds_what_the_reader_reaches_and_says_nothing_of_what_a_limit_keeps_from_them(hub):
     """Plan rule 1 (export): a list, one record and the organization's whole export of a reader hold only what they reach;
-    a record out of reach is refused as opening it is, and the bulk export names how many it left out, never which."""
-    _, _, ours, theirs = _set_up(hub)
+    a record out of reach is refused as opening it is. Nothing is counted as left out either: the other client has a limit on who sees it, and for
+    whoever a limit keeps from a record it isn't there, so a number would tell them that it is. (What a space's own lists keep from them is
+    counted: tests/test_by_space.py.)"""
+    _, bolt, ours, theirs = _set_up(hub)
     amara, noor = M(hub, "amara"), M(hub, "noor")  # amara is also a policy owner
     body = export.records_list(hub, amara, "Matter", "csv").body.decode()
     assert "Alpha one" in body and "Bravo" not in body
@@ -277,11 +279,15 @@ def test_an_export_holds_what_the_reader_reaches_and_a_whole_one_says_how_many_i
     with pytest.raises(Denied):
         export.record(hub, amara, theirs[0], "json")
     every = export.records_list(hub, amara, "Matter", "csv", every=True)
-    assert "Bravo" not in every.body.decode() and every.count == 3 and every.left_out == 4
+    assert "Bravo" not in every.body.decode()
+    assert (every.count, every.left_out) == (3, 0)
     files, manifest = export.everything(hub, amara)
     assert {o["type"]: o["count"] for o in manifest["output"]}["Matter"] == 3
-    assert {"type": "Matter", "count": 4, "reason": "outside what you may reach"} in manifest["left_out"]
-    assert "Bravo" not in b"".join(files.values()).decode()
+    assert not [x for x in manifest["left_out"] if x["type"] in ("Client", "Matter")]
+    said = b"".join(files.values()).decode()
+    assert "Alpha one" in said and "Bravo" not in said and "Bolt" not in said and not [r for r in (bolt, *theirs) if r.split("/")[1] in said]
+    whole, manifest = export.everything(hub, M(hub, "rana"))   # a policy owner on no client's list either
+    assert not [x for x in manifest["left_out"] if x["type"] in ("Client", "Matter")] and "Matter.ndjson" not in whole
 
 
 # ------------------------------------------------------------------------------------------------- MCP and API

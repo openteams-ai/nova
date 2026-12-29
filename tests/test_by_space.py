@@ -130,6 +130,22 @@ def test_numbers_views_exports_tools_and_a_chat_say_the_same(two):
                 assert sum(f"Yard {i}" in said for i in range(3)) + ("Shed 0" in said) == n, (who, chat)
 
 
+def test_an_export_of_all_there_is_says_how_many_a_space_s_own_lists_keep_from_its_reader_and_nothing_of_what_a_limit_keeps(two):
+    h, yard, shed = two
+    kept = [quote(h, "sam", yard, f"Yard {n}") for n in range(3)][0]
+    for n in range(2):
+        quote(h, "jo", shed, f"Shed {n}")
+    rana, why = M(h, "rana"), "outside what you may reach"
+    for left in (3, 2):   # all three of the yard, then two of them and a limit on the third
+        made = export.records_list(h, rana, "Quote", "csv", every=True)
+        files, manifest = export.everything(h, rana)
+        said = b"".join([made.body, *files.values()]).decode()
+        assert (made.count, made.left_out) == (left, 2) and "Shed" not in made.body.decode() and ("Yard 0" in said) == (left == 3)
+        assert not re.search(r"Shed \d", said) and {o["type"]: o["count"] for o in manifest["output"]}["Quote"] == left
+        assert [x for x in manifest["left_out"] if x["type"] == "Quote"] == [{"type": "Quote", "count": 2, "reason": why}]
+        h.write_limit(NOVA, kept, "see", ["sam"], [], "Not for everybody")
+
+
 class _plain:
     def __init__(self, me):
         self.me = me
