@@ -210,17 +210,27 @@ def test_a_duplicate_event_loses_the_transaction_so_that_it_is_run_again(store):
     assert len(tries) == 2 and sorted(d["_id"] for d in store.events.find()) == [1, 2]
 
 
-def test_what_is_held_is_given_by_held_as_copies_and_nothing_outside_a_transaction(store):
-    assert store.events.held() == []
+def test_the_last_that_is_held_is_given_as_a_copy_and_nothing_outside_a_transaction(store):
+    assert store.events.last_held() is None
     with store:
         store.events.insert({"_id": 1, "hash": "a"})
         store.events.insert({"_id": 2, "hash": "b"})
-        held = store.events.held()
-        assert [d["_id"] for d in held] == [1, 2]
-        held[0]["hash"] = "changed"
-        assert store.events.held()[0]["hash"] == "a"
+        held = store.events.last_held()
+        assert held == {"_id": 2, "hash": "b"}
+        held["hash"] = "changed"
+        assert store.events.last_held()["hash"] == "b"
         store.events.count()
-        assert store.events.held() == []                           # sent
+        assert store.events.last_held() is None                    # sent
+
+
+def test_an_event_copies_one_of_those_that_wait_however_many_do(hub, monkeypatch):
+    from nova import store as storemod
+    copied, clone = [], storemod._clone
+    monkeypatch.setattr(storemod, "_clone", lambda x: (copied.append(1) if isinstance(x, dict) and "prev" in x else None, clone(x))[1])
+    with hub.db:
+        for n in range(60):
+            hub.track.append({"id": "hub", "kind": "automation"}, "record.updated", f"Note/{n}")
+        assert len(copied) <= 2 * 60 + 2   # as it is put in, and as the one after it asks for its number
 
 
 def test_a_document_changed_after_it_was_inserted_is_inserted_as_it_was(store):

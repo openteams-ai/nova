@@ -367,11 +367,12 @@ class Collection:
                         SHARED.put(st._dbid, self.name, ver, ("get", i), _clone(row))
             return [_clone(got[i]) if i is not None else None for i in ids]
 
-    def held(self) -> list[dict]:
-        """The documents this transaction has inserted that are not yet sent to the database (``Store.grouped``), oldest first,
-        as copies. Empty outside a transaction and for a collection whose inserts are sent one by one."""
+    def last_held(self) -> dict | None:
+        """The newest document this transaction has inserted that is not yet sent to the database (``Store.grouped``), a copy. None where there
+        is none: outside a transaction, and for a collection whose inserts are sent one by one."""
         with self.store.lock:
-            return [_clone(d) for d in self.store._pending_of(self.name)]
+            waiting = self.store._pending_of(self.name)
+            return _clone(waiting[-1]) if waiting else None
 
     def prefetch(self, ids) -> list[dict | None] | None:
         """The documents with these ids, read in one query and kept for the rest of the request (``Store.reads_once``), so
