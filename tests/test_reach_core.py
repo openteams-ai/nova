@@ -213,6 +213,9 @@ def test_the_filter_keeps_exactly_what_the_record_check_keeps(hub):
         got = {r["_id"] for r in hub.db.records.find(flt or {}, fields=["_id"])}
         want = {ref for ref in every if not reach.keeps_from(ref)}
         assert got == want, who
+        for asked in (["Client", "Space"], ["Audit", "Plain", "Space"]):   # types closed off by lists of their own, in one query
+            got = {r["_id"] for r in hub.db.records.find({"$and": [{"type": {"$in": asked}}, reach.filter(asked) or {}]}, fields=["_id"])}
+            assert got == {ref for ref in want if ref.partition("/")[0] in asked}, (who, asked)
     liam = hub.reach(M(hub, "liam")).filter()
     in_reach = {r["_id"] for r in hub.db.records.find({"$and": [liam, {"type": {"$in": ["Client", "Audit", "Memo"]}}]})}
     assert in_reach == {refs["bolt"], refs["cove"], refs["audit_bolt"], refs["audit_cove"]}

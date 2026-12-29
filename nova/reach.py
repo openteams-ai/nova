@@ -375,7 +375,7 @@ class Reach:
         limited = sorted(t for t in asked if not self._all_of(t))
         if not limited:
             return None
-        roots = tuple(sorted({r for t in limited for r in plan.falls[t]}))
+        roots = tuple(sorted({r for t in asked for r in plan.falls[t]}))   # (those they reach whole too: the condition says what is kept)
         ranged = []  # a scope type whose override role is theirs: every scope of it
         for r in roots:
             if self.overrides(r):
