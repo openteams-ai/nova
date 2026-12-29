@@ -22,6 +22,8 @@ from test_module_added_pages import _at, _fields, _get, _post
 from test_module_kept import AUTOMATION, _organization, _says, mods  # noqa: F401
 from test_upgrade_whole import everything, notes, pump_2, three_pumps
 
+pytestmark = pytest.mark.integration   # MongoDB's own copies of whole collections, put in place by it, and the room on its disk
+
 SINCE = r"Nova is being upgraded, since \d\d:\d\d"
 
 
