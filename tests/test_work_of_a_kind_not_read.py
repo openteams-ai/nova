@@ -70,6 +70,17 @@ def test_whoever_has_it_or_may_take_it_is_given_it_with_the_record_not_named(pac
     assert None not in hers.values() and not [k for k, v in hers.items() if TITLE in v], hers
 
 
+def test_whoever_may_give_it_to_somebody_sees_that_it_waits_and_not_on_which_record(package_work, monkeypatch):
+    hub, p, item = package_work
+    hub.update_record(M(hub, "rana"), p, {"status": "review"})
+    off_the_list(hub, monkeypatch, TYPES, "rana", "noor")
+    may = [who for who in ("rana", "noor") if hub.engine.may_reassign(M(hub, who), hub.engine.item(item))]
+    assert may == ["rana"] and not hub.engine.eligibility(M(hub, "rana"), hub.engine.item(item))[0]
+    hers = lists(hub, "rana", item)
+    assert {"a view", "/api/queue", "its address"} <= shown(hers) and not [k for k, v in hers.items() if v and TITLE in v], hers
+    assert shown(lists(hub, "noor", item)) == set()
+
+
 def test_what_was_finished_on_such_a_record_is_not_on_the_board_either(package_work, monkeypatch):
     hub, p, item = package_work
     hub.db.items.set(item, {"status": "done"})

@@ -870,13 +870,14 @@ HIDDEN_STEP = "a step you may not see"   # how a step is named to somebody it is
 
 def of_kind_unread(hub, me: dict | None, item: dict, run: dict, reach=None) -> bool:
     """Whether the work is about a record that ``me`` is on no View list for (Standard's as another specification's), and is neither
-    theirs, assigned or taken, nor work they may take: then it is in no list of work of theirs, not counted there, and at no address. The
+    theirs, assigned or taken, nor work they may take or give to somebody else (whoever hands work out sees that it waits, and on what kind of
+    record): then it is in no list of work of theirs, not counted there, and at no address. The
     one question of each of those (``Engine.inbox``, ``Engine.queue``, the board, a view's work, ``may_see_item``)."""
     ref = str(run.get("record") or "")
     if me is None or "/" not in ref or me["id"] in (item.get("assignee"), item.get("claimed_by")) or not hub.closed_record(me, ref, reach):
         return False
     try:
-        return not hub.engine.eligibility(me, item, reach)[0]
+        return not hub.engine.eligibility(me, item, reach)[0] and not hub.engine.may_reassign(me, item)
     except KeyError:   # its step is gone from the workflow: nobody takes it
         return True
 
@@ -887,7 +888,7 @@ def may_see_item(hub, me: dict, item: dict, run: dict, reach=None) -> bool:
     item is (urgent work on a lockboxed file is not a dead end: its page shows the directive's note in place of the
     content, and points to emergency access). Work about a record out of the member's reach (under a scope they are not
     a member of) is not seen by anyone out of it, the one it is assigned to included; work about one of a type they do not read is
-    seen by them only where it is theirs, or may be (``of_kind_unread``)."""
+    seen by them only where it is theirs, may be, or is theirs to give to somebody (``of_kind_unread``)."""
     reach = reach or hub.reach(me)
     if acting.is_model(me) and acting.hides_item(hub, me, item, run):
         return False
