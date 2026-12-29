@@ -74,10 +74,11 @@ there. Installing, upgrading or removing a module is one step in the same way.
 
 ### When an upgrade changes many records
 
-What an upgrade does to the records there is part of that step. Up to about 1,000 of them are changed while people work, who wait
-no longer than the seconds it takes. More than that are changed with **everyone locked out**. Such an upgrade is refused at first,
-with nothing changed, and says about how many records it changes. It is started again, when that suits, with `--lock-out`, or with
-"Lock everyone out and start" on the module's page:
+What an upgrade does to the records there is part of that step. Up to about 300 of them are changed while people work: what
+anyone sends or opens meanwhile waits for it, 14 seconds on a busy test server for an organization of 85 records whose modules and
+overlay were all upgraded together. More than that, or what is not done after 45 seconds, is done with **everyone locked out**.
+Such an upgrade is refused at first, with nothing changed, and says about how many records it changes. It is started again, when that
+suits, with `--lock-out`, or with "Lock everyone out and start" on the module's page:
 
 ```sh
 nova module upgrade pumps --as kai               # It changes about 2,300 records (Pumps), more than are changed while people work ...
@@ -915,9 +916,8 @@ one, the lists it now gets are its first, and it is not compared.
 
 **How long it takes** goes by how many records are handed over and how much points at them. Nobody else's change is written meanwhile.
 On a busy test server 10 records of the type took 3 seconds, 100 took 10, and 500 (with 4,000 records under them, and 63 members) took 34.
-MongoDB ends a transaction that is older than its `transactionLifetimeLimitSeconds`, 60 unless the server is told otherwise: then the
-upgrade fails in MongoDB's words ("Transaction ... has been aborted"), and everything is as it was before; that is what 2,000 came to. An
-organization with more than about 500 such records raises that limit on its server for the upgrade, and sets it back after.
+An organization with many is upgraded with everyone locked out, which has no such limit
+([When an upgrade changes many records](#when-an-upgrade-changes-many-records)).
 
 Over MCP nothing is lost either: the server of the module that gave the type goes on offering its records, to those a policy owner let
 connect to it and with the tokens they have; a call by a tool's old name (`search_den`) does what the new one (`search_room`) does.
@@ -3453,7 +3453,7 @@ below and none other). Everything is optional. These module-level names are pick
 | `CHECKS = {"id": fn(record) -> [problems]}` | a move's check that is code (a `check` of a transition with `"code": "<id>"`): given the record as it would be once moved (its fields, by name), it says in words what does not hold. One that takes `hub` is given the `Hub`, to read the organization's settings and what it has on file (it reads, never writes); `today`, the organization's date; `record_type`, the record's type. One not loaded refuses the move |
 | `GATES = {"id": fn(record, settings) -> True \| words}` | what a gate that is code asks (a `gates/<id>.json` with `"code": "<id>"`, [workflows.md](workflows.md#gates-what-has-to-hold-before-a-record-takes-a-way-out)): given the record (its fields, by name) and what the edge says of the gate's settings, it returns `True` when it holds, else the words of the refusal, or nothing for the gate's own `message`. It takes `hub`, `ref`, `today`, `record_type` and, for a gate about a person, `member` when it names them; it reads, never writes. One not loaded refuses the move |
 | `STANDINS = {"skill-id": fn(ctx) -> {answer, escalate, reason}}` | deterministic answers, so tests need no model (`ModelGateway(hub, scripted=True)`). `"block:<id>"` answers a prompt block, `"research:<skill id>"` scripts what a step that names `internet` searches and reads before it answers (`fn(ctx) -> {text, calls}`), `"mention"` an agent's reply where it is mentioned (`fn(ctx) -> {body}`; `ctx` is what it was given there: `mention`, `record`, `thread`), and `"chat"` the next move of the research loop (`fn(ctx) -> {text, calls: [{name, args}]}`; `ctx` has the `messages`, the `tools` by name and the `system` prompt) |
-| `UPGRADES = {"id": fn(hub, actor) -> dict \| None}` | what a new version does to what an older one left, each once, as part of the upgrade (`Hub.run_pack_upgrades`; more than about 1,000 records, with everyone locked out). One that raises leaves everything on the version there was. It runs as Nova (the `hub` actor), and may also propose a change to an agent's profile (`hub.propose_agent_profile`): a policy owner approves it as any other, so an upgrade never puts more in an agent's hands by itself |
+| `UPGRADES = {"id": fn(hub, actor) -> dict \| None}` | what a new version does to what an older one left, each once, as part of the upgrade (`Hub.run_pack_upgrades`; more than about 300 records, with everyone locked out). One that raises leaves everything on the version there was. It runs as Nova (the `hub` actor), and may also propose a change to an agent's profile (`hub.propose_agent_profile`): a policy owner approves it as any other, so an upgrade never puts more in an agent's hands by itself |
 
 **An overlay's stored-data upgrades** live in `scripts/upgrades.py` (an overlay has no pack.py): `UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`, the same functions and rules as the row above, with ids that start with the overlay's name (`acme-<id>`). The file is code like the rest of `scripts/`: it is in the overlay's code hash and digest, so a changed one is not run until a policy owner reviews it (`nova overlay review`) and another upgrades to it (`nova overlay upgrade`). Each upgrade then runs once, as part of `nova overlay upgrade` (the ids done are kept, on the track as `organization.upgrade_applied`), as Nova, called again if it returns `{"more": True}`; it returns None while what it needs is not in force yet, and runs again at the next approval or start. An overlay installed afresh has nothing an older version left, so none of its upgrades run there. Write each to be safe to run again on records it already made.
 

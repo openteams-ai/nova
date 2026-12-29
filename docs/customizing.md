@@ -1548,7 +1548,7 @@ converted with the same meaning.
 
 A module that changes how its records are worked can carry them across. Its `pack.py` may have `UPGRADES = {"id": fn(hub,
 actor)}`, run once as Nova, as an overlay's `scripts/upgrades.py` are. What they do is part of the upgrade: one that fails leaves the
-organization as it was, on the version it had, and the upgrade says why. More than about 1,000 records are changed with everyone locked out, in the
+organization as it was, on the version it had, and the upgrade says why. More than about 300 records are changed with everyone locked out, in the
 same way whole or not at all ([docs/overlays.md](overlays.md#when-an-upgrade-changes-many-records)). A function returns `{"more": True}` to be called
 again for the next batch, and `None` while what it needs is not in force (such as a
 type the organization changed itself, is not yet approved: it runs again after each approval, then in batches of their own). A module's own upgrades run when it is installed too (records an

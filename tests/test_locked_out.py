@@ -64,6 +64,25 @@ def is_new(state, hub, refs) -> None:
     assert hub.create_record(AUTOMATION, "Valve", {"name": "Gate"})
 
 
+@pytest.mark.parametrize("ended_by, says", [("its own clock", "It changes .*"), ("the database", "It changes what is installed")])
+def test_what_takes_too_long_is_done_with_everyone_locked_out_too(waits, monkeypatch, ended_by, says):
+    state, hub, refs = waits
+    monkeypatch.setattr(Hub, "ONE_STEP", 100)
+    monkeypatch.setattr(Hub, "ONE_STEP_SECONDS", -1)   # (over before anything is written)
+    before, ran = everything(hub), runs(hub)
+    with monkeypatch.context() as m:
+        if ended_by == "the database":
+            def ended(self, actor):
+                raise st.Transient("Transaction with { txnNumber: 7 } has been aborted.")
+            m.setattr(st.Store, "_tallied", lambda self, *a, **kw: None)
+            m.setattr(Hub, "run_pack_upgrades", ended)
+        with pytest.raises(LockOutNeeded, match=f"{says}, which takes longer here than people can be kept waiting, .*Nothing is changed yet"):
+            upgraded(hub)
+    is_old(state, hub, refs, before, ran)
+    upgraded(hub, lock_out=True)
+    is_new(state, hub, refs)
+
+
 def test_whoever_starts_it_is_told_first_and_then_it_is_whole(waits):
     state, hub, refs = waits
     hub.db["records"].c.create_index([("version", 1)], name="by_hand")   # whoever looks after the database added one: it is kept

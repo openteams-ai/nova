@@ -31,7 +31,7 @@ from . import workflows as wfmod
 from .screens import misfits
 from .groups import GROUP_TYPE
 from .lockout import LockOut
-from .store import ASC, DESC, Shut, TooMuch, Transient, utcnow
+from .store import ASC, DESC, Shut, TooMuch, Transient, is_transient, utcnow
 
 # in the note of a proposal: the text in force is the organization's own (read back by ``_own_here``)
 COMPARE = "the organization had changed this: compare before approving"
@@ -133,27 +133,31 @@ class UpgradesMixin:
 
     # ------------------------------------------------------------------ whole, or not at all
 
-    # The records and runs an upgrade may write in its one transaction. MongoDB ends a transaction after 60 seconds; a record took
-    # 8.5 ms (100 of them) to 12 ms (1,000), so this is a fifth of that, and pages wait no longer than those seconds.
-    ONE_STEP = 1000
+    # What an upgrade may take in its one transaction, which MongoDB ends after 60 seconds and which what is written elsewhere waits for.
+    # Measured on a busy server, two modules and the overlay together: 14 s with 83 records and runs written, 35 s with 943. So it takes
+    # 12 s whatever is there, and 25 ms for each. ``ONE_STEP``: as many as that makes 20 s with, a third of what there is. A slower
+    # machine takes longer for as many: past ``ONE_STEP_SECONDS`` by its own clock nothing more is written either.
+    ONE_STEP, ONE_STEP_SECONDS = 300, 45
 
     FAILED = "upgrade_failed"   # setting: the last upgrade made with everyone locked out that failed, {"what", "error", "at", "by"}
 
     def _in_one_step(self, change, actor: dict, args: tuple, kw: dict, _=False):
         """``change`` with what it does to the records (``run_pack_upgrades``, ``walk_unwalked``), whole or not at all. More records
-        than ``ONE_STEP``: nothing is done, and ``LockOutNeeded`` says so."""
+        than ``ONE_STEP``, or more time than ``ONE_STEP_SECONDS``: nothing is done, and ``LockOutNeeded`` says so."""
         from .hub import LockOutNeeded
         self.sync_modules()   # what another process put into force comes first: a change goes on with what it began with
         tally = None
         try:
-            with self._definitions_change(), self.db.at_most(self.ONE_STEP) as tally:
+            with self._definitions_change(), self.db.at_most(self.ONE_STEP, self.ONE_STEP_SECONDS) as tally:
                 return self._changed_whole(change, actor, args, kw)
-        except Exception:
-            if tally is None or not tally.over:
+        except Exception as exc:
+            if tally is None or not (tally.over or tally.late and is_transient(exc)):   # (or MongoDB ended it, on a machine slower still)
                 raise
         types = sorted(tally.types - {GROUP_TYPE})   # (a record for each new group is Nova's own)
         named = [rt.plural if (rt := self.record_type(t)) else t for t in types]
-        raise LockOutNeeded(max(self.db.records.count({"type": {"$in": types}}), self.ONE_STEP), named)
+        late = tally.done <= tally.most
+        about = max(self.db.records.count({"type": {"$in": types}}), round(tally.done)) if types or not late else 0   # (0: not known yet)
+        raise LockOutNeeded(about, named, late=late)
 
     def _changed_whole(self, change, actor: dict, args: tuple, kw: dict):
         out = change(self, actor, *args, **kw)

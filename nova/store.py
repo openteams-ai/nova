@@ -59,6 +59,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import contextvars
+import math
 import os
 import random
 import re
@@ -104,8 +105,13 @@ class TooMuch(Exception):
 class Tally:
     """What a transaction has written of what takes long (``Store.at_most``)."""
 
-    def __init__(self, most: float):
-        self.most, self.done, self.over, self.types = most, 0.0, False, set()
+    def __init__(self, most: float, seconds: float):
+        self.most, self.until, self.done, self.types = most, time.monotonic() + seconds, 0.0, set()
+        self.over = False
+
+    @property
+    def late(self) -> bool:
+        return time.monotonic() > self.until
 
 
 WRITE_CONFLICT, NO_SUCH_TRANSACTION = 112, 251
@@ -1041,12 +1047,12 @@ class Store:
             self._veto = exc
 
     @contextlib.contextmanager
-    def at_most(self, most: float):
+    def at_most(self, most: float, seconds: float = math.inf):
         """For the length of the block, in the transaction open in this thread: ``most`` documents of ``tallied`` may be written,
-        those one write changes together (an update by a filter) counting a hundredth each. At the first one past that the whole
-        transaction is refused with ``TooMuch``, whatever catches it. The ``Tally`` given says whether it was, and which types of
-        record were being written."""
-        self._tally = tally = Tally(most)
+        those one write changes together (an update by a filter) counting a hundredth each, and nothing at all after ``seconds``. At
+        the first write past that the whole transaction is refused with ``TooMuch``, whatever catches it. The ``Tally`` given says
+        whether it was (``over``), whether its time is up (``late``), and which types of record were being written."""
+        self._tally = tally = Tally(most, seconds)
         try:
             yield tally
         finally:
@@ -1055,14 +1061,16 @@ class Store:
     def _tallied(self, coll: str, ids, n: int = 0) -> None:
         """``coll`` was written: the documents with these ids, or ``n`` of them in one write."""
         t = self._tally
-        if t is None or coll not in self.tallied or not self.in_transaction():
+        if t is None or not self.in_transaction():
             return
-        t.done += len(ids) if ids is not None else n / 100
+        if coll in self.tallied:
+            t.done += len(ids) if ids is not None else n / 100
         if coll == "records":
             t.types.update(str(i).partition("/")[0] for i in ids or ())
-        if t.done > t.most:
+        if (many := t.done > t.most) or t.late:
             t.over = True
-            exc = TooMuch(f"more than {t.most} records are written in one transaction")
+            exc = TooMuch(f"more than {t.most} records are written in one transaction" if many else
+                          "a transaction that is to stay short goes on too long")
             self.veto(exc)
             raise exc
 

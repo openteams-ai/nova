@@ -6204,7 +6204,7 @@ class RecordPages:
     def page_lock_out(self, req, exc: LockOutNeeded, f) -> str:
         kept = "".join(f'<input type="hidden" name="{k}" value="{e(str(f[k]))}">' for k in ("name", "digest", "alone") if f.get(k))
         return self.layout(req, "Lock everyone out while it runs?", (
-            f'<div class="card" role="status"><p>This changes {e(exc.about)}, more than are changed while people work. Nothing is changed '
+            f'<div class="card" role="status"><p>This changes {e(exc.about)}, {exc.why}. Nothing is changed '
             f'yet.</p><p>While it runs nobody can use Nova, you included: pages, the API, MCP, agents and the clock wait, and a page left '
             f'open opens again by itself. It is made whole or not at all.</p>'
             f'<form method="post" action="{e(req["path"])}">{kept}<input type="hidden" name="lock_out" value="1">'

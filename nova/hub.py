@@ -170,12 +170,15 @@ class Invalid(HubError):
 
 class LockOutNeeded(Invalid):
     """A change to what is installed does more to the records than one transaction holds (``upgrades.one_step``): nothing of it was
-    done, and it is started again with everyone locked out, by a person who was told so. ``records``: about how many it changes."""
+    done, and it is started again with everyone locked out, by a person who was told so. ``records``: about how many it changes;
+    ``why``: in words, more than are changed while people work, or (``late``) not done in the time they can be kept waiting."""
 
-    def __init__(self, records: int, types: list[str]):
+    def __init__(self, records: int, types: list[str], late: bool = False):
         self.records, self.types = records, types
-        self.about = f"about {records:,} records" + (f" ({', '.join(types)})" if types else "")
-        super().__init__(f"It changes {self.about}, more than are changed while people work, so everyone is locked out of Nova while it "
+        self.why = "which takes longer here than people can be kept waiting" if late else "more than are changed while people work"
+        self.about = f"{'at least' if late else 'about'} {records:,} records" + (f" ({', '.join(types)})" if types else "") if records else \
+            "what is installed"
+        super().__init__(f"It changes {self.about}, {self.why}, so everyone is locked out of Nova while it "
                          f"runs. Nothing is changed yet: start it again with the lock-out (--lock-out) when that suits")
 
 
