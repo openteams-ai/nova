@@ -219,13 +219,22 @@ def test_the_records_of_a_type_that_is_retired_go_by_their_space_s_own_as_before
     assert h.record_type("Quote") is None and seen() == before
 
 
-def test_a_type_of_space_that_names_one_says_who_is_in_a_space(places):  # noqa: F811
+def test_what_is_kept_in_a_space_of_another_type_goes_by_the_one_it_names_and_by_no_list_of_people(places):  # noqa: F811
+    """A type of space needs no field that says who is in it: each space names its permission specification, and is limited as any record is."""
     h, _ = places
-    room = {"id": "Room", "key": "RM", "label": "Room", "plural": "Rooms", "scheme": "documents", "title": "{name}", "space": True,
-            "field": [{"name": "name", "required": True}, {"name": "goes_by", "type": "reference", "target": [lines.TYPE], "required": True}]}
-    with pytest.raises(HubError) as no:
-        in_force(h, room)
-    assert "says who is in a space" in str(getattr(no.value, "problems", no.value))
+    in_force(h, {"id": "Room", "key": "RM", "label": "Room", "plural": "Rooms", "scheme": "documents", "title": "{name}", "space": True,
+                 "field": [{"name": "name", "required": True}, {"name": "goes_by", "type": "reference", "target": [lines.TYPE], "required": True}]})
+    in_force(h, {"id": "Loan", "key": "LN", "label": "Loan", "plural": "Loans", "scheme": "workshop-billing", "title": "{title}", "owner": ["Room"],
+                 "field": [{"name": "title", "required": True}, {"name": "owned_by", "label": "Kept in"}]})
+    assert h.record_type("Room").members is None
+    own = specification(h, "Shed", Loan=all_of(DESK))
+    usual, other = (ref(h.create_record(NOVA, "Room", {"name": n, "goes_by": {"reference": by}})) for n, by in (("The loft", lines.STANDARD), ("The shed", own)))
+    there, here = (ref(h.create_record(NOVA, "Loan", {"title": n, "owned_by": link(at)})) for n, at in (("A ladder", usual), ("A saw", other)))
+    seen = lambda who: ({r for r in (there, here) if h.may(M(h, who), "view", r)}, {ref(r) for r in h.search_records(M(h, who), "Loan")})   # noqa: E731
+    assert seen("jo") == ({here}, {here}) and seen("rana") == ({there}, {there})
+    assert all(h.may(M(h, who), "view", at) for who in ("jo", "rana") for at in (usual, other))
+    h.write_limit(NOVA, other, "see", ["sam"], [], "Not for everybody")
+    assert seen("jo") == (set(), set()) and seen("rana") == ({there}, {there}) and not h.may(M(h, "jo"), "view", other)
 
 
 # ------------------------------------------------------------------------------------------------ moving, and in no space
