@@ -7,6 +7,7 @@ import pytest
 import mcp_yard as y
 from mcp_yard import call, ok, refused
 from nova import mcp
+from nova.hub import Invalid
 from nova.live import live_of
 from nova.mentions import mentions_of
 
@@ -79,6 +80,25 @@ def test_one_who_may_not_read_the_record_is_never_named(hub_ids):
     assert text == words("", "@nemo ready?") and "Chen" not in text
     assert not threads(hub, ids["chore"])
     ok(comment(hub, "bo", ids["chore"], "Ready.", tell=["Sarah"]))  # the one Sarah who is
+
+
+@pytest.mark.parametrize("model", [True, False])
+def test_a_member_who_is_switched_off_is_told_of_no_comment_and_no_answer(hub_ids, model):
+    """In both ways of commenting, by name and by an ``@id`` in the words: refused as a name nobody has is, nothing written."""
+    hub, ids = hub_ids
+    c = live_of(hub).comment(hub.member("olive"), ids["errand"], "Who has it, @sarah?")
+    hub.set_status(hub.member("finn"), "sarah", "disabled", "left the yard")
+    for more in ({}, {"thread": c["id"]}):
+        def words(who, body):
+            out = refused(comment(hub, "una", ids["errand"], body, tell=[who] if who else [], model=model, **more), "invalid")
+            return out.replace(who or body.split()[0], "WHO")
+        assert words("Sarah Martin", "Ready.") == words("Nemo Nobody", "Ready.")
+        assert words("", "@sarah ready?") == words("", "@nemo ready?")
+        assert [(x["id"], len(x["replies"])) for x in threads(hub, ids["errand"])] == [(c["id"], 0)] and len(notices(hub, "sarah")) == 1
+        with pytest.raises(Invalid, match="Sarah Martin is no longer active here"):  # nor past the tool, on the page's own way
+            live_of(hub).reply(hub.member("una"), ids["errand"], c["id"], "@sarah ready?") if more else \
+                live_of(hub).comment(hub.member("una"), ids["errand"], "@sarah ready?")
+    ok(comment(hub, "una", ids["errand"], "Ready.", tell=["Olive"], thread=c["id"], model=model))
 
 
 def test_a_record_out_of_sight_is_not_there(hub_ids):
