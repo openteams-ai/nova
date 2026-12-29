@@ -61,6 +61,7 @@ def act_tell(engine, run, step, params, actor):
     who = lead_ids(hub)
     if params.get("managers"):
         who += [m for m in manager_ids(hub) if m not in who]
+    who = [m for m in who if engine.may_be_given(hub.member(m), ref)]   # who may not open it is told nothing of it
     told = []
     for mid in who:
         if engine.alert(run, step, _cap(text), assignee=mid):   # never ``about``: the record is final, which would close it

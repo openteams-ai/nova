@@ -351,6 +351,27 @@ def test_training_not_read_by_its_due_date_is_overdue_and_the_documents_owner_is
     assert hub.engine.run(run["id"])["status"] == "completed"
 
 
+def test_a_reader_who_may_not_open_it_any_more_is_not_reminded_and_nobody_is_in_their_place(dms):
+    hub = dms
+    rec = _one(hub, _in_force(hub, "Eye wash", ["noor"], training_days=5), "noor")
+    hub.write_limit({"id": "hub", "kind": "automation", "name": "Nova"}, rec["ref"], "see", ["rana"], [])   # (nova/limits.py)
+    hub.engine.tick(_morning(hub, 6))
+    assert hub.records.read(*rec["ref"].split("/", 1))["status"] == "overdue" and _notices(hub, "rana", "Training overdue")
+    assert not hub.db.items.exists({"kind": "notice", "title": {"$regex": "^Overdue: read"}})
+
+
+def test_a_reader_who_may_not_change_it_any_more_is_told_so_by_their_work_as_by_its_page(dms):
+    """Signing it moves the record, so a limit on changing the record keeps them from the work too: it is raised, and nobody reads for them."""
+    hub = dms
+    rec = _one(hub, _in_force(hub, "Eye wash", ["noor"]), "noor")
+    hub.write_limit({"id": "hub", "kind": "automation", "name": "Nova"}, rec["ref"], "change", ["rana"], [])
+    item = hub.engine.item(item_for(hub, open_run(hub, "dms-training", rec["ref"]), "read"))
+    assert hub.engine.eligibility(M(hub, "noor"), item) == (False, "you may not change what it is about: who may is limited to some people")
+    with pytest.raises(Denied, match="who may change it is limited"):
+        hub.move_record(M(hub, "noor"), rec["ref"], "completed", signature=READ)
+    assert item["assignee"] == "noor" and any("who cannot do it now" in r["title"] for r in hub.db.items.find({"kind": "notice", "status": "open"}))
+
+
 def test_an_overdue_readings_notices_are_done_once_it_is_read_or_withdrawn(dms):
     """The owner's "Training overdue" and the reader's "Overdue: read" are about the training record: once it is
     read, or withdrawn (here, the document made obsolete), nothing is left to do about them, and they are done."""

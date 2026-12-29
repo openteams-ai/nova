@@ -902,7 +902,7 @@ def act_training_overdue(engine, run, step, params, actor):
                  assignee=str(doc.get("keeper") or "") or None, role="document-controller", besides=trainee or None,
                  about=ref)
     m = hub.db.members.get(trainee) if trainee else None
-    if m and m.get("kind") == "person" and m.get("status") == "active":  # their reading is still theirs: reminded
+    if m and m.get("kind") == "person" and m.get("status") == "active" and engine.may_be_given(m, ref):  # still theirs to read, and open to them: reminded
         engine.alert(run, step, f"Overdue: read {what} and sign that you understood it (it was due {rec['due_on']})",
                      assignee=trainee, about=ref)
     return {"overdue": True, "summary": f"{who} has not read {what}: overdue, and the document's owner was told."}

@@ -852,6 +852,18 @@ Setting a limit makes no new version, and a signature on the record still holds.
 record that is moved keeps its own limit, leaves the ones above its old place and comes under those above the new one. When nobody left
 on a limit can sign in, the organization's owner can put a person on it, with a reason, and the policy owners are told.
 
+**What somebody who is kept out had to do there goes to others,** at once, whether a limit was set or changed, the record was moved under
+one, or they left a group that is on one:
+
+- Work they had taken or been given goes back to its group, and the group is told. They are told nothing. Work that is one person's own, such
+  as their reading, stays theirs, isn't listed to them, and is raised with somebody who may open it.
+- A record they have goes to whoever has the record above it. A field that names them stays as it is.
+- Reminders and notices of late work go to somebody who may open the record.
+- When nobody who takes the work may open the record, the policy owners who may open it are told by name, else whoever has the record.
+
+A limit on **changing** sends back only work that changes the record itself, such as writing the revision of a document. Whoever has its
+review or its approval keeps it. While a limit keeps somebody from a record, they can't be picked in one of its fields or be given its work.
+
 ### A kind of another type
 
 `extends` can also name a type of the Nova install: a module's or your own. The type is then a kind of that one

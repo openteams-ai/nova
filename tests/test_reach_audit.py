@@ -28,6 +28,9 @@ MODULES = {
     "nova/limits.py": "a part of reach: it reads what records are kept under, to mark which limits hold for them. What it tells somebody of a record "
                       "goes past _limited_record (read_record), and of a limit above it past may_read_ref; stuck_limits gives the "
                       "organization's owner a type and a key, no title",
+    "nova/limited_work.py": "a part of limits: it passes on, for nobody in particular, the work and the records of somebody a limit keeps out "
+                            "(who has it, and which work changes a record). Who is told, and of what, is asked of Engine.may_be_given and "
+                            "Following.may_read; what whoever sets the limit is shown before goes past keeps_from",
     "nova/hub.py": "the hub's choke points (read_record, search_records, redact, kept_from) and its own checks: "
                    "its read sites (linked, tree, children, parts, find_key) ask reach or redact in the same change",
     "nova/records.py": "the record store itself: what every reader is built on",

@@ -114,6 +114,7 @@ from .access_edit import AccessEditMixin
 from .space_choice import SpaceChoiceMixin
 from .leaveout import LeaveOutMixin
 from . import limits as limitsmod
+from .limited_work import LimitedWorkMixin
 from .limits import LimitsMixin
 from .models import default_model
 from .records import LocalRecordStore, RecordStore, new_id
@@ -414,7 +415,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
           RetypeMixin, HandOverMixin, TypeHandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, ViewRecordsMixin, ViewFilesMixin, AccessEditMixin, SpaceChoiceMixin,
           DeletionMixin, MoveSpaceMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, PullBackMixin, AssigneesMixin, AgentDraftsMixin, ReportersMixin, UnderMixin, SpaceListsMixin, ShippedRecordsMixin,
           upgrades.UpgradesMixin, PackageHistoryMixin, SetupSpaceMixin, DefinitionRecordsMixin, DefinitionDraftsMixin, BackToDefaultMixin, WhereUsedMixin,
-          SetupFlowMixin, PermissionsMixin, LimitsMixin):
+          SetupFlowMixin, PermissionsMixin, LimitsMixin, LimitedWorkMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None, database: Store | None = None):
@@ -2023,7 +2024,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     upd = self.records.update(ft, fid, fixed)
                     if ort is not None:
                         self._write_version(ort, upd, actor, None)
-            self._limits_carried(ref, old_row, new_ref)
+            others_open = self._limits_carried(ref, old_row, new_ref)
             self._keys.pop(ref, None)  # the ref is gone: the new record has its key under its own
             self._repoint_hand_links(ref, new_ref)
             self.db.links.delete({"from_ref": ref})
@@ -2034,9 +2035,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if repoint:
                 self.repoint_work({ref: new_ref})
             keys = {"key": (rec.get("meta") or {}).get("key"), "from_key": key if key != kept else None}
-            self.track.append(actor, "record.converted", new_ref,
-                              data={"from": ref, "subject": self.subject_of(rec), "summary": self.title_for_the_record(rec),
-                                    **{k: v for k, v in keys.items() if v}, **(track_extra or {})})
+            seq = self.track.append(actor, "record.converted", new_ref,
+                                    data={"from": ref, "subject": self.subject_of(rec), "summary": self.title_for_the_record(rec),
+                                          **{k: v for k, v in keys.items() if v}, **(track_extra or {})})
+            self.work_goes_back(actor, others_open, cause=seq)
         if (track_extra or {}).get("kind_change"):
             self._forget_kind_changes()  # committed: the track names where this record came from now
         return rec
@@ -4802,9 +4804,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             with self.db:
                 for mid, rids in sorted(held.items()):
                     self.authz.delete([(f"group:{r}", "member", member_ref(mid)) for r in rids])
-                    self.track.append(actor, "member.roles_changed", member_ref(mid),
-                                      data={"added": [], "removed": rids,
-                                            "why": "the group is no longer defined" + (f" ({why})" if why else "")})
+                    seq = self.track.append(actor, "member.roles_changed", member_ref(mid),
+                                            data={"added": [], "removed": rids,
+                                                  "why": "the group is no longer defined" + (f" ({why})" if why else "")})
+                    self.left_groups(actor, mid, rids, seq)
         return held
 
     def role(self, rid: str) -> dict:
@@ -4934,8 +4937,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             row = self.db.members.get(s.split(":", 1)[1])
             if row and which(row):
                 self.authz.delete([(f"group:{rid}", "member", s)])
-                self.track.append(actor, "member.roles_changed", member_ref(row["id"]),
-                                  data={"added": [], "removed": [rid], "why": why})
+                seq = self.track.append(actor, "member.roles_changed", member_ref(row["id"]),
+                                        data={"added": [], "removed": [rid], "why": why})
+                self.left_groups(actor, row["id"], [rid], seq)
                 gone.append(row["id"])
         return gone
 
@@ -6080,13 +6084,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._credentials_within_reach(actor, mid, after - before)
             if before - after:  # whoever lost roles may no longer reach what they sponsor, or gave a code for
                 self.credentials_within_reach(actor, f"{self.member(mid)['name']}'s groups changed")
-            self.track.append(actor, "member.roles_changed", member_ref(mid),
+            seq = self.track.append(actor, "member.roles_changed", member_ref(mid),
                               data={"added": sorted(after - before), "removed": sorted(before - after),
                                     **({"asked_by": approved_from} if approved_from else {}), **(alone or {}),
                                     **(why or {})},
                               signed=({"member": mid, "added": sorted(after - before), "removed": sorted(before - after),
                                        "meaning": self._alone_meaning(f"I give {target['name']} these groups")}
                                       if alone else None))
+            self.left_groups(actor, mid, before - after, seq)
 
     def _held_through(self, mid: str, rel: str, roles: set) -> bool:
         """Whether the member would still hold ``rel`` on the organization holding exactly ``roles``: granted to them
@@ -9213,6 +9218,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         # refused for that, by ``_role_problems``)
                         problems.append(f"{label}: {m.get('name') or mid} is not a member of this "
                                         f"{self._scope_label(rt.id)}, so cannot be picked")
+                    elif m and self.reach(m).limit_kept_from({**rec, "resourceType": rt.id}):
+                        problems.append(f"{label}: {m.get('name') or mid} may not open it, so cannot be picked")
         if problems:
             raise Invalid(f"the {schema.mid_sentence(rt.label)} has problems", problems)
 
@@ -11056,7 +11063,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             # a person's own write is them acting on what a model changed (not a drag to a place, nor a comment in a file)
             if member.get("kind") == "person" and not acting.cause() and not placed and _commented is None:
                 self.records.person_acted(ref)
-            self._parts_follow_scope(rt, ref, before, rec)
+            others_open = self._parts_follow_scope(rt, ref, before, rec)
             if removed:  # in this transaction: what falls to the work engine, who released their open work
                 self._scope_members_changed(member, rec, removed)
             if rekey:  # before its version is written: [[WEB-12]] in other records' text then finds it by its old key
@@ -11081,6 +11088,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 ev = self.track.append(member, "record.transitioned", ref, cause=ev, run_id=run_id,
                                        data={"from": moved[0], "to": moved[1], **({"pulled_back": True} if rt.pulls_back(*moved) else {}),
                                              **({"comment": comment.strip()} if comment and comment.strip() else {})})
+            self.work_goes_back(member, others_open, cause=ev)
             if clashes:
                 ev = self._note_overbook(member, rt, ref, clashes, over, cause=ev, run_id=run_id)
             noted = self._note_owner_changed(member, rt, ref, before, rec, ev, run_id)
@@ -11141,20 +11149,23 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                    if s.startswith("member:")]
         return list(dict.fromkeys([*(x for x in was if x not in now), *holders]))
 
-    def _parts_follow_scope(self, rt: schema.RecordType, ref: str, before: dict, rec: dict) -> None:
+    def _parts_follow_scope(self, rt: schema.RecordType, ref: str, before: dict, rec: dict) -> set[str]:
         """A record that changed scope takes its parts with it, in the same transaction: a part's ``scope`` column is
-        its owner's, so each part (and each part of a part) is given the new one. So does one that comes under other limits."""
-        self._limits_follow(ref, before, rec)
-        plan = reachmod.plan_of(self)
+        its owner's, so each part (and each part of a part) is given the new one. So does one that comes under other limits. Returns
+        the records that others may open now, or fewer (``work_goes_back``, once the move is on the track)."""
+        moved, plan = self._limits_follow(ref, before, rec), reachmod.plan_of(self)
         if rt.id not in plan.scoped or rt.members:
-            return
+            return moved
         was, now = reachmod.scope_ref(self, before, plan), reachmod.scope_ref(self, rec, plan)
         if was == now:
-            return
+            return moved
         for below in self.owned_below(ref):  # whatever it owns, parts or not, to any depth
             self.db.records.update({"_id": below}, {"$set": {"scope": now}})
+            moved.add(below)
+        moved.add(ref)
         self.db.records.update({"view_in": ref}, {"$set": {"scope": now}}, many=True)   # and the views of a space
         self._deleted_follow_scope(was)
+        return moved
 
     def _rekeyed(self, rt: schema.RecordType, before: dict, after: dict) -> tuple[str, str, str | None, str] | None:
         """A record of a type keyed from a record (``key = { from = ... }``) that now points at another one is keyed
@@ -11266,12 +11277,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rank = self._rank_between(member, ref, target, above, below)[0] if above or below else self.last_under(rt, after)
         rec = self.records.place(rtype, rid, after, rank=rank)
         self._relink(rt, rec)
-        self._parts_follow_scope(rt, ref, before, rec)
+        others_open = self._parts_follow_scope(rt, ref, before, rec)
         data = {"from": kept_at(rt, before), "to": target, "field": rt.owner["field"], **({"rank": rank["at"]} if rank else {}), **(more or {})}
         if going is None:
-            self.track.append(member, "record.moved", ref, data=data)
+            seq = self.track.append(member, "record.moved", ref, data=data)
         else:
-            self._moved_over(member, going, target, data, agreed=agreed, keep_listed=keep_listed, locked_out=locked_out)
+            seq = self._moved_over(member, going, target, data, agreed=agreed, keep_listed=keep_listed, locked_out=locked_out)
+        self.work_goes_back(member, others_open, cause=seq)
 
     def _kept_in(self, rt, rec: dict, place: str) -> dict:
         """``rec`` as it is when it is kept in ``place``: it leaves what it sat under, whatever that was, and sits under the place if that is

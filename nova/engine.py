@@ -3669,7 +3669,7 @@ class Engine:
         where the scope it falls under lists its people (a project's members), they are one of them
         (``Reach.off_team``), whether or not that scope is limited for reading. The picker offers only such people,
         and one named by hand is refused."""
-        if not about or not self.hub.scoped_types():
+        if not about or not self.hub.anyone_kept_out():
             return True
         return not (kept_by_reach(self.hub, member, about) or self.hub.reach(member).off_team(about))
 
@@ -3694,8 +3694,8 @@ class Engine:
         if not holders or (s.agents_may and any(m["kind"] != "person" for m in holders)):
             return None
         people, barred, unreached = [m for m in holders if m["kind"] == "person"], [], []
-        if about and self.hub.scoped_types():
-            unreached = [{"id": m["id"], "name": m["name"], "word": visibility.scope_word(self.hub, m, about)}
+        if about and self.hub.anyone_kept_out():
+            unreached = [{"id": m["id"], "name": m["name"], "why": visibility.kept_words(self.hub, m, about)}
                          for m in people if not self.may_be_given(m, about)]
             gone = {u["id"] for u in unreached}
             people = [m for m in people if m["id"] not in gone]
@@ -3819,8 +3819,7 @@ class Engine:
                 continue
             gone = next((u for u in n.get("unreached") or [] if u["id"] == who), None)
             if gone:  # in the role, but out of the scope the work is about: not offered, and refused if typed
-                problems.append(f"“{n['title']}”: {gone['name']} is not a member of this {gone['word'] or 'scope'}, "
-                                f"so cannot be given this work")
+                problems.append(f"“{n['title']}”: {gone['name']} {gone['why']}, so cannot be given this work")
                 continue
             if who not in {m["id"] for m in n["people"]}:
                 named = (self.hub.db.members.get(who) or {}).get("name") or who  # people, not ids
@@ -4430,7 +4429,7 @@ class Engine:
                     assignee = None  # out of the scope the work is about: it waits for its role instead
         role = step.role
         persons_only = bool(step.persons_only) or not (step.role or shownmod.is_shown(run)) or self._signed_screen(run, step)
-        if run.get("record") and step.role and (self.hub.scoped_types() or self.hub.restrictions.of_subject(
+        if run.get("record") and step.role and (self.hub.anyone_kept_out() or self.hub.restrictions.of_subject(
                 self.hub.restrictions.subject_of_ref(run["record"]) or "")):
             role, people, assignee = self._directive_route(run, step, assignee)
             persons_only = persons_only or people
@@ -4791,29 +4790,53 @@ class Engine:
             out.append((m, why))
         return out or None
 
-    def _nobody_may_take(self, run: dict, step, item_id: str, cause: int) -> None:
-        """Work whose role is held, but by nobody who may take it (each holder is kept out by separation of duties),
-        never waits unseen: each policy owner on duty is told by name, with who is kept out and why, and
-        ``item.blocked`` goes on the track. Someone must give the role to another person."""
+    def could_take(self, member: dict, item: dict, reach=None) -> bool:
+        """Whether this member could take the work if nobody had it."""
+        return self.eligibility(member, {**item, "status": "open", "claimed_by": None, "assignee": None}, reach)[0]
+
+    def kept_from_all(self, item_id: str, kind: str, cause: int | None, reach) -> None:
+        """Who may open the record of this work, or change it (``kind``: ``limits.KINDS``), was limited. Where an agent takes it that is kept
+        out, it goes to people, as work made now does (``_directive_route``); and where everyone who takes it is kept out, it is raised, once.
+        ``reach(member)``: the Reach of each, made once for all the work that is asked about."""
+        item = self.item(item_id)
+        run, _, step = self.step_of(item)
+        if item["status"] == "open" and not item["assignee"] and step.role and item["role"] == step.role and not item["persons_only"]:
+            role, people, _ = self._directive_route(run, step, None)
+            if people:
+                self.hub.db.items.set(item_id, {"role": role, "persons_only": 1, "updated_at": utcnow()})
+                item = self.item(item_id)
+        if self.holder(item) or not item["role"]:
+            return
+        holders = self._item_holders(item)
+        why = "they may not open it" if kind == "see" else "they may not change it"
+        if holders and not any(self.could_take(m, item, reach(m)) for m in holders) and not self.hub.db.items.exists(
+                {"kind": "notice", "output.about": f"item:{item_id}", "status": {"$in": ["open", "claimed"]}}):
+            self._nobody_may_take(run, step, item_id, cause, [(m, why) for m in holders])
+
+    def _nobody_may_take(self, run: dict, step, item_id: str, cause: int | None, blocked: list[tuple[dict, str]] | None = None) -> None:
+        """Work whose role is held, but by nobody who may take it (each holder is kept out by separation of duties, or may not open what it
+        is about), never waits unseen: each policy owner on duty who may open it is told by name, with who is kept out and why, else
+        whoever is next (``alert``), and ``item.blocked`` goes on the track. Someone must give the role to another person."""
         if step.kind not in ("task", "gate"):
             return
         item = self.hub.db.items.get(item_id)
-        blocked = self.blocked_holders(_plain(item)) if item else None
+        blocked = blocked or (self.blocked_holders(_plain(item)) if item else None)
         if not blocked:
             return
         hub = self.hub
-        who = "; ".join(f"{m['name']} ({why})" for m, why in blocked)
+        who = "; ".join(f"{m['name']} ({'they may not open it' if kept_by_reach(hub, m, run.get('record')) else why})" for m, why in blocked)
         seq = hub.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "item.blocked",
                                f"item:{item_id}", run_id=run["id"], cause=cause,
                                data={"role": step.role, "kept_out": [{"member": m["id"], "why": why}
                                                                      for m, why in blocked]})
         text = (f"Nobody may take \u201c{step.title}\u201d ({item_id}): {'everyone in the ' + self.hub.role_name(step.role) if step.role else 'every person'} is "
                 f"kept out: {who}. {'Give the group to someone else.' if step.role else 'Someone else is needed to do it.'}")
-        owners = [m["id"] for m in hub.members("person") if m.get("status") == "active" and hub.is_policy_owner(m)]
+        sees = self._sees(run)
+        owners = [m["id"] for m in hub.members("person") if m.get("status") == "active" and hub.is_policy_owner(m) and sees(m["id"])]
         for mid in owners:
             self._notice(run, step, text, assignee=mid, cause=seq, priority="urgent", about=f"item:{item_id}")
         if not owners:
-            self.alert(run, step, text, role=step.escalate_to, cause=seq, priority="urgent")
+            self.alert(run, step, text, role=step.escalate_to, cause=seq, priority="urgent", about=f"item:{item_id}")
 
     def _notice(self, run: dict, step, text: str, *, role: str | None = None, assignee: str | None = None,
                 cause: int | None = None, priority: str | None = None, about: str | None = None,
@@ -4848,6 +4871,23 @@ class Engine:
         return [m["id"] for m in (self.hub.active_holders(role, persons_only=True) if role else [])
                 if m["id"] not in out]
 
+    def _sees(self, run: dict, about: str | None = None):
+        """Whether a member is shown a notice of this run: a notice about a record (the run's, or ``about``) is in the list of nobody who
+        may not open it, so it goes to somebody who may."""
+        hub, record = self.hub, run["record"] if "record" in run else (self.hub.db.runs.get(run["id"]) or {}).get("record")
+        refs = [r for r in dict.fromkeys((record, about)) if r and hub.record_type_for_reading(str(r).partition("/")[0])]
+        return lambda mid: not refs or not any(kept_by_reach(hub, hub.member(mid), r) for r in refs)
+
+    def _has_record(self, run: dict) -> str | None:
+        """Who has the record a run is about."""
+        ref = str((run if "record" in run else self.hub.db.runs.get(run["id"]) or {}).get("record") or "")
+        return self.hub.assignee_of(self.hub.records.read(*ref.split("/", 1))) if "/" in ref else None
+
+    def _on_duty(self, role: str | None) -> list[str]:
+        """Everyone a notice for ``role`` would come to, were it about nothing that is kept from anyone."""
+        owners = [m["id"] for m in self.hub.members("person") if m["status"] == "active" and self.hub.is_policy_owner(m)]
+        return list(dict.fromkeys([*self._staffed(role), *self._staffed(self.hub.organization.get("escalation_role")), *owners]))
+
     def alert(self, run: dict, step, text: str, *, role: str | None = None, assignee: str | None = None,
               cause: int | None = None, priority: str | None = None, about: str | None = None,
               besides: str | None = None, owners_too: bool = False, escalates: str | None = None) -> list[str]:
@@ -4856,18 +4896,19 @@ class Engine:
         nobody. ``besides`` (whoever is late with the work) is never the only one told: when they are the role's
         only holder on duty, each other person holding it is told by name, else the next in line is; when nobody
         else is on duty at all, they are told themselves (by name), and with nobody on duty the notice waits on the
-        role. ``escalates`` (an overdue item) keeps one notice row per item and recipient. ``about`` (a record's
+        role. Whoever may not open the record it is about is passed over (``_sees``): they would not be shown it. Where that leaves nobody,
+        it goes to whoever has the record. ``escalates`` (an overdue item) keeps one notice row per item and recipient. ``about`` (a record's
         reference) closes the notice once the work on that record is finished (``close_notices_about``)."""
-        hub = self.hub
+        hub, sees = self.hub, self._sees(run, about)
         out: list[str] = []
         late = _besides(besides)
         notice = functools.partial(self._notice, escalates=escalates)
         if assignee and assignee not in late:
             m = hub.db.members.find_one({"_id": assignee}, fields=["status", "kind"])
-            if m and m["status"] == "active" and m["kind"] == "person":
+            if m and m["status"] == "active" and m["kind"] == "person" and sees(assignee):
                 return [notice(run, step, text, assignee=assignee, cause=cause, priority=priority, about=about)]
         for r in (role, hub.organization.get("escalation_role")):
-            others = self._staffed(r, besides)
+            others = [m for m in self._staffed(r, besides) if sees(m)]
             if not others:
                 continue
             if late & set(self._holders(r)):  # the late one holds it too: tell the others by name
@@ -4880,7 +4921,7 @@ class Engine:
         if out and not owners_too:
             return out
         owners = [m for m in hub.members("person") if m["status"] == "active" and hub.is_policy_owner(m)
-                  and m["id"] not in late]
+                  and m["id"] not in late and sees(m["id"])]
         named = {r.get("assignee") for r in hub.db.items.find({"_id": {"$in": sorted(told)}}, fields=["assignee"])
                  } if told else set()
         out = out + [notice(run, step, text, assignee=m["id"], cause=cause, priority=priority, about=about)
@@ -4889,7 +4930,10 @@ class Engine:
             return out
         # nobody else on duty: the late themselves, by name, rather than nobody; with no one on duty at all, the
         # notice waits on the role for whoever comes on duty first
-        here = [m for m in sorted(late) if self._active_person(m)]
+        here = [m for m in sorted(late) if self._active_person(m) and sees(m)]
+        has = self._has_record(run)
+        if not here and has and sees(has) and not all(map(sees, self._on_duty(role))):
+            here = [has]   # somebody is on duty, and none of them may open it
         if here:
             return [notice(run, step, text, assignee=m, cause=cause, priority=priority, about=about) for m in here]
         waits_on = role or hub.organization.get("escalation_role")
@@ -5148,9 +5192,10 @@ class Engine:
         if out_of_reach:
             # work about a record under a scope the member is not in: no exception for whom it is assigned to (a
             # member removed from the scope does not keep reading its records through work they were given)
-            word = visibility.scope_word(hub, member, run["record"], reach) or "scope"
-            yield (f"{member['name']} is not a member of this {word}" if is_agent
-                   else f"you are not a member of this {word}")
+            yield f"{member['name'] if is_agent else 'you'} {visibility.kept_words(hub, member, run['record'], reach, you=not is_agent)}"
+        elif run["record"] and reach.change_kept_from(run["record"]) and hub.work_changes(hub.records.read(*run["record"].split("/", 1)) or {"resourceType": ""}, wf, step):
+            # its work is to change the record, and somebody limited who may (``nova/limits.py``); any other work about it is theirs
+            yield f"{member['name'] if is_agent else 'you'} may not change what it is about: who may is limited to some people"
         if (not is_agent and run["record"] and not out_of_reach
                 and hub.kept_from(member, run["record"], reaching=True, reach=reach)):
             # the work shows the file's content: a member a directive keeps from it takes it only in an emergency
@@ -5311,7 +5356,8 @@ class Engine:
         a role they do not hold (one person's own work, ``assign_to`` with no role, above all) is not theirs to see
         here, taken or not. Escalated work reaches whom it was escalated to by its notice.
         Work about a record out of their reach is not listed (a list says nothing of what it hides), unless it is
-        theirs, assigned or claimed: that is listed, with the reason they may not take it. ``titles=False``: the rows
+        theirs, assigned or claimed: that is listed, with the reason they may not take it, but for a record that a limit keeps from them,
+        which isn't there for them at all (``nova/limits.py``). ``titles=False``: the rows
         say no ``run_title`` (a title costs the reads of its record: a caller that counts, or draws other words, leaves it
         out)."""
         rows = self._open_items()
@@ -5340,7 +5386,8 @@ class Engine:
                 continue  # work no group holds (everyone takes it), given to one person (their own reading): listed to them alone
             run = self.run(item["run_id"])
             if run["record"] and kept_by_reach(self.hub, member, run["record"], reach) and not (
-                    item["kind"] in ("task", "gate") and member["id"] in (item["assignee"], item.get("claimed_by"))):
+                    item["kind"] in ("task", "gate") and member["id"] in (item["assignee"], item.get("claimed_by"))
+                    and not reach.limit_kept_from(run["record"])):
                 continue  # about a record out of reach: not listed, but for work of theirs it holds them off from
             ok, why = self.eligibility(member, item, reach)
             if ok or include_ineligible:
@@ -6207,12 +6254,15 @@ class Engine:
         return released
 
     def _pass_on(self, row: dict, actor: dict, why: str, to: str | None = None) -> None:
-        """A notice or approval for someone who cannot act on it now goes to ``to``, or else to whoever covers."""
-        hub = self.hub
+        """A notice or approval for someone who cannot act on it now goes to ``to``, or else to whoever covers: of those who may open the
+        record it is about, where anyone may, else to whoever has the record."""
+        hub, sees = self.hub, self._sees(self.run(row["run_id"]))
         if to is None:
-            staffed = next((r for r in (hub.organization.get("escalation_role"),) if self._staffed(r)), None)
+            staffed = next((r for r in (hub.organization.get("escalation_role"),) if any(map(sees, self._staffed(r)))), None)
             owners = [m["id"] for m in hub.members("person") if m["status"] == "active" and hub.is_policy_owner(m)]
-            role, to = (staffed, None) if staffed else (None, owners[0] if owners else None)
+            to = next((m for m in (*owners, self._has_record(self.run(row["run_id"]))) if m and self._active_person(m) and sees(m)),
+                      owners[0] if owners else None)
+            role, to = (staffed, None) if staffed else (None, to)
         else:
             role = None
         hub.db.items.set(row["id"], {"assignee": to, "role": role, "note": why, "updated_at": utcnow()})
@@ -6256,7 +6306,7 @@ class Engine:
         from the run as it is now (``{{record.documents}}``): what the record holds starts the answer (ticked in its
         form), and is the answer where none is given for it."""
         fields = self._answer_fields(step, run)
-        if run is not None and run.get("record") and self.hub.scoped_types():  # who may be named for work about it
+        if run is not None and run.get("record") and self.hub.anyone_kept_out():  # who may be named for work about it
             fields = [{**f, "_about": run["record"]} if f.get("type") == "member" else f for f in fields]
         if run is not None and not step.fields_from and any(self._read_default(f) for f in fields):
             # (a default the run or a provider holds is a value, never a placeholder to read)
@@ -7503,8 +7553,7 @@ class Engine:
                         else values[f["name"]]) if about and f["type"] == "member" else []:
                 m = hub.db.members.get(str(who).removeprefix("member:")) if who else None
                 if m and not self.may_be_given(m, about):
-                    word = visibility.scope_word(hub, m, about)
-                    out.append(f"{f['label']}: {m['name']} is not a member of this {word or 'scope'}, so cannot be picked")
+                    out.append(f"{f['label']}: {m['name']} {visibility.kept_words(hub, m, about)}, so cannot be picked")
             named = values.get(f["name"]) if f["type"] == "member" and not f.get("agents") else None
             m = hub.db.members.get(str(named).removeprefix("member:")) if named else None
             if m and m.get("kind", "person") != "person":
@@ -8279,7 +8328,7 @@ class Engine:
                     # a pool nobody took: each holder of the escalation role is named, though they are in the pool
                     # (the director is a manager); when that tells no one outside the pool, the organization's
                     # escalation role hears too, so it is never only those it already waits on
-                    named = self._staffed(step.escalate_to)
+                    named = [m for m in self._staffed(step.escalate_to) if self._sees(run)(m)]
                     for m in named:
                         self._notice(run, step, text, assignee=m, priority=item.get("priority"), **once)
                     chasers = self._staffed(hub.organization.get("escalation_role"), pool)

@@ -17,7 +17,7 @@ from .. import hooks, markup
 from .. import pack as packmod
 from .. import module_package
 from .. import export as exportmod
-from .. import defaults, drawings, keep, keylinks, listing, permission_lines, pictures, places, schema, specifications, visibility
+from .. import defaults, drawings, keep, keylinks, limits, listing, permission_lines, pictures, places, schema, specifications, visibility
 from .. import screens as screensmod
 from .. import query as querymod, query_help
 from ..setup_space import SETUP_REF, SETUP_TYPE, is_setup_type
@@ -1579,6 +1579,8 @@ class RecordPages:
             if team := self.hub.scope_to_name_in(rt, rec):  # the people its scope lists are those it may name
                 # a stamp field (who raised it) is not given work, so no team limits it: only who reaches the scope
                 spec["_reach_of" if f.get("form_default") == "me" else "_team_of"] = team
+            if limits.in_use(self.hub):
+                spec["_opens"] = rec
         if f["type"] == "table":
             return self._table_grid(self.picture_places(f, rec, me), vals[0] if vals else [], me)
         people = f["type"] == "list" and bool(f.get("people"))  # people and groups, by id: picked by name

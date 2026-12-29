@@ -274,7 +274,7 @@ def test_where_a_scope_lists_its_people_the_picker_offers_only_them_though_anyon
         assert {m["id"] for m in n["people"]} == who, (ref, n["people"])
     run = hub.engine.run(hub.engine.start(amara, "job-flow", record=f"Job/{jg['id']}")["id"])
     n = hub.engine.assignable("job-flow", "Job", step, run=run)
-    assert [u["id"] for u in n["unreached"]] == ["liam"] and n["unreached"][0]["word"] == "team"
+    assert [u["id"] for u in n["unreached"]] == ["liam"] and n["unreached"][0]["why"] == "is not a member of this team"
     item = hub.engine.item(item_for(hub, run, "plan"))
     with pytest.raises(Invalid, match="Liam Fraser is not a member of this team, so cannot be given this work"):
         hub.engine.complete(amara, item["id"], {"note": "x"}, assign={"job-flow/do": "liam"})

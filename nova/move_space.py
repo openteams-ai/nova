@@ -551,6 +551,8 @@ class MoveSpaceMixin:
                     give[iid] = to
         for (who, why), ids in away.items():
             self.engine.release_claims_of(who, member, why, only=lambda row, ids=ids: row["id"] in ids, notices=False, give=give)
+            for iid in sorted(ids):
+                self.engine.close_hand_notices(member, cause, item_id=iid)
 
     def _work_by_its_lists(self, mv: Moving, refs: list[str]) -> set[str]:
         """Where other lists hold in the new space (its permission specification), the open work on ``refs`` waits for the groups that do it
@@ -574,8 +576,9 @@ class MoveSpaceMixin:
     # ------------------------------------------------------------------ who is told
     def _tell_of_move(self, member: dict, mv: Moving, had: dict, was_with: dict, told: set[str], cause: int) -> None:
         """Whoever had a record that is not finished, or work on one, and whoever has it now, is told of the move once, where it changed
-        something for them. One who cannot open it any more is told no more than that: not where it is."""
-        now, rows = self._hands([g.ref for g in mv.going]), {}
+        something for them. One who cannot open it any more is told no more than that: not where it is. And one whom a limit keeps from it
+        there is told nothing (``nova/limits.py``)."""
+        now, rows, reach = self._hands([g.ref for g in mv.going]), {}, {}
         for g in mv.going:
             if g.aside or g.settled:
                 continue
@@ -585,7 +588,9 @@ class MoveSpaceMixin:
                 if who == member.get("id") or (self.db.members.get(who) or {}).get("kind") != "person":
                     continue
                 if not self.following.may_read(self.member(who), g.ref):
-                    rows.setdefault(who, {}).setdefault("lost", []).append(g)
+                    of = reach.get(who) or reach.setdefault(who, self.reach(self.member(who)))
+                    if not of.limit_kept_from(g.ref):
+                        rows.setdefault(who, {}).setdefault("lost", []).append(g)
                 elif who in after and who not in before:
                     rows.setdefault(who, {}).setdefault("new", []).append(g)
                 elif g.how and (who in after or who in told):

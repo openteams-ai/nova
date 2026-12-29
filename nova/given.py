@@ -141,9 +141,9 @@ class Given:
         hub.track.append(actor, "given.told", ref, cause=cause, data={"told": [now]})
         return [now]
 
-    def passed_on(self, actor: dict, name: str, went: dict[str, str], cause: int | None) -> None:
-        """``name`` was switched off, and the records ``went`` ({ref: who has it now}) with whoever has what is above each: those
-        people are told how many are theirs now, once each, whoever did it aside."""
+    def passed_on(self, actor: dict, name: str, went: dict[str, str], cause: int | None, *, limited: bool = False) -> None:
+        """``name`` was switched off (``limited``: may not open them any more), and the records ``went`` ({ref: who has it now}) with whoever
+        has what is above each: those people are told how many are theirs now, once each, whoever did it aside."""
         hub, theirs = self.hub, {}
         for rec in hub.records.read_many(went).values():
             ref = f"{rec['resourceType']}/{rec['id']}"
@@ -152,9 +152,10 @@ class Given:
         for mid, recs in sorted(theirs.items()):
             n = len(recs) - len(hub.finished(recs))
             if n and mid != actor.get("id"):
-                it = "record" if n == 1 else "records"
-                self._tell(actor, mid, cause, f"{n} open {it} of {name}'s {'is' if n == 1 else 'are'} yours now.",
-                           {"summary": f"{name} was switched off. You have what is above {'it' if n == 1 else 'them'}, so {'it is' if n == 1 else 'they are'} in Your work."})
+                it, them, they = ("record", "it", "it is") if n == 1 else ("records", "them", "they are")
+                why = f"{name} may not open {them} any more, so {they} in Your work." if limited else \
+                    f"{name} was switched off. You have what is above {them}, so {they} in Your work."
+                self._tell(actor, mid, cause, f"{n} open {it} of {name}'s {'is' if n == 1 else 'are'} yours now.", {"summary": why})
 
     def _giver(self, actor: dict, cause: int | None) -> dict | None:
         """Who gave the record: whoever wrote it, or, when an automation did, the member whose act set it going; None when none

@@ -47,6 +47,7 @@ def people_offered(hub, f: dict, current=None) -> list[dict]:
     ``_team_of``: the scope record a record's own field falls under, when it lists its members or is limited
     (``Hub.scope_to_name_in``): only those it may name are offered, whoever is named now kept and shown;
     ``_reach_of``: the same for a field that stamps who raised the record, bound by who reaches the scope alone.
+    ``_opens``: the record a field is of, where anything here is limited: only those who may open it are offered.
     ``_preview``: a type's preview (``type_preview.py``) offers nobody."""
     if f.get("_preview"):
         return []
@@ -63,6 +64,8 @@ def people_offered(hub, f: dict, current=None) -> list[dict]:
         out = [m for m in out if hub.may_be_named_in(m, f["_team_of"])]
     if f.get("_reach_of"):  # a stamp field (who raised it): not the team, but those who reach the scope
         out = [m for m in out if hub.reach(m).reaches(f["_reach_of"])]
+    if f.get("_opens"):  # a field of a record that may be limited: only who may open it (``nova/limits.py``)
+        out = [m for m in out if not hub.reach(m).limit_kept_from(f["_opens"])]
     have = {m["id"] for m in out}
     for v in current if isinstance(current, list) else [current]:
         mid = v.removeprefix("member:") if isinstance(v, str) and v else None

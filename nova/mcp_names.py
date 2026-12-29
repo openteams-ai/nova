@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-from . import acting, agent_screens, naming, schema
+from . import acting, agent_screens, limits, naming, schema
 from .hub import Invalid, NotFound
 
 RECORD = {"type": "string", "maxLength": 300, "pattern": r"\S"}
@@ -161,7 +161,8 @@ class Names:
             raise NotFound(f"there is no {scope}")
 
         def bound(f):
-            return {**f, **({"_reach_of" if f.get("form_default") == "me" else "_team_of": scope} if scope else {})}
+            return {**f, **({"_reach_of" if f.get("form_default") == "me" else "_team_of": scope} if scope else {}),
+                    **({"_opens": {**rec, "resourceType": rt.id}} if limits.in_use(self.hub) else {})}
         for f in people:
             now = [x for v in schema.get(before or {}, f["path"]) for x in (v if isinstance(v, list) else [v])]
             if f["type"] == "member":

@@ -95,8 +95,7 @@ def open_to(hub, mid: str | None, groups: set[str]) -> frozenset[str]:
     named = [*([{"limits.see.people": mid}] if mid else []), *([{"limits.see.groups": {"$in": sorted(groups)}}] if groups else [])]
     on = {r["_id"]: r.get("limit_above") or [] for r in hub.db.records.find({"$or": named}, fields=["limit_above"])} if named else {}
     mine = {ref for ref, over in on.items() if all(x in on for x in over)}
-    several = hub.db.records.distinct("limit", {"limit": {"$gte": SEVERAL, "$lt": chr(ord(SEVERAL) + 1)}})
-    return frozenset({*mine, *(m for m in several if mine.issuperset(refs_in(m)))})
+    return frozenset({*mine, *(m for m in several_marks(hub) if mine.issuperset(refs_in(m)))})
 
 
 def refs_in(mark: str) -> list[str]:
@@ -194,7 +193,12 @@ def of_new(hub, rec: dict) -> dict:
 
 
 def _fields(hub) -> list[str]:
-    return ["data.resourceType", *COLUMNS, *sorted({f"data.{p.split('.')[0]}" for paths in _paths(hub).values() for p in paths})]
+    return [*COLUMNS, *where_kept(hub)]
+
+
+def where_kept(hub) -> list[str]:
+    """What to read of a row to know which record it is and what it is kept under."""
+    return ["data.resourceType", "data.id", *sorted({f"data.{p.split('.')[0]}" for paths in _paths(hub).values() for p in paths})]
 
 
 def _write(hub, rows: list[dict], over: _Over) -> int:
@@ -211,19 +215,66 @@ def _write(hub, rows: list[dict], over: _Over) -> int:
     return sum(map(len, todo.values()))
 
 
-def mark(hub, refs: Iterable[str], *, moved: bool = False) -> None:
+def mark(hub, refs: Iterable[str], *, moved: bool = False) -> set[str]:
     """Mark these records and everything under them anew, at every level, what was deleted too. ``moved``: they were put elsewhere, so nothing
-    under one is marked otherwise where its own mark stays."""
+    under one is marked otherwise where its own mark stays. Returns the records it went over: who may open them may be somebody else now."""
     over, fields = _Over(hub), _fields(hub)
     layer = hub.db.records.find({"_id": {"$in": sorted(refs)}}, fields=fields)
     if moved:
         layer = [r for r in layer if over.columns(r) != {k: r[k] for k in ("limit", "limit_above") if r.get(k)}]
+    seen = set()
+    for rows in _down(hub, layer, fields):
+        _write(hub, rows, over)
+        seen |= {r["_id"] for r in rows}
+    return seen
+
+
+def _down(hub, layer: list[dict], fields: list[str]) -> Iterator[list[dict]]:
+    """The rows of these records, then of what is directly under them, and so on down, each once, what was deleted too."""
     deleted = hub.db.records.find({"data.meta.deleted.at": {"$exists": True}}, fields=fields) if layer else []   # (the index of links has none of them)
     seen = {r["_id"] for r in layer}
     while layer:
-        _write(hub, layer, over)
+        yield layer
         layer = [r for r in _directly_under(hub, [r["_id"] for r in layer], deleted, fields) if r["_id"] not in seen]
         seen |= {r["_id"] for r in layer}
+
+
+def covered(hub, refs: Iterable[str]) -> dict:
+    """The rows that the limits on seeing on these records hold for, those and everything under them, as a filter: found by their marks."""
+    refs = sorted(refs)
+    on = {*refs, *(r["_id"] for some in in_thousands(refs) for r in hub.db.records.find({"limit_above": {"$in": some}}, fields=["_id"]))}
+    return {"limit": {"$in": sorted({*on, *(m for m in several_marks(hub) if on.intersection(refs_in(m)))})}}
+
+
+def several_marks(hub) -> list[str]:
+    """The marks in use that name several limits."""
+    return hub.db.records.distinct("limit", {"limit": {"$gte": SEVERAL, "$lt": chr(ord(SEVERAL) + 1)}})
+
+
+def kept_within(hub, ref: str) -> Callable[[str], bool]:
+    """Whether a record is ``ref``, or kept under it at any level: read upward from the record, what is above it once for all that are asked."""
+    known = {ref: True}
+
+    def within(other: str) -> bool:
+        if other not in known:
+            known[other] = False   # (a record that is its own owner's owner)
+            row = _row(hub, other)
+            known[other] = bool(row) and any(within(up) for up in kept_under(hub, row["data"]))
+        return known[other]
+    return within
+
+
+def uppermost_first(hub, refs: Iterable[str]) -> list[str]:
+    """These records, each after those of them it is kept under."""
+    deep: dict[str, int] = {}
+
+    def depth(ref: str) -> int:
+        if ref not in deep:
+            deep[ref] = 0
+            row = _row(hub, ref)
+            deep[ref] = 1 + max(map(depth, kept_under(hub, row["data"]) if row else ()), default=0)
+        return deep[ref]
+    return sorted(refs, key=lambda ref: (depth(ref), ref))
 
 
 def _directly_under(hub, refs: list[str], deleted: list[dict], fields: list[str]) -> list[dict]:
@@ -236,13 +287,14 @@ def _directly_under(hub, refs: list[str], deleted: list[dict], fields: list[str]
         some = {"$in": every[i:i + 1000]}
         found = {r["from_ref"] for r in hub.db.links.find({"to_ref": some, "hand": {"$ne": True}}, fields=["from_ref"])}
         found |= {r["_id"] for r in hub.db.records.find({"view_in": some}, fields=["_id"])}
-        for ref_group in _in_thousands(sorted(found - out.keys())):
+        for ref_group in in_thousands(sorted(found - out.keys())):
             out.update({r["_id"]: r for r in hub.db.records.find({"_id": {"$in": ref_group}}, fields=fields)})
     out.update({r["_id"]: r for r in deleted})
     return [r for r in out.values() if names.intersection(named_above(hub, r["data"]))]   # (what it says now, not what a link remembers)
 
 
-def _in_thousands(refs: list[str]) -> Iterator[list[str]]:
+def in_thousands(refs: list[str]) -> Iterator[list[str]]:
+    """A long list of records for the database to look among, some at a time."""
     for i in range(0, len(refs), 1000):
         yield refs[i:i + 1000]
 
@@ -336,11 +388,14 @@ class LimitsMixin:
                 raise NotFound(f"there is no {ref}")
             was = (row.get("limits") or {}).get(kind)
             now = {"people": people, "groups": groups, "by": actor["id"], "at": stamped(), "why": _why(why)}
+            lost = self._ids_on(was) - self._ids_on(now) if was else None   # (None: anybody who was let in till now)
             self.db.records.update({"_id": ref}, {"$set": {f"limits.{kind}": now}})
             if kind == SEE and not was:
                 mark(self, [ref])
-            self.track.append(actor, "limit.changed" if was else "limit.set", ref, cause=cause, data={
+            seq = self.track.append(actor, "limit.changed" if was else "limit.set", ref, cause=cause, data={
                 "kind": kind, **_who(now), **({"was": _who(was)} if was else {}), "why": now["why"]})
+            if lost is None or lost:
+                self.work_goes_back(actor, covered(self, [ref]) if kind == SEE else {ref}, kind=kind, only=lost, cause=seq)
         return _limit(ref, kind, now)
 
     def never_limited(self, rt) -> bool:
@@ -410,13 +465,17 @@ class LimitsMixin:
             return ["Nobody on it can sign in."]
         return [] if member["id"] in on else [f"You are not on it yourself: you would no longer {'open' if kind == SEE else 'change'} it."]
 
-    def _can_sign_in(self, limit: dict) -> set[str]:
-        """The people on a limit, by name or by a group, who can sign in."""
-        gone = self.undefined_role_ids()
-        ids = set(limit["people"])
+    def _ids_on(self, limit: dict) -> set[str]:
+        """The ids of everyone on a limit, by name or by a group."""
+        gone, ids = self.undefined_role_ids(), set(limit["people"])
         for g in limit["groups"]:
             if g not in gone:
                 ids |= {sub.removeprefix("member:") for (_, _, sub) in self.authz.read(obj=f"group:{g}", relation="member") if sub.startswith("member:")}
+        return ids
+
+    def _can_sign_in(self, limit: dict) -> set[str]:
+        """The people on a limit, by name or by a group, who can sign in."""
+        ids = self._ids_on(limit)
         return {m["id"] for m in self.db.members.find({"_id": {"$in": sorted(ids)}, "kind": "person", "status": "active"}, fields=["id"])} if ids else set()
 
     def anyone_kept_out(self) -> bool:
@@ -450,9 +509,12 @@ class LimitsMixin:
         return {ref: on.get(ref, "") for ref in refs}
 
     def newly_kept_out(self, member: dict, ref: str, kind: str, people=(), groups=()) -> dict:
-        """What the panel says before it saves: ``{"loses": [names], "gains": [names], "work": [titles]}``, who can see (or change) the
-        record now and no longer would, who newly would, and the open work about it, or about what is under it, that somebody who is
-        kept out has. For who may limit it alone; titles of what the member may read. With nobody named, for lifting the limit."""
+        """What the panel says before it saves: ``{"loses": [names], "gains": [names], "work": [titles], "nobody": [titles], "records": [keys]}``.
+        ``loses`` and ``gains``: who can see (or change) the record now and no longer would, and who newly would. The rest is of what is under
+        way about it or about what is under it (``Hub.work_newly_kept``): the open work of somebody who is kept out, which goes back to its
+        group; the open work that nobody who takes it could do any more; and the other unfinished records that somebody who is kept out has,
+        which go to whoever has what is above them. For who may limit it alone, and only what they may read. With nobody named, for lifting
+        the limit."""
         ref, _ = self._to_limit(member, ref, kind, None)
         new = dict(zip(("people", "groups"), _cleaned(people, groups)))
         act, rule = ("view", "limit") if kind == SEE else ("edit", "limit on changing")
@@ -465,7 +527,8 @@ class LimitsMixin:
             then = rest and (not (new["people"] or new["groups"]) or self.reach(m).is_on(new))
             if now != then:
                 (loses if now else gains).append(m["name"])
-        return {"loses": sorted(loses), "gains": sorted(gains), "work": []}
+        return {"loses": sorted(loses), "gains": sorted(gains),
+                **self.work_newly_kept(member, ref, kind, new if new["people"] or new["groups"] else None)}
 
     # ------------------------------------------------------------------ nobody left on one (the organization's owner)
     def stuck_limits(self, member: dict) -> list[Stuck]:
@@ -515,22 +578,22 @@ class LimitsMixin:
         return tuple(sorted(m.get("name") or m["_id"] for m in self.db.members.find({"_id": {"$in": sorted(ids)}}, fields=["name"])))
 
     # ------------------------------------------------------------------ kept as the records are
-    def _limits_follow(self, ref: str, before: dict, rec: dict) -> None:
+    def _limits_follow(self, ref: str, before: dict, rec: dict) -> set[str]:
         """A record is kept elsewhere: it leaves the limits above where it was and comes under those above where it is, with all that is under
-        it. Its own stay. In the transaction that moves it."""
-        if named_above(self, before) != named_above(self, rec) and in_use(self):
-            mark(self, [ref], moved=True)
+        it. Its own stay. In the transaction that moves it. Returns what is marked anew (:func:`mark`)."""
+        return mark(self, [ref], moved=True) if named_above(self, before) != named_above(self, rec) and in_use(self) else set()
 
-    def _limits_carried(self, old: str, was: dict, new: str) -> None:
+    def _limits_carried(self, old: str, was: dict, new: str) -> set[str]:
         """A record became another one (``convert_record``): its limits are the new one's, where that has none of the kind, and what was marked
-        by the old ref is marked by the new one."""
+        by the old ref is marked by the new one. Returns what is marked anew (:func:`mark`)."""
         mine = {k: v for k, v in (was.get("limits") or {}).items() if v}
         have = (self.db.records.get(new) or {}).get("limits") or {}
         if mine:
             self.db.records.set(new, {"limits": {**mine, **have}})
         if mine or in_use(self):
             renamed(self, {old: new})
-            mark(self, [new])
+            return mark(self, [new])
+        return set()
 
     def _limits_ready(self) -> None:
         """Every row says of the limits above it what the types in force make of where it is kept: worked out anew once they say otherwise."""

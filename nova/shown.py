@@ -183,9 +183,10 @@ def skill_of(run: dict | None) -> str | None:
     return str(said(run).get("skill") or "") or None if is_shown(run) else None
 
 
-def person(engine, run: dict) -> str | None:
-    """Whose work a shown screen is when the agent asked passes it up: the person it would have gone to."""
-    who = _first_person(engine.hub, said(run).get("people") or [], str(run.get("record") or ""), str(said(run).get("screen") or ""))
+def person(engine, run: dict, *first: str | None) -> str | None:
+    """Whose work a shown screen is when the agent asked passes it up, or the person asked may no longer open the record: the person it would
+    have gone to, or one of ``first``."""
+    who = _first_person(engine.hub, [*first, *(said(run).get("people") or [])], str(run.get("record") or ""), str(said(run).get("screen") or ""))
     return who and who["id"]
 
 
