@@ -291,16 +291,24 @@ class ViewRecordsMixin:
         """The views of one space that the member sees, in the order of its tabs: the three every space has (``defaults.space_views``, or
         what the space has in their place), then its own, but for one of pictures alone none of which they may open, and one with a limit they
         aren't on. None where they may not open the space."""
-        if not self.view_type() or not self._may_open_space(member, space):
-            return []
-        rows = self.db.records.find({"view_in": space, "data.meta.deleted": None}, fields=["data"])
-        found = [self._def_of_row("view", self._view_row_of(rec)) for r in rows if (rec := self._view_in_force(r["data"]))]
-        found = [v for v in found if not viewmod.shows_nothing(self, member, v)]
-        found.sort(key=lambda v: (v.tab is None, v.tab or 0, v.title.casefold(), v.id))
-        own = {v.id: v for v in found}
-        kept = {*own} - {v.id for v in self.views_open_to(member, found)}   # (one in the place of the first three is kept too: nothing stands in for it)
-        first = [own.pop(v.id, v) for v in defaults.space_views(self, space)]
-        return [v for v in (*first, *own.values()) if v.id not in kept and not viewmod.shows_nothing(self, member, v)]
+        return self.views_of_spaces(member, [space]).get(space, [])
+
+    def views_of_spaces(self, member: dict, spaces) -> dict[str, list[viewmod.View]]:
+        """:meth:`views_of_space` of several spaces at once, by the space, their views read in one query: what the left panel asks. A space the member may
+        not open is not among them."""
+        spaces = [s for s in dict.fromkeys(spaces) if self._may_open_space(member, s)] if self.view_type() else []
+        found: dict[str, list[viewmod.View]] = {s: [] for s in spaces}
+        for r in self.db.records.find({"view_in": {"$in": spaces}, "data.meta.deleted": None}, fields=["data", "view_in"]) if spaces else ():
+            if (rec := self._view_in_force(r["data"])) and not viewmod.shows_nothing(self, member, v := self._def_of_row("view", self._view_row_of(rec))):
+                found[r["view_in"]].append(v)
+        open_to = {v.id for v in self.views_open_to(member, [v for vs in found.values() for v in vs])}
+        for space, vs in found.items():
+            vs.sort(key=lambda v: (v.tab is None, v.tab or 0, v.title.casefold(), v.id))
+            own = {v.id: v for v in vs}
+            kept = {*own} - open_to   # (one in the place of the first three is kept too: nothing stands in for it)
+            first = [own.pop(v.id, v) for v in defaults.space_views(self, space)]
+            found[space] = [v for v in (*first, *own.values()) if v.id not in kept and not viewmod.shows_nothing(self, member, v)]
+        return found
 
     def fields_gone(self, before: dict) -> dict[str, list[dict]]:
         """The fields each type had in ``before`` (record types as they were, by id) and has not now, by type; no type that lost none."""

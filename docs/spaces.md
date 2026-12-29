@@ -157,9 +157,9 @@ A screen specification has a table, **Left panel**: a row for each section, from
 |---|---|
 | **Its views** | the space's views, but for those with a line of their own |
 | **One view** | the view of that name, on a line of its own; a space with no view of that name has no such line |
-| **One type of record** | one line for the records of that type, which opens their list, or the view of that name in the space |
+| **One type of record** | one line for the records of that type: it leads to their list in the space, or to the view of that name, and opens to the records, each over those under it (a task over its own) |
 | **Every other type of record** | a line for each other type of record the space offers, once there is something of it that the reader may open |
-| **Its outline** | the records that hold others, under one another as they are kept: folders and their documents, a task and those under it, as deep as they go; not those of a type with a line of its own |
+| **Its outline** | the records that hold records of other types, with what is kept in them, under one another as deep as they go: folders and their documents; not those of a type with a line of its own |
 | **A heading** | its words over the rows that come after it, down to the next heading |
 
 - **Standard** has the views, then the outline and a line for each other type of record. A specification whose table is empty has it as Standard

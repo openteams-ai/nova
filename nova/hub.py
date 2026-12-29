@@ -77,6 +77,7 @@ from .journey import JourneyMixin
 from .order import OrderMixin
 from .org_key import OrgKeyMixin
 from .owners import OwnersMixin, Package
+from .panel import PanelMixin
 from .sign_in_groups import SignInGroupsMixin
 from .tapas_people import TapasMixin
 from .handover import HandOverMixin
@@ -413,7 +414,7 @@ class _OutsideCalls:
                     self.actor, "outside.called", f"outside:{self.service_id}", data=data))
 
 
-class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin, OrderMixin,
+class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin, OrderMixin, PanelMixin,
           RetypeMixin, HandOverMixin, TypeHandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, ViewRecordsMixin, ViewFilesMixin, AccessEditMixin, SpaceChoiceMixin,
           DeletionMixin, MoveSpaceMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, PullBackMixin, AssigneesMixin, AgentDraftsMixin, ReportersMixin, UnderMixin, SpaceListsMixin, ShippedRecordsMixin, WhyMixin,
           upgrades.UpgradesMixin, PackageHistoryMixin, SetupSpaceMixin, DefinitionRecordsMixin, DefinitionDraftsMixin, BackToDefaultMixin, WhereUsedMixin,

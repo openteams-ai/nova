@@ -4,10 +4,11 @@ space that uses it. A list of sections, top to bottom, each a row of the specifi
 * ``views``: the space's views, but for those that have a line of their own.
 * ``view``: the view called ``view``, on a line of its own. A specification serves many spaces, so it names a view as people do, by its
   title; a space with no view of that name has no such line.
-* ``kind``: the records of one ``type``, as one line that opens their list, or the view of the space called ``view``.
+* ``kind``: the records of one ``type``, as one line that leads to their list in the space, or to the view called ``view``, and opens to them,
+  each over those kept under it (a task over its own).
 * ``kinds``: a line for each other type of record the space offers, once the reader may open something of it.
-* ``outline``: the records that hold others, under one another as they are kept (a folder and its documents, a task and those under it), as
-  deep as they go. Not those of a type that has a line of its own.
+* ``outline``: the records that hold records of other types, with what is kept in them (folders and their documents), as deep as they go. Not
+  those of a type that has a line of its own.
 * ``heading``: the words ``text`` over the sections that come after it, down to the next heading. With nothing under it, it is not drawn.
 * ``page``: a page of Nova's own by its name (``page``). Only a structure that Nova gives has one.
 

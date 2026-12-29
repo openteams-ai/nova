@@ -1,0 +1,381 @@
+"""What the left panel lists (#754): the spaces a person may open and, inside each that is open, its views and its records in the order its
+structure prescribes (``nova/space_panel.py``). It reads; ``nova/web/panel.py`` draws. Mixed into Hub.
+
+* **It costs the same however much there is.** The spaces are the first ``SPACES`` by name, with those the person pinned, has open or is in.
+  Only what is open is read, for all of it in one question to the database, which gives the first ``ROWS`` under each place; of the rest,
+  only that there is more. What is inside a closed one is fetched as it is opened (:meth:`PanelMixin.panel_part`).
+* **It asks what the lists ask** (``_listed_where``, ``may_read``, ``views_of_spaces``): a record, a view or a space the reader may not open is not
+  there, whatever is under it is not there either, and nothing says so.
+* **What is in the outline and what has a line** is read from the types (:meth:`PanelMixin.panel_kinds`): a record that holds records of
+  another type is a place (a folder), and places are shown with what they hold. Records of every other type have one line for their type,
+  which opens to them, each over those kept in it (a task over its own).
+* **What a person folds** is theirs and kept with their account (:meth:`PanelMixin.panel_kept`), so that a page is drawn as they left it."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from . import schema, space_panel, specifications
+from .drawings import DRAWING_TYPE
+from .groups import GROUP_TYPE
+from .natural import natural_key
+from .people import is_member_type
+from .setup_space import SETUP_REF, SETUP_TYPE
+
+KEPT = f"data.{schema.OWNER_FIELD}.reference"
+SPACES = 25          # the spaces listed by name, beside those a person pinned, has open or is in
+ROWS = 50            # the records listed under one place, or under the line of one type
+OPEN_SPACES, OPEN, SHUT = 8, 60, 20   # how much of what a person opened is kept: the last ones
+ELSEWHERE = "-"      # the line over the types whose records no space holds
+NODE = re.compile(rf"(?:{schema.REF_TEXT.pattern}(?:#[A-Za-z]\w*)?|{ELSEWHERE})")   # a line that opens, by its id
+
+
+@dataclass
+class Node:
+    """A line of the panel. ``what``: space, record, kind, view, page or elsewhere. ``id``: what it is told apart by, and folded by: a record's
+    reference, a type's line as ``<space>#<Type>``. ``holds``: it opens. ``parts``: what is under it, by heading, or None while that is not
+    read. ``more``: there is more under it than is listed."""
+    what: str
+    id: str
+    rec: dict | None = None
+    type: str = ""
+    view: object = None
+    page: str = ""
+    holds: bool = False
+    parts: list[tuple[str, list[Node]]] | None = None
+    more: bool = False
+
+
+@dataclass(frozen=True)
+class Here:
+    """The page the panel is beside. ``ref``: its record. ``type``: the type whose list it is, in the space ``space`` where it is of one. ``view``: the view
+    it shows, by its id. ``page``: one of Nova's own, by its key."""
+    ref: str = ""
+    type: str = ""
+    space: str = ""
+    view: str = ""
+    page: str = ""
+
+
+@dataclass
+class Panel:
+    spaces: list[Node] = field(default_factory=list)
+    more: bool = False              # there are more spaces than are listed
+    elsewhere: Node | None = None   # the line over the types whose records no space holds, where there are some
+    current: str = ""               # the line the page is on, by its id
+
+
+class PanelMixin:
+    """What the left panel lists. ``Hub`` is built on it."""
+
+    # ------------------------------------------------------------------ what a person has open
+    def panel_kept(self, member: dict) -> dict:
+        """What the member has open in the panel, the last opened last, and which of the lines they folded themselves."""
+        row = self.db.panels.get(member["id"]) or {}
+        return {"open": list(row.get("open") or []), "shut": list(row.get("shut") or [])}
+
+    def panel_fold(self, member: dict, opened=(), shut=()) -> None:
+        """Keep that the member opened or folded these lines. Theirs alone, on no track: it says nothing of the organization."""
+        opened, shut = ([n for n in dict.fromkeys(x) if isinstance(n, str) and len(n) < 200 and NODE.fullmatch(n)][-OPEN:] for x in (opened, shut))
+        if not opened and not shut:
+            return
+        now = self.panel_kept(member)
+        tops = {*self.space_types(), SETUP_TYPE}
+        on = [n for n in now["open"] if n not in opened and n not in shut] + opened
+        spaces = [n for n in on if n.partition("/")[0] in tops and "#" not in n]
+        dropped = set(spaces[:-OPEN_SPACES])
+        on = [n for n in on if n not in dropped][-OPEN:]
+        off = ([n for n in now["shut"] if n not in opened and n not in shut] + shut)[-SHUT:]
+        self.db.panels.replace({"_id": member["id"], "open": on, "shut": off})
+
+    # ------------------------------------------------------------------ which types are where
+    def panel_kinds(self, space_type: str) -> tuple[frozenset[str], dict[str, tuple[str, ...]]]:
+        """The types a space of ``space_type`` holds: those in the outline (a type whose records hold others of another type, and those that are kept
+        in them), and the rest by the line they have, each topmost type with those under it. Not the types that only divide a list into sections."""
+        def work():
+            types = self.record_types()
+            kinds = self.outline_kinds(space_type)
+            divides = {t for k in kinds for f in types[k].fields if f.get("section") for x in f.get("target") or () for t in self.concrete([x])}
+            held_by = lambda t, x: types[t].is_a(x)   # noqa: E731
+            places = {t for t in kinds if any(held_by(t, x) and not types[u].is_a(x) for u in kinds for x in types[u].owner["target"])}
+            tree = {t for t in kinds if t in places or any(held_by(p, x) for x in types[t].owner["target"] for p in places)}
+            rest = [t for t in kinds if t not in tree and t not in divides]
+            lines: dict[str, list[str]] = {}
+            for t in rest:
+                top = next((a for a in reversed(types[t].ancestors) if a in rest), t)
+                lines.setdefault(top, []).append(t)
+            return frozenset(tree), {t: tuple(ts) for t, ts in lines.items()}
+        return self._worked_out(("panel kinds", space_type), work)
+
+    def _panel_setup_kinds(self, member: dict) -> list[str]:
+        """The types of what Setup holds that the member may read, by name."""
+        views = self.view_type()   # (the views of the whole organization are how it works too)
+        kept = {t: rt for t, rt in {**self.setup_types(), **({views: self.record_type(views)} if views else {})}.items()
+                if t != SETUP_TYPE and not rt.abstract and self.may_read(member, t)}
+        return sorted((t for t, rt in kept.items() if not any(a in kept for a in rt.ancestors)), key=lambda t: natural_key(kept[t].plural))
+
+    def panel_elsewhere(self, member: dict) -> list[str]:
+        """The types whose records no space holds, which the member may read, by name: agencies, watched pages, an organization's own types."""
+        kept, spaces = self.kept_in_any_space(), {*self.space_types(), *self.setup_types(), *self.definition_types(), *self.fixed_types(), self.view_type(), GROUP_TYPE, DRAWING_TYPE}
+        types = {t: rt for t, rt in self.record_types().items() if t not in kept and t not in spaces and not (rt.abstract or rt.part_of or is_member_type(rt))
+                 and self.may_read(member, t)}
+        return sorted((t for t, rt in types.items() if not any(a in types for a in rt.ancestors)), key=lambda t: natural_key(types[t].plural))
+
+    def kept_in_any_space(self) -> frozenset[str]:
+        return self._worked_out(("kept in any space",), lambda: frozenset(k for s in self.space_types() for k in self.outline_kinds(s)))
+
+    # ------------------------------------------------------------------ reading
+    def panel(self, member: dict, here: Here | None = None, pages: frozenset[str] = frozenset()) -> Panel:
+        """The panel beside a page, for the member: every line of it that is drawn. ``pages``: the pages of Nova's own that they may open."""
+        kept, trail = self.panel_kept(member), self._panel_trail(member, here)
+        shut, opened = set(kept["shut"]), [*kept["open"], *trail[1:]]
+        if trail and trail[0] not in shut and trail[0].partition("/")[0] in {*self.space_types(), SETUP_TYPE}:
+            opened.append(trail[0])   # a space's own page opens it, unless the person folded it there
+        setup = self.setup_type() is not None and self.may_read(member, SETUP_TYPE)
+        listed, more = self._panel_spaces(member, [n for n in opened if "#" not in n])
+        if setup and not listed and SETUP_REF not in shut:   # a new organization is Setup: it is open until somebody folds it
+            opened.append(SETUP_REF)
+        tops = [*([self.face_of(member, self.records.read(*SETUP_REF.split("/")))] if setup else []), *listed]
+        nodes = [Node("space", f"{r['resourceType']}/{r['id']}", r, holds=True) for r in tops]
+        self._panel_fill(member, nodes, set(opened), trail, pages)
+        out = Panel(nodes, more)
+        if types := self.panel_elsewhere(member):
+            out.elsewhere = Node("elsewhere", ELSEWHERE, holds=True, parts=[("", [Node("kind", f"{ELSEWHERE}#{t}", type=t) for t in types])]
+                                 if ELSEWHERE in opened else None)
+        drawn = {n.id for n in self._panel_every([*nodes, *([out.elsewhere] if out.elsewhere else [])])}
+        out.current = next((n for n in trail if n in drawn), "")
+        return out
+
+    def panel_part(self, member: dict, node: str, pages: frozenset[str] = frozenset()) -> Node | None:
+        """One line of the panel with what is under it, for whoever opens it: a space, a record, or the line of a type in a space. None: there is
+        no such line for them."""
+        ref, _, tid = node.partition("#")
+        if node == ELSEWHERE:
+            types = self.panel_elsewhere(member)
+            return Node("elsewhere", ELSEWHERE, holds=True, parts=[("", [Node("kind", f"{ELSEWHERE}#{t}", type=t) for t in types])]) if types else None
+        got, rec = self.resolve_record(ref) if NODE.fullmatch(node) else (None, None)
+        if rec is None or not self._panel_reads(member, [rec]):
+            return None
+        rec = self.reachable(self.redact_all(member, [rec]))[0]
+        if tid:
+            space = Node("space", got, rec, holds=True)
+            self._panel_fill(member, [space], {*self.panel_kept(member)["open"], got, f"{got}#{tid}"}, [], pages)
+            return next((n for n in self._panel_every([space]) if n.id == f"{got}#{tid}"), None)
+        top = got.partition("/")[0] in {*self.space_types(), SETUP_TYPE}
+        out = Node("space" if top else "record", got, rec, holds=True)
+        self._panel_fill(member, [out], {*self.panel_kept(member)["open"], got}, [], pages)
+        return out
+
+    @staticmethod
+    def _panel_every(nodes: list[Node]):
+        for n in nodes:
+            yield n
+            for _, rows in n.parts or ():
+                yield from PanelMixin._panel_every(rows)
+
+    def _panel_reads(self, member: dict, recs: list[dict]) -> bool:
+        """Whether the member may open every one of these records, as a list of them would show it."""
+        reach = self.reach(member)
+        return all(self.may_read(member, r["resourceType"]) and not self.deleted_mark(r) and not reach.keeps_from(f"{r['resourceType']}/{r['id']}") for r in recs)
+
+    def _panel_trail(self, member: dict, here: Here | None) -> list[str]:
+        """The lines the page may be on, the closest first: its record, what it is kept in, up to the space. None for a record the member may not
+        open: the page that says it is not there has the panel of any other such page, whatever space the record is in."""
+        if here is None:
+            return []
+        if here.page:
+            return [f"{SETUP_REF}#page:{here.page}", SETUP_REF]
+        if here.type:
+            up = SETUP_REF if here.type in self.setup_types() or here.type in self.definition_types() or here.type == self.view_type() else here.space
+            if not up and here.type in (*self.kept_in_any_space(), *self.space_types()):
+                return []   # all there are, wherever they are kept: that is no one line of the panel
+            up = up or ELSEWHERE
+            return [f"{up}#{t}" for t in self._panel_names(here.type)] + [up]
+        ref, rec = self.resolve_record(here.ref)
+        if rec is None or not self._panel_reads(member, [rec]):
+            return []
+        if (home := schema.ref_of(rec.get("space")) if rec["resourceType"] == self.view_type() else None):   # the record of a space's view
+            return [f"{home}#view:{rec['id']}", home] if self._may_open_space(member, home) else []
+        if ref != SETUP_REF and (self.in_setup(ref) or rec["resourceType"] == self.view_type()):
+            return [*(f"{SETUP_REF}#{t}" for t in self._panel_names(rec["resourceType"])), SETUP_REF]
+        path = [(ref, rec), *((r, o) for r, o in self.owners_up(rec) if o is not None)]
+        spaces = {*self.space_types(), SETUP_TYPE}
+        top = next((i for i, (r, _) in enumerate(path) if r.partition("/")[0] in spaces), None)
+        if top is None:
+            return [*(f"{ELSEWHERE}#{t}" for t in self._panel_names(rec["resourceType"])), ELSEWHERE]
+        out = path[:top + 1]
+        space, first = out[-1][0], out[-2][1] if len(out) > 1 else None
+        lines = [f"{space}#{t}" for r in dict.fromkeys([out[0][1]["resourceType"], *([first["resourceType"]] if first else [])]) for t in self._panel_names(r)] \
+            if len(out) > 1 else []
+        view = [f"{space}#view:{here.view}"] if here.view and len(out) == 1 else []
+        return [*view, *(r for r, _ in out[:-1]), *lines, space]
+
+    def _panel_names(self, tid: str) -> list[str]:
+        """A type and those above it: the line of its records may be any of theirs."""
+        rt = self.record_type_for_reading(tid)
+        return [tid, *(rt.ancestors if rt is not None else ())]
+
+    def _panel_where(self, member: dict, types: list[str], *more: dict) -> dict:
+        """The condition of a member's list of these types: what is there for them."""
+        return {"$and": [{"type": {"$in": types}, "data.meta.deleted": None}, self._listed_where(member, types, None, False) or {}, *more]}
+
+    def _panel_title(self, types) -> dict:
+        """The words a record is put in order by, as the database reads them: the field its title begins with."""
+        paths: dict[str, list[str]] = {}
+        for t in types:
+            rt = self.record_type(t)
+            named = re.match(r"\W*\{(\w+)", rt.title or "")
+            f = rt.field(named.group(1)) if named else None
+            if f is not None and f["type"] == "string" and "*" not in f["path"]:
+                paths.setdefault(f["path"], []).append(t)
+        return {"$toLower": {"$switch": {"branches": [{"case": {"$in": ["$type", ts]}, "then": {"$ifNull": [f"$data.{p}", ""]}} for p, ts in paths.items()],
+                                         "default": ""}}} if paths else {"$literal": ""}
+
+    def _panel_spaces(self, member: dict, keep: list[str]) -> tuple[list[dict], bool]:
+        """The spaces the panel lists, by name, and whether there are more. ``keep``: those that are listed whatever their name is."""
+        types = [t for t in self.space_types() if t != SETUP_TYPE and self.may_read(member, t)]
+        if not types or not hasattr(self.records, "reindex"):
+            return [], False
+        also = [r for r in dict.fromkeys(keep) if r.partition("/")[0] in types]
+        rows = self.db.records.aggregate([   # those that are kept in it come first, so that one question finds them and the first by name
+            {"$match": self._panel_where(member, types)}, {"$project": {"n": self._panel_title(types), "k": {"$in": ["$_id", also]}}},
+            {"$sort": {"k": -1, "n": 1, "_id": 1}}, {"$limit": SPACES + 1 + len(also)}])
+        by_name = [r["_id"] for r in sorted(rows, key=lambda r: (r["n"], r["_id"]))]
+        refs = list(dict.fromkeys([*by_name[:SPACES], *(r["_id"] for r in rows if r["k"])]))
+        more = len(rows) > len(refs)
+        recs = self.reachable(self.redact_all(member, self.records.read_many(refs).values()))
+        return sorted(recs, key=lambda r: natural_key(self.title(r))), more
+
+    def _panel_fill(self, member: dict, nodes: list[Node], opened: set[str], trail: list[str], pages: frozenset[str]) -> None:
+        """Read what is under each of ``nodes`` that is in ``opened``, and under each line of that that is open too, all in one go."""
+        todo = [n for n in nodes if n.id in opened]
+        if not todo:
+            return
+        spaces = [n for n in todo if n.what == "space" and n.id != SETUP_REF]
+        types = [t for t in self.kept_in_any_space() if self.may_read(member, t)] if hasattr(self.records, "reindex") else []
+        places = [n.id for n in todo if n.id != SETUP_REF] + [r for r in sorted(opened) if r.partition("/")[0] in types and "#" not in r]
+        held = self._panel_held(member, dict.fromkeys(places), types, trail)
+        recs = self._panel_records(member, held)
+        views = self.views_of_spaces(member, [n.id for n in spaces])
+        shown: list[Node] = []
+
+        def under(ref: str, of) -> tuple[list[Node], bool]:
+            """The records kept in ``ref`` of the types ``of``, those that are open with what is under them."""
+            found = [x for t in of for x in held.get((ref, t), ())]
+            first = sorted(found, key=lambda x: (x["r"], not self.is_a(x["ref"].partition("/")[0], "Folder"), x["n"], x["ref"]))
+            listed = {x["ref"] for x in first[:ROWS]} | {x["ref"] for x in found if x["ref"] in trail}
+            rows = self.in_order([recs[x["ref"]] for x in first if x["ref"] in listed and x["ref"] in recs], self.folders_first)
+            return [record(r) for r in rows], len(found) > len(listed)
+
+        def record(r: dict) -> Node:
+            n = Node("record", f"{r['resourceType']}/{r['id']}", r)
+            if n.id in opened:
+                rows, n.more = under(n.id, types)
+                n.parts, n.holds = [("", rows)], bool(rows) or self.is_a(r["resourceType"], "Folder")
+            shown.append(n)
+            return n
+
+        def kind(space: str, tid: str, of, view=None) -> Node:
+            """The line of a type in a space: it opens to the records right in the space, but for a type whose records are in the outline."""
+            n = Node("kind", f"{space}#{tid}", type=tid, view=view)
+            if not any(t in tree for t in of):
+                n.holds = any(held.get((space, t)) for t in of)
+                if n.id in opened and n.holds:
+                    rows, n.more = under(space, of)
+                    n.parts = [("", rows)]
+            return n
+
+        for n in todo:
+            if n.id == SETUP_REF:
+                n.parts = self._panel_setup(member, pages)
+                continue
+            if n.what == "record":
+                rows, n.more = under(n.id, types)
+                n.parts = [("", rows)]
+                continue
+            tree, lines = self.panel_kinds(n.rec["resourceType"])
+            structure = space_panel.structure(self, n.rec)
+            every, mine = space_panel.every(structure), views.get(n.id, [])
+            called = lambda name, vs: next((v for v in vs if v.title.casefold() == name.casefold()), None)   # noqa: E731
+            alone = {v.id for s in every if s.shows == space_panel.VIEW and (v := called(s.view, mine))}
+            named = {t for s in every if s.shows == space_panel.KIND for t in types if self.is_a(t, s.type)}
+
+            def rows_of(s) -> list[Node]:
+                if s.shows == space_panel.VIEWS:
+                    return [Node("view", f"{n.id}#view:{v.id}", view=v) for v in mine if v.id not in alone]
+                if s.shows == space_panel.VIEW:
+                    return [Node("view", f"{n.id}#view:{v.id}", view=v) for v in [called(s.view, mine)] if v is not None]
+                if s.shows == space_panel.KIND:
+                    of = [t for t in types if self.is_a(t, s.type) and (t in tree or any(t in ts for ts in lines.values()))]
+                    return [kind(n.id, s.type, of, called(s.view, mine) if s.view else None)] if of else []
+                if s.shows == space_panel.OUTLINE:
+                    rows, n.more = under(n.id, [t for t in types if t in tree and t not in named])
+                    return rows
+                if s.shows == space_panel.KINDS:
+                    of = {t: [x for x in ts if x in types and x not in named] for t, ts in lines.items()}
+                    there = [t for t, ts in of.items() if any(held.get((n.id, x)) for x in ts)]
+                    return [kind(n.id, t, of[t]) for t in specifications.in_order(self, n.rec, sorted(there, key=lambda t: natural_key(self.record_type(t).plural)))]
+                return []
+            n.parts = self._panel_parts(structure, rows_of)
+        self._panel_holds(member, shown, types)
+
+    @staticmethod
+    def _panel_parts(structure, rows_of) -> list[tuple[str, list[Node]]]:
+        """The sections of a structure with their lines, each heading once; one with nothing under it is not there."""
+        parts = [(s.text, [r for x in s.under for r in rows_of(x)]) if s.shows == space_panel.HEADING else ("", rows_of(s)) for s in structure]
+        return [(text, rows) for text, rows in parts if rows]
+
+    def _panel_setup(self, member: dict, pages: frozenset[str]) -> list[tuple[str, list[Node]]]:
+        """What Setup holds, as Nova's own structure has it: each type of record kept there, also one there is nothing of yet, and pages."""
+        structure, kinds = space_panel.entries(space_panel.SETUP), self._panel_setup_kinds(member)
+        named = {t for s in space_panel.every(structure) if s.shows == space_panel.KIND for t in kinds if self.is_a(t, s.type)}
+
+        def rows_of(s) -> list[Node]:
+            if s.shows == space_panel.PAGE:
+                return [Node("page", f"{SETUP_REF}#page:{s.page}", page=s.page)] if s.page in pages else []
+            of = [t for t in kinds if self.is_a(t, s.type)] if s.shows == space_panel.KIND else [t for t in kinds if t not in named] if s.shows == space_panel.KINDS else []
+            return [Node("kind", f"{SETUP_REF}#{t}", type=t) for t in of]
+        return self._panel_parts(structure, rows_of)
+
+    def _panel_held(self, member: dict, places, types: list[str], trail: list[str]) -> dict[tuple[str, str], list[dict]]:
+        """What is kept right in each of ``places``: by the place and the type, the first ``ROWS`` and one more, in order, as
+        ``{"ref", "r" (its rank there), "n" (what it is put in order by)}``. One question for all of them; what the page is on is among them wherever it stands."""
+        if not places or not types:
+            return {}
+        names = {n: ref for ref in places for n in self._names_at(ref)}
+        hidden = [{"type": t, f"data.{rt.lifecycle['path']}": {"$in": sorted(hide)}} for t in types
+                  if (rt := self.record_type(t)).lifecycle and (hide := (rt.navigator or {}).get("hide"))]
+        aside = {"$or": [{"$nor": hidden}, {"_id": {"$in": trail}}]} if hidden else {}   # (the open record is never hidden for the state it is in)
+        kept = {"$project": {"p": f"${KEPT}", "t": "$type", "n": self._panel_title(types),
+                             "r": {"$cond": [{"$eq": ["$data.meta.rank.in", f"${KEPT}"]}, "$data.meta.rank.at", "~"]}}}   # (after every rank: none)
+        out: dict[tuple[str, str], list[dict]] = {}
+        for row in self.db.records.aggregate([
+                {"$match": self._panel_where(member, types, {KEPT: {"$in": sorted(names)}}, aside)}, kept, {"$sort": {"r": 1, "n": 1, "_id": 1}},
+                {"$group": {"_id": {"p": "$p", "t": "$t"}, "rows": {"$firstN": {"input": {"ref": "$_id", "r": "$r", "n": "$n"}, "n": ROWS + 1}}}}]):
+            out.setdefault((names[row["_id"]["p"]], row["_id"]["t"]), []).extend(row["rows"])
+        missing = [r for r in trail if r.partition("/")[0] in types and "#" not in r and not any(x["ref"] == r for rows in out.values() for x in rows)]
+        if missing:   # past the first of its place
+            for row in self.db.records.aggregate([{"$match": self._panel_where(member, types, {"_id": {"$in": missing}})}, kept]):
+                if row["p"] in names:
+                    out.setdefault((names[row["p"]], row["t"]), []).append({"ref": row["_id"], "r": row["r"], "n": row["n"]})
+        return out
+
+    def _panel_records(self, member: dict, held) -> dict[str, dict]:
+        """The records that were found, as the member may see them, in one read."""
+        refs = [x["ref"] for rows in held.values() for x in rows]
+        recs = self.reachable(self.redact_all(member, self.records.read_many(refs).values())) if refs else []
+        return {f"{r['resourceType']}/{r['id']}": r for r in recs}
+
+    def _panel_holds(self, member: dict, shown: list[Node], types: list[str]) -> None:
+        """Say of each record listed whether something is under it that the member may open: a folder always opens, any other only then."""
+        ask = {}
+        for n in shown:
+            t = n.rec["resourceType"]
+            if n.parts is not None:
+                continue
+            n.holds = self.is_a(t, "Folder")
+            if not n.holds and any(self.is_a(t, x) for u in types for x in self.record_type(u).owner["target"]):
+                ask.update(dict.fromkeys(self._names_at(n.id), n))
+        if ask:
+            for row in self.db.records.aggregate([{"$match": self._panel_where(member, types, {KEPT: {"$in": sorted(ask)}})}, {"$group": {"_id": f"${KEPT}"}}]):
+                ask[row["_id"]].holds = True

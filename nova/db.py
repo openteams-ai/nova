@@ -197,6 +197,8 @@ SHAPES = {
     # the lessons a person finished (nova/learn.py), "" when they put the offer of one away: theirs alone, told to nobody and
     # not on the track
     "lessons_done": ('"member|lesson"', "member lesson at"),
+    # what each person has open in the left panel (nova/panel.py), theirs alone
+    "panels": ("the member's id", "open shut"),
     "office_drafts": ("the file's id (signed, opaque)", "ref field origin base working name contentType modified "
                                                         "editors lock joined was refused updated_at in_force past saves save_result conflict words coedit left"),
     # a comment written inside an office file that Nova has sent on (by what edits files here, ``EDITING``): one
@@ -267,6 +269,7 @@ INDEXES = {
     "tuples": ["subject", "object"],
     "records": [("type", "updated_at"), ("subject", "updated_at"), "updated_at", ("type", "ix"),
                 ("scope", "updated_at"),   # what falls under a scope record (nova/reach.py): a list a member reaches
+                {"fields": ["data.owned_by.reference"], "partial": {"data.owned_by.reference": {"$exists": True}}},   # what a place holds (nova/panel.py)
                 {"fields": ["view_in"], "partial": {"view_in": {"$exists": True}}},   # a view's space, "-" for none (nova/view_records.py): only views have it
                 ("limit", "updated_at"),   # the nearest limit on seeing at or above it (nova/limits.py): a list a member reaches
                 *({"fields": [f"limits.{x}"], "partial": {f"limits.{x}": {"$exists": True}}}   # who is on one, and whether there is any
