@@ -118,7 +118,8 @@ def sentences(hub, batch: dict, how: str, params: dict, ctx: dict) -> str:
     who = " ".join(str(params.get("by") or "").split()) or "The lead"
     reason = _words(params.get("reason"))
     if how == "nothing" or (how == "closed" and not reason and not count):
-        return "No new topics were found this month, so there was nothing to review or assign."
+        when = "since the month's batch before this one" if batch.get("run") else "this month"   # the month's others have what they found
+        return f"No new topics were found {when}, so there was nothing to review or assign."
     if how == "closed":
         return (f"The month's topics could not be read from SBIR.gov. {who} closed the batch without topics"
                 + (f": {reason}." if reason else "."))
@@ -182,7 +183,7 @@ def act_write_summary(engine, run, step, params, actor):
             data = word.insert_after_note(data, section(values), link=pages._link(hub))
         else:
             note = [f"Written by Nova on {pages._today(engine)} when the batch closed."]
-            body = ("No topics were reviewed this month." if not int(batch.get("topic_count") or 0)
+            body = (f"No topics were reviewed {'in this batch' if batch.get('run') else 'this month'}." if not int(batch.get("topic_count") or 0)
                     else "No review of the month's topics is kept in this document.")
             data, said = t.compose(hub, t.titles(hub)["summary"], "summary", fields, {"review": body}, note, link=pages._link(hub),
                                    doc_title=title)

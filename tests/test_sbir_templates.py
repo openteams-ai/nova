@@ -236,6 +236,19 @@ def test_a_batch_with_no_topics_gets_the_template_with_its_summary_fields_filled
     assert said_by(templated, ref, "none-summary").endswith("Made from SBIR monthly summary template, revision 1.")
 
 
+def test_a_later_batch_of_a_month_with_nothing_new_does_not_say_the_month_had_no_topics(templated, monkeypatch):
+    sbir_gov(templated, monkeypatch, FakeSbir({}), agencies=["DOE"])
+    templated.engine._now = NOON
+    for _ in range(2):
+        templated.engine.start(templated.member("priya"), "sbir-batch")
+    for _ in range(4):                                   # one batch at a time
+        templated._lib.collect.collect(templated, NOON)
+    first, second = (held(templated, ref_of("SbirBatch", b)) for b in sorted(batches(templated), key=lambda b: b["run"]))
+    assert first["summary"].startswith("No new topics were found this month,") and first["review"] == "No topics were reviewed this month."
+    assert second["summary"] == "No new topics were found since the month's batch before this one, so there was nothing to review or assign."
+    assert second["review"] == "No topics were reviewed in this batch."
+
+
 def test_a_new_released_revision_is_used_next_time_and_a_draft_revision_is_not(templated):
     ref = reviewed(templated)
     t = next(d for d in templates_of(templated) if d["title"] == SUMMARY)
