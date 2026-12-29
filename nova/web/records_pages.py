@@ -3939,6 +3939,7 @@ class RecordPages:
             stored = hub.read_record(me, ref, stored=True)
         except NotFound:   # missing, or out of their reach (told alike): said by its type, never as the address
             raise NotFound(f"That {schema.mid_sentence(rt.label)} is not there.") from None
+        says = self.definition_said(req, ref)   # of the record of a definition: what it says, and what may be done with it
         rec = keep.framed_for(hub, me, stored)  # an agent reads a kept-outside page's text framed; the draft is drawn beside the revision in force
         rt = hub.type_for(rt, rec)  # the moves of the workflow this record follows
         lc = rt.lifecycle
@@ -4106,7 +4107,7 @@ class RecordPages:
                         if out_of_use.get("by") else "")
             notes.append(f'<div class="flash warning obsolete-note"><p><b>{e(out_of_use["label"])}{e(out_of_use["on"])}</b>{replaced}.'
                          f' Do not follow it. Its files are marked OBSOLETE when they are downloaded or printed.</p></div><div class="obsolete-mark" aria-hidden="true">OBSOLETE</div>')
-        read_only = "" if may_write or locked or editing or deleted or someone else (
+        read_only = "" if may_write or locked or editing or deleted or someone or says else (
             f"<p class='muted'>{e(barred)}.</p>" if barred else "<p class='muted'>You may read this record but not change it.</p>")
         attach = ""
         files = [f for f in self._attachable(rt) if visibility.may_field(hub, me, f, write=True)   # a file they can write
@@ -4137,8 +4138,8 @@ class RecordPages:
             if someone:
                 notes.insert(0, member["told"])
                 belongs.insert(0, card + self.member_section(member, me, who))
-            if says := self.definition_section(ref):   # a definition's record: the way to what it says
-                belongs.insert(0, says)
+            if says:   # a definition's record: what it says is its content
+                belongs.insert(0, f'<section class="definition-says" id="definition" aria-label="What it says">{says.body}</section>')
             under = hub.under(me, ref)
             section, beneath = self.under_section(req, me, rt, rec, ref, under, contents=container, drawn=drawn, read=read)
             belongs.append(section)   # what is under it: for a space, a folder, a template or a package, its content
@@ -4199,6 +4200,8 @@ class RecordPages:
                                        aside=parts["set_aside"], edit_live=lp.get("edit"))
         if someone:
             edit_btn = member["settings"] + edit_btn
+        if says:
+            edit_btn = says.actions + edit_btn
         loose = ""  # work they may start and cancel, where no strip carries it
         if not rt.stages and parts["starts"]:
             loose = f'<div class="rw-starts" role="group" aria-label="Start work on it">{parts["starts"]}</div>'
@@ -4318,7 +4321,7 @@ class RecordPages:
         body = (refused + head_ + withheld + f'<div class="rec-page" id="content"{watching}>{content}</div>' + work + tabbed
                 + comments + ("" if again else self.picture_scripts(req)))
         heading = unsaid(hub.short_title(rec), [*states, *said]) if is_page else heading
-        page = self.layout(req, heading, body, subnav=nav, frame=frame(heading, edit_btn))
+        page = self.layout(req, heading, body, subnav=nav, frame=frame(heading, edit_btn), scripts=says.scripts if says else ())
         return page if again else self.pictured(req, page)
 
     @staticmethod

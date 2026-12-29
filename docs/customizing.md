@@ -100,9 +100,12 @@ and which one waits. On it people comment, follow it to be told when it changes,
 a policy owner gives it to someone else (it is in nobody's Your work for that). Its history is the definition's: who proposed, approved or retired which version, and why.
 
 The record holds no second copy of what the definition says, and nobody writes it: a definition changes only by a version that is
-proposed and approved, on its own page, and the record changes with it or neither does. Nothing the organization automates runs on
-one or changes one, and a search of everything leaves them out (search with `type = WorkflowDefinition`). A definition's page and
-its record lead to each other.
+proposed and approved, and the record changes with it or neither does. Nothing the organization automates runs on one or changes
+one, and a search of everything leaves them out (search with `type = WorkflowDefinition`).
+
+A definition and its record have one page. What the definition says is its content: a workflow's stages, the versions there are, and
+the approval of the one that waits; the strip above says for whom it waits. Below it are its comments, links and history, as on any record. Its earlier address
+(`/workflows/<id>`, `/define/types/<id>`) shows the same page, so a link to it still works. A view has no record, and its page is as it was.
 
 **What still needs a file or the command line.**
 
