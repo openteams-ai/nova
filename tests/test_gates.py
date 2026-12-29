@@ -56,6 +56,7 @@ SETTING, CODE = {"name": "fields", "type": "field"}, {"must": None, "code": "yar
     ({"must": None}, "must or code:"), ({"code": "yard.x"}, "must or code:"), ({"must": "record.keeper =="}, "must:"), ({"must": ""}, "must:"),
     ({"must": "record.due != null"}, "says nothing of the person"), ({"about": "record"}, "me is who makes the move"),
     ({"must": "me.groups != [] and me.name == 'Bo'"}, "it reads 'me.name'"), ({"must": "run.started_by == me"}, "it reads 'run.started_by'"),
+    ({"must": "record.keeper == me and record.keeper under 'WEB-1'"}, "is asked by a view's widget"),
     ({"settings": [SETTING]}, "a condition takes none"), ({**CODE, "settings": {"name": "x"}}, "settings: a list"),
     ({**CODE, "settings": ["x"]}, "settings: a list"), ({**CODE, "settings": [{"name": "any", "type": "field"}]}, "name is lower-case"),
     ({**CODE, "settings": [SETTING, SETTING]}, "named twice"), ({**CODE, "settings": [{"name": "x", "type": "person"}]}, "type is one of"),

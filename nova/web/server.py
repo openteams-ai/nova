@@ -40,6 +40,7 @@ from .. import blocks as blockmod
 from .. import expr
 from .. import defaults
 from .. import listing
+from .. import views_access
 from .. import views_query as vq
 from .. import export as exportmod
 from .. import fields as fieldmod
@@ -107,6 +108,7 @@ from .structure_pages import StructurePages
 from .type_preview import TypePreview
 from . import viewport
 from .search_pages import SearchPages
+from .settings_pages import SettingsPages
 from .policy_pages import PolicyPages
 from .access_pages import AccessPages
 from .deletion_pages import DeletionPages
@@ -116,7 +118,7 @@ from .gateway_pages import GatewayPages
 from .tapas_pages import NotAdmitted, TapasPages
 from .calendar_pages import CalendarPages
 from .work_panel import WorkPanel
-from .workflow_editor import condition_words, editor_text, is_old_form, places, source_of
+from .workflow_editor import condition_words, editor_text, from_lifecycle, is_old_form, places, source_of
 from .mcp_pages import McpPages
 from .passes import PassPages
 from .in_place import InPlace
@@ -173,7 +175,7 @@ def _json(obj) -> bytes:
 # ================================================================================================== the app
 class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, FlowDetails,
-          SearchPages, TapasPages, GatewayPages, TypePreview):
+          SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
         # Whether a gateway in front of Nova signs people in, by the name people know it by ("" when Nova does): Tapas's
@@ -1092,11 +1094,11 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
     # ================================================================================================ pages
     def layout(self, req, title: str, body: str, *, crumbs=(), actions: str = "", subnav: str = "",
                heading: bool = True, above: str = "", status: str = "", bleed: bool = False,
-               wide: bool = False, scripts: tuple = ()) -> str:
+               wide: bool = False, room: bool = False, scripts: tuple = ()) -> str:
         """A page. ``status``: what sits beside its title (a record's state, who holds it, when it is due).
         ``bleed``: the page fills the window under the top bar, with no heading row and no padding. A page for
         no one signed in is a card on a quiet page (``AUTH_CSS``): Nova's mark, the organization, the heading, the
-        body; ``wide``: a wider card.
+        body; ``wide``: a wider card. ``room``: the page draws in the room it has (the second column starts folded on more windows).
         ``scripts``: vendored scripts (``assets.VENDOR_SCRIPTS``) this page loads after Nova's own: a page that doesn't ask loads none."""
         me = req.get("me")
         p = self.hub.organization
@@ -1105,7 +1107,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         theme = f' data-theme="{e(prefs["theme"])}"' if prefs.get("theme") in ("light", "dark") else ""
         mode = f' data-editor="{e(prefs["editor"])}"' if prefs.get("editor") else ""
         place = ' data-cols="settings"' if me and self._is_admin(req, me) else ""   # the settings' columns keep widths of their own
-        head = (f'<!doctype html><html lang="en"{theme}{mode}{place}><head><meta charset="utf-8">'
+        head = (f'<!doctype html><html lang="en"{theme}{mode}{place}{" data-room" if room else ""}><head><meta charset="utf-8">'
                 f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(title)} · {e(name)}</title>'
                 f'<link rel="icon" type="image/svg+xml" href="/static/nova.svg">'
                 f'<link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script>'
@@ -1140,19 +1142,25 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                + ('<a class="btn create" href="/start" data-modal accesskey="c" aria-keyshortcuts="Alt+C">Start work</a>'
                   if self.has_start(req) else "")
                + self._me_menu(me) + '</header>')
+        pane, said, own = "Navigator", "navigator", ""   # what the second column is called on its button
+        if place and not subnav:
+            subnav, noun = self.settings_column(req, me)
+            if subnav:
+                pane, said = noun[0].upper() + noun[1:], f"list of {noun}"
+                own = f' data-name="{e(said)}"'
         shell = "shell has-subnav" if subnav else "shell"
         grips = ('<div class="col-resizer" data-col="side" role="separator" aria-orientation="vertical" '
                  'aria-label="Resize the sidebar" aria-valuenow="240" aria-valuemin="56" aria-valuemax="480" tabindex="0"></div>'
                  + ('<div class="col-resizer" data-col="nav" role="separator" aria-orientation="vertical" '
-                    'aria-label="Resize the navigator" aria-valuenow="340" aria-valuemin="160" aria-valuemax="640" tabindex="0"></div>'
+                    f'aria-label="Resize the {e(said)}" aria-valuenow="340" aria-valuemin="160" aria-valuemax="640" tabindex="0"></div>'
                     if subnav else ""))
         chev = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>'
         tabs = ('<div class="pane-tab" data-col="side"><button type="button" class="pane-toggle" data-col="side" '
                 'aria-label="Collapse the sidebar" title="Collapse the sidebar ([)" aria-expanded="true" aria-controls="side" '
                 f'aria-keyshortcuts="[">{chev}</button></div>'
                 + ('<div class="pane-tab" data-col="nav"><button type="button" class="pane-toggle" data-col="nav" '
-                   'aria-label="Hide the navigator" title="Hide the navigator" aria-expanded="true" aria-controls="subnav">'
-                   f'{chev}<span class="pane-name" aria-hidden="true">Navigator</span></button></div>' if subnav else ""))
+                   f'aria-label="Hide the {e(said)}" title="Hide the {e(said)}" aria-expanded="true" aria-controls="subnav"{own}>'
+                   f'{chev}<span class="pane-name" aria-hidden="true">{e(pane)}</span></button></div>' if subnav else ""))
         if subnav.startswith("<nav "):   # the navigator's id, at the end of its tag: what the button controls
             subnav = subnav.replace(">", ' id="subnav">', 1)
         legal = self._legal_html()   # the sidebar's, again at the page's foot: shown when the sidebar is a rail or hidden
@@ -1587,7 +1595,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             whether the view has rows today. A view with any other widget (links, work, another type) stays."""
             return bool(v.widgets) and all(
                 w.get("source", "records") == "records" and isinstance(w.get("type"), str) and w.get("kind") != "links"
-                and not self._may_read(me, w["type"]) for w in v.widgets)
+                and not views_access.reads(self.hub, me, w["type"]) for w in v.widgets)
         return [v for v in views if not covered(v) and not roled_away(v) and not unreadable(v)]
 
     def _legal_html(self) -> str:
@@ -4575,6 +4583,15 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                        for b in self.hub.blocks()},
         }
 
+    def _lifecycle_starters(self, me) -> dict:
+        """What a workflow about each type of the About list starts from, for one with states of its own that follows no workflow
+        yet (``workflow_editor.from_lifecycle``)."""
+        reads = {css: tone for tone, css in self.TONE_CLASS.items() if tone != "waiting"}
+        types = self.hub.record_types()
+        out = {t["id"]: from_lifecycle(rt, lambda st, rt=rt: reads.get(self._state_tone(st, rt)))
+               for t in self._workflow_types(me) if (rt := types.get(t["id"])) is not None}
+        return {tid: d for tid, d in out.items() if d}
+
     def page_workflow_new(self, req):
         return self.page_workflow_edit(req, None)
 
@@ -4611,12 +4628,14 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             data = None
         old = is_old_form(data)  # a list of steps: the diagram edits states and edges, so it is never converted
         visual = data is not None and not old
+        starters = self._lifecycle_starters(req["me"])
         boot = json.dumps({"data": data if visual else None, "catalog": self._catalog(req["me"]), "problems": problems or [],
                            "places": self._places(req["me"], data, problems or []),
-                           "words": condition_words(data) if visual else {}, "old": old,
+                           "words": condition_words([data if visual else {}, starters]), "old": old,
                            "source_words": source_words.said_in(self.hub, req["me"], data) if visual else {},
                            "agent_work": self._draft_agent_work(source) if visual else [],
-                           "unnamed": self._draft_unnamed(source),
+                           "unnamed": self._draft_unnamed(source), "warnings": self._draft_warnings(source),
+                           "starters": starters, "starter": None if wid else remarks.raw(self._new_workflow(req["me"])),
                            "locked_id": bool(wid), "graph": f"nova.graph-edit.{wid or ''}"},  # dragged places, the editor's own
                           default=str).replace("</", "<\\/")
         title = "Create workflow"
@@ -4652,7 +4671,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             '<button>Propose change</button><button name="both" value="1" hidden>Propose both</button></form></div>'
             f'<noscript><p>The diagram editor needs JavaScript. <a href="?plain=1">Edit the text instead.</a></p></noscript>'
             f'<script type="application/json" id="wf-boot">{boot}</script>')
-        return self.layout(req, title, body, crumbs=crumbs, scripts=("nodegraph.js",))
+        return self.layout(req, title, body, crumbs=crumbs, room=True, scripts=("nodegraph.js",))
 
     def post_propose(self, req):
         f = self.form(req)
@@ -4697,7 +4716,16 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 "data": data, "source": source, "old": is_old_form(data), "words": condition_words(data),
                 "source_words": source_words.said_in(self.hub, req["me"], data),
                 "agent_work": self._draft_agent_work(source), "ends": self._draft_ends(source),
-                "unnamed": self._draft_unnamed(source)}
+                "unnamed": self._draft_unnamed(source), "warnings": self._draft_warnings(source)}
+
+    def _draft_warnings(self, source: str) -> list[str]:
+        """What the check warns of in a workflow's text that is no problem, as the approver and the server's log read it
+        (``Hub.stage_warning``; none while it cannot be read)."""
+        try:
+            why = self.hub.stage_warning(wfmod.parse(source))
+        except Exception:  # noqa: BLE001 - its problems are said by the check, not here
+            return []
+        return [why[:1].upper() + why[1:]] if why else []
 
     def _draft_unnamed(self, source: str) -> dict | None:
         """What the editor says when the record type a workflow's text is about does not name it as the one its records follow:
@@ -4728,8 +4756,10 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
 
     def _with_its_type(self, source: str) -> list[dict]:
         """The workflow's text and its record type's, changed to name it, as ``Hub.propose_together`` takes them. Only the id of
-        the workflow the type names changes: when its records start one (``when``, ``again``) stays the type's to say. Empty when
-        the type names it already, or cannot be changed so: the workflow is proposed alone."""
+        the workflow the type names changes: when its records start one (``when``, ``again``) stays the type's to say; and a
+        state's words and tone the workflow now says the same come off the type, since a state is named once
+        (``catalog.lifecycle_fit``). Empty when the type names it already, or cannot be changed so: the workflow is proposed
+        alone."""
         if not (self._draft_unnamed(source) or {}).get("both"):
             return []
         wf = wfmod.parse(source)
@@ -4737,7 +4767,14 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         had = remarks.raw(text).get("workflow")
         name = {**had, "id": wf.id} if isinstance(had, dict) else wf.id
         ops = [{"op": "set_key", "set": {"workflow": v}} for v in ([None, name] if isinstance(had, dict) else [name])]
-        return [{"kind": "type", "id": wf.record, "source": config_ops.apply_ops("type", text, ops)},
+        doc = remarks.raw(config_ops.apply_ops("type", text, ops))
+        lc, said = doc.get("lifecycle") or {}, {s["id"]: s for s in (wf.shape or {}).get("states") or []}
+        for key, one in (("labels", "label"), ("tones", "tone")):
+            if isinstance(lc.get(key), dict):
+                lc[key] = {st: v for st, v in lc[key].items() if (said.get(st) or {}).get(one) != v}
+                if not lc[key]:
+                    del lc[key]
+        return [{"kind": "type", "id": wf.record, "source": remarks.dumps(doc)},
                 {"kind": "workflow", "id": wf.id, "source": source}]
 
     @staticmethod

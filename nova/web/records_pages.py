@@ -580,7 +580,7 @@ class RecordPages:
         that is gone, as ``record_link`` gives it."""
         from ..views import ref_words
         me = self.reader()
-        if me is None or ref.partition("/")[0] in self.hub.member_types():
+        if me is None or ref.partition("/")[0] in self.hub.member_types() or self._record_closed(me, ref):
             return self.record_link(ref)
         words = ref_words(self.hub, me, ref)
         return self.record_link(ref) if words == ref else f'<a href="{e(self.record_href(ref))}">{e(str(words))}</a>'
@@ -5080,6 +5080,8 @@ class RecordPages:
         hub = self.hub
         head = f"<h2>{e(w['title'] or fallback)} <span class='badge'>{e(str(w.get('measured') or w['total']))}</span></h2>"
         if w["note"]:
+            if w.get("refused"):  # no number either; the chips stay, to switch off the one that asked
+                head = f"<h2>{e(w['title'] or fallback)}</h2>{self._quick_chips(req, w)}"
             return f"<div class='section'>{head}<p class='muted'>Not shown: {e(w['note'])}.</p></div>"
         if w["kind"] == "links":
             items = "".join(f'<li><a href="{e(x["href"])}"' + (' rel="noopener noreferrer" target="_blank"'
@@ -5269,12 +5271,12 @@ class RecordPages:
         groups = {k: groups.get(k, []) for k in order + [k for k in groups if k not in order]}
         return groups, {k: counts.get(k, 0) for k in groups}
 
-    def _board_column(self, c, named, w, moving, back, me, placing: bool = False) -> str:
+    def _board_column(self, c, named, w, moving, back, me, placing: bool = False, head: bool = False) -> str:
         """One column of a board (``views.board_columns``): its name, its count (with a limit: "4 of 3", and said to be
         over it, never held to it: a card is still dragged in), its cards. A column holding several states is dropped
         on as its first state the card may move to (``data-states``); "Other" is no place to drop. In manual order
         (``placing``) the column is a place cards are dropped in, and its cards are in that order, whatever states
-        they are in."""
+        they are in. ``head``: it is only the head over the lanes, whose cards are theirs."""
         label = c["label"] or " / ".join(named(k) for k in c["states"])
         wip, over = c["wip"], bool(c["wip"]) and c["n"] > c["wip"]
         attrs = "" if c["other"] else f' data-col="{e(c["states"][0])}"'
@@ -5294,7 +5296,20 @@ class RecordPages:
         return (f'<section class="col{" over" if over else ""}"{attrs} aria-label="{e(label)}"><header>'
                 f'<span class="col-name">{e(label)}</span>{n}</header>'
                 + "".join(self._placeable(self._view_tile(w, r, moving, back, me), w, r) if placing
-                          else self._view_tile(w, r, moving, back, me) for r in rows) + "</section>")
+                          else self._view_tile(w, r, moving, back, me) for r in rows)
+                + ("" if head else self._column_rest(c, label, w)) + "</section>")
+
+    @staticmethod
+    def _column_rest(c, label: str, w) -> str:
+        """Under the last card of a column that draws only some of its records (the widget's ``limit``): how many of how
+        many, and a link to the list of them all where there is one (``nova/board_rest.py``)."""
+        shown = len(c["rows"])
+        if shown >= c["n"]:
+            return ""
+        href = w["list_of"](c["states"], w.get("lane"), c["other"]) if w.get("list_of") else None
+        lane = f", {w['title']}" if w.get("lane") is not None else ""
+        go = f' <a href="{e(href)}">Open as a list<span class="vh">: {e(label + lane)}</span></a>' if href else ""
+        return f'<p class="col-rest"><span class="col-rest-n">{shown} of {c["n"]}</span> shown.{go}</p>'
 
     def _view_lanes(self, req, me, w, fallback: str, *, live: bool) -> str:
         """A board with lanes (``views._lanes``): the widget's own head, then each lane as the board it would be
@@ -5308,7 +5323,7 @@ class RecordPages:
         out = []
         for k, cols in w["lanes_of"].items():
             words = (w.get("lane_names") or {}).get(k) or self._group_words(srt, {**w, "group_by": w["lanes"]}, k)
-            one = {**w, "lanes_of": None, "groups": cols, "counts": {c: len(v) for c, v in cols.items()},
+            one = {**w, "lanes_of": None, "lane": k, "groups": cols, "counts": w["lane_columns"][k],
                    "title": words, "total": w["lane_counts"][k], "board_columns": plain, "quick": []}
             html = self.view_widget(req, me, one, fallback, live=live).replace("<h2>", "<h3 class='lane-name'>", 1)
             out.append(f"<section class='lane' aria-label='{e(words)}'>{html.replace('</h2>', '</h3>', 1)}</section>")
@@ -5320,7 +5335,7 @@ class RecordPages:
                                                                          srt.lifecycle.get("field")))
             named = ((lambda k: (w.get("stage_words") or {}).get(k) or self._state_words(srt, k)) if lifecycle
                      else (lambda k: self._group_words(srt, w, k)))
-            heads = "".join(self._board_column({**c, "rows": []}, named, w, None, "", me)
+            heads = "".join(self._board_column({**c, "rows": []}, named, w, None, "", me, head=True)
                             for c in viewmod.board_columns(spec, groups, counts, w.get("reach")))
             top = f"<div class='board lane-head' aria-label='Column limits, over all rows'>{heads}</div>"
         head = f"<h2>{e(w['title'] or fallback)} <span class='badge'>{w['total']}</span></h2>"

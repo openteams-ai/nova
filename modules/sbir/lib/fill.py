@@ -828,7 +828,8 @@ def act_fill_document(engine, run, step, params, actor):
     times and that nobody has written in, or it raises), and the next chunk is the next document's. A field that signs or certifies
     (:func:`signs`) is marked for a person whatever an agent answered. The ``rows`` are added to the tables of that one document in the
     same version (:func:`_sort_rows`), and a table grows once, so no later answer adds them again.
-    ``{"written": n, "marked": m, "rows": r, "document": "Document/<id>", "summary"}``."""
+    ``{"written": n, "marked": m, "rows": r, "document": "Document/<id>", "summary"}``, and for a workbook with formulas ``checked`` and
+    ``errors``, what it shows once it is calculated (document control's ``check_workbooks``)."""
     hub = engine.hub
     ref = str(run.get("record") or "")
     rtype = ref.split("/", 1)[0]
@@ -894,6 +895,7 @@ def act_fill_document(engine, run, step, params, actor):
     rows_bad += [("", " | ".join(r["cells"])[:ROW_SHOWN], why) for r, why in (got or {}).get("rows_left") or []]
     rows_out = _nameless(f"Rows left out, for a person to add if they are needed. {_rows_said(rows_bad)}") if rows_bad else ""
     drew, refused = _draw_figures(engine, run, step, actor, docref, good, bad)
+    found, sums = lib.check_workbooks(hub, [docref])[docref]   # a workbook calculated once: an error value is told, and stops nothing
     gaps = str(params.get("gaps") or "").replace("@", "").strip()   # a comment that names nobody
     left_out = ""
     if dropped:   # a citation of a document it was not shown: no source, and said once beside the gaps (at most MAX_LEFT_OUT names)
@@ -913,10 +915,11 @@ def act_fill_document(engine, run, step, params, actor):
     if lib.next_to_fill(hub, ref) is None:   # nothing is left to fill: one count of what is left for a person
         commented += _close(engine, run, ref)
     unanswered = marked - len(person) if person else marked
-    return {"written": written, "marked": marked, "rows": added, "document": docref,
+    return {"written": written, "marked": marked, "rows": added, "document": docref, **(found or {}),
             "summary": f"Wrote {written} field(s) of {name} in {key}" + (f", added {added} row(s) to its tables" if added else "") + (f", and {drew}" if drew else "")
                        + (f", and marked {unanswered} the analyst could not answer {MARK} in red for a person" if unanswered else "")
-                       + (f", and marked {len(person)} the template says a person answers" if person else "") + "." + commented}
+                       + (f", and marked {len(person)} the template says a person answers" if person else "") + "." + commented
+                       + (f" {sums}" if sums else "")}
 
 
 def _leave_blank(engine, run, actor, ref: str, chunk: dict, why: str, params: dict, by_person: bool) -> dict:

@@ -175,6 +175,7 @@ def _must_problems(must, about) -> list[str]:
     if not isinstance(must, str) or not must.strip():
         return ["must: a condition over record, as record.keeper == me"]
     try:
+        expr.check(must, reader=True)   # (it may say me; what lies anywhere under a place is for a view to ask)
         paths = expr.paths(must)
     except expr.ExprError as exc:
         return [f"must: {exc}"]

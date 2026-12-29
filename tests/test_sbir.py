@@ -1961,8 +1961,12 @@ def test_a_submission_has_what_nova_knows_filled_when_made_and_the_analyst_s_ans
     assert REQUIRES in lead and '<w:color w:val="FF0000"/>' in lead
     from test_dms_xlsx_fill import S1, cell, part
     data = firm.db.get_file(read(firm, cost)["file"]["blob"])[0]
-    for c in ("B3", "B4"):
-        assert red_cell(data, c) and (REQUIRES in cell(data, S1, c) or REQUIRES in part(data, "xl/sharedStrings.xml")), c
+    for c in ("B3", "B4"):   # a number and a date: empty and red, the mark in the note (docs/dms.md)
+        assert "</c>" not in cell(data, S1, c) and f"<formula>LEN({c})=0</formula>" in part(data, S1), c
+    assert part(data, "xl/comments1.xml").count(REQUIRES) == 2
+    ran = [e["data"].get("output") or {} for e in firm.db.events.find({"run_id": run_of(firm, sref, WF)["id"], "action": "action.ran"})]
+    told = [o for o in ran if o.get("document") == cost]   # each fill of the workbook says whether its totals were checked
+    assert told and all(o["checked"] is False and f"{firm.key_of(cost)} Cost workbook could not be checked for error values" in o["summary"] for o in told)
     assert not red_cell(data, "B2")
     said = " ".join(str(e.get("data")) for e in firm.db.events.find({"subject": cover}))
     assert f"Written by {firm.member(AGENT)['name']}, no document named" in said and f"Marked {REQUIRES} in red" in said

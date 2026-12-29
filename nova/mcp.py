@@ -40,7 +40,7 @@ import threading
 from collections import OrderedDict
 
 from . import fields as fieldmod
-from . import acting, export, keep, mcp_comments, mcp_moves, mcp_names, mcp_several, prompts, query, schema, sources, visibility, web_access
+from . import acting, export, keep, mcp_comments, mcp_moves, mcp_names, mcp_several, prompts, query, schema, sources, views_access, visibility, web_access
 from . import views as viewmod
 from .db import utcnow
 from .hub import Conflict, Denied, HubError, Invalid, NotFound
@@ -1228,10 +1228,12 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         except ValueError as exc:
             raise Refused(str(exc)) from None
         for w in viewmod.compute(hub, member, v, ctx):
-            d = {"title": w.get("title"), "kind": w["kind"], "source": w["source"], "total": w["total"],
+            d = {"title": w.get("title"), "kind": w["kind"], "source": w["source"],
+                 "total": None if w.get("refused") else w["total"],  # not worked out for them: no number, not none of them
                  "note": w.get("note")}
             rows = w.get("rows") or [r for g in (w.get("groups") or {}).values() for r in g]
-            d["rows"] = [_row(hub, w, r) for r in rows]
+            shut = views_access.closed(hub, member, {r.get("record") for r in rows}) if w["source"] in ("items", "runs") else ()
+            d["rows"] = [_row(hub, w, {**r, "record": views_access.NOT_SHOWN} if r.get("record") in shut else r) for r in rows]
             if w["source"] == "records":
                 hub.note_list(member, [{"resourceType": w["type"], **r} for r in rows], how="mcp",
                               what=f"view:{target}")
@@ -1250,7 +1252,7 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
 
 def _row(hub, w: dict, r: dict) -> dict:
     if w["source"] == "records":
-        rt = hub.record_type(w["type"])
+        rt = hub.record_type(r.get("resourceType") or "") or hub.record_type(w["type"])  # a widget may be of several types
         return _summary(hub, rt, r) if rt else {"ref": f"{w['type']}/{r.get('id')}"}
     if w["source"] == "items":
         return {k: r.get(k) for k in ("id", "title", "kind", "status", "role", "run_title", "record")}

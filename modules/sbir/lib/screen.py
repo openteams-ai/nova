@@ -88,10 +88,10 @@ def _cell(xf, book, place: str) -> dict:
         return {"why": "names more than one cell"}
     _, kind, value, _ = sheet.cells.get((row, col)) or (0, "", None, False)
     words = (book.cell_text(sheet, row, col) if kind in ("s", "str", "inlineStr") else value or "").strip()
+    if xf.MARK in words or (row, col) in book.marked(part):   # in the cell, or in the note on it while it is empty
+        return {"why": f"holds {xf.MARK}"}
     if not words:
         return {"why": "is empty, or the workbook has not worked it out yet"}
-    if xf.MARK in words:
-        return {"why": f"holds {xf.MARK}"}
     if kind == "e":
         return {"why": f"shows {words}: a cell it is worked out from holds no number"}
     if kind not in ("", "n") and not _AMOUNT.fullmatch(words):   # words in a cell: a number only when it can be read one way
@@ -113,6 +113,8 @@ def _cells(xf, flat, data: bytes) -> dict:
         want = name.name.casefold().removeprefix("fill_")
         if want in (PRICE, CAP) and want not in cells:
             cells[want] = _cell(xf, book, name.text)
+    if "value" in cells.get(PRICE, {}) and (n := sum(len(book.marked(part)) for _, part in book.sheets)):
+        cells[PRICE]["marked"] = n   # cells left empty for a person: the total is of the others
     return cells
 
 
@@ -330,11 +332,15 @@ def _price(hub, rec: dict, got: dict) -> dict:
     if len({v for _, v in known}) > 1:
         return _row(title, "Two prices", "attention", f"The workbooks differ: {_and([f'{_money(v)} in {n}' for n, v in known])}.")
     price, limit = known[0][1], next((c["value"] for _, c in caps if "value" in c), None)
+    n = next((c["marked"] for _, c in prices if c.get("marked")), 0)
+    short = f" {n} cell{' is' if n == 1 else 's are'} left empty for a person to fill, so the total may be short." if n else ""
     if limit is None:
         why = f"The cell {CAP} of {caps[0][0]} {caps[0][1]['why']}." if caps else f"No workbook here has a cell named {CAP}."
-        return _row(title, f"{_money(price)}, cap not known", "waiting", f"From {known[0][0]}. {why}")
+        return _row(title, f"{_money(price)}, cap not known", "waiting", f"From {known[0][0]}. {why}{short}")
     if price > limit:
-        return _row(title, f"{_money(price - limit)} over", "attention", f"{_money(price)}, and the cap is {_money(limit)}. From {known[0][0]}.")
+        return _row(title, f"{_money(price - limit)} over", "attention", f"{_money(price)}, and the cap is {_money(limit)}. From {known[0][0]}.{short}")
+    if short:
+        return _row(title, f"{_money(price)} of {_money(limit)} so far", "attention", f"From {known[0][0]}.{short}")
     return _row(title, f"{_money(price)} of {_money(limit)}", "done", f"From {known[0][0]}.")
 
 
