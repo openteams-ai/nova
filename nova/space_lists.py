@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from . import ranks, schema, specifications
+from . import ranks, schema, specifications, visibility
 from .store import ASC, DESC, utcnow
 
 
@@ -148,7 +148,7 @@ class SpaceListsMixin:
             if there is None or self.is_gone(there) or _same(there, home):
                 continue
             if not self._opens(member, row["space"]):
-                hidden = True
+                hidden = hidden or not visibility.not_there(self.reach(member), row["space"])
                 continue
             out.append({"space": self.face_of(member, there), "section": self._section_said(member, row["section"]), "needed_by": row.get("needed_by")})
         return sorted(out, key=lambda x: self.title(x["space"]).casefold()), hidden
@@ -164,7 +164,7 @@ class SpaceListsMixin:
             if rec is None or self.is_gone(rec) or _same(specifications.space_of(self, rec), there):
                 continue
             if not self._opens(member, row["ref"]):
-                hidden = True
+                hidden = hidden or not visibility.not_there(self.reach(member), row["ref"])
                 continue
             out.append({"record": self.face_of(member, rec), "section": row["section"], "needed_by": row.get("needed_by")})
         return out, hidden
@@ -189,6 +189,8 @@ class SpaceListsMixin:
                 continue
             at, d = ev["data"]["space"], ev["data"]
             there = self.face_of(viewer, self.records.read(*at.split("/", 1))) if self._opens(viewer, at) else None
+            if there is None and visibility.not_there(self.reach(viewer), at):
+                continue
             name = self.title(there) if there else "a space you may not open"
             gone = ev["action"] == "record.unlisted"
             out.append({"seq": ev["seq"], "at": ev["at"], "actor": ev["actor"], "kind": "listed", "version": None, "space": name,

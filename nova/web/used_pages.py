@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import html
 
-from .. import schema, setup_flow, specifications
+from .. import schema, setup_flow, specifications, visibility
 from ..hub import _and
 
 e = html.escape
@@ -15,7 +15,7 @@ class UsedPages:
         """Of these spaces, those the reader may open, and how many others there are."""
         refs = list(refs)
         seen = [s for s in refs if self._may_read(me, s.partition("/")[0]) and self._seen(me, s)]
-        return seen, len(refs) - len(seen)
+        return seen, len(visibility.kept_quiet(self.reach_of(me), [s for s in refs if s not in seen]))
 
     def used_section(self, me: dict, kind: str, did: str) -> str:
         """Which definitions name this one and which spaces it counts in; for a policy owner, how many records too. A view is on no record, nor is Setup's workflow."""
@@ -74,4 +74,4 @@ class UsedPages:
                  f'</tr></thead><tbody>{rows}</tbody></table></div>') if rows else ""
         more = f'<p class="muted">{"And " if seen else ""}{schema.counted(hidden, "space")} you may not open.</p>' if hidden else ""
         return (f'<section class="children contents setup-spaces" aria-labelledby="set-up-h"><h2 id="set-up-h">Spaces and what they are set up by '
-                f'<span class="count">{len(spaces)}</span></h2>{table}{more}</section>')
+                f'<span class="count">{len(seen) + hidden}</span></h2>{table}{more}</section>')

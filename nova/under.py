@@ -93,7 +93,7 @@ class UnderMixin:
                 if at and not self.is_gone(rec):
                     here[r] = (at, rec)
             shut = views_access.closed(self, member, here) | {r for r in here if kind(r.partition("/")[0])["shut"]}
-            out.hidden = out.hidden or bool(shut)
+            out.hidden = out.hidden or bool(shut and visibility.kept_quiet(self.reach(member), shut))
             told = {r: rec for r, (_, rec) in here.items() if r not in shut}
             for r in told:
                 out.kids.setdefault(here[r][0], []).append(r)

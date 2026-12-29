@@ -81,7 +81,7 @@ class PeoplePages:
         sign in as. An agent has how much work it has beside it, as its queue counts it."""
         hub, rt = self.hub, self.hub.member_record_type()
         members, names = hub.members(kind), {r["id"]: r["name"] for r in hub.roles()}
-        recs, fields, work = {}, [], hub.agent_queue_counts() if kind == "agent" else {}
+        recs, fields, work = {}, [], hub.agent_queue_counts(me) if kind == "agent" else {}
         if kind == "person" and self._shows_member_record(me):
             fields = visibility.shown(hub, me, rt, schema.list_columns(rt))
             recs = {r["id"]: r for r in hub.search_records(me, MEMBER_TYPE, limit=None)}

@@ -31,14 +31,16 @@ class AgentQueueMixin:
             for x in entries:
                 if self._may_see_queued(viewer, x, reach):
                     out[group].append(x)
-                else:
+                elif not visibility.not_there(reach, x["ref"] or ""):
                     hidden += 1
         return {**out, "hidden": hidden}
 
-    def agent_queue_counts(self) -> dict[str, dict[str, int]]:
-        """How much each agent has in each group of ``agent_queue``, seen or not, by its id."""
-        ids = [m["id"] for m in self.members("agent")]
-        return {a: {g: len(work[g]) for g in GROUPS} for a, work in self._agents_work(ids).items()}
+    def agent_queue_counts(self, viewer: dict | None = None) -> dict[str, dict[str, int]]:
+        """How much each agent has in each group of ``agent_queue``, seen or not, by its id; for a ``viewer``, without what is about a record
+        that a limit keeps from them."""
+        ids, reach = [m["id"] for m in self.members("agent")], self.reach(viewer) if viewer else None
+        there = lambda x: reach is None or not visibility.not_there(reach, x["ref"] or "")  # noqa: E731
+        return {a: {g: sum(map(there, work[g])) for g in GROUPS} for a, work in self._agents_work(ids).items()}
 
     def _may_see_queued(self, viewer: dict, x: dict, reach) -> bool:
         if x["mention"]:
