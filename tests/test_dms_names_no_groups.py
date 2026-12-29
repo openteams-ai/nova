@@ -11,6 +11,7 @@ import pytest
 
 from conftest import M, workshop_overlay
 from nova import pack as packmod, remarks
+from nova.contract import CORE_CONTRACT
 from nova.hub import Hub
 
 
@@ -28,7 +29,8 @@ def test_the_module_ships_schemes_and_no_roles_grants_or_access_classes():
     assert not {"roles", "groups", "grants", "data_classes", "access"} & set(doc)
     assert [s["id"] for s in doc["schemes"]] == ["documents"]
     assert all(s["name"] and s["description"] for s in doc["schemes"])
-    assert doc["module"]["requires_core"] == "1.186"
+    needs, has = ([int(n) for n in v.split(".")] for v in (doc["module"]["requires_core"], CORE_CONTRACT))
+    assert [1, 146] <= needs <= has   # the core whose spaces it keeps its documents in (#555) at least, and none that isn't there yet
     m = packmod.load_module("dms", run_code=False)
     assert m.roles == [] and [d["id"] for d in m.data_classes] == ["documents"]
 
