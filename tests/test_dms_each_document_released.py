@@ -178,6 +178,22 @@ def test_nobody_is_asked_to_read_a_template_s_document_told_of_it_or_asked_to_re
     assert len(told) == 1 and told[0].startswith("“Handbook” was superseded on ")        # it has no number, so none is said
 
 
+def test_the_template_s_page_says_where_the_work_on_a_set_made_from_it_is_now(dms, server):
+    """The work on a set's documents stops while the set is in review, and begins again when it is returned."""
+    h, t = dms, a_template(dms)
+    for r in (t["letter"], t["form"]):
+        release_document(h, r)
+    release(h, t["template"])
+    pack = use(h, t["template"], "Spring visit")[1]["package"]
+    rows = lambda: re.findall(r"<tr.*?</tr>", call(server, "GET", f"/records/{t['template']}/started-from", token(h, "sam"))[1], re.S)   # noqa: E731
+    theirs = lambda: [x for x in rows() if ">Letter<" in x or ">Form<" in x]   # noqa: E731
+    assert len(theirs()) == 2 and all("with " in x and "Stopped" not in x for x in theirs())
+    h.update_record(M(h, "sam"), pack, {"status": "review"})
+    assert all("Stopped" in x for x in theirs())
+    decide(h, pack, "return", note="Fill them in", workflow="dms-package")
+    assert len(theirs()) == 2 and all("with " in x and "Stopped" not in x for x in theirs())
+
+
 def test_a_template_s_released_document_is_not_among_the_documents_in_use(dms):
     from nova.web.server import App
     h, t = dms, a_template(dms)

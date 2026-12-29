@@ -16,6 +16,7 @@ import textwrap
 
 from .. import schema
 from .. import states as statesmod
+from ..store import RUNS_NEWEST
 from ..visibility import Viewer
 from .holder import agent_work_mark, live_attrs
 
@@ -196,7 +197,11 @@ class WorkPanel:
             st = schema.first(rec, krt.lifecycle["path"]) if rec and krt and krt.lifecycle else None
             name = self._family_link(kid["ref"], rec) if hub.may_read(me, rtype) else \
                 f'<span class="muted">{e(krt.label if krt else rtype)}</span>'
-            work, rank = self._child_work(kid["run"] or {}, viewer, bool(st))
+            run = kid["run"] or {}
+            if run.get("status") not in (None, "running", "completed"):   # stopped, and maybe begun again since: its work is where that one is
+                now = hub.db.runs.find_one({"record": kid["ref"], "workflow_id": run.get("workflow_id")}, sort=RUNS_NEWEST)
+                run = {**now, "id": now["_id"]} if now else run
+            work, rank = self._child_work(run, viewer, bool(st))
             rows.append((rank, n, self.held_row(name, work, self._state_loz(st, krt) if st else "")))
         if not rows:
             return ""
