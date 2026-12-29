@@ -46,7 +46,7 @@ class PassPages:
         return self.hub.engine.run(row["_id"]) if row else None
 
     def _pass_ending(self, me, run: dict) -> dict | None:
-        """How a pass ended: its last decision (step, outcome, who, when, comment), as this member may see it."""
+        """How a pass ended: its last decision (step, outcome in the words of its button, who, when, comment), as this member may see it."""
         try:
             wf, _ = self.hub.workflow_of(run)
         except Exception:  # noqa: BLE001 - a workflow since removed
@@ -65,7 +65,7 @@ class PassPages:
             return None
         ev = self.hub.db.events.find_one({"seq": best["answer"].get("event")}, fields=["at"]) \
             if best["answer"].get("event") else None
-        return {"title": best["step"].title, "outcome": best["answer"]["outcome"], "by": best["answer"].get("by"),
+        return {"title": best["step"].title, "outcome": self.outcome_word(best["step"], best["answer"]["outcome"]), "by": best["answer"].get("by"),
                 "at": (ev or {}).get("at"), "comment": best["answer"].get("comment") or ""}
 
     def _pass_outcome_words(self, me, run: dict) -> str:
@@ -76,7 +76,7 @@ class PassPages:
         if not ended:
             return ""
         when = f" on {self._at(ended['at'])}" if ended.get("at") else ""
-        return (f" · ended at {e(ended['title'])}: <b>{e(self.human(ended['outcome']))}</b> by "
+        return (f" · ended at {e(ended['title'])}: <b>{e(ended['outcome'])}</b> by "
                 f"{e(self.member_name(ended['by']) or 'the workflow')}{when}")
 
     @staticmethod
@@ -112,7 +112,7 @@ class PassPages:
                 when = f" on {self._at(ended['at'])}" if ended.get("at") else ""
                 said = f": “{e(ended['comment'])}”" if ended["comment"] else ""
                 bits.append(f"{'the' if bits else 'The'} time before ended at {e(ended['title'])}: "
-                            f"<b>{e(self.human(ended['outcome']))}</b> "
+                            f"<b>{e(ended['outcome'])}</b> "
                             f"by {e(self.member_name(ended['by']) or 'the workflow')}{when}{said}")
         if nxt:
             bits.append(f"{'it' if bits else 'It'} has been walked a "

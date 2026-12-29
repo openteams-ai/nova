@@ -266,6 +266,7 @@ def test_the_signer_reads_the_record_and_what_changed_and_each_pass_says_how_the
     assert 'id="work"' in page and "Sharps bins" in page
     # how the 2nd time ended, in a box of its own; which time it is, the status says (never "Pass 3")
     assert "Say where the bins are" in page and "The time before ended at" in page
+    assert "<b>Return to the author</b> by" in page   # in the words of the button that was pressed
     assert "Pass 3" not in page and "pass before" not in page
     assert "Sharps bins by the sink.docx" in page  # the record is the page; beside Decide, what changed in it
     sign = page.split('id="work"')[1]
