@@ -81,7 +81,15 @@
       "tab": [
         {
           "label": "Submission",
-          "fields": ["title", "withdrawn_reason", "close_date", "sme", "score", "returned_because", "gaps"]
+          "fields": [
+            "title",
+            "withdrawn_reason",
+            "close_date",
+            "sme",
+            "score",
+            "returned_because",
+            "gaps"
+          ]
         },
         {
           "label": "Topic",
