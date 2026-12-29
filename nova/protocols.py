@@ -77,7 +77,7 @@ class Protocol:
 
 
 # ------------------------------------------------------------------------------------------------ read from the code
-def _bound(tree: ast.Module) -> set[str]:
+def bound(tree: ast.Module) -> set[str]:
     """The names the code gives a meaning of its own anywhere, ``from typing import`` aside: Nova provides those."""
     typing = {id(a) for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == "typing" for a in n.names}
     own: set[str] = set()
@@ -99,7 +99,7 @@ def provided(code: str) -> list[str]:
     if (tree := _tree(code)) is None:
         return []
     asks = any(isinstance(n, ast.ImportFrom) and n.module == "typing" for n in ast.walk(tree)) or (
-        "Protocol" not in _bound(tree) and any(isinstance(n, ast.ClassDef) and _is_protocol(n) for n in ast.walk(tree)))
+        "Protocol" not in bound(tree) and any(isinstance(n, ast.ClassDef) and _is_protocol(n) for n in ast.walk(tree)))
     return list(PROVIDED) if asks else []
 
 
@@ -147,7 +147,7 @@ def read(code: str) -> tuple[Protocol | None, list[str]]:
     if (tree := _tree(code)) is None:
         return None, []
     run = next((n for n in reversed(tree.body) if isinstance(n, ast.FunctionDef) and n.name == "run"), None)
-    if run is None or "Protocol" in _bound(tree):   # a class called Protocol of its own is not this one
+    if run is None or "Protocol" in bound(tree):   # a class called Protocol of its own is not this one
         return None, []
     classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
     args = [*run.args.posonlyargs, *run.args.args]

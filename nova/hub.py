@@ -13196,6 +13196,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("the block has problems", exc.problems) from None
         if actor.get("kind") != "person" and b.runtime != "prompt":
             raise Denied(f"only a person may propose {schema.a_an(b.runtime)} block: agents never write code or engine calls")
+        if wrong := blockmod.types(b).said:
+            raise Invalid("the block has problems", wrong)
         return self._propose_edit("block", actor, b.id, source, note)
 
     def approve_block(self, actor: dict, bid: str, version: int, meaning: str = "", alone: str = "") -> dict:
@@ -13204,6 +13206,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             b = blockmod.parse(row["source"], self.pack)
         except wfmod.DefinitionError as exc:
             raise Invalid("the block no longer validates", exc.problems) from None
+        if wrong := blockmod.types(b).said:
+            raise Invalid("the types in the block's code do not hold", wrong)
         what = {"python": "its Python code", "prompt": "its prompt", "external": f"its call to {b.engine}"}[b.runtime]
         meaning = meaning or f"I approve version {version} of the {b.title} block, including {what}"
         with self._definitions_change():
@@ -13330,7 +13334,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                          f"where the organization must.")
         if new.protocol and (not old or not old.protocol or old.protocol.names != new.protocol.names):
             notes.append(f"It is given {_and(new.protocol.names)} of the record a workflow uses it on, and nothing else of the record.")
-        notes += [f"It can't be approved as it is: {p}." for p in self._block_breaks(new, member)]
+        types = blockmod.types(new)
+        notes += [f"It can't be approved as it is: {p}." for p in [*types.said, *self._block_breaks(new, member)]]
+        if types.unchecked:
+            notes.append(types.unchecked)
         if old and [f["name"] for f in old.inputs] != [f["name"] for f in new.inputs]:
             notes.append("Its inputs change: workflows that use it may need new params.")
         users = self.block_users(bid)
