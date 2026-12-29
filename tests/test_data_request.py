@@ -7,7 +7,7 @@ import pytest
 from conftest import M, tree_org
 from dmstree import doc, proposal_template, ref, space
 from nova import data_request as dr
-from nova import query
+from nova import owners, query
 from nova.web import viewport
 from test_dms_revision import _released_then_revised
 from yard_world import JOB, Yard, approved
@@ -148,8 +148,8 @@ def test_a_private_place_s_records_are_neither_shown_nor_counted(yard):
         assert given(yard, "liam", **asked, totals="count, max(points) as most") == [(5 + more, 7 if more else 5)]
         assert sum(n for _, n in given(yard, "liam", **asked, by="status")) == 5 + more
     assert given(yard, "liam", by="type") == [("Job", 5), ("Site", 1)]
-    found = [query.below(yard.hub, M(yard.hub, who), yard.yard)[0] for who in ("amara", "liam")]
-    assert [(yard.shut in refs, len(refs)) for refs in found] == [(True, 9), (False, 6)]   # nor in how many a place is said to hold
+    found = [query.below(yard.hub, M(yard.hub, who), yard.yard) for who in ("amara", "liam")]
+    assert [(yard.shut in refs, len({r.partition("/")[2] for r in refs})) for refs in found] == [(True, 10), (False, 7)]   # nor in how many places it has
 
 
 def test_a_record_a_reference_names_that_the_reader_may_not_open_is_not_named(yard):
@@ -249,8 +249,8 @@ def test_each_cap_is_said(yard, monkeypatch):
     monkeypatch.setattr(dr.vq, "MAX_GROUPS", 2)
     got = ask(yard, "liam", query="type = Job", by="points")
     assert len(got.rows) == 2 and got.notes == ["Only the first 2 groups are here."] and got.total is None
-    monkeypatch.setattr(query, "MAX_FOLDER_RECORDS", 6)
-    assert refused(yard, query="type = Job", totals="count") == "the place it is about holds more than 6 records: choose a place further down"
+    monkeypatch.setattr(owners, "MAX_PLACES", 9)   # the yard, its two sites and seven jobs, each of which may hold others
+    assert refused(yard, query="type = Job", totals="count") == "the place it is about has more than 9 places below it: choose one further down"
     assert given(yard, "liam", query="type = Job", totals="count") == [(5,)]   # told nothing of what is closed to them
 
 

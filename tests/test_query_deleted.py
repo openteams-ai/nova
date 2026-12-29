@@ -8,7 +8,7 @@ import pytest
 
 from conftest import M, tree_org
 from dmstree import doc, folder, link, package, pdf, read, ref, space
-from nova import export, listing, mcp, query, query_help, views as viewmod
+from nova import export, listing, mcp, owners, query, query_help, views as viewmod
 from nova.query import QueryError
 from test_delete_record import crate, h as crates, shelf, to  # noqa: F401 - crates is a fixture
 from test_dms_private_spaces import make_space, org  # noqa: F401 - org is a fixture
@@ -285,10 +285,10 @@ def test_a_folder_is_not_too_large_for_what_was_deleted_in_it(hub, monkeypatch):
     amara = M(h, "amara")
     b = ref(h.create_record(amara, "Binder", {"name": "Papers"}))
     made = [ref(h.create_record(amara, "Sheet", {"title": f"s{i}", "owned_by": link(b)})) for i in range(3)]
-    monkeypatch.setattr(query, "MAX_FOLDER_RECORDS", 2)
-    assert refused(h, "in folder Papers")[0] == "'Papers' holds more than 2 records: say a folder further down"
+    monkeypatch.setattr(owners, "MAX_PLACES", 3)   # Papers itself, and the sheets, each of which may hold others
+    assert refused(h, "under Papers")[0] == "'Papers' has more than 3 places below it: say a folder further down"
     h.db.records.update({"_id": made[0]}, {"$set": {"data.meta.deleted": {"at": "2026-01-01T00:00:00Z", "by": "amara", "why": WHY}}})
-    assert asked(h, "in folder Papers", "amara") == set(made[1:])
+    assert asked(h, "under Papers", "amara") == asked(h, "in folder Papers", "amara") == set(made[1:])
 
 
 def test_what_a_deleted_pattern_holds_stays_out_of_a_list(dms):
