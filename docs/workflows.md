@@ -998,7 +998,10 @@ by whom, which edge it took, and whether it timed out or was escalated. `due`, `
 when the item reached the current work.
 
 While an automation runs or a wait waits, the item says so ("waiting: Send the reminder", "waiting until 9 Mar
-09:00") and is in nobody's to-do list. Work that runs side by side (several pieces on one state whose `when` all
+09:00", "stopped: Send the reminder failed") and is in nobody's to-do list. That line names each step only to
+whoever may see it, wherever it is told (a page, the board, a view, the API, a tool, a refusal); to anybody else it
+says "waiting: a step you may not see". A notice that a step failed is written the same way for whom it is for, and
+one for a group names the step only where everyone in it may see it. Work that runs side by side (several pieces on one state whose `when` all
 hold), a task done once per person (`"for_each": "{{input.reviewers}}"`), and each sub-task (`subtasks`), are **child items**: each has its own
 key, is listed on the run's item, and closes back into it (its work joins the history). The run's item says
 "waiting on 1 of 2" until they are done. Notices are separate items, as before.

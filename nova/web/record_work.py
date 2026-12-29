@@ -75,7 +75,7 @@ class RecordWork:
             title = e(hub.run_title(me, r))
             own = r.get("record") == ref
             item = hub.db.items.get(r["item"]) if r.get("item") else None
-            item = item and {**item, "id": item.get("id") or item.get("_id")}
+            item = item and eng.wait_given(me, {**item, "id": item.get("id") or item.get("_id")})
             body, step = [], None
             if r["status"] == "running" and item and item.get("status") in ("open", "claimed", "held", "waiting"):
                 try:

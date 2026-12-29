@@ -2900,7 +2900,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                 except NotFound:
                     return False
             if it["id"] not in agent_ok:
-                agent_ok[it["id"]] = it["kind"] != "hold" and any(eng.eligibility(a, it)[0] for a in agents)
+                agent_ok[it["id"]] = it["kind"] != "hold" and it["status"] != "waiting" and any(eng.eligibility(a, it)[0] for a in agents)
             return agent_ok[it["id"]]
 
         if who == "mine":
@@ -4743,7 +4743,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                           + (f' <span class="loz">{e(state)}</span>' if state else "")))
         if run["status"] != "running":
             lines.append(("Status", self._loz(self.RUN_STATUS, run["status"]) + self._pass_outcome_words(me, run)))
-        item = eng.item(run["item"]) if run.get("item") and hub.db.items.get(run["item"]) else None
+        item = eng.wait_given(me, eng.item(run["item"])) if run.get("item") and hub.db.items.get(run["item"]) else None
         at = None
         if run["status"] == "running" and item and item["status"] in ("open", "claimed", "held", "waiting"):
             at = item.get("step_id")

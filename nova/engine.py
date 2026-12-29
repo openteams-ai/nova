@@ -1234,7 +1234,7 @@ def _item_doc(hub, **fields) -> dict:
            # one item per run walks its workflow: the step it is at now, what it did so far, and the child items of
            # people working in parallel (or once per person of a step's for_each)
            "step_title": "", "history": [], "parent_id": None, "children": [], "wave": [], "step_started_at": None,
-           "waiting": ""}
+           "waiting": "", "waiting_steps": []}
     doc.update(fields)
     doc["_id"] = doc["id"]
     return doc
@@ -2698,7 +2698,10 @@ class Engine:
                 seq = self.hub.track.append(actor, "step.failed", f"step:{step.id}", run_id=run["id"], cause=cause,
                                             data={"step": step.id, "state": step.state, "error": str(exc)})
                 why = "; ".join(getattr(exc, "problems", None) or [str(exc)])  # what was wrong, not only that it was
-                self.alert(run, step, f"{step.title}: the record did not move to {step.state!r}: {why}",
+                named = self._step_named(self.hub.workflow_of(run)[0])
+                self.alert(run, step, lambda who, s=step, why=why, named=named: (
+                    f"{s.title}: the record did not move to {s.state!r}: {why}" if named(s, who) == s.title else
+                    f"The record did not move to {s.state!r} at {named(s, who)}"),
                            role=self.hub.organization.get("escalation_role"), cause=seq, priority="urgent")
             self._save(run)
         return bool(due)
@@ -2782,37 +2785,68 @@ class Engine:
         """The page a run's failed step is shown on, in words."""
         return "the record's page" if "/" in str(run.get("record") or "") else "the work's page"
 
+    def _step_named(self, wf):
+        """How a notice names a step of ``wf`` (``Hub.workflow_of`` of its run): a function of the step and the ids of whom the notice is for. By
+        its title when each of them may see it, else as one they may not, and then the notice says nothing of why it failed. With
+        nobody there yet to be told, it is named only where anybody may see it."""
+        views: dict = {}
+
+        def seen(mid: str, step) -> bool:
+            if mid not in views:
+                views[mid] = visibility.Viewer(self.hub, self.hub.member(mid) if mid else {"id": "", "kind": "person"})
+            return views[mid].step_visible(wf, step.id)[0]
+
+        def named(step, who: list[str]) -> str:
+            if all(seen(m, step) for m in who or [""]):
+                return step.title
+            return visibility.HIDDEN_STEP if len(who) < 2 else "a step some of you may not see"
+        return named
+
+    @staticmethod
+    def _failed_words(step, name: str, why: str) -> str:
+        """That ``step`` failed, and why where the notice may name it (``name``: ``_step_named``)."""
+        return f"{name} failed{why}" if name == step.title else f"{name[:1].upper()}{name[1:]} failed"
+
     def _failed(self, run: dict, step, exc: Exception, seq: int) -> None:
         """Tell the organization's escalation role that a step failed, and each person who decided something in this
         run (the approver who signed "call the client", "file this note") that what they decided has not all
-        happened: which step waits for a fix, and which steps go on without it."""
+        happened: which step waits for a fix, and which steps go on without it. Whoever may not see one of these steps is not told
+        its name (``_step_named``)."""
         hub = self.hub
         wf, _ = hub.workflow_of(run)
+        named, why = self._step_named(wf), self._why_failed(run, exc, wf, step)
         fb = next((s for s in wf.steps if s.id == FAILED.format(step=step.id) and s.on_edge), None)
-        text = f"{step.title} failed{self._why_failed(run, exc, wf, step)}".rstrip(". ")
+        rest, late = "", []
         if fb is not None:  # on_fail: the record goes on without it, so it is not waited on and not retried
             where = next((x.get("label") for x in (wf.shape or {}).get("states", []) if x.get("id") == fb.state),
                          None) or fb.state
-            text += f". The record goes to “{where}” instead; the step is not tried again."
+            rest = f". The record goes to “{where}” instead; the step is not tried again."
         else:
-            late = self._waiting_on(wf, step.id)
-            titles = list(dict.fromkeys(s.title for s in wf.steps if s.id in late))   # as the workflow lists them, each name once
-            if titles:   # the first few: what waits on the first step is the whole workflow
-                text += ". Waiting on it: " + "; ".join(titles[:3]) + (f" and {len(titles) - 3} more" if len(titles) > 3 else "")
-            text += ". Other steps go on."
+            waits = self._waiting_on(wf, step.id)
+            late = [s for s in wf.steps if s.id in waits]   # as the workflow lists them
+            rest = ". Other steps go on."
         about = "/" in str(run.get("record") or "")
         moves = bool(step.on_edge and fb is None and about)
         if moves:  # an edge's automation: the record did not take the move
-            text += " The record did not move."
+            rest += " The record did not move."
+
+        def text(who: list[str]) -> str:
+            name, waits = named(step, who), [(s, named(s, who)) for s in late]
+            titles = list(dict.fromkeys(t for s, t in waits if t == s.title))   # each name once
+            kept = list(dict.fromkeys(t for s, t in waits if t != s.title))     # said once, after those that are named
+            # the first few: what waits on the first step is the whole workflow
+            first = "; ".join(titles[:3]) + (f" and {len(titles) - 3} more" if len(titles) > 3 else "")
+            on = "; ".join(x for x in (first, *kept) if x)
+            return self._failed_words(step, name, why).rstrip(". ") + (f". Waiting on it: {on}" if on else "") + rest
         fix = "" if fb is not None else f" Fix the cause, then try it again from {self._shown_on(run)}, where it shows as {'Stuck' if about else 'Stopped'}."
-        self.alert(run, step, text + fix, role=hub.organization.get("escalation_role"), cause=seq, priority="urgent")
+        self.alert(run, step, lambda who: text(who) + fix, role=hub.organization.get("escalation_role"), cause=seq, priority="urgent")
         told = set()
         for sid, out in reversed(list((run.get("ctx") or {}).items())):  # the latest of theirs: what they decided last
             if isinstance(out, dict) and out.get("by_kind") == "person" and out.get("by") not in told:
                 prior = wf.step(sid) if sid in {s.id for s in wf.steps} else None
                 if prior is not None and prior.kind in ("gate", "task"):
                     told.add(out["by"])
-                    self.alert(run, step, f"After your \"{prior.title}\": {text}" + (
+                    self.alert(run, step, lambda who, prior=prior: f"After your \"{prior.title}\": {text(who)}" + (
                         "" if fb is not None else " A policy owner has been told and can try it again."),
                                assignee=out["by"], cause=seq, priority="urgent")
 
@@ -3300,7 +3334,7 @@ class Engine:
             hist = [h for h in row.get("history") or [] if h.get("item") == run["item"]]
             last = next((h for h in reversed(hist) if h.get("kind") in ("task", "gate")), None) or \
                 next((h for h in reversed(hist) if h.get("kind") == "wait"), None)
-            fields = {"status": "done", "waiting": "", "updated_at": utcnow()}
+            fields = {"status": "done", "waiting": "", "waiting_steps": [], "updated_at": utcnow()}
             if last:
                 fields.update(step_id=last["step"], step_title=last["title"], kind=last["kind"],
                               claimed_by=last.get("by") if last["kind"] != "wait" else None)
@@ -3322,7 +3356,9 @@ class Engine:
             seq = self.hub.track.append(self.automation_actor(run), "step.failed", f"step:{step.id}",
                                         run_id=run["id"], cause=cause, data={"step": step.id, "until": step.until,
                                                                              "error": str(exc)})
-            self.alert(run, step, f"{step.title} failed{self._why_failed(run, exc, wf, step)}", role=self.hub.organization.get("escalation_role"),
+            named, why = self._step_named(wf), self._why_failed(run, exc, wf, step)
+            self.alert(run, step, lambda who: self._failed_words(step, named(step, who), why),
+                       role=self.hub.organization.get("escalation_role"),
                        cause=seq, priority="urgent")
             return False
 
@@ -4574,7 +4610,7 @@ class Engine:
             "step_id": step.id, "kind": step.kind, "step_title": step.title, "status": "open", "claimed_by": None,
             "note": self.hand_note(cause), "cause": cause, "escalated": 0, "escalate_next": None,
             "asked_again": None, "step_started_at": utcnow(),
-            "waiting": "", "wave": kids, "history": (parent.get("history") or []) + [self._entry(step, route, parent["id"])],
+            "waiting": "", "waiting_steps": [], "wave": kids, "history": (parent.get("history") or []) + [self._entry(step, route, parent["id"])],
             "updated_at": utcnow(), **route})
         if not route["assignee"] and (not route["role"] or not hub.step_holders(
                 step, route["role"], persons_only=bool(route["persons_only"]))):
@@ -4756,32 +4792,61 @@ class Engine:
 
     def _show_waiting(self, run: dict, wf, item_id: str) -> None:
         """The run's item between people's steps: what it waits on, in words (its child items, a wait's time, a
-        step that stopped)."""
+        step that stopped), with the step each part is about beside them (``_waiting_parts``)."""
         hub = self.hub
         parent = self.item(item_id)
         if parent["status"] != "waiting":
             return
-        wave = parent.get("wave") or []
-        still = hub.db.items.count({"_id": {"$in": wave}, "status": {"$in": list(OPEN_WORK)}}) if wave else 0
-        subs = [(s, st) for s in wf.steps if s.subtasks and (st := run["steps"][s.id])["state"] == "active"]
-        words = [f"{s.title}: {len(st.get('over') or [])} of {len(st.get('over') or []) + 1 + len(st.get('planned') or [])} done" for s, st in subs]
-        others = len(wave) - len(subs)   # the sub-tasks count themselves
-        if still > len(subs) or still and not subs:
-            words.append(f"waiting on {still - len(subs)} of {others}")
-        waits = [s for s in wf.steps if run["steps"][s.id]["state"] == "waiting"]
-        tz = self.zone()
-        for s in waits:
-            wake = run["steps"][s.id].get("wake_at")
-            words.append(f"waiting until {clock.shown(wake, tz)}" if wake else f"waiting: {s.title}")
-        words += [f"stopped: {s.title} failed" for s in wf.steps if run["steps"][s.id]["state"] == "failed"]
-        words += [f"under way: {s.title}" for s in wf.steps if run["steps"][s.id]["state"] == "running"]
-        words += [f"in the queue: {s.title}" for s in wf.steps if run["steps"][s.id]["state"] == "queued"]
-        step = waits[0] if waits else None
-        hub.db.items.set(item_id, {"waiting": "; ".join(words), "kind": "wait", "step_id": step.id if step else "",
+        parts = self._waiting_parts(run, wf, parent)
+        step = next((s for s in wf.steps if run["steps"][s.id]["state"] == "waiting"), None)
+        hub.db.items.set(item_id, {"waiting": "; ".join(x[2] for x in parts), "waiting_steps": parts, "kind": "wait", "step_id": step.id if step else "",
                                    "step_title": step.title if step else "", "role": None, "assignee": None,
                                    "claimed_by": None, "due_at": None, "escalated": 0, "escalate_next": None,
                                    "persons_only": 0, "resting": bool(_waits(run)["resting"]),
                                    "updated_at": utcnow()})
+
+    # how the line on what work waits for says a step in each of these states
+    WAIT_WORDS = {"waiting": "waiting: {}", "failed": "stopped: {} failed", "running": "under way: {}", "queued": "in the queue: {}"}
+
+    def _waiting_parts(self, run: dict, wf, parent: dict) -> list[list[str]]:
+        """What the work waits for, part by part: ``[the step it is about ("" for none), its state, the words]``. Whoever tells
+        it to somebody asks of each step whether it is theirs to see (``wait_given``)."""
+        wave = parent.get("wave") or []
+        still = self.hub.db.items.count({"_id": {"$in": wave}, "status": {"$in": list(OPEN_WORK)}}) if wave else 0
+        subs = [(s, st) for s in wf.steps if s.subtasks and (st := run["steps"][s.id])["state"] == "active"]
+        parts = [[s.id, "active", f"{s.title}: {len(st.get('over') or [])} of {len(st.get('over') or []) + 1 + len(st.get('planned') or [])} done"]
+                 for s, st in subs]
+        others = len(wave) - len(subs)   # the sub-tasks count themselves
+        if still > len(subs) or still and not subs:
+            parts.append(["", "", f"waiting on {still - len(subs)} of {others}"])
+        tz = self.zone()
+        for state, words in self.WAIT_WORDS.items():
+            for s in wf.steps:
+                if run["steps"][s.id]["state"] == state:
+                    wake = run["steps"][s.id].get("wake_at") if state == "waiting" else None
+                    parts.append([s.id, state, f"waiting until {clock.shown(wake, tz)}" if wake else words.format(s.title)])
+        return parts
+
+    def wait_given(self, member: dict | None, item: dict) -> dict:
+        """``item``, which waits between people's steps, as ``member`` is told of it: in the line on what it waits for (``waiting``) and in
+        the title of the step it is at, a step is named only to whoever may see it (``visibility.Viewer.step_visible``); any other
+        is "a step you may not see", with no time and no count. Every page, list, tool and refusal that tells the line takes it from here.
+        ``None`` (the hub itself) is told all."""
+        if member is None or item.get("status") != "waiting":
+            return item
+        viewer = visibility.Viewer(self.hub, member)
+        wf = viewer.workflow_of_run(item["run_id"])
+        parts = item.get("waiting_steps")
+        if not parts and item.get("waiting"):   # a line written with no steps kept beside it
+            parts = self._waiting_parts(self.run(item["run_id"]), wf, item) if wf else [["?", "waiting", ""]]
+        kept = {sid for sid in (*(p[0] for p in parts), item.get("step_id")) if sid and not (wf and viewer.step_visible(wf, sid)[0])}
+        if not kept:
+            return item
+        told = [["", state, self.WAIT_WORDS.get(state, "under way: {}").format(visibility.HIDDEN_STEP)] if sid in kept else [sid, state, words]
+                for sid, state, words in parts]
+        told = [p for n, p in enumerate(told) if p not in told[:n]]   # several of a kind are said once
+        return {**item, "waiting": "; ".join(p[2] for p in told), "waiting_steps": told,
+                "step_title": visibility.HIDDEN_STEP if item.get("step_id") in kept else item.get("step_title")}
 
     def _hist_note(self, run: dict, step, *, done: bool = True, outcome: str | None = None,
                    by: str | None = None) -> None:
@@ -5027,7 +5092,7 @@ class Engine:
         owners = [m["id"] for m in self.hub.members("person") if m["status"] == "active" and self.hub.is_policy_owner(m)]
         return list(dict.fromkeys([*self._staffed(role), *self._staffed(self.hub.organization.get("escalation_role")), *owners]))
 
-    def alert(self, run: dict, step, text: str, *, role: str | None = None, assignee: str | None = None,
+    def alert(self, run: dict, step, text, *, role: str | None = None, assignee: str | None = None,
               cause: int | None = None, priority: str | None = None, about: str | None = None,
               besides: str | None = None, owners_too: bool = False, escalates: str | None = None) -> list[str]:
         """A notice someone on duty will see: the person named if they are active, else the role named if a person
@@ -5037,11 +5102,15 @@ class Engine:
         else is on duty at all, they are told themselves (by name), and with nobody on duty the notice waits on the
         role. Whoever may not open the record it is about is passed over (``_sees``): they would not be shown it. Where that leaves nobody,
         it goes to whoever has the record. ``escalates`` (an overdue item) keeps one notice row per item and recipient. ``about`` (a record's
-        reference) closes the notice once the work on that record is finished (``close_notices_about``)."""
+        reference) closes the notice once the work on that record is finished (``close_notices_about``). ``text``: the words, or a function that
+        gives them from the ids of the people a notice is for, where they are not the same for everyone."""
         hub, sees = self.hub, self._sees(run, about)
         out: list[str] = []
         late = _besides(besides)
-        notice = functools.partial(self._notice, escalates=escalates)
+
+        def notice(run, step, text, *, role=None, assignee=None, **kw):
+            said = text([assignee] if assignee else [m for m in self._staffed(role) if sees(m)]) if callable(text) else text
+            return self._notice(run, step, said, role=role, assignee=assignee, escalates=escalates, **kw)
         if assignee and assignee not in late:
             m = hub.db.members.find_one({"_id": assignee}, fields=["status", "kind"])
             if m and m["status"] == "active" and m["kind"] == "person" and sees(assignee):
@@ -5160,12 +5229,13 @@ class Engine:
         not see (``visibility.Viewer.step_visible``), and what was read (``sources_seen``, ``internet_seen``, ``parts_seen``) at
         another visit than the one the item is at. A copy when anything is left out. ``inbox`` and ``queue`` give their items
         so, and the web's pages of one item. To a person, whole but for the answer of an earlier step that was given an input
-        they may not read; one with no such answer returns at once, so a list costs them nothing more. To either, without a
-        Note that is not theirs to read (``item_told``, and ``reach``)."""
+        they may not read, and the steps kept from them in what it waits for (``wait_given``); an open one with no such answer
+        returns at once, so a list costs them nothing more. To either, without a Note that is not theirs to read (``item_told``, and
+        ``reach``)."""
         made = next((e.get("step") for e in reversed(item.get("history") or []) if e.get("done_at") and e.get("kind") in ("task", "gate")),
                     item.get("step_id"))   # the step of the last answer given on it
         person = (member or {}).get("kind") != "agent"
-        item = self.item_told(member, self._answers_readable(member, item), reach)
+        item = self.wait_given(member, self.item_told(member, self._answers_readable(member, item), reach))
         if item.get("kind") == "notice" or (person and (item.get("output") is None or made == item.get("step_id"))):
             return item
         viewer = visibility.Viewer(self.hub, member)
@@ -5302,7 +5372,7 @@ class Engine:
             yield why  # wherever a person is required, a model acting for one is not that person
             return
         if item["status"] == "waiting":
-            yield item.get("waiting") or "it is waiting for the workflow to go on"
+            yield self.wait_given(member, item).get("waiting") or "it is waiting for the workflow to go on"
             return
         if item["status"] not in ("open", "claimed"):
             yield "this item is finished"

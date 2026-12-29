@@ -1711,7 +1711,7 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None, lef
         hub.db.records.prefetch(x["record"] for x in (hub.db.runs.get(i) for i in dict.fromkeys(r["run_id"] for r in found))
                                 if x and x.get("record"))
         for r in found:
-            it = hub.engine.item_told(member, hub.engine.item(r["id"]), reach)
+            it = hub.engine.wait_given(member, hub.engine.item_told(member, hub.engine.item(r["id"]), reach))
             run = hub.engine.run(it["run_id"])
             if kept_by_reach(hub, member, run.get("record"), reach):
                 continue  # out of reach: not listed, not counted, whoever it is addressed to

@@ -19,7 +19,7 @@ import difflib
 import html
 
 from .. import history, keep, schema
-from ..visibility import Viewer
+from ..visibility import HIDDEN_STEP, Viewer
 
 e = html.escape
 
@@ -220,10 +220,14 @@ class PassPages:
 
     # ------------------------------------------------------------------------------------------ waits and blocks
     def _wait_records_html(self, me, run: dict, step) -> str:
-        """A wait over several records (``for_each``): each with its title, where it is now and who holds its work."""
+        """A wait over several records (``for_each``): each with its title, where it is now and who holds its work. Nothing of a wait the
+        member may not see, and a step of another record's work is named as its own page names it to them."""
         if not step or step.kind != "wait" or not step.for_each:
             return ""
-        hub, eng = self.hub, self.hub.engine
+        hub, eng, viewer = self.hub, self.hub.engine, Viewer(self.hub, me)
+        wf = viewer.workflow_of_run(run["id"])
+        if wf is None or not viewer.step_visible(wf, step.id)[0]:
+            return ""
         from .. import workflows as wfmod
         try:
             got = wfmod.render(step.for_each, eng._live_ctx(run)) or []
@@ -253,8 +257,9 @@ class PassPages:
                 who = self.member_name(item.get("claimed_by") or item.get("assignee")) \
                     or self._role_words(item.get("role")) or ""
                 due = f", due {self._at(item['due_at'])}" if item.get("due_at") else ""
-                bits.append(f'<a href="{e(self.item_href(item, other))}">{e(item.get("step_title") or "")}</a>'
-                            f'{" with " + e(who) if who else ""}{due}')
+                at = (f'<a href="{e(self.item_href(item, other))}">{e(item.get("step_title") or "")}</a>' if self.may_see_item(me, item, other)
+                      else e(HIDDEN_STEP))
+                bits.append(f'{at}{" with " + e(who) if who else ""}{due}')
             rows.append(f"<li>{' '.join(bits)}</li>")
         if not rows:
             return ""

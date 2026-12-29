@@ -850,6 +850,9 @@ def own_pins(run: dict | None) -> dict[str, int]:
     return (((run or {}).get("ctx") or {}).get("run") or {}).get("actions") or {}
 
 
+HIDDEN_STEP = "a step you may not see"   # how a step is named to somebody it is kept from
+
+
 def of_kind_unread(hub, me: dict | None, item: dict, run: dict, reach=None) -> bool:
     """Whether the work is about a record that ``me`` is on no View list for (Standard's as another specification's), and is neither
     theirs, assigned or taken, nor work they may take: then it is in no list of work of theirs, not counted there, and at no address. The
