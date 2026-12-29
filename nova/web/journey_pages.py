@@ -188,6 +188,7 @@ class JourneyPages:
     def _line_html(self, rt, ln: dict, day=None) -> str:
         kind = ln["kind"]
         at = lambda ts: f' <span class="jr-at muted small">{self._clock(ts, day)}</span>' if ts else ""
+        looked = self._looked_html(ln["retrievals"], day) if kind in ("edit", "package") and ln.get("retrievals") else ""
         if kind == "fold":
             n = ln["count"]
             if ln["what"] == "not-needed":
@@ -211,7 +212,7 @@ class JourneyPages:
             if ln.get("comment"):
                 text += f": {ln['comment']}"
             return (f'<li class="jr-line jr-edit"><span class="jr-mark" aria-hidden="true">✎</span> {e(text)} '
-                    f'<span class="jr-who">{self._by(ln["by"])}</span>{at(ln["at"])}</li>')
+                    f'<span class="jr-who">{self._by(ln["by"])}</span>{at(ln["at"])}{looked}</li>')
         if kind == "relocated":
             return (f'<li class="jr-line jr-edit"><span class="jr-mark" aria-hidden="true">→</span> '
                     f'Moved from {e(ln["from"])} to {e(ln["to"])} <span class="jr-who">{self._by(ln["by"])}</span>'
@@ -235,7 +236,7 @@ class JourneyPages:
             wrote = (f'<p class="jr-handnote small"><span class="muted">Note from</span> {self._by(note["by"]) or "someone"}: '
                      f'{e(note["text"])}</p>' if note else "")
             return (f'<li class="jr-line jr-edit jr-package"><span class="jr-mark" aria-hidden="true">📦</span> <span>{words}</span> '
-                    f'<span class="jr-who">{self._by(ln["by"])}</span>{at(ln["at"])}{wrote}</li>')
+                    f'<span class="jr-who">{self._by(ln["by"])}</span>{at(ln["at"])}{wrote}{looked}</li>')
         if kind == "note":
             title = f'“{e(ln["title"])}”'
             said = {"began": "began" + (" again" if ln.get("again") else ""), "finished": "finished",

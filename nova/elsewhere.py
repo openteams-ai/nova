@@ -6,7 +6,7 @@ a reader may be allowed to open this record and not that one. Every such thing i
 open is said nothing of: no name, no work, no person, and not that something was left out."""
 from __future__ import annotations
 
-from . import keylinks, schema, visibility
+from . import keylinks, retrievals, schema, visibility
 from .activity import said_of
 from .store import ASC
 
@@ -115,18 +115,45 @@ class Elsewhere:
         keyed = (self.hub.find_key(None, k) for k in set(keylinks.KEY.findall(words)))
         return out | {k["ref"] for k in keyed if k and k.get("ref")}
 
-    def writers(self, changes: list[dict]) -> dict[int, str]:
-        """Who wrote what the work of another record saved here (a package's, filling what it holds), as ``{seq of the write: member}``:
-        the first its version names, else the member whose act set the step going, a person or an agent. As ``Owners.writers_of``
-        has it, a decision writes no one's words; and a time that came is no one's. ``changes``: the record's
-        (``Hub._record_changes``). Nothing for work on a record the viewer may not open."""
+    def writers(self, changes: list[dict]) -> dict[int, tuple[str | None, dict | None]]:
+        """Who wrote what the work of another record saved here (a package's, filling what it holds), as ``{seq of the write: (member,
+        the act that set the step going)}``: the first member its version names, else whose act it was, a person or an agent. As
+        ``Owners.writers_of`` has it, a decision writes no one's words; and a time that came is no one's. ``changes``: the
+        record's (``Hub._record_changes``). Nothing for work on a record the viewer may not open."""
         rows = [c for c in changes if c["kind"] in ("edit", "same") and c.get("by_run") and not self.member(c["actor"])
                 and (self.run(c["by_run"]) or {}).get("record") not in (None, self.ref) and self.run_known(c["by_run"])]
-        behind = self.acts_behind({c["via"] for c in rows if c.get("via") is not None and not c["authors"]})
+        behind = self.acts_behind({c["via"] for c in rows if c.get("via") is not None})
         out = {}
         for c in rows:
-            act = behind.get(c.get("via")) if not c["authors"] else None
-            who = act["actor"] if act and act["action"] != "gate.decided" else next((a for a in c["authors"] if self.member(a)), None)
-            if who:
-                out[c["seq"]] = who
+            act = behind.get(c.get("via"))
+            wrote = act["actor"] if act and act["action"] != "gate.decided" else None
+            out[c["seq"]] = next((a for a in c["authors"] if self.member(a)), None) or wrote, act
+        return out
+
+    def looked_up(self, acts: list[dict], who) -> dict[int, list[dict]]:
+        """What an agent looked up for each answer in ``acts`` (its ``item.completed``) that wrote this record through the work of another,
+        as ``{seq of the answer: [call]}``, the calls as a work line has them (``retrievals.Lines``): those the answer's step made since
+        it was last answered, so another time round it is told where that one is. ``who``: a member as the caller tells one. None for a
+        step or a run the viewer is not shown, as on the page of what the work is about."""
+        view = visibility.Viewer(self.hub, self.viewer)
+        acts = {a["seq"]: a for a in acts if a["action"] == "item.completed" and (self.member(a["actor"]) or {}).get("kind") == "agent"}
+        for seq, a in list(acts.items()):
+            run, wf = self.run(a["run_id"]), view.workflow_of_run(a["run_id"])
+            cut = self.hub._told_through(self.viewer, run["record"])   # a draft of the other record they have no part in
+            if wf is None or not view.step_visible(wf, a["data"].get("step"))[0] or view.run_withheld(run) or view.run_names_kept(run) \
+                    or cut and cut[1] is not None and seq >= cut[1]:
+                del acts[seq]
+        runs = sorted({a["run_id"] for a in acts.values()})
+        looked = retrievals.read(self.hub, runs, None, lambda run, seq: run)
+        if not looked:
+            return {}
+        cites = retrievals.cited(self.hub, looked, None, lambda run, seq: seq)   # by the answer, not the step: each its own
+        answers = self.hub.db.events.find({"run_id": {"$in": runs}, "action": "item.completed"}, fields=["seq", "run_id", "data.step"])
+        lines, out = retrievals.Lines(self.hub, self.viewer, who), {}
+        for seq, a in acts.items():
+            step = a["data"]["step"]
+            since = max((e["seq"] for e in answers if (e["run_id"], e["data"].get("step")) == (a["run_id"], step) and e["seq"] < seq), default=-1)
+            calls = [e for e in looked.get((a["run_id"], step)) or [] if since < e["seq"] < seq]
+            if calls:
+                out[seq] = lines.lines(calls, cites.get((seq, step)))
         return out

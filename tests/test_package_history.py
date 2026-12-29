@@ -440,3 +440,35 @@ def test_what_an_agent_wrote_through_the_package_s_work_names_the_agent(firm, mo
     row, = [r for r in h.history_rows(M(h, "priya"), docs["Technical volume"]) if r["kind"] == "file" and r["before"] != "—"]
     assert row["actor"]["via"]["id"] == station.AGENT                   # the list: the work, after the agent's answer
     assert ["Rate" in ln["comment"] for ln in edits(h, "priya", docs["Cost volume"])] == [True]   # what it wrote there, and no more
+
+
+def calls(h, who: str, r: str) -> list[tuple[str, list[str]]]:
+    """Each line of the record that tells of its package or of a change, with what was looked up for it."""
+    return [(ln["move"]["label"] if ln["kind"] == "package" else "edit", [c["query"] for c in ln["retrievals"]])
+            for st in h.record_journey(M(h, who), r)["stages"] for ln in st["lines"] if ln["kind"] in ("package", "edit")]
+
+
+def test_only_the_document_an_agent_s_answer_wrote_tells_what_it_looked_up_for_it(firm, monkeypatch):
+    h = firm
+    _, docs, found = worked(h, monkeypatch)
+    assert calls(h, "priya", docs["Technical volume"]) == [
+        ("Filled", ["shoreline lidar"]), ("edit", []), ("Ask the agent again", []), ("Filled", [])]
+    assert calls(h, "priya", docs["Cost volume"]) == [
+        ("Filled", []), ("Ask the agent again", []), ("Filled", ["hourly rates"]), ("edit", [])]
+    ln = next(ln for _, ln in told(h, "priya", docs["Technical volume"]) if ln["retrievals"])
+    assert ln["by"]["id"] == station.AGENT and [d["ref"] for d in ln["retrievals"][0]["documents"]] == [found["shoreline"]]
+    for title, said, not_said in (("Technical volume", "Harbour notes", "Price list"), ("Cost volume", "Price list", "Harbour notes")):
+        page = text(panel(h, "priya", docs[title], hv="stages"))
+        assert page.count("Looked up (1)") == 1 and said in page and not_said not in page
+
+
+def test_what_was_looked_up_for_the_package_is_not_told_to_who_may_not_open_it(firm, monkeypatch):
+    h = firm
+    pack, docs, _ = worked(h, monkeypatch)
+    may = h.may_read
+    monkeypatch.setattr(h, "may_read", lambda m, t: may(m, t) and not (t == "SitePack" and (m or {}).get("id") == "chloe"))
+    d = docs["Technical volume"]
+    assert "Looked up (1)" in panel(h, "ethan", d, hv="stages") and h.may_know_of(h.member("chloe"), d)
+    assert calls(h, "chloe", d) == [("edit", [])]                       # that it was changed is the document's own
+    whole = "".join([panel(h, "chloe", d), panel(h, "chloe", d, hv="stages"), export.history(h, h.member("chloe"), d, {}).body.decode("utf-8-sig")])
+    assert not [w for w in ("Looked up", "shoreline lidar", "GIS scout", "North shore", h.key_of(pack), "A writer is named") if w in whole]
