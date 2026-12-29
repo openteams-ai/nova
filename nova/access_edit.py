@@ -217,11 +217,12 @@ class AccessEditMixin:
         return wrote
 
     def keep_groups(self, actor: dict | None = None) -> None:
-        """What a hub keeps true about groups and members when it opens and after an install or an upgrade: the lists changed here as
-        they were approved, one record for each group and one for each member, and the types Nova makes itself (``keep_own_types``)."""
+        """What a hub keeps true about groups and members when it opens, and in the step of every install, upgrade and removal: the
+        lists changed here as they were approved, one record for each group and one for each member, and the types Nova makes
+        itself (``keep_own_types``)."""
         with self._definitions_change():
             self.keep_access_lists()
-        with self._definitions_change():   # (apart: the lists stand when a record cannot be written)
+        with self._definitions_change():   # (apart, where a hub opens: the lists stand when a record cannot be written)
             self.sync_group_records(actor)
         self.keep_own_types(actor)
         self.sync_member_records(actor)

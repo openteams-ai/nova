@@ -1248,20 +1248,10 @@ def cmd_overlay_review(args):
 def cmd_overlay_upgrade(args):
     _need_overlay(args)
     hub = build_hub(args)
-    me = _person(hub, args.as_member)
-    status = hub.connector_status()
-    changed = [c for c in status if c["changed"] and c.get("digest") and not c.get("waiting")]
-    force = hub._pack_in_force() or {}
-    waiting = any(c.get("waiting") for c in status)  # connectors the overlay about to be put into force names
-    if not hub._digest_ok(force.get("digest"), hub.overlay_to_review(in_force=True).pack) or not (changed or waiting):
-        cmd_pack_upgrade(args)
-        if waiting:  # the overlay now in force is opened, and attaches them
-            hub = build_hub(args)
-            me = _person(hub, args.as_member)
-            changed = [c for c in hub.connector_status() if c["changed"] and c.get("digest") and not c.get("waiting")]
-    for c in changed:
-        out = (hub.upgrade_connector(me, c["id"], _alone(hub, args)) if c.get("installed", True)
-               else hub.install_connector(me, c["id"], _alone(hub, args)))
+    done = hub.upgrade_overlay(_person(hub, args.as_member), _alone(hub, args))
+    if done["overlay"]:
+        _say_pack_upgraded(hub, done["overlay"])
+    for out in done["connectors"]:
         print(f"the {out['connector']} connector {out['version']} is in force; restart Nova to run it")
         _say_unread(out.get("unread"))
         for label in out.get("added", []):
@@ -1270,6 +1260,8 @@ def cmd_overlay_upgrade(args):
             print(f"  kept as {new}: {n} record(s) of the type it had before")
         for d in out.get("proposed", []):
             print(f"  proposed: {d['kind']} {d['id']} version {d['version']} (a policy owner other than you approves it)")
+    if done["waiting"]:
+        print(f"{hub.connectors_wait(done['waiting'])}, then upgrade the overlay again")
 
 
 def _source_asked(args) -> str | None:
@@ -1367,7 +1359,10 @@ def cmd_pack_review(args):
 
 def cmd_pack_upgrade(args):
     hub = build_hub(args)
-    out = hub.upgrade_pack(_person(hub, args.as_member), _alone(hub, args))
+    _say_pack_upgraded(hub, hub.upgrade_pack(_person(hub, args.as_member), _alone(hub, args)))
+
+
+def _say_pack_upgraded(hub, out: dict) -> None:
     print(f"the organization pack {out['pack']} {out['version']} is in force; restart Nova to run it")
     if hub.overlay_state()["differs"]:
         print("  the folder it came from has changed since the review: what was reviewed is in force; review again for "

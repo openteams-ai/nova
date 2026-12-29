@@ -1541,9 +1541,35 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"the {' and '.join(behind)} module{'s hand' if len(behind) > 1 else ' hands'} a record type over to another module "
                           f"and {'are' if len(behind) > 1 else 'is'} not in force here as Nova has it: upgrade that first, then the organization pack")
         handed = self._hand_over_ready(actor, p, alone)   # definitions of its own that a module has now (nova/handover.py)
-        out = self._upgrade_pack_in(actor, target, cfg, before, new_grants, old_grants, new_roles, new_classes, extra, handed)
-        self.keep_groups()
-        return out
+        return self._upgrade_pack_in(actor, target, cfg, before, new_grants, old_grants, new_roles, new_classes, extra, handed)
+
+    def upgrade_overlay(self, actor: dict, alone: str = "") -> dict:
+        """The organization's overlay as it was last reviewed (``upgrade_pack``) and the connectors it attaches as they are on
+        disk (``install_connector``, ``upgrade_connector``), whichever of them are not in force yet: together, or none of them.
+        A connector that needs a module which isn't installed is no part of it: it waits, as one the overlay only names.
+        Returns ``{"overlay": what upgrade_pack says, or None, "connectors": [what each one's says], "waiting": {id: the
+        modules it needs}}``."""
+        target = self.overlay_to_review(in_force=True).pack
+        named = {c.id for c in target.connectors}
+        ahead = not self._digest_ok((self._pack_in_force() or {}).get("digest"), target)
+
+        def changed() -> list[dict]:
+            return [c for c in self.connector_status() if c["id"] in named and c["changed"] and c.get("digest") and not c.get("waiting")]
+        with self._definitions_change():
+            out = self.upgrade_pack(actor, alone) if ahead or not changed() else None
+            rows = changed()
+            waiting = {c["id"]: c["needs"] for c in rows if c.get("needs")}
+            if out is None and len(waiting) == len(rows):
+                raise Invalid(self.connectors_wait(waiting))
+            moved = [(self.upgrade_connector if c.get("installed", True) else self.install_connector)(actor, c["id"], alone)
+                     for c in rows if c["id"] not in waiting]
+        self._upgrades_after(actor)
+        return {"overlay": out, "connectors": moved, "waiting": waiting}
+
+    @staticmethod
+    def connectors_wait(waiting: dict[str, list[str]]) -> str:
+        return "; ".join(f"the {cid} connector needs {', '.join(needs)}: install {'it' if len(needs) == 1 else 'them'} first"
+                         for cid, needs in waiting.items())
 
     CODE_TABLES = ("actions", "providers", "standins", "guards", "checks", "gates", "writes", "outside", "unread")
 
@@ -1671,6 +1697,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if handed is not None:   # but not with what the overlay gave away: that is the modules' now
                 self._gave_away(handed)
                 self._modules_noted(*[m.id for m, *_ in handed.install])
+            self._connectors_named(p)
+            self.keep_groups()
         # what this process's pack.py can do now (the new one runs after the restart), in batches of their own: the
         # upgrade stands whether or not they finish here, and what they did not finish goes on at the next start
         self._upgrades_after(actor)
@@ -2258,6 +2286,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if not last or last["data"].get("problem") != str(exc):
                     self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "connector.refused",
                                       f"connector:{c.id}", data={"connector": c.id, "problem": str(exc)})
+
+    def _connectors_named(self, p: packmod.Pack) -> None:
+        """The connectors an overlay that has just come into force attaches, and the one before it did not, are this
+        organization's to install from here on, as they are where it is opened (``_load_installed_connectors``)."""
+        have = {*(self.db.get_setting("connectors", []) or []), *(c.id for c in self.pack.connectors)}
+        for c in p.connectors:
+            if c.id not in have:
+                self.connector_problems.setdefault(c.id, f"the overlay attaches the connector {c.id}, but it was never installed")
 
     MODULE_EVENTS = ("module.installed", "module.upgraded", "module.removed")
 
@@ -3110,6 +3146,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 continue
             out.append({"id": cid, "version": disk.version, "digest": disk.digest, "in_force": None, "changed": True,
                         "running": False, "installed": False, "waiting": cid in waiting,
+                        "needs": [r for r in disk.requires if r not in self.installed_modules()],
                         "problem": self.connector_problems.get(cid) or
                         ("named by the overlay waiting to be put into force" if cid in waiting else None),
                         "reviewed_by": self.connector_code_reviewers(cid, disk)})
@@ -3165,8 +3202,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(str(exc)) from None
         absent = [r for r in read.requires if r not in self.installed_modules()]
         if absent:
-            raise Invalid(f"the {cid} connector needs {', '.join(absent)}: install "
-                          f"{'it' if len(absent) == 1 else 'them'} first")
+            raise Invalid(self.connectors_wait({cid: absent}))
         extra = self._review_alone(actor, self.connector_code_reviewers(cid, read), alone)
         if extra is None:
             raise Denied(f"the {cid} connector as it is on disk has not been reviewed by another policy owner: one "
@@ -3195,6 +3231,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._scopes_ready()
             reach = self.reach_sweep(actor, f"the {cid} connector was installed")
             self.connector_problems.pop(cid, None)
+            self.keep_groups()   # the groups it brings
         return {"connector": cid, "version": new.version, "unread": web_access.unread_list(new), **reach}
 
     def _attach(self, c: packmod.Pack) -> None:
@@ -3295,6 +3332,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._defs_reset()
             self._scopes_ready()
             reach = self.reach_sweep(actor, f"the {cid} connector was upgraded")
+            self.keep_groups()
         return {"connector": cid, "version": new.version, "added": added, "proposed": proposed, "remarked": remarked,
                 **({"retyped": retyped} if retyped else {}), "unread": web_access.unread_list(new), **reach}
 
@@ -3374,8 +3412,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             reach = self._put_module_in(actor, m, offered, extra)
             self.module_problems.pop(m.id, None)   # (the organization's pack named it already, and nobody had installed it)
             self._modules_noted(m.id)
+            self.keep_groups()   # the groups it brings
         self._upgrades_after(actor)  # what the module does to records an earlier install left, when it can
-        self.keep_groups()   # the groups it brings
         return {"module": m.id, "version": m.version, "unread": web_access.unread_list(m), **reach}
 
     def _module_ready(self, m: packmod.Pack) -> None:
@@ -4000,8 +4038,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.retire_undefined_role_assignments(actor, f"the {new.id} module {new.version}")
             reach = self.reach_sweep(actor, f"the {new.id} module was upgraded")
             self._modules_noted(new.id)
+            self.keep_groups()
         self._upgrades_after(actor)  # what the new version does to the records the old one left, when it can
-        self.keep_groups()
         return {"module": new.id, "version": new.version, "proposed": proposed, "plan": plan,
                 **({"retyped": retyped} if retyped else {}), "along": given.along if given else [],
                 "unread": web_access.unread_list(new), **reach}
@@ -4190,7 +4228,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.module_problems.pop(name, None)
             self._modules_noted(name)
             self._defs_reset()
-        self.keep_groups()   # a group nothing defines now is marked so
+            self.keep_groups()   # a group nothing defines now is marked so
         return {"module": name, "retired": owned}
 
     @staticmethod

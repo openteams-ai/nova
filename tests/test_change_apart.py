@@ -38,9 +38,10 @@ def kept(hub) -> dict:
 
 
 def runs(hub) -> dict:
-    """The organization as it runs, for the thread that asks: its modules with what they bring, its code and its tables."""
+    """The organization as it runs, for the thread that asks: its modules with what they bring, by name (one that opens lists those its
+    overlay names first, and one that runs those that were there), its code and its tables."""
     p = hub.pack
-    return {"modules": [(m.id, m.version, sorted(m.type_sources), sorted(m.workflow_sources)) for m in p.modules],
+    return {"modules": sorted((m.id, m.version, sorted(m.type_sources), sorted(m.workflow_sources)) for m in p.modules),
             "actions": sorted(p.actions), "problems": dict(hub.module_problems),
             **{k: copy.deepcopy(getattr(p, k)) for k in ("access", "internet", "left_out", "record_labels")}}
 

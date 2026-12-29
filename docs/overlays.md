@@ -64,6 +64,11 @@ A Nova that runs beside the command line takes up what this put into force of th
 groups, who may do what) at its next request, as it does an approval or a module from there. The overlay's scripts and its
 settings run once it is started again: `nova overlay upgrade` ends by saying so.
 
+An upgrade is one step: the overlay with its groups, and the connectors it attaches that are new or changed, come into force
+together, or, when any of it is refused or fails, none of it does and everything is as it was. A connector that needs a module
+which is not installed is no part of it: the command says so, and the next `nova overlay upgrade` puts it in once the module is
+there. Installing, upgrading or removing a module is one step in the same way.
+
 Without a folder, `review` reads the folder the overlay came from when it differs from the copy in force, else the copy in
 force itself (Nova's base organization, which the signed digest also covers, may have changed under it). An export holds
 the files **as they were reviewed**: what the organization changed in the web since (types, workflows, views) is not in
