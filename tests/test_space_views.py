@@ -289,6 +289,12 @@ def test_every_space_opens_with_a_list_a_board_and_a_calendar_of_all_it_holds(sp
     assert "2 with no date." in space_page(app, manual, "liam", tabs(manual)[2])
     said = space_page(app, manual, "liam", tabs(manual)[0])
     assert "In Manual" in said and "History and comments" not in said and "Change this view" not in said
+    assert [c["label"] for c in listed["columns"]] == ["Name", "Type", "Status", "Assignee", "Due", "Last changed"]
+    (wanted,) = [r for r in board["groups"]["todo"] if h.title(r) == "Wanted"]
+    for d in (listed, board):   # who has each and when it is due are said in the list and on its card
+        assert [d["value"](wanted, p) for p in ("assignee", "due")] == [M(h, "rana")["name"], "2031-05-20"]
+    card = space_page(app, manual, "liam", tabs(manual)[1]).split("Wanted</div>", 1)[1].split("</div>", 1)[0]
+    assert M(h, "rana")["name"] in card and "2031-05-20" in card
     assert h.db.records.count({"type": "View"}) == n   # nothing is stored
     gone, none = (get(app, f"/views/{tabs(s)[0]}", "liam") for s in (hidden, f"{kind}/none"))
     assert gone[0] == none[0] == 404 and gone[1].replace(hidden.split("/")[1], "none") == none[1]

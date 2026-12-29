@@ -1019,7 +1019,7 @@ without an id, by a tool or the API, has one of its title.
   refused. Whoever may edit the space has *New view* beside the tabs, and *Change*, *Move left*, *Move right*, *Copy* and *Delete* under
   each. A deleted space takes its views out of sight, and they are back when it is.
 - **The three every space has.** *List*, *Board* and *Calendar* are the first tabs of every space's page: everything kept in the space, of
-  any type, the calendar by the day each is due, with how many have none below it. Nobody wrote them and nothing is stored. *Change this view* makes one the
+  any type, with who has each and when it is due, the calendar by the day each is due, with how many have none below it. Nobody wrote them and nothing is stored. *Change this view* makes one the
   space's own, in place of its own only; its first version is Nova's, so History puts that back. They keep their places and aren't
   deleted from there.
 - **From a search.** *Save as a view* under the results of an advanced search makes a list, a board or a calendar of it, for a space
