@@ -6,11 +6,13 @@ out, where it must arrive, or the first half proves nothing. Two hostile scripts
 and, for the day the worker's wall has a hole, a script in place of the frame's own."""
 
 import json
+import re
 import time
 
 import pytest
 
 from conftest import M
+from nova import drawing_agent
 from nova.web import prefix, viewport
 from nova.web.server import App
 from sealed_world import NOVAS, TIMEOUT, inside, sealed_page, whole_chrome
@@ -325,6 +327,16 @@ def test_a_picture_is_made_only_of_the_shapes_on_the_list(page):
                        ("text", ["fill", "url(#blue)", "stroke", "rgb(1, 2, 3)", "transform", "translate(1 2) rotate(3)"]),
                        *[("rect", [])] * 7]
     assert words_in(chrome, tab) == ["=kept"]
+
+
+@pytest.mark.integration   # a browser
+def test_the_words_in_the_example_an_agent_is_given_are_drawn_where_it_says(page):
+    chrome, tab, run = page
+    example = re.search(r'\{tag: "text".*?\]\}', drawing_agent.FORM)[0]
+    assert drawn(run, f"function draw() {{ return {{tag: 'svg', children: [{example}]}}; }}") == [["ready"]]
+    nodes = inside(chrome, tab)
+    at = next(i for i, n in enumerate(nodes) if n["nodeName"] == "text")
+    assert nodes[at]["attributes"] == ["x", "4", "y", "20", "text-anchor", "end"] and nodes[at + 1]["nodeValue"] == "12 h"
 
 
 @pytest.mark.integration   # a browser

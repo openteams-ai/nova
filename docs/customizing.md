@@ -1332,7 +1332,8 @@ function draw({rows, width, rowOf}) {
 | `rowOf(r)` | the number of a row: a link to `"#" + rowOf(r)`, or `data-row`, opens that row's record |
 | `d3`, `Plot` | D3 and Observable Plot, for code that names one |
 
-It returns the picture: what D3 or Plot made, or `{tag: "svg", attrs, children}`. It runs in a sealed frame that can reach nothing: no
+It returns the picture: what D3 or Plot made, or `{tag: "svg", attrs, children}`, where a child is another such tag or a text:
+`{tag: "text", attrs: {x: 4, y: 20, "text-anchor": "end"}, children: ["12 h"]}`. It runs in a sealed frame that can reach nothing: no
 network, no page, no storage. No library's styles, pictures or pointer events work there.
 
 - **Who approves it.** Code runs for the one who wrote it last, and for nobody else until a policy owner who did not write it has read it

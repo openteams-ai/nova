@@ -48,7 +48,8 @@ by, with a line for each value of what else is in by.
 draw({rows, data, width, rowOf}), and returns the picture. rows holds the rows of the first request, each with its columns by name; \
 data.name holds the rows of the request called name. A date is text such as "2026-03-09", and any value may be null. width is the room in \
 pixels. Observable Plot is there as Plot and D3 as d3: return Plot.plot({width, marks: [...]}), or a plain SVG as \
-{tag: "svg", attrs: {width, height}, children: [...]}. href: (r) => "#" + rowOf(r) opens a row's record. There is no page, no network and \
+{tag: "svg", attrs: {width, height}, children: [...]}, where a child is another such tag or a text, and attributes are named as SVG names \
+them: {tag: "text", attrs: {x: 4, y: 20, "text-anchor": "end"}, children: ["12 h"]}. href: (r) => "#" + rowOf(r) opens a row's record. There is no page, no network and \
 no import. Label what is drawn, and give the unit of a number.
 4. title: what the picture shows, in at most eight words.
 
