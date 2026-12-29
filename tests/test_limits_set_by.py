@@ -3,6 +3,7 @@ in, one by one: each really gets as far as the call, and nothing changes. The se
 record is written: none becomes one, and none is taken off. The last keeps the list of what writes a limit and asks nobody. All of it is invented."""
 import ast
 import contextvars
+import importlib
 import json
 import threading
 from pathlib import Path
@@ -436,7 +437,8 @@ def test_an_organization_that_is_saved_and_loaded_again_has_the_limits_it_had(se
 
 
 # ------------------------------------------------------------------------------------------------ what writes one and asks nobody
-# who calls ``Hub.write_limit`` or ``Hub.take_limit_off``, which ask nobody, and why it may. Everything else sets a limit by ``Hub.set_limit``
+# who calls ``Hub.write_limit`` or ``Hub.take_limit_off``, which ask nobody, and why it may. Everything else sets a limit by ``Hub.set_limit``.
+# What a module's own code does is said beside the module's tests: ``MAY_WRITE`` in builders/<module>_limits.py
 MAY_WRITE = {
     ("nova/limits.py", "LimitsMixin.set_limit"): "it has asked",
     ("nova/limits.py", "LimitsMixin.lift_limit"): "it has asked",
@@ -447,8 +449,6 @@ MAY_WRITE = {
     ("nova/limits.py", "LimitsMixin.limit_as_said"): "the record's type says that its own fields name who may see it, so whoever may write these says it, a workflow and an agent "
                                                      "as well: the limit is what they come to, and nobody sets another one there (OWN_FIELDS)",
     ("nova/seed_owner.py", "_hand_limits"): "a seed is loaded, before anybody can sign in: its new owner takes the place of people who are switched off",
-    ("modules/sbir/lib/pages.py", "ensure_space"): "SBIR work is private: the module makes its own new space so, and never limits one that is there",
-    ("modules/sbir/lib/upgrades.py", "_reach"): "an upgrade's: a group more on the limit of the module's own space",
 }
 # what writes ``limits`` beside a record itself. Anything else goes through ``write_limit`` or ``lift_limit``
 KEEPS = {
@@ -477,6 +477,16 @@ def _calls():
             yield from walk(ast.parse(f.read_text()), str(f.relative_to(top)), "")
 
 
+def _said_by_the_modules() -> dict:
+    """``MAY_WRITE`` of each module that has one, which speaks of that module's code alone."""
+    out = {}
+    for f in sorted((Path(__file__).parent / "builders").glob("*_limits.py")):
+        said = importlib.import_module(f"builders.{f.stem}").MAY_WRITE
+        assert said and all(path.startswith(f"modules/{f.stem.removesuffix('_limits')}/") and why for (path, _), why in said.items()), f.name
+        out |= said
+    return out
+
+
 def _says_limits(call) -> bool:
     """Whether ``limits``, or something in it, is named in what is written."""
     said = [n.value for a in (*call.args, *(k.value for k in call.keywords)) for n in ast.walk(a) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
@@ -486,6 +496,6 @@ def _says_limits(call) -> bool:
 def test_a_new_caller_of_what_asks_nobody_is_noticed():
     calls = list(_calls())
     writes = {(path, name) for path, name, c in calls if c.func.attr in ("write_limit", "take_limit_off")}
-    assert writes == set(MAY_WRITE), "a limit is set by Hub.set_limit; what Nova writes by itself is listed here, with why nobody is asked"
+    assert writes == {*MAY_WRITE, *_said_by_the_modules()}, "a limit is set by Hub.set_limit; what Nova writes by itself is listed here, with why nobody is asked"
     keeps = {(path, name) for path, name, c in calls if c.func.attr in WRITES and getattr(c.func.value, "attr", "") == "records" and _says_limits(c)}
     assert keeps == set(KEEPS), "a limit is written by nova/limits.py alone"

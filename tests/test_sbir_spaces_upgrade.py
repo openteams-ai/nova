@@ -13,9 +13,15 @@ from sbir_people import add_people
 from test_sbir import batches, opened, read
 from test_spaces_upgrade import as_was, but_specifications, called_now, might, nova, organization, seen, standard, take_it  # noqa: F401 - nova: the fixture
 
+# how the module makes its private spaces, and how it did while a space's own fields said who may see it (until sbir 31)
+THEN = {"sbir/lib/pages.py": (
+    """        hub.write_limit(actor, f"Space/{made['id']}", limits.SEE, [], space_roles(templates), "SBIR work is private")
+""", """        made = hub.update_record(actor, f"Space/{made['id']}", {**made, "private": True, "reach_roles": space_roles(templates)})
+""")}
+
 
 def test_an_sbir_organization_goes_on_with_its_batch_in_its_private_space(tmp_path, nova):  # noqa: F811
-    nova.before(along={"sbir": "10"})
+    nova.before(along={"sbir": "10"}, then=THEN)
     h = organization(tmp_path, old_spaces.overlay(ob.ORG, tmp_path / "overlays", requires=("dms", "sbir")), add_people)
 
     def at_work(h):
