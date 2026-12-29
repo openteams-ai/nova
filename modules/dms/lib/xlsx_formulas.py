@@ -5,8 +5,9 @@ Nova does not calculate. The office editor does, in one pass over a copy (``xlsx
 show is read: the copy is not kept."""
 
 import re
+import time
 
-CHECK_TIMEOUT = 20.0   # seconds the office editor is given to calculate one workbook
+CHECK_TIMEOUT = 20.0   # seconds the office editor is given to calculate the workbooks of one fill, all of them together
 LISTED = 12            # error values named in a result; the rest are counted
 LABEL = 60             # characters of the words beside a cell that name it
 LAST = (1048576, 16384)   # the last row and the last column of a sheet
@@ -119,18 +120,26 @@ def _errors(data: bytes) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-def check(data: bytes) -> dict | None:
+def time_limit() -> float:
+    """When the checks of one fill must be over (:data:`CHECK_TIMEOUT` from now), for :func:`check` of each of its workbooks. They run in the
+    fill's own transaction, which the database ends after a minute: an editor that hangs on each would undo what was filled."""
+    return time.monotonic() + CHECK_TIMEOUT
+
+
+def check(data: bytes, until: float | None = None) -> dict | None:
     """A workbook calculated once: ``{"checked": True, "errors": ["Summary, Total price: #VALUE!", ...]}`` (at most :data:`LISTED`, then ``more``,
-    how many are not named), or ``{"checked": False, "errors": []}`` when the office editor is not set up, did not answer or gave back what cannot be read. None for a workbook with no
+    how many are not named), or ``{"checked": False, "errors": []}`` when the office editor is not set up, did not answer by ``until``
+    (:func:`time_limit`, from now when not given; past it, it is not asked) or gave back what cannot be read. None for a workbook with no
     formula: there is nothing to calculate. Nothing is written and nothing raised."""
     xf = lib.xlsx_fill   # noqa: F821
-    unknown = {"checked": False, "errors": []}
+    until, unknown = time_limit() if until is None else until, {"checked": False, "errors": []}
     try:
         book = xf.Book(data)
         roots = (lib.office_flip.xml_root(book.zf, part) for _, part in book.sheets)   # noqa: F821
         if not any(root is not None and next(root.iter("{%s}f" % xf.MAIN_NS), None) is not None for root in roots):
             return None
-        made = xf.calculated(data, CHECK_TIMEOUT)
+        left = until - time.monotonic()
+        made = xf.calculated(data, left) if left > 0 else None
         if not made:
             return unknown
         errors = _errors(made)
@@ -144,7 +153,7 @@ def said(got: dict | None, name: str) -> str:
     if got is None or (got["checked"] and not got["errors"]):
         return ""
     if not got["checked"]:
-        return f"{name} could not be checked for error values: the office editor, which calculates a workbook, is not running or did not answer."
+        return f"{name} could not be checked for error values: the office editor, which calculates a workbook, is not running or did not answer in time."
     errors, more = got["errors"], got.get("more", 0)
     n = len(errors) + more
     return (f"{name} shows {n} error value{'' if n == 1 else 's'} once it is calculated: {'; '.join(errors)}"

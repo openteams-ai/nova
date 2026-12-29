@@ -453,7 +453,8 @@ empty when it is marked, and the totals add up what is there:
 **A filled workbook is calculated once (version 94).** After `dms.fill-package` or `dms.fill-document` (and the SBIR module's fill, and its changes after a score) has written a workbook with formulas, the
 office editor calculates a copy of it, and the result says `checked` and `errors`: each formula that shows an error value, by its sheet and
 the words beside it ("Summary, Total price: #VALUE!"), at most 12 of them, and `more`, how many others there are. The summary names them too. It is reported and stops nothing. When the office editor is
-not set up or does not answer in 20 seconds, the fill has still succeeded, and the summary says the workbook could not be checked. The copy is not kept.
+not set up or does not answer in time, the fill has still succeeded, and the summary says the workbook could not be checked. The workbooks of one fill have 20 seconds
+together: each has what the ones before it left, and one that is not reached could not be checked. The copy is not kept.
 
 ## A document intentionally left blank (version 84)
 

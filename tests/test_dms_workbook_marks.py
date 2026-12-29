@@ -4,6 +4,7 @@ exactly as a cell that holds the mark does. After a fill the workbook is calcula
 workbook is invented and built in the test; the office editor is stood in for, but where a real one is given (``NOVA_TEST_COLLABORA_URL``)."""
 import io
 import re
+import types
 import zipfile
 
 import pytest
@@ -192,7 +193,7 @@ def test_without_an_office_editor_a_fill_succeeds_and_says_the_workbook_was_not_
     costs = next(d for d in got["documents"] if d["title"] == "Costs")
     assert costs["filled"] == ["Client", "Rate", "Start"] and (costs["checked"], costs["errors"]) == (False, [])
     assert got["summary"].endswith(f"{costs['key']} Costs could not be checked for error values: the office editor, which calculates a workbook, "
-                                   "is not running or did not answer.")
+                                   "is not running or did not answer in time.")
     assert all("checked" not in d for d in got["documents"] if d["title"] != "Costs")
 
 
@@ -207,6 +208,45 @@ def test_an_error_value_is_named_in_the_result_and_does_not_stop_the_package(dms
     assert [(ext, to) for _, ext, to in editor.sent] == [("xlsx", "xlsx")]                         # once, and the file kept is the one Nova wrote
     assert "#VALUE!" not in part(file_of(h, docs_of(h, pkg)["Costs"][0]), S1)
     assert send(h, pkg)["status"] == "review"
+
+
+@pytest.fixture
+def slow(no_editor):
+    """An office editor that takes ``slow.takes`` seconds over a workbook, or all it is given when that is less and then has no answer, on a
+    clock of the check's own (``slow.now``). How long it was given each time is kept in ``.given``."""
+    s = types.SimpleNamespace(now=1000.0, takes=0.0, given=[])
+
+    def answer(data, ext, to, url=None, timeout=None):
+        s.given.append(timeout)
+        s.now += min(s.takes, timeout)
+        return data if s.takes <= timeout else None
+    no_editor.setenv("NOVA_COLLABORA_CONVERT_URL", "http://127.0.0.1:9")
+    no_editor.setattr(convert, "convert", answer)
+    s.on = lambda formulas: no_editor.setattr(formulas, "time", types.SimpleNamespace(monotonic=lambda: s.now))
+    return s
+
+
+def test_the_workbooks_of_one_fill_have_one_time_limit_and_one_past_it_is_not_asked_about(lib, slow):
+    fo, unchecked = lib.xlsx_formulas, {"checked": False, "errors": []}
+    slow.on(fo)
+    slow.takes, until = 15, fo.time_limit()
+    assert [fo.check(book(NAMES), until) for _ in range(3)] == [{"checked": True, "errors": []}, unchecked, unchecked]
+    assert slow.given == [20, 5]                                                                    # what the first left, and nothing for the third
+    assert fo.check(book([], inputs={1: [s("Client", "A1")]}, labor={}), until) is None             # nothing to check is no failure
+    assert fo.check(book(NAMES)) == {"checked": True, "errors": []} and slow.given[2:] == [20]      # another fill has its own
+
+
+def test_an_editor_that_hangs_on_the_first_of_three_workbooks_does_not_hold_up_or_undo_the_fill(dms, slow):
+    h, titles = dms, ["Costs", "Travel", "Year two"]
+    pkg = made(h, workbooks=titles)
+    slow.on(dlib(h).xlsx_formulas)
+    slow.takes = 1000
+    got = fill(h, pkg, {"client": "Acme (invented)", "rate": "95", "start": "2026-12-31"})
+    assert slow.given == [20] and slow.now == 1020                                                   # asked once, for all the time there is
+    sheets = [d for d in got["documents"] if d["title"] in titles]
+    assert sorted(d["title"] for d in sheets) == titles and all((d["checked"], d["errors"]) == (False, []) for d in sheets)
+    assert all(f"{d['key']} {d['title']} could not be checked for error values" in got["summary"] for d in sheets)
+    assert all("<v>95</v>" in cell(file_of(h, docs_of(h, pkg)[t][0]), S1, "B3") for t in titles)     # each is filled, and kept
 
 
 def test_a_check_names_a_cell_by_its_sheet_and_the_words_beside_or_above_it_and_counts_the_rest(lib, editor):
