@@ -5140,7 +5140,7 @@ function wire(root) {
   });
 }
 
-window.PH = { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick, wire, freeForm, dialog: () => modal };  // for the scripts that follow
+window.PH = { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick, wire, typed, freeForm, dialog: () => modal };  // for the scripts that follow
 document.addEventListener("DOMContentLoaded", () => {
   wideTables();
   document.querySelectorAll(".avatar-menu").forEach(avatarMenu);

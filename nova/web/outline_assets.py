@@ -341,13 +341,24 @@ OUTLINE_JS = r"""
     if (body && body.ask) return { ok: false, ask: body.ask, error: "What the move does changed since you were asked. Move it again." };
     return { ok: false, error: (body && body.error) || "It was not moved: Nova did not answer. Reload the page and try again." };
   }
+  // the open record may be what moved, or be under it: where it is, its key, what is under it and what may be done with it now, from the page
+  // as it is now. A part somebody is in or has typed in stays as it is, and so does one with a file's frame in it
+  function beside(doc) {
+    document.title = doc.title;
+    [".crumbs", ".pagehead", "#strip", "#content > [data-ip-area]", "#tabs", ".rec-tab"].forEach((q) => {
+      const a = document.querySelector("#main " + q), b = doc.querySelector("#main " + q);
+      if (!a || !b || a.contains(document.activeElement) || a.querySelector("iframe") || window.PH.typed(a)) return;
+      const node = document.adoptNode(b);
+      a.replaceWith(node); window.PH.wire(node);
+    });
+  }
   async function redraw(tree) {   // the tree drawn again by the server (the counts and the order are its)
     const trees = Array.from(document.querySelectorAll(".otree")), at = trees.indexOf(tree);
     try {
       const res = await fetch(location.href, { credentials: "same-origin" });
       const doc = new DOMParser().parseFromString(await res.text(), "text/html");
       const fresh = doc.querySelectorAll(".otree")[at];
-      if (res.ok && fresh && at >= 0) { tree.replaceWith(fresh); init(fresh); return fresh; }
+      if (res.ok && fresh && at >= 0) { tree.replaceWith(fresh); init(fresh); beside(doc); return fresh; }
     } catch (_) { /* the page is as it was */ }
     location.reload();
     return null;

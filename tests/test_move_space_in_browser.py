@@ -79,6 +79,16 @@ def test_a_task_is_sent_to_another_space_once_the_question_is_agreed_to(tmp_path
             d.click("dialog.ot-confirm .ot-ok")
             d.until("(document.querySelector('.ot-note') || {}).textContent.includes('back to Website')")
             assert hub.key_of(sign) == "WEB-1"
+            # on its own page, that says where it is now too, beside the tree, and the notice is there to undo it
+            d.call("Page.navigate", url=f"http://127.0.0.1:{httpd.server_port}/records/{sign}")
+            d.until(f"document.readyState === 'complete' && window.PH && {row}")
+            if d.run("document.documentElement.classList.contains('nav-hidden')"):
+                d.click(".pane-toggle[data-col=nav]")
+            says = "[...document.querySelectorAll('#main .crumbs, #main .rec-tab')].map((n) => n.textContent)"
+            assert d.run(f"{says}.map((x) => x.includes('Winter storage')).join()") == "false,false"
+            send(d, yes)
+            assert d.run(f"{says}.map((x) => x.includes('Winter storage')).join()") == "true,true"
+            assert d.run("[...document.querySelectorAll('#under .key')].map((n) => n.textContent.trim()).join()") == "WS-2"   # what is under it too
     finally:
         httpd.shutdown()
         httpd.server_close()
