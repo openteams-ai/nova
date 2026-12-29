@@ -8,6 +8,7 @@ from nova.web.server import App, make_handler
 
 WIDE, PHONE = (1360, 900), (390, 780)
 KEYS = {"Enter": (13, "\r"), "Tab": (9, ""), "Escape": (27, ""), "ArrowDown": (40, ""), " ": (32, " ")}
+ON_IT = "document.activeElement === document.querySelector('[data-lesson-here]')"
 LIT = "document.getElementById('lesson-after').hidden ? stage.dataset.lit || null : 'over'"
 
 
@@ -17,6 +18,7 @@ class Person:
 
     def step(self, after=None):
         """The step that is lit and waiting, once it is another than ``after``; "over" at the end."""
+        after = None if after is None else str(after)
         got = self.run("new Promise((go) => { const stage = document.getElementById('lesson-stage'), end = Date.now() + 30000, look = () => {"
                        f" const n = {LIT}; if (n !== null && n !== {json.dumps(after)} || Date.now() > end) go(n); else setTimeout(look, 20); }}; look(); }})")
         assert got is not None and got != after, f"the lesson stands still after step {after}: {self.words()}"
@@ -35,6 +37,17 @@ class Person:
                                                           "awaitPromise": True, "returnByValue": True, "userGesture": True}, self.tab)
         assert "exceptionDetails" not in got, got
         return got["result"].get("value")
+
+    def lit_as_read_out(self) -> dict:
+        """The lit thing as a screen reader has it: ``name``, ``role`` and ``description``."""
+        root = self.chrome.call("DOM.getDocument", {"depth": -1, "pierce": True}, self.tab)["root"]
+
+        def find(node):
+            if "data-lesson-here" in node.get("attributes", []):
+                return node["backendNodeId"]
+            return next((x for x in map(find, [*node.get("children", []), *filter(None, [node.get("contentDocument")])]) if x), None)
+        got = self.chrome.call("Accessibility.getPartialAXTree", {"backendNodeId": find(root), "fetchRelatives": False}, self.tab)["nodes"][0]
+        return {k: (got.get(k) or {}).get("value", "") for k in ("name", "role", "description")}
 
     def key(self, key: str) -> None:
         code, text = KEYS.get(key) or (ord(key.upper()), key)
@@ -64,6 +77,25 @@ class Person:
             self.press_in_frame("[data-lesson-here]")
             for letter in step["text"]:
                 self.key(letter)
+
+    def do_by_keyboard(self, step: dict) -> None:
+        """The same with the keys alone, from where the lesson put the focus: Tab is not needed to get to the step."""
+        if step["do"] == "read":
+            assert self.run("document.activeElement.id") == "lesson-next"
+            self.key("Enter")
+        elif step["do"] == "type":
+            assert self.inside(ON_IT), f"the focus is not in the field: {step}"
+            for letter in step["text"]:
+                self.key(letter)
+        elif self.inside("document.querySelector('[data-lesson-here]').getAttribute('role') === 'option'"):   # a list, from its field
+            for _ in range(20):
+                if self.inside("document.activeElement.getAttribute('aria-activedescendant') === document.querySelector('[data-lesson-here]').id"):
+                    break
+                self.key("ArrowDown")
+            self.key("Enter")
+        else:
+            assert self.inside(ON_IT), f"the focus is not on it: {step}"
+            self.key("Enter")
 
 
 @contextmanager

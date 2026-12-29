@@ -1,5 +1,6 @@
 """Lessons in Chrome (``nova/web/lesson_player.py``, #601): a person takes one to its end with a mouse and a keyboard, at computer and phone
 width, and the organization is as it was; the frame it is shown in reaches nobody."""
+import json
 import time
 
 import conftest
@@ -13,6 +14,7 @@ pytestmark = pytest.mark.integration
 
 # what a lesson asks Nova for besides its own page: the files every page has, and one word at the end
 FILES = ("/static/",)
+every_lesson = pytest.mark.parametrize("lid", [x.id for x in learn.in_folder(learn.HERE)])
 
 
 def held(hub) -> dict:
@@ -21,8 +23,8 @@ def held(hub) -> dict:
     return {k: v for k, v in conftest._hashes(hub.db.name).items() if k not in ("lessons_done", "locks")}
 
 
+@every_lesson
 @pytest.mark.parametrize("window", [WIDE, PHONE], ids=["computer", "phone"])
-@pytest.mark.parametrize("lid", [x.id for x in learn.in_folder(learn.HERE)])
 def test_a_person_takes_the_lesson_and_the_organization_is_as_it_was(hub, lid, window):
     it = learn.lesson(hub, lid)
     before = held(hub)
@@ -40,10 +42,62 @@ def test_a_person_takes_the_lesson_and_the_organization_is_as_it_was(hub, lid, w
     assert learn.finished(hub, hub.member("amara")) == {lid}
 
 
+@every_lesson
+def test_a_lesson_is_finished_with_the_keyboard_alone(hub, lid):
+    it = learn.lesson(hub, lid)
+    with taking(hub, lid, "amara") as person:
+        at = None
+        while (at := person.step(at)) != "over":
+            person.do_by_keyboard(it.steps[int(at)])
+        assert person.run("document.activeElement.textContent") == "More lessons"   # and the focus is on where to go next
+
+
+def test_a_screen_reader_is_told_the_step_and_where_it_is(hub):
+    it = learn.lesson(hub, "find-your-way")
+    with taking(hub, it.id, "amara") as person:
+        person.do({"do": "read"})
+        assert person.step("0") == "1"
+        assert person.run("(() => { const s = document.getElementById('lesson-say'); return [s.getAttribute('role'), s.textContent]; })()") == [
+            "status", it.steps[1]["say"]]
+        lit = person.lit_as_read_out()
+        assert lit["name"].startswith("Search people") and lit["description"] == it.steps[1]["say"]   # said with the field itself
+        frames = person.run("[...document.querySelectorAll('#lesson-stage iframe')].map((f) => [f.title, f.getAttribute('aria-hidden'), f.tabIndex])")
+        assert ["Practice copy of Nova: Your work", None, 0] in frames
+        assert [f for f in frames if f[1] != "true" or f[2] != -1] == [["Practice copy of Nova: Your work", None, 0]]   # the spare one is not there
+        person.do(it.steps[1])
+        assert person.step("1") == "2" and person.lit_as_read_out()["description"] == it.steps[2]["say"]
+
+
+@pytest.mark.parametrize("window", [WIDE, PHONE, (320, 640)], ids=["computer", "phone", "small-phone"])
+def test_the_bar_fits_and_leaves_room_for_the_page(hub, window):
+    it = learn.lesson(hub, "find-your-way")
+    with taking(hub, it.id, "amara", window) as person:
+        person.step()
+        person.run("document.getElementById('lesson-say').textContent = " + json.dumps(max((s["say"] for s in it.steps if s["do"] != "read"), key=len)))
+        wide, bar, small = person.run("[document.documentElement.scrollWidth, document.querySelector('.lesson-bar').offsetHeight,"
+                                      " Math.min(...[...document.querySelectorAll('.lesson-acts .btn, .lesson-acts button')].filter((b) => b.offsetHeight).map((b) => b.offsetHeight))]")
+        assert wide <= window[0] and bar <= window[1] * 0.4 and small >= 24
+        assert person.inside("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_nothing_moves_for_a_person_who_asked_for_that(hub):
+    with taking(hub, "find-your-way", "amara") as person:
+        person.step()
+        moving = "getComputedStyle(document.querySelector('[data-lesson-here]')).animationName"
+        assert person.inside(moving) == "lesson-here"
+        person.chrome.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]}, person.tab)
+        assert person.inside(moving) == "none"
+        person.do({"do": "read"})
+        assert person.step("0") == "1"
+        person.inside("window.typed = 0, document.querySelector('[data-lesson-here]').addEventListener('input', () => { window.typed++; })")
+        person.run("document.getElementById('lesson-show').click()")
+        assert person.step("1") == "2" and person.inside("window.typed") == 1   # written at once, not letter by letter
+
+
 def test_a_press_beside_the_lit_part_does_nothing_and_says_where(hub):
     with taking(hub, "find-your-way", "amara") as person:
         person.do({"do": "read"})
-        assert person.step(0) == "1"   # write in the search
+        assert person.step("0") == "1"   # write in the search
         for beside in ("a.btn.create", "#side a[href='/records/Job']"):
             person.press_in_frame(beside)
             person.run("new Promise((go) => { const look = () => document.getElementById('lesson-aside').textContent.trim() ? go(1) : setTimeout(look, 20); look(); })")
@@ -56,7 +110,7 @@ def test_a_press_beside_the_lit_part_does_nothing_and_says_where(hub):
 def test_show_me_does_the_step_and_back_goes_back_to_it(hub):
     with taking(hub, "find-your-way", "amara") as person:
         person.do({"do": "read"})
-        assert person.step(0) == "1"
+        assert person.step("0") == "1"
         person.run("document.getElementById('lesson-show').click()")
         assert person.step("1") == "2"
         assert person.inside("document.querySelector('header.top input[type=search]').value") == "chairs"

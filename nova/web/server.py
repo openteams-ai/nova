@@ -1647,7 +1647,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                 f'aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>'
                 f'</button><div role="menu" id="me-menu" aria-label="Your profile and settings" hidden>'
                 f'<div class="menu-head"><b>{e(me["name"])}</b><span>{e(roles)}</span></div>'
-                + item(self.member_href(me["id"]), "Your profile") + item("/me/settings", "Your settings")
+                + item(self.member_href(me["id"]), "Your profile") + item("/me/settings", "Your settings") + item("/learn", "Learn Nova")
                 + ('<div role="separator"></div>' + item(gateway.sign_out() if self.gateway else "/logout", "Sign out")
                    if not self.tapas else "")
                 + '</div></div>')
@@ -2626,7 +2626,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         waiting = self.hub.waiting_approvals(me)
         if waiting:   # a change waiting for approval is in its own section: the notice that said so is not listed again
             notices = [n for n in notices if not (n.get("output") or {}).get("waits")]
-        parts = [self._urgent_band(me, urgent, given=[g for g in given if g["late"]]),
+        offer = "" if mine or given or waiting or urgent else self.lesson_offer(me)
+        parts = [offer, self._urgent_band(me, urgent, given=[g for g in given if g["late"]]),
                  self._late_line(me, self._urgent(me, items, whose="others"))]
         if holds:
             parts.append(f'<h2>Waiting for your approval ({len(holds)})</h2>'

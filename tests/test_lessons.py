@@ -13,6 +13,8 @@ import record
 from nova import learn
 from nova.web import lesson_player
 from nova.web.server import App
+from test_assignee import errand, in_force
+from test_who_has_it import ERRAND
 
 LESSONS = {x.id: x for x in record.every()}
 every_lesson = pytest.mark.parametrize("lid", LESSONS)
@@ -145,3 +147,59 @@ def test_a_finished_lesson_is_kept_for_that_person_and_is_no_event(hub):
     assert hub.db.events.count({}) == before
     assert app.handle("POST", "/learn/no-such/finished", sent, b"")[0] == 404
     assert app.handle("GET", "/learn/no-such", sent, b"")[0] == 404
+
+
+# ------------------------------------------------------------------------------------------------ the offer, and the list
+SENT = {"sec-fetch-site": "same-origin"}
+
+
+@pytest.fixture
+def newcomers(hub):
+    """Two people nothing waits for, in the organization of the tests."""
+    for mid, name in (("james", "James Campbell"), ("laura", "Laura Bennett")):
+        hub._create_member({"id": "pack:workshop", "kind": "installer"}, {"id": mid, "name": name, "kind": "person", "roles": []})
+    return App(hub, dev=True)
+
+
+def seen(app, who: str, path: str) -> str:
+    status, _, body = app.handle("GET", path, {"cookie": f"nova_as={who}"}, b"")
+    assert status == 200
+    return body.decode()
+
+
+def test_a_lesson_is_offered_to_a_person_nothing_waits_for(hub, worked, newcomers):
+    first, *_ = learn.lessons(hub)
+    assert f'href="/learn/{first.id}"' in seen(newcomers, "james", "/")
+    busy = next(m["id"] for m in hub.members("person") if hub.engine.inbox(m))
+    assert "lesson-offer" not in seen(newcomers, busy, "/")   # there is work: no offer
+    for x in learn.lessons(hub):
+        learn.finish(hub, hub.member("james"), x.id)
+    assert "lesson-offer" not in seen(newcomers, "james", "/")   # all done
+
+
+def test_a_person_who_has_a_record_is_offered_no_lesson(hub, newcomers):
+    in_force(hub, ERRAND)
+    hub._create_member({"id": "pack:workshop", "kind": "installer"},
+                       {"id": "karen", "name": "Karen Mitchell", "kind": "person", "roles": list(hub.member("amara")["roles"])})
+    assert "lesson-offer" in seen(newcomers, "karen", "/")
+    errand(hub, by="karen")
+    assert not hub.engine.inbox(hub.member("karen")) and "lesson-offer" not in seen(newcomers, "karen", "/")
+
+
+def test_putting_the_offer_away_lasts_and_is_that_persons_alone(hub, newcomers):
+    events = hub.db.events.count({})
+    status, headers, _ = newcomers.handle("POST", "/learn/not-now", {"cookie": "nova_as=james", **SENT}, b"")
+    assert (status, headers["Location"]) == (303, "/")
+    assert "lesson-offer" not in seen(newcomers, "james", "/") and "lesson-offer" not in seen(App(hub, dev=True), "james", "/")
+    assert "lesson-offer" in seen(newcomers, "laura", "/")
+    assert hub.db.events.count({}) == events and learn.finished(hub, hub.member("james")) == set()
+    assert 'role="menuitem" href="/learn"' in seen(newcomers, "james", "/")   # Learn Nova is in their menu all the same
+
+
+def test_the_list_shows_every_lesson_and_what_you_finished_to_you_alone(hub, newcomers):
+    learn.finish(hub, hub.member("james"), "find-your-way")
+    page = seen(newcomers, "james", "/learn")
+    assert [x.id for x in learn.lessons(hub) if f'href="/learn/{x.id}"' not in page] == []
+    assert page.count("Finished</span>") == 1
+    for who, path in (("laura", "/learn"), ("amara", "/learn"), ("amara", "/team/james"), ("amara", "/track")):
+        assert "Finished</span>" not in seen(newcomers, who, path) and "find-your-way finished" not in seen(newcomers, who, path)

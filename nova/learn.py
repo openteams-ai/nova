@@ -42,6 +42,7 @@ NAME = re.compile(r"[a-z][a-z0-9-]{0,60}")
 SORTS = ("link", "button", "field", "choice", "part")
 DOES = ("read", "press", "type", "send")
 KEYS = {"title", "summary", "minutes", "order", "as", "step"}
+OFFER = ""   # stands for the offer of a lesson where a lesson's id does (``put_offer_away``)
 STEP_KEYS = {"say", "do", "at", "text", "if_shown"}
 
 
@@ -152,4 +153,17 @@ def finish(hub, member: dict, lid: str) -> None:
 
 def finished(hub, member: dict) -> set[str]:
     """The lessons ``member`` finished."""
-    return {r["lesson"] for r in hub.db.lessons_done.find({"member": member["id"]})}
+    return {r["lesson"] for r in hub.db.lessons_done.find({"member": member["id"]})} - {OFFER}
+
+
+def put_offer_away(hub, member: dict) -> None:
+    """``member`` wants no lesson offered on Your work: kept with what they finished, and as much theirs alone."""
+    finish(hub, member, OFFER)
+
+
+def offered(hub, member: dict) -> Lesson | None:
+    """The lesson to offer a person who has nothing to do: the first they have not finished, unless they put the offer away."""
+    if member["kind"] != "person" or hub.db.lessons_done.find_one({"_id": f"{member['id']}|{OFFER}"}):
+        return None
+    done = finished(hub, member)
+    return next((x for x in lessons(hub) if x.id not in done), None)

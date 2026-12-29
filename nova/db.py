@@ -189,7 +189,8 @@ SHAPES = {
     "follows": ('"member|Type/id"', "member ref how at"),
     # a record that a space lists beside what it holds (nova/space_lists.py): its place in the list, never a part of the record
     "space_lists": ('"the space\'s Type/id|Type/id"', "space ref section needed_by rank by at"),
-    # the lessons a person finished (nova/learn.py): theirs alone, told to nobody and not on the track
+    # the lessons a person finished (nova/learn.py), "" when they put the offer of one away: theirs alone, told to nobody and
+    # not on the track
     "lessons_done": ('"member|lesson"', "member lesson at"),
     "office_drafts": ("the file's id (signed, opaque)", "ref field origin base working name contentType modified "
                                                         "editors lock joined was refused updated_at in_force past saves save_result conflict words coedit left"),

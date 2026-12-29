@@ -769,7 +769,7 @@ pre.code{max-height:480px;overflow:auto}.picture{margin:0 0 24px}.pic-tabs{margi
 pre.wrap{white-space:pre-wrap}.lines{white-space:pre-wrap;overflow-wrap:anywhere}.nobr{white-space:nowrap}
 .paras p{margin:0 0 8px;overflow-wrap:anywhere}.paras p:last-child{margin-bottom:0}
 pre.diff .add{color:var(--success-fg)}pre.diff .del{color:var(--danger-fg)}
-ul.plain{list-style:none;padding:0;margin:0}ul.plain li{padding:4px 0}
+ul.plain,ul.lessons{list-style:none;padding:0;margin:0}ul.plain li{padding:4px 0}ul.lessons h2,#lesson-offer{margin-top:0}
 .ev-text{max-height:16em;overflow:auto;padding:4px 8px;border:1px solid var(--line,#ddd);border-radius:6px}.ev-text>:first-child{margin-top:0}.ev-text>:last-child{margin-bottom:0}.ev-text table{width:max-content}.ev-text :is(h1,h2,h3,h4){font-size:1em;margin:6px 0}
 details summary{cursor:pointer}details.card[open]>summary{margin-bottom:12px}
 

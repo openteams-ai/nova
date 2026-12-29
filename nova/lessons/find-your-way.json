@@ -92,8 +92,12 @@
       }
     },
     {
-      "say": "Your profile, your settings and signing out are here. That is the way around Nova.",
-      "do": "read"
+      "say": "Your profile and your settings are here, and Learn Nova, where the other lessons are. That is the way around.",
+      "do": "read",
+      "at": {
+        "link": "Learn Nova",
+        "in": "#me-menu"
+      }
     }
   ]
 }
