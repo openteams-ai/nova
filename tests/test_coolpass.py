@@ -1,6 +1,7 @@
 """Collabora passed through Nova under the app's address (modules/dms/lib/coolpass.py): the refused paths in every spelling, the
 headers that are not sent on, the framing a request may have, the prefix, a websocket, and the one header changed."""
 
+import contextlib
 import socket
 import threading
 import time
@@ -26,7 +27,17 @@ class Upstream:
         self.srv.bind(("127.0.0.1", 0))
         self.srv.listen(8)
         self.port = self.srv.getsockname()[1]
-        threading.Thread(target=self._loop, daemon=True).start()
+        self.waits = threading.Thread(target=self._loop, daemon=True)
+        self.waits.start()
+
+    def close(self):
+        """Its thread ends with it. Left in ``accept`` on a socket that is closed, it would take the connections of whatever server is
+        given the same descriptor next, as soon as the process has been stopped and continued."""
+        with contextlib.suppress(OSError):   # (closed before)
+            self.srv.shutdown(socket.SHUT_RDWR)
+        self.srv.close()
+        self.waits.join(10)
+        assert not self.waits.is_alive()
 
     def _loop(self):
         while True:
@@ -84,7 +95,7 @@ def upstream(monkeypatch):
     monkeypatch.delenv("NOVA_AUTH", raising=False)
     monkeypatch.delenv("NOVA_PUBLIC_URL", raising=False)
     yield up
-    up.srv.close()
+    up.close()
 
 
 @pytest.fixture
@@ -304,7 +315,7 @@ def test_coolwsd_that_is_down_or_silent_is_an_error_not_a_hang(front, upstream, 
     t = time.monotonic()
     assert status(get(front, "/cool/browser/x")) == 504
     assert time.monotonic() - t < 4
-    upstream.srv.close()
+    upstream.close()
     monkeypatch.setenv("NOVA_COLLABORA_LOCAL", "127.0.0.1:1")
     assert status(get(front, "/cool/browser/x")) == 502
 
