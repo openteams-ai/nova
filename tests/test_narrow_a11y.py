@@ -1,6 +1,6 @@
 """UI 7.2-7.4 and phase 8: narrow screens, accessibility and the visual system. There is no browser here, so these read the
 style sheet, the script and the HTML the server draws: the tokens pass 4.5:1, nothing is faded by opacity, the page holds its
-breakpoints and its six sizes, the filters are labelled, a refusal is tied to its field, and a type's page opens on its
+breakpoints and its seven sizes, the filters are labelled, a refusal is tied to its field, and a type's page opens on its
 preview and who decides."""
 
 import json
@@ -87,7 +87,7 @@ def test_the_waiting_mark_shows_on_any_surface_and_differs_in_shape():
 
 def test_every_size_corner_and_breakpoint_comes_from_the_tokens():
     sizes = set(re.findall(r"font-size:var\(--fs-(\d)\)", CSS))
-    assert sizes <= {"1", "2", "3", "4", "5", "6"} and len(sizes) <= 6
+    assert sizes <= {"1", "2", "3", "4", "5", "6", "7"}
     literal = [(sel, n) for sel, body in _rules(CSS) for n in re.findall(r"font-size:(\d+)px", body)]
     assert all(assets._is_svg_text(sel) for sel, _ in literal), [x for x in literal if not assets._is_svg_text(x[0])]
     assert not re.search(r"border-radius:\d+px", CSS), "a corner is a radius token, not pixels"

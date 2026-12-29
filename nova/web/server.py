@@ -122,6 +122,7 @@ from .in_place import InPlace
 from .live_pages import LivePages
 from .action_pages import ActionPages
 from .module_pages import ModulePages
+from .record_head import RecordHead
 from .record_work import RecordWork
 from .records_pages import REQ, Download, RecordPages, a_an, file_response, keep_dates, lines_html, multipart
 from .history_pages import HistoryPages
@@ -169,7 +170,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -321,6 +322,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         self.live_routes(R)
         self.work_routes(R)
         self.in_place_routes(R)
+        self.head_routes(R)
         self.record_routes(R)
         self.deletion_routes(R)
         self.dashboard_routes(R)
@@ -656,8 +658,8 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
 
     def _item_home(self, me, item: dict, run: dict, tail: str = "") -> str | None:
         """Where work on a record is done and told: the record's own page, on its Work tab, at that work, expanded
-        (``#work-<the work's item>``). ``tail`` ("take-over") goes to the open work at the top of the page instead, where
-        the form of that name is. None when the item keeps a page of its own: a notice or an approval, work about no
+        (``#work-<the work's item>``). ``tail`` ("take-over") goes to the form of that name instead
+        (``page_hand_on``), which comes back to the record. None when the item keeps a page of its own: a notice or an approval, work about no
         record or about a record the member may not open, work that is over, work about a file a directive keeps from
         them (the item's page says so), and work about a subject or a member itself, whose pages list their work and
         do not carry it."""
@@ -680,7 +682,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             if held[key]:
                 return None
         if tail:
-            return f"{self.record_href(ref)}#{tail}"
+            return f"/items/{item['id']}/{tail}?_back={urllib.parse.quote(self.record_href(ref), safe='')}"
         return f"{self.record_href(ref)}?tab=work#work-{run.get('item') or item['id']}"
 
     def _memo(self, kind: str) -> dict:
@@ -704,7 +706,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             run = runs[rid] if rid in runs else runs.setdefault(rid, self.hub.db.runs.get(rid))
         home = self._item_home(me, {**row, "id": iid}, {**run, "id": run.get("id") or run.get("_id")}, tail) \
             if me and run else None
-        return home or f"/items/{iid}" + (f"#{tail}" if tail else "")
+        return home or f"/items/{iid}" + (f"/{tail}" if tail else "")
 
     def _key_href(self, found: dict) -> str:
         return self.record_href(found["ref"]) if "ref" in found else f"/items/{found['item']}"
@@ -1077,8 +1079,9 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
     # ================================================================================================ pages
     def layout(self, req, title: str, body: str, *, crumbs=(), actions: str = "", subnav: str = "",
                heading: bool = True, above: str = "", status: str = "", bleed: bool = False,
-               wide: bool = False, scripts: tuple = ()) -> str:
-        """A page. ``status``: what sits beside its title (a record's state, who holds it, when it is due).
+               wide: bool = False, scripts: tuple = (), frame: str = "") -> str:
+        """A page. ``frame``: a record's page has a top of its own (``record_frame``), in place of the crumbs, ``above`` and the
+        heading, and its styles (``main.record``). ``status``: what sits beside its title (a record's state, who holds it, when it is due).
         ``bleed``: the page fills the window under the top bar, with no heading row and no padding. A page for
         no one signed in is a card on a quiet page (``AUTH_CSS``): Nova's mark, the organization, the heading, the
         body; ``wide``: a wider card.
@@ -1098,7 +1101,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         if crumbs:
             crumb = ('<div class="crumbs">' + '<span class="sep">/</span>'.join(
                 f'<a href="{e(h)}">{e(t)}</a>' if h else e(t) for h, t in crumbs) + "</div>")
-        page = body if bleed else (f'{crumb}{above}<div class="pagehead"><h1{"" if heading else " class=visually-hidden"}>{keep_dates(title)}</h1>'
+        page = body if bleed else frame + body if frame else (f'{crumb}{above}<div class="pagehead"><h1{"" if heading else " class=visually-hidden"}>{keep_dates(title)}</h1>'
                 f'{status}{f"<div class=actions>{actions}</div>" if actions else ""}</div>{body}')
         mark = self._mark()
         if not me:
@@ -1145,7 +1148,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         foot = f'<p class="legal main-legal">{legal}</p>' if legal else ""
         boot = "<script>" + COLS_BOOT.replace("@HASNAV@", "true" if subnav else "false") + "</script>"
         return (f'{head}{top}{boot}<div class="{shell}">{side}{subnav}{grips}{tabs}'
-                f'<main id="main" tabindex="-1"{" class=bleed" if bleed else ""}>{page}{foot}</main></div></body></html>')
+                f'<main id="main" tabindex="-1"{" class=bleed" if bleed else " class=record" if frame else ""}>{page}{foot}</main></div></body></html>')
 
     def _settings(self, me) -> list[tuple[str, list[tuple[str, str, str, str]]]]:
         """The organization's settings, grouped: how it works (set up) and what it did (audit), each link with an icon. The
@@ -3315,7 +3318,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 for w in self._late_work_of(me, item):  # an escalation: the way to the late work itself
                     go = ("Take it over" if eng.may_take_over(me, w) else "Open the work")
                     actions = (f'<a class="btn {"danger" if go == "Take it over" else "primary"}" '
-                               f'href="/items/{e(w["id"])}{"#take-over" if go == "Take it over" else ""}">{go} '
+                               f'href="/items/{e(w["id"])}{"/take-over" if go == "Take it over" else ""}">{go} '
                                f'({e(self._key(w["id"]))})</a> ' + actions)
             about = (item.get("output") or {}).get("about") or ""
             if about.startswith("outbox:"):
@@ -3370,36 +3373,50 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                 f'{":" if told else "."}</b>{" " + e(told) if told else ""}</p>{draft}'
                 f'<p class="muted">{how}</p></div>')
 
-    def _item_actions(self, me, item, back: str = "") -> str:
+    def _claim_html(self, me, item, back: str = "", *, hint: bool = True) -> str:
+        """Assign to me: only on a shared queue, where it tells the others it is taken; Done takes it anyway. ``hint``: with
+        those words beside it, else in its tooltip."""
+        iid = item["id"]
+        if item["status"] != "open" or item["assignee"] == me["id"] or not self.hub.engine.eligibility(me, item)[0]:
+            return ""
+        hidden = f'<input type="hidden" name="_back" value="{e(back)}">' if back else ""
+        said = "Optional: tells the others you are on it. Finishing it assigns it to you anyway."
+        return (f'<form method="post" action="/items/{iid}/claim" class="inline">{hidden}'
+                + (f'<button class="secondary" aria-describedby="claim-hint-{iid}">Assign to me</button> <span class="muted" '
+                   f'id="claim-hint-{iid}">{said}</span></form>' if hint else
+                   f'<button class="secondary" title="{said}">Assign to me</button></form>'))
+
+    def _ask_again_html(self, me, item, back: str = "") -> str:
+        """The way to send work an agent passed up to people back to the agents."""
+        if not item["persons_only"] or self.hub.engine.ask_again_refusal(me, item):
+            return ""
+        q = f"?_back={e(urllib.parse.quote(back, safe=''))}" if back else ""
+        return f'<a class="btn secondary" href="/items/{item["id"]}/ask-again{q}" data-modal>Ask the agent again…</a>'
+
+    def _item_actions(self, me, item, back: str = "", *, folded: bool = False) -> str:
         """What a member may do with a person's step besides its form: assign it to themselves, give it back, or take
-        it over or reassign it. ``back``: where the forms return to (the record page the step is shown on)."""
+        it over or reassign it. ``back``: where the forms return to (the record page the step is shown on). ``folded``: giving it
+        on as links to its dialogs (``hand_on_ways``), as a record's page has them, not as open forms."""
         eng, iid = self.hub.engine, item["id"]
         hidden = f'<input type="hidden" name="_back" value="{e(back)}">' if back else ""
-        actions = ""
-        ok, _ = eng.eligibility(me, item)
-        ok_free = eng.eligibility(me, {**item, "status": "open", "claimed_by": None, "assignee": None})[0]
-        if ok and item["status"] == "open" and item["assignee"] != me["id"]:
-            # only on a shared queue, where it tells the others it is taken; Done takes it anyway
-            actions = (f'<form method="post" action="/items/{iid}/claim" class="inline">{hidden}<button class="secondary" '
-                       f'aria-describedby="claim-hint-{iid}">Assign to me</button> <span class="muted" '
-                       f'id="claim-hint-{iid}">Optional: tells the others you are on it. Finishing it assigns it to you '
-                       f'anyway.</span></form>')
-        elif ok:  # theirs: given back once taken (``Engine.release``); work given to them and not taken is done or left
-            actions = (f'<form method="post" action="/items/{iid}/release" class="inline">{hidden}<label>Why you give it '
-                       f'back <span class="muted">(optional)</span> <input name="note"></label> '
-                       f'<button class="secondary">Give it back</button></form>' if item["status"] == "claimed" else "")
+        actions = self._claim_html(me, item, back, hint=not folded)
+        if folded:
+            actions += "".join(f'<a class="btn subtle" href="{x["href"]}" data-modal>{e(x["label"])}</a>' for x in self.hand_on_ways(me, item, back))
+            return actions + self._ask_again_html(me, item, back)
+        if item["status"] == "claimed" and eng.eligibility(me, item)[0]:  # theirs: given back once taken (``Engine.release``)
+            actions += (f'<form method="post" action="/items/{iid}/release" class="inline">{hidden}<label>Why you give it '
+                        f'back <span class="muted">(optional)</span> <input name="note"></label> '
+                        f'<button class="secondary">Give it back</button></form>')
         if eng.may_reassign(me, item):
-            actions += self._reassign_form(me, item, hidden, ok_free)
-        if item["persons_only"] and not eng.ask_again_refusal(me, item):  # an agent passed it up: it may be sent back
-            q = f"?_back={e(urllib.parse.quote(back, safe=''))}" if back else ""
-            actions += f'<a class="btn secondary" href="/items/{iid}/ask-again{q}" data-modal>Ask the agent again…</a>'
-        return actions
+            free = eng.eligibility(me, {**item, "status": "open", "claimed_by": None, "assignee": None})[0]
+            actions += self._reassign_form(me, item, hidden, free)
+        return actions + self._ask_again_html(me, item, back)  # an agent passed it up: it may be sent back
 
-    def _reassign_form(self, me, item, hidden: str, ok_free: bool) -> str:
+    def _reassign_form(self, me, item, hidden: str, ok_free: bool, *, off: str = "", kept: dict | None = None) -> str:
         """Giving work to a named person, for whoever may reassign it (the step's escalation role, the organization's,
         a policy owner): work waiting in the queue, or in someone else's hands. A person is always picked and the
         choice is required; work in someone's hands may also go back to the queue, where whoever holds its role takes
-        it. Why is required: they will see it."""
+        it. Why is required: they will see it. ``off``: in a dialog, what leaves it; ``kept``: what was typed in one that was refused."""
         eng, iid = self.hub.engine, item["id"]
         held_by = eng.holder(item)
         people = "".join(f'<option value="{e(m["id"])}">{e(m["name"])}</option>' for m in eng.reassign_options(item))
@@ -3408,13 +3425,13 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         lead = f"Move from {e(self.member_name(held_by))} to" if held_by else "Give it to"
         # nothing is chosen until a person is: the blank option is the one selected, and the form needs a pick
         # (``pick`` tells the server this form asked for one; an older form's empty ``to`` was "Me")
-        return (f'<form method="post" action="/items/{iid}/take-over" class="inline reassign" '
+        does = "Take over" if item["escalated"] and held_by else "Reassign" if held_by else "Give it"
+        return (f'<form method="post" action="/items/{iid}/take-over" class="{"card stack" if off else "inline reassign"}" '
                 f'id="take-over">{hidden}<input type="hidden" name="pick" value="1">'
                 f'<label>{lead} <select name="to" required>'
                 f'<option value="" selected>Choose a person…</option>{mine}{people}{queue}</select></label>'
-                f'<label>Why <span class="muted">(they will see it)</span>{REQ} <input name="note" required></label>'
-                f'<button>{"Take over" if item["escalated"] and held_by else "Reassign" if held_by else "Give it"}'
-                f'</button></form>')
+                f'<label>Why <span class="muted">(they will see it)</span>{REQ} <input name="note" required value="{e((kept or {}).get("note", ""))}"></label>'
+                + (f'<div class="filters"><button class="primary">{does}</button>{off}</div></form>' if off else f'<button>{does}</button></form>'))
 
     def _item_family(self, me, item) -> str:
         """The item a child closes back into, and the children an item waits on (each with its key and holder)."""
@@ -5553,7 +5570,11 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                        or Denied(self.holder_refusal(me, item, str(exc)))) from None
             raise Redirect(back or f"/items/{iid}")
         if verb == "release":
-            eng.release(me, iid, f.get("note", ""))
+            try:
+                eng.release(me, iid, f.get("note", ""))
+            except (Denied, Invalid) as exc:  # the dialog again, saying what went wrong, with what was typed kept
+                raise Rendered(403 if isinstance(exc, Denied) else 422,
+                               self.page_hand_on(req, iid, verb, kept={"note": f.get("note", ""), "_back": back}, error=exc)) from None
             raise Redirect(back or "/")
         if verb == "ask-again":
             try:
@@ -5565,9 +5586,13 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
             raise Redirect(back or self.run_href(item["run_id"]))
         if verb == "take-over":  # from an overdue notice, the work taken opens
             to = f.get("to") or None
-            if f.get("pick") and not to:  # the reassign form with nobody chosen (its "Me" is "me")
-                raise Invalid("choose who the work goes to: a named person (or, work in someone's hands, back to the queue)")
-            taken = eng.take_over(me, iid, f.get('note', ''), to=None if to == "me" else to)
+            try:
+                if f.get("pick") and not to:  # the reassign form with nobody chosen (its "Me" is "me")
+                    raise Invalid("choose who the work goes to: a named person (or, work in someone's hands, back to the queue)")
+                taken = eng.take_over(me, iid, f.get('note', ''), to=None if to == "me" else to)
+            except (Denied, Invalid) as exc:
+                raise Rendered(403 if isinstance(exc, Denied) else 422,
+                               self.page_hand_on(req, iid, verb, kept={"note": f.get("note", ""), "_back": back}, error=exc)) from None
             raise Redirect(back or f"/items/{taken['id']}")
         if verb == "ack":
             eng.acknowledge(me, iid)

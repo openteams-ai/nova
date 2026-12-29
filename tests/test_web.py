@@ -1761,15 +1761,15 @@ def test_adding_a_part_without_its_owner_asks_which_one_first(hub, server):
 
 
 def test_a_part_page_reads_inside_its_owner(hub, server):
-    """A part's page has the breadcrumb owner › plural › title and the owner's banner above it."""
+    """A part's page has the path owner's section › key, and under its title whose it is."""
     part, owner_t, pat = _part_setup(hub)
     ref = f"{owner_t}/{pat['id']}"
     me = M(hub, "amara")
     r = hub.parts(me, ref)[0][part.id][0]    # the workshop has one
     page = call(server, "GET", f"/records/{part.id}/{r['id']}", token(hub, "amara"))[1]
     crumbs = page.split('class="crumbs"')[1].split("</nav>")[0] if 'class="crumbs"' in page else page
-    assert html.escape(hub.short_title(pat)) in crumbs and f'#part-{part.id}"' in crumbs and html.escape(part.plural) in crumbs
-    assert 'class="subject-banner"' in page
+    assert f'#part-{part.id}"' in crumbs and html.escape(part.plural) in crumbs and hub.key_of(f"{part.id}/{r['id']}") in crumbs
+    assert 'class="rl-name"' in page.split('class="rec-line"', 1)[1]
 
 
 def test_work_about_a_record_starts_from_a_button_whose_form_opens_in_the_dialog(hub, server):

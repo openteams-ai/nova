@@ -25,6 +25,8 @@ def _get(app, hub, who, path, headers=None):
 
 
 def _crumbs(page: str) -> list[str]:
+    if '<nav class="crumbs"' in page:                               # a record's own page: its path, by names, to its key
+        return re.findall(r">([^<>]+)</a>", page.split('<nav class="crumbs"', 1)[1].split("</nav>", 1)[0])
     bar = page.split('<div class="crumbs">', 1)[1].split("</div>", 1)[0]
     return [re.sub(r"<[^>]+>", "", x).strip() for x in bar.split('<span class="sep">/</span>')]
 
@@ -36,7 +38,9 @@ def test_breadcrumbs_follow_where_a_record_is_kept_on_every_page_of_it(dms):
     shelf = folder(h, "sam", "Procedures", where)
     one = doc(h, "sam", "Calibration plan", shelf)
     app = App(h, dev=False)
-    for path in (f"/records/{ref(one)}", f"/records/{ref(one)}/move?to=review", f"/records/{ref(one)}/kind"):
+    code, page = _get(app, h, "sam", f"/records/{ref(one)}")
+    assert code == 200 and _crumbs(page) == ["Quality", "Procedures", h.key_of(ref(one))]
+    for path in (f"/records/{ref(one)}/move?to=review", f"/records/{ref(one)}/kind"):
         code, page = _get(app, h, "sam", path)
         if code != 200:
             continue

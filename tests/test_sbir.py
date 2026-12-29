@@ -3710,7 +3710,8 @@ def test_the_batch_header_is_a_key_and_a_title_with_its_status_only_in_the_strip
     ref = reviewed(firm)
     got = call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]
     head = got.split('<div class="pagehead">', 1)[1].split('<section class="wf-strip"', 1)[0]
-    assert "<h1>" in head and 'class="rs-item key"' in head and "class=\"loz" not in head      # status: the strip's alone
+    path = got.split('<nav class="crumbs"', 1)[1].split("</nav>", 1)[0]
+    assert "<h1>" in head and f">{firm.key_of(ref)}</a>" in path and "class=\"loz" not in head      # status: the strip's alone
     assert "Now:" not in head.replace('<span class="visually-hidden">Now: </span>', "")
     actions = head.split("<div class=actions>", 1)[1]
     assert actions.count('class="btn primary"') <= 1 and 'aria-label="More actions"' in actions and re.search(r"/(un)?follow\"", actions)   # the lead was given the work, so follows it: Unfollow
