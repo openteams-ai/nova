@@ -1,0 +1,307 @@
+"""Gates in the browser (#603): each in words ("Only the keeper", "Only the Yard lead group", "Due is filled in"), what the
+workflow editor picks them from, and the library's pages (``/define/gates``) with the form an organization writes its own in.
+The one place a gate with its settings becomes a sentence. What a refusal says is the gate's own (``nova/gates.py``).
+"""
+
+from __future__ import annotations
+
+import json
+from html import escape as e
+
+from .. import expr, gates, schema, visibility
+from ..bpmn import slug
+
+ASKS_OF = {"filled": "is filled in", "empty": "is empty", "equals": "is", "not": "is not", "above": "is above", "below": "is below",
+           "at-least": "is at least", "at-most": "is at most", "matches": "looks like", "one": "holds exactly one",
+           "changed": "has changed since it came here"}
+
+
+def _or(words) -> str:
+    return " or ".join(w for w in words if w)
+
+
+def key(x: dict) -> str:
+    """A gate with its settings as the editor's script writes it (``JSON.stringify``): what its words are looked up by."""
+    return json.dumps(x, separators=(",", ":"), ensure_ascii=False)
+
+
+def _tables(v) -> list[dict]:
+    """The tables of a list in a document that may be written wrongly: the check says so, its words do not fail."""
+    return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
+
+
+def deep(listed):
+    """Every entry of a list of gates and the groups in it, however deep."""
+    for x in _tables(listed):
+        yield x
+        for k in gates.GROUPS:
+            yield from deep(x.get(k))
+
+
+class _Names:
+    """What the words of one workflow's gates name: its record's fields, its states and its work, as its text has them."""
+
+    def __init__(self, app, data: dict):
+        states = _tables(data.get("state"))
+        self.rt = app.hub.record_type(data["record"]) if isinstance(data.get("record"), str) else None
+        self.states = {str(s.get("id")): s.get("label") or app.human(str(s.get("id"))) for s in states}
+        self.works = {str(w.get("id")): w.get("title") or app.human(str(w.get("id"))) for s in states for w in _tables(s.get("work"))}
+        self.app = app
+
+    def field(self, n) -> str:
+        f = self.rt.field(n) if self.rt and isinstance(n, str) else None
+        return f["label"] if f else self.app.human(str(n))
+
+    def many(self, n) -> bool:
+        return bool((self.rt.field(n) if self.rt and isinstance(n, str) else None or {}).get("list"))
+
+    def state(self, s) -> str:
+        return f"“{self.states.get(s) or (self.rt.state_label(s) if self.rt and s in self.rt.states() else self.app.human(str(s)))}”"
+
+
+class GatePages:
+    """Mixed into the web App."""
+
+    def gate_said(self, x: dict, names: _Names) -> str:
+        """One entry of a list of gates, in words. A gate whose settings are not all there yet is said by its title."""
+        for k, lead in (("any", "Any one of these"), ("all", "All of these")):
+            if k in x:
+                inner = [self.gate_said(y, names) for y in _tables(x[k])]
+                return f"{lead}: {'; '.join(inner)}" if inner else lead
+        g = self.hub.gate(x.get("gate")) if isinstance(x.get("gate"), str) else None
+        if g is None:
+            return self.human(str(x.get("gate") or "a gate"))
+        if any(s.get("required") and x.get(s["name"]) in (None, "", []) for s in g.settings):
+            return g.title
+        try:
+            said = _SAYS[g.code](self, x, names) if g.id in gates.stock() else ""
+        except (TypeError, AttributeError, ValueError, KeyError):   # a setting of the wrong shape: the check says so
+            said = ""
+        if said or g.id in gates.stock():
+            return said or g.title
+        set_ = [f"{s.get('label') or self.human(s['name'])}: {self._setting_said(s, x[s['name']], names)}" for s in g.settings
+                if x.get(s["name"]) not in (None, "", [])]
+        return g.title + (f" ({', '.join(set_)})" if set_ else "")
+
+    def _setting_said(self, s: dict, v, names: _Names) -> str:
+        say = {"field": names.field, "state": names.state, "work": lambda w: f"“{names.works.get(w, w)}”",
+               "group": lambda r: self.hub.group_words(r), "yes": lambda b: "yes" if b else "no"}.get(s["type"], str)
+        return _or(say(one) for one in (v if isinstance(v, list) else [v]))
+
+    def gate_words(self, data) -> dict[str, str]:
+        """Each gate and group a workflow's document lists, on its ways out and its work, in words, by ``key``. What work says of who
+        may take it in the older words is said as the gates it is read as."""
+        if not isinstance(data, dict):
+            return {}
+        names = _Names(self, data)
+        listed = [e.get("gates") for e in _tables(data.get("edge"))]
+        listed += [gates.of_work(w) for s in _tables(data.get("state")) for w in _tables(s.get("work"))
+                   if all(isinstance(w.get(k), (list, type(None))) for k in ("gates", "not_by"))]
+        return {key(x): self.gate_said(x, names) for L in listed for x in deep(L)}
+
+    def gates_on(self, wf, edge: dict) -> list[str]:
+        """The gates of a workflow's way out, in words."""
+        data = {"record": wf.record, "state": [{"id": s["id"], "label": s.get("label"), "work": [{"id": w, "title": wf.step(w).title} for w in s["work"]]}
+                                                for s in wf.shape["states"]]}
+        names = _Names(self, data)
+        return [self.gate_said(x, names) for x in edge.get("gates") or []]
+
+    # -------------------------------------------------------------------------------------------- where each is used
+    def gates_used(self) -> dict[str, list[tuple[str, str]]]:
+        """The ways out and the work that ask each gate, in the workflows in force: ``{gate id: [(words, href)]}``. What an older
+        workflow says in its own words is read as gates, so it is listed too."""
+        out: dict[str, list] = {}
+        for w in self.hub.workflows():
+            wf = w["workflow"]
+            on = [(x["gate"], e["label"]) for e in (wf.shape or {}).get("edges") or [] for x in gates.each(e.get("gates"))]
+            on += [(x["gate"], s.title) for s in wf.steps for x in s.gates]
+            for gid, where in dict.fromkeys(on):
+                out.setdefault(gid, []).append((f"{wf.title}: {where}", f"/workflows/{wf.id}"))
+        return out
+
+    def gate_used_html(self, gid: str, used: dict | None = None) -> str:
+        where = (self.gates_used() if used is None else used).get(gid, [])
+        return "<br>".join(f'<a href="{e(href)}">{e(words)}</a>' for words, href in where) if where else \
+            '<span class="muted">nowhere yet</span>'
+
+    # -------------------------------------------------------------------------------------------- the library's pages
+    _ASKED = {"field": "a field", "group": "a group", "work": "earlier work", "state": "a state", "state_above": "a state of what it is under",
+              "value": "a value", "number": "a number", "yes": "yes or no"}
+
+    def gate_summary(self, g, version: str = "") -> str:
+        """What a gate asks, for which records, what a refusal says and where it is used: the head of its page."""
+        types = [self.hub.record_type(t) or schema.bases().get(t) for t in g.types]
+        on = "any record" if schema.ROOT in g.types else _or(rt.label for rt in types if rt)
+        set_ = "<br>".join(f"{e(s.get('label') or self.human(s['name']))}: "
+                           f"{e(_or(ASKS_OF.get(c) or str(c) for c in s['choices']) if s.get('choices') else self._ASKED[s['type']])}"
+                           f"{'' if s.get('required') else ' (may be left out)'}" for s in g.settings)
+        return (f'<div class="section"><h2>{e(version or "Always there: Nova brings it")}</h2>' + (f"<p>{e(g.summary)}</p>" if g.summary else "")
+                + f'<table class="kv"><tr><th scope="row">Asks about</th><td>{"who makes the move" if g.about == "person" else "the record"}</td></tr>'
+                f'<tr><th scope="row">For</th><td>{e(on)}</td></tr>'
+                + (f'<tr><th scope="row">Holds when</th><td>{e(expr.words(g.must))}<br><code>{e(g.must)}</code></td></tr>' if g.must else "")
+                + (f'<tr><th scope="row">Is set to</th><td>{set_}</td></tr>' if set_ else "")
+                + f'<tr><th scope="row">Otherwise it says</th><td>{e(g.message)}</td></tr>'
+                f'<tr><th scope="row">Used on</th><td>{self.gate_used_html(g.id)}</td></tr></table></div>')
+
+    def page_stock_gate(self, req, g) -> str:
+        return self.layout(req, g.title, self.gate_summary(g), crumbs=[("/define/gates", "Gates")])
+
+    # the keys of an own gate the form has a control for; any other it was given is kept as it is
+    OWN = ("title", "id", "summary", "types", "about", "must", "message")
+
+    def gate_form(self, req, did: str | None, doc: dict, *, note: str = "", problems=None) -> str:
+        """The form an organization writes its own gate in: a condition, and what a refusal says."""
+        val = lambda k: str(doc.get(k) or "")  # noqa: E731
+        listed = doc.get("types") if isinstance(doc.get("types"), list) else []
+        types = [(schema.ROOT, "Any record"), *((t["id"], t["label"]) for t in self._workflow_types(req["me"]))]
+        types += [(t, t) for t in listed if t not in dict(types)]
+        rows = "".join(f'<label class="radio multi" data-pick-row="{e(label)}" data-pick-about="{e(t)}"><input type="checkbox" name="types" '
+                       f'value="{e(t)}"{" checked" if t in listed else ""}>{e(label)}</label>' for t, label in types)
+        about = "".join(f'<label class="radio"><input type="radio" name="about" value="{k}" required{" checked" if val("about") == k else ""}>{w}</label>'
+                        for k, w in (("person", "who makes the move"), ("record", "the record, as the move would leave it")))
+        says = f'<small class="wf-says">Reads as: {e(expr.words(val("must")))}</small>' if val("must") else ""
+        probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
+                 + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
+        kept = {k: v for k, v in doc.items() if k not in self.OWN}
+        body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it before the organization '
+                f'uses it.</p>{probs}<form method="post" action="/define/gates/propose" class="card">'
+                f'<label>What has to hold, in a few words *<input name="title" value="{e(val("title"))}" required placeholder="The keeper agrees"></label>'
+                + (f'<input type="hidden" name="did" value="{e(did)}">' if did else
+                   f'<label>Id<input name="id" value="{e(val("id"))}" pattern="[a-z0-9\\-]+"><small>lower-case letters, digits and dashes; '
+                   f'left empty, it is made of the words above</small></label>')
+                + f'<fieldset class="choices options"><legend>Records it is for</legend><div class="pick-from" data-pick-list="Types *" '
+                f'data-pick-hint="Search types">{rows}</div></fieldset>'
+                f'<fieldset class="choices"><legend>It asks about *</legend>{about}</fieldset>'
+                f'<label>It holds when *<textarea name="must" rows="2" class="code" spellcheck="false" required aria-describedby="gate-must">'
+                f'{e(val("must"))}</textarea>{says}<small id="gate-must">A condition over the record, as <code>record.keeper == me</code>. '
+                f'<code>me</code> is who makes the move and <code>me.groups</code> their groups (<code>\'yard-lead\' in me.groups</code>), only in a gate '
+                f'about who makes it; <code>run.today</code> is today.</small></label>'
+                f'<label>What it says when it does not hold *<input name="message" value="{e(val("message"))}" required '
+                f'placeholder="Only the keeper may close it."><small>to whoever tries the move: name no person and no value in it</small></label>'
+                f'<label>What it is for<input name="summary" value="{e(val("summary"))}"></label>'
+                f'<input type="hidden" name="kept" value="{e(json.dumps(kept))}">'
+                f'<label>What changes and why *<input name="note" value="{e(note)}" required></label>'
+                f'<div class="actions"><button class="primary">Propose</button>'
+                f'<a class="btn secondary" href="?as=json">Edit as text</a></div></form>')
+        crumbs = [("/define/gates", "Gates")] + ([(f"/define/gates/{did}", val("title") or did)] if did else [])
+        return self.layout(req, f"Propose a change: {val('title') or did}" if did else "New gate", body, crumbs=crumbs)
+
+    def gate_from_form(self, f: dict) -> dict:
+        """The gate the form says, in the order its text is written in, with what the form has no control for as it was."""
+        def one(k: str) -> str:
+            v = f.get(k)
+            return str((v[-1] if v else "") if isinstance(v, list) else v or "").strip()
+        try:
+            kept = json.loads(one("kept") or "{}")
+        except ValueError:
+            kept = {}
+        types = f.get("types") or []
+        said = {"id": one("did") or one("id") or slug(one("title")), "title": one("title"), "summary": one("summary"), "about": one("about"),
+                "types": [str(t) for t in (types if isinstance(types, list) else [types])], "must": one("must"), "message": one("message")}
+        return {**{k: v for k, v in said.items() if v or k == "types"}, **{k: v for k, v in (kept.items() if isinstance(kept, dict) else ()) if k not in self.OWN}}
+
+    # -------------------------------------------------------------------------------------------- what the editor offers
+    def gate_catalog(self, me, wid: str | None) -> dict:
+        """What the editor picks gates from and sets them with: ``list`` (each gate, its settings, a choice as ``[value, words]``, and
+        the types it is for), ``groups``, ``fields`` and ``above`` by record type (``only``: the gate that one group, or one field
+        naming people, makes by itself, in words), ``goes`` (which kinds of field each comparison is for), and who takes a way out
+        as the access lists say it now: ``own`` by way out, ``move`` by record type; ``also``: what the type itself says of a move."""
+        from ..hub import NotFound
+        hub, types = self.hub, self.hub.record_types()
+        shown = [types[t["id"]] for t in self._workflow_types(me) if t["id"] in types]
+        listed = [{"id": g.id, "title": g.title, "summary": g.summary, "about": g.about, "work": g.id in gates.ON_WORK,
+                   "settings": [{**s, "choices": [[c, ASKS_OF.get(c) or self.human(str(c))] for c in s["choices"]]} if s.get("choices") else s
+                                for s in g.settings],
+                   "for": [rt.id for rt in shown if any(hub.is_a(rt.id, t) for t in g.types)]}
+                  for g in sorted(hub.gates_now().values(), key=lambda g: (g.id not in gates.stock(), g.title.lower()))]
+        fields, above, also, move = {}, {}, {}, {}
+        for rt in shown:
+            hidden = {f["name"] for f in visibility.hidden_fields(hub, me, rt)}
+            names = _Names(self, {"record": rt.id})
+            fields[rt.id] = [{"name": f["name"], "label": f["label"], "type": f["type"],
+                              **({"only": self.gate_said({"gate": "named-in", "fields": [f["name"]]}, names)} if f["type"] == "member" else {}),
+                              **({"choices": [[c, schema.choice_words(f, c)] for c in f["choices"]]} if f.get("choices") else {})}
+                             for f in rt.fields if "*" not in f["path"] and f["name"] not in hidden and not (rt.lifecycle and f["path"] == rt.lifecycle["path"])]
+            above[rt.id] = list(hub.states_above(rt).items())
+            move[rt.id] = hub.group_words(groups) if (groups := hub.move_groups(rt.id)) else ""
+            also[rt.id] = [{"from": t["from"], "to": t["to"], "says": says} for t in (rt.lifecycle or {}).get("transition") or []
+                           if (says := self._type_says(rt, t))]
+        try:
+            edges = (hub.workflow(wid)[0].shape or {}).get("edges") or [] if wid else []
+        except NotFound:
+            edges = []
+        own = {e["id"]: hub.group_words(groups) for e in edges if (groups := hub.exit_groups(wid, e["id"]))}
+        roles = [r["id"] for p in (hub.pack.all_parts() if hub.pack else []) for r in p.roles]
+        only = _Names(self, {})
+        return {"list": listed, "groups": {r: self.gate_said({"gate": "in-group", "groups": [r]}, only) for r in roles}, "fields": fields,
+                "above": above, "goes": {k: list(v) for k, v in gates.KINDS_FOR.items()}, "compared": list(gates.COMPARED), "own": own,
+                "move": move, "also": also, "access": f"/workflows/{wid}/access" if wid and self._may_review_access(me) else ""}
+
+    def _type_says(self, rt, t: dict) -> list[str]:
+        """What a record type's own move asks for, in words: who makes it by hand (``only_by``) and its checks."""
+        out = []
+        if by := t.get("only_by"):
+            esc = self.hub.organization.get("escalation_role") if by.get("escalation") else None
+            names = _Names(self, {"record": rt.id})
+            who = [self.gate_said(x, names) for x in gates.of_only_by(by, *([esc] if esc else []))["any"]]
+            out.append(f"Made by hand: {who[0]}{''.join(f', or {w[0].lower()}{w[1:]}' for w in who[1:])}")
+        return out + [c["message"].rstrip(".") for c in t.get("check") or [] if c.get("message")]
+
+
+# ---------------------------------------------------------------------------------------------- Nova's own, each in words
+def _named_in(app, x, names) -> str:
+    return "Only " + _or(f"someone in {names.field(n)}" if names.many(n) else f"the {schema.mid_sentence(names.field(n))}" for n in x["fields"])
+
+
+def _in_group(app, x, names) -> str:
+    who = [f"the {app.hub.role_name(x['groups'])}"] if x.get("groups") else []
+    who += [f"someone in the group named in {_or(names.field(n) for n in x['fields'])}"] if x.get("fields") else []
+    return "Only " + _or(who) if who else ""
+
+
+def _not_earlier(app, x, names) -> str:
+    did = [f"did {_or(f'“{names.works.get(w, w)}”' for w in x['work'])}"] if x.get("work") else []
+    did += (["wrote or changed the record"] if x.get("wrote") is True else []) + (["started this"] if x.get("started") is True else [])
+    did += [f"is named in {_or(names.field(n) for n in x['fields'])}"] if x.get("fields") else []
+    did += [f"wrote or changed what {_or(names.field(n) for n in x['wrote_in'])} names"] if x.get("wrote_in") else []
+    return f"Nobody who {_or(did)}" if did else ""
+
+
+def _field_value(app, x, names) -> str:
+    how, v = x["is"], x.get("value")
+    if how in gates.COMPARED and v in (None, ""):
+        return ""
+    f = names.rt.field(x["field"]) if names.rt else None
+    v = ("yes" if v else "no") if isinstance(v, bool) else schema.choice_words(f, v) if f and f.get("choices") else v
+    return f"{names.field(x['field'])} {ASKS_OF[how]}{f' {v}' if how in gates.COMPARED else ''}"
+
+
+def _date_compared(app, x, names) -> str:
+    other, n = names.field(x["than"]) if x.get("than") else "today", x.get("days")
+    days = f"{n} day{'' if n == 1 else 's'}"
+    if x["is"] == "within":
+        return f"{names.field(x['field'])} is within {days} of {other}" if n is not None else ""
+    return f"{names.field(x['field'])} is {f'at least {days} ' if n else ''}{x['is']} {other}"
+
+
+def _been_in(app, x, names) -> str:
+    return f"It has {'never ' if x.get('never') is True else ''}been in {_or(map(names.state, x['states']))}"
+
+
+def _place_in_state(app, x, names) -> str:
+    over = app.hub.states_above(names.rt) if names.rt else {}
+    return f"What it is under is in {_or(f'“{over.get(s, s)}”' for s in x['states'])}"
+
+
+def _signed(app, x, names) -> str:
+    n = x["count"]
+    return (f"It is signed by {n} {'person' if n == 1 else 'people'}" + (f" of the {app.hub.role_name(x['groups'])}" if x.get("groups") else "")
+            + (f" as “{x['meaning']}”" if x.get("meaning") else ""))
+
+
+_SAYS = {"named-in": _named_in, "in-group": _in_group, "not-earlier": _not_earlier, "field-value": _field_value, "date-compared": _date_compared,
+         "been-in": _been_in, "place-in-state": _place_in_state, "signed": _signed,
+         "a-person": lambda app, x, names: "Only a person, never an agent",
+         "may": lambda app, x, names: f"Only someone who may {x['may']} it",
+         "only-nova": lambda app, x, names: "Nobody by hand: only Nova",
+         "under-finished": lambda app, x, names: "Everything under it is finished"}

@@ -1134,6 +1134,9 @@ margin-bottom:-2px;box-shadow:inset 0 -2px 0 transparent}
 .ed-panel .checks{display:flex;flex-wrap:wrap;gap:0 4px;margin-top:4px}
 .ed-panel .checks label{font-weight:400;color:var(--fg);font-size:14px;line-height:20px;margin:4px 12px 4px 0;display:inline-flex;align-items:center}
 .ed-panel p{margin:16px 0 0}
+.ed-gates{list-style:none;margin:8px 0 0;padding:0}.ed-gates>li{display:flex;gap:4px;align-items:flex-start;padding:4px 0;border-top:1px solid var(--border)}
+.ed-gates details{flex:1;min-width:0}.ed-gates summary{cursor:pointer;line-height:24px;overflow-wrap:anywhere}.ed-gates details>small{display:block}
+.ed-gates details[open]{padding-bottom:8px}.ed-gates .ed-gates{padding-left:12px}
 .ed-fields{width:100%;margin:8px 0}.ed-fields td,.ed-fields th{padding:4px}
 .ed-fields tr:hover>td{background:transparent}
 .ed-fields input,.ed-fields select{margin:0;font-size:14px}
@@ -2378,6 +2381,7 @@ function editor(root, boot) {
   phone.addEventListener("change", fold); fold();
   let wf = boot.data ? norm(boot.data) : null;
   let words = boot.words || {};  // each condition, in words (the hub says them)
+  let gateWords = boot.gate_words || {};  // each gate with its settings, in words, by how it is written (nova/web/gate_pages.py)
   const sourceWords = Object.assign({}, boot.source_words);  // each source a step names, in words
   let sel = null;  // what the panel edits: { type: "start" | "state" | "work" | "edge" | "do", obj, owner }
   let tab = wf ? "visual" : "toml", lastSent = null, lastRes = null, timer = null, checking = 0;
@@ -2407,6 +2411,7 @@ function editor(root, boot) {
   // on the risk and the skill); before the hub has said, what the work's own words allow
   let agentWork = Array.isArray(boot.agent_work) ? new Set(boot.agent_work) : null;
   const agentsMay = (o, kind) => (agentWork ? agentWork.has(o.id) : (kind === "task" || kind === "gate") && !o.persons_only
+    && !list(o.gates).some((x) => x.gate === "a-person")
     && !(kind === "gate" && o.signer === "person"));
   // an automation that only sends the record elsewhere when its condition holds (a diversion with no action or
   // block): no stop of its own. On where the record enters, it is a way in to its state; on an edge, a way the edge
@@ -2780,6 +2785,8 @@ function editor(root, boot) {
       lastRes = res;
       let fresh = Object.keys(res.words || {}).some((c) => words[c] !== res.words[c]);
       words = Object.assign({}, words, res.words || {});
+      fresh = Object.keys(res.gate_words || {}).some((x) => gateWords[x] !== res.gate_words[x]) || fresh;
+      gateWords = Object.assign({}, gateWords, res.gate_words || {});
       Object.assign(sourceWords, res.source_words || {});
       if (Array.isArray(res.agent_work) && (res.ok || res.agent_work.length)) {
         const now = new Set(res.agent_work);
@@ -2801,7 +2808,10 @@ function editor(root, boot) {
     const card = marked && graph && graph.focus(marked) ? canvas.querySelector(`[data-pick="${CSS.escape(marked)}"]`) : null;
     if (card) card.scrollIntoView({ block: "nearest" });
     const spot = where.param ? `[data-param="${CSS.escape(where.param)}"]` : where.field ? `[data-k~="${CSS.escape(where.field)}"]` : null;
-    const ctl = spot && panel.querySelector(`${spot} :is(input:not([disabled]), select, textarea)`);
+    const gate = where.gate && panel.querySelector(`[data-gate="${CSS.escape(where.gate)}"]`);  // the problem is a gate's: its settings are opened
+    if (gate) gate.querySelector("details").open = true;
+    const controls = ":is(input:not([disabled]), select, textarea)";
+    const ctl = gate ? gate.querySelector(controls) || gate.querySelector("summary") : spot && panel.querySelector(`${spot} ${controls}`);
     if (!ctl) return focusHeading(false);
     ctl.focus({ preventScroll: true });
     ctl.scrollIntoView({ block: "nearest" });
@@ -3255,12 +3265,14 @@ function editor(root, boot) {
       for (const k of ["to", "on_fail"]) if (a[k] === old) a[k] = nid;
       if (Array.isArray(a.moves)) a.moves = a.moves.map((m) => (m === old ? nid : m));
     }
+    inGates("state", old, nid);
     changed(true);
   }
   function renameStep(s, v) {
     const nid = fixId(v, "An id"), old = s.id;
     if (!nid || nid === old) return renderPanel();
     s.id = nid;
+    inGates("work", old, nid);
     const re = new RegExp("(?<![A-Za-z0-9_-])" + old.replace(/-/g, "\\-") + "\\.", "g");
     for (const o of [...allSteps(), ...wf.edge]) {
       for (const k of ["after", "not_by"]) if (Array.isArray(o[k])) o[k] = o[k].map((a) => (a === old ? nid : a));
@@ -3281,7 +3293,16 @@ function editor(root, boot) {
       if (typeof o[f] === "string") o[f] = o[f].replace(re, (m, a, q) => a + q + nid + q);
     changed(true);
   }
+  function inGates(type, old, nid) {  // a state or a piece of work the gates name: renamed, or (no nid) gone
+    for (const o of [...wf.edge, ...wf.state.flatMap((s) => s.work)]) eachGate(o.gates, (x) => {
+      for (const s of (gateOf(x.gate) || { settings: [] }).settings.filter((y) => y.type === type)) {
+        if (Array.isArray(x[s.name])) x[s.name] = x[s.name].map((v) => (v === old ? nid : v)).filter(Boolean);
+        else if (x[s.name] === old) x[s.name] = nid;
+      }
+    });
+  }
   function forget(id) {  // what pointed at a removed piece of work or automation
+    inGates("work", id);
     for (const o of allSteps()) {
       for (const k of ["after", "not_by"]) if (Array.isArray(o[k])) o[k] = o[k].filter((a) => a !== id);
       if (o.review_of === id) delete o.review_of;
@@ -3304,6 +3325,7 @@ function editor(root, boot) {
       wf.state = wf.state.filter((x) => x !== obj);
       wf.edge = wf.edge.filter((x) => x.from !== obj.id && x.to !== obj.id);
       if (wf.start.to === obj.id) delete wf.start.to;
+      inGates("state", obj.id);
       for (const a of allSteps()) for (const k of ["to", "on_fail"]) if (a[k] === obj.id) delete a[k];
     } else if (type === "edge") {
       for (const a of obj.do) forget(a.id);
@@ -3378,8 +3400,112 @@ function editor(root, boot) {
           : "a condition on earlier work; without one it is always offered" }),
       text("Help", e, "help", { area: true, rows: 2, help: "shown beside the button" }),
       auto ? null : screenAsked(e, "the name of a screen its record has: whoever takes this way fills it in"),
+      edgeGates(e, auto),
       el("p", {}, el("button", { type: "button", class: "secondary", onclick: () => addDo(e) }, "+ Automation on the way")),
       removeButton("Remove way out"));
+  }
+  // ---- gates: what has to hold before a way out is taken, and who may take a piece of work. Each is picked from the library
+  // (cat.gates, nova/web/gate_pages.py), set with controls, and said in words; nothing has to be typed that can be picked.
+  const lib = Object.assign({ list: [], groups: {}, fields: {}, above: {}, goes: {}, compared: [], own: {}, move: {}, also: {} }, cat.gates);
+  const gateOf = (id) => lib.list.find((g) => g.id === id);
+  const gateFields = () => lib.fields[wf.record] || [];
+  function eachGate(listed, f) { for (const x of list(listed)) if (x.any || x.all) eachGate(x.any || x.all, f); else f(x); }
+  const gateSays = (x) => gateWords[JSON.stringify(x)] || (x.any ? "Any one of these" : x.all ? "All of these" : (gateOf(x.gate) || {}).title || human(x.gate));
+  const openGates = new WeakSet();  // the gates whose settings are shown
+  let newGate = null;  // the one just added: the next drawing gives it focus
+  const slot = (x, name) => ({  // a setting as the controls take one: left empty, it is not written
+    get v() { return x[name]; }, set v(v) { if (v === undefined || v === "" || v === false || Array.isArray(v) && !v.length) delete x[name]; else x[name] = v; } });
+  const gateOffers = (s) => ({  // what a setting is picked from, on the way out or the work the panel shows; nothing for one that is written
+    field: () => gateFields().filter((f) => !s.of || s.of.includes(f.type)).map((f) => [f.name, f.label]),
+    group: () => cat.roles.map((r) => [r.id, r.name]),
+    work: () => wf.state.filter((st) => st.id !== sel.obj.from).flatMap((st) => st.work)
+      .filter((w) => w !== sel.obj && ["task", "gate"].includes(w.kind || "task")).map((w) => [w.id, stepTitle(w)]),
+    state: () => stateOptions().filter(([id]) => id !== sel.obj.from),
+    state_above: () => lib.above[wf.record] || [],
+    choice: () => s.choices,
+  }[s.type] || (() => null))();
+  function gateSetting(g, x, s) {
+    const label = s.label || human(s.name), at = slot(x, s.name), help = s.help, options = gateOffers(s);
+    const pick = (from) => (s.many ? checks(label, at, "v", from, { none: "nothing here to pick", help })
+      : select(label, at, "v", kept(from, x[s.name]), { blank: s.required || s.type === "value" ? "choose" : "nothing", rebuild: true, help }));
+    const by = g.settings.some((y) => y.type === "value") && gateFields().find((f) => f.name === x.field);  // the field compared with a value
+    const goes = (c) => (c === "one" ? by.list || ["list", "table"].includes(by.type) : !lib.goes[c] || lib.goes[c].includes(by.type) && !by.list);
+    if (s.type === "choice") return pick(options.filter(([c]) => !by || goes(c) || x[s.name] === c));
+    if (options) return pick(options);
+    if (s.type === "yes") return bool(label, at, "v");
+    if (s.type === "number") return text(label, at, "v", { number: true, help });
+    if (x.is && !lib.compared.includes(x.is)) return null;  // filled, empty, changed: compared with nothing
+    if (by && by.choices) return pick(by.choices);
+    if (by && by.type === "boolean") {
+      const yes = { get v() { return x[s.name] === undefined ? "" : String(x[s.name]); }, set v(v) { if (v) x[s.name] = v === "true"; else delete x[s.name]; } };
+      return select(label, yes, "v", [["true", "yes"], ["false", "no"]], { blank: "choose" });
+    }
+    const box = text(label, at, "v", { number: !!by && ["number", "decimal"].includes(by.type), help });
+    if (by && by.type === "date") box.querySelector("input").type = "date";
+    return box;
+  }
+  function gateList(L, may, keep, inner) {  // the gates of a list, each with its settings behind its words, and the box that adds one
+    const row = (x) => {
+      const get = () => gateSays(x), off = () => "Take off: " + get(), group = x.any || x.all, g = gateOf(x.gate);
+      const words = el("span", {}, get()), gone = el("span", { class: "visually-hidden" }, off());
+      sayers.push([words, get], [gone, off]);
+      const more = el("details", { open: openGates.has(x) || !!group, ontoggle: (ev) => (ev.target.open ? openGates.add(x) : openGates.delete(x)) },
+        el("summary", {}, words),
+        group ? gateList(group, may, keep, true) : g ? [el("small", {}, g.summary), g.settings.map((s) => gateSetting(g, x, s))]
+          : el("small", {}, "This gate is not in the library."));
+      if (x === newGate) { newGate = null; setTimeout(() => more.isConnected && more.querySelector("summary").focus(), 0); }
+      return el("li", { "data-gate": x.gate || null }, more, el("button", { type: "button", class: "subtle", title: "Take off",
+        onclick: () => { const was = get(); L.splice(L.indexOf(x), 1); keep(); changed(true); say(was + ": taken off."); } },
+        el("span", { "aria-hidden": "true" }, "×"), gone));
+    };
+    const only = { field: gateFields().filter((f) => f.only).map((f) => ["fields", f.name, f.only]),
+      group: cat.roles.filter((r) => lib.groups[r.id]).map((r) => ["groups", r.id, lib.groups[r.id]]) };
+    const settable = (g) => g.settings.every((s) => !s.required || (gateOffers(s) || [1]).length);  // it has something to be set to here
+    const things = lib.list.filter((g) => g.for.includes(wf.record) && may(g) && settable(g)).map((g) => {
+      const ways = g.id === "named-in" ? only.field : g.id === "in-group" ? only.group : [];  // who it is, is most of what these say
+      return { title: g.title, about: g.summary, find: [g.summary, ...ways.map((w) => w[2])].join(" "),
+        reach: ways.length ? ways.map(([k, v, t]) => ({ value: JSON.stringify({ gate: g.id, [k]: [v] }), words: t }))
+          : [{ value: JSON.stringify({ gate: g.id }), words: g.title }] };
+    });
+    const add = (x, words) => {
+      const g = gateOf(x.gate);
+      if (!x.any && g.settings.length && Object.keys(x).length === 1) openGates.add(x);  // it has still to be set
+      if (words) gateWords[JSON.stringify(x)] = words;
+      L.push(x); newGate = x; keep(); changed(true); say((words || "Any one of these") + ": added.");
+    };
+    return [L.length ? el("ul", { class: "ed-gates" }, L.map(row)) : null,
+      pickBox({ label: inner ? "Add a gate to these" : "Add a gate", k: null, hint: () => "Search the gates", options: () => things, chosen: () => [], drop: () => {},
+        add: (way) => add(JSON.parse(way.value), way.words) }),
+      sel.type === "edge" ? el("p", {}, el("button", { type: "button", class: "subtle", onclick: () => add({ any: [] }) }, "+ Any one of several")) : null];
+  }
+  function gateBox(title, L, may, keep, ...lines) {
+    const box = el("fieldset", { "data-k": "gates persons_only not_by" }, el("legend", {}, title), lines, gateList(L, may, keep));
+    // a setting changed: the list is the model's before the control itself writes in it and says so (searching for one changes nothing)
+    for (const ev of ["input", "change"]) box.addEventListener(ev, (x) => { if (x.target.closest(".ed-gates")) keep(); }, true);
+    return box;
+  }
+  function edgeGates(e, auto) {  // the access list, what the type says of the move, and the gates: all of them have to hold
+    const own = lib.own[e.id], move = lib.move[wf.record], record = ((cat.types || []).find((t) => t.id === wf.record) || {}).label;
+    const listed = auto ? "Nova takes it by itself, so its gates are about the record, never about a person."
+      : own ? `By the access list of this way out: ${own}.` : move ? `By the Move list of ${record}: ${move}.` : "No group is on its access list yet.";
+    const type = (lib.also[wf.record] || []).filter((t) => t.to === e.to && (t.from.includes(e.from) || t.from.includes("*"))).flatMap((t) => t.says);
+    const L = list(e.gates);
+    return gateBox("Who may take it, and when", L, (g) => !auto || g.about === "record", () => { if (L.length) e.gates = L; else delete e.gates; },
+      el("p", { "data-access": "" }, listed, " ", lib.access && !auto ? el("a", { href: lib.access, target: "_blank" }, "Access") : null),
+      type.length ? el("p", {}, "By the record type: " + type.join("; ") + ".") : null,
+      L.length ? el("small", {}, "Every gate below has to hold too.") : null);
+  }
+  function workGates(s, kind) {  // of a piece of work: who may take it. The older words for it are read as gates, and written so once one is changed
+    const L = [...(s.persons_only ? [{ gate: "a-person" }] : []), ...list(s.gates)], did = {};
+    for (const n of list(s.not_by)) {
+      const [, field, editors] = /^record\.([^.]+)(\.editors)?$/.exec(n) || [];
+      if (n === "run") did.started = true;
+      else if (n === "record.editors") did.wrote = true;
+      else { const k = editors ? "wrote_in" : field ? "fields" : "work"; (did[k] = did[k] || []).push(field || n); }
+    }
+    if (Object.keys(did).length) L.push(Object.assign({ gate: "not-earlier" }, did));
+    return gateBox("Gates", L, (g) => g.work && !(g.id === "a-person" && kind === "gate"),
+      () => { if (L.length) s.gates = L; else delete s.gates; delete s.persons_only; delete s.not_by; });
   }
   // ---- a person's work: who it is given to and when it is due
   function fieldRefs(s, type) {  // what the run holds in fields of one type (not lists of them), as [name, words]
@@ -3467,8 +3593,7 @@ function editor(root, boot) {
           help: "an agent can take the work only with a skill it has", options: () => skills,
           chosen: () => (s.skill ? [{ value: s.skill, words: (cat.skills[s.skill] || { title: s.skill }).title }] : []),
           add: (way) => { s.skill = way.value; changed(false); }, drop: () => { s.skill = undefined; changed(false); } }),
-        kind === "task" ? bool("People only, never an agent", s, "persons_only", { rebuild: false }) : null,
-        checks("Not by whoever did", s, "not_by", others.map((o) => [o.id, stepTitle(o)]).concat([["run", "started this work"], ["record.editors", "wrote or changed its record"]]), { none: "no other work" })));
+        workGates(s, kind)));
     }
     if (kind === "gate") {
       const outs = outOf(owner.id);

@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import re
 
-from .. import expr, remarks, states
+from .. import expr, gates, remarks, states
 from ..bpmn import slug
 
 HEAD = ("id", "title", "record", "summary")
@@ -35,6 +35,8 @@ def _clean(v):
             if str(k).startswith("_"):
                 continue
             x = x if k == "params" else _clean(x)
+            if k in gates.GROUPS and x == []:   # a group of gates with none in it yet: the check says so, as it is written
+                out[k] = x
             if x is None or (isinstance(x, (str, list, dict)) and not x) or (x is False and k in DROP_FALSE):
                 continue
             out[str(k)] = x
@@ -158,7 +160,7 @@ def source_of(form: dict) -> str:
 _KEYS = states.KEYS["work"] | states.KEYS["automation"] | {"from"}
 _SAYS = {"there is no skill": "skill", "there is no action": "action", "an automation names its action": "action",
          "a gate needs the meaning": "meaning", "a wait needs until": "until", "a diversion says when": "when", "the work on a state is": "kind",
-         "an id ": "id", "an edge's id": "id", "give every state its id": "id", "two ": "id", "field ": "fields"}
+         "an id ": "id", "an edge's id": "id", "give every state its id": "id", "two ": "id", "field ": "fields", "there is no gate": "gates"}
 _NO_RECORD = ": state moves the run's record; the workflow is about none"
 
 
@@ -168,6 +170,9 @@ def _field(problem: str) -> dict:
         param = re.search(r"needs its parameter '(\w+)'", said)
         if param:
             return {"param": param[1]}
+        gate = re.match(r"gate ([\w-]+)$", said)
+        if gate:
+            return {"field": "gates", "gate": gate[1]}
         key = next((k for start, k in _SAYS.items() if said.startswith(start)), None) or said.split(" ")[0]
         if key in _KEYS:
             return {"field": key}
@@ -211,6 +216,8 @@ def places(data, problems: list[str], model: dict | None = None, record_type=Non
             return {"at": [], "field": "input"}
         if place:
             return at(place, problem)
+        if head.startswith("edge ") and head[5:] in edges:   # its gates
+            return at(("edge", edges.index(head[5:])), problem)
         if head.startswith("step ") and len(steps.get(head[5:], ())) == 1:
             return at(steps[head[5:]][0], problem)
         if head == "start":

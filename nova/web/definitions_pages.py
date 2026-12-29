@@ -104,7 +104,7 @@ class DefinitionPages:
     def page_definitions(self, req, kinds):
         kind, title, noun = KINDS[kinds]
         hub, me = self.hub, req["me"]
-        rows = []
+        rows, used = [], self.gates_used() if kind == "gate" else {}
         for d in hub.definitions(kind):
             df, row = d["definition"], d["row"]
             label = getattr(df, "label", None) or getattr(df, "title", None) or d["id"]
@@ -126,12 +126,14 @@ class DefinitionPages:
                 what = df.title if not df.summary else df.summary
             pending = f' <span class="loz moved">{d["proposed"]} proposed</span>' if d["proposed"] else ""
             module = f'<span class="muted">{e(row.get("module") or "the organization")}</span>'
+            on = f"<td>{self.gate_used_html(d['id'], used)}</td>" if kind == "gate" else ""
             rows.append(f'<tr><td><a href="/define/{kinds}/{e(d["id"])}">{e(label)}</a>{pending}<br>'
-                        f'<code class="muted">{e(d["id"])}</code></td><td>{e(what)}</td><td>'
+                        f'<code class="muted">{e(d["id"])}</code></td><td>{e(what)}</td>{on}<td>'
                         f'{"v" + str(row["version"]) if row["version"] else "not yet active"}</td><td>{module}</td></tr>')
-        if kind == "gate":  # Nova's own have no version and no page: they come with it
-            rows += [f'<tr><td>{e(g.title)}<br><code class="muted">{e(g.id)}</code></td><td>{e(g.summary)}</td><td>always</td>'
-                     f'<td><span class="muted">Nova</span></td></tr>' for g in gates.stock().values()]
+        if kind == "gate":  # Nova's own have no version: they come with it
+            rows += [f'<tr><td><a href="/define/gates/{e(g.id)}">{e(g.title)}</a><br><code class="muted">{e(g.id)}</code></td><td>{e(g.summary)}</td>'
+                     f'<td>{self.gate_used_html(g.id, used)}</td><td>always</td><td><span class="muted">Nova</span></td></tr>'
+                     for g in gates.stock().values()]
         broken = ""
         if kind == "type":
             hub.record_types()
@@ -144,7 +146,8 @@ class DefinitionPages:
         body = (f'{broken}<p class="muted">Every {noun} the organization runs, under change control: a change is proposed, '
                 f'and a policy owner who did not write it approves and signs it.</p>'
                 f'<div class="tablewrap"><table><thead><tr><th scope="col">{e(noun.capitalize())}</th>'
-                f'<th scope="col">What it has</th><th scope="col">Active</th><th scope="col">From</th></tr></thead>'
+                f'<th scope="col">{"What it asks" if kind == "gate" else "What it has"}</th>'
+                f'{'<th scope="col">Used on</th>' if kind == "gate" else ""}<th scope="col">Active</th><th scope="col">From</th></tr></thead>'
                 f'<tbody>{"".join(rows)}</tbody></table></div>')
         body += self.not_used_list(req, kind) if kind in ("type", "view") else ""
         structure = '<a class="btn secondary" href="/define/structure">Structure</a>' if kind == "type" else ""
@@ -166,6 +169,8 @@ class DefinitionPages:
         from ..hub import NotFound
         kind, title, noun = KINDS[kinds]
         hub, me = self.hub, req["me"]
+        if kind == "gate" and did in gates.stock():
+            return self.page_stock_gate(req, gates.stock()[did])
         versions = hub.definition_versions(kind, did)
         if not versions:
             raise NotFound(f"there is no {noun} {did!r}")
@@ -176,7 +181,8 @@ class DefinitionPages:
             text = (f'<details class="section"><summary>The text of v{active["version"]} (JSON)</summary>'
                     f'<pre class="code">{e(active["source"])}</pre></details>')
             summary = self._type_summary(did, active["version"]) if kind == "type" else \
-                self._screen_summary(did, active["version"]) if kind == "screen" else ""
+                self._screen_summary(did, active["version"]) if kind == "screen" else \
+                self.gate_summary(gates.parse(active["source"]), f"In force: v{active['version']}") if kind == "gate" else ""
             main.append(summary + text if summary else
                         f'<div class="section"><h2>In force: v{active["version"]}</h2>'
                         f'<pre class="code">{e(active["source"])}</pre></div>')
@@ -737,6 +743,8 @@ class DefinitionPages:
             own = schema.own_text(in_force) if in_force else ""
             doc = remarks.raw(own) if own.strip() else {}   # remarks and all: the form carries them as the keys it has no control for
             return self._builder(req, did, doc, note=note)
+        if kind == "gate" and source is None and req["query"].get("as") != "json" and self._as_condition(in_force):
+            return self.gate_form(req, did, remarks.raw(in_force) if in_force else {}, note=note)
         if source is None:
             source = schema.own_text(in_force) if in_force else ""
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
@@ -760,6 +768,14 @@ class DefinitionPages:
         crumbs = [(f"/define/{kinds}", title)] + ([(f"/define/{kinds}/{did}", name)] if did else [])
         return self.layout(req, f"Propose a change: {name}" if did else f"New {noun}", body, crumbs=crumbs)
 
+    @staticmethod
+    def _as_condition(source: str | None) -> bool:
+        """Whether a gate's text is one the form writes: a condition, not a module's code. (None: a new one is.)"""
+        try:
+            return not source or "code" not in remarks.raw(source)
+        except remarks.TextError:
+            return False
+
     def _check_status(self, kind, source) -> str:
         """The check's verdict on the text as the page opens, rendered here so the page never depends on a
         request it may not get to finish (the script re-checks as you type)."""
@@ -778,9 +794,12 @@ class DefinitionPages:
         from ..hub import Invalid
         kind, _, _ = KINDS[kinds]
         f = self.form(req)
+        doc = self.gate_from_form(f) if kind == "gate" and "source" not in f else None   # the form's controls, not the text
         try:
-            out = self.hub.propose(kind, req["me"], f.get("source", ""), f.get("note", ""))
+            out = self.hub.propose(kind, req["me"], f.get("source", "") if doc is None else json_dumps(doc), f.get("note", ""))
         except Invalid as exc:
+            if doc is not None:
+                return self.gate_form(req, f.get("did") or None, doc, note=f.get("note", ""), problems=exc.problems or [str(exc)])
             try:
                 did = remarks.loads(schema.own_text(f.get("source", ""))).get("id")
             except remarks.TextError:

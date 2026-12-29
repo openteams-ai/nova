@@ -519,7 +519,7 @@ nor offered it, so nobody holds what they could not finish. Any other gate goes 
 | `only_by` on a move a record type lists: `fields`, `roles` | `named-in` or `in-group` (an `any`), of that move made by hand |
 | `check` on such a move | a condition with a message, as your own gate is, of that move alone |
 
-**Your own gate** is a condition with a message, proposed under Settings, Gates, and approved by a second policy owner like any
+**Your own gate** is a condition with a message, written in the form under Settings, Gates, and approved by a second policy owner like any
 definition (`/define/gates`; an overlay or a module ships its own as `gates/<id>.json`):
 
 ```json
@@ -566,6 +566,20 @@ list keeps out stays out.
   reason. **Try again** asks once more. The edge's `on_fail` is not followed: the way out was never taken.
 - They are not asked when a record is made in a state, when a deleted record is restored, and when a record is converted or an
   organization upgraded: none of these takes a way out.
+
+**In the workflow editor.** Select a way out: its form has "Who may take it, and when". It starts with the groups of the access list
+(the way out's own, or the record type's Move list) and with what the record type itself asks of that move, because all of these have to
+hold together. Under them are the gates, each in words: "Only the assignee", "Only the Director group", "Due is filled in".
+
+- **Add a gate** searches the library and offers what goes with this record type and this way out. A gate about a person or a group is added
+  by picking the field or the group. One with more to set opens with its settings, each picked from a list where there is one.
+- Click a gate's words to change its settings, and × to take it off. **Any one of several** adds a group of which one has to hold.
+- A piece of work has the same under "Who may do it", with the two gates work may list. The older words are shown as gates, and are
+  written as gates once you change one of them.
+
+**The library's page** (Settings, Gates) lists every gate, what it asks and the ways out and work it is used on. **New gate** is a form
+for one of your own: what it is for, whether it asks about the person or the record, the condition, and what a refusal says.
+**Edit as text** gives the JSON above. The page of a workflow says the gates of each way out in the same words.
 
 **What the page shows.** A way out that a gate about the person closes to you is not offered, and the page says who may take it. One that
 waits for something about the record is grey, with what has to hold first. The words never name a person or a value in the record, and a

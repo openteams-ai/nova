@@ -580,7 +580,7 @@ ONLY_NOVA = "only-nova"
 COMPARED = ("equals", "not", "above", "below", "at-least", "at-most", "matches")   # what a field-value gate compares with its value
 _ORDERED = ("number", "decimal", "date", "datetime")
 _PLAIN = ("string", "text", "choice", "boolean", *_ORDERED)
-_KINDS_FOR = {"equals": _PLAIN, "not": _PLAIN, "matches": ("string", "text"), **dict.fromkeys(("above", "below", "at-least", "at-most"), _ORDERED)}
+KINDS_FOR = {"equals": _PLAIN, "not": _PLAIN, "matches": ("string", "text"), **dict.fromkeys(("above", "below", "at-least", "at-most"), _ORDERED)}
 
 
 def _field_value(x: dict, rt, edge: dict, wf) -> list[str]:
@@ -597,7 +597,7 @@ def _field_value(x: dict, rt, edge: dict, wf) -> list[str]:
         return [f"value: say what {f['name']} is compared with"]
     if f["type"] not in _PLAIN or f.get("list"):
         return [f"is: {how} does not go with {f['name']}, which holds {holds}: only filled, empty, one or changed can be asked of it"]
-    if f["type"] not in _KINDS_FOR[how]:
+    if f["type"] not in KINDS_FOR[how]:
         return [f"is: {how} is for {'text' if how == 'matches' else 'a number or a date'}, and {f['name']} holds {holds}"]
     if how == "matches" and not isinstance(v, str):
         return ["value: the pattern is text: # for a digit, ? for any one character, * for any number of them"]

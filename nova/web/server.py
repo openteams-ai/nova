@@ -127,6 +127,7 @@ from .revision_pages import RevisionPages
 from . import flow_changes, settings_fields, source_words
 from ..groups import GROUP_TYPE
 from ..people import MEMBER_TYPE
+from .gate_pages import GatePages
 from .gateway_pages import GatewayPages
 from .tapas_pages import NotAdmitted, TapasPages
 from .calendar_pages import CalendarPages
@@ -196,7 +197,7 @@ def _json(obj) -> bytes:
 # ================================================================================================== the app
 class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, PicturePages, FlowDetails,
-          SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages):
+          SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
         # Whether a gateway in front of Nova signs people in, by the name people know it by ("" when Nova does): Tapas's
@@ -4809,7 +4810,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         old = is_old_form(data)  # a list of steps: the diagram edits states and edges, so it is never converted
         visual = data is not None and not old
         starters = self._lifecycle_starters(req["me"])
-        boot = json.dumps({"data": data if visual else None, "catalog": self._catalog(req["me"]), "problems": problems or [],
+        boot = json.dumps({"data": data if visual else None, "problems": problems or [],
+                           "catalog": {**self._catalog(req["me"]), "gates": self.gate_catalog(req["me"], wid)},
+                           "gate_words": self.gate_words(data) if visual else {},
                            "places": self._places(req["me"], data, problems or []),
                            "words": condition_words([data if visual else {}, starters]), "old": old,
                            "source_words": source_words.said_in(self.hub, req["me"], data) if visual else {},
@@ -4894,6 +4897,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
             problems = exc.problems
         return {"ok": not problems, "problems": problems, "places": self._places(req["me"], data, problems, model),
                 "data": data, "source": source, "old": is_old_form(data), "words": condition_words(data),
+                "gate_words": self.gate_words(model or data),   # as the model has them: the editor asks for each by how it writes it
                 "source_words": source_words.said_in(self.hub, req["me"], data),
                 "agent_work": self._draft_agent_work(source), "ends": self._draft_ends(source),
                 "unnamed": self._draft_unnamed(source), "warnings": self._draft_warnings(source)}

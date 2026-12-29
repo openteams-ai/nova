@@ -309,11 +309,12 @@ class FlowDetails:
             cond.append({"k": "Automatic only when" if auto else "Offered only when", "t": self._cond(ctx, e["when"], None)[5:]})
         elif auto and frm and frm["out"] and frm["out"][-1] == e["id"] and len(frm["out"]) > 1:
             cond.append({"k": "Otherwise", "t": "No other way out held, so the record leaves by this one"})
+        cond += [{"k": "Gate", "t": said} for said in self.gates_on(wf, e)]
         cond += self._check_items(ctx, e)
         if e.get("screen"):
             sections.append({"h": "What it asks", "items": [{"k": "Screen", "t": self._screen_said(ctx, e["screen"])}]})
         if cond:
-            sections.append({"h": "Conditions and checks", "items": cond})
+            sections.append({"h": "Gates, conditions and checks" if e.get("gates") else "Conditions and checks", "items": cond})
         sections.append(self._automations_section(ctx, e, "On the way"))
         return {"kind": "edge", "title": e["label"], "sub": e["id"], "chips": chips, "sections": sections,
                 "auto": auto, "n": len(e.get("do") or [])}
