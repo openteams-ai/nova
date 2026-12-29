@@ -7,7 +7,7 @@ from collections import Counter
 
 import pytest
 
-from conftest import M, item_for, off_the_list, tree_org
+from conftest import M, item_for, off_the_list, private, tree_org
 from dmstree import decide, doc, folder, open_run, package, pdf, ref, space, take_off_gate
 from nova import mcp, views
 from nova import views as viewmod
@@ -114,7 +114,7 @@ def test_where_a_specification_keeps_packages_to_some_the_others_are_told_only_t
 
 def test_a_document_taken_out_of_a_private_space_leaves_the_note_of_its_package_there(dms):
     h = dms
-    board = h.create_record(M(h, "rana"), "Space", {**h.space_defaults("Space"), "name": "Board papers", "private": True, "people": ["rana", "amara"]})
+    board = private(h, h.create_record(M(h, "rana"), "Space", {**h.space_defaults("Space"), "name": "Board papers"}), ["rana", "amara"])
     p, d = returned(h, board, "rana")
     with pytest.raises(MoveAsks) as asks:
         h.place(M(h, "rana"), d, ref(space(h, "Open plans")))

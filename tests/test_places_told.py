@@ -9,7 +9,7 @@ import urllib.parse
 
 import pytest
 
-from conftest import M
+from conftest import M, private
 from nova import acting, data_request, drawing_agent, mcp, pictures, places_told, query, remarks
 from nova import views as viewmod
 from nova.hub import Invalid
@@ -26,7 +26,7 @@ PLACE = re.compile(rf"{places_told.NOT_OPEN} \([a-p]{{8}}\)")
 class Told(Tabs):
     def __init__(self, hub):
         super().__init__(hub)
-        self.quiet = self.make("Space", **hub.space_defaults("Space"), name=NAMES[0], private=True, people=["amara"])
+        self.quiet = private(hub, self.make("Space", **hub.space_defaults("Space"), name=NAMES[0]), ["amara"])
         self.zephyr = self.make("DocumentFolder", title=NAMES[1], owned_by=at(self.website))
         for n, there in enumerate((self.quiet, self.zephyr)):
             self.make("Document", title=f"Kept there {n}", owned_by=at(there))

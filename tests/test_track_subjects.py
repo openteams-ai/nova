@@ -8,14 +8,14 @@ from collections import Counter
 
 import pytest
 
-from conftest import M, run_on
+from conftest import M, private, run_on
 from dmstree import doc, open_run, ref
 from nova import acting
 from nova.limits import SEE
 from nova.live import live_of
 from nova.visibility import Viewer
 from nova.web.server import App
-from test_limits import NOVA, yard  # noqa: F401 - yard is a fixture
+from test_limits import yard  # noqa: F401 - yard is a fixture
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 HIDDEN = "a piece of work you may not see"
@@ -28,7 +28,7 @@ def _limited(h, at):
 
 
 def _private(h, at):
-    h.update_record(NOVA, at["space"], {"private": True, "people": ["sam"]})
+    private(h, at["space"], ["sam"])
 
 
 def _row(page: str, seq: int) -> str:

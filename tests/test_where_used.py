@@ -5,11 +5,12 @@ import re
 import pytest
 
 import specs
-from conftest import M
+from conftest import M, private
 from nova import approved, specifications
 from nova.setup_space import SETUP_REF
 from nova.where_used import Reach
 from specs import HOME, RECORDS, SCREENS, WORKFLOWS, approve, change, draft, follows, offers, space
+from test_by_space import specification
 from test_carried_workflow import BY_HAND, HAND, POST
 from test_module_added_pages import _get
 from test_screens import but, put
@@ -101,10 +102,10 @@ def used(page: str) -> str:
     return re.search(r'<div class="section" id="used">.*?</div>', page, re.S).group(0)
 
 
-def test_its_page_says_where_it_is_used_and_a_space_the_reader_may_not_open_is_only_counted(yard):
-    yard.update_record(M(yard, "rana"), yard.shed, {"private": True, "people": ["rana"]})
+def test_its_page_says_where_it_is_used_and_nothing_of_a_space_that_is_private_to_others(yard):
+    private(yard, yard.shed, ["rana"])
     page = used(_get(yard, "amara", "/define/types/EquipmentLoan"))
-    assert "1 space, and 1 space you may not open and 4 records." in page and f'href="/records/{yard.home}"' in page
+    assert "1 space and 4 records." in page and "you may not open" not in page and f'href="/records/{yard.home}"' in page
     assert "Shed" not in page and yard.shed not in page
     assert "2 spaces and 4 records." in used(_get(yard, "rana", "/define/types/EquipmentLoan"))
     assert "record" not in re.search(r"<p>(.*?)</p>", used(_get(yard, "liam", "/define/types/EquipmentLoan"))).group(1)   # no policy owner
@@ -127,9 +128,12 @@ def test_whoever_approves_a_change_is_told_what_it_reaches(yard):
     assert "1 record follows it." in _get(yard, "amara", f"/records/{yard.by_post}/move?to={approved.IN_FORCE}")
 
 
-def test_setups_page_lists_every_space_with_what_it_is_set_up_by(yard):
-    yard.update_record(M(yard, "rana"), yard.shed, {"private": True, "people": ["rana"]})
+def test_setups_page_lists_every_space_with_what_it_is_set_up_by_and_counts_those_whose_lists_keep_the_reader_out(yard):
+    private(yard, yard.shed, ["rana"])
     said = lambda who: re.search(r'<section class="children contents setup-spaces".*?</section>', _get(yard, who, f"/records/{SETUP_REF}"), re.S).group(0)   # noqa: E731
     row = re.search(r'<tr><th scope="row">(?:(?!</tr>).)*Shed.*?</tr>', said("rana"), re.S).group(0)
     assert f'href="/records/{yard.by_post}"' in row and f'href="/records/{RECORDS}/standard"' in row
-    assert "1 space you may not open" in said("amara") and "Shed" not in said("amara") and "Yard" in said("amara")
+    assert "you may not open" not in said("amara") and "Shed" not in said("amara") and "Yard" in said("amara")
+    managers = {a: ["workshop-manager"] for a in ("view", "create", "edit", "move", "delete")}
+    space(yard, "Cold store", permission_specification=specification(yard, "Managers' spaces", Space=managers))
+    assert "1 space you may not open" in said("amara") and "Cold store" not in said("amara") and "Cold store" in said("rana")

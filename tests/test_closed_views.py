@@ -85,10 +85,10 @@ def test_a_record_with_a_random_id_still_says_whom_to_ask(spaces):  # noqa: F811
     h, _, hidden = spaces
     liam, inside = M(h, "liam"), next(iter(h.owned_below(hidden)))
     for ref in (hidden, inside):
-        with pytest.raises(Denied, match="Ask someone on the space to add you"):
+        with pytest.raises(Denied, match="limited to other people. Ask someone who can open it"):
             h.read_record(liam, ref)
         code, body = get(App(h, dev=True), f"/records/{ref}", "liam")
-        assert code == 403 and "Ask someone on the space to add you" in body
+        assert code == 403 and "Ask someone who can open it" in body
 
 
 # ------------------------------------------------------------------------------------------------ a list's filter, as a query

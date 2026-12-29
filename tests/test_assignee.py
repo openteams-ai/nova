@@ -363,7 +363,7 @@ def test_it_goes_past_someone_who_cannot_open_the_record(tree):
     rana, where = M(h, "rana"), space(h, "Manual")
     one = folder(h, "sam", "One", where)
     h.assign(rana, ref(where), "liam")
-    h.update_record(rana, ref(where), {"private": True, "people": ["rana", "sam"]})
+    h.write_limit(NOVA, ref(where), "see", ["rana", "sam"], [], back=False)   # (and Liam has it still)
     assert not h.following.may_read(M(h, "liam"), ref(one)) and has(h, where) == "liam"
     leaves(h, "sam")
     assert has(h, one) == "rana" and h.following.may_read(rana, ref(one))          # the one person left who can open it

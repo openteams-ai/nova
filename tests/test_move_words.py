@@ -2,7 +2,7 @@
 Two open spaces with a document each; everyone reads a Plan, and Rana, who may edit the spaces, reads no Sketch."""
 import pytest
 
-from conftest import M
+from conftest import M, private
 from nova import drawings, move_words, pictures
 from test_picture_tab import DOCS, tabs  # noqa: F401 - a fixture
 from test_pictures import CODE
@@ -63,7 +63,7 @@ def test_nothing_is_said_of_what_whoever_moves_it_may_not_open(tabs):  # noqa: F
     plan, sketch = tabs.picture(), tabs.picture(kind="Sketch")
     assert asked(tabs, sketch, who="rana") == [] and asked(tabs, plan, sketch, who="rana") == [f"{SEES}.", HERE]
     assert asked(tabs, plan, sketch)[0].startswith("2 pictures go there.")
-    shut = tabs.make("Space", **tabs.hub.space_defaults("Space"), name="Quiet plans", private=True, people=["amara"])
+    shut = private(tabs.hub, tabs.make("Space", **tabs.hub.space_defaults("Space"), name="Quiet plans"), ["amara"])
     assert asked(tabs, plan, who="rana", space=shut) == [] and asked(tabs, plan, space=shut) != []
 
 

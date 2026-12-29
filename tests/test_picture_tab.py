@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from conftest import M, dms_org, make_doc
+from conftest import M, dms_org, make_doc, private
 from nova import drawings, mcp_setup
 from nova.hub import Invalid, member_ref
 from nova.web.server import App
@@ -150,7 +150,7 @@ def test_a_picture_taken_out_of_a_space_is_a_tab_there_no_more_and_is_again_once
 def test_who_may_not_open_its_own_space_is_told_nothing_of_it_in_the_one_that_lists_it(tabs):
     """Rana may edit the space that lists it, and reads every Plan but those of a space that is shut to them."""
     hub, amara, rana = tabs.hub, M(tabs.hub, "amara"), M(tabs.hub, "rana")
-    shut = tabs.make("Space", **hub.space_defaults("Space"), name="Quiet plans", private=True, people=["amara", "liam"])
+    shut = private(hub, tabs.make("Space", **hub.space_defaults("Space"), name="Quiet plans"), ["amara", "liam"])
     ref = tabs.picture(shut)
     hub.add_to_space(amara, ref, tabs.fair)
     tabs.tab(ref, name="Between us", space=tabs.fair)
@@ -189,7 +189,7 @@ def test_the_dialog_offers_each_space_that_holds_or_lists_it_and_has_it_as_no_ta
 
 def test_a_picture_s_menu_names_no_space_that_its_reader_may_not_open(tabs):
     hub, amara, ref = tabs.hub, M(tabs.hub, "amara"), tabs.picture()
-    shut = tabs.make("Space", **hub.space_defaults("Space"), name="Quiet plans", private=True, people=["amara"])
+    shut = private(hub, tabs.make("Space", **hub.space_defaults("Space"), name="Quiet plans"), ["amara"])
     hub.add_to_space(amara, ref, shut)
     assert tabs.tab(ref, name="Between us", space=shut)[0] == 303
     seen = {who: page(tabs.app, f"/records/{ref}", who) for who in ("amara", "liam")}

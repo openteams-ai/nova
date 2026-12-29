@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 import station
-from conftest import M, item_for, off_the_list, tree_org
+from conftest import M, item_for, off_the_list, private, tree_org
 from dmstree import (decide, doc, folder, link, open_run, package, pdf, proposal_template, read, ref, release, release_document, space, status,
                      take_off_gate, target, use)
 from nova import export, mcp
@@ -288,7 +288,7 @@ def taken_out(h) -> tuple[dict, list[str]]:
     """A package in a space only Rana and Amara may see, returned with a note, approved and released, with the document in it; that one
     then moved to a space open to all. And every word that would tell Noor, who may read that document, of the package."""
     take_off_gate(h, "dms-package")                                    # so what was done to the document was done by the package
-    board = h.create_record(M(h, "rana"), "Space", {**h.space_defaults("Space"), "name": "Board papers", "private": True, "people": ["rana", "amara"]})
+    board = private(h, h.create_record(M(h, "rana"), "Space", {**h.space_defaults("Space"), "name": "Board papers"}), ["rana", "amara"])
     pkg = ref(package(h, "Merger plans", board, "rana"))
     d = ref(doc(h, "rana", "Site plan", pkg, ("Site plan.pdf", pdf("plan"))))
     p = {"package": pkg, "one": d}
@@ -354,7 +354,7 @@ def test_a_version_written_in_a_private_place_tells_a_reader_outside_only_that_t
     its versions, also once the document is written again where all may read it."""
     h = dms
     rana = M(h, "rana")
-    board = h.create_record(rana, "Space", {**h.space_defaults("Space"), "name": "Board papers", "private": True, "people": ["rana", "amara"]})
+    board = private(h, h.create_record(rana, "Space", {**h.space_defaults("Space"), "name": "Board papers"}), ["rana", "amara"])
     d = ref(doc(h, "rana", "Merger site", board, ("Site.pdf", pdf("plan"))))
     h.update_record(rana, d, {"title": "Site plan"}, comment="Renamed before anyone else reads it")
     h.update_record(rana, d, {"status": "review", "change_summary": "The price is out"})
@@ -530,7 +530,7 @@ def test_who_may_not_open_the_package_is_not_told_what_made_the_document_with_it
     take_off_gate(h, "dms-package")
     t = proposal_template(h)
     release(h, t["template"])
-    board = h.create_record(M(h, "rana"), "Space", {**h.space_defaults("Space"), "name": "Board papers", "private": True, "people": ["rana", "amara"]})
+    board = private(h, h.create_record(M(h, "rana"), "Space", {**h.space_defaults("Space"), "name": "Board papers"}), ["rana", "amara"])
     _, made = use(h, t["template"], "Merger plans", where=board, keeper="rana", who="rana")
     d = next(r for r, x in h.records.read_many(h.owned_below(made["package"])).items() if x["title"] == "Annex A")
     sends_as_it_is(h, made, "rana")

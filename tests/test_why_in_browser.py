@@ -3,6 +3,7 @@ keyboard alone, at a phone's width and a desktop's. The answer has the focus whe
 scrolls sideways; Esc closes it over the same page (all invented)."""
 import pytest
 
+from conftest import private
 from chrome_helper import chrome_tab
 from dmstree import doc, ref
 from test_kept_in_a_place import places  # noqa: F401 - a fixture
@@ -20,7 +21,7 @@ FITS = f"""(() => {{ const d = {DIALOG}, b = d.getBoundingClientRect();
 @pytest.mark.parametrize("wide", [390, 1280])
 def test_it_is_asked_and_read_with_the_keyboard_alone(places, wide):  # noqa: F811
     h, at = places
-    shut = h.create_record(h.member("rana"), "Space", {**h.space_defaults("Space"), "name": "The office", "private": True, "people": ["rana", "sam"]})
+    shut = private(h, h.create_record(h.member("rana"), "Space", {**h.space_defaults("Space"), "name": "The office"}), ["rana", "sam"])
     plan = ref(doc(h, "sam", "Rent", shut))
     with served(h, dev=True) as base, chrome_tab(f"{base}/records/{plan}", cookie=("nova_as", "rana"), window=(wide, 800)) as (chrome, tab, _):
         d = Driven(chrome, tab)

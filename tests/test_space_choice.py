@@ -2,7 +2,7 @@
 approves it, and Nova writes it on the space. Rana and Amara are policy owners; Sam and Jo are not (all invented)."""
 import pytest
 
-from conftest import M
+from conftest import M, private
 from nova import acting, approved, specifications
 from nova import permission_lines as lines
 from nova.hub import Denied, HubError, Invalid
@@ -55,7 +55,7 @@ def test_who_may_ask_for_it(two):  # noqa: F811
             h.propose_space_permissions(M(h, who), yard, SHED)
     with acting.acting_for(h, M(h, "rana"), "a chat"), pytest.raises(Denied):
         h.propose_space_permissions(M(h, "rana"), yard, SHED)
-    h.update_record(M(h, "amara"), shed, {"private": True, "people": ["amara"]})
+    private(h, shed, ["amara"])
     for at in (shed, "Space/not-there"):   # refused as opening it is
         said = []
         for asks in (lambda: h.propose_space_permissions(M(h, "rana"), at, lines.STANDARD), lambda: h.read_record(M(h, "rana"), at)):   # noqa: B023
@@ -125,7 +125,7 @@ def test_the_pages_say_who_gains_and_who_loses_and_name_the_space_to_who_may_ope
     page = _get(h, "amara", f"/records/{SHED}")
     assert "The desk takes it over" in page and "Approve and sign" in page and f'href="/records/{yard}"' in page and "no longer may" in page
     assert any(x["href"] == f"/records/{SHED}" and "The yard" not in x["what"] for x in h.waiting_approvals(M(h, "amara")))
-    h.update_record(M(h, "rana"), yard, {"private": True, "people": ["rana"]})
+    private(h, yard, ["rana"])
     page = _get(h, "amara", f"/records/{SHED}")
     assert "It is a space you may not open." in page and "The yard" not in page and yard not in page.replace(f'name="key" value="{yard}"', "")
     code, _, _ = post(h, "amara", "/settings/policy/approve", kind=KIND, key=yard, version=str(h.policy_pending(KIND, yard)["version"]))

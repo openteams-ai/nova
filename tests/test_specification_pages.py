@@ -5,9 +5,10 @@ import re
 import pytest
 
 import specs
-from conftest import M
+from conftest import M, private
 from nova import approved, specifications
 from specs import RECORDS, SCREENS, WORKFLOWS, approve, change, draft, follows, offers, space
+from test_by_space import specification
 from test_carried_workflow import POST, carried
 from test_module_added_pages import _get, _post
 from test_spaces_follow import lend
@@ -45,11 +46,12 @@ def test_a_space_says_what_it_is_set_up_by_and_a_specification_which_spaces_use_
     assert "Sketch" not in section(_get(yard, "amara", f"/records/{shed}"), "specifications")
 
 
-def test_a_space_the_reader_may_not_open_is_counted_and_not_named(yard):
-    shed = space(yard, "Shed")
-    yard.update_record(M(yard, "rana"), shed, {"private": True, "people": ["rana"]})
+def test_a_space_whose_lists_keep_the_reader_out_is_counted_and_not_named_and_one_that_is_limited_is_not_told_of(yard):
+    managers = {a: ["workshop-manager"] for a in ("view", "create", "edit", "move", "delete")}
+    shed = space(yard, "Shed", permission_specification=specification(yard, "Managers' spaces", Space=managers))
+    private(yard, space(yard, "Boiler room"), ["rana"])
     used = section(_get(yard, "amara", f"/records/{RECORDS}/standard"), "spaces-using")
-    assert "1 space you may not open" in used and "Shed" not in used and shed not in used
+    assert "It sets up 1 space you may not open." in used and "Shed" not in used and shed not in used and "Boiler room" not in used
     assert "Shed" in section(_get(yard, "rana", f"/records/{RECORDS}/standard"), "spaces-using")
 
 

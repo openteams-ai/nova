@@ -13,6 +13,8 @@ from nova.hub import Denied
 from test_dms_private_spaces import make_space, org, sees  # noqa: F401 - org is a fixture
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
+pytestmark = pytest.mark.usefixtures("at_a_page")
+
 WHY = "Voted down"   # as private as the record it is about
 NOVA = {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}
 
@@ -34,7 +36,7 @@ def one_of_each(h, space) -> list[str]:
 
 
 def columns(h, refs) -> dict:
-    return {r: {k: v for k, v in h.db.records.get(r).items() if k.startswith("scope")} for r in refs}
+    return {r: {k: v for k, v in h.db.records.get(r).items() if k.startswith(("scope", "limit"))} for r in refs}
 
 
 def in_deleted(h, who) -> set[str]:
@@ -48,7 +50,7 @@ def silent(words) -> bool:
 def test_who_may_not_reach_a_private_space_learns_nothing_of_what_was_deleted_in_it(org, server):  # noqa: F811
     """Amara owns policy and is a document controller, Noor reads documents: the space lists neither."""
     h, amara = org, M(org, "amara")
-    mine = make_space(h, "Board papers", private=True, people=["rana", "liam"])
+    mine = make_space(h, "Board papers", people=["rana", "liam"])
     counted = {t: h.count_records(amara, t) for t in ("Document", "DocumentFolder", "Template", "DocumentPackage")}
     refs = one_of_each(h, mine)
     delete(h, *refs)
@@ -90,7 +92,7 @@ def test_who_may_not_reach_a_private_space_learns_nothing_of_what_was_deleted_in
 
 def test_what_is_restored_in_a_private_space_is_where_it_was_for_the_same_people(org):  # noqa: F811
     h = org
-    mine = make_space(h, "Board papers", private=True, people=["rana", "liam"])
+    mine = make_space(h, "Board papers", people=["rana", "liam"])
     refs = one_of_each(h, mine)
     had, owned = columns(h, refs), {r: read(h, r)["owned_by"] for r in refs}
     delete(h, *refs)
@@ -105,12 +107,12 @@ def test_what_is_restored_in_a_private_space_is_where_it_was_for_the_same_people
     assert h.scope_problems() == [] and h.verify()["problems"] == []
 
 
-@pytest.mark.parametrize("how", ["moved into it", "marked private"])
+@pytest.mark.parametrize("how", ["moved into it", "made private"])
 def test_what_was_deleted_goes_out_of_sight_with_the_place_it_was_in(org, how):  # noqa: F811
-    """A folder that is moved into a private space, or the space it is in marked private, takes what was deleted in it along: one put
+    """A folder that is moved into a private space, or the space it is in made private, takes what was deleted in it along: one put
     aside by the mark too, whose links are out of the index, and what that one still owns (a discarded draft)."""
     h = org
-    mine, open_ = make_space(h, "Board papers", private=True, people=["rana", "liam"]), make_space(h, "Forms")
+    mine, open_ = make_space(h, "Board papers", people=["rana", "liam"]), make_space(h, "Forms")
     top = ref(folder(h, "rana", "Merger plans", open_))
     kept = ref(doc(h, "rana", "Merger letter", top))
     form = ref(template(h, "rana", "Merger form", top))
@@ -122,7 +124,7 @@ def test_what_was_deleted_goes_out_of_sight_with_the_place_it_was_in(org, how): 
     if how == "moved into it":
         h.place(M(h, "rana"), top, ref(mine), agreed=True)   # (what it asks first: tests/test_move_space.py)
     else:
-        h.update_record(M(h, "rana"), ref(open_), {"private": True, "people": ["rana", "liam"]})
+        h.set_limit(M(h, "rana"), ref(open_), "see", ["rana", "liam"])
     where = ref(mine) if how == "moved into it" else ref(open_)
     assert {r: h.db.records.get(r)["scope"] for r in (top, kept, *refs)} == dict.fromkeys((top, kept, *refs), where)
     for who in ("amara", "noor"):
@@ -141,7 +143,7 @@ def test_a_deleted_record_stays_private_when_its_folder_changed_kind_and_is_rest
     p = h.propose("type", M(h, "rana"), json.dumps({"id": "Drawer", "extends": "DocumentFolder", "key": "DRAWER", "label": "Drawer",
                                                     "plural": "Drawers", "navigator": {"hide": ["removed"]}}), "a kind of folder")
     h.approve(M(h, "amara"), "type", "Drawer", p["version"])
-    mine = make_space(h, "Board papers", private=True, people=["rana", "liam"])
+    mine = make_space(h, "Board papers", people=["rana", "liam"])
     top = folder(h, "rana", "Merger plans", mine)
     form = ref(template(h, "rana", "Merger form", ref(top)))
     delete(h, form)

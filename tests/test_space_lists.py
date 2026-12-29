@@ -50,11 +50,11 @@ def test_a_space_lists_a_record_of_another_and_the_record_is_as_it_was(yard):
 
 def test_listing_a_record_opens_it_to_nobody(yard):
     hub, home, other, _ = yard
-    shut = space(hub, "Refit", private=True, people=["mel", "bo"])
+    shut = space(hub, "Refit", people=["mel", "bo"])
     keel = task(hub, shut, "Survey the keel")
     fasten = task(hub, keel, "Draw the fastenings")
     hub.add_to_space(M(hub, "bo"), keel, other)
-    assert held(hub, "mel", other) == ([keel], False) and held(hub, "finn", other) == ([], True)   # there is one, and no more is said
+    assert held(hub, "mel", other) == ([keel], False) and held(hub, "finn", other) == ([], False)   # nor is Finn told that there is one
     for ref in (keel, fasten):
         with pytest.raises((Denied, NotFound)):
             hub.read_record(M(hub, "finn"), ref)
@@ -63,18 +63,17 @@ def test_listing_a_record_opens_it_to_nobody(yard):
     assert names(hub, "bo", keel) == ["Winter storage"]
 
 
-def test_the_page_names_a_private_space_only_to_those_in_it(yard):
+def test_the_page_tells_of_a_private_space_only_to_those_in_it(yard):
     hub, _, other, sign = yard
-    shut = space(hub, "Refit", private=True, people=["mel"])
+    shut = space(hub, "Refit", people=["mel"])
     hub.add_to_space(M(hub, "mel"), sign, shut, needed_by="2027-02-01")
     page = lambda who: words(_get(hub, who, f"/records/{sign}?tab=details") + _get(hub, who, f"/records/{sign}?tab=history"))  # noqa: E731
     assert "Refit · needed by 2027-02-01" in page("mel") and re.search(r"Also in\W+Refit, needed by 2027-02-01", page("mel"))
     said = page("bo")
-    assert "In a space you may not open" in said and re.search(r"Also in\W+a space you may not open", said)
-    assert "Refit" not in said and "2027-02-01" not in said
+    assert "Paint the sign" in said and not [x for x in ("you may not open", "Refit", "2027-02-01") if x in said]
     told = lambda who: [x["text"] for x in hub.record_timeline(M(hub, who), sign)]                      # noqa: E731
-    assert "Added to Refit, which needs it by 2027-02-01" in told("mel") and "Added to a space you may not open" in told("bo")
-    assert hub.spaces_listing(M(hub, "bo"), sign) == ([], True)
+    assert "Added to Refit, which needs it by 2027-02-01" in told("mel") and not [x for x in told("bo") if x.startswith("Added to")]
+    assert hub.spaces_listing(M(hub, "bo"), sign) == ([], False)
     for path in (f"/records/{sign}/spaces/{shut}", f"/records/{sign}/spaces"):
         try:
             assert "Refit" not in _get(hub, "bo", path)
@@ -190,18 +189,17 @@ def test_the_page_of_a_space_shows_what_it_lists_beside_what_is_kept_in_it(yard)
     assert not part(_get(hub, "mel", f"/records/{home}")) and not part(_get(hub, "mel", f"/records/{sign}"))
 
 
-def test_the_page_says_of_one_that_is_shut_only_that_there_is_one(yard):
+def test_the_page_says_nothing_of_a_record_it_lists_from_a_private_space(yard):
     hub, _, other, sign = yard
-    shut = space(hub, "Refit", private=True, people=["mel", "bo"])
+    shut = space(hub, "Refit", people=["mel", "bo"])
     keel = task(hub, shut, "Survey the keel")
     hub.add_to_space(M(hub, "bo"), keel, other)
     seen, not_seen = (part(_get(hub, who, f"/records/{other}")) for who in ("mel", "finn"))
     assert "Survey the keel" in seen and "may not open" not in seen
-    assert words(not_seen).endswith("It lists records that you may not open.") and "<table" not in not_seen
-    assert not [x for x in ("Survey", "Refit", hub.key_of(keel), keel) if x in not_seen]
+    assert not [x for x in ("Survey", "Refit", hub.key_of(keel), keel, "may not open", "<table") if x in not_seen]
     hub.add_to_space(M(hub, "bo"), sign, other)
     not_seen = part(_get(hub, "finn", f"/records/{other}"))
-    assert "Paint the sign" in not_seen and "It lists others that you may not open." in not_seen and "Survey" not in not_seen
+    assert "Paint the sign" in not_seen and "may not open" not in not_seen and "Survey" not in not_seen
 
 
 def tab(hub, who, at, layout) -> dict:
@@ -232,7 +230,7 @@ def test_its_list_its_board_and_its_calendar_have_what_it_lists_too(yard):
 
 def test_a_tab_neither_shows_nor_counts_one_that_is_shut(yard):
     hub, _, other, sign = yard
-    keel = task(hub, space(hub, "Refit", private=True, people=["mel", "bo"]), "Survey the keel")
+    keel = task(hub, space(hub, "Refit", people=["mel", "bo"]), "Survey the keel")
     for ref in (keel, sign):
         hub.add_to_space(M(hub, "bo"), ref, other)
     assert in_list(hub, "mel", other) == (["Paint the sign", "Survey the keel"], 2)

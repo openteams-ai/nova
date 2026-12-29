@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from conftest import M
+from conftest import M, private
 import specs
 from nova import data_request, drawing_agent, drawings, pictures, specifications
 from nova.hub import Denied, Invalid, member_ref
@@ -37,7 +37,7 @@ class Spaces:
         hub.authz.write([("group:document-controller", "member", member_ref(m)) for m in ("rana", "amara")])
         approved(hub, ERRAND)
         self.website, self.fair = self.make("Space", name="Website"), self.make("Space", name="Spring fair")
-        self.quiet = self.make("Space", name="Quiet plans", by="amara", private=True, people=["amara"])
+        self.quiet = private(hub, self.make("Space", name="Quiet plans", by="amara"), ["amara"])
         for title, space in (("Write the pages", self.website), ("Book the hall", self.fair), ("Buy the land", self.quiet)):
             self.make("Errand", by="amara", title=title, owned_by=at(space))
 

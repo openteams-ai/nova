@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 import access_records
-from conftest import M
+from conftest import M, private
 from dmstree import doc, folder, link, ref
 from nova import acting
 from nova.hub import Denied, NotFound
@@ -43,7 +43,7 @@ def row(said: str, act: str) -> str:
 
 def office(h) -> str:
     """A private space, of Rana and Sam."""
-    return ref(h.create_record(M(h, "rana"), "Space", {**h.space_defaults("Space"), "name": "The office", "private": True, "people": ["rana", "sam"]}))
+    return ref(private(h, h.create_record(M(h, "rana"), "Space", {**h.space_defaults("Space"), "name": "The office"}), ["rana", "sam"]))
 
 
 def limiting(h, rtype: str, groups: list[str]) -> None:
@@ -167,11 +167,11 @@ def test_a_private_space_an_account_that_is_off_and_a_type_with_nobody_on_its_li
     shut = office(h)
     plan = ref(doc(h, "sam", "Rent", shut))
     said = asked(h, server, "rana", plan, "liam")
-    assert "Liam Fraser can’t open this" in said and "The office is private, and Liam Fraser is not one of its members." in row(said, "view")
-    assert "can put Liam Fraser in it." in said
-    assert "The office is private, and Sam Comeau is one of those it lets in." in row(asked(h, server, "rana", plan, "sam"), "view")
+    assert "Liam Fraser can’t open this" in said and "The office is limited to Rana Haddad and Sam Comeau, and Liam Fraser is not one of them." in row(said, "view")
+    assert "can put Liam Fraser on that limit." in said
+    assert "The office is limited to Rana Haddad and Sam Comeau, and Sam Comeau is one of them." in row(asked(h, server, "rana", plan, "sam"), "view")
     own = asked(h, server, "rana", shut, "liam")
-    assert "This space is private, and Liam Fraser is not one of its members." in row(own, "view")
+    assert "This space is limited to Rana Haddad and Sam Comeau, and Liam Fraser is not one of them." in row(own, "view")
     h.set_status(M(h, "rana"), "noor", "disabled", "Left for another job")
     off = asked(h, server, "rana", plan, "noor")
     assert all(row(off, act).startswith("no Noor Siddiqui’s account is not switched on.") for act in ACTS if act != "comment")
@@ -263,11 +263,11 @@ def test_a_space_closed_to_whoever_asks_is_there_and_not_named(closed, server): 
     said = told_nothing(h, server, q, vault, "sam")
     assert "may open quotes in the space it is kept in, which you may not open, and Sam Comeau is" in row(said, "view")
     assert "is said by a permission specification" in said
-    h.update_record({"id": "hub", "kind": "automation", "name": "Nova"}, vault, {"private": True, "people": ["rana", "jo"]})
+    private(h, vault, ["rana", "jo"])
     joins(h, "noor", DESK)
     assert h.may(M(h, "rana"), "view", q)
     said = told_nothing(h, server, q, vault, "noor")
-    assert "It is kept in a private space, which you may not open, and Noor Siddiqui is not one of its members." in row(said, "view")
+    assert "Something it is kept in, which you may not open, is limited to some people, and Noor Siddiqui is not one of them." in row(said, "view")
 
 
 def test_a_limit_on_something_closed_to_whoever_asks_is_there_and_names_nobody(closed, server):  # noqa: F811

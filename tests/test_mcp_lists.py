@@ -58,7 +58,7 @@ def test_a_record_is_listed_in_another_space_and_taken_out_again_by_plain_names(
 
 def test_it_gives_nobody_a_way_in_and_names_no_space_its_caller_may_not_open(yard):
     hub, _, other, sign = yard
-    shut = space(hub, "Refit", private=True, people=["mel"])
+    shut = space(hub, "Refit", people=["mel"])
     keel = task(hub, shut, "Survey the keel", who="mel")
     ok(add(hub, record="Survey the keel"))
     with pytest.raises((Denied, NotFound)):

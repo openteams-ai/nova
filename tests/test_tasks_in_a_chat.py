@@ -102,7 +102,7 @@ def test_put_one_task_under_another(hub):
 
 def test_what_is_late_and_who_has_it(hub):
     """ "What's late in Website, and who has it?" """
-    web, other = space(hub), space(hub, "Refit", private=True, people=["bo"], who="bo")
+    web, other = space(hub), space(hub, "Refit", people=["bo"], who="bo")
     late = task(hub, web, "Draw the header", due=day(hub, -4))
     under = task(hub, late, "Choose the colours", who="mel", due=day(hub, -1))
     for title, n in (("Draw the footer", 0), ("Build the pages", 5)):

@@ -308,7 +308,7 @@ def test_what_a_deleted_pattern_holds_stays_out_of_a_list(dms):
 def test_who_may_not_open_a_private_space_learns_nothing_from_a_query_of_what_was_deleted_in_it(org):  # noqa: F811
     """Amara owns policy and Noor reads documents: Board papers lists neither, before and after what is in it is deleted."""
     h = org
-    mine = make_space(h, "Board papers", private=True, people=["rana", "liam"])
+    mine = make_space(h, "Board papers", people=["rana", "liam"])
     papers = ref(folder(h, "rana", "Merger papers", mine))
     memo = ref(doc(h, "rana", "Merger memo", papers))
     pkg = ref(package(h, "Merger file", mine, who="rana"))

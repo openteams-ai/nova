@@ -4,7 +4,7 @@ what somebody can't open any more to somebody who can, as in a move. In the boat
 Finn lead it and are its policy owners, Bo is a shipwright, Mel works in the dock office (all invented)."""
 import pytest
 
-from conftest import M
+from conftest import M, private
 from nova import approved, specifications
 from nova import permission_lines as lines
 from nova.hub import Denied
@@ -223,7 +223,7 @@ def test_whoever_proposes_and_approves_it_is_told_how_much_changes_hands_and_nev
     says = "2 pieces of open work go to others: whoever has them could not finish them, or not open them, any more."
     assert says in _get(hub, "finn", f"/settings/permissions/of/{home}")
     hub.propose_space_permissions(M(hub, "finn"), home, led)
-    hub.update_record(M(hub, "mel"), home, {"private": True, "people": ["mel", "bo"]})
+    private(hub, home, ["mel", "bo"])
     page = _get(hub, "una", f"/records/{led}")
     assert says in page and "It is a space you may not open." in page and "Website" not in page and "Paint the sign" not in page
     draft, other = specification(hub, "Yard work", Task=dict(EVERY)), space(hub, "Winter storage")

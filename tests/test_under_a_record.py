@@ -121,7 +121,7 @@ def test_a_state_it_has_not_got_is_refused(said):
     assert [p for p in no.value.problems if p.startswith("lifecycle.uncounted: a list of its states")]
 
 
-def test_what_the_reader_may_not_open_is_left_out_with_what_is_in_it_and_only_that_there_is_some_is_said(yard):
+def test_what_the_reader_may_not_open_is_left_out_with_what_is_in_it_and_only_of_a_type_they_do_not_read_is_it_said(yard):
     hub, ids = yard
     approve(hub, _kind("Crate", "Crate", key="CRT", owner=("Basin", "Locker"), members={"field": "people", "restricted": "private"},
                        fields=[{"name": "people", "type": "member", "list": True}, {"name": "private", "type": "boolean"}]))
@@ -130,8 +130,8 @@ def test_what_the_reader_may_not_open_is_left_out_with_what_is_in_it_and_only_th
     inside = make(hub, "Chore", "Wax the oars", crate, who="finn")
     finn, una = (hub.under(hub.member(w), ids["Dry dock"]) for w in ("finn", "una"))
     assert {crate, inside} <= finn.refs and finn.progress["todo"] == 2 and not finn.hidden
-    assert una.refs == {ids["Prop the hull"]} and una.progress == {"todo": 1, "doing": 0, "done": 0} and una.hidden
-    # a type of a scheme they do not read is no different
+    assert una.refs == {ids["Prop the hull"]} and una.progress == {"todo": 1, "doing": 0, "done": 0} and not una.hidden
+    # of a type of a scheme they do not read it is said that there is some
     kit = hub.under(hub.member("kit"), ids["Harbour"])
     assert ids["Settle the scrape"] not in kit.refs and kit.progress == {"todo": 1, "doing": 2, "done": 0} and kit.hidden
 

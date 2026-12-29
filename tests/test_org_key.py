@@ -7,7 +7,7 @@ import urllib.parse
 import pytest
 
 import test_mcp
-from conftest import M, snapshot_onto
+from conftest import M, private, snapshot_onto
 from dmstree import ref
 from nova import acting, cli, history, mcp
 from nova.hub import Denied, Hub, HubError, Invalid
@@ -288,7 +288,7 @@ def _shut(h) -> dict:
     with acting.at_a_page(M(h, "sam")):
         h.set_limit(M(h, "sam"), at["level 1"], SEE, people=["sam", "rana"])
     rana = M(h, "rana")
-    at["private"] = ref(h.create_record(rana, "Space", {**h.space_defaults("Space"), "name": "Rana's own", "private": True, "people": ["rana"]}))
+    at["private"] = private(h, ref(h.create_record(rana, "Space", {**h.space_defaults("Space"), "name": "Rana's own"})), ["rana"])
     return at
 
 

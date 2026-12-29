@@ -21,7 +21,7 @@ from test_trial_apart import LONG, changed, told_from_memory
 
 OPEN = changed(CLIENT, members=None)              # every reader of its scheme may see every client
 MENDED = changed(PLAIN, summary="Can be read")
-ALWAYS = {"Space": "people", "SpacePicture": "owned_by"}   # the types under a scope that every organization has
+ALWAYS = {"Space": "id", "SpacePicture": "owned_by"}   # the types under a scope that every organization has
 LIMITED = {"scoped": {**ALWAYS, "Client": "people"}, "clients are closed off": True, "unreadable": ["Plain"]}
 
 

@@ -2859,7 +2859,7 @@ def test_a_closed_scope_s_override_role_waits_unless_the_giver_reaches_the_whole
     sam = hub.set_roles(rana, "sam", [*M(hub, "sam")["roles"], "workshop-scheduler"])
     assert "workshop-scheduler" not in sam["roles"] and "workshop-scheduler" in hub.role_request("sam")["roles"]
     assert App(hub, dev=False)._role_reasons(rana)["workshop-scheduler"] == (
-        "a second policy owner approves: it reaches every client kept to its members, which you do not")
+        "a second policy owner approves: it opens what is limited to some people, which you do not")
     hub.approve_roles(amara, "sam")
     assert "workshop-scheduler" in M(hub, "sam")["roles"]
     hub.update_record(amara, f"Client/{acme['id']}", {"people": ["amara", "rana"]})

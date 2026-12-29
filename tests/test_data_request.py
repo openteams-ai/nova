@@ -162,7 +162,7 @@ def test_a_record_a_reference_names_that_the_reader_may_not_open_is_not_named(ya
     assert given(yard, "liam", **asked, by="helps", totals="count, sum(points) as p") == [
         ("A record you may not read", 2, 6.5), ("Far site", 1, 5), ("Open site", 1, 3)]
     assert given(yard, "liam", query=asked["query"] + " ORDER BY title", place=yard.open, columns="record, helps") == [
-        ("Gutter", "A record you may not read"), ("Lamp", "A record you may not read"), ("Roof", "Open site"), ("Tiles", "Far site")]
+        ("Gutter", None), ("Lamp", None), ("Roof", "Open site"), ("Tiles", "Far site")]   # (a limit keeps the two sites from Liam: a field without one)
     assert given(yard, "liam", **asked, by="helps.name as site") == [("Far site", 1), ("Open site", 1), (None, 2)]
 
 

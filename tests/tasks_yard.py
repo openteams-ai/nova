@@ -3,7 +3,7 @@ in its spaces; Una and Finn lead it and are its policy owners, Bo is a shipwrigh
 import json
 import shutil
 
-from conftest import M, snapshot_hub
+from conftest import M, private, snapshot_hub
 from gates_yard import as_written, write
 from nova import approved, specifications
 from nova import pack as packmod
@@ -31,8 +31,10 @@ def a_yard(tmp_path_factory, monkeypatch, *, edit=None, key="tasks-yard"):
     return snapshot_hub(as_written(key, top), str(path), lambda h: h.install(str(path)) and None)   # (the module as it is now, in the name)
 
 
-def space(hub, name="Website", who="mel", **says) -> str:
-    return f"Space/{hub.create_record(M(hub, who), 'Space', {**hub.space_defaults('Space'), 'name': name, **says})['id']}"
+def space(hub, name="Website", who="mel", people=(), **says) -> str:
+    """A space, private to these people when there are any."""
+    made = f"Space/{hub.create_record(M(hub, who), 'Space', {**hub.space_defaults('Space'), 'name': name, **says})['id']}"
+    return private(hub, made, people) if people else made
 
 
 def reviewed(hub, name="Website", workflow="tasks-review", types=("Task",), **says) -> str:

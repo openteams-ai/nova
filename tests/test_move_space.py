@@ -307,7 +307,7 @@ def test_what_is_finished_and_moved_back_before_it_changed_goes_on_as_it_was(hub
 # ------------------------------------------------------------------------------------------------ who may open it
 def test_whoever_cannot_open_it_there_is_said_loses_it_and_is_not_told_where_it_went(two):
     hub, home, _ = two
-    shut = space(hub, "Refit", private=True, people=["mel", "una"])
+    shut = space(hub, "Refit", people=["mel", "una"])
     sign = task(hub, home, "Paint the sign")
     go(hub, "bo", sign, "begin")
     ask = said(asked(hub, "mel", sign, shut))
@@ -316,9 +316,7 @@ def test_whoever_cannot_open_it_there_is_said_loses_it_and_is_not_told_where_it_
     assert f"It is with {names['bo']}, who cannot open it there: it goes to {names['mel']}." in ask
     over(hub, "mel", sign, shut)
     assert has(hub, sign) == "mel" and hub.engine.holder(hub.engine.item(work(hub, sign)["_id"])) == "mel" and status(hub, sign) == "in-progress"
-    ((title, words),) = told(hub, "bo")
-    assert title == f"{names['mel']} moved WEB-1 you had." and words == "WEB-1 went where you cannot open it: it is no longer yours."
-    assert "Refit" not in title + words
+    assert told(hub, "bo") == []   # a limit keeps it from them there, and a record like that isn't there for them
     assert hub.find_key(M(hub, "bo"), "WEB-1") is None and hub.find_key(M(hub, "una"), "WEB-1")["key"] == hub.key_of(sign)
 
 
@@ -359,6 +357,9 @@ def test_who_can_open_it_afterwards_is_said_by_the_lists_of_the_new_space(two):
     assert f"It is with {names['bo']}, who cannot open it there: it goes to {names[lead]}." in ask
     over(hub, "una", sign, shut)
     assert has(hub, sign) == lead != "bo" and not hub.may(M(hub, "bo"), "view", sign)
+    ((title, words),) = told(hub, "bo")   # the lists of the space keep it from them: they are told, and not where it went
+    assert title == f"{names['una']} moved WEB-1 you had." and words == "WEB-1 went where you cannot open it: it is no longer yours."
+    assert "Refit" not in title + words
 
 
 def test_work_that_goes_on_is_theirs_only_where_the_lists_of_the_space_let_them_do_it(two):
@@ -518,8 +519,8 @@ def test_what_the_space_does_not_take_is_refused_and_not_asked(two):
     with pytest.raises(Invalid, match="does not offer tasks") as no:
         hub.place(M(hub, "bo"), sign, space(hub, "Moorings", record_specification={"reference": spec}))
     assert not isinstance(no.value, MoveAsks)
-    shut = space(hub, "Refit", private=True, people=["mel"])
-    with pytest.raises(Denied, match="not a member of it"):
+    shut = space(hub, "Refit", people=["mel"])
+    with pytest.raises(Denied, match="limited to other people"):
         hub.place(M(hub, "bo"), sign, shut)
     deep = home
     for _ in range(MAX_OWNER_DEPTH - 1):

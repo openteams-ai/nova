@@ -5,8 +5,10 @@ from pathlib import Path
 
 import pytest
 
+from builders.sbir import sbir_code
+from conftest import M, private_to
 from nova.hub import Invalid
-from test_module_starts_with import _install, _lists, hub  # noqa: F401 - hub is the fixture
+from test_module_starts_with import INSTALLER, _install, _lists, hub  # noqa: F401 - hub is the fixture
 
 
 def test_one_person_alone_gets_document_control_and_sbir_as_an_overlay_would_give_them(hub):  # noqa: F811
@@ -22,6 +24,16 @@ def test_one_person_alone_gets_document_control_and_sbir_as_an_overlay_would_giv
     assert sorted(view) == ["everyone", "sbir-analyst", "sbir-reviewer"]   # what dms started with, and the groups SBIR made
     assert all(hub.may(owner, "create", t) for t in ("Document", "Template", "Agency"))
     assert hub.track.verify()["ok"]
+
+
+def test_its_own_space_is_private_where_everybody_sees_spaces_from_the_start(hub):  # noqa: F811
+    owner = _install(hub, "dms", "sbir")
+    with hub.db:
+        hub._create_member(INSTALLER, {"id": "sam", "kind": "person", "name": "Sam Second", "roles": []})
+    code = sbir_code(hub)
+    work = code.pages.ensure_space(hub, owner, code.config.settings(hub))
+    assert private_to(hub, work) == ([], sorted(code.pages.space_roles(False)))
+    assert hub.may(owner, "view", f"Space/{work['id']}") and not hub.may(M(hub, "sam"), "view", f"Space/{work['id']}")
 
 
 def test_a_group_of_another_kind_than_the_module_needs_is_refused(hub):  # noqa: F811

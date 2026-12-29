@@ -215,7 +215,7 @@ def test_whoever_has_it_is_told_once_of_each_date_that_passed(hub):
 
 # ------------------------------------------------------------------------------------------ who sees it, and its pages
 def test_a_private_spaces_tasks_are_not_there_for_anyone_else(hub):
-    ref = task(hub, space(hub, "Refit", private=True, people=["mel", "bo"]), "Survey the keel")
+    ref = task(hub, space(hub, "Refit", people=["mel", "bo"]), "Survey the keel")
     assert hub.read_record(M(hub, "mel"), ref)["title"] == "Survey the keel"
     with pytest.raises((Denied, NotFound)):
         hub.read_record(M(hub, "finn"), ref)

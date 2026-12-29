@@ -275,7 +275,7 @@ def test_records_of_a_type_that_becomes_a_scope_get_their_scope(hub):
     short = {"id": "crew-short", "title": "Crew, in short", "tab": [{"fields": ["name"]}]}
     tid = proposed(hub, [item("type", {**crew, "members": {"field": "people"}}), item("screen", short)])
     hub.approve_together(M(hub, "amara"), tid)
-    assert hub.db.records.get(f"Crew/{rec['id']}")["scope_members"] == ["jo"]
+    assert hub.db.records.get(f"Crew/{rec['id']}")["limits"]["see"]["people"] == ["jo"]
     assert hub.verify()["ok"], hub.verify()["problems"]
 
 

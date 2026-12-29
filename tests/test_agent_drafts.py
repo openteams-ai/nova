@@ -69,7 +69,7 @@ def test_it_writes_a_draft_and_nothing_else(hub, ref):
 
 
 def test_having_a_task_gives_it_no_access(hub, ref):
-    closed = task(hub, space(hub, "Vault", people=["mel"], private=True), "Count the keys", who="mel")
+    closed = task(hub, space(hub, "Vault", people=["mel"]), "Count the keys", who="mel")
     before = may(hub, AGENT)
     assert ref in before["shown"] and closed not in before["shown"] and before["of types"]["Task"] == ["view"]
     hub.ask_agent(M(hub, "bo"), ref, AGENT)

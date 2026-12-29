@@ -33,7 +33,7 @@ def test_a_refusal_keeps_the_capitals_of_a_type_label_that_is_an_acronym(hub, mo
     refs = reach._world(hub)
     with pytest.raises(Denied) as e:
         hub.read_record(M(hub, "liam"), refs["audit_acme"])
-    assert "you may not open this SOP audit." in str(e.value) and "sop audit" not in str(e.value)
+    assert "You may not open this SOP audit: " in str(e.value) and "sop audit" not in str(e.value)
     assert hub._label_of("Client") == "client"           # a plain label is lower case in a sentence, as before
 
 

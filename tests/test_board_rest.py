@@ -319,10 +319,11 @@ def test_a_condition_on_a_field_the_reader_may_not_read_draws_no_column_to_link_
 
 @pytest.mark.parametrize("where_it_is", ["a column", "a lane", "Other", "the condition"])
 @pytest.mark.parametrize("field", ["crew", "sponsor"])
-def test_a_column_of_records_that_are_not_shown_says_how_many_and_gives_no_address(quays, field, where_it_is):  # noqa: F811
-    """Three dock tasks point at a record Kit can't open (a crew Kit isn't in, a sponsor of a kind Kit doesn't read), two of
+def test_a_column_of_records_the_reader_may_not_open_says_how_many_and_gives_no_address(quays, field, where_it_is):  # noqa: F811
+    """Three dock tasks point at a record Kit can't open (one limited to a crew Kit isn't in, a sponsor of a kind Kit doesn't read), two of
     them at the same one; two more at a crew Kit may open, or at no sponsor. Una opens them all and is given the list of each
-    column. Kit is told how many there are, with no address, and the page names none of those records."""
+    column. Kit is told how many there are, with no address, and the page names none of those records: of the sponsors as "Not shown", and of
+    the crews as tasks that have none."""
     hub, ids = quays
     una, first = M(hub, "una"), CLOSED[field][0]
     mine = {"crew": ids["ours"], "sponsor": None}[field]
@@ -335,7 +336,7 @@ def test_a_column_of_records_that_are_not_shown_says_how_many_and_gives_no_addre
         page = drawn(hub, who, shown(hub, who, **{"kind": "board", "type": "DockTask", "limit": 1, "columns": ["what"],
                                                   "where": "record.what != 'Settle the claim'", **w}))
         assert who == "una" or not names(page, *CLOSED[field])
-        assert who == "kit" or "Not shown" not in page
+        assert who == "kit" and field == "sponsor" or "Not shown" not in page
         return page, [x for x in _rest(page) if x[1]]
 
     def names(page, *which):
@@ -350,7 +351,7 @@ def test_a_column_of_records_that_are_not_shown_says_how_many_and_gives_no_addre
 
     if where_it_is == "a column":
         got = {n: (words, href) for n, words, href in cut("kit", group_by=field)[1]}
-        assert got.pop("Not shown") == ("1 of 3 shown.", None)
+        assert got.pop("Not shown" if field == "sponsor" else "Not set") == ("1 of 3 shown.", None)
         (words, href), = got.values()
         assert words.startswith("1 of 2 shown.") and titles("kit", href) == its_own
         assert [titles("una", h) for _, _, h in cut("una", group_by=field)[1] if names(h, first)] == [pointed]
@@ -358,10 +359,12 @@ def test_a_column_of_records_that_are_not_shown_says_how_many_and_gives_no_addre
         page, _ = cut("kit", group_by="status", lanes=field)
         lanes = {re.search(r"aria-label='([^']*)'", x).group(1): [y[1:] for y in _rest(x) if y[1]]
                  for x in page.split("<section class='lane'")[1:]}
-        assert lanes["Not shown"] == [("1 of 2 shown.", None)]
         if field == "crew":
-            (words, href), = lanes[hub.labelled(hub.records.read(*mine.split("/")), short=True)]
+            (words, href), = lanes.pop(hub.labelled(hub.records.read(*mine.split("/")), short=True))
             assert words.startswith("1 of 2 shown.") and titles("kit", href) == its_own
+            assert list(lanes.values()) == [[("1 of 2 shown.", None)]]   # the one lane of those that have none
+        else:
+            assert lanes["Not shown"] == [("1 of 2 shown.", None)]
         assert [titles("una", h) for _, _, h in cut("una", group_by="status", lanes=field)[1] if names(h, first)] == [pointed]
     elif where_it_is == "Other":  # beside a column of the reader's own
         theirs = [{"label": "Theirs", "states": [ids["ours"]]}]
@@ -369,22 +372,26 @@ def test_a_column_of_records_that_are_not_shown_says_how_many_and_gives_no_addre
         assert got["Other"] == ("1 of 3 shown." if field == "crew" else "2 of 5 shown.", None)  # one card for each value it holds
     else:  # a column of states, on a board of the tasks that point at that one record
         only = {"group_by": "status", "where": f"record.{field} == '{ids[first]}'"}
-        assert [x[1:] for x in cut("kit", **only)[1]] == [("1 of 2 shown.", None)]
+        assert [x[1:] for x in cut("kit", **only)[1]] == ([("1 of 2 shown.", None)] if field == "sponsor" else [])   # (a crew that isn't there)
         assert [titles("una", h) for _, _, h in cut("una", **only)[1]] == [pointed]
 
 
-def test_an_address_of_a_record_that_is_not_shown_is_refused_whatever_the_list_takes(quays, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("field, closed", [("crew", "gang"), ("sponsor", "acme")])
+def test_an_address_of_a_record_the_reader_may_not_open_is_refused_whatever_the_list_takes(quays, monkeypatch, field, closed):  # noqa: F811
     """The list refuses a reference its reader can't open, so no such address would open anything. The column does not count on
     that: with a list that took it, there is still none, for a column, a lane, Other or the condition."""
     hub, ids = quays
-    hub.create_record(M(hub, "una"), "DockTask", {"what": "Oil the winch", "status": "open", "crew": ids["gang"]})
+    hub.create_record(M(hub, "una"), "DockTask", {"what": "Oil the winch", "status": "open", field: ids[closed]})
     monkeypatch.setattr(listing._Reader, "_exists", lambda *a, **k: True)
     board = {"kind": "board", "type": "DockTask", "limit": 1, "columns": ["what"], "where": "record.what != 'Settle the claim'"}
-    for w in ({"group_by": "crew"}, {"group_by": "status", "lanes": "crew"},
-              {"group_by": "crew", "column": [{"label": "Theirs", "states": [ids["ours"]]}]},
-              {"group_by": "status", "where": f"record.crew == '{ids['gang']}'"}):
+    other = {"group_by": "crew", "column": [{"label": "Theirs", "states": [ids["ours"]]}]}
+    for w in ({"group_by": field}, {"group_by": "status", "lanes": field}, *([other] if field == "crew" else []),
+              {"group_by": "status", "where": f"record.{field} == '{ids[closed]}'"}):
         for who in ("kit", "una"):
             cut = [x for x in _rest(drawn(hub, who, shown(hub, who, **{**board, **w}))) if x[1]]
+            if who == "kit" and field == "crew" and "where" in w:
+                assert cut == []   # as for a crew that isn't there
+                continue
             assert cut and all((h is None) == (who == "kit") for _, _, h in cut), (w, who, cut)
 
 

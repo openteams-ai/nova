@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import M, dms_org, make_doc, remove_module
+from conftest import M, dms_org, make_doc, private, remove_module
 from nova import cli, defaults, mcp, query, remarks, view_records
 from nova import views as viewmod
 from nova.db import utcnow
@@ -505,8 +505,8 @@ def spaces(request, monkeypatch):
     h = request.getfixturevalue("workshop")
     dms_org(h)
     rana, kind = M(h, "rana"), "Space"
-    refs = {name: f"{kind}/{h.create_record(rana, kind, {**h.space_defaults(kind), 'name': name, **more})['id']}" for name, more in (
-        ("Manual", {}), ("Hidden plans", {"private": True, "people": ["rana"]}))}
+    refs = {name: f"{kind}/{h.create_record(rana, kind, {**h.space_defaults(kind), 'name': name})['id']}" for name in ("Manual", "Hidden plans")}
+    private(h, refs["Hidden plans"], ["rana"])
     for i, (name, ref) in enumerate(refs.items()):
         make_doc(h, rana, {"title": f"In {name}", "owned_by": {"reference": ref}})
         h.save_view(rana, json.dumps({"id": f"docs-{i}", "title": f"Documents of {name}", "widget": [
@@ -623,7 +623,7 @@ def test_a_view_is_of_a_space_that_is_one_and_opens_with_it_when_it_is_shut(spac
     with pytest.raises(Invalid) as no:
         h.save_view(rana, json.dumps({"id": "odd", "title": "Odd", "widget": [{"kind": "count", "title": "n", "type": "Document"}]}), space=doc)
     assert "belongs to a space" in str(no.value.problems)
-    h.update_record(rana, manual, {"private": True, "people": ["rana"]})   # shut: its view is out of sight at once
+    private(h, manual, ["rana"])   # shut: its view is out of sight at once
     assert h.views_of_space(liam, manual) == [] and h.view_out_of_sight(liam, h.view("docs-0"))
     with pytest.raises(NotFound):
         h.read_record(liam, "View/docs-0")

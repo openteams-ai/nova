@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from conftest import M, tree_org
+from conftest import M, private, tree_org
 from dmstree import doc, folder, in_force, link, package, ref, space
 from nova import acting, mcp
 from nova.hub import Denied
@@ -92,7 +92,7 @@ def test_a_private_space_keeps_the_records_of_a_type_that_was_retired(places):  
     """They are read by the type's last version, and stay for who is in the space."""
     hub, at = places
     kept, key = quote(hub, at["folder"])
-    hub.update_record(M(hub, "rana"), at["space"], {"private": True, "people": ["rana"]})
+    private(hub, at["space"], ["rana"])
     asks = lambda who: (len(hub.search_records(M(hub, who), "Quote", limit=None)), hub.count_records(M(hub, who), "Quote"),   # noqa: E731
                         key in json.dumps(mcp.call_tool(hub, "core", M(hub, who), "query_records", {"query": "type = Quote"})), hub.reach(M(hub, who)).keeps_from(kept))
     before = {who: asks(who) for who in ("sam", "rana")}

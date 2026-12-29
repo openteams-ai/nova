@@ -33,13 +33,11 @@ def test_a_director_is_on_the_view_and_delete_lists_of_the_scheme_sbir_and_no_ot
                                                         **dict.fromkeys(("view", "delete"), ["director", *ours])}
 
 
-def test_the_openteams_space_picks_groups_by_name_and_its_help_is_whole(firm):
-    """The type is the spaces module's, with the module's one field; the overlay has none of its own."""
+def test_the_openteams_space_is_the_module_s_and_says_nothing_of_who_sees_it(firm):
+    """The type is the spaces module's, with the module's one field; the overlay has none of its own. Who may see a space is its limit."""
     rt = firm.record_type("Space")
-    assert firm._owner_of("type", "Space") == "spaces" and rt.field("holds_templates")
-    assert rt.field("reach_roles")["label"] == "Groups that may see it"
-    assert rt.field("reach_roles")["type"] == "choice" and rt.field("reach_roles")["choices_from"] == "groups" and rt.field("reach_roles")["list"]
-    assert not rt.field("private")["help"].rstrip().endswith(" are") and "role" not in rt.field("private")["help"]
+    assert firm._owner_of("type", "Space") == "spaces" and rt.field("holds_templates") and rt.members is None
+    assert not [f["name"] for f in rt.fields if f["name"] in ("private", "people", "reach_roles")]
 
 
 def test_the_overlay_names_the_group_that_starts_refreshing_a_template_s_field_list(firm):

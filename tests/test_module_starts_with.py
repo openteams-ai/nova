@@ -2,7 +2,8 @@
 
 import pytest
 
-from nova import cli, pack as packmod
+from conftest import M, private_to
+from nova import acting, cli, pack as packmod
 from nova.hub import Hub
 
 ALONE = "nobody else is here yet"
@@ -35,6 +36,25 @@ def test_spaces_and_tasks_are_everybody_s_from_the_start(hub):
         said = hub.scheme_lists(scheme)
         assert all(said[a] == ["everyone"] for a in ("view", "create", "edit", "move")), scheme
     assert hub.may(owner, "create", "Space") and hub.may(owner, "create", "Task")
+
+
+def test_a_space_is_made_private_where_everybody_sees_and_makes_spaces_from_the_start(hub):
+    """Everyone is on each list of spaces: the limit alone keeps somebody out, also of what is kept there and of changing who is on it."""
+    owner = _install(hub, "tasks")
+    with hub.db:
+        hub._create_member(INSTALLER, {"id": "sam", "kind": "person", "name": "Sam Second", "roles": []})
+    space = lambda who, name, **more: "Space/" + hub.create_record(who, "Space", {**hub.space_defaults("Space"), "name": name}, **more)["id"]   # noqa: E731
+    with acting.at_a_page(owner):
+        shut, open_ = space(owner, "Board papers", limit=["member:olivia-owner"]), space(owner, "Site plans")
+    task = "Task/" + hub.create_record(owner, "Task", {"title": "Read the accounts", "owned_by": {"reference": shut}})["id"]
+    sam = M(hub, "sam")
+    assert private_to(hub, shut) == (["olivia-owner"], []) and private_to(hub, open_) is None
+    assert all(hub.may(owner, act, r) for act in ("view", "edit") for r in (shut, task, open_)) and hub.may(sam, "edit", open_)
+    assert not [(act, r) for act in ("view", "edit", "limit") for r in (shut, task) if hub.may(sam, act, r)]
+    assert [s["name"] for s in hub.search_records(sam, "Space", limit=None) if s["name"] in ("Board papers", "Site plans")] == ["Site plans"]
+    with acting.at_a_page(sam):
+        assert private_to(hub, space(sam, "Mine alone", limit=["member:sam"])) == (["sam"], [])   # and so may anybody
+    assert hub.verify()["problems"] == []
 
 
 def test_what_the_organization_has_said_stays(hub):

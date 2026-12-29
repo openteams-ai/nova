@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 import specs
-from conftest import M
+from conftest import M, private
 from nova import importer, schema, specifications, views
 from nova.hub import HubError, Invalid
 from nova.web import under_pages
@@ -198,8 +198,8 @@ def test_a_place_out_of_reach_is_refused_as_one_that_is_not_there_whatever_it_of
     hub, open_, shed = two
     in_force(hub, ("type", {**specs.SKETCH, "id": "Plan", "label": "Plan", "plural": "Plans", "owner": ["Space", "Plan"], "parent": "owned_by"}))
     amara, app = M(hub, "amara"), App(hub, dev=False)
-    vault = lambda **by: "Space/" + hub.create_record(M(hub, "rana"), "Space", {  # noqa: E731
-        **hub.space_defaults("Space"), "name": "Vault", "private": True, "people": ["rana"], **by})["id"]
+    vault = lambda **by: private(hub, "Space/" + hub.create_record(M(hub, "rana"), "Space", {  # noqa: E731
+        **hub.space_defaults("Space"), "name": "Vault", **by})["id"], ["rana"])
     all_types, loans_only = vault(), vault(record_specification={"reference": named(hub, shed, RECORDS)})
     says = lambda home: {"words": "The gate", "owned_by": home}   # noqa: E731
     plan, lent = f"Plan/{hub.create_record(amara, 'Plan', says(open_))['id']}", lend(hub, open_)
@@ -223,7 +223,7 @@ def test_a_place_out_of_reach_is_refused_as_one_that_is_not_there_whatever_it_of
                      for home in homes[:2]] + ["EquipmentLoan/0123456789abcdef0123"]
         before = hub.db.record_versions.count({})
         words = {said(way, home) for home in homes}
-        assert len(words) == 1 and "not a member of" in (one := words.pop()), (way, words)
+        assert len(words) == 1 and "limited to other people" in (one := words.pop()), (way, words)
         assert not any(name in one for name in ("Vault", "Loans", "specification")), (way, one)
         assert hub.db.record_versions.count({}) == before, way
 

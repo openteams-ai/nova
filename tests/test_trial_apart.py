@@ -74,11 +74,12 @@ def test_another_thread_is_told_only_what_is_approved_while_definitions_are_trie
                       {**e, "label": "Tried"} for e in FLOW["edge"]]}),
                   item("type", {**LOAN, "id": "ToolLoan", "label": "Tool loan", "key": "TOOL", "title": "{gone}"}))
     with hub._as_if_in_force(texts):
-        # this thread has them in force, whatever it asks: nobody's reach is limited any more
+        # this thread has them in force, whatever it asks: no client's fields say who is in it any more
         assert hub.record_type("ToolLoan") is None  # it cannot be read
         here = told_from_memory(hub, liam)
-        assert here == {"scoped": {"Space": "people", "SpacePicture": "owned_by"}, "clients are closed off": False, "unreadable": ["ToolLoan"]}
-        assert not hub.kept_from(liam, acme) and hub.record_type("EquipmentLoan").field("thing")
+        assert here == {"scoped": {"Space": "id", "SpacePicture": "owned_by"}, "clients are closed off": False, "unreadable": ["ToolLoan"]}
+        assert hub.kept_from(liam, acme)   # though what is only tried lets nobody in
+        assert hub.record_type("EquipmentLoan").field("thing")
         assert other.submit(told_from_memory, hub, liam).result(LONG) == memory
         begun = threading.Event()
         asked = other.submit(lambda: (begun.set(), told_from_database(hub, liam, acme))[1])
@@ -115,19 +116,16 @@ def test_what_another_thread_works_out_during_a_trial_is_not_kept_from_it(yard, 
 
 
 def test_the_request_that_tried_them_goes_on_with_what_is_approved(hub):
-    """A page that tries definitions and then names records: the reach it worked out meanwhile goes with the trial."""
+    """A page that tries definitions and then names records: the reach it worked out meanwhile goes with the trial, which lets nobody in."""
     acme = _world(hub)["acme"]
     liam, rec = M(hub, "liam"), hub.records.read(*acme.split("/"))
-    hub.db.records.update({"_id": acme}, {"$unset": {"scope_closed": ""}})  # a row from before it had its columns
+    scoped = lambda: "Client" in hub._once.reach.plan.scoped   # (the reach that this request goes on with)  # noqa: E731
     with hub.definitions_read_once():
         hub.read_as(liam)
-        assert not hub.reader_may_name(rec)
-        client = changed(CLIENT)
-        client["field"].append({"name": "shut", "type": "boolean"})
-        client["members"] = {**client["members"], "restricted": "shut"}  # Acme is not ``shut``: open to all, as tried
-        with hub._as_if_in_force(tried(item("type", client))):
-            assert hub.reader_may_name(rec)
-        assert not hub.reader_may_name(rec)
+        assert not hub.reader_may_name(rec) and scoped()
+        with hub._as_if_in_force(tried(item("type", changed(CLIENT, members=None)), item("type", changed(ENGAGEMENT, access=None)))):
+            assert not hub.reader_may_name(rec) and not scoped()
+        assert not hub.reader_may_name(rec) and scoped()
 
 
 def test_a_type_being_checked_in_one_thread_is_still_checked_whole_in_another(hub, other, monkeypatch):

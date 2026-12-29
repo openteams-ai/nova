@@ -33,7 +33,7 @@ def test_the_new_document_form_puts_its_file_on_its_first_page_before_next(firm,
 
 
 def test_a_record_page_lists_no_not_filled_in_line_for_what_is_optional_and_empty(firm, web):
-    """A space's "Also open to", a folder's Owner and the like, left empty, are not rows: not one line naming them."""
+    """What a space is for, a folder's Owner and the like, left empty, are not rows: not one line naming them."""
     sp = _space(firm)
     inner = folder(firm, "priya", "Procedures", sp)
     for path in (f"/records/Space/{sp['id']}", f"/records/DocumentFolder/{inner['id']}"):

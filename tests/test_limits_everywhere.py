@@ -12,7 +12,7 @@ import urllib.parse
 import pytest
 
 import conftest
-from conftest import M, snapshot_onto, tree_org
+from conftest import M, private, snapshot_onto, tree_org
 from dmstree import MIME, doc, folder, in_force, link, office, package, ref, release_document, space
 from nova import acting, mcp
 from nova.engine import NEUTRAL_WORDS_BODY, act_message_send
@@ -353,11 +353,11 @@ def test_a_policy_owner_who_is_kept_out_is_told_of_it_only_where_the_organizatio
 # ------------------------------------------------------------------------------------------------ its own address, and what is done to it
 def in_a_private_space(y: Yard) -> dict[str, str]:
     """A folder and a document of a space that Jo is not in, as the folder and the document under the limit are."""
-    hub, who = y.hub, {"private": True, "people": ["sam", "rana", "amara"]}
+    hub = y.hub
     shed = space(hub, "The shed")
     top = ref(folder(hub, "rana", "Contracts of the shed", shed))
     out = {"folder": top, "draft": ref(doc(hub, "rana", "An overhaul of the shed", top, ("shed.docx", office("docx", "The shed")), change_summary="Written"))}
-    hub.update_record(M(hub, "rana"), ref(shed), who)
+    private(hub, shed, ["sam", "rana", "amara"])
     return out
 
 

@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 import pytest
 
 from chrome_helper import chrome_tab
-from conftest import M
+from conftest import M, private
 from dmstree import ref
 from nova import acting, approved, specifications
 from nova import permission_lines as lines
@@ -297,16 +297,17 @@ def test_whoever_makes_a_space_picks_one_in_force_by_its_name_and_the_space_says
     assert f'href="/records/{spec}"' in _get(h, "rana", f"/records/{shop}")
 
 
-def test_a_space_its_approver_may_not_see_is_counted_and_not_named(two):  # noqa: F811
+def test_a_private_space_its_approver_may_not_see_is_neither_counted_nor_named(two):  # noqa: F811
     h = two[0]
     spec = approve(h, draft(h))
     shop = space(h, "Hidden shop", spec)
-    h.update_record(M(h, "rana"), shop, {"private": True, "people": ["rana"]})
+    private(h, shop, ["rana"])
     h.move_record(M(h, "rana"), spec, approved.DRAFT)
     give(h, spec, "Quote", view=DESK)
     h.move_record(M(h, "rana"), spec, approved.REVIEW)
     for page in (_get(h, "amara", f"/records/{spec}"), _get(h, "amara", f"/records/{spec}/move?to={approved.IN_FORCE}")):
-        assert "1 space you may not open" in page and "Hidden shop" not in page and shop not in page
+        assert "No space uses it yet." in page and "you may not open" not in page and "Hidden shop" not in page and shop not in page
+    assert "It sets up 1 space." in _get(h, "rana", f"/records/{spec}")
 
 
 def test_an_upgrade_of_the_organization_takes_none_of_its_lists(two):  # noqa: F811

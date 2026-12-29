@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import item_for, make_doc, snapshot_hub
+from conftest import item_for, make_doc, private, snapshot_hub
 from nova import web_access
 from nova.hub import Invalid, member_ref
 
@@ -60,7 +60,7 @@ def spaces(h) -> str:
     """The private records space and the open one with one ordinary document in it: the open space's ref."""
     priya = h.member("priya")
     home = h.create_record(priya, "Space", {**h.space_defaults("Space"), "name": COMPANY})   # made first: a document with no place goes here
-    h.create_record(priya, "Space", {**h.space_defaults("Space"), "name": SECRET, "private": True, "reach_roles": [LEAD, MANAGER, MEMBER, AGENT]})
+    private(h, h.create_record(priya, "Space", {**h.space_defaults("Space"), "name": SECRET}), [], [LEAD, MANAGER, MEMBER, AGENT])
     make_doc(h, priya, {"title": HANDBOOK, "words": "How the team works: weekly planning, review before release.",
                         "keeper": "priya", "owned_by": {"reference": f"Space/{home['id']}"}})
     return f"Space/{home['id']}"

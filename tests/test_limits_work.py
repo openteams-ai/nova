@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import pytest
 
-from conftest import M, item_for, set_access
+from conftest import M, item_for, private, set_access
 from dmstree import MIME, doc, folder, in_force, link, open_run, pdf, ref, space
 from nova import clock
 from nova.hub import Denied, Invalid
@@ -110,7 +110,7 @@ def test_by_every_way_of_being_kept_out(work, how):
         assert held_by(h, at["deep item"]) == "jo"
         groups(h, "jo", *(set(h.member("jo")["roles"]) - {AUTHORS}))
     else:
-        board = ref(h.create_record(rana, "Space", {**h.space_defaults("Space"), "name": "The board", "private": True, "people": ["rana", "sam", "amara"]}))
+        board = ref(private(h, h.create_record(rana, "Space", {**h.space_defaults("Space"), "name": "The board"}), ["rana", "sam", "amara"]))
         if how == "moved to a private space":
             h.place(sam, at["level 1"], board, agreed=True)
         else:
