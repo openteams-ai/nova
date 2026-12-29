@@ -8,7 +8,7 @@ import pytest
 
 from conftest import M
 from dmstree import decide, doc, ref, space, status
-from nova import sources
+from nova import schema, sources
 from nova.web import outline
 from nova.web.server import App
 from test_advance import _chore, _go, _run, chores  # noqa: F401
@@ -173,3 +173,21 @@ def test_a_record_whose_work_ended_at_an_outcome_is_finished_by_what_the_outcome
     assert rec()["stage"] == "working" and hub.finished([rec()]) == set()
     hub.engine.decide(M(hub, "bo"), open_item(hub, job)["id"], "passed", "")
     assert rec()["stage"] == "working" and hub.finished([rec()]) == {job}
+
+
+# ------------------------------------------------------------------------------------------------- the home page's groups
+@pytest.mark.parametrize("tones", [{}, {"asked": "active", "making": "waiting", "checking": "attention", "made": "active"}],
+                         ids=["no colours", "colours that say the opposite"])
+def test_work_given_to_someone_is_in_progress_with_them_once_begun_and_until_it_is_finished(tones):
+    order = schema.parse(json.dumps({
+        "id": "Order", "scheme": "orders", "field": [{"name": "stage", "type": "choice", "choices": ["asked", "making", "checking", "made"]}],
+        "lifecycle": {"field": "stage", "initial": "asked", "terminal": ["made"], "tones": tones, "transition": [
+            {"from": ["asked"], "to": "making"}, {"from": ["making"], "to": "checking"}, {"from": ["checking"], "to": "made"}]}}))
+
+    class Page:
+        def _about_state(self, me, item, reach=None):
+            return (order, item["at"]) if item.get("at") else None
+    item = lambda at, **more: {"kind": "task", "status": "open", "assignee": "bo", "at": at, **more}  # noqa: E731
+    mine = lambda i: App._under_way_with(Page(), {"id": "bo"}, i)  # noqa: E731
+    assert {at: mine(item(at)) for at in order.states()} == {"asked": False, "making": True, "checking": True, "made": False}
+    assert mine(item("asked", claimed_by="bo")) and not mine(item("making", assignee="una")) and not mine(item(None))

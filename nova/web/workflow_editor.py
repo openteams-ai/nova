@@ -17,7 +17,7 @@ from .. import expr, remarks, states
 from ..bpmn import slug
 
 HEAD = ("id", "title", "record", "summary")
-DROP_FALSE = {"persons_only", "required"}  # false is what leaving them out says
+DROP_FALSE = {"persons_only", "required", "terminal"}  # false is what leaving them out says
 CONDITIONS = ("when", "until", "agent_criteria")
 
 
@@ -91,19 +91,21 @@ def from_lifecycle(rt, tone=lambda st: None) -> dict | None:
 
     A stage for each state, in its words; its moves are the ways out. A stage with a way out has one task, given to no one in
     particular, since a record leaves a stage by its work. Two things stay the type's, made by hand on the record's page as
-    before: a correction open from every state, and the way back out of a state that reads as over (reopening what is done):
-    such a stage is an end, marked so (``terminal``), as is each state the type says the work is finished in, and the work starts again where that move puts the record (the start's ``Walk it from``). A move
+    before: a correction open from every state, and the way back out of a state the type says the work is finished in
+    (reopening what is done): such a stage is marked so (``terminal``), and the work starts again where that move puts the record
+    (the start's ``Walk it from``). For a type that marks none, one that reads as over is offered as such a state: its author sees
+    the tick in the editor, and leaves it or takes it out. A move
     that says more than where it goes (``BY_HAND``), where the task has other ways to end, is made by its own dialog while
     the task is open (``moves``) and is a way out only then."""
     lc = rt.stages
     if not lc or rt.workflow:
         return None
     order, first, at = lc["states"], lc["initial"], f"record.{lc['field']} == "
-    reads = {st: tone(st) for st in order}
+    reads, marks = {st: tone(st) for st in order}, bool(set(lc["terminal"]) - set(lc["unmarked"]))
 
     def out(st: str) -> list[dict]:
         ways = [t for t in lc["transition"] if st in t["from"] and t["to"] != st and not t.get("abandon")]
-        over = st in lc["terminal"] or st != first and reads[st] in ("done", "ended") and all(
+        over = st in lc["terminal"] or not marks and st != first and reads[st] in ("done", "ended") and all(
             reads[t["to"]] == "ended" or order.index(t["to"]) < order.index(st) for t in ways)
         return [] if over else ways
     ways = {st: out(st) for st in order}
@@ -155,10 +157,10 @@ def source_of(form: dict) -> str:
 
 
 # the key of a step, state or edge a problem is about, when its words start with it or say it in other words
-_KEYS = states.KEYS["work"] | states.KEYS["automation"] | {"from"}
+_KEYS = states.KEYS["work"] | states.KEYS["automation"] | {"from", "terminal"}
 _SAYS = {"there is no skill": "skill", "there is no action": "action", "an automation names its action": "action",
          "a gate needs the meaning": "meaning", "a wait needs until": "until", "a diversion says when": "when", "the work on a state is": "kind",
-         "an id ": "id", "an edge's id": "id", "give every state its id": "id", "two ": "id", "field ": "fields"}
+         "nothing leads out of it": "terminal", "the work is finished there": "terminal", "an id ": "id", "an edge's id": "id", "give every state its id": "id", "two ": "id", "field ": "fields"}
 _NO_RECORD = ": state moves the run's record; the workflow is about none"
 
 

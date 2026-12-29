@@ -67,6 +67,7 @@ from ..integrations import gateway, tapas
 from ..authz import SCHEME_RELATIONS
 from ..owners import MAX_OWNER_DEPTH
 from ..hub import Denied, Duplicate, HubError, Invalid, NotFound, ProviderMissing, _and, member_ref
+from ..states import terminal_states
 from ..store import RUNS_NEWEST, Transient
 
 CHANGES_SHOWN = 6  # of a proposed workflow's changes, before the rest fold
@@ -2160,12 +2161,13 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
             return None
         rec = self.hub.records.read(*ref.split("/", 1))
         state = schema.first(rec, rt.lifecycle["path"]) if rec else None
-        return (rt, state) if state else None
+        return (self.hub.type_for(rt, rec), state) if state else None
 
     def _under_way_with(self, me, item, reach=None) -> bool:
         """Whether a piece of work is "in progress with" ``me``: they took it, or it is theirs (given to them, not yet
-        taken) and the record it is about already reads as under way (its state's tone). A task is the record's step:
-        a person given the work on a story that is in progress is working on that story, taken or not."""
+        taken) and the work on the record it is about has begun and isn't finished (``RecordType.progress``, whatever its state's
+        colour). A task is the record's step: a person given the work on a story that is in progress is working on that story,
+        taken or not."""
         if item["kind"] in ("notice", "hold"):
             return False
         if item.get("claimed_by") == me["id"]:
@@ -2173,7 +2175,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         if holder(item)["member"] != me["id"]:
             return False
         about = self._about_state(me, item, reach)
-        return about is not None and self._state_tone(about[1], about[0]) == "inprogress"
+        return about is not None and about[0].progress(about[1]) == "doing"
 
     def _item_status(self, me, item, reach=None) -> str:
         """The Status of a row of work: the state of the record it is about (the lifecycle's own words and tone, as the
@@ -4432,19 +4434,21 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                     f'{" <span class=wf-mark>taken</span>" if took else ""}</div>{cond}'
                     + (f'<ul class="wf-do">{"".join(dos)}</ul>' if dos else "") + "</li>")
 
-        edges = {x["id"]: x for x in shape["edges"]}
+        edges, finished = {x["id"]: x for x in shape["edges"]}, set(terminal_states(shape))
         out = [f'<div class="wf-state wf-entry"><div class="wf-state-head"><span class="muted">Enters</span></div>'
                f'<ul class="wf-edges">{edge_block(shape["start"])}</ul></div>']
         for st in shape["states"]:
             work = "".join(step_line(w) for w in st["work"])
             if st.get("automated"):
                 how = "Automated: it moves on by itself, by the first way out whose condition holds"
+            elif st["id"] in finished:
+                how = "The work is finished here"
             elif len(st["out"]) > 1:
                 how = "The person who does the work chooses the way out"
             elif st["out"]:
                 how = "Once the work is done it moves on" if st["work"] else ""
             else:
-                how = "It ends here"
+                how = "Nothing leads out of it"
             ways = "".join(edge_block(edges[x], st.get("automated")) for x in st["out"])
             mark = ('<span class="wf-mark now">it is here</span>' if st["id"] == marks.get("current") else
                     '<span class="wf-mark">been here</span>' if st["id"] in (marks.get("visited") or ()) else "")
@@ -4976,15 +4980,14 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                       lambda t: f"/define/types/{t}" if t and self.hub.may_read(me, t) else None)
 
     def _draft_ends(self, source: str) -> list[str]:
-        """The words of the states of a workflow's text, as it is edited, that no edge leaves: nothing starts work there again
-        (``states.no_edge_leaves``; none while it cannot be read)."""
-        from ..states import no_edge_leaves
+        """The words of the states of a workflow's text, as it is edited, in which the work on a record is finished
+        (``states.terminal_states``; none while it cannot be read)."""
         try:
             shape = wfmod.parse(source).shape or {}
         except Exception:  # noqa: BLE001 - its problems are said by the check, not here
             return []
         named = {st["id"]: st.get("label") or st["id"] for st in shape.get("states") or []}
-        return [named[i] for i in no_edge_leaves(shape)]
+        return [named[i] for i in terminal_states(shape)]
 
     def _draft_agent_work(self, source: str) -> list[str]:
         """``_agent_work`` of a workflow's text as it is edited (none while it cannot be read)."""

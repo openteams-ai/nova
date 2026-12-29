@@ -838,8 +838,8 @@ its `email` field is narrowed here: write only what changes):
 - **What a field holds**: a list is of words or of people (people and groups, picked by name on the record); a person, a link
   or a choice **may hold several**; and a link may point at **This type** before the type exists.
 - The builder also holds what a process needs, without going to **Text**: the field that names who has a record, when it has
-  one, and the date it is due (**Who has it**, docs/overlays.md "Who has a record"); a lifecycle's locked states, the states in which the work on a record is finished (**Finished in**, `lifecycle.terminal`: every state no move leaves is ticked) and, shown as final,
-  its end states (a state no move leaves); a
+  one, and the date it is due (**Who has it**, docs/overlays.md "Who has a record"); a lifecycle's locked states, the states in which the work on a record is finished (**Finished in**, `lifecycle.terminal`: every state no move leaves is ticked; the list of states says "(finished)" beside
+  each, those its workflow marks too, and names one no move leaves that isn't ticked; a type under another ticks what it adds); a
   field's decimal places and unit, whether it names a record (`identifier`), what a new record's form starts it with
   (`default`: today for a date, "me" for a member, yes or no for a yes-or-no field, one of its choices for a choice
   field, though never for the lifecycle's state field), a table's columns and fewest and most rows; the type's `unique`

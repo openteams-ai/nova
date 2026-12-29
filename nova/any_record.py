@@ -15,7 +15,8 @@ so this one reads what every record has, by the names advanced search has for th
   workflow's words. ``place``: the record it is kept in. ``updated``: when it last changed. These are its columns.
 - A condition reads ``type`` (a type takes in those under it), ``state`` (by its name or its words), ``place``, ``key`` and
   ``updated`` (a day is the whole of that day, in the organization's time zone). ``place ==`` is what is kept in that very place, ``place under`` what is kept
-  anywhere below it too; a place is named by its key, its title or its address, or it is ``of``, the record the view is of. A list is ordered by ``type``, ``key`` or ``updated``, else newest first.
+  anywhere below it too; a place is named by its key, its title or its address, or it is ``of``, the record the view is of.
+  ``record is open`` and ``record is finished`` ask whether the work on it is finished, by its own type's marks (``nova/finished.py``). A list is ordered by ``type``, ``key`` or ``updated``, else newest first.
 
 It is an advanced search: the condition becomes that search's (``query.compile``) and the database finds, orders and counts
 the records, so a long list costs what one page of it does. Each is found and shown as its own page shows it to the viewer,
@@ -31,6 +32,7 @@ from datetime import datetime, timedelta, timezone
 from functools import partial
 
 from . import clock, expr, query, schema
+from .finished import Finished
 from .views_query import NoPlace, named_refs, places_of, under_problem
 
 DAY = re.compile(r"\d{4}-\d\d-\d\d(T.*)?")
@@ -147,6 +149,8 @@ def asked(n, fixed: dict, places):
         return ("not", _empty(_field(n[1])))
     if op != "cmp":
         raise ValueError(f"a condition compares one of {_names('ops')} with a value")
+    if expr.of_work(n):
+        return ("work", n[3][1])
     sym, a, b = n[1:]
     f = _field(a)
     if any(p.partition(".")[0] in ("record", "row") for p in _paths(b)):
@@ -247,11 +251,13 @@ def _paths(n) -> list[str]:
 
 class _Condition(query._Compiler):
     """A widget's condition for one viewer. A view is written once for everyone, so a type or a state the viewer doesn't read is
-    no mistake of theirs, as it is in a search they typed: it finds nothing, and isn't said. ``("kept", names)``: the record names one
+    no mistake of theirs, as it is in a search they typed: it finds nothing, and isn't said. ``("work", "open")``: the work on it
+    isn't finished; ``("kept", names)``: the record names one
     of them as the place it is kept in (None: it names none); ``("column", "done")``: it is in that column of a board."""
 
     def __init__(self, hub, member, q, kinds=()):
         super().__init__(hub, member, q)
+        self.kinds = kinds
         self.stages: dict[tuple, list] = {}   # the types whose states are to do, and done, alike
         self.kinds = list(kinds)
         for t in kinds:
@@ -275,7 +281,15 @@ class _Condition(query._Compiler):
         return {"$let": {"vars": {"st": {"$ifNull": [self.exprs["state"], None]}}, "in": {"$switch": {"branches": branches, "default": None}}}} \
             if branches else None
 
+    def _work(self):
+        """Whether the work on each record is finished (``finished.Finished``), by the marks of its own type."""
+        mask = "$subject", "$_id"
+        return Finished(self.hub, self.member, self.kinds).expression(lambda v, rt, path: self.columns(rt).pipe.masked(v, rt, path, *mask))
+
     def rewrite(self, n):
+        if n[0] == "work":
+            self.exprs[expr.WORK] = self._work()
+            return ("cmp", "==", ("path", f"record.{expr.WORK}"), ("lit", n[1]))
         if n[0] == "column":
             self.exprs["$column"] = self._column()
             return ("cmp", "==", ("path", "record.$column"), ("lit", n[1]))

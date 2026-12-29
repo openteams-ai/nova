@@ -52,6 +52,7 @@ from decimal import Decimal
 from bson.decimal128 import Decimal128
 
 from . import decimals, expr, schema, views_access
+from .finished import Finished
 
 BUCKETS = ("day", "week", "month", "quarter", "year")
 MEASURES = ("sum", "avg", "min", "max")
@@ -979,6 +980,10 @@ class Pipeline:
         return {"$let": {"vars": {"m": v}, "in": {"$cond": [ok("$$m"), "$$m", None]}}}
 
     def where_col(self, path: str):
+        if path == expr.WORK and path not in self.where_cols:   # whether the work on it is finished: each kind by its own marks
+            kin = self.hub.readable_family(self.member, self.rt.id)
+            self.where_cols[path] = (f"w{len(self.where_cols)}", Finished(self.hub, self.member, kin).expression(
+                lambda v, rt, at: self.masked(v, self.rt, at, "$subject", "$_id")))
         if path not in self.where_cols:
             v = self.masked(_walk("$data", path, index=False), self.rt, path, "$subject", "$_id")
             if self._is_reference(path):  # the record it names, written plainly or with its display, as Python reads it

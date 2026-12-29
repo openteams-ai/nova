@@ -2837,6 +2837,9 @@ advanced search uses:
 | `key` | its key | `==`, `!=`, `in` | yes | shown before the name |
 | `updated` | when it last changed | `==`, `!=`, `<`, `<=`, `>`, `>=`; a day is the whole of that day in the organization's time zone | yes | yes |
 
+Whether the work on a record is finished is asked with `record is open` and `record is finished`
+([Open and finished](#open-and-finished)).
+
 With no `columns` it shows the name, the type and the status. Each row is read by its own type and opens its own record.
 A list with no `type` column says the type beside the name. Any other field, and what reads one (`via`, `measure`, `rows`,
 `order`, `sections`, `edit`, `group_by`, `lanes`), is refused when the view is saved: name the type for those.
@@ -3050,6 +3053,34 @@ as before.
 Since core 1.6 a count or chart over a type's own parent field covers every level; before, only the first. A view written
 before, on a type such as a document, shows different figures once the core is upgraded, before
 any module upgrade is approved.
+
+### Open and finished
+
+In the condition of a widget of records, and in a board's quick filters, a record may be asked whether the work on it is finished
+(core contract 1.168), whatever the states of its type are called:
+
+| Condition | The records |
+|---|---|
+| `record is open` | whose work is not finished yet |
+| `record is finished` | in a state their type or their workflow marks as finished (`terminal`, "Where the work is finished" above) |
+
+```json
+{
+  "widget": [
+    {
+      "kind": "table",
+      "title": "Still to finish, of any type",
+      "type": "Record",
+      "where": "record is open and record.updated <= today - 30d"
+    }
+  ]
+}
+```
+
+A record is asked by its own workflow. A released document is finished, and open again while it is revised, except to a reader who
+is not shown the draft. A record whose type has no states is neither, and so is one whose status is withheld from the reader. What
+was put aside is in no list, as before. The view editor offers it as **The work on it**. A type whose records go through no
+states, a history chart, a list's `sections` and a timeline's `progress` are refused it, in words.
 
 ### Anywhere under a place
 
