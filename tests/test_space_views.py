@@ -57,12 +57,13 @@ def test_it_lists_what_is_kept_in_its_space_at_any_depth_and_nothing_else(spaces
 
 @pytest.mark.parametrize("doc, why", [
     ({"widget": [{"kind": "table", "source": "items", "title": "Work"}]}, "widget Work: a view of a space lists the records kept in it"),
-    ({"widget": [{**TABLE, "title": "Spaces", "type": "DocumentSpace", "columns": []}]}, "widget Spaces: a Document space is kept in no space"),
+    ({"widget": [{**TABLE, "title": "Spaces", "type": "SPACE", "columns": []}]}, "space is kept in no space"),
     ({"roles": ["document-author"]}, "they are for no groups of their own"),
     ({"of": "Customer", "widget": [{"kind": "links", "title": "Go to", "links": [{"label": "Documents", "href": "/records/Document"}]}]},
      "not on every record of a type")])
 def test_what_a_view_of_a_space_can_t_hold_is_said(spaces, doc, why):  # noqa: F811
     h, manual, _ = spaces
+    doc = json.loads(json.dumps(doc).replace("SPACE", manual.split("/")[0]))
     with pytest.raises(Invalid) as no:
         save(h, "rana", manual, **doc)
     assert why in " ".join(no.value.problems) and h.view("more") is None
@@ -105,7 +106,7 @@ def test_a_reader_has_no_way_to_make_or_change_one(spaces):  # noqa: F811
 
 def test_a_space_that_is_closed_to_someone_answers_them_as_one_that_is_not_there(spaces):  # noqa: F811
     h, _, hidden = spaces
-    app, none, said = App(h, dev=True), "DocumentSpace/none", []
+    app, none, said = App(h, dev=True), f"{hidden.split('/')[0]}/none", []
     for space in (hidden, none):
         asked = {"source": json.dumps({"id": "mine", "title": "Mine", "widget": [TABLE]}), "space": space}
         said.append([(code, body.replace(space, "").replace(urllib.parse.quote(space, safe=""), "")) for code, body in (
@@ -148,8 +149,8 @@ def test_a_copy_in_another_space_is_of_that_space(spaces):  # noqa: F811
 def test_a_deleted_space_takes_its_views_out_of_sight_and_brings_them_back(spaces):  # noqa: F811
     h, manual, _ = spaces
     rana, app = M(h, "rana"), App(h, dev=True)
-    space = h.create_record(rana, "DocumentSpace", {"name": "For now"})
-    ref = f"DocumentSpace/{space['id']}"
+    kind = manual.split("/")[0]
+    ref = f"{kind}/{h.create_record(rana, kind, {'name': 'For now'})['id']}"
     save(h, "rana", ref)
     h.delete_record(rana, ref, "No longer needed")
     assert "view-more" not in space_page(app, ref, "rana") and "Change this view" not in space_page(app, ref, "rana")
@@ -160,12 +161,12 @@ def test_a_deleted_space_takes_its_views_out_of_sight_and_brings_them_back(space
 # ------------------------------------------------------------------ in no list and no total of what the space holds
 def test_a_space_s_views_are_not_among_what_it_holds(spaces):  # noqa: F811
     h, manual, _ = spaces
-    rana, app = M(h, "rana"), App(h, dev=True)
-    space, count = h.records.read(*manual.split("/", 1)), lambda: app._links_count(rana, h.record_type("DocumentSpace"), space, manual)
-    before = count(), h.outline(rana, "DocumentSpace")
+    rana, app, kind = M(h, "rana"), App(h, dev=True), manual.split("/")[0]
+    space, count = h.records.read(*manual.split("/", 1)), lambda: app._links_count(rana, h.record_type(kind), space, manual)
+    before = count(), h.outline(rana, kind)
     save(h, "rana", manual)
-    assert (count(), h.outline(rana, "DocumentSpace")) == before and not [x for x in h.linked(rana, manual) if x["ref"].startswith("View/")]
-    assert "View" not in h.outline_kinds("DocumentSpace")
+    assert (count(), h.outline(rana, kind)) == before and not [x for x in h.linked(rana, manual) if x["ref"].startswith("View/")]
+    assert "View" not in h.outline_kinds(kind)
     said = page(app, "/define/views", "liam")
     assert "In spaces" in said and "Documents of Manual" in said and "Hidden" not in said
 
@@ -173,12 +174,13 @@ def test_a_space_s_views_are_not_among_what_it_holds(spaces):  # noqa: F811
 # ------------------------------------------------------------------ a search in a widget, for each who opens it
 def test_a_search_in_a_view_says_nothing_of_a_type_its_reader_may_not_read(spaces, monkeypatch):  # noqa: F811
     from nova import any_record, views_access
-    h, _, _ = spaces
+    h, manual, _ = spaces
+    kind = manual.split("/")[0]
     rana, may = M(h, "rana"), h.may_read
     w = {"kind": "table", "source": "records", "type": schema.ROOT, "limit": 5, "columns": []}
     found = lambda q: any_record.found(h, rana, {**w, "query": q}, None, views_access.seen_by(h, rana, w), limit=5)[1:]  # noqa: E731
-    both, one = 'type in (Document, DocumentSpace) ORDER BY updated', 'type = Document AND status != released ORDER BY number'
-    docs, held = (len(h.search_records(rana, t, limit=None)) for t in ("Document", "DocumentSpace"))
+    both, one = f'type in (Document, {kind}) ORDER BY updated', 'type = Document AND status != released ORDER BY number'
+    docs, held = (len(h.search_records(rana, t, limit=None)) for t in ("Document", kind))
     assert found(one) == (2, None) and found(both) == (docs + held, None) and docs > 1 and held > 1
     monkeypatch.setattr(h, "may_read", lambda m, t: t != "Document" and may(m, t))
     assert found(one) == (0, None) and found(both) == (held, None)
@@ -240,7 +242,7 @@ def test_a_person_s_chat_makes_one_as_that_person_may(spaces):  # noqa: F811
         mcp_setup.run(h, M(h, "liam"), "setup_propose", {**asked, "id": "chat-2", "text": asked["text"].replace('"chat"', '"chat-2"')}, None)
     assert h.view("chat-2") is None
     said, new = [], {**asked, "id": "chat-3", "text": asked["text"].replace('"chat"', '"chat-3"')}
-    for space in (hidden, "DocumentSpace/none"):   # one they may not open answers as one that isn't there
+    for space in (hidden, f"{hidden.split('/')[0]}/none"):   # one they may not open answers as one that isn't there
         with pytest.raises(NotFound) as no:
             mcp_setup.run(h, M(h, "liam"), "setup_check", {**new, "space": space}, None)
         said.append(str(no.value).replace(space, ""))

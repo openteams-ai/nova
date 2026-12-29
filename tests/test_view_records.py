@@ -355,8 +355,8 @@ def spaces(request, monkeypatch):
     """Document control, with an open space, a private one of Rana's, and a view in each."""
     h = request.getfixturevalue("workshop")
     dms_org(h)
-    rana = M(h, "rana")
-    refs = {name: f"DocumentSpace/{h.create_record(rana, 'DocumentSpace', {'name': name, **more})['id']}" for name, more in (
+    rana, [kind] = M(h, "rana"), h.space_types()
+    refs = {name: f"{kind}/{h.create_record(rana, kind, {'name': name, **more})['id']}" for name, more in (
         ("Manual", {}), ("Hidden plans", {"private": True, "people": ["rana"]}))}
     for i, (name, ref) in enumerate(refs.items()):
         make_doc(h, rana, {"title": f"In {name}", "owned_by": {"reference": ref}})
@@ -389,7 +389,7 @@ def test_a_view_of_a_space_is_seen_by_whoever_may_open_it_and_answers_the_others
 def test_it_is_changed_by_whoever_may_edit_the_space_and_by_nobody_else(spaces):
     h, manual, _ = spaces
     liam, rana = M(h, "liam"), M(h, "rana")
-    assert h.may_read(liam, "DocumentSpace") and not h.may_write(liam, "DocumentSpace")
+    assert h.may_read(liam, manual.split("/")[0]) and not h.may_write(liam, manual.split("/")[0])
     words = "a view of a space is made and changed by those who may edit the space"
     for act in (lambda: h.save_view(liam, json.dumps({"id": "mine", "title": "Mine", "widget": WIDGETS[:0] + [
                     {"kind": "count", "title": "n", "type": "Document"}]}), space=manual),
