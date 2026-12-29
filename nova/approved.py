@@ -88,9 +88,10 @@ def put(hub, tid: str, rid: str, data: dict) -> str:
     ref = f"{tid}/{rid}"
     if hub.records.read(tid, rid) is not None:
         return ref
-    rt = hub.record_type(tid)
+    rt, nobody = hub.record_type(tid), {"id": None}   # with whoever answers for the organization, from the start
     with hub.db:
-        rec = hub.records.create(tid, {"id": rid, **data, STATUS: IN_FORCE})
+        rec = hub.records.create(tid, {"id": rid, **data, STATUS: IN_FORCE}, **hub._with_first(rt, data, nobody, None, None),
+                                 **hub._with_reporter(rt, data, nobody, None, None))
         hub._write_version(rt, rec, HUB, None)
         hub.track.append(HUB, "record.created", ref, data={"summary": hub.title_for_the_record(rec), PUT: hub._record_digest(rec),
                                                            **({"key": rec["meta"]["key"]} if (rec.get("meta") or {}).get("key") else {})})

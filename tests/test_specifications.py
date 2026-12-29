@@ -146,6 +146,7 @@ def test_nova_brings_a_standard_one_of_each_kind_once(hub):
     kept = {k: hub.records.read(k, "standard") for k in specifications.KINDS}
     assert {r["name"] for r in kept.values()} == {"Standard"} and all(says(hub, f"{k}/standard") for k in kept)
     assert says(hub, f"{RECORDS}/standard")["offers"] == "every"
+    assert {(r["meta"]["assignee"], r["meta"]["reporter"]) for r in kept.values()} == {("rana", "rana")}   # somebody has each from the start
     seq = hub.db.events.max("seq")
     hub.keep_groups()
     assert hub.db.events.max("seq") == seq
