@@ -111,6 +111,26 @@ def test_what_is_no_part_of_it_is_named(waits, mods, capsys, monkeypatch):  # no
     assert "no part of it: the version of the anchor module that waits is older than the one in force" in said
 
 
+def test_what_a_new_version_builds_on_is_installed_first(waits, mods, capsys):  # noqa: F811
+    state, hub, refs = waits
+    _pump(mods, mid="mooring", label="Mooring")
+    _pump(mods, "2", mid="anchor", label="Anchor", requires=["pump>=2", "mooring"])
+    reviewed(hub)
+    cli.main(["--state", str(state), "upgrade"])
+    said = capsys.readouterr().out
+    assert "First: what waits builds on mooring, which is not installed" in said and "nova module install --as <the other> mooring" in said
+    page = _get(hub, "kai", "/modules")
+    assert "What waits builds on mooring, which is not installed" in page and "Upgrade all of it" not in page
+    before, ran = everything(hub), runs(hub)
+    with pytest.raises(Invalid, match="what waits builds on mooring, which is not installed"):
+        hub.upgrade_all_that_waits(M(hub, "kai"))
+    assert everything(hub) == before and runs(hub) == ran
+    _put_in(hub, "mooring")
+    assert hub.what_waits()["first"] == [] and "Upgrade all of it" in _get(hub, "kai", "/modules")
+    hub.upgrade_all_that_waits(M(hub, "kai"))
+    in_force(hub, refs)
+
+
 def test_the_command_line(waits, capsys):
     state, hub, refs = waits
     reviewed(hub)

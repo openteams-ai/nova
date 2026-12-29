@@ -1525,7 +1525,9 @@ nova upgrade --as dr-amara                  # all of it in force together, or no
 `nova upgrade` takes the modules (each after those it builds on), then the overlay with its connectors, in one step. Each part is
 reviewed as when it is upgraded by itself, and one that is not reviewed yet holds all of them up: the command names it. The same is on
 the Modules page, under **Waiting to be put into force**. A module that is added and not installed is no part of it, nor is an older
-version, and both are named.
+version, and both are named. When a new version builds on a module that is not installed here, that one is installed by itself first
+(`nova module review`, then `nova module install` by another policy owner): the command and the page name it, and nothing is upgraded
+until it is.
 
 The version's definitions, new and changed, come into force with the upgrade: the review of the version is their approval, so
 whoever reviews it reads what each changed one changes (`nova module plan`, the module's page, `nova overlay status`), in words:

@@ -5954,7 +5954,10 @@ class RecordPages:
                            "nobody yet: on its page" if module else "nobody yet: nova overlay review") + "</td></tr>")
         missing = hub.not_reviewed(me, parts)
         hidden = f'<input type="hidden" name="digest" value="{waits["seen"]}">'
-        if not missing:
+        if first := waits["first"]:
+            words = hub.said_first(first)
+            act = f'<p>{e(words[0].upper() + words[1:])}: ' + ", ".join(f'<a href="/modules/{e(m)}">{e(m)}</a>' for m in first) + ".</p>"
+        elif not missing:
             many = len(parts) > 1
             act = (f'<form method="post" action="/modules/upgrade" class="inline">{hidden}<button class="primary" data-confirm="Upgrade '
                    f'{f"all {len(parts)}? You sign each of them in" if many else e(parts[0]["what"]) + "? You sign it in"}.">'

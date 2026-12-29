@@ -57,7 +57,8 @@ class UpgradesMixin:
     def what_waits(self) -> dict:
         """The versions there are to put into force in place of those that are: ``{"parts": [{"kind": "module" | "overlay" | "connector",
         "id", "what", "version", "have", "digest", "reviewed_by"}], "left": [why something that is there too is no part of it],
-        "seen": what stands for these very versions}``. The modules come first, each after those it builds on, for the overlay may
+        "first": [the modules these build on that are not installed: they are installed by themselves before], "seen": what stands for
+        these very versions}``. The modules come first, each after those it builds on, for the overlay may
         need them."""
         from .hub import HubError
         modules, left = {}, []
@@ -89,7 +90,17 @@ class UpgradesMixin:
                 parts.append({"kind": "connector", "id": c["id"], "what": f"the {c['id']} connector", "version": str(c["version"]),
                               "have": c.get("in_force_version"), "digest": c["digest"], "reviewed_by": c["reviewed_by"]})
         seen = hashlib.sha256("\n".join(f"{x['kind']} {x['id']} {x['digest']}" for x in parts).encode()).hexdigest()
-        return {"parts": parts, "left": left, "seen": seen}
+        here = self.installed_modules()
+        first = sorted({r for m in modules.values() for r in m.requires if r not in here})
+        return {"parts": parts, "left": left, "first": first, "seen": seen}
+
+    @staticmethod
+    def said_first(first: list[str]) -> str:
+        """``what_waits``' ``first``, in words, or "" when there is none."""
+        if not first:
+            return ""
+        return (f"what waits builds on {', '.join(first)}, which {'is' if len(first) == 1 else 'are'} not installed: one policy owner "
+                f"reviews {'it' if len(first) == 1 else 'them'} and another installs {'it' if len(first) == 1 else 'them'} first")
 
     def not_reviewed(self, actor: dict, parts: list[dict], alone: str = "") -> list[str]:
         """Which of these ``actor`` may not put into force yet, in words: nobody else has reviewed them (``_review_alone``)."""
@@ -110,6 +121,8 @@ class UpgradesMixin:
             raise Invalid("; ".join(["there is nothing to upgrade", *waits["left"]]))
         if seen and seen != waits["seen"]:
             raise Invalid("what waits has changed since you opened the page: read it again before you sign")
+        if waits["first"]:
+            raise Invalid(self.said_first(waits["first"]))
         if missing := self.not_reviewed(actor, waits["parts"], alone):
             raise Denied(f"all of it is upgraded together, and another policy owner has not reviewed {'; '.join(missing)}")
         modules = [self.upgrade_module(actor, x["id"], alone) for x in waits["parts"] if x["kind"] == "module"

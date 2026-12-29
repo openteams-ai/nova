@@ -1285,6 +1285,9 @@ def cmd_upgrade(args):
                 _say_other_publisher(hub, x["id"])
         for why in waits["left"]:
             print(f"no part of it: {why}")
+        if waits["first"]:
+            print(f"First: {hub.said_first(waits['first'])} (nova module review --as <one> {waits['first'][0]}, then nova module install "
+                  f"--as <the other> {waits['first'][0]}).")
         print("A policy owner puts all of it into force together with `nova upgrade --as <them>`, once another has reviewed each."
               if waits["parts"] else "There is nothing to upgrade.")
         return
