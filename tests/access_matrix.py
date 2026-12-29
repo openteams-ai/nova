@@ -35,7 +35,8 @@ def matrix(hub) -> dict[str, list[str]]:
         people.append({"id": pid, "kind": "person", "status": "active", "roles": sorted({gid} - {"everyone"})})
     out: dict[str, list[str]] = {}
     for m in people:
-        out[m["id"]] = sorted(f"{name}:{action}" for name, target, action in targets if hub.allowed(m, action, target))
+        with hub.db.reads_once(), hub.definitions_read_once():   # each member's questions in one request, as a page asks them: what it reads is read once
+            out[m["id"]] = sorted(f"{name}:{action}" for name, target, action in targets if hub.allowed(m, action, target))
     return out
 
 

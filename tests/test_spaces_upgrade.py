@@ -1,6 +1,7 @@
 """An organization from before spaces were a module's of their own (#555) takes the versions that make them one: its document spaces are
 spaces where they are, everyone sees and may do what they did, and its work goes on (``old_spaces``: what it was made with)."""
 
+import contextlib
 import json
 import re
 
@@ -70,16 +71,24 @@ def standard(h) -> bool:
                for k, v in zip(specifications.KINDS, STANDARD))
 
 
+@contextlib.contextmanager
+def one_page(h):
+    """What one page asks, for one member: what it reads, it reads once (``nova/web/server.py`` answers each request so)."""
+    with h.db.reads_once(), h.definitions_read_once():
+        yield
+
+
 def seen(h, spaces: str) -> str:
     """What each member sees of what document control keeps, and what a list and the tree of the spaces give them, as text."""
     out = {}
     for m in h.members():
-        for t in (spaces, *KINDS):
-            try:
-                out[f"{m['id']} {t}"] = [{k: v for k, v in r.items() if k != "meta"} for r in h.search_records(m, t, limit=None)]
-            except Denied as no:
-                out[f"{m['id']} {t}"] = str(no)
-        out[f"{m['id']} outline"] = h.outline(m, spaces)
+        with one_page(h):
+            for t in (spaces, *KINDS):
+                try:
+                    out[f"{m['id']} {t}"] = [{k: v for k, v in r.items() if k != "meta"} for r in h.search_records(m, t, limit=None)]
+                except Denied as no:
+                    out[f"{m['id']} {t}"] = str(no)
+            out[f"{m['id']} outline"] = h.outline(m, spaces)
     return json.dumps(as_was(out), default=str)
 
 
@@ -179,13 +188,14 @@ def drawn(h, kind: str) -> dict:
     """What each member has of each picture: what it lists for them, what draws it, and why nothing does."""
     out = {}
     for m in h.members():
-        for r in h.db.records.find({"type": kind}):
-            try:
-                look = pictures.look(h, m, h.record_type(kind), h.read_record(m, r["_id"]))
-                got = [[a.problem, a.rows, a.refs] for a in look.answers], look.code and (look.code.version, look.code.approved), look.why
-            except Denied:
-                got = "not theirs to open"
-            out[f"{m['id']}: {r['data']['title']}"] = got
+        with one_page(h):
+            for r in h.db.records.find({"type": kind}):
+                try:
+                    look = pictures.look(h, m, h.record_type(kind), h.read_record(m, r["_id"]))
+                    got = [[a.problem, a.rows, a.refs] for a in look.answers], look.code and (look.code.version, look.code.approved), look.why
+                except Denied:
+                    got = "not theirs to open"
+                out[f"{m['id']}: {r['data']['title']}"] = got
     return json.loads(json.dumps(out, default=str))
 
 
