@@ -1,5 +1,5 @@
-"""Words on the page (re-walk 4, round 4): a type's label keeps its acronym's capitals in a refusal; the sidebar leaves out
-a view whose records the person's access never reads; the empty file card names where Attach is; a state in running text is
+"""Words on the page (re-walk 4, round 4): a type's label keeps its acronym's capitals in a refusal; the left panel leaves
+out a type whose records the person's access never reads; the empty file card names where Attach is; a state in running text is
 lower case; a revision's card says what changed once."""
 import re
 
@@ -11,6 +11,7 @@ from dmstree import doc, pdf, read, ref, space
 from nova.hub import Denied
 from test_check_together import in_force
 from test_dms_revision import _released_then_revised
+from test_list_in_a_space import ask
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
@@ -37,23 +38,31 @@ def test_a_refusal_keeps_the_capitals_of_a_type_label_that_is_an_acronym(hub, mo
     assert hub._label_of("Client") == "client"           # a plain label is lower case in a sentence, as before
 
 
-# ----------------------------------------------------------------------------------------------- 2: sidebar by access
-def test_the_sidebar_leaves_out_a_view_of_records_the_person_can_never_read_and_keeps_one_they_may(hub):
-    """Undo: drop ``unreadable`` from ``App._sidebar_views``."""
+# ----------------------------------------------------------------------------------------------- 2: the left panel by access
+def _kinds(hub, who: str) -> set[str]:
+    """The types a person's left panel lists as in no space, and the same when the line is opened on a page."""
+    listed, (code, part) = set(hub.panel_elsewhere(M(hub, who))), ask(hub, who, "/panel/in?node=-")
+    drawn = set(re.findall(r'<a class="ot-name ot-line" href="/records/(\w+)"', part)) if code == 200 else set()
+    assert "Plain" in listed or "Plain" not in drawn and "Plain" not in part
+    assert ("Plain" in listed) is ("Plain" in drawn)
+    return listed
+
+
+def test_the_left_panel_leaves_out_a_type_the_person_can_never_read_and_keeps_one_they_may(hub):
+    """Undo: ``self.may_read(member, t)`` in ``Hub.panel_elsewhere``."""
     reach._world(hub)
-    app = _app(hub)
     rana, liam = M(hub, "rana"), M(hub, "liam")           # rana holds no role that reads the type's data class; liam does
     assert not hub.may_read(rana, "Plain") and hub.may_read(liam, "Plain")
-    assert "base-plain-list" in {v.id for v in hub.views_for(rana)}          # it is in the sidebar's list before the cut
-    assert "base-plain-list" not in {v.id for v in app._sidebar_views(rana)}
-    assert "base-plain-list" in {v.id for v in app._sidebar_views(liam)}
+    assert "Plain" not in _kinds(hub, "rana") and "Plain" in _kinds(hub, "liam")
+    names = lambda who: "Open to all" in ask(hub, who, "/views/base-plain-list")[1]   # noqa: E731  (the list of them, by its address, as before)
+    assert names("liam") and not names("rana")
 
 
-def test_a_view_stays_for_someone_who_may_read_its_type_though_it_has_no_records_yet(hub):
-    """Not by whether it is empty today: nobody made a Plain record here, and liam still sees its list."""
+def test_a_type_stays_for_someone_who_may_read_it_though_it_has_no_records_yet(hub):
+    """Not by whether it is empty today: nobody made a Plain record here, and liam still has its line."""
     for src in reach.TYPES:
         reach._in_force(hub, src)
-    assert "base-plain-list" in {v.id for v in _app(hub)._sidebar_views(M(hub, "liam"))}
+    assert "Plain" in _kinds(hub, "liam") and "Plain" not in _kinds(hub, "rana")
 
 
 # ----------------------------------------------------------------------------------------------- 3: the file card

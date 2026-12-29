@@ -1,5 +1,5 @@
 """Phase 8, navigation and errors: breadcrumbs follow where a record is kept, the top bar searches people, records and work
-with suggestions drawn by the server, the sidebar is grouped, a template's skeletons stay out of the Documents list, every
+with suggestions drawn by the server, the first column is Your work and the spaces, a template's skeletons stay out of the Documents list, every
 refusal and every missing page is one page style with a way back to where the person was, a refused move is a 4xx, the
 dev sign-in picker leaves agents out, and the member pages and empty lists say what to do. Everything is invented."""
 import re
@@ -9,6 +9,7 @@ import pytest
 from conftest import tree_org
 from dmstree import doc, folder, proposal_template, ref, space
 from nova.web.server import App
+from panel_yard import entries, marked, spaces_in
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
@@ -83,15 +84,14 @@ def test_the_suggestions_are_links_the_server_draws_and_wait_for_two_letters(dms
     assert "function searchSuggest" in assets.JS and "/search/suggest?q=" in assets.JS
 
 
-def test_the_sidebar_is_grouped_work_first(dms):
+def test_the_first_column_is_your_work_and_then_the_spaces(dms):
     h = dms
-    app = App(h, dev=False)
-    code, page = _get(app, h, "sam", "/")
+    where = ref(space(h, "Quality"))
+    code, page = _get(App(h, dev=False), h, "sam", f"/records/{where}")
+    assert code == 200 and entries(page) == ["Your work"] and spaces_in(page)[0] == "Setup" and "Quality" in spaces_in(page)
+    assert marked(page) == [f"/records/{where}"]
     side = page.split('<aside class="side"', 1)[1].split("</aside>", 1)[0]
-    assert side.index('>Work</div>') < side.index("Your work")
-    if '>Organization</div>' in side:   # a heading only when it has links under it
-        assert side.index("Your work") < side.index('>Organization</div>')
-        assert '<a class="nav' in side.split('>Organization</div>', 1)[1].split('<div class="sec">', 1)[0]
+    assert side.index("Your work") < side.index('<ul class="ot-list ot-top"') < side.index("Quality")
 
 
 def test_what_a_template_holds_stays_out_of_the_documents_list_and_view(dms):
@@ -101,7 +101,7 @@ def test_what_a_template_holds_stays_out_of_the_documents_list_and_view(dms):
     real = doc(h, "sam", "Calibration plan", space(h, "Quality"))
     for path in ("/records/Document?as=list", "/views/dms-documents"):
         code, page = _get(app, h, "sam", path)
-        page = page.split("<main", 1)[1]   # the page's content: the navigator beside it is the tree, template and all
+        page = page.split("<main", 1)[1]   # the page's content: the left panel is the tree, template and all
         page = re.sub(r"<option.*?</option>", "", page)   # and the filter's own pickers name every record
         assert code == 200 and "Calibration plan" in page, path
         assert "Cover letter" not in page and "Technical volume" not in page, path   # skeletons of the template
