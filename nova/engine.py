@@ -39,6 +39,7 @@ from . import clock
 from . import ids as newid
 from . import expr
 from . import frames
+from . import gates
 from . import hooks
 from . import reach as reachmod
 from . import schema
@@ -2235,6 +2236,7 @@ class Engine:
         inside the status the record has to that status: no status changes, so the run goes round itself (``_go_round``: ``within``)."""
         hub = self.hub
         ref = run.get("record") or ""
+        along = self._ask_edge(run, hub.workflow(run["workflow_id"], run["version"])[0], step)   # refused: it raises, in words
         rt = hub.type_at(hub.record_type(ref.split("/", 1)[0]), ref) if "/" in ref else None  # as the record has it
         if rt is not None and step.on_edge and (not rt.lifecycle or step.state not in rt.states()):
             # written as states and edges, a stop the record's state field has no value for (or a record with no
@@ -2260,7 +2262,7 @@ class Engine:
                     before, self._doing = self._doing, ((doer, ref) if doer else None)
                     try:
                         hub.update_record(actor, ref, schema.put(rec, rt.lifecycle["path"], to), cause=cause,
-                                          run_id=run["id"])
+                                          run_id=run["id"], _along=along)
                     finally:
                         self._doing = before
             return False
@@ -2301,7 +2303,7 @@ class Engine:
             doer = hub.db.members.get(by) if isinstance(by, str) else None  # the one whose work this move follows
             before, self._doing = self._doing, ((doer, ref) if doer else None)
             try:
-                hub.update_record(actor, ref, moved, cause=cause, run_id=run["id"], _mover=mover,
+                hub.update_record(actor, ref, moved, cause=cause, run_id=run["id"], _mover=mover, _along=along,
                                   comment=self._saying.pop(run["id"], None))
             finally:
                 self._doing = before
@@ -2735,10 +2737,11 @@ class Engine:
         hub.db.runs.set(run["id"], {"record": ref, "subject": subject})
         self._save({**now, "record": ref, "subject": subject})
 
-    def _step_failed(self, run: dict, wf, step, actor: dict, exc: Exception, cause, more: dict | None = None) -> int:
+    def _step_failed(self, run: dict, wf, step, actor: dict, exc: Exception, cause, more: dict | None = None, *,
+                     over: bool = True) -> int:
         """An automation failed: the step stops with what went wrong (``more``: a job's times, that it was cut
-        short), the organization is told, and its record goes where ``on_fail`` says if it says. Returns the event's
-        number."""
+        short), the organization is told, and its record goes where ``on_fail`` says if it says (not ``over``: the way out
+        was not taken, so nothing on it failed). Returns the event's number."""
         problems = getattr(exc, "problems", None)
         if problems and problems != [str(exc)]:
             exc = ValueError(f"{exc}: {'; '.join(problems)}")
@@ -2753,7 +2756,8 @@ class Engine:
                                               "attempt", "interrupted", "action_version", "code_sha256", "log",
                                               "traceback")}})
         self._failed(run, step, exc, seq)
-        self._fail_over(run, wf, step, actor, seq)
+        if over:
+            self._fail_over(run, wf, step, actor, seq)
         return seq
 
     # ------------------------------------------------------------------ jobs: blocks run outside the request
@@ -3019,6 +3023,14 @@ class Engine:
                     hub.track.append(self.automation_actor(run), "step.skipped", f"step:{step.id}", run_id=run_id,
                                      cause=cause, data={"step": step.id, "when": step.when})
                     break
+                if not step.at_state and (gates.way_out(wf, step.on_edge) or {}).get("gates"):   # before anything on it is done
+                    try:
+                        self._ask_edge(run, wf, step)
+                    except Exception as exc:  # noqa: BLE001 - refused, or not to be asked: the record stays where it is
+                        if self._answering(run_id) in (step.needs or ()):
+                            raise   # nothing of the answer that took it is kept
+                        self._step_failed(run, wf, step, self.automation_actor(run), exc, cause, over=False)
+                        break
                 if step.kind == "wait":
                     st.update(state="waiting", **({"each": True} if step.for_each else {}), **acting.mark())
                     self._save(run)
@@ -3792,7 +3804,7 @@ class Engine:
                                         data={"reason": reason})
             self.close_overdue_notices(actor, seq, run_id=run_id)
             self._on_cancel(run, actor, reason, seq)
-            self._abandon(run, seq)
+            self._abandon(run, seq, who=actor)
 
     def cancel_refusal(self, actor: dict, run: dict) -> str | None:
         """Why ``actor`` may not cancel ``run``, in words, or None. A policy owner may; else whoever started it,
@@ -3926,12 +3938,13 @@ class Engine:
             finally:
                 self._retrying = before
 
-    def _abandon(self, run: dict, cause: int, *, stranded_only: bool = False) -> None:
+    def _abandon(self, run: dict, cause: int, *, stranded_only: bool = False, who: dict | None = None) -> None:
         """A run about a record was cancelled: move the record where its lifecycle says abandoned work goes
         (``abandoned``, a move of its own that needs no transition written for it; a state named as its own target
         stays where it is), unless other work on it is still open. ``stranded_only``: the run finished, on a way that
         never moved its record on (a request an assistant dealt with by phone): only a state that workflows alone leave is
-        closed so."""
+        closed so. ``who`` cancelled it: where a way out with gates leads there too, they are asked of them (``move_gates``), so
+        cancelling is no way round them."""
         ref = run.get("record") or ""
         if "/" not in ref:
             return
@@ -3956,7 +3969,10 @@ class Engine:
             exits = [t for t in lc["transition"] if st in t["from"]]
             to = to if exits and all(t["by"] == "workflow" for t in exits) else None
         if to and to != st:
-            hub.update_record(actor, ref, schema.put(rec, lc["path"], to), cause=cause, run_id=run["id"])
+            there = schema.put(rec, lc["path"], to)
+            if stranded_only and hub.move_gates(None, rt, ref, rec, there):
+                return   # nobody is there to be told: it stays where it is
+            hub.update_record(actor, ref, there, cause=cause, run_id=run["id"], _along=(None, who))
 
     # ------------------------------------------------------------------ blocks
     def block_of(self, run: dict, step):
@@ -5154,6 +5170,110 @@ class Engine:
             raise Denied(f"{member['name']} may not take {self.outcome_label(step, outcome)!r}: it is for the "
                          f"{hub.role_name(hub.exit_takers(step.workflow, outcome))}")
 
+    # -------------------------------------------------------------- the gates of a way out (nova/gates.py)
+    def _took(self, run: dict, wf, step, edge: dict | None) -> list[dict | None]:
+        """Whose act takes the way out ``step`` is on: everyone who chose it, where there is a choice; else whoever was last to
+        finish the work it follows. [None] when nobody's does: it follows no one's work. The start's is whoever started the
+        run, and a step that is on no way out is its own doer's."""
+        if edge is None:
+            by = [(run["steps"].get(step.id) or {}).get("by") or (run.get("started_by") if step.on_edge else None)]
+        else:
+            here = [step] if step.at_state else [s for s in wf.steps if s.at_state == edge["from"]]
+            said = [a for s in here if s.kind in ("task", "gate") and (run["steps"].get(s.id) or {}).get("state") == "done"
+                    and isinstance(a := run["ctx"].get(s.id), dict)]
+            by = [a.get("by") for a in [a for a in said if a.get("outcome") == edge["id"]]
+                  or sorted(said, key=lambda a: a.get("event") or 0)[-1:]]
+        found = [self.hub.member(b) for b in dict.fromkeys(by) if isinstance(b, str) and self.hub.db.members.exists({"_id": b})]
+        return found or [None]
+
+    def _ask_edge(self, run: dict, wf, step) -> tuple:
+        """The gates of the way out ``step`` is on, asked as it is taken, before anything on it is done: refused, it raises in
+        words and the record stays where it is. Asked once each time the way out is taken: the run keeps that they
+        held (``gates.mark_asked``) until the record goes round to that state again, so what the way out's own automations
+        then write, and a try again of one that failed, are not asked over. Work that a move by hand did was asked as the
+        record was moved (``Hub.move_gates``). Returns ``(the way out, whose act took it)``, for the record's own write."""
+        edge = gates.way_out(wf, step.on_edge)
+        takers = self._took(run, wf, step, edge)
+        if edge is None or not edge.get("gates") or gates.was_asked(run, edge):
+            return step.on_edge, takers[-1]
+        if step.id == FAILED.format(step=(step.needs or [""])[0]):
+            return None, takers[-1]   # what keeps the answer failed: the record goes where that says, and the way out is not taken
+        if not any((run["steps"].get(s.id) or {}).get("moved") is True for s in wf.steps if s.at_state == edge["from"]):
+            hub, ref = self.hub, run["record"]
+            rec = hub.records.read(*ref.split("/", 1)) or {}
+            for who in takers:
+                no = hub.edge_refusal(who, wf, edge, ref, rec, self._there(ref, rec, edge), run)
+                if no is not None:
+                    raise self._kept_in(who, edge, no)
+        gates.mark_asked(run, edge)
+        self._save(run)
+        return step.on_edge, takers[-1]
+
+    def _there(self, ref: str, rec: dict, edge: dict, step=None, values: dict | None = None) -> dict:
+        """The record as the way out leaves it: in the state it leads to (a stop only the run keeps changes nothing of it), with
+        what the answer ``values`` to ``step`` gives the fields its move asks for."""
+        rt = self.hub.type_for(self.hub.record_type(ref.split("/", 1)[0]), rec)
+        if not rt.lifecycle or edge["to"] not in rt.states():
+            return rec
+        t = rt.transition(schema.first(rec, rt.lifecycle["path"]), edge["to"]) if step is not None and step.state else None
+        for n in (t or {}).get("asks") or []:
+            f = rt.field(n)
+            if f and (values or {}).get(n) not in (None, ""):
+                rec = schema.put(rec, f["path"], values[n])
+        return schema.put(rec, rt.lifecycle["path"], edge["to"])
+
+    def _ask_answer(self, member: dict, item: dict, run: dict, wf, step, values: dict) -> dict | None:
+        """The gates of the way out this answer takes, or chooses while other work of the state is open, asked of who gives it
+        before anything of the answer is kept or signed: refused, it raises in words. Returns the way out when the answer
+        takes it now (``_finish`` marks it asked). Work whose answer a script keeps first (``save``) is asked once it is kept
+        (``_ask_edge``), and a refusal then undoes all of it."""
+        outs = [e for e in (wf.shape or {}).get("edges") or [] if e["from"] == step.at_state] if step.at_state else []
+        edge = next((e for e in outs if e["id"] == values.get("outcome")), None) if step.outcomes else outs[0] if outs else None
+        if edge is None or not edge.get("gates") or (run["steps"].get(step.id) or {}).get("moved") is True \
+                or any(s.answers == step.id for s in wf.steps):
+            return None
+        last = all((run["steps"].get(s.id) or {}).get("state") in ("done", "skipped") for s in wf.steps
+                   if s.at_state == step.at_state and s.id != step.id)
+        others = [i for i in (run["steps"].get(step.id) or {}).get("each") or [] if i != item["id"]]   # once per person: the others'
+        last = last and not (others and self.hub.db.items.count({"_id": {"$in": others}, "status": {"$ne": "done"}}))
+        if not last and not step.outcomes:
+            return None
+        ref = run["record"]
+        rec = self.hub.records.read(*ref.split("/", 1)) or {}
+        no = self.hub.edge_refusal(member, wf, edge, ref, rec, self._there(ref, rec, edge, step, values), run)
+        if no is not None:
+            raise self._kept_in(member, edge, no)
+        return edge if last else None
+
+    def _kept_in(self, who: dict | None, edge: dict, no) -> Exception:
+        """What a refused way out raises: ``Denied`` when it is not for them, ``Invalid`` when it is not open yet."""
+        from .hub import Denied, Invalid
+        if no.never and who is not None:
+            return Denied(f"{who['name']} may not take {edge['label']!r}: {no.words}")
+        return Invalid(f"Can't take {edge['label']!r}: {no.words}.")
+
+    def ways_refused(self, member: dict, run: dict | None, step) -> dict:
+        """The ways out of the state ``step`` is worked in that their gates keep ``member`` from taking now, by the outcome that
+        takes each ("" for a state's one way out): ``{outcome: gates.Refusal}``. What a page offers and shuts; the answer
+        itself is asked again (``_ask_answer``). A gate on a field the answer still gives is not judged here."""
+        if run is None or not step.at_state:
+            return {}
+        wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+        outs = [e for e in (wf.shape or {}).get("edges") or [] if e["from"] == step.at_state and e.get("gates")]
+        if not outs:
+            return {}
+        ref, out = run["record"], {}
+        rec = self.hub.records.read(*ref.split("/", 1)) or {}
+        rt = self.hub.type_for(self.hub.record_type(ref.split("/", 1)[0]), rec)
+        kept = any(s.answers == step.id for s in wf.steps)   # a script keeps the answer first: any field may be its to fill
+        for e in outs:
+            t = rt.transition(rt.state_of(rec), e["to"]) if rt.lifecycle and step.state and e["to"] in rt.states() else None
+            given = [f["name"] for f in rt.fields] if kept else (t or {}).get("asks") or []
+            no = self.hub.edge_refusal(member, wf, e, ref, rec, self._there(ref, rec, e), run, given)
+            if no is not None:
+                out[e["id"] if step.outcomes else ""] = no
+        return out
+
     def _require_eligible(self, member: dict, item: dict) -> None:
         from .hub import Denied
         ok, why = self.eligibility(member, item)
@@ -5920,7 +6040,8 @@ class Engine:
                 except Exception:  # noqa: BLE001 - a condition over what is not there: the edge is not offered
                     continue
         if member is not None and item is not None and member.get("kind") in ("person", "agent"):   # the hub's own automations take what they are given
-            out = [o for o in out if self.exit_open_to(member, item, step, o)]
+            shut = self.ways_refused(member, run, step)
+            out = [o for o in out if self.exit_open_to(member, item, step, o) and not (o in shut and shut[o].never)]
         return out
 
     def exit_open_to(self, member: dict, item: dict, step, edge: str) -> bool:
@@ -6912,6 +7033,7 @@ class Engine:
                     raise Invalid("the answer does not pass the step's checks", problems,
                                   once=all(str(p).startswith(ONCE) for p in found))
             self._require_exit(member, item, step, values.get("outcome"))
+            self._ask_answer(member, item, run, wf, step, values)
             refused = self._refused_move(run, step, values, member)
             if refused:  # finished, its move would fail after it: the record would stay where it is
                 raise Invalid(self.cant(step, refused))
@@ -7073,6 +7195,8 @@ class Engine:
         agent = hub.member(held["claimed_by"])
         if outcome == "approve" and agent["status"] != "active":
             raise Invalid(f"{agent['name']} has been switched off since; reject its work instead")
+        if outcome == "approve":   # the move is the agent's whose work it is; asked before the sponsor signs
+            self._ask_answer(agent, held, run, wf, step, held["output"])
         meaning = f"I approve {agent['name']}'s work on '{step.title}'" if outcome == "approve" else ""
         signed = None
         if outcome == "approve":
@@ -7103,6 +7227,7 @@ class Engine:
         hub = self.hub
         if signed is not None and (member.get("kind") != "person" or acting.is_model(member)):
             raise Denied("only a person signs: agents never sign")
+        way = self._ask_answer(member, item, run, hub.workflow(run["workflow_id"], run["version"])[0], step, values)
         values = self._outside_marked(member, item, run, step, values)
         # the run's own item waits for its next step; a child is done
         walks = item["id"] == run.get("item")
@@ -7139,6 +7264,8 @@ class Engine:
             run["ctx"][step.id] = answer
             run["steps"][step.id] = {"state": "done", "item": item["id"], "by": member["id"],
                                      **{k: st[k] for k in ("about", "over", "planned") if step.subtasks and st.get(k)}}
+        if way:
+            gates.mark_asked(run, way)
         self._save(run)
         if member["kind"] == "agent" and RISK_ORDER[step.risk] == 1:
             self.alert(run, step, f"{member['name']} did '{step.title}' ({step.risk} risk): take a look",

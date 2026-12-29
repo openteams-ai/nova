@@ -16,13 +16,7 @@ from nova.workflows import DefinitionError
 
 
 @pytest.fixture
-def asked(monkeypatch):
-    """As if the moves asked them: a workflow may name a gate."""
-    monkeypatch.setattr(gates, "ASKED", True)
-
-
-@pytest.fixture
-def yard(tmp_path_factory, monkeypatch, asked):
+def yard(tmp_path_factory, monkeypatch):
     return a_yard(tmp_path_factory.getbasetemp() / "gates", monkeypatch, key="gates")
 
 
@@ -218,14 +212,6 @@ def test_me_is_still_refused_in_a_workflows_own_conditions(yard):
         assert any("me is the member looking at a view" in p for p in e.value.problems)
 
 
-def test_while_no_move_asks_them_a_workflow_that_names_one_is_refused(yard, monkeypatch):
-    mine = [{"gate": "in-group", "groups": ["yard-lead"]}]
-    assert said_of(mine, yard) == []
-    monkeypatch.setattr(gates, "ASKED", False)
-    assert len(said_of(mine, yard)) == 1 and "does not ask them yet" in said_of(mine, yard)[0]
-    assert said_of(None, yard) == []
-
-
 # ------------------------------------------------------------------------------------------------- once one is in use
 def in_use(hub, gate_="keeper-only"):
     out = hub.propose_workflow(M(hub, "una"), json.dumps(job_flow([{"gate": gate_}])))
@@ -269,7 +255,7 @@ SHIPPED = {"id": "yard-tide", "title": "The tide is right", "about": "record", "
 SCRIPT = "def tide(record, settings):\n    return True\n\n\nGATES = {'yard.tide': tide}\n"
 
 
-def test_an_overlay_ships_gates_with_their_code(tmp_path, monkeypatch, asked):
+def test_an_overlay_ships_gates_with_their_code(tmp_path, monkeypatch):
     hub = a_yard(tmp_path, monkeypatch, job_flow([{"gate": "yard-tide", "least": 2}]),
                  files={"gates/yard-tide.json": SHIPPED, "scripts/tide.py": SCRIPT})
     assert hub.gate("yard-tide").code == "yard.tide" and "yard.tide" in hub.pack.gates
@@ -282,7 +268,7 @@ def test_an_overlay_ships_gates_with_their_code(tmp_path, monkeypatch, asked):
     (None, {"gates/named-in.json": {**SHIPPED, "id": "named-in"}}, "one of Nova's own gates"),
     ([{"gate": "in-group", "groups": ["director"]}], {}, "there is no group 'director'"),   # its workflow is checked as one proposed is
 ])
-def test_what_an_overlay_ships_is_checked_as_it_goes_in(tmp_path, monkeypatch, asked, flow, files, word):
+def test_what_an_overlay_ships_is_checked_as_it_goes_in(tmp_path, monkeypatch, flow, files, word):
     with pytest.raises(Invalid) as e:
         a_yard(tmp_path, monkeypatch, job_flow(flow), files=files)
     assert any(word in p for p in e.value.problems), e.value.problems

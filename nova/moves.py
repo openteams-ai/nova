@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 
 from . import acting
-from . import expr, schema, visibility
+from . import expr, gates, schema, visibility
 from . import fields as fieldmod
 from .journey import _Journey
 from .store import ASC, DESC, RUNS_NEWEST
@@ -100,6 +100,11 @@ class MovesMixin:
         why = self.only_by_refusal(actor, rt, t, rec) if actor.get("kind") != "automation" else None
         if why:
             return why
+        # a way out of its workflow with the same two ends: its gates are this move's too
+        if any(wf is not None and gates.named_in(wf) for wf in (self._own_workflow(rt), opened[1] if opened else None)):
+            no = self.move_gates(actor, rt, ref, self.records.read(*ref.split("/", 1)), rec, given=t["asks"])
+            if no is not None:
+                return no.words if bare else self.gate_words(rt, to, no)
         hidden = visibility.hidden_keys(self, actor, rt.id, write=True)
         locked = [rt.field(n)["label"] for n in t["asks"] if rt.field(n)
                   and rt.field(n)["path"].split(".")[0] in hidden and n in t["requires"]]
@@ -244,6 +249,9 @@ class MovesMixin:
         bars = self.engine.bars(actor, item)
         if bars:
             return "; ".join(bars)
+        no = self.engine.ways_refused(actor, run, step).get(t.get("edge") if step.outcomes else "")
+        if no is not None:
+            return no.words
         return self._checks_now(actor, rt, ref, moved, t, step, bare=True)
 
     # ------------------------------------------------------------------ the move
@@ -605,13 +613,14 @@ class MovesMixin:
                 return before if before and before != now else None
         return None
 
-    def states_been(self, viewer: dict, rt, ref: str) -> list[dict] | None:
+    def states_been(self, viewer: dict | None, rt, ref: str) -> list[dict] | None:
         """Every state the record came to, oldest first, each time it did: ``[{"state", "at"}]``. Its status from its own
         moves, and the stops only its own workflow keeps from the arrivals of that workflow's runs. The short reading
         of ``record_journey``, for what every page of a record draws. None where the way is not the viewer's to know (they
-        may not read all its workflow reads, or have no part in the draft it is) or its history does not say."""
+        may not read all its workflow reads, or have no part in the draft it is) or its history does not say. ``viewer`` None:
+        read for no one, whole (a gate that asks where it has been)."""
         from .visibility import Viewer
-        if not rt.lifecycle or self._told_through(viewer, ref):
+        if not rt.lifecycle or viewer is not None and self._told_through(viewer, ref):
             return None
         view, own, found = Viewer(self, viewer), self.own_workflows(rt), []
         for ev in self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": "record.transitioned"},
@@ -623,7 +632,7 @@ class MovesMixin:
         lands: dict = {}  # (run, step) -> the state that step takes the record to
         for run in self.db.runs.find({"record": ref, "workflow_id": {"$in": sorted(own)}}, fields=["id", "workflow_id", "version"]):
             wf = view.workflow_of_run(run["id"])
-            if wf is None or not view.full(wf):
+            if wf is None or viewer is not None and not view.full(wf):
                 return None
             lands.update({(run["id"], s.id): s.state for s in wf.steps if s.state and s.on_edge})
         if lands:

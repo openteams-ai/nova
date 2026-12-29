@@ -3435,26 +3435,37 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         deciding = (f'<div class="section rw-decide"><h2>{"Decide" if w["kind"] == "gate" else "Do it"}</h2>'
                     f'<div class="rw-moves" role="group" '
                     f'aria-label="{"Your decision" if w["kind"] == "gate" else "How it went"}">'
-                    f'{"".join(self.work_button_html(b) for b in w["buttons"])}</div><p class="muted">{said}</p></div>')
+                    f'{"".join(self.work_button_html(b) for b in w["buttons"])}</div>{self.gates_html(w["gates"])}'
+                    f'<p class="muted">{said}</p></div>')
         about = (f'<div class="section"><h2>About this step</h2><div class="card">{e(w["about"])}</div></div>'
                  if w["about"] else "")
         return "".join(w["up"]) + deciding + w["head"] + about + w["tail"]
 
+    @staticmethod
+    def gates_html(said: list) -> str:
+        """The ways out that gates keep from the reader, each with who may take it or what has to hold first."""
+        return "".join(f'<p class="muted gate-note">{e(words)}</p>' for _, words in said)
+
     def work_button_html(self, b: dict) -> str:
-        """One of a step's buttons (``_work_parts``): a link that opens the dialog for that outcome."""
+        """One of a step's buttons (``_work_parts``): a link that opens the dialog for that outcome; grey, with why, while a
+        gate keeps that way out shut."""
+        if b.get("shut"):
+            return f'<span class="btn {b["kind"]}" role="link" aria-disabled="true" title="{e(b["shut"])}">{e(b["label"])}</span>'
         return f'<a class="btn {b["kind"]}" href="{b["href"]}" data-modal>{e(b["label"])}…</a>'
 
     def _work_parts(self, me, item, iid, step, kept: dict | None = None, *, back: str = "",
                     on_record: bool = False) -> dict:
         """A person's step in the pieces the page places apart: ``buttons`` (one for each way it can end, as
-        ``{"outcome", "label", "kind", "href"}``; None when the step cannot be taken or shown, and then ``head``
-        says why); ``kind`` ("gate" or "task") and ``outcomes`` (whether it has outcomes); ``about`` (the step's
+        ``{"outcome", "label", "kind", "href"}``, with ``shut`` while a gate keeps it shut, in words; a way out that is not
+        theirs has none; None when the step cannot be taken or shown, and then ``head``
+        says why); ``gates`` (``[(outcome, words)]``: every way out a gate keeps from them, and why: who may take it, or what has
+        to hold first); ``kind`` ("gate" or "task") and ``outcomes`` (whether it has outcomes); ``about`` (the step's
         own instructions); ``up`` (what is read before the buttons, an agent's draft from outside words, with its
         callout); ``head`` (the request and any callout not already up) and ``tail`` (the rest, after the about
         text: what to link first, what it reads, the draft). ``_work_form`` puts them in one column."""
         eng = self.hub.engine
         kept = kept or {}
-        none = {"buttons": None, "kind": "", "outcomes": False, "about": "", "up": [], "tail": ""}
+        none = {"buttons": None, "gates": [], "kind": "", "outcomes": False, "about": "", "up": [], "tail": ""}
         ok, why = eng.eligibility(me, item)
         if not ok:
             return {**none, "head": f'<div class="error">You cannot take this: {e(self.holder_refusal(me, item, why))}</div>'}
@@ -3543,7 +3554,12 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
                        for i, o in enumerate(outs)] or [
                 {"outcome": "", "label": (step.edge_label if step else None) or "Done", "kind": "primary",
                  "href": f'/items/{e(iid)}/answer?{tail_q[5:]}'}]
-        return {"buttons": buttons, "kind": "gate" if st["kind"] == "gate" else "task", "outcomes": any(b["outcome"] for b in buttons),
+        ways = set(eng.open_outcomes(run, step)) or {""}   # one whose own condition does not hold is not spoken of
+        shut = {o: no for o, no in eng.ways_refused(me, run, step).items() if o in ways}
+        buttons = [{**b, "shut": shut[b["outcome"]].words} if b["outcome"] in shut else b
+                   for b in buttons if b["outcome"] not in shut or not shut[b["outcome"]].never]
+        said = [(o, f"{self.outcome_word(step, o) if o else step.edge_label or 'Done'}: {no.words}.") for o, no in shut.items()]
+        return {"buttons": buttons, "gates": said, "kind": "gate" if st["kind"] == "gate" else "task", "outcomes": any(b["outcome"] for b in buttons),
                 "about": st.get("instructions") or "", "up": up, "head": "".join(head), "tail": "".join(tail)}
 
     def step_warning(self, me, run, step) -> str:

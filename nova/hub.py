@@ -2060,6 +2060,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             body = {k: v for k, v in before.items() if k in top and k not in ("id", "meta", "resourceType")}
             body.update({k: v for k, v in (data or {}).items() if k not in ("resourceType", "id", "meta")})
             body = {k: v for k, v in body.items() if v is not None}
+            if old.lifecycle and schema.first(body, new.lifecycle["path"]) != st:   # no way round what a move asks
+                raise Invalid(f"changing the kind of {schema.with_article(schema.mid_sentence(old.label))} does not move it: move it "
+                              f"before or after")
             return self.convert_record(member, ref, rtype, body, carry=True, track_extra={
                 "kind_change": True, **({"dropped": dropped} if dropped else {}),
                 **({"comment": comment} if comment else {})})
@@ -10220,8 +10223,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                       _stamp_at: datetime | None = None, imported: dict | None = None,
                       placed: bool = False, _moved: bool = False, _commented: str | None = None,
                       _reply: bool = False, comment_links: list[dict] | None = None,
-                      wrote: dict | None = None, tell: bool = True) -> dict:
-        """``tell``: False for a write that gives whoever follows the record nothing to look at (the clock's note that it
+                      wrote: dict | None = None, tell: bool = True, _along: tuple | None = None) -> dict:
+        """``_along``: ``(edge, who)``, the way out a run takes its record along with this write (None: a move that is no
+        edge's, as where cancelled work goes) and whose act set it going, for the gates (``move_gates``).
+
+        ``tell``: False for a write that gives whoever follows the record nothing to look at (the clock's note that it
         looked and found nothing new): they are not told of it, and it is on the track as any other.
 
         ``wrote``: what the writer says this write put where (whatever a module needs to read back from the history),
@@ -10273,6 +10279,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if hooks.commits(self.pack) and rt.lifecycle and schema.first(data, rt.lifecycle["path"]) is not None:
             was = self.records.read(rtype, rid)
             if was and schema.first(was, rt.lifecycle["path"]) != schema.first(data, rt.lifecycle["path"]):
+                self.require_gates(member, self.type_for(rt, was), ref, was, {**was, **data}, run_id, _along)
                 # a move: what an office editor has saved into a working copy is made a version first, so the record
                 # does not lock on text the editor already holds (refused, in words, when it cannot be)
                 for commit in hooks.commits(self.pack):  # each viewer's (nova/hooks.py)
@@ -10356,6 +10363,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     if t["by"] == "workflow" and not self._by_workflow(member, run_id) and _signature is None:
                         raise Denied(f"only a workflow moves {schema.a_an(schema.mid_sentence(rt.label))} to "
                                      f"{schema.mid_sentence(rt.state_label(new))}")
+                    self.require_gates(member, rt, ref, before, after, run_id, _along)
                     why = self.state_move_refusal(rt, ref, t, after, run_id) if _signature is None else None
                     if why is None and member.get("kind") != "automation" and not getattr(self, "_upgrading", False) \
                             and run_id is None:  # a workflow's own move and Nova's are not limited to some people
@@ -11589,6 +11597,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     raise Invalid(f"this {schema.mid_sentence(rt.label)} is in the work {running[0]['title']!r}: its decisions are "
                                   f"made there, and a signature here does not move it on")
                 signed_rec = schema.put(rec, rt.lifecycle["path"], kind["moves_to"])
+                self.require_gates(member, rt, ref, rec, signed_rec)   # before it is signed
                 t = rt.transition(schema.first(rec, rt.lifecycle["path"]), kind["moves_to"])
             else:
                 signed_rec, t = rec, None

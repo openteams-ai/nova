@@ -389,11 +389,12 @@ class RecordWork:
                                     if own else {})
                                 shut = [(b, stopped_by[to]) for b in w["buttons"]
                                         if (to := self._outcome_state(wf, step, b["outcome"])) in stopped_by]
-                                said = " ".join(why if why.startswith("Can't ") else f"{b['label']}: {why}" + ("" if why[-1:] in ".!?" else ".")
-                                                for b, why in shut)  # plain: the strip escapes it; a refusal that ends a sentence gets no second stop
+                                kept = [x for o, x in w["gates"]]   # who may, or what has to hold first: said here, in the list below no more
+                                said = " ".join(kept + [why if why.startswith("Can't ") else f"{b['label']}: {why}" + ("" if why[-1:] in ".!?" else ".")
+                                                for b, why in shut])  # plain: the strip escapes it; a refusal that ends a sentence gets no second stop
                                 acts.append({"title": step.title, "own": own,  # own: it walks the record's own status (its moves are the record's)
                                        "about": " ".join(x for x in (w["about"], said) if x),
-                                       "leads": {self._outcome_state(wf, step, b["outcome"]) for b in w["buttons"]}
+                                       "leads": {self._outcome_state(wf, step, o) for o in [b["outcome"] for b in w["buttons"]] + [o for o, _ in w["gates"]]}
                                        if own else set(),  # every state a way of the step leads to, offered or refused here
                                        "buttons": [(self._outcome_state(wf, step, b["outcome"]) if own else None,
                                                     self.work_button_html(b)) for b in w["buttons"]
@@ -533,7 +534,7 @@ class RecordWork:
         w = self._work_parts(me, kid, kid["id"], step, mine.get("kept"), back=back, on_record=True)
         return (refused + "".join(w["up"]) + (f'<span class="rw-moves" role="group">'
                                               f'{"".join(self.work_button_html(b) for b in w["buttons"])}</span>'
-                                              if w["buttons"] else "") + w["head"] + w["tail"]
+                                              if w["buttons"] else "") + self.gates_html(w["gates"]) + w["head"] + w["tail"]
                 + self._item_actions(me, kid, back=back))
 
     SUBTASK = {"planned": ("Planned", ""), "in-progress": ("In progress", "prog"), "done": ("Done", "done"), "failed": ("Failed", "removed")}
