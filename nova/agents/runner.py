@@ -45,6 +45,8 @@ from .. import sources as srcs
 from ..models import LEFT_OUT, Looped, ModelError, ModelGateway, NotAllowed, OutOfRoom, Silent, Thinking, default_model, files_withheld, read_files
 from .. import decimals
 from ..fields import FOR_A_PERSON
+from ..lockout import outlasted
+from ..store import Shut
 
 
 class Refused(Exception):
@@ -671,7 +673,7 @@ class _Sent:
 
     def __call__(self, data: dict) -> None:
         try:
-            self.runner.client.model_used(self.iid, {**data, "attempt": self.attempt})
+            outlasted(lambda: self.runner.client.model_used(self.iid, {**data, "attempt": self.attempt}))
         except Exception as exc:  # noqa: BLE001 - however the write fails, the item goes to people
             if data.get("local"):  # a model here sent nothing off the premises: its use unsaid is only logged
                 self.runner.log(f"[{self.me['id']}] could not write what {data.get('spec')} was sent for {self.iid}: {exc}")
@@ -1598,6 +1600,8 @@ class AgentRunner:
             except Refused as exc:
                 self.log(f"stopping: {exc}")
                 return
+            except Shut as exc:
+                self.log(f"waiting: {exc}")
             time.sleep(interval)
 
 

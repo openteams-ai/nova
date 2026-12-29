@@ -504,7 +504,7 @@ def test_nova_overlay_status_review_and_upgrade_cover_the_connectors(tmp_path, m
     state, root, hub = _installed(tmp_path)
     monkeypatch.setattr(cli, "build_hub", lambda args, pack=None: hub)
     monkeypatch.setattr(cli, "_need_overlay", lambda args: None)
-    args = type("A", (), {"as_member": None})()
+    args = type("A", (), {"as_member": None, "lock_out": False})()
     cli.cmd_overlay_status(args)
     assert "connector beacon" in capsys.readouterr().out
     (d / "lib" / "helper.py").write_text("def shout(word):\n    return 'changed'\n")

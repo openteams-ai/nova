@@ -90,6 +90,13 @@ class Transient(Exception):
     """The transaction was lost for a reason that goes away (another writer, a failover): run the work again."""
 
 
+class Shut(Exception):
+    """Everyone is locked out while Nova is upgraded (``nova/lockout.py``)."""
+
+    def __init__(self, mark: dict | None = None):
+        super().__init__(f"Nova is being upgraded, since {mark['at']}" if mark and mark.get("at") else "Nova was upgraded meanwhile")
+
+
 class TooMuch(Exception):
     """The transaction wrote more than it was to (``Store.at_most``): nothing of it is kept."""
 
@@ -235,6 +242,9 @@ class _Shared:
 
 SHARED = _Shared()
 GENS = "cache_gens"
+SHUT = "upgrade"     # among the counters, while everyone is locked out: whoever reads them is refused (``Shut``)
+WAIT_SECONDS = 5.0   # from that mark to the first copy an upgrade makes: what was going on as it was set ends meanwhile
+SIDE = "upgrade-"    # what the names of an upgrade's copies of the collections begin with
 
 
 def _bumping(fn):
@@ -605,6 +615,7 @@ class Store:
         self._raised: dict[str, tuple] = {}  # ... from what to what, told once it is committed (``_tell_raised``)
         self.on_raised: list = []  # called with {collection: (its counter before, after)} once a write of this store's is so
         self._gens_made = False  # every cached collection has its counter (made at the first transaction)
+        self._open_at = float("-inf")  # when this process last saw that nobody is locked out
         self.grouped: set[str] = {"events", "runs", "items", "tuples"}  # collections whose plain inserts a transaction sends together
         self.dup_lost: set[str] = {"events"}  # ... of which a duplicate _id is another writer's append: the transaction is lost (Transient)
         self._pending: dict[str, list[dict]] = {}  # the open transaction's inserts not yet sent: {collection: [documents]}
@@ -672,20 +683,38 @@ class Store:
         does, with what it raised itself): one small read. One that is not what it was says that its collection was written
         since, whichever process did it and whatever for."""
         with self.lock:
-            got = self._load_gens(self.session())
-            if self.in_transaction() and not self._bumped:
-                self._txn_gens = got  # what the transaction's first read of a cached collection asks
-            return got
+            if self.in_transaction() and self._txn_gens is not None and not self._bumped:
+                return self._txn_gens  # read as it began
+            return self._load_gens(self.session())
 
     def _load_gens(self, session) -> dict:
-        return {d["_id"]: (d.get("gen"), d.get("tok")) for d in self.db[GENS].find({}, session=session)}
+        rows = {d["_id"]: d for d in self.db[GENS].find({}, session=session)}
+        if SHUT in rows:
+            self._shut(rows[SHUT])
+            return self._load_gens(session)   # it was over, and may have put another version in place
+        self._open_at = time.monotonic()
+        return {k: (d.get("gen"), d.get("tok")) for k, d in rows.items()}
+
+    def _shut(self, mark: dict) -> None:
+        """Everyone is locked out: refused, unless the upgrade that did so is over (its process stopped) and is settled here."""
+        from . import lockout
+        if self.in_transaction() or not lockout.settle(self):
+            raise Shut(mark)
+
+    def _not_shut(self) -> None:
+        """Refused where everyone is locked out: asked of the database where nobody has for a moment."""
+        if time.monotonic() - self._open_at > WAIT_SECONDS / 5:
+            mark = self.db[GENS].find_one({"_id": SHUT}, session=self.session())
+            if mark:
+                self._shut(mark)
+            self._open_at = time.monotonic()
 
     def _bump(self, coll: str, session) -> None:
         tok = secrets.token_hex(6)
         was = self.db[GENS].find_one_and_update({"_id": coll}, {"$inc": {"gen": 1}, "$set": {"tok": tok}},
                                                 upsert=True, session=session)
         self._raised[coll] = (was and (was.get("gen"), was.get("tok")), ((was or {}).get("gen", 0) + 1, tok))
-        if session is None:
+        if not self.in_transaction():
             self._tell_raised()
 
     def _tell_raised(self) -> None:
@@ -706,7 +735,7 @@ class Store:
             if coll in self._dirty:
                 return None
             if self._txn_gens is None:
-                self._txn_gens = self._load_gens(self._session)
+                self._txn_gens = self._load_gens(self.session())
             return self._txn_gens.get(coll)
         req = self._request
         if self._reads() is None or coll in req.dirty:
@@ -737,7 +766,7 @@ class Store:
 
     def collections(self) -> list[str]:
         return sorted(n for n in self.db.list_collection_names()
-                      if not n.startswith(("files.", "system.")) and n not in ("locks", GENS))
+                      if not n.startswith(("files.", "system.", SIDE)) and n not in ("locks", GENS))
 
     # the mark of a seed load --------------------------------------------------------------------------------------------
     def load_mark(self) -> dict | None:
@@ -855,6 +884,8 @@ class Store:
     def _wrote(self, coll: str, ids=None) -> None:
         """``coll`` is written: what the transaction read of it may no longer be so. ``ids``: only the documents with these ids
         were changed (an insert, or an update, replace or delete by id), so the reads of the others by their ids stand."""
+        if not self.in_transaction():
+            self._not_shut()   # (a transaction has asked as it began)
         if self._memo is not None:
             self._forget(self._memo, coll, ids)
         once = getattr(self._request, "reads", None)
@@ -864,7 +895,7 @@ class Store:
             if self._memo is not None and self._owner == threading.get_ident():
                 self._dirty.add(coll)
                 if coll not in self._bumped:
-                    self._bump(coll, self._session)
+                    self._bump(coll, self.session())
                     self._bumped.add(coll)
             if once is not None:  # in a transaction too: once it ends, the request reads what it wrote, not what was kept before
                 self._request.dirty.add(coll)
@@ -1035,21 +1066,24 @@ class Store:
             self.veto(exc)
             raise exc
 
+    def _opened(self):
+        """A transaction, begun, with the lease to write: its session."""
+        self._take_lease()
+        try:
+            if self.cached and not self._gens_made:
+                self._make_gens()
+            s = self.client.start_session()
+            s.start_transaction(read_concern=ReadConcern("snapshot"), write_concern=WriteConcern("majority"))
+            return s
+        except BaseException:
+            self._give_lease()
+            raise
+
     def __enter__(self):
         self.lock.acquire()
         try:
             if self._depth == 0:
-                self._take_lease()
-                try:
-                    if self.cached and not self._gens_made:
-                        self._make_gens()
-                    self._session = self.client.start_session()
-                    self._session.start_transaction(read_concern=ReadConcern("snapshot"),
-                                                    write_concern=WriteConcern("majority"))
-                except BaseException:
-                    self._session = None
-                    self._give_lease()
-                    raise
+                self._session = self._opened()
                 self._owner = threading.get_ident()
                 self._undo = []
                 self._pending = {}
@@ -1067,6 +1101,10 @@ class Store:
         self._depth += 1
         if self._depth == 1:
             try:
+                if self.cached:
+                    self._txn_gens = self._load_gens(self.session())   # refused where everyone is locked out
+                else:
+                    self._not_shut()
                 for fn in self.on_begin:
                     fn()
             except BaseException as exc:
@@ -1138,7 +1176,7 @@ class Store:
             elif exc_type:
                 log = self._undo.pop()
                 if not self._doomed:  # in a lost transaction there is nothing to undo, and nothing can be written
-                    s = self._session
+                    s = self.session()
                     for coll, _id, before in reversed(log):
                         self._wrote(coll, [_id])
                         if before is None:

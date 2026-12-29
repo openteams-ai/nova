@@ -34,6 +34,7 @@ from . import filetext
 from . import frames
 from . import handover
 from . import keylinks
+from . import lockout
 from . import kinds
 from . import protocols
 from . import markup
@@ -59,7 +60,7 @@ from .authz import Authorizer, LocalAuthorizer, OLDER_NAMES, SCHEME_RELATIONS, n
 from .contract import TooOldToRun, check_still_runs
 from .db import Database, open_database, utcnow
 from .integrations import convert
-from .store import ASC, DESC, OWN_LOAD, RUNS_NEWEST, Transient
+from .store import ASC, DESC, OWN_LOAD, RUNS_NEWEST, Shut, Store, Transient
 from .catalog import CatalogMixin, lifecycle_fit
 from .credentials import CredentialsMixin
 from .outbox import OutboxMixin
@@ -162,6 +163,17 @@ class Invalid(HubError):
         super().__init__(message)
         self.problems = problems or [message]
         self.once = once  # an agent's answer refused only for what it is told of once (``nova.fields.ONCE``)
+
+
+class LockOutNeeded(Invalid):
+    """A change to what is installed does more to the records than one transaction holds (``upgrades.one_step``): nothing of it was
+    done, and it is started again with everyone locked out, by a person who was told so. ``records``: about how many it changes."""
+
+    def __init__(self, records: int, types: list[str]):
+        self.records, self.types = records, types
+        self.about = f"about {records:,} records" + (f" ({', '.join(types)})" if types else "")
+        super().__init__(f"It changes {self.about}, more than are changed while people work, so everyone is locked out of Nova while it "
+                         f"runs. Nothing is changed yet: start it again with the lock-out (--lock-out) when that suits")
 
 
 class ProviderMissing(Invalid):
@@ -369,14 +381,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
           upgrades.UpgradesMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
-                 keep_overlay: bool = True, overlay_source: str | None = None):
+                 keep_overlay: bool = True, overlay_source: str | None = None, database: Store | None = None):
         """``pack``: an overlay to read from where it is (``nova init``, a test); without it the organization's is the copy
         kept in the database. ``keep_overlay``: keep a copy of it, and of each module, for a database that has none yet
         (False for a command that only reads). ``overlay_source``: a folder about to be reviewed, read from if the kept copy
-        does not load."""
+        does not load. ``database``: the store to work on, already open (the copies an upgrade is made on, ``nova/lockout.py``)."""
         self.state_dir = Path(state_dir) if state_dir else None
         # the organization's database (NOVA_DATABASE); a hub with no state directory gets a scratch one
-        self.db = open_database() if self.state_dir else open_database(database=f"nova_{secrets.token_hex(6)}")
+        self.db = database if database is not None else open_database() if self.state_dir else \
+            open_database(database=f"nova_{secrets.token_hex(6)}")
         mark = self.db.load_mark()
         if mark and mark.get("token") != OWN_LOAD.get():
             raise SetupError(self.db.unfinished_load())  # half a seed, or one still being loaded
@@ -2394,7 +2407,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     if now != before:
                         self.track.append(nova, "modules.reloaded", "organization:main", data={
                             "modules": [m.id for m in self.pack.modules], "not_running": sorted(self.module_problems)})
-            except Transient:
+            except (Transient, Shut):
                 raise
             except Exception as exc:  # noqa: BLE001 - what ran here goes on; it is not tried again until the next change
                 logging.getLogger(__name__).exception("what is in force was not opened here")
@@ -2413,6 +2426,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._takes_the_place(own)
             self.engine.zone_changed()
             return now != before
+
+    def upgrades_seen(self) -> tuple | None:
+        """The counter of the upgrades made with everyone locked out (``nova/lockout.py``), as ``sync_modules`` last read it."""
+        return self._defs_seen.get(lockout.UPGRADES)
 
     def module_status(self, mid: str, *, sync: bool = True) -> dict:
         """One module's state as every page shows it: installed or not, running or not, and what to do."""

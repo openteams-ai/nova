@@ -143,19 +143,6 @@ def test_what_an_upgrade_cannot_do_to_a_record_undoes_it_all(organization, mods,
     assert everything(hub) == before and runs(hub) == runs(Hub(state)) == ran and notes(hub, refs) == [None] * 3
 
 
-def test_more_records_than_fit_one_transaction_are_changed_after_it(organization, mods, monkeypatch):  # noqa: F811
-    state, hub = organization
-    refs = three_pumps(hub, monkeypatch)
-    pump_2(mods)
-    hub.approve_module_code(M(hub, "lee"), "pump")
-    monkeypatch.setattr(Hub, "ONE_STEP", 2)
-    with monkeypatch.context() as patched:
-        asked = losing(patched, 0)
-        hub.upgrade_module(M(hub, "kai"), "pump")
-    assert len(asked) > 2 and notes(hub, refs) == ["looked at"] * 3 and hub.track.verify()["ok"]
-    assert hub.db.events.count({"action": "organization.upgrade_progress"}) == 1
-
-
 def test_a_transaction_that_is_to_stay_small_is_refused_whatever_catches_it(organization):
     db = organization[1].db
     with pytest.raises(TooMuch):

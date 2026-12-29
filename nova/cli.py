@@ -61,6 +61,7 @@ import sys
 from pathlib import Path
 
 from .anchors import SetupError
+from .store import Shut
 from .hub import Hub, HubError
 from .store import LOAD_MARK
 from . import definitions
@@ -238,7 +239,7 @@ def cmd_init(args):
 
 def cmd_serve(args):
     from .web.server import serve
-    hub = build_hub(args)
+    hub = _once_open(lambda: build_hub(args))
     if not hub.pack:
         raise SystemExit("no organization here yet; run `nova init --overlay <overlay>` first")
     oidc = None
@@ -370,6 +371,7 @@ def start_job_loop(hub, workers: int = 3, interval: float = 5.0, delay: float = 
     whether someone is paged never waits behind a slow engine. ``delay``: seconds each job waits before it runs,
     to watch one go by in ``--dev``."""
     import threading
+    import time
 
     hub.jobs_async = True
     hub.engine.job_delay = delay
@@ -387,6 +389,9 @@ def start_job_loop(hub, workers: int = 3, interval: float = 5.0, delay: float = 
             try:
                 hub.sync_modules()
                 hub.engine.run_jobs(lane)
+            except Shut:   # Nova is being upgraded: what is queued waits
+                time.sleep(interval)
+                continue
             except Exception as exc:  # noqa: BLE001 - keep the worker alive; a job cut short is found by the tick
                 print(f"[jobs] a worker stopped a round: {exc}", flush=True)
             if hub.engine.jobs(lane):
@@ -440,7 +445,10 @@ def cmd_agents_run(args):
         return
     import time
     while True:
-        run_all_local(hub, rounds=10, log=log, where=APART, interval=args.interval)
+        try:
+            run_all_local(hub, rounds=10, log=log, where=APART, interval=args.interval)
+        except Shut as exc:
+            log(f"waiting: {exc}")
         time.sleep(args.interval)
 
 
@@ -466,6 +474,25 @@ def _alone(hub, args) -> str:
     if reason:
         hub.alone_via = "command line"
     return reason
+
+
+def _lock_out_option(p) -> None:
+    p.add_argument("--lock-out", action="store_true", help="lock everyone out of Nova while it runs: for a change to more records than "
+                                                           "are changed while people work, which is refused without this and says so")
+
+
+def _once_open(build, every: float = 2.0):
+    """``build()``, which opens the database: once an upgrade under way there, with everyone locked out, has ended."""
+    import time
+    told = False
+    while True:
+        try:
+            return build()
+        except Shut as exc:
+            if not told:
+                print(f"waiting: {exc}", flush=True)
+            told = True
+            time.sleep(every)
 
 
 def _read_first(hub, before, after, args, command: str) -> list[str]:
@@ -1106,7 +1133,7 @@ def cmd_module_install(args):
     actor = hub.member(args.as_member)
     if not actor:
         raise SystemExit(f"there is no member {args.as_member}")
-    out = hub.install_module(actor, args.name, _alone(hub, args))
+    out = hub.install_module(actor, args.name, _alone(hub, args), lock_out=args.lock_out)
     print(f"installed {out['module']} version {out['version']}")
     _say_unread(out.get("unread"))
     print(LIVE_HINT)
@@ -1249,7 +1276,7 @@ def cmd_overlay_review(args):
 def cmd_overlay_upgrade(args):
     _need_overlay(args)
     hub = build_hub(args)
-    done = hub.upgrade_overlay(_person(hub, args.as_member), _alone(hub, args))
+    done = hub.upgrade_overlay(_person(hub, args.as_member), _alone(hub, args), lock_out=args.lock_out)
     if done["overlay"]:
         _say_pack_upgraded(hub, done["overlay"])
     for out in done["connectors"]:
@@ -1374,7 +1401,7 @@ def cmd_pack_review(args):
 
 def cmd_pack_upgrade(args):
     hub = build_hub(args)
-    _say_pack_upgraded(hub, hub.upgrade_pack(_person(hub, args.as_member), _alone(hub, args)))
+    _say_pack_upgraded(hub, hub.upgrade_pack(_person(hub, args.as_member), _alone(hub, args), lock_out=args.lock_out))
 
 
 def _say_changed(out: dict) -> None:
@@ -1447,7 +1474,7 @@ def cmd_module_plan(args):
 
 def cmd_module_upgrade(args):
     hub = build_hub(args)
-    out = hub.upgrade_module(_person(hub, args.as_member), args.name, _alone(hub, args))
+    out = hub.upgrade_module(_person(hub, args.as_member), args.name, _alone(hub, args), lock_out=args.lock_out)
     print(f"upgraded {out['module']} to {out['version']}")
     for mid in out["along"]:
         print(f"  and with it {mid} to {hub.module_version(mid)}")
@@ -1468,7 +1495,7 @@ def cmd_module_remove(args):
         print(f"withdrew the ask to remove {args.name}")
         return
     if args.approve:
-        out = hub.approve_module_removal(who, args.name, _alone(hub, args))
+        out = hub.approve_module_removal(who, args.name, _alone(hub, args), lock_out=args.lock_out)
         print(f"removed {out['module']}; its records stay, readable")
         print(LIVE_HINT)
         return
@@ -1978,6 +2005,7 @@ def main(argv=None):
     p.add_argument("--as", dest="as_member", required=True)
     p.add_argument("--alone", metavar="REASON", help="as the organization's owner, put it into force on your own review, "
                                                       "giving the reason (kept on the track)")
+    _lock_out_option(p)
     p.set_defaults(fn=cmd_pack_upgrade)
     ov = sub.add_parser("overlay", help="the installed overlay and its modules: code and settings, under change "
                                         "control").add_subparsers(dest="sub", required=True)
@@ -2005,6 +2033,7 @@ def main(argv=None):
     p.add_argument("--as", dest="as_member", required=True)
     p.add_argument("--alone", metavar="REASON", help="as the organization's owner, put it into force on your own review, "
                                                       "giving the reason (kept on the track)")
+    _lock_out_option(p)
     p.set_defaults(fn=cmd_overlay_upgrade)
     sc = sub.add_parser("schema", help="JSON Schemas of the definitions").add_subparsers(dest="sub", required=True)
     p = sc.add_parser("export", help="write a JSON Schema for each kind of definition (a file points at one with "
@@ -2029,6 +2058,7 @@ def main(argv=None):
     p.add_argument("--as", dest="as_member", required=True, help="the policy owner installing it")
     p.add_argument("--alone", metavar="REASON", help="as the organization's owner, put it into force on your own review, "
                                                       "giving the reason (kept on the track)")
+    _lock_out_option(p)
     p.set_defaults(fn=cmd_module_install)
     p = mo.add_parser("review", help="sign that you reviewed a module on disk (code and definitions): a second policy "
                                      "owner then installs or upgrades it")
@@ -2043,6 +2073,7 @@ def main(argv=None):
     p.add_argument("--as", dest="as_member", required=True)
     p.add_argument("--alone", metavar="REASON", help="as the organization's owner, put it into force on your own review, "
                                                       "giving the reason (kept on the track)")
+    _lock_out_option(p)
     p.set_defaults(fn=cmd_module_upgrade)
     p = mo.add_parser("remove", help="ask to retire a module's definitions and take out what it added (records stay); a second policy owner approves")
     p.add_argument("name")
@@ -2052,6 +2083,7 @@ def main(argv=None):
     p.add_argument("--withdraw", action="store_true", help="take the ask back")
     p.add_argument("--alone", metavar="REASON", help="with --approve, as the organization's owner, approve the removal "
                                                       "you asked for, giving the reason (kept on the track)")
+    _lock_out_option(p)
     p.set_defaults(fn=cmd_module_remove)
     p = mo.add_parser("build", help="write a module's folder as one file, <id>-<version>.nova-module, signed with --key; "
                                     "needs no database and runs none of its code")
@@ -2120,6 +2152,8 @@ def main(argv=None):
         args.fn(args)
     except SetupError as exc:
         raise SystemExit(f"error: {exc}") from None
+    except Shut as exc:
+        raise SystemExit(f"{exc}: nobody can use it until that has ended. Try again then") from None
     except HubError as exc:
         # a refusal with several problems says each one (a type that does not parse, a form with three bad fields)
         said = [str(x) for x in (getattr(exc, "problems", None) or []) if str(x) != str(exc)]

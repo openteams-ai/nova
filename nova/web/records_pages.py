@@ -22,7 +22,7 @@ from .. import screens as screensmod
 from .. import query as querymod, query_help
 from .. import naming
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
-from ..hub import Conflict, HubError, Denied, Invalid, NotFound
+from ..hub import Conflict, HubError, Denied, Invalid, LockOutNeeded, NotFound
 from .. import clock, decimals
 from ..people import MEMBER_TYPE, is_member_type
 from ..records import fold
@@ -5925,7 +5925,7 @@ class RecordPages:
             warn += (f'<div class="card error" role="alert"><b>Workflows</b>: {e(hub.NAMES_NOT_GIVEN)}.<ul>'
                      + "".join(f"<li>{e(m)}</li>" for m in missing) + "</ul></div>")
         refused = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if error else ""
-        body = (refused + warn + "<p class='muted'>A module adds groups, record types, workflows and views, and may add fields to "
+        body = (refused + (self._upgrade_failed_html() if may else "") + warn + "<p class='muted'>A module adds groups, record types, workflows and views, and may add fields to "
                 "types another module owns (shown with +). Modules build on each other: one module's records can point "
                 "at another's, and its workflow can send them there for review.</p>"
                 "<div class='tablewrap'><table><thead><tr><th scope='col'>Module</th><th scope='col'>What it adds</th>"
@@ -5959,7 +5959,7 @@ class RecordPages:
             raise Denied("a policy owner manages modules")
         st = hub.module_status(mid)
         installed = st["installed"]
-        out = []
+        out = [self._upgrade_failed_html()]
         if st["state"] == "not_running":
             out.append(f'<div class="flash error" role="alert"><p><b>Installed, not running.</b> {e(st["why"])}: '
                        f'{e(st["next"])}.</p></div>')
@@ -6144,8 +6144,38 @@ class RecordPages:
 
     def post_module(self, req):
         f = self.form(req)
-        self.hub.install_module(req["me"], f.get("name", ""), self._alone_reason(req, f), str(f.get("digest", "")))
+        self._change_installed(req, f, "install_module", f.get("name", ""), self._alone_reason(req, f), str(f.get("digest", "")))
+
+    def _change_installed(self, req, f, change: str, *args) -> None:
+        """A change to what is installed (a method of the hub), asked for on a page. One that changes more records than are changed
+        while people work is not made at once: the person is told so, and starts it with everyone locked out."""
+        from .server import Rendered
+        try:
+            if f.get("lock_out"):
+                self.hub.start_locked_out(change, req["me"], *args)
+            else:
+                getattr(self.hub, change)(req["me"], *args)
+        except LockOutNeeded as exc:
+            raise Rendered(409, self.page_lock_out(req, exc, f)) from None
         raise self._redirect("/modules")
+
+    def page_lock_out(self, req, exc: LockOutNeeded, f) -> str:
+        kept = "".join(f'<input type="hidden" name="{k}" value="{e(str(f[k]))}">' for k in ("name", "digest", "alone") if f.get(k))
+        return self.layout(req, "Lock everyone out while it runs?", (
+            f'<div class="card" role="status"><p>This changes {e(exc.about)}, more than are changed while people work. Nothing is changed '
+            f'yet.</p><p>While it runs nobody can use Nova, you included: pages, the API, MCP, agents and the clock wait, and a page left '
+            f'open opens again by itself. It is made whole or not at all.</p>'
+            f'<form method="post" action="{e(req["path"])}">{kept}<input type="hidden" name="lock_out" value="1">'
+            + (self._sign_prompt(req["me"]) if f.get("alone") else "") +
+            '<button class="primary">Lock everyone out and start</button> <a class="btn secondary" href="/modules">Not now</a></form></div>'),
+            crumbs=[("/modules", "Modules")])
+
+    def _upgrade_failed_html(self) -> str:
+        """The last change made with everyone locked out, when it failed: whoever started it saw only that Nova was being upgraded."""
+        said = self.hub.db.get_setting(self.hub.FAILED)
+        return "" if not said else (
+            f'<div class="flash error" role="alert"><p><b>It did not go through: {e(said["what"])}.</b> Everything is as it was before '
+            f'{self.who(said["by"])} started it, {self._at(said["at"])}. {e(schema.sentence(said["error"]))}</p></div>')
 
     def _module_file_at_a_page(self, req, what: str) -> None:
         """A module's package is added and dropped by a person signed in at the page: never with a token, the owner's own too."""
@@ -6173,8 +6203,7 @@ class RecordPages:
             raise self._redirect(f"/modules/{mid}" if mid in self.hub.installed_modules() else "/modules")
         if verb == "upgrade":
             f = self.form(req)
-            self.hub.upgrade_module(req["me"], mid, self._alone_reason(req, f), str(f.get("digest", "")))
-            raise self._redirect("/modules")
+            self._change_installed(req, f, "upgrade_module", mid, self._alone_reason(req, f), str(f.get("digest", "")))
         if verb == "drop":
             self._module_file_at_a_page(req, "dropped")
             self.hub.drop_module_package(req["me"], mid)
@@ -6185,8 +6214,8 @@ class RecordPages:
             hub.set_roles(req["me"], who["id"], [*who["roles"], form.get("role", "")])
             raise self._redirect(f"/modules/{mid}")
         if verb == "approve-removal":
-            self.hub.approve_module_removal(req["me"], mid, self._alone_reason(req, self.form(req)))
-            raise self._redirect("/modules")
+            f = self.form(req)
+            self._change_installed(req, f, "approve_module_removal", mid, self._alone_reason(req, f))
         if verb == "withdraw-removal":
             self.hub.withdraw_module_removal(req["me"], mid)
             raise self._redirect(f"/modules/{mid}")

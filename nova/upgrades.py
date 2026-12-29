@@ -14,16 +14,22 @@ All of them are checked as they are once the others are in force too, so a recor
 change together. A version whose own definitions do not fit one another is refused, and nothing of it stays.
 
 What the version does to the records there (``UPGRADES``, and the records its workflows take up) is part of the same change
-(``one_step``)."""
+(``one_step``). More of them than one transaction holds are changed with everyone locked out (``nova/lockout.py``), which whoever
+starts it is told beforehand, and it is whole or not at all then too."""
 
 from __future__ import annotations
 
+import contextvars
 import functools
+import threading
 
 from . import ids, remarks
+from .authz import LocalAuthorizer
 from . import workflows as wfmod
 from .screens import misfits
-from .store import ASC, DESC, TooMuch, Transient
+from .groups import GROUP_TYPE
+from .lockout import LockOut
+from .store import ASC, DESC, Shut, TooMuch, Transient, utcnow
 
 # in the note of a proposal: the text in force is the organization's own (read back by ``_own_here``)
 COMPARE = "the organization had changed this: compare before approving"
@@ -32,10 +38,13 @@ MODULE, CONNECTOR, OVERLAY = "The {} module ", "The {} connector ", "The organiz
 
 def one_step(change):
     """Of a method of the hub that changes what is installed: it and what it does to the records there are one transaction
-    (``UpgradesMixin._in_one_step``). Called within another transaction, it is part of that one's step."""
+    (``UpgradesMixin._in_one_step``). Called within another transaction, it is part of that one's step. ``lock_out``: everyone is
+    locked out of Nova meanwhile, for one that was refused with ``LockOutNeeded`` (an ``Event``: set once they are)."""
     @functools.wraps(change)
-    def run(self, actor, *args, **kw):
-        return change(self, actor, *args, **kw) if self.db.in_transaction() else self._in_one_step(change, actor, args, kw)
+    def run(self, actor, *args, lock_out: bool | threading.Event = False, **kw):
+        if self.db.in_transaction():
+            return change(self, actor, *args, **kw)
+        return (self._locked_out if lock_out else self._in_one_step)(change, actor, args, kw, lock_out)
     return run
 
 
@@ -46,24 +55,77 @@ class UpgradesMixin:
     # 8.5 ms (100 of them) to 12 ms (1,000), so this is a fifth of that, and pages wait no longer than those seconds.
     ONE_STEP = 1000
 
-    def _in_one_step(self, change, actor: dict, args: tuple, kw: dict):
+    FAILED = "upgrade_failed"   # setting: the last upgrade made with everyone locked out that failed, {"what", "error", "at", "by"}
+
+    def _in_one_step(self, change, actor: dict, args: tuple, kw: dict, _=False):
         """``change`` with what it does to the records (``run_pack_upgrades``, ``walk_unwalked``), whole or not at all. More records
-        than ``ONE_STEP`` are changed after it, in batches."""
+        than ``ONE_STEP``: nothing is done, and ``LockOutNeeded`` says so."""
+        from .hub import LockOutNeeded
         self.sync_modules()   # what another process put into force comes first: a change goes on with what it began with
         tally = None
         try:
             with self._definitions_change(), self.db.at_most(self.ONE_STEP) as tally:
-                out = change(self, actor, *args, **kw)
-                self._in_step = True
-                self._goes_through(self.run_pack_upgrades, actor)
-                self._goes_through(self.walk_unwalked, actor)
-                return out
+                return self._changed_whole(change, actor, args, kw)
         except Exception:
             if tally is None or not tally.over:
                 raise
+        types = sorted(tally.types - {GROUP_TYPE})   # (a record for each new group is Nova's own)
+        named = [rt.plural if (rt := self.record_type(t)) else t for t in types]
+        raise LockOutNeeded(max(self.db.records.count({"type": {"$in": types}}), self.ONE_STEP), named)
+
+    def _changed_whole(self, change, actor: dict, args: tuple, kw: dict):
         out = change(self, actor, *args, **kw)
-        self._upgrades_after(actor)
+        self._in_step = True
+        self._goes_through(self.run_pack_upgrades, actor)
+        self._goes_through(self.walk_unwalked, actor)
+        if self.db.get_setting(self.FAILED) is not None:
+            self.db.del_setting(self.FAILED)
         return out
+
+    def _locked_out(self, change, actor: dict, args: tuple, kw: dict, begun: bool | threading.Event):
+        """The same with everyone locked out, however many records it changes: made by a hub of its own on copies of the
+        collections, which take their place at the end (``nova/lockout.py``). One that fails leaves all as it was, and says why
+        on the track and on the modules page (``FAILED``)."""
+        self.sync_modules()
+        try:
+            with LockOut(self.db, self.engine.now().strftime("%H:%M"), begun if isinstance(begun, threading.Event) else None) as side:
+                beside = type(self)(self.state_dir, database=side,
+                                    authorizer=None if isinstance(self.authz, LocalAuthorizer) else self.authz)
+                beside.alone_via = self.alone_via
+                with beside._definitions_change():
+                    out = beside._changed_whole(change, actor, args, kw)
+        except Shut:
+            raise
+        except Exception as exc:
+            of = args[:1] if change.__code__.co_varnames[2:3] != ("alone",) else ()   # (the overlay has no name to say)
+            said = {"what": " ".join([change.__name__.replace("_", " "), *map(str, of)]), "error": str(exc)[:500]}
+            with self.db:
+                self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "organization.upgrade_failed",
+                                  f"organization:{(self.pack.organization or {}).get('id', self.pack.id)}",
+                                  data={**said, "by": actor["id"], "locked_out": True})
+                self.db.set_setting(self.FAILED, {**said, "at": utcnow(), "by": actor["id"]})
+            raise
+        self.sync_modules()
+        return out
+
+    def start_locked_out(self, name: str, actor: dict, *args) -> threading.Thread:
+        """The change ``name`` (``upgrade_module``...) with everyone locked out, in a thread of its own, for a page that cannot wait
+        for its end: gives back once nobody comes in any more; raises what kept it from beginning."""
+        begun, failed = threading.Event(), []
+
+        def run():
+            try:
+                getattr(self, name)(actor, *args, lock_out=begun)
+            except Exception as exc:  # noqa: BLE001 - said on the track and on the modules page (``_locked_out``)
+                failed.append(exc)
+            finally:
+                begun.set()
+        t = threading.Thread(target=contextvars.copy_context().run, args=(run,), name="upgrade", daemon=True)
+        t.start()
+        begun.wait()
+        if failed:
+            raise failed[0]
+        return t
 
     @staticmethod
     def _goes_through(does, actor: dict) -> None:

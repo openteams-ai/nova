@@ -73,6 +73,7 @@ from __future__ import annotations
 
 import os
 
+from . import lockout
 from .store import Store, utcnow  # noqa: F401  (utcnow is imported from here across the hub)
 
 # collection: (how its _id is built, its fields)
@@ -80,7 +81,8 @@ SHAPES = {
     "settings": ("the key", "value"),
     "counters": ("the sequence's name", "n holder"),
     # the counter of each collection the process keeps (store.py): raised in the transaction of each write to it
-    "cache_gens": ("the collection's name", "gen tok"),
+    # (and, while everyone is locked out for an upgrade, the mark "upgrade" that says so: nova/lockout.py)
+    "cache_gens": ("the collection's name", "gen tok token owner host pid state at until"),
     # the text of each version of a Frame a policy change or an agent's profile names (nova/frames.py), as it was read from the
     # organization's Frames registry: written once, never changed; what an agent is given is this copy
     "frame_copies": ("the sha256 of its text", "name version description text chars unseen fetched_at fetched_by"),
@@ -296,8 +298,10 @@ INDEXES = {
 def open_database(uri: str | None = None, database: str | None = None, *, read_only: bool = False) -> Store:
     """The hub's database: ``uri`` (else ``NOVA_DATABASE``, else a local replica set), with its indexes. ``read_only``:
     opened for reading alone, which makes no index and writes nothing (``nova backup`` runs as MongoDB's ``backup``
-    role, which may only read; the server makes the indexes when it opens the database)."""
+    role, which may only read; the server makes the indexes when it opens the database). ``store.Shut``: Nova is being
+    upgraded, with everyone locked out."""
     store = Store(uri, database or os.environ.get("NOVA_DATABASE_NAME") or None)
+    lockout.opened(store, read_only)
     if not read_only:
         store.ensure_indexes(INDEXES)
     return store

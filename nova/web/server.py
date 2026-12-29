@@ -42,6 +42,7 @@ from .. import actions as actionsmod
 from .. import blocks as blockmod
 from .. import expr
 from .. import listing
+from .. import store as storemod
 from .. import views_query as vq
 from .. import export as exportmod
 from .. import fields as fieldmod
@@ -68,7 +69,7 @@ from ..integrations import gateway, tapas
 from ..authz import SCHEME_RELATIONS
 from ..owners import MAX_OWNER_DEPTH
 from ..hub import Denied, Duplicate, HubError, Invalid, NotFound, ProviderMissing, _and, member_ref
-from ..store import RUNS_NEWEST, Transient
+from ..store import RUNS_NEWEST, Shut, Transient
 
 CHANGES_SHOWN = 6  # of a proposed workflow's changes, before the rest fold
 MARK_KEY = ('<span><b class="ng-tag ng-tag-new">New</b> added by this proposal: a solid ring</span>'
@@ -443,9 +444,12 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
         self._local.reach = None  # what the reader may reach under scopes, built once a request (RecordsPages.reach_of)
         self._local.memos = {}  # what a list of work asks again of each row, asked once a request (``_memo``)
         SIGNED_IN_THROUGH.set(None)  # how a signer signed in is said by this request alone (``confirm_tapas_signer``)
+        began, upgrades = time.monotonic(), None
         try:
-            if path not in self.STATIC and not path.startswith(("/static/fonts/", "/static/vendor/")):
+            ours = path in self.STATIC or path.startswith(("/static/fonts/", "/static/vendor/"))   # served whatever goes on
+            if not ours:
                 self.hub.sync_modules()  # what the command line changed: a module (loaded, or taken out), a definition in force
+                upgrades = self.hub.upgrades_seen()
             own = hooks.own_route(self.hub.pack, path)  # an address a module answers with an access of its own (nova/hooks.py)
             if side and not (own and own.get("side")):  # asked again here: a module may have gone since the listener looked
                 return 404, {}, b""
@@ -464,7 +468,15 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
                                                     else contextlib.nullcontext()):
                 # the same few definition rows are read once a request, not once a record; a page that only reads asks the
                 # database once for each run, member, role and record it names, however often it names it
-                return self._dispatch(method, path, query, is_api, req, headers)
+                got = self._dispatch(method, path, query, is_api, req, headers)
+            if method == "GET" and not ours and time.monotonic() - began > storemod.WAIT_SECONDS:
+                self.hub.db.write_counters()   # refused where everyone was locked out meanwhile: what it read may be of two versions
+                self.hub.sync_modules()
+                if self.hub.upgrades_seen() != upgrades:
+                    raise Shut()
+            return got
+        except Shut as exc:
+            return self.being_upgraded(req, exc, is_api)
         except Transient:  # the database stayed busy past every retry: nothing of this transaction was saved
             msg = "Nova is busy with other work; try again in a moment."
             h = {"Retry-After": "2"}
@@ -482,6 +494,30 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
                 "Go back and try again; if it happens again, tell whoever looks after Nova.").encode()
         finally:
             SIGNED_IN_THROUGH.set(None)
+
+    def being_upgraded(self, req, exc: Shut, is_api: bool) -> tuple[int, dict, bytes]:
+        """The answer to everyone while Nova is upgraded with everyone locked out: a page that opens again by itself, and for a
+        program the same words. Nothing of the database is read for it."""
+        h, said = {"Retry-After": "5", "Cache-Control": "no-store"}, f"{exc}."
+        if req["path"].startswith("/mcp/"):
+            try:
+                mid = json.loads(req["body"] or b"{}").get("id")
+            except (ValueError, AttributeError):
+                mid = None
+            return 503, {**h, "Content-Type": "application/json"}, _json({"jsonrpc": "2.0", "id": mid, "error": {
+                "code": -32000, "message": f"{said} Try again in a while."}})
+        if is_api:
+            return 503, {**h, "Content-Type": "application/json"}, _json({"error": said})
+        reads = req["method"] in ("GET", "HEAD")
+        next_step = ("This page opens by itself when that is done." if reads else
+                     "What you sent was not saved. Send it again when that is done.")
+        back = "" if reads else f'<p><a href="{e(self._back_link(req))}">Back to the page you were on</a></p>'
+        return 503, {**h, "Content-Type": "text/html; charset=utf-8"}, (
+            f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Nova is being upgraded</title>'
+            f'{"<meta http-equiv=refresh content=5>" if reads else ""}<meta name="viewport" content="width=device-width">'
+            f'<link rel="stylesheet" href="/static/app.css"></head><body><main style="max-width:560px;margin:15vh auto;padding:0 20px">'
+            f'<h1>Nova is being upgraded</h1><div class="error" role="alert"><p>{e(said)}</p><p>{e(next_step)}</p></div>{back}'
+            f'</main></body></html>').encode()
 
     STATIC = {"/static/app.css": ("text/css; charset=utf-8", CSS), "/static/app.js": ("text/javascript; charset=utf-8", JS),
               "/static/nova.svg": ("image/svg+xml", ICON_SVG),

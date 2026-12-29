@@ -48,7 +48,7 @@ from .given import parts_words
 from .hub import Conflict, Denied, HubError, Invalid, NotFound
 from .people import is_member_type
 from .places import moves_by_place
-from .store import Transient
+from .store import Shut, Transient
 from . import decimals
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")  # newest first; what initialize may agree on
@@ -976,6 +976,8 @@ def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dic
         return seq, {"content": [{"type": "text", "text": text}],
                      "structuredContent": {"error": kind, "reason": str(exc), "problems": problems,
                                            **getattr(exc, "more", {})}, "isError": True}
+    except Shut:
+        raise   # Nova is being upgraded: whoever answers the caller says so
     except Exception as exc:  # noqa: BLE001 - a failure of the hub (a lost transaction, the database): the agent is
         # told the call failed, and the track keeps that it was tried; the detail goes to the server's log, not out
         import traceback

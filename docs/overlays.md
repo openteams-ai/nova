@@ -70,6 +70,31 @@ together, or, when any of it is refused or fails, none of it does and everything
 which is not installed is no part of it: the command says so, and the next `nova overlay upgrade` puts it in once the module is
 there. Installing, upgrading or removing a module is one step in the same way.
 
+### When an upgrade changes many records
+
+What an upgrade does to the records there is part of that step. Up to about 1,000 of them are changed while people work, who wait
+no longer than the seconds it takes. More than that are changed with **everyone locked out**. Such an upgrade is refused at first,
+with nothing changed, and says about how many records it changes. It is started again, when that suits, with `--lock-out`, or with
+"Lock everyone out and start" on the module's page:
+
+```sh
+nova module upgrade pumps --as kai               # It changes about 2,300 records (Pumps), more than are changed while people work ...
+nova module upgrade pumps --as kai --lock-out
+```
+
+- **Meanwhile** nobody can use Nova, whoever started it included. A page says "Nova is being upgraded, since 14:02" and opens again
+  by itself; the API and the MCP servers answer 503 with the same words; the clock, jobs and agents wait; other commands on the same
+  database say so and end, and `nova serve` waits before it starts. What a person sends from a form left open is not saved, and the
+  page says that too.
+- **It is whole or not at all.** It is made on a copy of the database, which then takes the database's place, all at once as far as
+  anyone can see. When it fails, the copy is thrown away: everything is as it was, and the reason is on the track
+  (`organization.upgrade_failed`) and on the modules page.
+- **When Nova is stopped in the middle**, or the machine is, the next start (or any other Nova on that database, at its next request)
+  finds what was under way and ends it before anyone is served: thrown away, or, where the copy was already taking the database's
+  place, finished. A Nova on another machine looks three minutes after the last sign of life. There is nothing to clean up by hand.
+- **Room:** the database's disk needs twice the size of the database free, without its files, which are not copied. With less, the
+  upgrade is refused before anyone is locked out.
+
 Without a folder, `review` reads the folder the overlay came from when it differs from the copy in force, else the copy in
 force itself (Nova's base organization, which the signed digest also covers, may have changed under it). An export holds
 the files **as they were reviewed**: what the organization changed in the web since (types, workflows, views) is not in
@@ -3426,7 +3451,7 @@ below and none other). Everything is optional. These module-level names are pick
 | `CHECKS = {"id": fn(record) -> [problems]}` | a move's check that is code (a `check` of a transition with `"code": "<id>"`): given the record as it would be once moved (its fields, by name), it says in words what does not hold. One that takes `hub` is given the `Hub`, to read the organization's settings and what it has on file (it reads, never writes); `today`, the organization's date; `record_type`, the record's type. One not loaded refuses the move |
 | `GATES = {"id": fn(record, settings) -> True \| words}` | what a gate that is code asks (a `gates/<id>.json` with `"code": "<id>"`, [workflows.md](workflows.md#gates-what-has-to-hold-before-a-record-takes-a-way-out)): given the record (its fields, by name) and what the edge says of the gate's settings, it returns `True` when it holds, else the words of the refusal, or nothing for the gate's own `message`. It takes `hub`, `ref`, `today`, `record_type` and, for a gate about a person, `member` when it names them; it reads, never writes. One not loaded refuses the move |
 | `STANDINS = {"skill-id": fn(ctx) -> {answer, escalate, reason}}` | deterministic answers, so tests need no model (`ModelGateway(hub, scripted=True)`). `"block:<id>"` answers a prompt block, `"research:<skill id>"` scripts what a step that names `internet` searches and reads before it answers (`fn(ctx) -> {text, calls}`), `"mention"` an agent's reply where it is mentioned (`fn(ctx) -> {body}`; `ctx` is what it was given there: `mention`, `record`, `thread`), and `"chat"` the next move of the research loop (`fn(ctx) -> {text, calls: [{name, args}]}`; `ctx` has the `messages`, the `tools` by name and the `system` prompt) |
-| `UPGRADES = {"id": fn(hub, actor) -> dict \| None}` | what a new version does to what an older one left, each once, as part of the upgrade (`Hub.run_pack_upgrades`; more than about 1,000 records, after it, in batches). One that raises leaves everything on the version there was. It runs as Nova (the `hub` actor), and may also propose a change to an agent's profile (`hub.propose_agent_profile`): a policy owner approves it as any other, so an upgrade never puts more in an agent's hands by itself |
+| `UPGRADES = {"id": fn(hub, actor) -> dict \| None}` | what a new version does to what an older one left, each once, as part of the upgrade (`Hub.run_pack_upgrades`; more than about 1,000 records, with everyone locked out). One that raises leaves everything on the version there was. It runs as Nova (the `hub` actor), and may also propose a change to an agent's profile (`hub.propose_agent_profile`): a policy owner approves it as any other, so an upgrade never puts more in an agent's hands by itself |
 
 **An overlay's stored-data upgrades** live in `scripts/upgrades.py` (an overlay has no pack.py): `UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`, the same functions and rules as the row above, with ids that start with the overlay's name (`acme-<id>`). The file is code like the rest of `scripts/`: it is in the overlay's code hash and digest, so a changed one is not run until a policy owner reviews it (`nova overlay review`) and another upgrades to it (`nova overlay upgrade`). Each upgrade then runs once, as part of `nova overlay upgrade` (the ids done are kept, on the track as `organization.upgrade_applied`), as Nova, called again if it returns `{"more": True}`; it returns None while what it needs is not in force yet, and runs again at the next approval or start. An overlay installed afresh has nothing an older version left, so none of its upgrades run there. Write each to be safe to run again on records it already made.
 
