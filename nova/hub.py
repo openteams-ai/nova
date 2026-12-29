@@ -8019,7 +8019,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             hidden = visibility.hidden_fields(self, member, rt) + visibility.from_files(self, member, rt)
             seen = [visibility.redact(self, member, r["data"], reach=reach, hidden=hidden) for r in rows]
             told = Elsewhere(self, member, ref, reach)  # a write by work on a record they may not open (its package) says not which
-            return [told.version({**{k: v for k, v in r.items() if k not in ("_id", "refs")}, "data": d}) for r, d in zip(rows, seen)]
+            whole = [bool((visibility.withheld(d) or {}).get("whole")) for d in seen]   # then its note is not told either
+            return [told.version({**{k: v for k, v in r.items() if k not in ("_id", "refs")}, "data": d,
+                                  **({"comment": None, "comment_links": None} if w else {})}) for r, d, w in zip(rows, seen, whole)]
 
     def named_refs(self, ref: str | None, name: str) -> list[str]:
         """The records a record names in one of its reference fields (``name``: the field, or the list it sits in,

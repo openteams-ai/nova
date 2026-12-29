@@ -43,6 +43,7 @@ NONE = "—"
 HIDDEN = "Hidden"
 HIDDEN_CHANGE = "A field you may not read changed"
 WITHHELD = "Withheld at the subject's request"
+AWAY = "Kept in a place that is not open to you"   # a version written in one (a private space the record was taken out of since)
 NOT_READABLE = "a record you may not read"
 WORDS_AT = 80    # a long value is shown as this many characters, with "…"
 LONG_AT = 120    # a value is long past this many characters, or when it runs over more than one line
@@ -315,7 +316,6 @@ class HistoryMixin:
         state_label = (rt.field(lc["field"]) or {}).get("label") if lc.get("field") and rt.field(lc["field"]) else None
         fields = [f for f in rt.fields if "*" not in f["path"] and not (lc and f["path"] == lc.get("path"))]
         out, where = [], schema.place_paths(rt)
-        kept = b.withheld  # what a subject's directive withholds from this viewer: the whole record, or fields it names
         for c in b.changes:
             if c["kind"] == "relocated":   # a move to another place: no version of its own, so no field's value changed
                 out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0,
@@ -335,7 +335,7 @@ class HistoryMixin:
             if c["kind"] in ("deleted", "restored"):   # put aside, and put back: no version of its own either
                 out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0, kind="field",
                                  change=c["kind"].capitalize(), before="", after="",
-                                 note="" if kept and kept.get("whole") else c.get("comment") or ""))
+                                 note="" if b.withheld and b.withheld.get("whole") else c.get("comment") or ""))
                 continue
             v = b.versions.get(c.get("version"))
             if v is None:
@@ -347,8 +347,12 @@ class HistoryMixin:
             base = dict(seq=seq, group=group, at=v["at"], actor=actor, version=v["version"], note=note, run=v.get("run_id"),
                         note_links=keylinks.clean(note, c.get("comment_links")))   # the keys Nova itself named in it, for the page to link
             kind = c["kind"]
+            # what a subject's directive withholds from this viewer: the whole record, or fields it names. A place that is not open to
+            # them keeps only the versions written there: each says so itself
+            own = visibility.withheld(v["data"])
+            kept = own if any((x or {}).get("scope") for x in (own, b.withheld)) else b.withheld
             if kept and kept.get("whole"):  # it says nothing of the record: not its states, values or notes
-                out.append(b.row(**{**base, "note": "", "note_links": []}, sub=0, kind="field", change=WITHHELD, before=HIDDEN, after=HIDDEN, hidden=True))
+                out.append(b.row(**{**base, "note": "", "note_links": []}, sub=0, kind="field", change=AWAY if kept.get("scope") else WITHHELD, before=HIDDEN, after=HIDDEN, hidden=True))
                 continue
             if kind in ("filed", "created"):
                 after = rt.state_label(c.get("state")) if lc and c.get("state") else ""
@@ -365,6 +369,7 @@ class HistoryMixin:
                 out.append(b.row(**base, sub=0, kind="field", change="Saved with a note"))
             if kind in ("move", "edit"):
                 prev = b.versions.get(v["version"] - 1)
+                from_away = bool((visibility.withheld((prev or {}).get("data")) or {}).get("scope"))   # what it was before is not told
                 if c.get("converted"):
                     out.append(b.row(**base, sub=1, kind="field", change="Kind", before=c["converted"][0] or "",
                                      after=c["converted"][1] or ""))
@@ -374,7 +379,9 @@ class HistoryMixin:
                         continue
                     if c.get("wrote") is not None and f["path"] in where and f["path"].split(".")[0] not in c["wrote"]:
                         continue   # it was moved or dragged since the version before: a line of its own
-                    old = value_lines(self, viewer, prev["data"] if prev else None, f, rt, strict=True, reads=b.reads)
+                    if from_away and f["path"] not in c["paths"]:
+                        continue   # it is as it was there
+                    old = [HIDDEN] if from_away else value_lines(self, viewer, prev["data"] if prev else None, f, rt, strict=True, reads=b.reads)
                     new = value_lines(self, viewer, v["data"], f, rt, strict=True, reads=b.reads)
                     files = f.get("type") == "attachment"
                     # a file written again under its own name reads the same: its bytes are what changed
@@ -396,7 +403,7 @@ class HistoryMixin:
                     out.append(b.row(**base, sub=n, kind="file" if files else "field", change=f["label"], field=f["name"],
                                      before=shown[0], after=shown[1], full_before=was, full_after=now,
                                      links=[{"ref": r} for r in dict.fromkeys(links)],
-                                     compare=f"/records/{ref}/compare?a={prev['version']}&b={v['version']}" if prev else None, **extra))
+                                     compare=f"/records/{ref}/compare?a={prev['version']}&b={v['version']}" if prev and not from_away else None, **extra))
                     n += 1
                 if c.get("unread") or c.get("hide"):
                     # (the schemes of what the viewer may not read, by name, whether the write held other fields or not)

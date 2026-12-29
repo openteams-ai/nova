@@ -290,6 +290,59 @@ def test_who_may_not_open_the_package_finds_nothing_of_it_in_the_file(dms):
     assert {r["Actor"] for r in sheet(h, "noor", p["one"], actor="automations")} == {"Nova"}   # its release, by no workflow and after no one
 
 
+AWAY = "Kept in a place that is not open to you"
+
+
+def test_what_was_written_in_a_private_place_is_said_to_be_kept_there_and_at_nobodys_request(dms):
+    """A document taken out of a private space: to a reader outside, each version written there is kept in a place that is not open to
+    them. No one asked for it to be withheld, and what is written after it left is told as any change is."""
+    h = dms
+    p, _ = taken_out(h)
+    d = p["one"]
+
+    def told(who: str, **query) -> list[tuple]:
+        return [(r["Change"], r["Initial value"], r["End value"], r["Note"]) for r in sheet(h, who, d, **query)]
+    old = [r for r in told("noor") if r[0] != "Moved"]
+    assert old and set(old) == {(AWAY, "Hidden", "Hidden", "")}
+    listed = text(panel(h, "noor", d))
+    assert AWAY in listed and "request" not in listed
+    h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The gate moved"})
+    h.update_record(M(h, "rana"), d, {"title": "Site plan, north gate"})
+    h.update_record(M(h, "rana"), d, {"status": "review", "change_summary": "The north gate"})
+    decide(h, d, "approve", workflow="dms-document")
+    now = told("noor", order="oldest")
+    assert [r for r in now if r[0] == AWAY] == old                                      # as many, and the same words
+    assert not [r for r in now if "request" in r[0] or "rice is wrong" in r[3]]
+    assert AWAY not in str(told("rana")) and len(told("rana")) > len(old)               # where it was kept is open to Rana
+
+
+def test_a_version_written_in_a_private_place_tells_a_reader_outside_only_that_there_was_one(dms):
+    """Its values, its note and the names of what it changed stay where they were written, in both views, the file, the activity and
+    its versions, also once the document is written again where all may read it."""
+    h = dms
+    rana = M(h, "rana")
+    board = h.create_record(rana, "Space", {**h.space_defaults("Space"), "name": "Board papers", "private": True, "people": ["rana", "amara"]})
+    d = ref(doc(h, "rana", "Merger site", board, ("Site.pdf", pdf("plan"))))
+    h.update_record(rana, d, {"title": "Site plan"}, comment="Renamed before anyone else reads it")
+    h.update_record(rana, d, {"status": "review", "change_summary": "The price is out"})
+    decide(h, d, "approve", workflow="dms-document")
+    h.place(rana, d, ref(space(h, "Open plans")))
+    inside = ("Merger", "Renamed before", "The price is out")
+
+    def seen(who: str) -> list[str]:
+        return [panel(h, who, d), panel(h, who, d, hv="stages"), export.history(h, M(h, who), d, {}).body.decode("utf-8-sig"),
+                json.dumps(h.record_activity(M(h, who), d), default=str), json.dumps(h.record_history(M(h, who), d), default=str)]
+    assert not [(n, w) for n, x in enumerate(seen("noor")) for w in inside if w in x]
+    h.move_record(rana, d, "draft", {"revision_reason": "The gate moved"})
+    h.update_record(rana, d, {"title": "Site plan, north gate"}, comment="For everyone")
+    h.update_record(rana, d, {"status": "review", "change_summary": "The north gate"})
+    decide(h, d, "approve", workflow="dms-document")
+    assert not [(n, w) for n, x in enumerate(seen("noor")) for w in inside if w in x]
+    listed = sheet(h, "noor", d, order="oldest")
+    assert {r["Change"] for r in listed[:3]} == {AWAY} and "The gate moved" in str(listed) and "Site plan, north gate" in str(listed)
+    assert all(any(w in x for x in seen("rana")) for w in inside)
+
+
 def packages_shut_to(h, monkeypatch, who: str) -> None:
     """``who`` may read documents and not packages, by their groups."""
     may = h.may_read

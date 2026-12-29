@@ -27,7 +27,8 @@ place for all of them.
   No group reaches every private space. So a private space that lists nobody is refused, in words, since no one could open it again.
 - **At once, both ways.** Someone added sees everything in the space on their next request. Someone taken off, or whose group is
   taken off, sees nothing of it, and the open work they had there goes back to be given to someone else. A record moved into the space
-  takes what it holds with it.
+  takes what it holds with it. One moved out is open to whoever may read the place it is in now, and its History says of what was
+  written in the private space only when and by whom: *Kept in a place that is not open to you*.
 
 ## How a space works: its specifications
 

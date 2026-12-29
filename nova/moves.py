@@ -823,7 +823,7 @@ class MovesMixin:
         signature that made the move, never one given over the version it wrote afterwards), ``edit``
         (``changed``: the labels of the fields changed; ``by_run``, ``via`` and ``authors``, as its version keeps them: the run whose
         step wrote it, the event that set the step going, and who wrote it), ``same`` (saved with no change) and ``signature`` (one that
-        moved nothing: ``meaning``). ``placed``: a drag to a place in a manual order (the order's own field is not said changed); ``unread``: it
+        moved nothing: ``meaning``). ``paths``: the fields it changed that the viewer may read; ``placed``: a drag to a place in a manual order (the order's own field is not said changed); ``unread``: it
         also changed fields the viewer may not read (``unread_classes``: the schemes they are of); ``hide``: it changed
         only such fields (the data classes they are of, and nothing else is told); ``comment``; ``version``: the version
         the write made; ``converted``: ``(was, now)`` kind labels of a change of kind; a move's ``signed`` also has the
@@ -848,9 +848,15 @@ class MovesMixin:
         if cut:
             versions = [v for v in versions if v["version"] <= cut[0]]
             events = [e for e in events if cut[1] is None or e["seq"] < cut[1]]
+        # a version written in a place that is not open to them (a private space it was taken out of since) says that it was written, and
+        # nothing of what it holds, whatever place the record is in now
+        with self.db.reads_once(), self.definitions_read_once():
+            reach = self.reach(viewer)
+            away = {v["version"] for v in versions if reach.keeps_from(v["data"])}
         # what a restriction of its subject withholds from this viewer is not read here either: the whole record's
         # fields, or the ones it names
-        kept = visibility.withheld(self.redact(viewer, versions[-1]["data"])) if versions else None
+        last = next((v for v in reversed(versions) if v["version"] not in away), None)
+        kept = visibility.withheld(self.redact(viewer, last["data"])) if last else None
         if kept and kept.get("whole"):
             gone = gone | {top(f) for f in fields}
         elif kept:
@@ -887,12 +893,14 @@ class MovesMixin:
                 changed = [f for f in changed if f["path"] not in where or top(f) in wrote]
             elif e["action"] != "record.updated":
                 wrote = None
-            seen_ = [f for f in changed if top(f) not in gone]
+            unseen = {f["name"] for f in changed if v["version"] in away or top(f) in gone}
+            seen_ = [f for f in changed if f["name"] not in unseen]
             row = {"seq": e["seq"], "at": v["at"], "actor": v["actor"], "cause": e.get("cause"), "version": v["version"], "wrote": wrote,
-                   "unread": len(seen_) < len(changed), "hide": None,
-                   "unread_classes": sorted({f.get("data_class") or rt.data_class for f in changed if top(f) in gone}),
+                   "unread": len(seen_) < len(changed), "hide": None, "paths": [f["path"] for f in seen_],
+                   "unread_classes": sorted({f.get("data_class") or rt.data_class for f in changed if f["name"] in unseen}),
                    "by_run": v.get("run_id"), "via": v.get("via"), "authors": v.get("authors") or [],
-                   "comment": v.get("comment") or None, "comment_links": v.get("comment_links") or None}
+                   **({"comment": None, "comment_links": None} if v["version"] in away else
+                      {"comment": v.get("comment") or None, "comment_links": v.get("comment_links") or None})}
             if e["action"] == "record.converted":  # its kind changed: said first, then any field it changed with it
                 was = self.record_type_for_reading(str((e.get("data") or {}).get("from") or "").split("/", 1)[0])
                 row.update(kind="edit", comment=(e.get("data") or {}).get("comment") or row["comment"], comment_links=None,
