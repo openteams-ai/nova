@@ -2884,17 +2884,19 @@ class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, RevisionPages,
         return v if v.startswith("/") and not v.startswith("//") and not any(c in v for c in "\\\r\n") else ""
 
     def board_card(self, inner: str, href: str, cls: str, key: str, title: str, moves: dict, action: str,
-                   hidden: dict) -> str:
+                   hidden: dict, cols: dict | None = None) -> str:
         """A card on a board. One that may move is dragged to a column it may go to (``data-moves``: each column,
         and whether it moves at once or asks first), or moved with its Move to… list, a plain form without the
-        script. The server decides: the card stays where it was until the move is accepted."""
+        script. The server decides: the card stays where it was until the move is accepted. ``cols``: on a board whose columns
+        hold states of several types, the card's own states in each column that it may go to (``data-cols``)."""
         card = f' data-card="{e(key)}"' if key else ""
         if not moves:
             return f'<a class="tile{cls}" href="{e(href)}"{card}>{inner}</a>'
+        own = f' data-cols="{e(json.dumps(cols))}"' if cols else ""
         opts = "".join(f'<option value="{e(c)}">{e(m["label"])}</option>' for c, m in moves.items())
         fields = "".join(f'<input type="hidden" name="{e(k)}" value="{e(str(v))}">' for k, v in hidden.items())
         return (f'<div class="tile movable{cls}" data-card="{e(key)}" data-moves="{e(json.dumps(moves, default=decimals.jsonable))}" '
-                f'draggable="true"><a class="tile-link" href="{e(href)}" draggable="false">{inner}</a>'
+                f'draggable="true"{own}><a class="tile-link" href="{e(href)}" draggable="false">{inner}</a>'
                 f'<form method="post" action="{e(action)}" class="move-to">{fields}'
                 f'<select name="to" aria-label="Move {e(title)} to" required><option value="">Move to…</option>'
                 f'{opts}</select><button class="secondary">Move</button></form></div>')

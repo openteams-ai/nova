@@ -2447,7 +2447,7 @@ every kind of widget says the same of it, so a list, its number and its chart ag
 
 | Key | Means |
 |---|---|
-| `kind` | `count` a number; `table`, `list`; `board` a column per value; `chart` a bar per value; `line` a number over time; `history` a count or total on each day of a window; `tree` an outline of a type with a parent; `timeline` records as bars over time; `links` places to go |
+| `kind` | `count` a number; `table`, `list`; `board` a column per value (three for records of any type); `chart` a bar per value; `line` a number over time; `history` a count or total on each day of a window; `tree` an outline of a type with a parent; `timeline` records as bars over time; `links` places to go |
 | `source` | `records` (the default), `items`, `runs` or `signatures` |
 | `type` | the record type (for records: required, and `"Record"` is records of any type, below; for sign-offs: those on that type, else on every type the reader may read) |
 | `where` | a condition over `record` (records) or `row` (the rest) |
@@ -2667,7 +2667,8 @@ whole is left out, with a note saying how many.
 
 ### Records of any type: `Record`
 
-A number, a table or a list with `"type": "Record"` holds records of every type the reader may read (core contract 1.123):
+A number, a table, a list or a board with `"type": "Record"` holds records of every type the reader may read (core contract
+1.123, a board 1.139):
 
 ```json
 {
@@ -2699,7 +2700,7 @@ advanced search uses:
 
 With no `columns` it shows the name, the type and the status. Each row is read by its own type and opens its own record.
 A list with no `type` column says the type beside the name. Any other field, and what reads one (`via`, `measure`, `rows`,
-`order`, `sections`, `edit`), is refused when the view is saved: name the type for those.
+`order`, `sections`, `edit`, `group_by`, `lanes`), is refused when the view is saved: name the type for those.
 
 A record of a type the reader may not read, or out of their reach, is in no row and no number, and nothing says that it was
 left out. The same view may hold fewer records for one person than for another.
@@ -2708,6 +2709,44 @@ record, its condition ties the records to it: `"where": "record.place under of"`
 
 The database finds, orders and counts the records, as it does for an advanced search and within the same time
 (`search_seconds`). A widget that takes longer says so in place of its rows.
+
+#### A board of records of any type
+
+```json
+{
+  "widget": [
+    {
+      "kind": "board",
+      "title": "Work here",
+      "type": "Record",
+      "where": "record.type in ['Task', 'Defect'] and record.place under 'WEB-1'"
+    }
+  ]
+}
+```
+
+Such a board has three columns: **To do**, **In progress** and **Done**. Each card says its type and its real status, in the
+words its own page says them. Which column a status is in, its type may say (`lifecycle.progress`, core contract 1.123):
+
+```json
+{
+  "lifecycle": {
+    "field": "status",
+    "initial": "reported",
+    "progress": { "waiting": "todo", "shipped": "done" }
+  }
+}
+```
+
+A status it doesn't name goes by what it is: the one a record starts in is to do; a final one, the one in use, one that puts
+the record aside and one in which the work is finished are done; the rest are in progress. A type under another says it for
+the statuses it puts elsewhere than its parent does.
+
+A card moves by its own type's moves. Dropped on a column, it makes the first of them that leads there, and a move that asks
+for something asks it as on the record's page; the columns it has no move into fade while it is held. Its **Move to…** list
+names each of its moves. A record whose type has no lifecycle is on no column and in no number. `limit` is how many cards a
+column draws; a longer column says how many it holds. The board takes `quick` filters, and none of `group_by`, `lanes` or
+`column`.
 
 ### A history chart
 

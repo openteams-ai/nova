@@ -46,8 +46,8 @@ own notes):
 - ``source``: ``items``, ``runs`` or ``records`` (``signatures``: sign-offs, below). Items and runs are of a ``workflow``;
   ``status`` is, for items, open claimed waiting held done cancelled, and for runs running completed cancelled; ``role``
   (items) limits them to work for that role.
-- ``type`` (records): the record type, with those under it; ``Record`` is records of any type (a number, a table or a list:
-  ``nova/any_record.py``), whose columns and condition read what every record has.
+- ``type`` (records): the record type, with those under it; ``Record`` is records of any type (a number, a table, a list or a
+  board: ``nova/any_record.py``), whose columns and condition read what every record has.
 - ``columns`` (a table): for items, ``record`` (the record the work walks, by its key and title), ``held_by`` (by name,
   else "anyone in" its role) and ``due_at`` (in the organization's zone); ``work`` is the step it is at. None given:
   work, record, held_by. For records, field paths or ``{"label", "path"}`` objects.
@@ -453,7 +453,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
         rows = None
     elif rows is not None and (kind not in ("count", "chart", "line") or src != "records"):
         problems.append(f"{where}: rows is for a number, a bar chart or a line chart of records")
-    if kind in ("board", "chart") and not w.get("group_by"):
+    if kind in ("board", "chart") and not w.get("group_by") and not (src == "records" and w.get("type") == schema.ROOT):
         problems.append(f"{where}: {schema.a_an(kind)} needs group_by: the path whose values make its columns")
     problems += _timeline_problems(w, kind, where)
     problems += _numbers_problems(w, kind, src, where)
@@ -2112,8 +2112,9 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             continue
         w = seen.widget
         if any_record.is_any(w):  # records of any type: found, ordered and counted in the database
-            out.append(any_record.compute(hub, member, w, ctx, seen))
-            hub.note_list(member, out[-1]["rows"], how="view", what=f"view:{view.id}")
+            d = any_record.compute(hub, member, w, ctx, seen)
+            hub.note_list(member, d["rows"] if "rows" in d else [r for g in d["groups"].values() for r in g], how="view", what=f"view:{view.id}")
+            out.append(d)
             continue
         recs: dict = {}
         if w["source"] == "signatures":

@@ -596,6 +596,7 @@ it is in force, and when an overlay or module installs both.
 | where a record goes when its work is cancelled (`abandoned`) | |
 | words and a tone for a value the workflow has no state for (`lifecycle.labels`, `tones`) | |
 | the values the workflow has no state for in which the work is finished (`lifecycle.terminal`) | the states in which the work is finished (`"terminal": true`) |
+| which of its states are to do, in progress or done on a board of several types (`lifecycle.progress`), where it isn't plain | |
 
 ```json
 {
