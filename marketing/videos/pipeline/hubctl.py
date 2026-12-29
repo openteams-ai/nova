@@ -80,6 +80,20 @@ def make_records(h, rows: list[dict]) -> int:
     return made
 
 
+def make_sbir_spaces(h, plan: dict) -> None:
+    """The spaces the plan loads into that the organization's settings name for its SBIR work are made first, by whoever would make them for the
+    loader and as the module makes them with a first month: limited to the SBIR groups. The month's work goes in no space that everybody may see."""
+    sbir = next((m.module for m in h.pack.modules if m.id == "sbir"), None)
+    if sbir is None:
+        return
+    cfg = sbir.lib.config.settings(h)
+    for kind, by in (("documents", "approver"), ("template", "release_by")):
+        row = plan.get(kind) or {}
+        for which in ("space", "templates_space"):
+            if row.get("space") == cfg[which]:
+                sbir.lib.pages.ensure_space(h, h.member(row[by]), cfg, which=which)
+
+
 def run_loader(kind: str, argv: list[str], env: dict) -> tuple[bool, str]:
     """Run one loader. (ok, what may be shown): on a failure only its kind, its exit status and the loader's own lines
     that name no file (its `stopped:` line, its counts), never its raw output, which can carry real file names."""
@@ -207,6 +221,7 @@ def main():
         if plan.get("records"):
             make_records(h, plan["records"])
             ran.append("records")
+        make_sbir_spaces(h, plan)
         for kind, argv in load_commands(plan):
             ok, said = run_loader(kind, argv, env)
             if not ok:

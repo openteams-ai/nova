@@ -15,6 +15,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from conftest import private_to
 from page_player import Miss, Player, norm
 from test_office import mock_cool  # noqa: F401 - a fixture: an office server that says what it can open
 from test_sbir import drop_downs, filled, firm, kept  # noqa: F401 - firm is a fixture
@@ -296,6 +297,9 @@ def test_everything_in_the_video_s_fixtures_says_it_is_invented():
 @pytest.mark.integration   # a process of its own on the database
 def test_every_step_of_the_story_finds_its_place_on_today_s_pages(kit, filmed):
     directions, walk = filmed
+    pages = next(m.module for m in walk.h.pack.modules if m.id == "sbir").lib.pages
+    assert {s["name"]: private_to(walk.h, s) for s in walk.h.records.search("Space", limit=None)} == {   # what the kit loaded is private, as the work is
+        name: ([], sorted(pages.space_roles(templates))) for name, templates in (("SBIR Documents", False), ("SBIR Templates", True))}
     for n in range(4, 14):
         if n != 10:
             walk.scene(directions, n)

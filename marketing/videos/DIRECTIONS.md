@@ -775,7 +775,8 @@ records   = [{type = "Agency", by = "<id>", values = {name = "Navy", part_of = "
 The organization starts with these loaded, once its people are there (`hubctl load`, which runs `scripts/laptop-dms-load.py`
 and `scripts/dms-template-load.py`; both are idempotent and hold no content). Each path comes from the environment variable
 the table names, never from the repository: a final build without the variable refuses, and `--rehearse` loads the small
-invented fixtures under `marketing/videos/fixtures/` instead. `template` takes an optional `space` and `title`, and `fixture` (a folder under `fixtures/`, for a rehearsal in place of
+invented fixtures under `marketing/videos/fixtures/` instead. A `space` that is not there is made, open to everyone who may see spaces; one that
+the organization's settings name for its SBIR work is made as the SBIR module makes it, limited to the SBIR groups. `template` takes an optional `space` and `title`, and `fixture` (a folder under `fixtures/`, for a rehearsal in place of
 `invented-template`). `template` also takes `type` (a record type of the dms template family; default `Template`) and `values` (a table of that
 type's own fields, passed as `--value field=value`): a value written `Type:field=X` is the reference of the one `Type` record whose `field` is X
 (none, or several, stops the load, in words). `records` is a list of plain records made once, before the template, by the member `by`
