@@ -340,13 +340,13 @@ def test_an_organization_whose_policy_owners_are_named_by_person_begins_with_the
     write(folder / "pack.json", said)
     hub = Hub(tmp_path / "state", pack=str(folder))
     hub.install(str(folder))
-    assert hub.scheme_lists("views") == {"view": ["everyone"], "create": [], "edit": [], "delete": [], "move": []}
+    assert hub.scheme_lists("views") == {"view": ["everyone"], "create": [], "edit": [], "delete": [], "move": [], "limit": []}
     assert hub.is_policy_owner(M(hub, "lee")) and hub.view_change_refusal(M(hub, "lee"), None) is None
     assert hub.view_change_refusal(M(hub, "ada"), None) == "a policy owner changes views for the whole organization, until the Edit list of the type View names who does"
 
 
 def test_the_lists_of_views_start_with_the_policy_owners_group_and_an_overlay_s_upgrade_leaves_them(hub, folder):
-    assert hub.scheme_lists("views") == {"view": ["everyone"], **{a: ["yard-lead"] for a in ("create", "edit", "delete", "move")}}
+    assert hub.scheme_lists("views") == {"view": ["everyone"], **{a: ["yard-lead"] for a in ("create", "edit", "delete", "move")}, "limit": []}
     with pytest.raises(Denied, match="the Yard lead group changes views for the whole organization: the Edit list of the type View says who"):
         hub.update_record(M(hub, "ada"), f"View/{BOARD}", {"name": "Mine"})
     assert hub.db.events.find_one({"action": "access.denied", "actor": "ada", "data.relation": "editor"})["subject"] == "scheme:views"
@@ -357,7 +357,7 @@ def test_the_lists_of_views_start_with_the_policy_owners_group_and_an_overlay_s_
     hub.review_pack(M(hub, "lee"))
     hub.upgrade_pack(M(hub, "kai"))
     assert hub.scheme_lists("views") == {"view": ["everyone"], "create": ["yard-hand", "yard-lead"], "edit": ["yard-hand"],
-                                         "delete": ["yard-lead"], "move": ["yard-lead"]}
+                                         "delete": ["yard-lead"], "move": ["yard-lead"], "limit": []}
 
 
 def test_a_view_of_the_organization_is_deleted_by_a_policy_owner_and_restored(hub, modules):  # noqa: F811

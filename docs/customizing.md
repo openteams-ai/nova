@@ -848,7 +848,8 @@ page counts it among what is "not open to you". What that person saves puts none
 A policy owner who is kept out finds it only where the whole organization is audited, on the track.
 
 Who may limit records of a type is on the **Limit** list of its access. It starts empty, for everything but spaces: whoever may edit
-a space may limit it. A person on the list also has to be able to open and change the record. Only a person sets a limit: no agent, chat
+a space may limit it. A policy owner fills it in on the type's Access tab, and another policy owner approves that, as for the other lists; a permission
+specification says it in its Limit column, for the spaces that follow it. A person on the list also has to be able to open and change the record. Only a person sets a limit: no agent, chat
 or workflow does. It has to name somebody who can sign in, and whoever sets it stays on it. Nothing in Setup can be limited, nor what Nova
 keeps itself.
 

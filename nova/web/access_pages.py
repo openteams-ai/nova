@@ -2,7 +2,7 @@
 (who may do what, and a change to it proposed for a second policy owner to approve), and the read-only page of who may
 do what, by person and by group, where a new group is proposed too. Mixed into the web App.
 
-The lists are groups (``nova/authz.py``): a record type's scheme lists who may view, create, edit, delete and move its
+The lists are groups (``nova/authz.py``): a record type's scheme lists who may view, create, edit, delete, move and limit its
 records; a workflow lists who may start it and each exit; the organization lists who holds each of its powers. A change
 to any list is proposed on its tab and put in force when another policy owner approves it (``nova/access_edit.py``,
 the way a change under Settings is)."""
@@ -14,7 +14,7 @@ import re
 import urllib.parse
 
 from .. import permission_lines
-from ..access_edit import ACTION_LABELS, ACTIONS, EVERYONE, HELP, POWER_LABELS, POWER_WORDS, POWERS
+from ..access_edit import ACTION_LABELS, ACTIONS, EVERYONE, HELP, LISTS, POWER_LABELS, POWER_WORDS, POWERS
 from ..hub import KEY_TEXT, Denied, Invalid, NotFound
 from ..visibility import withheld
 
@@ -206,6 +206,17 @@ class AccessPages:
         return (f'<div class="access-list"><h3>{e(legend)}</h3><p class="muted">{e(help_)}</p>'
                 f'<p>{shown}</p>{warning}</div>')
 
+    def _limit_block(self, types: list[str], groups: list[str], editing: bool) -> str:
+        """The Limit list of an access scheme, on the page about ``types`` of it; for those it says nothing of, who may limit them in words."""
+        said = permission_lines.limit_said(self.hub, types)
+        if said:
+            return (f'<div class="access-list"><h3>{e(ACTION_LABELS["limit"])}</h3><p class="muted">{e(HELP["limit"])}</p><p>{e(said)}</p></div>')
+        return self._list_block("limit", ACTION_LABELS["limit"], HELP["limit"], groups, editing)
+
+    def _lists_given(self, f: dict, types: list[str]) -> dict[str, list[str]]:
+        """The lists of a scheme as a form about ``types`` of it gives them: the Limit list only where the form has one (no box ticked reads as nobody)."""
+        return {a: _many(f.get(a)) for a in LISTS if a != "limit" or not permission_lines.limit_said(self.hub, types)}
+
     def access_tabs(self, req, href: str, current: str, first: str) -> str:
         """The tabs of a type's or a workflow's page: the page itself and its Access tab, which only those who may read
         who may do what (``_may_review_access``) are offered."""
@@ -243,9 +254,7 @@ class AccessPages:
             return self.layout(req, f"{rt.label}: access", self.access_tabs(req, f"/define/types/{did}", "access", "Definition")
                                + f"<p>{e(permission_lines.WHO_WRITES)}. That is not changed here.</p>",
                                crumbs=[("/define/types", "Record types"), (f"/define/types/{did}", rt.label), (None, "Access")])
-        lists = hub.scheme_lists(sid)
-        if kept:
-            lists = {a: _many(kept.get(a)) for a in ACTIONS}
+        lists = {**hub.scheme_lists(sid), **{a: _many(kept.get(a)) for a in LISTS if a in (kept or {})}}
         owner = self._owner(me)
         sharing = [hub.record_types()[t].label for t in hub.types_of_scheme(sid) if t != did]
         intro = [f'<p>Who may do what with <b>{e(rt.label)}</b> records. The lists are groups of people, and they belong to '
@@ -255,7 +264,7 @@ class AccessPages:
         intro.append(f' They are what the permission specification <a href="/records/{permission_lines.STANDARD}">Standard</a> says: '
                      f'a change made here is made there too. They hold {self._where_standard_holds()}.</p>')
         blocks = [self._list_block(a, ACTION_LABELS[a], HELP[a], lists[a], owner,
-                                   warn=hub.list_warning(rt.label, a, lists[a])) for a in ACTIONS]
+                                   warn=hub.list_warning(rt.label, a, lists[a])) for a in ACTIONS] + [self._limit_block([did], lists["limit"], owner)]
         if owner:
             body = (f'<form method="post" action="/define/types/{e(did)}/access" class="card stack access-form">'
                     f'{"".join(blocks)}{NOTE}<div class="filters"><button class="primary">Propose this change</button></div>'
@@ -276,7 +285,7 @@ class AccessPages:
         rt = hub.record_types().get(did)
         if rt is None or not rt.data_class:
             raise NotFound(f"there is no record type {did!r}")
-        lists = {a: _many(f.get(a)) for a in ACTIONS}
+        lists = self._lists_given(f, [did])
         try:
             hub.propose_access(req["me"], ("scheme", rt.data_class), lists, str(f.get("note", "")))
         except (Invalid, Denied) as exc:
@@ -380,11 +389,11 @@ class AccessPages:
 
     def _access_tables(self, got: dict, *, group: bool) -> str:
         """The three tables of what one person or group may do: record types, workflows, the organization's powers."""
-        head = "".join(f'<th scope="col">{e(ACTION_LABELS[a])}</th>' for a in ACTIONS)
+        head = "".join(f'<th scope="col">{e(ACTION_LABELS[a])}</th>' for a in LISTS)
         rows = "".join(
             f'<tr><th scope="row"><a href="/define/types/{e(t["id"])}/access">{e(t["label"])}</a>'
             f'<div class="muted">{e(t["scheme_name"])}</div></th>'
-            + "".join(f'<td>{self._yes(t["can"][a], a + " " + t["label"])}</td>' for a in ACTIONS) + "</tr>"
+            + "".join(f'<td>{self._yes(t["can"][a], a + " " + t["label"])}</td>' for a in LISTS) + "</tr>"
             for t in got["types"])
         types = (f'<h2>Records</h2><div class="tablewrap"><table><thead><tr><th scope="col">Record type</th>{head}</tr></thead>'
                  f'<tbody>{rows}</tbody></table></div>')

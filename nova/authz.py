@@ -9,7 +9,7 @@ the authority its groups give it, and the rules that do treat agents differently
 in the engine, written down where a reviewer can read them.
 
 Access is lists of groups: a ``group`` holds members; a ``scheme`` (what an access class was) lists the groups that may
-view, create, edit, delete and move the records of the types that name it; a ``workflow`` lists who may start it and
+view, create, edit, delete, move and limit the records of the types that name it; a ``workflow`` lists who may start it and
 each ``exit`` (an edge out of a state, ``exit:<workflow>/<edge>``) who may take it; the ``organization`` lists who holds
 each of its powers. What an older Nova stored as ``role:<id>#assignee`` and ``data_class:<id>`` is the same tuple under
 the new names (``OLDER_NAMES``): a hub renames what it holds when it opens, and what still writes or asks under the old
@@ -77,7 +77,8 @@ IMPLIED = {
 # what a scheme's relations are, by the action on a record type that each one allows
 SCHEME_RELATIONS = {"view": "viewer", "create": "creator", "edit": "editor", "delete": "deleter", "move": "mover"}
 # and those of a line of a permission specification (``nova/permission_lines.py``), which may say apart who comments, and who limits a record
-LINE_RELATIONS = {**SCHEME_RELATIONS, "comment": "commenter", "limit": "limiter"}
+LIST_RELATIONS = {**SCHEME_RELATIONS, "limit": "limiter"}   # the lists of an access scheme. Being on Limit lets nobody read or change a record
+LINE_RELATIONS = {**LIST_RELATIONS, "comment": "commenter"}
 # what an older Nova stored: object type -> (its new name, {relation -> the relations it is written again as}). A
 # ``data_class``'s writer was every action on its records but viewing them; a reader only views. Read when a hub opens
 # (``rename_object_type``) and where an old track event names the tuples it wrote (``newer``); nothing else uses them.

@@ -141,7 +141,7 @@ class PermissionsMixin:
         view is asked of its own rule in place of them (``Hub.may_change_view``)."""
         if action not in ACTIONS:
             raise ValueError(f"{action!r} is not an action on records ({', '.join(ACTIONS)})")
-        every = [self.lists_for(rtype, where, reach)] if where is not None else self.lists_anywhere(rtype)
+        every = [self.lists_for(rtype, where, reach)] if where is not None else self._lists_of_one(member, action, rtype)
         if action == "limit":
             yield from self.on_lists(member, action, rtype, every)
         for act in ALSO.get(action, (action,)):
@@ -151,6 +151,14 @@ class PermissionsMixin:
                 yield from self.on_lists(member, act, rtype, every, by_hand)
                 if act in ("edit", "move", "delete") and permission_lines.is_standard(where):   # (what its type says of it is asked above)
                     yield Step(KEPT, False)
+
+    def _lists_of_one(self, member: dict, action: str, rtype: str) -> list[str]:
+        """``lists_anywhere``; for what more than one list has to let them (:data:`ALSO`), only those of one specification, as no record goes by the lists
+        of two: of the first whose lists all do, or of the usual one."""
+        every, asked = self.lists_anywhere(rtype), (action, *ALSO.get(action, ()))
+        if len(asked) == 1:
+            return every
+        return [next((x for x in every if all(self.can(member, relation_in(self, a, x, rtype), x) for a in asked)), every[0])]
 
     def on_lists(self, member: dict, action: str, rtype: str, every: list[str], by_hand: bool = True) -> Iterator[Step]:
         """Whether one of these lists (as the lists name themselves) lets them, and what is asked beside it."""

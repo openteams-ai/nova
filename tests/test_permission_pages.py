@@ -22,7 +22,7 @@ from test_by_space import DESK, quote, space, two  # noqa: F401 - two is a fixtu
 from test_kept_in_a_place import places  # noqa: F401 - places is a fixture
 from test_module_added_pages import _at, _get
 
-ALL = [*lines.SHOWN]
+ALL = [*lines.ACTS]
 
 
 def post(hub, who: str, path: str, **fields) -> tuple[int, str, str]:
@@ -139,9 +139,8 @@ def test_who_writes_them_is_said_as_it_is_and_not_as_a_list_of_groups(places, mo
     h.authz.write([("organization:main", "member_admin", "group:document-author#member")])
     can = lambda said: next(t["can"] for t in said["types"] if t["id"] == lines.TYPE)   # noqa: E731
     owners = next(g for g in h.organization_lists()["policy_owner"] if g in M(h, "rana")["roles"])
-    everything = dict.fromkeys(ACTIONS, True)
-    for who, group, expected in (("rana", owners, everything), ("sam", "document-author", {**dict.fromkeys(ACTIONS, False), "view": True}),
-                                 ("jo", EVERYONE, dict.fromkeys(ACTIONS, False))):
+    everything, nothing = {**dict.fromkeys(ACTIONS, True), "limit": False}, dict.fromkeys((*ACTIONS, "limit"), False)   # (nobody limits what is in Setup)
+    for who, group, expected in (("rana", owners, everything), ("sam", "document-author", {**nothing, "view": True}), ("jo", EVERYONE, nothing)):
         assert can(h.access_of_member(M(h, who))) == can(h.access_of_group(group)) == expected, who
     page = _get(h, "rana", f"/settings/access?by=group&id={owners}")
     row = re.search(r'<tr><th scope="row"><a href="/define/types/PermissionSpecification/access">.*?</tr>', page, re.S).group(0)
@@ -149,7 +148,7 @@ def test_who_writes_them_is_said_as_it_is_and_not_as_a_list_of_groups(places, mo
     with pytest.raises(Denied, match="moving a permission specification is for .*, in person"):
         h.move_record(M(h, "sam"), spec, approved.REVIEW)
     monkeypatch.setattr(h, "role_agents_only", lambda gid: True)   # a group of agents: only a person writes one
-    assert can(h.access_of_group(owners)) == {**dict.fromkeys(ACTIONS, False), "view": True}
+    assert can(h.access_of_group(owners)) == {**nothing, "view": True}
 
 
 def test_an_organization_with_no_spaces_is_offered_no_choice_for_records_in_no_space(hub, monkeypatch):
@@ -200,20 +199,23 @@ def test_two_who_change_one_at_once_do_not_undo_each_other(places):  # noqa: F81
 
 # ------------------------------------------------------------------------------------------------ approving one
 def may_now(h, records: list[str]) -> set[tuple]:
+    def listed(m, a, r) -> bool:   # (who limits a record is a person who may edit it)
+        x = h.lists_for(t := r.partition("/")[0], r)
+        return h.can(m, lines.relation_in(h, a, x, t), x) and (a != "limit" or m["kind"] == "person" and listed(m, "edit", r))
     return {(m["id"], a, r.partition("/")[0]) for m in h.members() if m["status"] == "active" and m["kind"] != "automation"
-            for a in ALL for r in records if h.can(m, lines.relation_in(h, a, x := h.lists_for(r.partition("/")[0], r), r.partition("/")[0]), x)}
+            for a in ALL for r in records if listed(m, a, r)}
 
 
 def test_who_gains_and_who_loses_is_what_then_holds_and_nothing_does_before(two):  # noqa: F811
     h, yard, _ = two
     spec = draft(h)
-    give(h, spec, "Quote", view=DESK, create=DESK, edit=DESK, move=DESK, delete=DESK)
+    give(h, spec, "Quote", view=DESK, create=DESK, edit=DESK, move=DESK, delete=DESK, limit=DESK)
     approve(h, spec)
     shop = space(h, "The shop", spec)
     here, there = quote(h, "jo", shop, "In the shop"), quote(h, "sam", yard, "In the yard")
     records, was, others = [here, shop], may_now(h, [here, shop]), may_now(h, [there, yard])
     h.move_record(M(h, "amara"), spec, approved.DRAFT)
-    give(h, spec, "Quote", who="amara", view=["everyone"], create=["workshop-billing"], delete=[])
+    give(h, spec, "Quote", who="amara", view=["everyone"], create=["workshop-billing"], edit=[*DESK, "workshop-billing"], delete=[], limit=["workshop-billing"])
     said = lines.compare(h, specifications.says(h, spec)["lines"], says(h, spec))
     assert said and may_now(h, records) == was   # a draft gives nobody anything
     h.move_record(M(h, "amara"), spec, approved.REVIEW)
@@ -227,7 +229,7 @@ def test_who_gains_and_who_loses_is_what_then_holds_and_nothing_does_before(two)
     now = may_now(h, records)
     gains = {(m, a, rt.id) for a, more, _, rts in said for m in more for rt in rts if rt.id in ("Quote", "Space")}
     loses = {(m, a, rt.id) for a, _, less, rts in said for m in less for rt in rts if rt.id in ("Quote", "Space")}
-    assert (now - was, was - now) == (gains, loses) and gains and loses
+    assert (now - was, was - now) == (gains, loses) and ("sam", "limit", "Quote") in gains and ("jo", "limit", "Quote") in loses
     assert may_now(h, [there, yard]) == others   # Standard's spaces are as they were
 
 

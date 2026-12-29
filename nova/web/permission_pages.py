@@ -13,11 +13,13 @@ from ..hub import Denied, Invalid, NotFound
 from .access_pages import NOTE, _many
 
 e = html.escape
-SHOWN = permission_lines.SHOWN
+ACTS = permission_lines.ACTS
 LABELS = {**ACTION_LABELS, "comment": "Comment"}
 HELPS = {**HELP, "view": "Read the records. Whoever is on another of these lists can read them too.", "comment": "Write a comment on a record."}
 HOME = "/settings/permissions"
 MANY = 12   # the people a line names
+WORDS = {"comment": (permission_lines.AS_VIEW, "comment_by_view", "Whoever may view"),   # a list that a line may say in a word: the word, its box, what it says
+         "limit": (permission_lines.SPACES_LIMIT, "limit_by_edit", "Whoever may edit")}
 BY_VIEW = ("Whoever may view a record that follows Standard may comment on it: that isn't changed here. To say which groups comment, write a permission "
            "specification of your own and give it to the spaces it is for.")
 
@@ -44,15 +46,16 @@ class PermissionPages:
                 last = (f'<a class="btn subtle" href="{e(at)}?{f"lists={e(urllib.parse.quote(sid))}" if own else f"n={n}"}" data-modal '
                         f'aria-label="Change {e(self._types_words(line["types"]))}">Change</a>')
             rows += (f'<tr><th scope="row">{e(self._types_words(line["types"]))}</th>'
-                     + "".join(f'<td>{self._line_cell(line, a)}</td>' for a in SHOWN)
+                     + "".join(f'<td>{self._line_cell(line, a)}</td>' for a in ACTS)
                      + (f"<td>{last}</td>" if writes else "") + "</tr>")
-        head = "".join(f'<th scope="col">{e(LABELS[a])}</th>' for a in SHOWN) + ('<th scope="col"><span class="visually-hidden">Change it</span></th>' if writes else "")
+        head = "".join(f'<th scope="col">{e(LABELS[a])}</th>' for a in ACTS) + ('<th scope="col"><span class="visually-hidden">Change it</span></th>' if writes else "")
         table = (f'<div class="tablewrap"><table class="permission-lines"><thead><tr><th scope="col">Type of record</th>{head}</tr></thead><tbody>{rows}</tbody></table></div>'
                  if rows else "<p>It names no type yet.</p>")
         said = ('<p class="muted">These are the lists on the Access tab of each record type: a change made here is made there too. They hold '
                 + f'{self._where_standard_holds()}.</p><p class="muted">{e(BY_VIEW)}</p>'
                 + "".join(self._waiting({"me": me}, "access", f'scheme:{x["lists"]}') for x in lines) if own else "")
-        made = '<p class="muted">Who may make a record in a space is what Create says there, and no other list is asked.</p>' if rows else ""
+        made = ('<p class="muted">Who may make a record in a space is what Create says there, and no other list is asked. Whoever is on Limit may limit one '
+                'record to some people and groups, if they may edit it too.</p>') if rows else ""
         add = f'<p><a class="btn secondary" href="{e(at)}" data-modal>Add types</a></p>' if writes and not own else ""
         return (f'<section class="children who-may" aria-labelledby="who-may-h"><h2 id="who-may-h">Who may do what</h2>{said}{table}{made}'
                 f'{self._closed_types(lines)}{add}{self._earlier(ref, lines) if writes else ""}</section>' + self._what_it_changes(ref, rec)
@@ -96,6 +99,8 @@ class PermissionPages:
         return ", ".join(sorted((names.get(t) or specifications.label(self.hub, t) for t in types), key=str.casefold))
 
     def _line_cell(self, line: dict, act: str) -> str:
+        if act == "limit":
+            return self._limit_cell(line)
         if line.get("lists") == permission_lines.SCHEME:   # who writes these is no list of groups
             return "Policy owners" + (' <span class="muted">and whoever manages members</span>' if act in ("view", "comment") else "")
         if act == "comment" and line.get(act, permission_lines.AS_VIEW) == permission_lines.AS_VIEW:
@@ -105,6 +110,13 @@ class PermissionPages:
         if not said and more:
             return '<span class="muted">whoever is on another list</span>'
         return self._groups_words(said) + (' <span class="muted">and whoever is on another list</span>' if more else "")
+
+    def _limit_cell(self, line: dict) -> str:
+        """Who may limit a record of the line's types. Where it says nothing, whoever may edit a space limits it, and nobody anything else."""
+        said = line.get("limit")
+        if said == permission_lines.SPACES_LIMIT or said is None and any(permission_lines.limited_by_editors(self.hub, t) for t in line["types"]):
+            return f'<span class="muted">whoever may edit it{"" if said or self._by_editors(line["types"]) else ", of a space"}</span>'
+        return self._groups_words(said or [])
 
     def _closed_types(self, lines: list[dict]) -> str:
         closed = permission_lines.unnamed(self.hub, lines)
@@ -124,7 +136,7 @@ class PermissionPages:
             if ref == permission_lines.STANDARD:
                 continue
             line = permission_lines.by_type_of((specifications.says(hub, ref) or {}).get("lines") or [])(rt)
-            said = "".join(f"<li>{e(LABELS[a])}: {self._line_cell(line, a)}</li>" for a in SHOWN) if line is not None else ""
+            said = "".join(f"<li>{e(LABELS[a])}: {self._line_cell(line, a)}</li>" for a in ACTS) if line is not None else ""
             rows += (f'<li>{self.record_link(ref)} <span class="muted">{e(schema.counted(len(specifications.spaces_using(hub, ref)), "space"))}'
                      f'{", and records in no space" if ref == permission_lines.usual(hub) else ""}</span>'
                      + (f'<ul class="plain">{said}</ul>' if said else ": closed to everybody, because no line of it is about them") + "</li>")
@@ -306,7 +318,7 @@ class PermissionPages:
             f'{e(self._types_words([t]))}{" <span class=muted>and every kind of it</span>" if many(t) else ""}'
             f'{f" <span class=muted>(in another line now)</span>" if t in other else ""}</label>'
             for t in sorted(may, key=lambda t: self._types_words([t]).casefold()))
-        lists = "".join(self._line_list(line, a) for a in SHOWN)
+        lists = "".join(self._line_list(line, a) for a in ACTS)
         drop = '<button name="remove" value="1" class="danger" formnovalidate>Remove this line</button>' if n is not None else ""
         ver = str(((kept or {}).get("_version")) or (rec.get("meta") or {}).get("versionId", ""))
         body = (f'<div data-modal-body>{self._flash(error)}<form method="post" action="{HOME}/{e(urllib.parse.quote(rid))}/line" class="card stack access-form">'
@@ -320,11 +332,15 @@ class PermissionPages:
     def _line_list(self, line: dict, act: str) -> str:
         said = line.get(act) if isinstance(line.get(act), list) else []
         block = self._list_block(act, LABELS[act], HELPS[act], said, True)
-        if act != "comment":
+        if act not in WORDS:
             return block
-        by_view = line.get(act, permission_lines.AS_VIEW) == permission_lines.AS_VIEW
-        return block.replace("</p>", '</p><label class="radio multi"><input type="checkbox" class="opt-input" name="comment_by_view" value="1"'
-                             f'{" checked" if by_view else ""}> Whoever may view</label>', 1)
+        word, box, says = WORDS[act]
+        unsaid = word if act == "comment" or self._by_editors(line["types"]) else []
+        return block.replace("</p>", f'</p><label class="radio multi"><input type="checkbox" class="opt-input" name="{box}" value="1"'
+                             f'{" checked" if line.get(act, unsaid) == word else ""}> {says}</label>', 1)
+
+    def _by_editors(self, types: list[str]) -> bool:
+        return bool(types) and all(permission_lines.limited_by_editors(self.hub, t) for t in types)
 
     # ------------------------------------------------------------------------------------------ a line of Standard: the access lists
     def _standard_line(self, me: dict, sid: str) -> dict:
@@ -342,9 +358,10 @@ class PermissionPages:
         line = self._standard_line(req["me"], sid)
         said = {**line, **((kept or {}).get("line") or {})}
         types = self._types_words(line["types"])
+        blocks = "".join(self._list_block(a, LABELS[a], HELP[a], said[a], True) for a in ACTIONS) + self._limit_block(line["types"], said.get("limit") or [], True)
         body = (f'<div data-modal-body>{self._flash(error)}<form method="post" action="{HOME}/{specifications.STANDARD}/line" class="card stack access-form">'
                 f'<input type="hidden" name="lists" value="{e(sid)}"><p>Who may do what with <b>{e(types)}</b>, in the spaces that follow Standard and in no '
-                f'space. These are the lists on the Access tab too.</p>{"".join(self._list_block(a, LABELS[a], HELP[a], said[a], True) for a in ACTIONS)}{NOTE}'
+                f'space. These are the lists on the Access tab too.</p>{blocks}{NOTE}'
                 f'<div class="filters"><button class="primary">Propose this change</button>'
                 f'<a class="btn secondary" href="{e(self.record_href(permission_lines.STANDARD))}" data-modal-close>Cancel</a></div>'
                 f'<p class="muted">{e(BY_VIEW)}</p><p class="muted">Another policy owner approves it.</p></form></div>')
@@ -352,8 +369,7 @@ class PermissionPages:
 
     def _post_standard_line(self, req, f):
         sid = str(f.get("lists") or "")
-        self._standard_line(req["me"], sid)
-        lists = {a: _many(f.get(a)) for a in ACTIONS}
+        lists = self._lists_given(f, self._standard_line(req["me"], sid)["types"])
         try:
             self.hub.propose_access(req["me"], ("scheme", sid), lists, str(f.get("note", "")))
         except Invalid as exc:
@@ -366,11 +382,11 @@ class PermissionPages:
         if f"{permission_lines.TYPE}/{rid}" == permission_lines.STANDARD:
             return self._post_standard_line(req, f)
         ref, rec = self._draft_of(me, rid)
-        given = {"types": _many(f.get("types")), **{a: _many(f.get(a)) for a in SHOWN}}
-        if f.get("comment_by_view"):
-            given["comment"] = permission_lines.AS_VIEW
+        given = {"types": _many(f.get("types")), **{a: _many(f.get(a)) for a in ACTS}, **{a: word for a, (word, box, _) in WORDS.items() if f.get(box)}}
         try:
             n, line = self._line_asked(rec, f.get("n"))
+            if not given["limit"] and "limit" not in line and not self._by_editors(line["types"]):   # (its form showed nobody: it goes on saying nothing of it)
+                del given["limit"]
             if f.get("remove"):
                 given = None
             elif not given["types"]:

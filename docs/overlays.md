@@ -438,9 +438,11 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   names a member. A field with a `scheme` of its own is seen only by those on that scheme's View list: for the others it is on no
   page, in no list, search or export, and in no tool. Each reader is asked only for the fields they may change, on the page, in a
   list and in the chat (the tool `update_member`). The list of members opens on people: agents and services are a filter away.
-- **Schemes.** A scheme is a name for one set of five lists, each a list of group ids: **View, Create, Edit, Delete and Move**.
+- **Schemes.** A scheme is a name for one set of lists, each a list of group ids: **View, Create, Edit, Delete, Move** and **Limit**.
   Move is moving a record between its states. Delete is moving it into a state that is gone (no record is ever erased). View
-  is also allowed to anyone who may create, edit, delete or move. Create alone says who makes a record, by a form, an import, the
+  is also allowed to anyone who may create, edit, delete or move. Limit is saying of one record which people and groups may see or change
+  it (see *Who may see or change one record* in `docs/customizing.md`): it lets nobody read or change anything, and only a person who may also
+  edit the record can use it. It starts empty. A space has no such list: whoever may edit one may limit it. Create alone says who makes a record, by a form, an import, the
   API or a tool, with everything given as it is made (its files, links, rows and owner): Edit lets nobody make one, and Create lets nobody
   change one (core 1.225). A scheme is declared as `{"id", "name", "description",
   "restricted"?}`, by a module or by the overlay, and its lists are in the overlay's `access.schemes.<id>`. A record type names
@@ -479,10 +481,10 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   member admin; putting someone into a group on the policy owner or member admin list still waits for a second
   policy owner, and so does putting an agent or a service into a group on a restricted scheme's lists. Types' and workflows' own Access tabs, and the groups, propose these; they do not
   change them on the spot.
-- **Reading it.** Each type's page has an Access tab (its scheme's five lists), each workflow's page has one (Start and each
+- **Reading it.** Each type's page has an Access tab (its scheme's lists), each workflow's page has one (Start and each
   exit), the people page shows each person's groups, and `/settings/access` shows who may do what, by person and by group.
 - **Warnings.** An action nobody may take (a Delete list that names no group, a workflow nobody may start, an exit nobody
-  may take) is warned about in plain words (`warning: access: ...` when Nova starts, and with a workflow's change when it is proposed). The organization still runs.
+  may take) is warned about in plain words, but for an empty Limit list, which is how that one starts (`warning: access: ...` when Nova starts, and with a workflow's change when it is proposed). The organization still runs.
   An organization that was in use before core 1.225 is told once, at its first start on it, which types have a group on Edit and not on Create:
   the track says it, and so does a notice to each policy owner. No list is changed.
   A group or a scheme that `access` names and nothing defines is refused, with the nearest id offered.
@@ -912,7 +914,7 @@ The overlay is not changed: what it says by the old names (its access lists, its
   history stay, and an old address still opens the record;
 - a query or a view's condition that says what the type was called, by its label too, goes on finding it, unless another type is called
   that by then;
-- the scheme's five access lists become the other scheme's, those changed under Settings too;
+- the scheme's access lists become the other scheme's, those changed under Settings too;
 - what the organization says of the type itself (its label, a field of its own) stays said, and so does what other modules add;
 - the definitions in force that name the old type or scheme name the new one, with nothing to approve: each is checked against its
   seal before and sealed anew after (`<kind>.renamed`), and the text as it was approved is kept beside it.

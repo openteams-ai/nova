@@ -40,7 +40,7 @@ OWNERS = f"scheme:{SCHEME}"
 WHO_WRITES = "Policy owners write permission specifications, in person, and whoever manages members may read them"
 STANDARD = f"{TYPE}/standard"
 ACTS = ("view", "create", "edit", "move", "comment", "delete", "limit")
-SHOWN = ACTS[:-1]   # what its page shows and a line says: nobody limits a record yet, and a line that does not say who may goes by :func:`standard`'s rule
+LETS_IN = ACTS[:-1]   # whoever is on one of these lists may view too. Who may limit a record gets nothing else by it
 USUAL = "usual_permission_specification"   # the setting that says :func:`usual`
 AS_VIEW = "view"    # said of comments: whoever may view
 SPACES_LIMIT = "edit"   # who may limit a space, by Standard: whoever may edit it. Any other type's list has nobody on it until somebody is put there
@@ -160,17 +160,20 @@ def by_type_of(lines: list[dict]):
     return lambda rt: next((at[t] for t in (rt.id, *rt.ancestors) if t in at), None)
 
 
-def on(line: dict | None, act: str) -> set[str]:
-    """The groups that a line lets do ``act``: whoever is on another of its lists may view, and by :data:`AS_VIEW` whoever may view comments."""
+def on(line: dict | None, act: str, editors: bool = False) -> set[str]:
+    """The groups that a line lets do ``act``: whoever is on another of its lists may view, by :data:`AS_VIEW` whoever may view comments, and by
+    :data:`SPACES_LIMIT` whoever may edit limits. ``editors``: where the line says nothing of that, they do (:func:`limited_by_editors`)."""
     if line is None:
         return set()
+    if act == "limit" and line.get("limit", SPACES_LIMIT if editors else []) == SPACES_LIMIT:
+        return set(line.get("edit") or [])
     if act == "view" or act == "comment" and line.get("comment", AS_VIEW) == AS_VIEW:
         return reads(line)
     return set(line.get(act) or [])
 
 
 def reads(line: dict) -> set[str]:
-    return {g for a in SHOWN if isinstance(line.get(a), list) for g in line[a]}
+    return {g for a in LETS_IN if isinstance(line.get(a), list) for g in line[a]}
 
 
 def opens(hub, ref: str, rt) -> bool:
@@ -193,23 +196,28 @@ FEW = 6   # the types a line of words names
 # ------------------------------------------------------------------------------------------------ comparing two
 def compare(hub, was: list[dict], now: list[dict]) -> list[tuple[str, tuple, tuple, list]]:
     """Who may do more, and who less, by the lines ``now`` than by ``was``: ``(act, who gains, who loses, the types it is so for)``, members by
-    id. Of each active member, as the lists let them (``Hub.can``)."""
+    id. Of each active member, as the lists let them (``Hub.can``). Who may limit a record is a person who may edit it too (``Hub.may``)."""
     before, after, out = by_type_of(was), by_type_of(now), {}
     gone = hub.undefined_role_ids()
     members = {m["id"]: m for m in hub.members() if m.get("status") == "active" and m["kind"] != "automation"}
     ours: dict[str, set[str]] = {}
 
-    def who(groups: set[str], act: str) -> set[str]:
-        for g in groups - ours.keys():
+    def asked(line: dict | None, act: str, rt) -> list[set[str]]:   # a group of each of these
+        return [on(line, act, limited_by_editors(hub, rt.id)), *([on(line, "edit")] if act == "limit" else [])]
+
+    def who(lists: list[set[str]], act: str) -> set[str]:
+        for g in set().union(*lists) - ours.keys():
             ours[g] = set() if g in gone else {m["id"] for m in hub.group_members(g)} & members.keys()
-        found = set().union(*(ours[g] for g in groups))
+        found = set.intersection(*(set().union(*(ours[g] for g in groups)) for groups in lists))
+        if act == "limit":
+            return {m for m in found if members[m]["kind"] == "person"}
         return found if act in ("view", "comment") else {m for m in found if not hub.is_answer_only(members[m])}
     for rt in in_spaces(hub):
-        for act in SHOWN:
-            old, new = on(before(rt), act), on(after(rt), act)
+        for act in ACTS:
+            old, new = asked(before(rt), act, rt), asked(after(rt), act, rt)
             if old != new and (a := who(old, act)) != (b := who(new, act)):
                 out.setdefault((act, tuple(sorted(b - a)), tuple(sorted(a - b))), []).append(rt)
-    return [(*k, rts) for k, rts in sorted(out.items(), key=lambda kv: (SHOWN.index(kv[0][0]), kv[1][0].label))]
+    return [(*k, rts) for k, rts in sorted(out.items(), key=lambda kv: (ACTS.index(kv[0][0]), kv[1][0].label))]
 
 
 def unnamed(hub, lines: list[dict]) -> list:
@@ -251,7 +259,7 @@ def relation_in(hub, act: str, lists: str, rtype: str) -> str:
     whoever may edit a space limit it, and nobody limit anything else."""
     said = hub._worked_out(("lists said in a word",), lambda: {
         f"scheme:{sid}": {a: line[a] for a in ("comment", "limit") if a in line} for sid, (_, line) in named_lists(hub).items()})
-    word = said.get(lists, {}).get(act, AS_VIEW if act == "comment" else SPACES_LIMIT if act == "limit" and rtype in space_types(hub) else act)
+    word = said.get(lists, {}).get(act, AS_VIEW if act == "comment" else SPACES_LIMIT if act == "limit" and limited_by_editors(hub, rtype) else act)
     return LINE_RELATIONS[word if isinstance(word, str) else act]
 
 
@@ -317,6 +325,19 @@ def line_for(named_: dict[str, str], rt) -> str:
     return next((named_[t] for t in (rt.id, *rt.ancestors) if t in named_), NOBODY)
 
 
+def limited_by_editors(hub, rtype: str) -> bool:
+    """Whether whoever may edit a record of the type may limit it, where nothing else is said: a space. Of any other, those on its Limit list may."""
+    return rtype in space_types(hub)
+
+
+def limit_said(hub, types) -> str:
+    """Why the Limit list of an access scheme says nothing of ``types``, in a sentence; nothing, where it says who may limit them."""
+    types = [rt for t in types if (rt := hub.record_type(t)) is not None]
+    if not types or not all(limited_by_editors(hub, rt.id) or hub.never_limited(rt) for rt in types):
+        return ""
+    return "Whoever may edit it." if any(limited_by_editors(hub, rt.id) for rt in types) else "Nobody: Nova keeps these records itself, or they are in Setup, which everybody may read."
+
+
 # ------------------------------------------------------------------------------------------------ Standard
 def standard(hub) -> list[dict]:
     """The lines of Standard as the types and the lists are now: one for each scheme, with the types that name it and no kind that would follow
@@ -325,14 +346,13 @@ def standard(hub) -> list[dict]:
     for obj, rel, sub in hub.authz.read():
         if rel in groups and obj.startswith("scheme:") and sub.startswith("group:"):
             groups[rel].setdefault(obj[7:], set()).add(sub[6:].partition("#")[0])
-    spaces = space_types(hub)
-    where = {t: (rt.data_class, t in spaces) for t, rt in types.items() if rt.data_class}
+    where = {t: (rt.data_class, limited_by_editors(hub, t)) for t, rt in types.items() if rt.data_class}
     lines: dict[tuple, list[str]] = {}
     for t, at in where.items():
         if at != next((where[a] for a in types[t].ancestors if a in where), None):
             lines.setdefault(at, []).append(t)
     return [{"types": sorted(ts), "lists": sid, **{a: sorted(groups[r].get(sid, ())) for a, r in SCHEME_RELATIONS.items()},
-             "comment": "view", "limit": SPACES_LIMIT if space else sorted(groups[LINE_RELATIONS["limit"]].get(sid, ()))} for (sid, space), ts in sorted(lines.items())]
+             "comment": "view", "limit": SPACES_LIMIT if editors else sorted(groups[LINE_RELATIONS["limit"]].get(sid, ()))} for (sid, editors), ts in sorted(lines.items())]
 
 
 def _others_than_now(hub, lines: list[dict]) -> list[str]:

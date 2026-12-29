@@ -362,7 +362,7 @@ def test_each_person_may_do_exactly_what_they_could(tmp_path, mods):
     want = {(who, now(ref)): x for (who, ref), x in was.items()}
     for hub in (h, Hub(tmp_path / "state")):
         assert may(hub, [now(r) for r in refs.values()]) == want
-        assert hub.scheme_lists("rooms") == {a: sorted(g) for a, g in {**LISTS["dens"], "view": ["staff", "clerks", "readers"]}.items()}
+        assert hub.scheme_lists("rooms") == {a: sorted(g) for a, g in {**LISTS["dens"], "view": ["staff", "clerks", "readers"], "limit": []}.items()}
         assert not hub.access_local().get("schemes") and not [t for t in hub.authz.read() if t[0] == "scheme:dens"] and hub.db.data_classes.get("dens") is None
         assert hub.pack.access["schemes"]["rooms"] == hub.db.get_setting("pack_config")["access"]["schemes"]["rooms"]
     # a private one made after is private too, to any depth
@@ -454,6 +454,35 @@ def test_a_type_somebody_could_open_already_is_not_opened_further(tmp_path, mods
             h.upgrade_module(lee, "files")
     assert "Mia Clark: Shelf: ['view'], and it would be ['edit', 'view']" in err.value.problems and everything(h) == held
     assert h.upgrade_module(lee, "files")["retyped"] == {"Room": 3}
+
+
+def test_who_may_limit_goes_along_and_a_change_of_it_stops_the_hand_over(tmp_path, mods, monkeypatch):
+    h = organization(tmp_path)
+    fill(h)
+    lee, kai = M(h, "lee"), M(h, "kai")
+    asked = h.propose_access(lee, ("scheme", "dens"), {"limit": ["keepers"]})
+    h.approve_policy(kai, asked["kind"], asked["key"], asked["version"])
+    was = {m["id"]: bool(h.may(m, "limit", "Den")) for m in h.members()}
+    assert {who for who, may_ in was.items() if may_} == {"lee", "kai"}
+    to_two(mods)
+    h.approve_module_code(kai, "rooms")
+    h.install_module(lee, "rooms")
+    for mid in ("files", "tags"):
+        h.approve_module_code(kai, mid)
+    moved = Hub._move_schemes
+
+    def loses(self, g):
+        moved(self, g)
+        self.authz.delete([("scheme:rooms", "limiter", "group:keepers#member")])
+    held = everything(h)
+    with monkeypatch.context() as m:
+        m.setattr(Hub, "_move_schemes", loses)
+        with pytest.raises(Invalid, match="would change who may do what") as err:
+            h.upgrade_module(lee, "files")
+    assert any(p.startswith("Lee Fraser: Room: ['create', 'delete', 'edit', 'limit',") for p in err.value.problems) and everything(h) == held
+    h.upgrade_module(lee, "files")
+    assert {m["id"]: bool(h.may(m, "limit", "Room")) for m in h.members()} == was
+    assert h.scheme_lists("rooms")["limit"] == ["keepers"] == h.access_local()["schemes"]["rooms"]["limit"]
 
 
 def test_a_query_or_a_view_somebody_kept_finds_the_type_by_what_it_was_called(tmp_path, mods):

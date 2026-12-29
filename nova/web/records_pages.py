@@ -856,7 +856,8 @@ class RecordPages:
         if kind in ("scheme", "data_class"):
             what = self.hub._class_label(name)
             words = {"viewer": "may view", "reader": "may view", "writer": "may create, edit, move and delete",
-                     "editor": "may edit", "creator": "may create", "mover": "may move", "deleter": "may delete", "commenter": "may comment on"}
+                     "editor": "may edit", "creator": "may create", "mover": "may move", "deleter": "may delete", "commenter": "may comment on",
+                     "limiter": "may limit"}
             return f"{by} {words.get(rel, rel)} {what} records"
         says = {"policy_owner": "approves changes to how the organization works", "member_admin": "manages members",
                 "break_glass": "may open what a subject's restriction withholds"}

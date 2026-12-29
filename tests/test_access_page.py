@@ -54,7 +54,7 @@ def test_by_person_lists_everyone_and_what_one_person_may_do_is_what_the_checker
         code, _, page = _get(hub, "una", f"/settings/access?by=person&id={mid}")
         assert code == 200
         for t, label in (("Job", "Yard job"), ("Holder", "Berth holder"), ("Vessel", "Vessel")):
-            want = ["Yes" if hub.allowed(M(hub, mid), a, ("type", t)) else "—" for a in ACTIONS]
+            want = ["Yes" if hub.allowed(M(hub, mid), a, ("type", t)) else "—" for a in ACTIONS] + ["—"]   # (nobody is on a Limit list here)
             assert _cells(page, label)[1:] == want, (mid, t)
         for power in ("policy_owner", "member_admin", "break_glass"):
             label = {"policy_owner": "Policy owner", "member_admin": "Member admin", "break_glass": "Break glass"}[power]
@@ -82,8 +82,8 @@ def test_by_group_reads_the_lists_and_names_who_is_in_the_group(yard):  # noqa: 
     assert code == 200 and b'href="/settings/access?by=group&amp;id=shipwright"' in index and b"Everyone" in index
     code, _, page = _get(hub, "una", "/settings/access?by=group&id=shipwright")
     assert code == 200 and b"Shipwright" in page and b"Bo Zwicker" in page and b'href="/records/UserGroup/shipwright"' in page
-    assert _cells(page, "Yard job")[1:] == ["Yes"] * 5
-    assert _cells(page, "Berth holder")[1:] == ["Yes", "—", "—", "—", "—"]       # the shipwrights only read berth holders
+    assert _cells(page, "Yard job")[1:] == ["Yes"] * 5 + ["—"]
+    assert _cells(page, "Berth holder")[1:] == ["Yes", "—", "—", "—", "—", "—"]       # the shipwrights only read berth holders
     assert _cells(page, "Policy owner")[1] == "—"
     lead = _get(hub, "una", "/settings/access?by=group&id=yard-lead")[2]
     assert _cells(lead, "Policy owner")[1] == "Yes" and _cells(lead, "Member admin")[1] == "Yes"
@@ -98,15 +98,15 @@ def test_the_page_follows_a_change_to_the_lists_and_names_everyone_where_the_lis
     hub.approve_policy(finn, "access", "scheme:berths", row["version"])
     assert [m["kind"] for m in hub.group_members("online-desk")] == ["service"]
     online = _get(hub, "una", "/settings/access?by=group&id=online-desk")[2]
-    assert _cells(online, "Berth holder")[1:] == ["—"] * 5                           # Everyone is every person, never an agent
+    assert _cells(online, "Berth holder")[1:] == ["—"] * 6                           # Everyone is every person, never an agent
     shipwright = _get(hub, "una", "/settings/access?by=group&id=shipwright")[2]
-    assert _cells(shipwright, "Berth holder")[1:] == ["Yes", "—", "—", "—", "—"]    # view, through Everyone only
+    assert _cells(shipwright, "Berth holder")[1:] == ["Yes", "—", "—", "—", "—", "—"]    # view, through Everyone only
     lead = _get(hub, "una", "/settings/access?by=group&id=yard-lead")[2]
     assert _cells(lead, "Berth holder")[4] == "Yes"
     for mid in ("mel", "bo"):                                                       # the page agrees with the checker
         p = _get(hub, "una", f"/settings/access?by=person&id={mid}")[2]
         assert _cells(p, "Berth holder")[1:] == ["Yes" if hub.allowed(M(hub, mid), a, ("type", "Holder")) else "—"
-                                                   for a in ACTIONS]
+                                                   for a in ACTIONS] + ["—"]
         assert _cells(p, "Berth holder")[4] == "—"
 
 

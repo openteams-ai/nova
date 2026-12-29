@@ -53,7 +53,9 @@ def holds(h) -> None:
     for t, rt in h.record_types().items():
         assert h.lists_for(t) == f"scheme:{rt.data_class}", t
     for x in standard(h):
-        assert {a: x[a] for a in ACTIONS} == h.scheme_lists(x["lists"]) and x["comment"] == "view", x["lists"]
+        now = h.scheme_lists(x["lists"])
+        assert {a: x[a] for a in ACTIONS} == {a: now[a] for a in ACTIONS} and x["comment"] == "view", x["lists"]
+        assert x["limit"] == ("edit" if set(x["types"]) & set(h.space_types()) else now["limit"]), x["lists"]
 
 
 # ------------------------------------------------------------------------------------------------ the update

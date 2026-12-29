@@ -106,10 +106,11 @@ What follows from them:
   space is set up by. Nothing else of it is taken over: its records, its people and what it lists stay its own. The two then share the
   specifications, so a change of one reaches both; give either another one to part them.
 - **To say otherwise who may do what in some spaces**, a policy owner opens **Permission specifications** in Settings, chooses **New** and gives it a
-  name. It starts as a copy of one in force, as a table: the types of record down, and across who may view, create, edit, move, comment and delete.
+  name. It starts as a copy of one in force, as a table: the types of record down, and across who may view, create, edit, move, comment, delete and limit.
   **Change** on a line says it for the types of that line, and types taken from a line get one of their own. A type no line names is closed to
   everybody, and the page says which those are. Who comments is whoever may view, unless a line gives other groups: Standard's lines can't, so an
-  organization that wants that writes one of its own. Before it is approved, its page says
+  organization that wants that writes one of its own. Who limits a space is whoever may edit it, unless its line says otherwise; of anything else, the groups
+  on Limit do, where they may edit the record too. Before it is approved, its page says
   who would gain and who would lose what, by name, and the approver is shown it again. A draft gives nobody anything. Policy owners write one, themselves: no
   agent, chat or automation does. Whoever manages members reads it too.
 - **To put back what one said before**, a policy owner opens **Put an earlier version back** on its page and picks one of the versions that were

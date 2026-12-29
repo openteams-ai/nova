@@ -1,6 +1,6 @@
 """Who may do what, as lists of groups, read and changed here (the web's Access tabs and the access page). Mixed into Hub.
 
-The lists live in tuples (``nova/authz.py``): a scheme's view, create, edit, delete and move lists, a workflow's start list,
+The lists live in tuples (``nova/authz.py``): a scheme's view, create, edit, delete, move and limit lists, a workflow's start list,
 each exit's list, and the organization's own. A pack's ``access`` (and the older ``grants``) writes them when the
 organization is installed; a change made afterwards is a proposal of the ``access`` kind (``nova/policy.py``): one policy
 owner proposes it, another approves it, signed, and only then do the tuples change. What was changed here is kept
@@ -16,24 +16,27 @@ import copy
 import re
 
 from . import permission_lines, remarks, schema
-from .authz import SCHEME_RELATIONS
+from .authz import LIST_RELATIONS
 from .db import utcnow
 from .view_records import is_view_type
 
 EVERYONE = "everyone"
 ACTIONS = ("view", "create", "edit", "delete", "move")
+LISTS = (*ACTIONS, "limit")   # the lists of a scheme: whoever is on one of the first five may view too. Being on Limit gives nothing else
 POWERS = ("policy_owner", "member_admin", "break_glass")
-VERBS = {"view": "view", "create": "create", "edit": "edit", "delete": "delete", "move": "move"}
+VERBS = {"view": "view", "create": "create", "edit": "edit", "delete": "delete", "move": "move", "limit": "limit"}
 POWER_WORDS = {"policy_owner": "approve changes to how the organization works",
                "member_admin": "manage members: add people, give groups, issue passphrases",
                "break_glass": "open what a subject's restriction withholds, with a reason"}
 POWER_LABELS = {"policy_owner": "Policy owner", "member_admin": "Member admin", "break_glass": "Break glass"}
-ACTION_LABELS = {"view": "View", "create": "Create", "edit": "Edit", "delete": "Delete", "move": "Move"}
+ACTION_LABELS = {"view": "View", "create": "Create", "edit": "Edit", "delete": "Delete", "move": "Move", "limit": "Limit"}
 HELP = {"view": "Read the records. Whoever may create, edit, delete or move them can read them too.",
         "create": "Make a new record by hand, with all that is given with it. This list alone says who may, and it lets nobody change one.",
         "edit": "Change the fields of a record.",
         "delete": "Delete a record, saying why. It is put aside, never erased, and an administrator can restore it.",
-        "move": "Move a record from one state to the next, where no exit of its own list says who."}
+        "move": "Move a record from one state to the next, where no exit of its own list says who.",
+        "limit": "Say of one record which people and groups may see it, or change it. Only a person who may edit the record too can do it, and this "
+                 "list lets nobody read or change anything."}
 
 
 def _group_of(sub: str) -> str | None:
@@ -59,10 +62,11 @@ class AccessEditMixin:
         return self.group_names().get(gid, gid)
 
     def scheme_lists(self, sid: str) -> dict[str, list[str]]:
-        """The five lists of a scheme (an access class): the groups that may view, create, edit, delete and move the records
+        """The lists of a scheme (an access class): the groups that may view, create, edit, delete, move and limit the records
         of the types that name it. The view list is the groups named for viewing: whoever may do any of the others may view
-        too (``viewers``)."""
-        return {a: self._groups_on(f"scheme:{sid}", rel) for a, rel in SCHEME_RELATIONS.items()}
+        too (``scheme_viewers``), but for Limit, which lets nobody read anything. Of a space the Limit list says nothing
+        (``permission_lines.limit_said``)."""
+        return {a: self._groups_on(f"scheme:{sid}", rel) for a, rel in LIST_RELATIONS.items()}
 
     def scheme_viewers(self, sid: str) -> list[str]:
         """Every group that may view a scheme's records: those named for viewing, and those that create, edit, delete or move."""
@@ -131,7 +135,10 @@ class AccessEditMixin:
                 and not rt.abstract]
 
     def list_warning(self, subject: str, action: str, groups: list[str]) -> str | None:
-        """A warning in plain words for a list of a scheme's: nobody may take the action, or everyone may edit or delete."""
+        """A warning in plain words for a list of a scheme's: nobody may take the action, or everyone may edit or delete. None for a Limit
+        list that names nobody: that is how it starts."""
+        if not groups and action == "limit":
+            return None
         if not groups:
             return f"Nobody may {VERBS[action]} {subject} records: its {action} list names no group."
         if EVERYONE in groups and action in ("edit", "delete"):
@@ -208,7 +215,7 @@ class AccessEditMixin:
         local, want = self.access_local(), {}
         for sid, lists in (local.get("schemes") or {}).items():
             for action, groups in lists.items():
-                want[(f"scheme:{sid}", SCHEME_RELATIONS[action])] = set(groups)
+                want[(f"scheme:{sid}", LIST_RELATIONS[action])] = set(groups)
         for wid, spec in (local.get("workflows") or {}).items():
             if "start" in spec:
                 want[(f"workflow:{wid}", "starter")] = set(spec["start"])
@@ -282,7 +289,7 @@ class AccessEditMixin:
         return out
 
     def propose_access(self, actor: dict, target: tuple, lists: dict, note: str = "") -> dict:
-        """Propose new lists. ``target``: ``("scheme", id)`` with ``lists`` of view, create, edit, delete and move;
+        """Propose new lists. ``target``: ``("scheme", id)`` with ``lists`` of view, create, edit, delete, move and limit;
         ``("workflow", id)`` with ``start`` and ``exits`` (an exit's id to its groups); ``("organization",)`` with
         policy_owner, member_admin and break_glass. Only what differs from now is proposed; another policy owner approves."""
         from .hub import Invalid, NotFound
@@ -295,8 +302,8 @@ class AccessEditMixin:
             if sid == permission_lines.SCHEME:
                 raise Invalid(f"{permission_lines.WHO_WRITES}: that is not changed here")
             now = self.scheme_lists(sid)
-            changed = {a: self._clean_groups(lists[a]) for a in ACTIONS if a in lists and self._clean_groups(lists[a]) != now[a]}
-            if why := self.setup_lists_refusal(sid, changed):
+            changed = {a: self._clean_groups(lists[a]) for a in LISTS if a in lists and self._clean_groups(lists[a]) != now[a]}
+            if why := self.setup_lists_refusal(sid, changed) or self._limit_list_refusal(sid, changed):
                 raise Invalid(why)
             payload.update(id=sid, lists=changed)
             key, name = f"scheme:{sid}", self._class_label(sid)
@@ -336,19 +343,27 @@ class AccessEditMixin:
                                     f"{actor.get('name') or actor['id']} proposed a change to {what}. A second policy owner "
                                     f"approves it, on its Access tab.", self.access_href(key))
 
+    def _limit_list_refusal(self, sid: str, lists: dict) -> str | None:
+        """Why the scheme's Limit list is not changed to what ``lists`` say, or None: it says nothing of the types that name the scheme."""
+        said = permission_lines.limit_said(self, self.types_of_scheme(sid)) if lists.get("limit") else ""
+        return f"who may limit {self._class_label(sid)} records is not a list. {said}" if said else None
+
     def propose_lists_back(self, actor: dict, lines: list[dict], version: int) -> list[dict]:
         """Propose, for each access scheme, the lists that ``lines`` of an earlier version of Standard give it, where they differ from now. A
         scheme, or a group, that is gone since is left out: it comes back with what brought it."""
         from .hub import Invalid
-        known, out = set(self.group_names()), []
+        known, then, out = set(self.group_names()), {}, []
+        for line in lines:   # (a scheme that a space and another type name has a line for each)
+            sid, limit = line["lists"], line.get("limit", [])   # (approved before there were limits: nobody could)
+            if sid == permission_lines.SCHEME or sid not in self.data_class_ids():
+                continue
+            says = {**{a: line[a] for a in ACTIONS}, **({"limit": limit} if isinstance(limit, list) else {})}
+            then.setdefault(sid, {}).update({a: [g for g in groups if g in known] for a, groups in says.items()})
         with self.db:
-            for line in lines:
-                sid = line["lists"]
-                if sid == permission_lines.SCHEME or sid not in self.data_class_ids():
-                    continue
-                then = {a: [g for g in line[a] if g in known] for a in ACTIONS}
-                if then != self.scheme_lists(sid):
-                    out.append(self.propose_access(actor, ("scheme", sid), then, f"Back to version {version} of Standard"))
+            for sid, lists in then.items():
+                now = self.scheme_lists(sid)
+                if any(groups != now[a] for a, groups in lists.items()):
+                    out.append(self.propose_access(actor, ("scheme", sid), lists, f"Back to version {version} of Standard"))
         if not out:
             raise Invalid("that version says what the lists say now")
         return out
@@ -374,10 +389,11 @@ class AccessEditMixin:
         if p["target"] == "scheme":
             sid = p["id"]
             name, now = self._class_label(sid), self.scheme_lists(sid)
-            for a in ACTIONS:
+            for a in LISTS:
                 if a in p["lists"]:
-                    lines.append(f"Who may {VERBS[a]} {name} records: {said(p['lists'][a])} (now {said(now[a])})")
-            for a in ACTIONS:
+                    also = ", if they may edit them too" if a == "limit" else ""
+                    lines.append(f"Who may {VERBS[a]} {name} records{also}: {said(p['lists'][a])} (now {said(now[a])})")
+            for a in LISTS:
                 w = self.list_warning(name, a, p["lists"][a]) if a in p["lists"] else None
                 if w:
                     lines.append(f"Take care: {w}")
@@ -424,11 +440,11 @@ class AccessEditMixin:
             sid = p["id"]
             if sid not in self.data_class_ids():
                 raise Invalid(f"there is no access scheme {sid} now: propose this again")
-            if why := self.setup_lists_refusal(sid, p["lists"]):   # (proposed before this was asked)
+            if why := self.setup_lists_refusal(sid, p["lists"]) or self._limit_list_refusal(sid, p["lists"]):   # (proposed before that was so)
                 raise Invalid(why)
             for a, groups in p["lists"].items():
-                want[(f"scheme:{sid}", SCHEME_RELATIONS[a])] = self._clean_groups(groups)
-                local.setdefault("schemes", {}).setdefault(sid, {})[a] = want[(f"scheme:{sid}", SCHEME_RELATIONS[a])]
+                want[(f"scheme:{sid}", LIST_RELATIONS[a])] = self._clean_groups(groups)
+                local.setdefault("schemes", {}).setdefault(sid, {})[a] = want[(f"scheme:{sid}", LIST_RELATIONS[a])]
         elif p["target"] == "workflow":
             wid = p["id"]
             have = {x["id"] for x in self.workflow_lists(wid)["exits"]}
@@ -592,7 +608,9 @@ class AccessEditMixin:
         others = [types[t].label for t in self.types_of_scheme(p["from"]) if t not in (did, *along)]
         lines = [f"{label} records leave the lists of {old}, shared with {', '.join(others) or 'no other type'}, and start from a copy "
                  f"of them. Nobody gains or loses anything by it."]
-        lines += [f"Who may {VERBS[a]} them: {', '.join(names.get(g, g) for g in lists[a]) or 'nobody'}" for a in ACTIONS]
+        editors = permission_lines.limited_by_editors(self, did)
+        lines += [f"Who may {VERBS[a]} them: "
+                  f"{'whoever may edit them' if a == 'limit' and editors else ', '.join(names.get(g, g) for g in lists[a]) or 'nobody'}" for a in LISTS]
         if along:
             lines.append(f"The same lists decide the records of its kinds: {', '.join(types[t].label for t in along)}.")
         mine, rest = [], []
@@ -629,7 +647,7 @@ class AccessEditMixin:
         self.approve(actor, "type", did, made["version"], alone=row.get("_alone") or "")
         self.track.append(actor, "access.changed", f"policy:own_access:{did}",
                           data={"target": "scheme", "id": new, "copy_of": old, "before": {},
-                                "after": {f"scheme:{new}#{SCHEME_RELATIONS[a]}": g for a, g in lists.items()}, "asked_by": row["author"]})
+                                "after": {f"scheme:{new}#{LIST_RELATIONS[a]}": g for a, g in lists.items()}, "asked_by": row["author"]})
 
     # ------------------------------------------------------------------ the review: what each person and group may do
     def _types_for_review(self) -> list:
@@ -650,12 +668,13 @@ class AccessEditMixin:
         return sorted(out, key=lambda x: x[0].title.casefold())
 
     def access_of_member(self, member: dict) -> dict:
-        """What one member may do: for each record type its five actions, for each workflow whether they may start it and
-        which of its exits they may take, and the organization's powers. Each is what the checker (``allowed``) says. An exit
+        """What one member may do: for each record type its five actions and whether they may limit one, for each workflow whether they may
+        start it and which of its exits they may take, and the organization's powers. Each is what the checker (``allowed``; ``may``) says. An exit
         with no list of its own is taken by the type's Move list (``via_work``); an automatic exit is taken by no one."""
         labels = self._review_labels()
         types = [{"id": t, "label": labels[t], "scheme": rt.data_class, "scheme_name": self._class_label(rt.data_class),
-                  "can": {a: self.allowed(member, a, ("type", t)) for a in ACTIONS}} for t, rt in self._types_for_review()]
+                  "can": {**{a: self.allowed(member, a, ("type", t)) for a in ACTIONS}, "limit": bool(self.may(member, "limit", t))}}
+                 for t, rt in self._types_for_review()]
         flows = []
         for wf, edges in self._workflows_for_review():
             flows.append({"id": wf.id, "title": wf.title, "start": self.allowed(member, "start", ("workflow", wf.id)),
@@ -666,7 +685,8 @@ class AccessEditMixin:
                 "organization": {p: self.allowed(member, p, ("org",)) for p in POWERS}}
 
     def access_of_group(self, gid: str) -> dict:
-        """What a group's members may do, read from the lists: the same shape as ``access_of_member``. An exit with no list of
+        """What a group's members may do, read from the lists: the same shape as ``access_of_member``. To limit a record of a type the group
+        is on its Edit list too, by itself: nothing is said of a member who edits by another group. An exit with no list of
         its own is taken by whoever may move the records (``via_work``: the type's Move list). ``everyone`` is every person,
         never an agent: a group of agents only (its members all agents, or the group says ``agents_only``) does not get what the
         lists name for everyone."""
@@ -684,6 +704,8 @@ class AccessEditMixin:
             if sid == permission_lines.SCHEME:   # who says who may do what is no list of groups
                 can = permission_lines.of_group(org, gid, agents)
             can["view"] = can["view"] or any(can[a] for a in ACTIONS)
+            can["limit"] = can["edit"] and not agents and not self.never_limited(rt) and (
+                permission_lines.limited_by_editors(self, t) or has(lists["limit"]))
             types.append({"id": t, "label": labels[t], "scheme": rt.data_class, "scheme_name": self._class_label(rt.data_class),
                           "can": can})
         flows = []

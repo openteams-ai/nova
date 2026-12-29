@@ -12,7 +12,7 @@ nothing at all:
 
 * the records become the other type's in place, exactly as when a module renames a type of its own (``nova/retype.py``): the same
   ids, keys, versions, links, signatures and history. A key stays what it was; a new record takes the new type's;
-* the scheme's five lists become the other scheme's, those changed under Settings and those an overlay says alike;
+* the scheme's lists become the other scheme's, those changed under Settings and those an overlay says alike;
 * what the organization says of the type itself (its label, a field of its own) stays said, on the new type's text, and so does what
   other modules add to it;
 * every definition in force that names the old type or scheme names the new one, and so does a version of a workflow that work under
@@ -345,7 +345,7 @@ class TypeHandOverMixin:
             for t in types:
                 new, limit = g.types.get(t, t), here.filter(t)
                 if t not in later:
-                    may[new] = sorted(a for a in SCHEME_RELATIONS if self.allowed(m, a, ("type", t)))
+                    may[new] = sorted([a for a in SCHEME_RELATIONS if self.allowed(m, a, ("type", t))] + ["limit"] * bool(self.may(m, "limit", t)))
                 # (of every type, one nobody can be kept out of too: what is kept in it may be closed to somebody after)
                 may[f"{new}, reached"] = may.get(f"{new}, reached", 0) + (self.db.records.count({"$and": [{"type": t}, limit]}) if limit else every[t])
             out[m["id"]] = {"name": m["name"], **may}

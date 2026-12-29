@@ -5,7 +5,7 @@ import pytest
 from conftest import M
 from nova import approved, specifications
 from nova import permission_lines as lines
-from nova.access_edit import ACTIONS, EVERYONE
+from nova.access_edit import EVERYONE, LISTS
 from nova.hub import Denied, Invalid
 from nova.setup_space import SETUP_REF
 from nova.space_choice import ORGANIZATION
@@ -32,7 +32,7 @@ def owners_in(h) -> None:
 def test_whatever_is_taken_from_them_the_policy_owners_are_not_locked_out_of_setup(two):  # noqa: F811
     h = two[0]
     for sid in sorted(h.data_class_ids() - {lines.SCHEME}):   # each list that can be emptied is
-        want = {a: [] for a in ACTIONS}
+        want = {a: [] for a in LISTS}
         if h.scheme_lists(sid) == want:
             continue
         try:
