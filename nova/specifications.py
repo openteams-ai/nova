@@ -421,24 +421,34 @@ def used(hub) -> list[Kind]:
     return [k for k in KINDS.values() if k.type in have]
 
 
-def keep(hub, actor: dict | None = None) -> None:
-    """The types of the specifications that spaces here name, Nova's own first one of each, and that one on every space that names none:
-    made before its type asked for one, it goes on as it did. When the hub opens, and after an install, an upgrade or an approval.
-    Idempotent."""
+def keep(hub, actor: dict | None = None) -> tuple[list[Kind], list[str]]:
+    """The types of the specifications that spaces here name, and Nova's own first one of each, in the transaction of the change they are
+    part of (``Hub.keep_own_types``). Returns those kinds, and the types of the spaces, which :func:`give` then looks at. Idempotent."""
     if not hub.pack or not KINDS:
-        return
-    with hub.db:   # in one transaction, so each type, and each workflow and list it names, is read once
-        kinds, spaces = used(hub), hub.space_types()
+        return [], []
+    kinds, spaces = used(hub), hub.space_types()
     actor = approved.by_nova(actor)
+    scheme = {"id": SCHEME, "name": "Specifications",
+              "description": "What spaces are set up by. Whoever may write one, only an approved version counts."}
+    wanted, taken = [], set()   # each key first, then the types together: once one is written, all that is in force is read again
     for k in kinds:
         have = hub.record_type(k.type)
-        key = have.key if have else next((x for x in k.keys if not hub._key_problems(schema.parse(k.source(x)))), None)
-        if approved.keep_type(hub, actor, k.type, k.source(key), {
-                "id": SCHEME, "name": "Specifications", "description": "What spaces are set up by. Whoever may write one, only an approved "
-                                                                       "version counts."}):
+        key = have.key if have else next((x for x in k.keys if x not in taken and not hub._key_problems(schema.parse(k.source(x)))), None)
+        taken.add(key)
+        wanted.append((k.type, k.source(key), scheme))
+    there = approved.keep_types(hub, actor, wanted)
+    for k in kinds:
+        if k.type in there:
             approved.put(hub, k.type, STANDARD, {"name": "Standard", **k.standard(hub)})
-    for t in spaces if kinds else ():
-        _give(hub, hub.record_type(t))
+    return kinds, spaces
+
+
+def give(hub, tid: str) -> None:
+    """Nova's own first specifications on every space of the type that names none: made before its type asked for one, it goes on as it
+    did. When the hub opens, and after an install, an upgrade or an approval. Idempotent."""
+    with hub.db:   # in one transaction, so each type, and each workflow and list it names, is read once
+        rt = hub.record_type(tid)
+    _give(hub, rt)
 
 
 def _give(hub, rt) -> None:

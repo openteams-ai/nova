@@ -4265,10 +4265,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               cause=root, data={"tuples": [list(t) for t in tuples]})
 
     def _install_put(self, installer: dict, module: str, root: int, kind: str, did: str, src: str, title: str,
-                     extra: dict | None = None) -> None:
-        """Version 1 of a definition, active, installed with the organization or a module."""
+                     extra: dict | None = None, new: bool = False) -> None:
+        """Version 1 of a definition, active, installed with the organization or a module. ``new``: the caller has looked, and there
+        is none by that id."""
         table, col = self.KINDS[kind]
-        if self.db[table].exists({col: did}):
+        if not new and self.db[table].exists({col: did}):
             held = self._owner_of(kind, did)
             if not module and held and self._active_row(kind, did):
                 # the organization (the base organization with its overlay) is installed after its modules: what it

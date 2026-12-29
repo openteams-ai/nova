@@ -10,7 +10,7 @@ Which version counts is decided here and nowhere else, from the track and not fr
 newest version that was put into force, if a power's signature covers exactly what it says, or Nova itself wrote it (:func:`put`: what
 an organization starts with), and none once it is retired. What an automation or an own action writes as "in force" counts for nothing.
 
-The types are Nova's own, made in an organization once it uses them (:func:`keep_type`).
+The types are Nova's own, made in an organization once it uses them (:func:`keep_types`).
 """
 from __future__ import annotations
 
@@ -47,27 +47,34 @@ def opened(scheme: str) -> tuple:
     return tuple((f"scheme:{scheme}", rel, "group:everyone#member") for rel in ("viewer", "creator", "editor", "mover"))
 
 
-def keep_type(hub, actor: dict, tid: str, src: str, scheme: dict) -> bool:
-    """The type ``tid`` with the text ``src``, its access ``scheme`` (``id``, ``name``, ``description``) and who may read and write it, in
-    force: made once, and its text kept in step with Nova's own until the organization changes it. Idempotent. False: two policy owners
-    retired it, and Nova does not bring it back."""
+def keep_types(hub, actor: dict, wanted: list[tuple[str, str, dict]]) -> list[str]:
+    """Types of Nova's own, each its id, its text and its access scheme (``id``, ``name``, ``description``), with who may read and write it,
+    in force: made once, and each text kept in step with Nova's own until the organization changes it. Idempotent. All that is there is
+    read first and once, and then what is missing is written, in one change. Returns the ids of those in force: not one that two policy
+    owners retired, which Nova does not bring back."""
     table, col = hub.KINDS["type"]
-    row = hub._active_row("type", tid)
-    if row is None and hub.db[table].exists({col: tid}):
-        return False
-    ours = row is not None and not row.get("module") and row["source"] != src and row.get("author") == actor["id"]   # an older text of Nova's own
-    there = hub.db.data_classes.get(scheme["id"]) is not None
-    if row is not None and there and not ours:
-        return True
-    with hub._definitions_change():
-        if not there:
-            hub.db.data_classes.insert({"_id": scheme["id"], **scheme, "module": "", "made_by": None})
-            hub.authz.write(list(opened(scheme["id"])))
-        if row is None:
-            hub._install_put(actor, "", None, "type", tid, src, tid)
-        elif ours:
-            hub._put_version(actor, "type", tid, src, "Kept in step with Nova", "", None, "type.upgraded")
-    return True
+    rows: dict[str, dict] = {}   # each type's version in force, else any
+    for r in hub.db[table].find({col: {"$in": [tid for tid, *_ in wanted]}}):
+        if r[col] not in rows or r["status"] == "active":
+            rows[r[col]] = r
+    wanted = [w for w in wanted if w[0] not in rows or rows[w[0]]["status"] == "active"]
+    schemes = {scheme["id"]: scheme for *_, scheme in wanted}
+    lacking = [s for s, there in zip(schemes.values(), hub.db.data_classes.get_many(schemes)) if there is None]
+    new = [(tid, src) for tid, src, _ in wanted if tid not in rows]
+    older = [(tid, src) for tid, src, _ in wanted if (row := rows.get(tid)) and not row.get("module") and row["source"] != src
+             and row.get("author") == actor["id"]]   # an older text of Nova's own
+    if lacking or new or older:
+        with hub._definitions_change():
+            for scheme in lacking:
+                hub.db.data_classes.insert({"_id": scheme["id"], **scheme, "module": "", "made_by": None})
+            if lacking:
+                hub.authz.write([t for scheme in lacking for t in opened(scheme["id"])])
+            for tid, src in new:
+                hub._install_put(actor, "", None, "type", tid, src, tid, new=True)
+            for tid, src in older:
+                hub._put_version(actor, "type", tid, src, "Kept in step with Nova", "", None, "type.upgraded")
+            hub._defs_reset()   # the change may go on: what is worked out next is from the types as they are now
+    return [tid for tid, *_ in wanted]
 
 
 def by_nova(actor: dict | None) -> dict:

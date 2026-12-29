@@ -6,7 +6,6 @@ import pymongo.collection as pc
 
 import station
 from conftest import M
-from nova import drawings
 from nova.groups import HUB
 from nova.store import DuplicateKey, Transient
 from test_advance import _chore, chores  # noqa: F401  (the fixture and the helper of a record that walks a workflow)
@@ -285,11 +284,15 @@ def test_who_is_here_is_read_once_for_all_the_records_a_transaction_makes(chores
     assert made[0] > 0 and made == [made[0]] * 3
 
 
-def test_whether_anything_is_drawn_reads_each_type_once(hub, monkeypatch):
-    asked = []
-    monkeypatch.setattr(pc.Collection, "find", _noting(pc.Collection.find, asked))
-    assert drawings.keep(hub) is False                                   # nothing here is drawn with a drawing
+def test_what_nova_keeps_itself_is_looked_at_once_and_not_written_again(hub, monkeypatch):
+    asked, seq = [], hub.db.events.max("seq")
+    with monkeypatch.context() as watched:
+        watched.setattr(pc.Collection, "find", _noting(pc.Collection.find, asked))
+        hub.keep_own_types()                                             # all of it is there: the organization was installed with it
+    tables = {t for t, _ in hub.KINDS.values()} | {"roles", "data_classes"}
+    asked = [a for a in asked if a[0] in tables]
     assert asked and len(asked) == len(set(asked))                       # no type, workflow or list is read a second time
+    assert hub.db.events.max("seq") == seq
 
 
 def _noting(real, asked):
@@ -301,8 +304,9 @@ def _noting(real, asked):
 
 def test_one_install_of_an_overlay_with_document_control_stays_within_its_round_trips(monkeypatch):
     """Upper bounds for an install, and for the groups it keeps (``keep_groups``): the tuples it writes go in one read and one insert, and
-    the group records are read in one query. Measured alone on tests/packs/station: about 417 reads and 156 writes in all, of which keep_groups 129 and 59 (the
-    members' type is made there too, once); the tuples went one trip each (79)."""
+    the group records are read in one query. Measured alone on tests/packs/station: about 531 reads and 192 writes in all, of which keep_groups 224 and 92: about
+    100 and 33 of these are the three types of what spaces are set up by with the first one of each (``Hub.keep_own_types``), made one change
+    (three changes: 761 and 118); the tuples went one trip each (79)."""
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     trips = Trips(monkeypatch)
@@ -320,7 +324,7 @@ def test_one_install_of_an_overlay_with_document_control_stays_within_its_round_
     h.install(station.NAME)
     # what an install writes beyond this varies with what ran before it in the process (what its caches hold): the bounds are on what
     # this change controls, the tuples and the groups
-    assert max(r for r, _ in kept) <= 150 and max(w for _, w in kept) <= 70
+    assert max(r for r, _ in kept) <= 240 and max(w for _, w in kept) <= 98
     assert len(trips.of("tuples", "insert_many")) + len(trips.of("tuples", "insert_one")) <= 12
     assert len(trips.of("tuples", "update_one")) == 0     # none written one by one
     assert h.authz.read(obj="organization:main")             # and they are there

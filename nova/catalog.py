@@ -2684,9 +2684,13 @@ class CatalogMixin:
 
     def keep_own_types(self, actor: dict | None = None) -> None:
         """What Nova makes itself where the organization's types ask for it: the type of the drawings where something is drawn with one,
-        and what its spaces are set up by. When the hub opens, and after an install, an upgrade or an approval. Idempotent."""
-        drawings.keep(self, actor)
-        specifications.keep(self, actor)
+        and what its spaces are set up by. When the hub opens, and after an install, an upgrade or an approval. Idempotent. One change:
+        all of it is in force or none is, and what is in force is read once and not anew for each of them."""
+        with self._definitions_change():
+            drawings.keep(self, actor)
+            kinds, spaces = specifications.keep(self, actor)
+        for t in spaces if kinds else ():   # each space by itself, as many as there are: one that has its specifications has them
+            specifications.give(self, t)
 
     def _scopes_given(self, before, did: str) -> None:
         """A type that is, or was, a scope (``[members]``) or under one (``[access]``) has changed, or the owner a part

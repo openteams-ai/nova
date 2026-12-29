@@ -65,9 +65,9 @@ def keep(hub, actor: dict | None = None) -> bool:
     if not hub.pack or not any(DRAWING_TYPE in f["target"] for t, rt in types.items() if t != DRAWING_TYPE for f in rt.references):
         return DRAWING_TYPE in types
     actor = approved.by_nova(actor)
-    if not approved.keep_type(hub, actor, DRAWING_TYPE, type_source(), {
+    if not approved.keep_types(hub, actor, [(DRAWING_TYPE, type_source(), {
             "id": DRAWING_SCHEME, "name": "Drawings",
-            "description": "The code pictures are drawn with. Whoever may write it, only an approved version runs for others."}):
+            "description": "The code pictures are drawn with. Whoever may write it, only an approved version runs for others."})]):
         return False
     _keep_skill(hub, actor)
     return True

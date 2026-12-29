@@ -1,6 +1,7 @@
 """How a space names its specifications (``nova/specifications.py``, #577), walked with kinds that are invented here: a kind is a row and
 a field on the type of spaces, and one added later needs nothing else."""
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -86,6 +87,24 @@ def test_the_spaces_there_are_are_given_the_standard_one_and_again_for_a_kind_ad
     assert yards.record_version(new) == versions + 1
     ev = yards.db.events.find_one({"subject": new}, sort=[("seq", -1)])
     assert (ev["action"], ev["actor"], ev["data"]["changed"]) == ("record.updated", "hub", ["painted"])
+
+
+def test_what_nova_brings_for_them_is_there_whole_or_not_at_all_and_in_one_change(yards, monkeypatch):
+    def refused(hub):
+        raise Invalid("not today")
+    monkeypatch.setitem(specifications.KINDS, PAINT.type, replace(PAINT, standard=refused))   # the last of all that is written
+    with pytest.raises(Invalid, match="not today"):
+        in_force(yards, ("type", BY_BOTH))
+    both, db = [TIDE.type, PAINT.type], yards.db
+    assert (db.type_versions.count({"type_id": {"$in": both}}), db.records.count({"type": {"$in": both}}),
+            db.events.count({"subject": {"$regex": f"^(type:)?({'|'.join(both)})"}})) == (0, 0, 0)
+    assert [yards.record_type(t) for t in both] == [None, None]   # nor does this process think otherwise
+    monkeypatch.setitem(specifications.KINDS, PAINT.type, replace(PAINT, keys=(TIDE.keys[0], "PAINT")))   # (made with one that takes that key)
+    changes, told = [], type(yards)._told_what_runs
+    monkeypatch.setattr(type(yards), "_told_what_runs", lambda hub: changes.append(1) or told(hub))   # once for each change, at its end
+    yards.keep_own_types()   # as when Nova is opened again
+    assert changes == [1] and [says(yards, f"{t}/standard")["name"] for t in both] == ["Standard", "Standard"]
+    assert [yards.record_type(t).key for t in both] == ["TIDE", "PAINT"]
 
 
 def test_a_record_follows_the_space_it_is_kept_in_and_the_default_in_none(yards):
