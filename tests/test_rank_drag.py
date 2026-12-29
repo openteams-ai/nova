@@ -198,9 +198,11 @@ def test_every_row_under_a_parent_is_put_in_order_but_what_a_package_locks_and_w
     assert " data-order" not in row_of(page, ref(where)) and " data-order" not in row_of(page, t["cover"])
     assert "data-order" not in tree_html(server, "liam", h)
     # one drawn under its owner, but kept under another record, is not put in order among its owner's
-    below = {"rec": h.create_record(M(h, "rana"), "Stage", {"title": "Below", "owned_by": link(where), "parent": link(stage)})}
-    may = SimpleNamespace(hub=h, edits={"Stage"}, read_types={})
+    rec = h.create_record(M(h, "rana"), "Stage", {"title": "Below", "owned_by": link(where), "parent": link(stage)})
+    below = {"rec": rec, "ref": ref(rec)}
+    may, not_this = (SimpleNamespace(hub=h, edits=refs, read_types={}) for refs in ({ref(rec)}, {stage}))
     assert Tree.orderable(may, below, None, stage) and not Tree.orderable(may, below, None, ref(where)) and not Tree.orderable(may, below, None, None)
+    assert not Tree.orderable(not_this, below, None, stage)   # nor by who may edit the one above it, and not this one
 
 
 def bodies(got: dict) -> list[dict]:
