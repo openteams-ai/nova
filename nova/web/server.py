@@ -41,11 +41,7 @@ from .. import hooks
 from .. import actions as actionsmod
 from .. import blocks as blockmod
 from .. import expr
-from .. import defaults
-from .. import drawings
 from .. import listing
-from .. import pictures
-from .. import views_access
 from .. import views_query as vq
 from .. import export as exportmod
 from .. import fields as fieldmod
@@ -156,6 +152,7 @@ from .model_picks import model_options
 from .picture_pages import PicturePages
 from .module_pages import ModulePages
 from .record_head import RecordHead
+from .sidebar_types import SidebarTypes
 from .state_menu import StateMenu
 from .record_work import RecordWork
 from .records_pages import REQ, Download, RecordPages, a_an, file_response, keep_dates, lines_html, multipart
@@ -1632,8 +1629,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
         organization, a module or a connector (a type under one is covered by it, as the subject's page lists its
         whole family); a list of a tree, or of pictures, that hangs under a type with its entry (documents under their
         space: that record's page and its navigator browse it); the list of the drawings (one is reached from the
-        picture it draws) and of each kind of specification (Settings lists them); a list whose types a written view the person sees already shows (the type
-        or a kind of it, in any widget); a list of a type the organization's written views show only to roles the person
+        picture it draws) and of each kind of specification (Settings lists them); a list whose types a written view the
+        person sees already shows (the type or a kind of it, in any widget); a list of a type the organization's written views show only to roles the person
         does not hold (the organization already says who lists it; a person who holds one of those roles has the
         written view, which covers the list as above); a list of records of a type the person's access never reads.
         Both cuts are decided by configuration (roles, access to the type), never by whether the view has rows today.
@@ -1641,17 +1638,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
         on a record's page where it applies."""
         if not me:
             return []
-        have = [sd["type"] for sd in self.subjects if sd is not NO_SUBJECT] + self.shortcuts(me)
         views = self.hub.views_for(me)
-        shown = {t for v in views if not v.generated for w in v.widgets for t in
-                 ([w["type"]] if isinstance(w.get("type"), str) else [])}
-
-        def hangs(t) -> bool:  # a tree (pages, say) or a picture under a type with its entry: browsed from that record's page
-            rt = self.hub.record_type(t)
-            if rt is None or not (rt.parent or schema.tree_base(rt) is not None or rt.is_a(pictures.PICTURE)):
-                return False
-            return any(not self.hub.is_a(t, o) and any(self.hub.is_a(o, h) for h in have)
-                       for o, _ in defaults.owners(self.hub, rt))
+        types_ = SidebarTypes(self, me, views)
 
         def covered(v) -> bool:
             if not (v.generated and not v.of):
@@ -1659,20 +1647,13 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
             if any(w.get("kind") == "tree" and w.get("every_kind") for w in v.widgets):
                 return True
             types = {w.get("type") for w in v.widgets if w.get("kind") == "table"}
-            return bool(types) and all(t and (t == drawings.DRAWING_TYPE or t in specifications.KINDS or any(self.hub.is_a(t, h) for h in have) or hangs(t)
-                                              or any(self.hub.is_a(s, t) for s in shown)) for t in types)
-
-        # the types a written view lists, for roles the person does not hold: the organization says who lists them
-        mine_roles = set(me.get("roles") or [])
-        elsewhere = {w["type"] for vid in self.hub._def_ids("view") for v in [self.hub.view(vid)]
-                     if v and v.nav and not v.of and v.roles and not mine_roles & set(v.roles)
-                     for w in v.widgets if isinstance(w.get("type"), str)}   # in any widget
+            return bool(types) and all(t and (types_.elsewhere(t) or types_.given(t)) for t in types)
 
         def roled_away(v) -> bool:
             """The generated list of one type that a written view limited to other roles lists: left out for a person
             who holds none of them. Another written view of the type for their roles would have covered it already."""
             types = {w.get("type") for w in v.widgets if w.get("kind") == "table"}
-            return v.generated and not v.of and len(types) == 1 and next(iter(types)) in elsewhere
+            return v.generated and not v.of and len(types) == 1 and next(iter(types)) in types_.for_others
 
         def unreadable(v) -> bool:
             """Every widget lists records of one type the person's access never reads (its data class): the view
@@ -1680,7 +1661,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
             whether the view has rows today. A view with any other widget (links, work, another type) stays."""
             return bool(v.widgets) and all(
                 w.get("source", "records") == "records" and isinstance(w.get("type"), str) and w.get("kind") != "links"
-                and not views_access.reads(self.hub, me, w["type"]) for w in v.widgets)
+                and not types_.reads(w["type"]) for w in v.widgets)
         return [v for v in views if not covered(v) and not roled_away(v) and not unreadable(v)]
 
     def _legal_html(self) -> str:

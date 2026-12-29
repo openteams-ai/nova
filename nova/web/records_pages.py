@@ -28,6 +28,7 @@ from ..people import MEMBER_TYPE, is_member_type
 from ..records import fold
 from .empty_tree import empty_tree
 from .record_head import unsaid
+from .sidebar_types import SidebarTypes
 from .outline import CONTROLS, Tree, adder, counted, nodes_of_rows, outline_html
 
 e = html.escape
@@ -2676,38 +2677,35 @@ class RecordPages:
         return self.layout(req, f"Add {a_an(self._lower(rt.label))}", body,
                            crumbs=[("/records", "Records"), (f"/records/{rt.id}", rt.plural), (None, "Add")])
 
-    def _create_types(self, me) -> tuple[list[str], list[tuple[str, object]]]:
-        """What the member may add by hand from Start: the organization's shortcuts first (type ids), then every other
-        type (id, type) in the organization's order. Not a type only a workflow makes (``made_by``), a part, a
+    def _start_types(self, me):
+        """What the member may add by hand from Start, one ``(id, type, whether it is a shortcut)`` at a time: the organization's
+        shortcuts first, then every other type in the organization's order that the person finds in the sidebar
+        (``SidebarTypes``: not a drawing, which is made for its picture). Not a type only a workflow makes (``made_by``), a part, a
         subject, an abstract type or a member type: ``Hub.may_create``."""
-        hub = self.hub
-        short = self.shortcuts(me)
-        rest = [(t, rt) for t, rt in sorted(hub.record_types().items(), key=lambda kv: (kv[1].order, kv[0]))
-                if t not in short and t not in hub.member_types() and not rt.abstract and not self.is_subject_type(t)
-                and not rt.part_of and self._may_create(me, t)]
-        read = {t: hub.record_type(t) for t in short}  # each read once
-        short = [t for t in short if read[t] is not None and self._may_create(me, t) and not read[t].part_of]
-        return short, rest
+        hub, short = self.hub, self.shortcuts(me)
+        for t in short:
+            rt = hub.record_type(t)  # read once
+            if rt is not None and not rt.part_of and self._may_create(me, t):
+                yield t, rt, True
+        members, side = hub.member_types(), SidebarTypes(self, me)
+        for t, rt in sorted(hub.record_types().items(), key=lambda kv: (kv[1].order, kv[0])):
+            if t not in short and t not in members and not rt.abstract and not self.is_subject_type(t) and not rt.part_of \
+                    and self._may_create(me, t) and side.listed(t):
+                yield t, rt, False
 
     def _can_create_any(self, me) -> bool:
-        """Whether there is any type the member may add by hand from Start (``_create_types``), stopping at the first."""
-        hub = self.hub
-        for t in self.shortcuts(me):
-            rt = hub.record_type(t)
-            if rt is not None and not rt.part_of and self._may_create(me, t):
-                return True
-        return any(t not in hub.member_types() and not rt.abstract and not self.is_subject_type(t) and not rt.part_of
-                   and self._may_create(me, t) for t, rt in hub.record_types().items())
+        """Whether there is any type the member may add by hand from Start (``_start_types``), stopping at the first."""
+        return next(self._start_types(me), None) is not None
 
     def _create_pick(self, me) -> str:
         """What the member may add, the organization's shortcuts first; each opens its create screen in the dialog."""
-        hub = self.hub
-        short, rest = self._create_types(me)
+        found = list(self._start_types(me))
 
         def li(t, rt):
             return (f'<li><a href="/records/{e(t)}/new?from=start" data-modal><b>{e(rt.label)}</b>'
                     f'<span class="muted">{e(rt.summary)}</span></a></li>')
-        return ((f'<ul class="pick">{"".join(li(t, hub.record_type(t)) for t in short)}</ul>' if short else "")
+        short, rest = ([(t, rt) for t, rt, first in found if first is one] for one in (True, False))
+        return ((f'<ul class="pick">{"".join(li(t, rt) for t, rt in short)}</ul>' if short else "")
                 + (f'<details{" open" if not short else ""}><summary>Everything else</summary><ul class="pick">'
                    f'{"".join(li(t, rt) for t, rt in rest)}</ul></details>' if rest else ""))
 

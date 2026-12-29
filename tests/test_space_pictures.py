@@ -1,13 +1,14 @@
 """Pictures in spaces (modules/spaces, issue #511): the type the module ships, and what its form offers. What matters: a private space's
 pictures are nobody else's to see, a picture draws what is kept where it is now, and no place is named to who may not open it."""
 import html
+import json
 import re
 
 import pytest
 
 from conftest import M
 import specs
-from nova import data_request, drawing_agent, drawings, pictures
+from nova import data_request, drawing_agent, drawings, pictures, specifications
 from nova.hub import Denied, Invalid, member_ref
 from nova.web.server import App
 from test_module_added_pages import _get
@@ -95,6 +96,29 @@ def test_a_space_that_offers_no_pictures_offers_to_draw_none(spaces):
     assert (may(spaces.website), may(plain)) == (["SpacePicture"], [])
     with pytest.raises(Invalid, match="Errands alone does not offer pictures"):
         spaces.picture(plain)
+
+
+def started(hub, who: str) -> set[str]:
+    """The types Start offers a person a new record of."""
+    return set(re.findall(r'href="/records/(\w+)/new\?from=start"', _get(hub, who, "/start")))
+
+
+def test_start_offers_what_the_sidebar_lists_so_no_drawing_until_a_view_lists_them(spaces):
+    """Everyone may make a drawing, and it is made for its picture. Undo: ``and side.listed(t)`` in ``RecordPages._start_types``."""
+    hub = spaces.hub
+    hub._create_member(M(hub, "amara"), {"id": "lee", "kind": "person", "name": "Lee Baker", "roles": []})   # may make a drawing, and nothing else
+    apart = {drawings.DRAWING_TYPE, *(k for k in specifications.KINDS if hub.record_type(k))}
+    may = lambda who, t: hub.may_create(M(hub, who), t)   # noqa: E731
+    assert {t for t in hub.record_types() if may("lee", t)} == {t for t in apart if may("lee", t)} and may("lee", drawings.DRAWING_TYPE)
+    assert not App(hub, dev=False).has_start({"me": M(hub, "lee")}) and 'href="/start"' not in _get(hub, "lee", "/")
+    assert "There is nothing you may create or start" in _get(hub, "lee", "/start")
+    assert {"Space", "SpacePicture"} <= started(hub, "rana") and "Errand" in started(hub, "amara")
+    assert may("amara", drawings.DRAWING_TYPE) and not apart & (started(hub, "rana") | started(hub, "amara"))
+    assert _get(hub, "lee", "/records/Drawing/new")   # (its own address opens as it did)
+    listed = {"id": "drawings", "title": "Drawings", "widget": [{"kind": "table", "type": "Drawing", "columns": [{"path": "title", "label": "Drawing"}]}]}
+    hub.approve(M(hub, "amara"), "view", "drawings", hub.propose("view", M(hub, "rana"), json.dumps(listed))["version"])
+    assert "drawings" in {v.id for v in App(hub, dev=False)._sidebar_views(M(hub, "lee"))}
+    assert started(hub, "lee") == {"Drawing"} and App(hub, dev=False).has_start({"me": M(hub, "lee")})
 
 
 def test_a_private_space_s_picture_is_unseen_outside_it(spaces):

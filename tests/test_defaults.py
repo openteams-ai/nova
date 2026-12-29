@@ -204,3 +204,13 @@ def test_a_generated_list_a_written_view_limits_to_other_roles_is_left_out_of_th
     assert "base-holder-list" not in side(mel) and "yard-board" in side(mel) | side(bo) | side(una)   # other lists as before
     page = _get(app, "/")[1]
     assert 'href="/views/base-survey-list"' not in page
+
+
+def test_start_offers_a_new_record_of_a_type_only_to_who_finds_it_in_the_sidebar(yard):  # noqa: F811
+    """The same rule for both. Undo: ``and side.listed(t)`` in ``RecordPages._start_types``."""
+    hub, _ = yard
+    app, mel, una = _app(hub), hub.member("mel"), hub.member("una")
+    start = lambda who: {t for t, _, _ in app._start_types(who)}   # noqa: E731
+    assert start(mel) == start(una) == {"Haulout"}
+    _own_view(hub, 'id = "yard-haulouts"\ntitle = "Haulouts"\nroles = ["yard-lead"]\n[[widget]]\nkind = "table"\ntype = "Haulout"\n')
+    assert hub.may_create(mel, "Haulout") and start(mel) == set() and start(una) == {"Haulout"}
