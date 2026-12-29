@@ -181,8 +181,8 @@ def value_lines(hub, viewer, rec: dict | None, f: dict, rt=None, *, strict: bool
     """A field's value as lines of words, for a history and what changed in it: each value (each row of a table) on a
     line; a reference by its key and title, a member by name, a choice in words, a number as written, yes or no. The
     lifecycle's own field stays its code (the caller says it in the lifecycle's words). ``strict``: a reference to a
-    record the viewer may not read is "a record you may not read", never its bare ref (a history shows that; a page
-    that compares two versions has always shown the ref). ``reads``: the build's one set of reads, when it has one."""
+    record the viewer may not read is "a record you may not read", as a history says it (a page that compares two
+    versions says "Not shown", as a view does). ``reads``: the build's one set of reads, when it has one."""
     from .views import ref_words
     if rec is None:
         return []

@@ -96,7 +96,7 @@ def test_the_analyst_is_offered_and_mentioned_on_a_page_it_reads_and_no_other_we
     assert OTHER_WEB not in offered  # a web agent the pack does not let comment is not offered at all
     assert "plain-agent" in offered and not offered["plain-agent"]["may_read"]  # one without internet is, but cannot read it
     assert ANALYST in {m["id"] for m in ms.answerers(ref)} and OTHER_WEB not in {m["id"] for m in ms.answerers(ref)}
-    ok, refused = ms.resolve(ref, f"@{ANALYST} and @{OTHER_WEB}", M(h, "sophie"))
+    ok, refused, _ = ms.resolve(ref, f"@{ANALYST} and @{OTHER_WEB}", M(h, "sophie"))
     assert [m["id"] for m in ok] == [ANALYST] and not refused
     c, row = ask(h, ref, f"@{ANALYST} and @{OTHER_WEB}, please look")
     assert c["mentions"] == [ANALYST] and row["kind"] == "agent" and not row["answered"]
@@ -131,7 +131,7 @@ def test_an_agent_that_is_not_let_comment_is_excluded_everywhere(team):
     ms = mentions_of(h)
     arm = M(h, OTHER_WEB)
     assert not h.hears_mentions(arm) and h.hears_mentions(M(h, ANALYST))
-    assert ms.resolve(ref, f"@{OTHER_WEB}", M(h, "sophie")) == ([], [])
+    assert ms.resolve(ref, f"@{OTHER_WEB}", M(h, "sophie")) == ([], [], [])
     # a mention row that should not exist is still answered by nobody: the agent's own reply is refused
     h.db.mentions.insert({"_id": "mn-0000000000a1", "id": "mn-0000000000a1", "ref": ref, "who": member_ref(OTHER_WEB),
                           "member": OTHER_WEB, "kind": "agent", "by": "sophie", "anchor": "", "field": "change_summary",

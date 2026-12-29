@@ -33,10 +33,10 @@ def dlib(h):
     return next(m for m in h.pack.modules if m.id == "dms").module.lib
 
 
-def bid_template(h, definitions=None) -> str:
+def bid_template(h, definitions=None, workbooks=("Costs",)) -> str:
     """A released template "Bid pack": a Word template with three fields (Client, Theme, Lead), a workbook template with three
     (Client, Rate, Start) and a page of words with none. ``definitions``: rows of a definitions workbook (under
-    :data:`DEF_HEAD`) kept on the template before it is released."""
+    :data:`DEF_HEAD`) kept on the template before it is released. ``workbooks``: the titles of its workbook templates, all alike."""
     t = template(h, "sam", "Bid pack", space(h, "Templates"))
     if definitions:
         sam = M(h, "sam")
@@ -44,16 +44,17 @@ def bid_template(h, definitions=None) -> str:
         h.update_record(sam, ref(t), {"field_definitions": h.add_file(sam, "Template", book_, "definitions.xlsx", XLSX_TYPE)})
     doc(h, "sam", "Cover letter", t, ("Cover.dotx", dotx(para("Client: ", sdt(1, "client", "Client")), para("Theme: ", sdt(2, "theme", "Theme")),
                                                        para("Lead: ", sdt(3, "lead", "Lead")))))
-    doc(h, "sam", "Costs", t, ("Costs.xltx", book(NAMES, template=True)))
+    for title in workbooks:
+        doc(h, "sam", title, t, (f"{title}.xltx", book(NAMES, template=True)))
     doc(h, "sam", "Notes", t)
     release(h, ref(t))
     return ref(t)
 
 
-def made(h, required: bool = True, values=None, definitions=None) -> str:
-    """The package "Acme bid (invented)" made from the bid template in the space Work, held by Sam: its ref. ``definitions``: as
-    :func:`bid_template` has it."""
-    tpl = bid_template(h, definitions)
+def made(h, required: bool = True, values=None, definitions=None, workbooks=("Costs",)) -> str:
+    """The package "Acme bid (invented)" made from the bid template in the space Work, held by Sam: its ref. ``definitions`` and
+    ``workbooks``: as :func:`bid_template` has them."""
+    tpl = bid_template(h, definitions, workbooks)
     where = ref(space(h, "Work"))
     run = {"id": "run-made", "workflow_id": "an-edge", "version": 1, "title": "An edge", "record": tpl, "started_by": "sam"}
     params = {"template": tpl, "where": where, "keeper": "sam", "title": "Acme bid (invented)",
@@ -137,9 +138,9 @@ def test_a_package_whose_every_field_is_required_is_refused_naming_each_document
     lead = word_field(xml, "lead")
     assert MARK in lead and '<w:color w:val="FF0000"/>' in lead and "showingPlcHdr" not in lead
     data = file_of(h, costs)
-    for c in ("B3", "B4"):
-        assert MARK in cell(data, S1, c) or MARK in part(data, "xl/sharedStrings.xml")
-        assert red_cell(data, c), c
+    for c in ("B3", "B4"):   # a number and a date: left empty so the total still works, the mark in the note, red while empty
+        assert "</c>" not in cell(data, S1, c) and f"<formula>LEN({c})=0</formula>" in part(data, S1), c
+        assert f'<comment ref="{c}"' in part(data, "xl/comments1.xml") and part(data, "xl/comments1.xml").count(MARK) == 2
     assert not red_cell(data, "B2")
     words = refusal(h, pkg)
     assert f"Lead (marked {MARK})" in words and f"Rate (marked {MARK})" in words and "Theme" not in words
@@ -148,7 +149,7 @@ def test_a_package_whose_every_field_is_required_is_refused_naming_each_document
     lead = word_field(document_xml(file_of(h, cover)), "lead")
     assert "Sam" in lead and MARK not in lead and "FF0000" not in lead
     data = file_of(h, costs)
-    assert not red_cell(data, "B3") and not red_cell(data, "B4") and MARK not in cell(data, S1, "B3")
+    assert not red_cell(data, "B3") and not red_cell(data, "B4") and MARK not in cell(data, S1, "B3") + part(data, "xl/comments1.xml")
     send(h, pkg)
     assert status(h, pkg) == "review"
     decide(h, pkg, "approve", workflow="dms-package")

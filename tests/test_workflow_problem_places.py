@@ -127,7 +127,7 @@ def test_the_words_and_the_other_keys_are_what_they_were_and_a_place_is_only_add
     doing(data).update(due="soon")
     reply = check(hub, "jo", model=data)
     assert set(reply) == {"ok", "problems", "places", "data", "source", "old", "words", "source_words", "agent_work", "ends",
-                          "unnamed"}
+                          "unnamed", "warnings"}
     assert reply["problems"] == ["step do-it: due is a duration like '30m', '4h', '2d' or '1w', or one placeholder "
                                  "giving a date or a time, optionally moved by a duration, e.g. \"{{record.due}} - 2d\""]
 

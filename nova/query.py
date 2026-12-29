@@ -913,10 +913,11 @@ def _on_day(sym: str, left, day):
     return ("cmp", sym, left, day)
 
 
-def compile(hub, member, q: Query | str) -> Compiled:  # noqa: A001 - the module's own verb
-    """``q`` as the database reads it for ``member``. Raises :class:`QueryError`."""
+def compile(hub, member, q: Query | str, *, by=None) -> Compiled:  # noqa: A001 - the module's own verb
+    """``q`` as the database reads it for ``member``. ``by``: the compiler, when it isn't a query a person typed (a view's widget:
+    ``nova/any_record.py``). Raises :class:`QueryError`."""
     q = parse(q) if isinstance(q, str) else q
-    c = _Compiler(hub, member, q)
+    c = (by or _Compiler)(hub, member, q)
     node = c.rewrite(q.ast) if q.ast is not None else None
     order = c.order()
     match = asked = None

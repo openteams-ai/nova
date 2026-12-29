@@ -335,6 +335,10 @@ Only a person brings an agent into a thread: an agent's own `@` names wake only 
 answer each other in a loop. Nobody can mention an agent on a record it may not read, or one a subject's directive
 keeps from it.
 
+Only an active member, person or agent, can be mentioned. One who is switched off is not on the `@` list, and a comment or
+reply with their `@id` typed by hand is refused, saying who. In a record's text, a comment inside an office file or the note
+of a move, the words are kept, nobody is told for that name, and the track says who was left out (`mention.refused`).
+
 ### Talking to an agent
 
 Nova has no chat of its own. To talk with an agent, use Tapas's chat: it reaches Nova through Nova's MCP servers (see
@@ -916,6 +920,9 @@ The levers that decide how much an agent does are on the work itself: `skill`, `
 }
 ```
 
+A number, a table or a list may be of any type of record (`"type": "Record"`): what changed lately, say, whatever it is
+([Records of any type](overlays.md#records-of-any-type-record)).
+
 Widget kinds are `count`, `table`, `list`, `board`, `chart`, `line`, `tree`, `timeline` and `links`. A chart with
 `"stack": true` is one bar split into its groups (a progress bar); a widget's `empty` is what it says with nothing to
 show, its `add` offers a create of that type naming the viewed record, and a timeline's `progress` says how much under
@@ -1324,6 +1331,7 @@ What holds, whichever way you import:
   run, undone. A file has at most 2,000 rows; split a larger one.
 - A blank cell leaves its field as it is. A row for a record already there (`match`) changes only what differs, and
   one that changes nothing writes nothing, so an exported list imports back as it was.
+- A reference cell that says `Not shown` (an export's words for a record its reader can't open) leaves its field as it is too.
 - A cell is read as an export writes it: a reference as `Type/id`, `Title (Type/id)` or the record's key; a person
   by id or name; yes/no; a list with `;` between its values; a decimal with its unit after it.
 - The file is kept, one `records.imported` event names it with the counts, and each record's own event names the

@@ -51,7 +51,7 @@ from decimal import Decimal
 
 from bson.decimal128 import Decimal128
 
-from . import decimals, expr, schema
+from . import decimals, expr, schema, views_access
 
 BUCKETS = ("day", "week", "month", "quarter", "year")
 MEASURES = ("sum", "avg", "min", "max")
@@ -441,11 +441,11 @@ def via_problem(type_of, rt, name: str, of: str) -> str | None:
     return None
 
 
-def via_ids(hub, rt, f: dict, refs: list[str], where: str | None = None) -> list[str]:
-    """The records of ``rt`` (and the types under it) whose field ``f`` names one of ``refs`` (the record a view is
-    of, under its own type and each type above it), read from the links index, each once, in order. Not one put aside,
+def via_ids(hub, rt, f: dict, refs: list[str], where: str | None = None, kinds=None) -> list[str]:
+    """The records of ``rt`` (and the types under it; ``kinds``: of these alone) whose field ``f`` names one of ``refs``
+    (the record a view is of, under its own type and each type above it), read from the links index, each once, in order. Not one put aside,
     unless ``where`` (the widget's condition) asks for those."""
-    kin = set(hub.family(rt.id))
+    kin = set(hub.family(rt.id) if kinds is None else kinds)
     found = hub.db.links.find({"to_ref": {"$in": list(refs)}, "rel": f["rel"]}, sort=[("from_ref", 1)])
     named = {x["from_ref"] for x in found if x["from_ref"].partition("/")[0] in kin}
     return sorted(named if hub.asks_for_gone(rt, where) else named - hub.gone_among(named))
@@ -457,12 +457,14 @@ def _names(rec: dict, f: dict, refs) -> bool:
     return f.get("hand") or any(schema.ref_of(x) in refs for v in schema.get(rec, f["path"]) for x in (v if isinstance(v, list) else [v]))
 
 
-def via_rows(hub, member, w: dict, ctx: dict | None) -> tuple[list[dict], str | None]:
+def via_rows(hub, member, w: dict, ctx: dict | None, seen=None) -> tuple[list[dict], str | None]:
     """A records widget's records for a view of one record (``ctx``: ``views.context``), as the member may see them:
-    those whose field ``w["via"]`` names it. None of them for no record; the widget says what it needs when the
-    member may not read the field."""
-    from .visibility import hides_path
+    those whose field ``w["via"]`` names it, of the kinds the member may read (``seen``: ``views_access.seen_by``). None
+    of them for no record; the widget says what it needs when the member may not read the field."""
     rt = hub.record_type(w["type"])
+    seen = seen or views_access.seen_by(hub, member, w, ctx)
+    if seen.note:
+        return [], seen.note
     refs = (ctx or {}).get("about")
     if rt is None or not refs:
         return [], None
@@ -470,10 +472,7 @@ def via_rows(hub, member, w: dict, ctx: dict | None) -> tuple[list[dict], str | 
         f = via_field(rt, w["via"])
     except ValueError as exc:
         return [], f"it cannot be worked out: {exc}"
-    hidden = hides_path(hub, member, rt.id, f["path"]) if f.get("path") else None
-    if hidden:
-        return [], f"needs access to {hidden.get('data_class')} records"
-    got = hub.records.read_many(via_ids(hub, rt, f, refs, w.get("where")))
+    got = hub.records.read_many(via_ids(hub, rt, f, refs, w.get("where"), seen.kinds))
     return hub.reachable(hub.redact_all(member, [r for r in got.values() if r and _names(r, f, refs)])), None
 
 
@@ -531,16 +530,13 @@ def subtree_rows(hub, member, w: dict, ctx: dict | None) -> tuple[list[dict], st
     may see them. A tree widget shows at most ``limit`` and one more (it says when there are more); any other kind
     reads them all. A record of a type the member may not read, or whose tree field they may not read, is left out,
     and what is below it is still found: it is shown (``Hub.tree`` puts a record whose parent is left out at the
-    top). The widget says what it needs when the member may not read the tree field of its own type."""
+    top). (A widget whose own type's tree field is not theirs to read is not worked out: ``views_access.seen_by``.)"""
     from .visibility import hides_path
     rt = hub.record_type(w["type"])
     ctx = ctx or {}
     ref = ctx.get("ref") or next(iter(ctx.get("about") or []), None)
     if rt is None or not ref:
         return [], None
-    hidden = hides_path(hub, member, rt.id, rt.field(rt.parent)["path"])
-    if hidden:
-        return [], f"needs access to {hidden.get('data_class')} records"
 
     def readable(kt: str) -> bool:
         return hub.may_read(member, kt) and not hides_path(hub, member, kt, hub.record_type(kt).field(
@@ -636,11 +632,64 @@ def named_refs(hub, member, f: dict, text: str) -> list[str]:
     return [r for r in dict.fromkeys(refs) if (kin is None or r.partition("/")[0] in kin) and not reach.keeps_from(r)]
 
 
-def reference_words(hub, member, rt, node):
+class NoPlace(ValueError):
+    """What is asked anywhere under a place can't be worked out for the reader: why, in words that name no place."""
+
+
+def places_of(hub, member, right, targets, fixed: dict | None = None) -> frozenset[str]:
+    """The places at and anywhere below what the right side of ``under`` names (a key, a title or an address, several of them,
+    or ``of``, the record the view is of: ``fixed``), by the names a record's own field gives them (``Hub.places_under``).
+    ``targets``: the types that may be named. Raises :class:`NoPlace`: a widget says that, never that nothing is there."""
+    if right == ("path", "of") and not (fixed or {}).get("of"):
+        raise NoPlace("it is of one record: open it from that record's page")
+    v = expr._comparable(expr.evaluate(right, fixed or {}))
+    refs: list[str] = []
+    for x in v if isinstance(v, list) else [v]:
+        if isinstance(x, str) and x.strip():
+            refs += [x] if schema.REF_TEXT.fullmatch(x.strip()) else named_refs(hub, member, {"target": list(targets)}, x.strip())
+    got = hub.places_under(member, refs)
+    if got is None:
+        from .owners import MAX_PLACES
+        raise NoPlace(f"there are more than {MAX_PLACES} places under the one it asks for: ask for one further down")
+    if not got:
+        raise NoPlace("the place it asks for isn't there, or isn't open to you")
+    return got
+
+
+def under_problem(hub, rt, node, of: str | None) -> str | None:
+    """What is wrong with what a condition over records of ``rt`` asks ``under``: another field than the one that says where
+    they are kept, or something that names no place. ``rt`` None: records of any type. ``of``: the type a view is of."""
+    for _, _, a, b in expr.unders(node):
+        said = a[1].partition(".")[2] if a[0] == "path" else ""
+        own = "place" if rt is None else (rt.owner or {}).get("field")
+        if rt is not None and not own:
+            return f"under asks where a record is kept, and {schema.a_an(rt.label)} is kept in nothing"
+        if said not in ((own,) if rt is None else (own, rt.owner["path"])):
+            return f"under asks where a record is kept: say record.{own} under"
+        if b == ("path", "of"):
+            if not of:
+                return "of is the record a view is of, and this view is of none"
+        elif not (x := b[1] if b[0] == "list" else [b]) or not all(n[0] == "lit" and isinstance(n[1], str) and n[1].strip() for n in x):
+            return f"record.{own} under: a place follows it, by its key or its address ('LKR-3'), or of"
+    return None
+
+
+def places_aside(node):
+    """``node`` with each ``under`` as a comparison with no place: to check the rest of it, with no reader to find places for."""
+    if isinstance(node, list):
+        return [places_aside(x) for x in node]
+    if not isinstance(node, tuple) or not node:
+        return node
+    return ("cmp", "in", node[2], ("lit", frozenset())) if node[:2] == ("cmp", "under") else tuple(places_aside(x) for x in node)
+
+
+def reference_words(hub, member, rt, node, fixed: dict | None = None):
     """``node`` (a parsed condition over records of ``rt``) with each comparison of a reference field to a text that is
     no address (``owner == 'ENX-12'``, ``parent in ['Spring batch']``) made over the references that text names
     (:func:`named_refs`): ``==`` and ``in`` hold for any of them, ``!=`` for none. A text that names nothing is left as it
-    was, so it matches nothing, as before. Each comparison with an address (``Batch/7f3a``) is untouched."""
+    was, so it matches nothing, as before. Each comparison with an address (``Batch/7f3a``) is untouched. What is asked
+    ``under`` a place is made over the places at and below it (:func:`places_of`; ``fixed``: what the view is of), and raises
+    :class:`NoPlace` when the reader has no such place."""
     def field_of(n):
         if isinstance(n, tuple) and n and n[0] == "path":
             root, _, rest = n[1].partition(".")
@@ -661,6 +710,8 @@ def reference_words(hub, member, rt, node):
     def walk(n):
         if not isinstance(n, tuple) or not n:
             return n
+        if n[:2] == ("cmp", "under"):
+            return ("cmp", "in", n[2], ("lit", places_of(hub, member, n[3], hub.place_types(rt), fixed)))
         if n[0] == "cmp" and n[1] in ("==", "!=", "in"):
             sym, a, b = n[1], n[2], n[3]
             f = field_of(a)
@@ -705,6 +756,8 @@ class Where:
                 else:
                     parts.append(self.cond(x))
             return {f"${op}": parts}
+        if op == "cmp" and n[3][0] == "lit" and isinstance(n[3][1], frozenset):  # the places something is kept in, however many
+            return {"$in": [self.val(n[2]), {"$literal": sorted(n[3][1])}]}
         if op == "cmp":
             return self.cmp(n[1], self.val(n[2]), self.val(n[3]))
         return _truthy(self.val(n))
@@ -798,7 +851,7 @@ class Pipeline:
         self.reach_cond = hub.there_filter(member, kin, aside=hub.asks_for_gone(rt, where))   # nor what is put aside
         self.hop_reach = hub.reach_filter(member, None)
         if via:  # a view of one record: the records whose field ``via`` names it (the links index says which)
-            first["_id"] = {"$in": via_ids(hub, rt, via, about or [], where)}
+            first["_id"] = {"$in": via_ids(hub, rt, via, about or [], where, kin)}
         elif about:  # ... or the records about it, by its reference under any type it is
             first["subject"] = {"$in": list(about)}
         self.stages: list[dict] = [{"$match": {"$and": [first, self.reach_cond]}}]
@@ -884,7 +937,8 @@ class Pipeline:
         counted: its value in the row), masked."""
         if col.hop:
             i = self._hop(col.hop, col.row)
-            base = {"$cond": [{"$in": [f"$h{i}.type", self.hub.family(col.target)]}, f"$h{i}.data", None]}
+            kin = self.hub.readable_family(self.member, col.target)   # a kind the member may not read: no value
+            base = {"$cond": [{"$in": [f"$h{i}.type", kin]}, f"$h{i}.data", None]}
             rt, subj, rid = self.hub.record_type(col.target), f"$h{i}.subject", f"$h{i}._id"
         else:
             base, rt, subj, rid = "$data", self.rt, "$subject", "$_id"
@@ -1082,12 +1136,25 @@ def text_of(v, unit: str = "") -> str:
 
 # ============================================================================================ labels
 class Labels:
-    """A group's value in words, for this member: a record by its title (when they may read it), a member by name,
-    a choice or state in its words, a bucket as Mar 2025."""
+    """A group's value in words, for this member: a record by its title (those they can't open are one group, "Not
+    shown": ``together``), a member by name, a choice or state in its words, a bucket as Mar 2025."""
 
     def __init__(self, hub, member):
         self.hub, self.member, self.seen = hub, member, []
-        self._titles: dict[str, str] = {}
+        self._titles: dict[str, str] = {views_access.NOT_SHOWN: views_access.NOT_SHOWN}
+
+    def closed(self, col: Col | None, keys) -> set[str]:
+        """Those of a column's values that point at a record the member can't open."""
+        return views_access.closed(self.hub, self.member, keys) if col is not None and col.type == "reference" else set()
+
+    def together(self, cols: dict, groups: list[dict]) -> list[dict]:
+        """The groups with every record the member can't open as one value (``finish`` adds up those of one value)."""
+        for name in ("g", "s"):
+            shut = self.closed(cols[name], (g["_id"][name] for g in groups))
+            for g in groups if shut else ():
+                if g["_id"][name] in shut:
+                    g["_id"] = {**g["_id"], name: views_access.NOT_SHOWN}
+        return groups
 
     def title(self, ref: str) -> str:
         if ref in self._titles:
@@ -1140,7 +1207,8 @@ class Labels:
     def names(self, col: Col, keys) -> dict:
         out = {k: self(col, k) for k in keys}
         same = Counter(out.values())
-        return {k: (f"{v} ({self.tag(col, k)})" if same[v] > 1 and k is not None else v) for k, v in out.items()}
+        return {k: (f"{v} ({self.tag(col, k)})" if same[v] > 1 and k not in (None, views_access.NOT_SHOWN) else v)
+                for k, v in out.items()}
 
 
 def order(hub, col: Col, keys, names: dict) -> list:
@@ -1231,40 +1299,19 @@ def empty(note: str) -> dict:
             "line": None, "aside": None}
 
 
-def _rights(hub, member, rt, cols: dict, where_paths: list[str]) -> str | None:
-    from .visibility import hides_path
-    if cols.get("rows"):  # how many rows a record has is the table's to say
-        f = hides_path(hub, member, rt.id, cols["rows"]["path"])
-        if f:
-            return f"needs access to {f.get('data_class')} records"
-    for c in (x for c in (cols["m"], cols["g"], cols["s"], cols["x"]) if c is not None for x in (c.parts or (c,))):
-        if c.hop:
-            if not hub.may_read(member, c.target):
-                return f"needs access to {hub.class_of(c.target)} records"
-            f = hides_path(hub, member, rt.id, c.hop["path"]) or hides_path(hub, member, c.target, c.path)
-        else:
-            f = hides_path(hub, member, rt.id, c.path)
-        if f:
-            return f"needs access to {f.get('data_class')} records"
-    for p in where_paths:
-        f = hides_path(hub, member, rt.id, p)
-        if f:
-            return f"needs access to {f.get('data_class')} records"
-    return None
-
-
-def records_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict, list[dict]]:
+def records_numbers(hub, member, w: dict, ctx: dict | None = None, seen=None) -> tuple[dict, list[dict]]:
     """A records widget's numbers for the member, and the records whose titles it shows (to be noted as listed). In
     a view of one record over a period (``ctx``: ``views.context``), of the records about it, its condition reading
-    ``of`` and ``period``."""
+    ``of`` and ``period``. ``seen``: what they see of it (``views_access.seen_by``), when the caller has it."""
     from .views import scope
     from . import clock
     from .records import LocalRecordStore
     rt = hub.record_type(w["type"]) if w.get("type") else None
     if rt is None:
         return empty(f"there is no record type {w.get('type')!r}"), []
-    if not hub.may_read(member, rt.id):
-        return empty(f"needs access to {hub.class_of(rt.id)} records"), []
+    seen = seen or views_access.seen_by(hub, member, w, ctx)
+    if seen.note:
+        return empty(seen.note), []
     if not isinstance(hub.records, LocalRecordStore):
         return empty("it is worked out in Nova's own record store, and this organization keeps its records elsewhere"), []
     try:
@@ -1273,15 +1320,7 @@ def records_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict
     except (ValueError, expr.ExprError) as exc:
         return empty(f"it cannot be worked out: {exc}"), []
     if node is not None:
-        node = reference_words(hub, member, rt, node)  # a reference compared with a key or a title
-    wpaths = [p.split(".", 1)[1] for p in (_paths_in(node) if node else [])
-              if p.split(".")[0] in ("record", "row") and "." in p]
-    if cols["rows"]:
-        wpaths += [f"{cols['rows']['path']}.*.{p.split('.', 1)[1]}" for p in (_paths_in(node) if node else [])
-                   if p.split(".")[0] == "it" and "." in p]
-    note = _rights(hub, member, rt, cols, wpaths)
-    if note:
-        return empty(note), []
+        node = reference_words(hub, member, rt, node, scope(ctx))  # a reference compared with a key or a title, or a place
     tz = "UTC"
     if any(c is not None and c.bucket and c.type == "datetime" for c in (cols["g"], cols["s"], cols["x"])):
         try:
@@ -1294,13 +1333,9 @@ def records_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict
             via = via_field(rt, w["via"])
         except ValueError as exc:
             return empty(f"it cannot be worked out: {exc}"), []
-        hidden = _rights(hub, member, rt, {"m": None, "g": None, "s": None, "x": None}, [via["path"]]) \
-            if via.get("path") else None
-        if hidden:
-            return empty(hidden), []
         if not (ctx or {}).get("about"):
             return empty("it is of one record: open it from that record's page"), []
-    about = (ctx or {}).get("about")
+    about = None if w.get("under_of") and not via else (ctx or {}).get("about")
     if via and subtree_via(hub, w):  # by its own tree field: the viewed record and everything below it, so the
         about = list(dict.fromkeys([*about, *subtree_refs(hub, w, ctx)]))  # query still carries the reader's reach
     p = Pipeline(hub, member, rt, today=hub.engine.now().date().isoformat(), tz=tz, rows=cols["rows"],
@@ -1314,7 +1349,7 @@ def records_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict
     if cols["rows"]:  # a group only a withheld record was in is not shown
         groups = [g for g in groups if g["n"]]
     labels = Labels(hub, member)
-    out = finish(hub, w, cols, groups[:MAX_GROUPS], labels, truncated=len(groups) > MAX_GROUPS)
+    out = finish(hub, w, cols, labels.together(cols, groups[:MAX_GROUPS]), labels, truncated=len(groups) > MAX_GROUPS)
     if held:
         one = held == 1
         said = (f"{held} record{'' if one else 's'} withheld from you at {'its' if one else 'their'} subject's "
