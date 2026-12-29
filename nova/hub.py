@@ -7777,8 +7777,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Write down that a member saw a record (PHIA: a record of who looked at personal health information).
         People, agents and services are recorded; the same member seeing the same record again within
         ``VIEW_WINDOW`` is one view. Workflow automations act on records, and the track records those actions."""
-        if not ref or member.get("kind") not in ("person", "agent", "service"):
-            return
+        if not ref or member.get("kind") not in ("person", "agent", "service") or ref.partition("/")[0] in self.fixed_types():
+            return   # (how the organization works is about nobody: reading a definition's page leaves nothing behind)
         # one view per visit however the record was seen; reading one of its files is a view of its own
         last = self.db.events.find_one({"subject": ref, "action": "record.viewed", "actor": member["id"],
                                         "data.how": "file" if how == "file" else {"$ne": "file"},
