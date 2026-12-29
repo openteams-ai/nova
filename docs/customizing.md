@@ -72,6 +72,7 @@ value. The box in the top bar searches the records and the work, as before.
 | Views | `/define/views` | boards, tables and dashboards |
 | Blocks | `/blocks` | reusable steps: Python, an agent prompt, or a call to an outside engine |
 | Gates | `/define/gates` | what has to hold before a record takes a way out of a state, and where each gate is used. Your own are written in a form ([Writing workflows](workflows.md#gates-what-has-to-hold-before-a-record-takes-a-way-out)) |
+| Setup's workflow | `/define/setup/setup` | the one way a definition goes from a draft into force: its states, its moves, who makes each and what it asks ([Spaces](spaces.md#setups-workflow)) |
 | Skills | `/define/skills` | what agents know how to do: instructions, and the shape of the answer |
 | Groups | `/records` (type Group) | each group of people (and agents): its members, its history and its comments. A group is a record; people join it from the people page |
 | Access | `/settings/access` | who may do what, by person and by group, read only. Change a scheme's lists on its record type's **Access** tab, and a workflow's Start and exit lists on the workflow's |

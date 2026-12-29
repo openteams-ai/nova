@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import html
 
-from .. import schema, specifications
+from .. import schema, setup_flow, specifications
 
 e = html.escape
 
@@ -17,9 +17,9 @@ class UsedPages:
         return seen, len(refs) - len(seen)
 
     def used_section(self, me: dict, kind: str, did: str) -> str:
-        """Which definitions name this one and which spaces it counts in; for a policy owner, how many records too. A view is on no record."""
+        """Which definitions name this one and which spaces it counts in; for a policy owner, how many records too. A view is on no record, nor is Setup's workflow."""
         hub = self.hub
-        if kind == "view":
+        if kind in ("view", setup_flow.KIND):
             return ""
         named = [ref for k, d in hub.used_by(kind, did) if (ref := f"{k}/{d}" if k in specifications.KINDS else hub.definition_ref(k, d))]
         links = "".join(f"<li>{e(hub.record_type(r.partition('/')[0]).label)}: {self.record_link(r)}</li>" for r in named)
@@ -28,7 +28,7 @@ class UsedPages:
 
     def reach_note(self, me: dict, parts: list[tuple[str, str]]) -> str:
         """For whoever may approve a change of these definitions: what it reaches, before they sign."""
-        if not self._counts_told(me) or all(kind == "view" for kind, _ in parts):
+        if not self._counts_told(me) or all(kind in ("view", setup_flow.KIND) for kind, _ in parts):
             return ""
         return f'<div class="reach"><h3>What it reaches</h3>{self._reached(me, parts)}</div>'
 

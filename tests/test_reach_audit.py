@@ -223,6 +223,11 @@ FUNCTIONS = {
                                                   "nothing of what it reads is said",
     ("nova/web/records_pages.py", "_record_moves"): "a card of a list or board already reached (search_records); the "
                                                    "raw copy is what the moves are worked out from, never shown",
+    ("nova/setup_flow.py", "asked"): "what the gates of Setup's workflow are asked about: the record of a definition or a specification, which "
+                                     "everyone here may read; only yes, or the gate's own words, come back",
+    ("nova/setup_flow.py", "_setup_flow_leaves"): "how many specifications wait in a state that would go, which refuses the change; none comes back",
+    ("nova/setup_flow.py", "_setup_flow_taken_up"): "Nova's own bookkeeping, as the hub: the specifications that wait in a state that is gone are put in "
+                                                    "the first there is; none comes back",
     ("nova/approved.py", "put"): "whether the records that Nova itself brings are there already; only the references it was given come back",
     ("nova/specifications.py", "read"): "the references of the specifications, as the hub: what those in force give a type decides how it works for "
                                         "everyone. One is named only to who may open it (``told``)",

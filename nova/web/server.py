@@ -1127,7 +1127,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
 
     def api_approve(self, req, wid, ver):
         b = self.body_json(req)
-        return self.hub.approve_workflow(req["me"], wid, int(ver), b.get("meaning", ""), self._alone_reason(req, b))
+        return self.hub.approve_workflow(req["me"], wid, int(ver), b.get("meaning", ""), self._alone_reason(req, b), b.get("comment", ""))
 
     def api_blocks(self, req):
         return {"blocks": [{"id": b["block"].id, "title": b["block"].title, "runtime": b["block"].runtime,
@@ -1140,7 +1140,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
 
     def api_approve_block(self, req, bid, ver):
         b = self.body_json(req)
-        return self.hub.approve_block(req["me"], bid, int(ver), b.get("meaning", ""), self._alone_reason(req, b))
+        return self.hub.approve_block(req["me"], bid, int(ver), b.get("meaning", ""), self._alone_reason(req, b), b.get("comment", ""))
 
     def api_members(self, req):
         warn = self.hub.member_admin_warning()
@@ -1313,6 +1313,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                  ("/blocks", "Blocks", "reusable steps", "block"),
                  ("/actions", "Actions", "code that does one thing to a record", "code"),
                  ("/define/gates", "Gates", "what has to hold before a record moves on", "gate"),
+                 ("/define/setup/setup", "Setup's workflow", "how a definition goes from a draft into force", "stages"),
                  ("/define/skills", "Skills", "what agents know how to do", "skill"),
                  ("/settings/data-location", "Where data goes", "the law, models off the premises and internet access",
                   "globe"),
@@ -5161,25 +5162,12 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                 proposals.append(self._part_of_set("workflow", v))
             elif v["status"] == "proposed":
                 impact = hub.agent_impact(wid, v["version"])
-                approve = ""
-                if (newer := hub.stale_by(v)) is not None:
-                    approve = self._stale_note(newer)
-                elif me["kind"] == "person" and hub.is_policy_owner(me) and not hub.approval_refusal(me, v):
-                    approve = (f'<form method="post" action="/workflows/{e(wid)}/{v["version"]}/approve" class="inline">'
-                               f'<button>Approve and sign</button></form>')
-                elif (me["kind"] == "person" and hub.is_policy_owner(me)
-                      and hub.may_approve_alone(me, hub.approval_refusal(me, v))):
-                    approve = self._alone_form(me, f"/workflows/{e(wid)}/{v['version']}/approve")
-                withdraw = ""
-                if v["author"] == me["id"] or hub.is_policy_owner(me):
-                    withdraw = (f'<form method="post" action="/workflows/{e(wid)}/{v["version"]}/withdraw" class="inline">'
-                                f'<label>Why <input name="reason"></label> <button class="secondary">'
-                                f'{"Withdraw" if v["author"] == me["id"] else "Decline"}</button></form>')
+                buttons = self.decision(me, "workflow", v, f"/workflows/{e(wid)}/{v['version']}")
                 chat = self.from_chat_note("workflow", wid, v["version"], v["author"])
                 proposals.append(f'<div class="card"><p><b>Proposed: v{v["version"]}</b></p>{chat}'
                                  f'{self._proposed_flow(v, versions, self._impact_list(impact), f"v{v['version']}")}'
                                  f'{self.reach_note(me, [("workflow", wid)])}'
-                                 f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div></div>')
+                                 f'<div class="filters" style="margin-top:10px">{buttons}</div></div>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'
                         f'{e(v["status"])}</span></td><td>{self.who(v["author"])}</td><td>{e(v["note"])}</td>'
                         f'<td>{self._approved_by(v, alone)}</td></tr>')
@@ -6307,7 +6295,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
 
     def post_workflow_verb(self, req, wid, ver, verb):
         if verb == "approve":
-            self.hub.approve_workflow(req["me"], wid, int(ver), alone=self._alone_reason(req, self.form(req)))
+            self.hub.approve_workflow(req["me"], wid, int(ver), alone=self._alone_reason(req, f := self.form(req)), comment=f.get("comment", ""))
         elif verb == "send":
             self.hub.send_draft(req["me"], "workflow", wid, int(ver), self.form(req).get("note", ""))
         elif verb == "drop":
@@ -6524,24 +6512,11 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                     "<p class='muted'>Nothing changes for workflows or agents.</p>"
                 diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
                                                       v["source"].splitlines(), "active", f"v{v['version']}", lineterm=""))
-                approve = ""
-                if (newer := hub.stale_by(v)) is not None:
-                    approve = self._stale_note(newer)
-                elif me["kind"] == "person" and hub.is_policy_owner(me) and not hub.approval_refusal(me, v):
-                    approve = (f'<form method="post" action="/blocks/{e(bid)}/{v["version"]}/approve" class="inline">'
-                               f'<button>Approve and sign</button></form>')
-                elif (me["kind"] == "person" and hub.is_policy_owner(me)
-                      and hub.may_approve_alone(me, hub.approval_refusal(me, v))):
-                    approve = self._alone_form(me, f"/blocks/{e(bid)}/{v['version']}/approve")
-                withdraw = ""
-                if v["author"] == me["id"] or hub.is_policy_owner(me):
-                    withdraw = (f'<form method="post" action="/blocks/{e(bid)}/{v["version"]}/withdraw" class="inline">'
-                                f'<label>Why <input name="reason"></label> <button class="secondary">'
-                                f'{"Withdraw" if v["author"] == me["id"] else "Decline"}</button></form>')
+                buttons = self.decision(me, "block", v, f"/blocks/{e(bid)}/{v['version']}")
                 extra = (f'<div class="card"><h3>Before you approve</h3>{warn}'
                          f'{self._block_body(pblk, me) if pblk and not blk else ""}<details{" open" if blk else ""}><summary>'
                          f'Changes to the text</summary><pre class="diff">{self._diff(diff)}</pre></details>{self.reach_note(me, [("block", bid)])}'
-                         f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div>{self._join_form(me, "block", v)}</div>')
+                         f'<div class="filters" style="margin-top:10px">{buttons}</div>{self._join_form(me, "block", v)}</div>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'
                         f'{e(v["status"])}</span></td><td>{self.who(v["author"])}</td><td>{e(v["note"])}</td>'
                         f'<td>{self._approved_by(v, alone)}</td></tr>'
@@ -6559,7 +6534,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
 
     def post_block_verb(self, req, bid, ver, verb):
         if verb == "approve":
-            self.hub.approve_block(req["me"], bid, int(ver), alone=self._alone_reason(req, self.form(req)))
+            self.hub.approve_block(req["me"], bid, int(ver), alone=self._alone_reason(req, f := self.form(req)), comment=f.get("comment", ""))
         elif verb == "send":
             self.hub.send_draft(req["me"], "block", bid, int(ver), self.form(req).get("note", ""))
         elif verb == "drop":

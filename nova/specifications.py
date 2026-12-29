@@ -56,9 +56,9 @@ class Kind:
     usual: str = ""   # what one says that lists nothing, in words
     icon: str = "sliders"   # its entry in Settings (``ICONS`` in nova/web/assets.py), no other entry's
 
-    def source(self, key: str | None = None, in_setup: bool = True) -> str:
+    def source(self, key: str | None = None, in_setup: bool = True, flow=None) -> str:
         """The text of the type, in the one layout every definition is written in. ``in_setup``: its records are kept in the space Setup
-        (``nova/setup_space.py``), unless the organization has none."""
+        (``nova/setup_space.py``), unless the organization has none; ``flow``: the workflow they go by there."""
         return remarks.dumps({
             "remark": ["What spaces are set up by (``nova/specifications.py``). A space follows the version that was approved, which Nova reads",
                        "from the signature on the track, whatever this text says."],
@@ -71,8 +71,8 @@ class Kind:
                 {"name": "name", "type": "string", "label": "Name", "required": True, "max_length": 100},
                 {"name": "about", "type": "text", "label": "What it is for", "max_length": 1000},
                 *self.fields],
-            "lifecycle": approved.lifecycle(APPROVED),
-            "signature": approved.signature(APPROVED),
+            "lifecycle": approved.lifecycle(APPROVED, flow=flow),
+            "signature": approved.signature(APPROVED, flow),
         })
 
 
@@ -308,7 +308,7 @@ def problems(hub, rt, rec: dict, before: dict | None = None) -> list[str]:
             why = in_use_words(hub, f"{rt.id}/{rec['id']}")
             return [why] if why else []
         same = before is not None and all(rec.get(f["name"]) == before.get(f["name"]) for f in kind.fields)
-        return [] if same and state not in (approved.REVIEW, approved.IN_FORCE) else kind.problems(hub, rec)
+        return [] if same and state in (None, approved.DRAFT, approved.RETIRED) else kind.problems(hub, rec)
     out = []
     for k, f in fields_of(rt).items():
         ref = schema.ref_of(schema.first(rec, f["path"]))
@@ -525,13 +525,13 @@ def keep(hub, actor: dict | None = None) -> tuple[list[Kind], list[str]]:
               "description": "What spaces are set up by. Whoever may write one, only an approved version counts."}
     if kinds and hub.setup_type() is None:   # an organization that begins, or one from before: they are kept in it
         hub._setup_space_ready(actor)
-    in_setup = hub.setup_type() is not None
+    in_setup, flow = hub.setup_type() is not None, hub.setup_flow()
     wanted, taken = [], set()   # each key first, then the types together: once one is written, all that is in force is read again
     for k in kinds:
         have = hub.record_type(k.type)
-        key = have.key if have else next((x for x in k.keys if x not in taken and not hub._key_problems(schema.parse(k.source(x, in_setup)))), None)
+        key = have.key if have else next((x for x in k.keys if x not in taken and not hub._key_problems(schema.parse(k.source(x, in_setup, flow)))), None)
         taken.add(key)
-        wanted.append((k.type, k.source(key, in_setup), scheme))
+        wanted.append((k.type, k.source(key, in_setup, flow), scheme))
     there = approved.keep_types(hub, actor, wanted)
     approved.put(hub, [(k.type, STANDARD, {"name": "Standard", **k.standard(hub)}) for k in kinds if k.type in there])
     return kinds, spaces
@@ -543,6 +543,20 @@ def give(hub, tid: str) -> None:
     with hub.db:   # in one transaction, so each type, and each workflow and list it names, is read once
         rt = hub.record_type(tid)
     _give(hub, rt)
+
+
+def follow_flow(hub) -> None:
+    """Setup's workflow is another one now (``nova/setup_flow.py``): the types of the specifications have its states and moves, in place of
+    those they had, whatever else their text says."""
+    flow = hub.setup_flow()
+    for tid in hub.specification_types():
+        row = hub._active_row("type", tid)
+        doc = remarks.raw(row["source"])
+        doc.update(lifecycle=approved.lifecycle(APPROVED, flow=flow), signature=approved.signature(APPROVED, flow))
+        if (src := remarks.dumps(doc)) != row["source"]:
+            n = hub._put_version(approved.HUB, "type", tid, src, "Setup's workflow changed", "", None, "type.upgraded")
+            hub.db.type_versions.set(f"{tid}@{n}", {"author": row["author"]})   # the rest is still theirs: ``keep_types`` leaves it to them
+    hub._defs_reset()
 
 
 def _give(hub, rt) -> None:

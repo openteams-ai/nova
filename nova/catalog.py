@@ -27,7 +27,7 @@ from . import defaults, expr, finished, person_paths, places, schema
 from . import reach as reachmod
 from . import screens as screensmod
 from . import shown as shownmod
-from . import specifications
+from . import setup_flow, specifications
 from . import type_changes
 from . import views as viewmod
 from . import views_history, views_query, web_access, who_changes
@@ -121,6 +121,7 @@ DEFINITIONS = {
     "screen": ("screen_versions", "screen_id", "screen"),
     "skill": ("skill_versions", "skill_id", "skill"),
     "gate": ("gate_versions", "gate_id", "gate"),
+    "setup": ("setup_versions", "setup_id", "workflow"),   # Setup's own, of which there is one (nova/setup_flow.py)
 }
 
 
@@ -519,6 +520,8 @@ class CatalogMixin:
             return gates.parse(source, catalog)
         if kind == "screen":
             return screensmod.parse(source, catalog)
+        if kind == setup_flow.KIND:
+            return setup_flow.parse(source, catalog)
         return parse_skill(source)
 
     def _def_get(self, kind: str, did: str, version: int | None = None):
@@ -2735,9 +2738,9 @@ class CatalogMixin:
             self._not_renamed_away([d.id])
         return self._propose_edit(kind, actor, d.id, source, note, based_on=based_on, shortcut=shortcut, extra=extra)
 
-    def approve(self, actor: dict, kind: str, did: str, version: int, meaning: str = "", alone: str = "") -> dict:
+    def approve(self, actor: dict, kind: str, did: str, version: int, meaning: str = "", alone: str = "", comment: str = "") -> dict:
         from .hub import Invalid
-        row = self._approvable(kind, actor, did, version, alone)
+        row = self._approvable(kind, actor, did, version, alone, comment=comment)
         try:
             d = self.check_definition(kind, row["source"], legacy=True)
         except DefinitionError as exc:
@@ -2750,8 +2753,13 @@ class CatalogMixin:
         with self._definitions_change():
             if kind == "type":
                 self.give_workflows(did)  # what is there keeps the workflow it follows, whatever this version names
+            was = self.setup_flow()
+            if kind == setup_flow.KIND:
+                self._setup_flow_leaves(d, version)
             self._activate(kind, actor, did, version, row, meaning)
             self._defs_reset()
+            if kind == setup_flow.KIND:
+                self._setup_flow_taken_up(was)
             broken = [p for p in self._workflows_broken_by(kind, did) if p not in held]
             if broken:
                 raise Invalid(f"approving this {noun} would break workflows the organization runs", broken)
@@ -2863,6 +2871,8 @@ class CatalogMixin:
                 notes.append(f"It shows {', '.join(more)} too.")
             if gone := [n for n in was if n not in now]:
                 notes.append(f"It no longer shows {', '.join(gone)}: a record keeps what it holds there.")
+        elif kind == setup_flow.KIND:
+            notes += setup_flow.changes(self, old, new)
         elif kind == "view":
             if old is None:
                 notes.append(f"A new screen, {new.title}" + (f", for {', '.join(new.roles)}" if new.roles else
@@ -3156,7 +3166,8 @@ class CatalogMixin:
                 during(list(out.values()))
         return list(out.values())
 
-    # every kind (``Hub.KINDS``) is proposed together with others, in the order they are put in force: what a workflow uses before it
+    # every kind (``Hub.KINDS``) is proposed together with others, in the order they are put in force: what a workflow uses before it. Not
+    # Setup's own workflow, by which all of them go
     TOGETHER = ("type", "screen", "skill", "gate", "block", "action", "workflow", "view")
 
     def rows_together(self, tid: str) -> list[tuple[str, dict]]:
@@ -3210,6 +3221,7 @@ class CatalogMixin:
         tid = ids.new("set-")
         for x in items:
             self._check_writer(x["kind"], actor, x["id"], x["source"])
+            self._setup_sends(actor, x["kind"], x["id"], note)
         with self.db:
             got = self._fit_together(items, "the definitions have problems together: nothing was proposed", actor)
             built_on = {(x["kind"], f"{x['id']}@{x['based_on']}") for x in items if x.get("based_on") is not None}
@@ -3263,7 +3275,7 @@ class CatalogMixin:
                                "they do not fit together: nothing was changed", actor)
             for kind, did, row in rows:
                 self._settle_approval(self._waits(kind, row))
-                self.db[self.KINDS[kind][0]].update({"_id": row["_id"], "status": "proposed"}, {"$set": {"together": tid}})
+                self.db[self.KINDS[kind][0]].update({"_id": row["_id"], "status": "proposed"}, {"$set": {"together": tid, "stage": None}})   # looked at anew
                 self.track.append(actor, f"{kind}.joined", f"{kind}:{did}", data={"version": row["version"], "together": tid})
             self._tell_of_together(actor, tid, "")
         return {"together": tid, "definitions": [{"kind": kind, "id": did, "version": row["version"]} for kind, did, row in rows]}
@@ -3290,14 +3302,19 @@ class CatalogMixin:
         kind, row = self.rows_together(tid)[0]
         names = self.names_together(tid)
         author = self.db.members.get(actor["id"]) or {}
-        refused = {m["id"] for m in self.members("person") if self.approval_refusal(m, row)}
+        to, refused, waits_in = self._told_of(kind, row)
+        if waits_in:   # nothing is approved from there: whoever moves it on is told that it is there
+            self._tell_approvers(actor, self.track.head()["seq"], set(), f"A change to {names} waits in {waits_in}",
+                                 f"{actor.get('name') or actor['id']} sent it there" + (f": {note}" if note else "") + ". It is moved on on its page.",
+                                 f"/define/together/{tid}", waits=self._waits(kind, row), to=to)
+            return
         self._tell_approvers(actor, self.track.head()["seq"], {author.get("sponsor") or ""} | refused,
                              f"A change to {names} waits for your approval",
                              f"{actor.get('name') or actor['id']} proposed a change to {names}, to come into force together"
                              + (f": {note}" if note else "") + ". A policy owner who did not write it approves it once, or "
                              "declines it, on its page.", f"/define/together/{tid}", waits=self._waits(kind, row))
 
-    def approve_together(self, actor: dict, tid: str, meaning: str = "", alone: str = "") -> dict:
+    def approve_together(self, actor: dict, tid: str, meaning: str = "", alone: str = "", comment: str = "") -> dict:
         """Put everything proposed together under this id in force, or none of it. One approval signs an event for each
         definition, and each names them all. Who may approve is as for one (``approval_refusal`` answers for the whole set),
         and the owner's reason for approving alone is kept on each event."""
@@ -3305,7 +3322,7 @@ class CatalogMixin:
         found = [(kind, row[self.KINDS[kind][1]], row) for kind, row in self.rows_together(tid)]
         if not found:
             raise NotFound(f"nothing was proposed together as {tid!r}")
-        rows = [(kind, did, self._approvable(kind, actor, did, row["version"], alone, together=tid))
+        rows = [(kind, did, self._approvable(kind, actor, did, row["version"], alone, together=tid, comment=comment))
                 for kind, did, row in found]
         if stale := self.stale_together(tid):
             raise Invalid("what was proposed together is out of date, so none of it is approved: propose it again on "
@@ -3361,6 +3378,7 @@ class CatalogMixin:
             raise Denied("a definition is retired by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", f"retire {kind}s")
         row = self._retirable(kind, did)
+        self._setup_retires(actor, kind, did, reason)
         # one a module provides is not retired: it is "not used here" (``propose_leave_out``), though the overlay's own
         # copy of it (a changed version) is stored under no module
         owner = self.workflow_module(did, row) if kind == "workflow" else None
@@ -3394,6 +3412,7 @@ class CatalogMixin:
         if actor["id"] == req["by"] and not extra:
             raise Denied("a retirement is approved by a policy owner other than the one who proposed it")
         row = self._retirable(kind, did)
+        self._setup_retires(actor, kind, did)
         if row["version"] != req["version"]:
             raise Invalid(f"the {kind} {did} changed since its retirement was proposed (version {req['version']}, now "
                           f"{row['version']}): propose it again")
@@ -3443,6 +3462,8 @@ class CatalogMixin:
             users.append(("Nova keeps a record of it for each member", None))
         if kind == "type" and did in self.fixed_types():
             users.append(("Nova keeps its records of the definitions as it", None))
+        if kind == setup_flow.KIND:
+            users.append(("everything in Setup goes by it", None))
         if kind == "workflow" and not in_flight:
             users += self._follow_notes(did, own=not by_module)
         elif kind == "workflow":   # what follows it already goes on as it is; a space would still start new records on it

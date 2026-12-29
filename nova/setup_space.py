@@ -150,7 +150,11 @@ class SetupSpaceMixin:
             return []
         if self.setup_type() is None or not kept_in(rt, SETUP_TYPE) or self.definition_type_ours(rt):
             return []
-        return [] if row and kept_in(self.record_type(rt.id), SETUP_TYPE) else [
+        if row and kept_in(self.record_type(rt.id), SETUP_TYPE):
+            said, now = remarks.meaning(rt.source), remarks.meaning(row["source"])
+            return [f"{k}: everything in Setup goes by Setup's workflow, which is changed on its own page, not here"
+                    for k in ("lifecycle", "signature") if said.get(k) != now.get(k)]
+        return [
             f"owner: only the definitions the organization runs by are kept in {self.setup_type().label}, and Nova says which those are"]
 
     def setup_use_problems(self, wf) -> list[str]:

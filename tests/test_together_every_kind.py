@@ -66,7 +66,7 @@ def approve_alone(hub, kind, did, version):
 
 # --------------------------------------------------------------------------------------------------- all come into force, or none
 def test_a_definition_of_every_kind_comes_into_force_with_the_workflow_that_uses_it(hub):
-    assert sorted(hub.TOGETHER) == sorted(hub.KINDS)
+    assert sorted([*hub.TOGETHER, "setup"]) == sorted(hub.KINDS)   # Setup's own workflow, by which they all go, is proposed by itself
     tid = proposed(hub, every(), by="rana")
     assert [(k, r[hub.KINDS[k][1]]) for k, r in hub.rows_together(tid)] == KEYS and in_force(hub) == []
     hub.approve_together(M(hub, "amara"), tid)

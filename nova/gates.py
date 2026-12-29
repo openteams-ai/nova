@@ -696,6 +696,7 @@ class _Asked:
     run: dict | None
     given: frozenset       # the fields the move's own form still asks for: nothing is said of them before they are answered
     people: person_paths.People
+    wrote: frozenset | None = None   # who wrote what is moved, where no run says it: a definition (``nova/setup_flow.py``)
 
     def named(self, names: list[str]) -> list[str] | None:
         """The fields in words, for a reader who may see them all; else None. Nobody's own move is read by anyone: it names no
@@ -777,6 +778,8 @@ def _only_nova(q: _Asked, x: dict):
 
 
 def _not_earlier(q: _Asked, x: dict):
+    if q.wrote is not None:
+        return "whoever wrote it does not also make this move" if q.who["id"] in q.wrote else True
     lost = [str(n) for k, kind in (("fields", "member"), ("wrote_in", "reference")) for n in x.get(k) or []
             if (q.rt.field(n) or {}).get("type") != kind]
     if lost:   # let in before that was refused, or its type is another since: nobody is kept back by it, so nobody goes by it

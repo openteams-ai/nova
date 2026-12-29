@@ -153,6 +153,35 @@ specifications it is set up by. A space the reader may not open is counted there
 
 An organization that has a record type of its own called `Setup` keeps it, and has the definitions' records without the space.
 
+### Setup's workflow
+
+Everything in Setup goes from a draft into force by one workflow, definitions and specifications alike: draft, in review, in force, retired.
+It has a page of its own, **Settings, Setup's workflow** (`/define/setup/setup`), where **Propose a change** opens its editor. The editor
+works on your own draft of it, one button for each thing that can be changed:
+
+- **States**: add one, name it, move it up or down, take it out. A state between *Draft* and *In force* is one in which somebody looks at a
+  change; there may be several, one after another. *Draft*, *In force* and *Retired* are always there, under whatever name.
+- **Moves**: add one, name it, take it out.
+- **What a move asks**: which groups make it (none named: whoever does today), a comment, a signature, and gates of the
+  [library](workflows.md#gates-what-has-to-hold-before-a-record-takes-a-way-out). Of Nova's own gates there are two for it: only a person, and not
+  whoever wrote the change. Your own may be named where they are for every record; one that is a module's code may not.
+
+That is all it can say. There is no automation, action, code, agent or schedule in it: the editor offers none, and Nova refuses one in the text
+and from the chat.
+
+**Always kept**, whatever it says: what is in force came there by an approval that a second policy owner signed, or the organization's owner
+alone with a reason. Groups and gates on that move only narrow who may approve. A text without such a way, or with one that nobody
+here could go, is refused with the reason. So is one that takes out a state in which something still waits.
+
+**It goes by itself.** A change of this workflow goes through the workflow as it stands, and is proposed on its own, not together with others.
+Once it is in force, all that waits goes on by the new one.
+
+**When it doesn't work.** If nobody can go it any more, say because people left, the organization's owner opens its page and puts back the one
+Nova came with, or an earlier version, under **Put it back**. That takes a reason, holds at once, and is on the track. What waited in a state that is
+gone then waits in the first one there is; nothing is approved by it.
+
+In code: `Hub.setup_flow()`, and `nova/setup_flow.py` for the rest. The states of the definitions' and the specifications' record types come from it.
+
 ## An organization that had document spaces
 
 Until dms 100 a space was document control's *document space* (`DocumentSpace`, key `DSPACE`, scheme `document-spaces`). With this

@@ -19,14 +19,17 @@ from .. import schema
 from .. import views as viewmod
 from .. import decimals
 from .. import gates
+from .. import setup_flow
 from .. import specifications
 from .. import type_changes
 from ..workflows import DefinitionError
+from . import setup_flow_pages
 from .draft_pages import DraftPages, Says
+from .setup_flow_pages import SetupFlowPages
 
 KINDS = {"types": ("type", "Record types", "record type"), "screens": ("screen", "Screens", "screen"),
          "views": ("view", "Views", "view"), "skills": ("skill", "Skills", "skill"), "workflows": ("workflow", "Workflows", "workflow"),
-         "gates": ("gate", "Gates", "gate"), "blocks": ("block", "Blocks", "block"), "actions": ("action", "Actions", "action")}
+         "gates": ("gate", "Gates", "gate"), "setup": ("setup", "Setup's workflow", "workflow"), "blocks": ("block", "Blocks", "block"), "actions": ("action", "Actions", "action")}
 # The pages of a workflow, a block and an action are their own (``/workflows``, ``/blocks``, ``/actions``); here they are
 # only retired.
 OWN_PAGES = {"workflows": "/workflows", "blocks": "/blocks", "actions": "/actions"}
@@ -70,6 +73,7 @@ HELP = {
              '<code>record.keeper == me</code>, <code>record.reporter.manager == me</code>, <code>\'reviewers\' in me.groups</code>.</li><li><code>message</code>: what a person who '
              'tries the move is told when it does not hold. Name no person and no value in it.</li>'
              '<li>A workflow names it on a way out: <code>"gates": [{"gate": "&lt;id&gt;"}]</code>.</li>'),
+    "setup": setup_flow_pages.HELP,
 }
 
 
@@ -80,11 +84,12 @@ HELP_REMARK = ('<li>The text is JSON, written in one layout whatever you type. I
                'of remarks or layout alone needs no approval.</li>')
 
 
-class DefinitionPages(DraftPages):
+class DefinitionPages(DraftPages, SetupFlowPages):
     """Mixed into the web App."""
 
     def definition_routes(self, R):
-        k = "(?P<kinds>types|screens|views|skills|gates)"
+        k = "(?P<kinds>types|screens|views|skills|gates|setup)"
+        self.setup_flow_routes(R)
         R("GET", rf"/define/{k}", self.page_definitions)
         R("GET", rf"/define/{k}/new", self.page_definition_edit)
         R("POST", rf"/define/{k}/propose", self.post_definition_propose)
@@ -107,6 +112,8 @@ class DefinitionPages(DraftPages):
     # ------------------------------------------------------------------------------------------ list
     def page_definitions(self, req, kinds):
         kind, title, noun = KINDS[kinds]
+        if kind == setup_flow.KIND:   # there is one
+            raise self._redirect(setup_flow_pages.PAGE)
         hub, me = self.hub, req["me"]
         rows, used = [], self.gates_used() if kind == "gate" else {}
         novas = hub.fixed_types() if kind == "type" else ()   # the types of the definitions' own records: nobody's to change
@@ -202,9 +209,13 @@ class DefinitionPages(DraftPages):
         row = max(hub.db[table].find({col: did, "status": "proposed"}), key=lambda v: v["version"], default=None) if table else None
         if row is None or hub.stale_by(row) is not None:
             return "", False
-        no = hub.approval_refusal(me, row)
-        yours = me["kind"] == "person" and hub.is_policy_owner(me) and (not no or hub.may_approve_alone(me, no))
-        return (f'<a href="#v{row["version"]}">Version {row["version"]}</a> waits for '
+        no, flow = hub.approval_refusal(me, row), hub.setup_flow()
+        this = f'<a href="#v{row["version"]}">Version {row["version"]}</a>'
+        if hub._by_setup_flow(kind, row) and flow.move(at := hub.setup_stage_of(row), setup_flow.IN_FORCE) is None:
+            yours = bool(hub.onward(me, kind, row))
+            return f'{this} waits in {e(flow.label(at))}{" for you to move it on" if yours else ""}.', yours
+        yours = me["kind"] == "person" and hub.is_policy_owner(me) and not hub.approve_refusal(me, kind, row) and (not no or hub.may_approve_alone(me, no))
+        return (f'{this} waits for '
                 f'{"you" if yours else "a policy owner who did not write it"} to approve it.'), yours
 
     def setup_contents(self, me) -> str:
@@ -246,7 +257,8 @@ class DefinitionPages(DraftPages):
                     f'<pre class="code">{e(active["source"])}</pre></details>')
             summary = self._type_summary(did, active["version"]) if kind == "type" else \
                 self._screen_summary(did, active["version"]) if kind == "screen" else \
-                self.gate_summary(gates.parse(active["source"]), f"In force: v{active['version']}") if kind == "gate" else ""
+                self.gate_summary(gates.parse(active["source"]), f"In force: v{active['version']}") if kind == "gate" else \
+                f'<div class="section"><h2>In force: v{active["version"]}</h2>{self.flow_text_said(active["source"])}</div>' if kind == setup_flow.KIND else ""
             main.append(summary + text if summary else
                         f'<div class="section"><h2>In force: v{active["version"]}</h2>'
                         f'<pre class="code">{e(active["source"])}</pre></div>')
@@ -262,19 +274,7 @@ class DefinitionPages(DraftPages):
                     impact = self.told(hub.impact(kind, did, v["version"]))
                 except Exception as exc:  # noqa: BLE001 - a proposal that no longer checks is shown as such
                     impact = self.told(getattr(exc, "problems", [str(exc)]))
-                buttons = ""
-                if (newer := hub.stale_by(v)) is not None:
-                    buttons += self._stale_note(newer)
-                elif owner and not hub.approval_refusal(me, v):
-                    buttons += (f'<form method="post" action="/define/{kinds}/{e(did)}/{v["version"]}/approve" '
-                                f'class="inline"><button class="primary">Approve and sign</button></form>')
-                elif owner and hub.may_approve_alone(me, hub.approval_refusal(me, v)):
-                    buttons += self._alone_form(me, f"/define/{kinds}/{e(did)}/{v['version']}/approve")
-                if v["author"] == me["id"] or owner:
-                    buttons += (f'<form method="post" action="/define/{kinds}/{e(did)}/{v["version"]}/withdraw" '
-                                f'class="inline"><label class="visually-hidden" for="r{v["version"]}">Reason</label>'
-                                f'<input id="r{v["version"]}" name="reason" placeholder="Reason"><button class="secondary">'
-                                f'{"Withdraw" if v["author"] == me["id"] else "Decline"}</button></form>')
+                buttons = self.decision(me, kind, v, f"/define/{kinds}/{e(did)}/{v['version']}")
                 chat = self.from_chat_note(kind, did, v["version"], v["author"])
                 was = hub.record_type(did) if kind == "type" and active else None
                 # below the table, not in it: a form in a table's cell does not fold to a phone's width
@@ -293,7 +293,7 @@ class DefinitionPages(DraftPages):
                     '<th scope="col">Note</th><th scope="col">Approved by</th><th scope="col">'
                     '<span class="visually-hidden">Actions</span></th></tr></thead><tbody>' + "".join(rows)
                     + f'</tbody></table></div>{"".join(proposals)}</div>')
-        main.append(self.retire_section(req, kinds, did, bool(active)))
+        main.append(self.retire_section(req, kinds, did, bool(active)) if kind != setup_flow.KIND else self.restore_section(me))
         name = self._name_of(kind, did, versions)
         if kind == "type" and (hub.record_types().get(did) or None) is not None:   # Definition and Access, as tabs
             main.insert(0, self.access_tabs(req, f"/define/types/{did}", "first", "Definition"))
@@ -310,7 +310,7 @@ class DefinitionPages(DraftPages):
         text's diff, folded under a preview and open without one. ``was``: the record type in force."""
         diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
                                               v["source"].splitlines(), "in force", f"v{v['version']}", lineterm=""))
-        preview = self._proposed_type(v["source"], active, was) if kind == "type" else ""
+        preview = self._proposed_type(v["source"], active, was) if kind == "type" else self.flow_text_said(v["source"]) if kind == setup_flow.KIND else ""
         return (f'{preview}{impact}<details{"" if preview else " open"}><summary>Changes to the text</summary>'
                 f'<pre class="diff">{self._diff(diff)}</pre></details>')
 
@@ -400,7 +400,7 @@ class DefinitionPages(DraftPages):
             stop = "<p>None of it can be approved: it does not fit what is in force now, as said below.</p>"
         said = f'<div class="flash warning stale" role="status">{stop}</div>' if stop else ""
         return (f'{chat}{said}<nav aria-label="On this page"><ul>{links}<li><a href="#decide">The decision</a></li></ul></nav>'
-                f'{drawn}{self.reach_note(me, [(kind, did) for kind, did, _ in parts])}{self._decide_together(me, tid, parts[0][2], bool(stop))}')
+                f'{drawn}{self.reach_note(me, [(kind, did) for kind, did, _ in parts])}{self._decide_together(me, tid, bool(stop))}')
 
     SETS_KEPT = 4
 
@@ -479,28 +479,19 @@ class DefinitionPages(DraftPages):
         except DefinitionError:
             return ""
 
-    def _decide_together(self, me: dict, tid: str, row: dict, stopped: bool) -> str:
-        """One Approve and one Decline for the whole change; in place of Approve, why this person or anyone may not. ``row``: one
-        of them, any (``approval_refusal`` answers for all); ``stopped``: the top of the page says why nobody may."""
+    def _decide_together(self, me: dict, tid: str, stopped: bool) -> str:
+        """One Approve and one Decline for the whole change; in place of Approve, why this person or anyone may not. It is asked of one of
+        them, any, for all (``approval_refusal``); ``stopped``: the top of the page says why nobody may."""
         hub = self.hub
-        owner = me["kind"] == "person" and hub.is_policy_owner(me)
-        action, refused = f"/define/together/{e(tid)}", hub.approval_refusal(me, row)
-        if stopped:
-            approve = '<p class="muted">None of it can be approved, as said at the top of this page.</p>'
-        elif not owner:
-            approve = f'<p class="muted">It waits for {e(hub.policy_owners_words())} who did not propose it.</p>'
-        elif not refused:
-            approve = (f'<form method="post" action="{action}/approve" class="filters"><button class="primary">Approve and sign'
-                       f'</button></form>')
-        elif hub.may_approve_alone(me, refused):
-            approve = self._alone_form(me, f"{action}/approve")
-        else:
-            approve = f'<p class="muted">You may not approve this: {e(refused)}.</p>'
-        mine = row["author"] == me["id"]
-        decline = (f'<form method="post" action="{action}/withdraw" class="filters"><label class="visually-hidden" '
-                   f'for="why">Reason</label><input id="why" name="reason" placeholder="Reason"><button class="secondary">{"Withdraw" if mine else "Decline"}</button></form>'
-                   ) if mine or owner else ""
-        return f'<section class="card" id="decide"><h2>The decision</h2>{approve}{decline}</section>'
+        kind, row = next(((k, r) for k, r in hub.rows_together(tid) if hub._by_setup_flow(k, r)), hub.rows_together(tid)[0])
+        refused, said = hub.approval_refusal(me, row), ""
+        if not stopped and not (me["kind"] == "person" and hub.is_policy_owner(me)):
+            said = f'<p class="muted">It waits for {e(hub.policy_owners_words())} who did not propose it.</p>'
+        elif not stopped and refused and not hub.may_approve_alone(me, refused) and not hub.approve_refusal(me, kind, row):
+            said = f'<p class="muted">You may not approve this: {e(refused)}.</p>'
+        return (f'<section class="card" id="decide"><h2>The decision</h2>{said}<div class="filters">'
+                + self.decision(me, kind, row, f"/define/together/{e(tid)}", '<p class="muted">None of it can be approved, as said at the top of this page.</p>' if stopped else None)
+                + "</div></section>")
 
     def _decided(self, rows: list[tuple[str, dict]]) -> str:
         """What became of the change, and each definition's own page."""
@@ -525,7 +516,7 @@ class DefinitionPages(DraftPages):
     def post_together(self, req, tid, verb):
         hub, me, f = self.hub, req["me"], self.form(req)
         if verb == "approve":
-            hub.approve_together(me, tid, alone=self._alone_reason(req, f))
+            hub.approve_together(me, tid, alone=self._alone_reason(req, f), comment=f.get("comment", ""))
         else:
             from ..hub import NotFound
             rows = hub.rows_together(tid)
@@ -793,7 +784,7 @@ class DefinitionPages(DraftPages):
         """What a definition is called on its page: a record type's label (the newest text's when none is in force),
         else its id."""
         if kind != "type":
-            return did
+            return "Setup's workflow" if kind == setup_flow.KIND else did
         rt = self.hub.record_types().get(did)
         if rt is not None and rt.label:
             return str(rt.label)
@@ -841,6 +832,10 @@ class DefinitionPages(DraftPages):
         """The editor: for a record type the form-based builder (``?as=json``: the text); for others the text. Only
         what the organization owns is edited; what modules added is shown beside it, read only."""
         kind, title, noun = KINDS[kinds]
+        if kind == setup_flow.KIND:
+            did = setup_flow.FLOW
+            if source is None and req["query"].get("as") != "json":
+                return self.page_setup_flow_edit(req)
         in_force = self._in_force(kind, did)
         additions = schema.module_additions(in_force or "")
         begun = self._begun(req, kind, did)
@@ -1070,7 +1065,7 @@ class DefinitionPages(DraftPages):
         kind, _, _ = KINDS[kinds]
         me = req["me"]
         if verb == "approve":
-            self.hub.approve(me, kind, did, int(ver), alone=self._alone_reason(req, self.form(req)))
+            self.hub.approve(me, kind, did, int(ver), alone=self._alone_reason(req, f := self.form(req)), comment=f.get("comment", ""))
         elif verb == "withdraw":
             self.hub.withdraw(me, kind, did, int(ver), self.form(req).get("reason", ""))
         elif verb == "send":

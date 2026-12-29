@@ -87,9 +87,10 @@ from .agent_queue import AgentQueueMixin
 from .agent_workers import WorkersMixin
 from .policy import PolicyMixin
 from .drawings import DRAWINGS_OPEN
-from . import specifications
+from . import setup_flow, specifications
 from .groups import GROUPS_SEEN, GroupsMixin
 from .people import MEMBER_TYPE, MEMBERS_SEEN, PeopleMixin, is_member_type
+from .setup_flow import SetupFlowMixin
 from .setup_space import SETUP_REF, SETUP_SEEN, SETUP_TYPE, SetupSpaceMixin, is_setup_type
 from .definition_drafts import DefinitionDraftsMixin
 from .definition_records import DefinitionRecordsMixin, is_definition_type
@@ -394,7 +395,8 @@ class _OutsideCalls:
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin, OrderMixin,
           RetypeMixin, HandOverMixin, TypeHandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, AccessEditMixin,
           DeletionMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, PullBackMixin, AssigneesMixin, AgentDraftsMixin, ReportersMixin, UnderMixin, SpaceListsMixin, ShippedRecordsMixin,
-          upgrades.UpgradesMixin, PackageHistoryMixin, SetupSpaceMixin, DefinitionRecordsMixin, DefinitionDraftsMixin, BackToDefaultMixin, WhereUsedMixin):
+          upgrades.UpgradesMixin, PackageHistoryMixin, SetupSpaceMixin, DefinitionRecordsMixin, DefinitionDraftsMixin, BackToDefaultMixin, WhereUsedMixin,
+          SetupFlowMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None, database: Store | None = None):
@@ -3653,7 +3655,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             sk = m.skills.get(did)
             return sk.source if sk is not None else None
         return {"type": m.type_sources, "block": m.block_sources, "workflow": m.workflow_sources,
-                "view": m.view_sources, "gate": m.gate_sources, "screen": m.screen_sources}[kind].get(did)
+                "view": m.view_sources, "gate": m.gate_sources, "screen": m.screen_sources, setup_flow.KIND: {}}[kind].get(did)   # (none ships Setup's)
 
     @staticmethod
     def _text_sha(src: str | None) -> str:
@@ -5469,14 +5471,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return self.role(rid)["name"] if self._role_known(rid) else rid
 
     def _tell_approvers(self, actor: dict, cause: int, exclude: set, title: str, summary: str, href: str,
-                        waits: str = "") -> list[str]:
-        """A notice, on their work, to each active policy owner who may approve what is waiting: never the one who
+                        waits: str = "", to: list[dict] | None = None) -> list[str]:
+        """A notice, on their work, to each active policy owner (or of the members ``to``) who may approve what is waiting: never the one who
         asked (``actor``) nor anyone in ``exclude`` (the member it is for, others who asked, reviewers). ``waits``
         names what waits (``profile:<agent>``, ``agent:<agent>``, ``roles:<member>``, ``module:<id>``): every notice of
         it is closed, for every approver, when it is approved, declined, withdrawn or replaced (``_settle_approval``)."""
         from .engine import _item_doc, _new_id, home_run
-        who = [m for m in self.members("person") if m["status"] == "active" and m["id"] != actor.get("id")
-               and m["id"] not in exclude and self.is_policy_owner(m)]
+        who = [m for m in (self.members("person") if to is None else to) if m["status"] == "active" and m["id"] != actor.get("id")
+               and m["id"] not in exclude and (to is not None or self.is_policy_owner(m))]
         if not who:
             return []
         run_id = home_run(self, APPROVAL_WORKFLOW, title=title, started_by=actor["id"], cause=cause,
@@ -5532,7 +5534,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out.append({"what": f"Version {row['version']} of what {target['name']} may do", "by": row["author"],
                         "at": row["created_at"], "href": f"/team/{row['agent_id']}"})
         pages = {"workflow": "/workflows/{}", "block": "/blocks/{}", "action": "/actions/{}", "type": "/define/types/{}",
-                 "screen": "/define/screens/{}", "view": "/define/views/{}", "skill": "/define/skills/{}", "gate": "/define/gates/{}"}
+                 "screen": "/define/screens/{}", "view": "/define/views/{}", "skill": "/define/skills/{}", "gate": "/define/gates/{}", "setup": "/define/setup/{}"}
         for row in self.db.settings.find({"_id": {"$regex": "^retire_request:"}}):
             req = row["value"] or {}
             kind, _, did = row["_id"].removeprefix("retire_request:").partition(":")
@@ -5556,7 +5558,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 tid = row.get("together")
                 if tid in sets:
                     continue
-                if row.get("module") or skip(bool(self.approval_refusal(actor, row))):
+                if row.get("module") or self.approve_refusal(actor, kind, row) or skip(bool(self.approval_refusal(actor, row))):
                     continue  # (one a module's install or upgrade proposed waits on the module's own page; and the
                     # list is the Approve button's: what its author, or whoever may not approve it, is not offered)
                 if tid:
@@ -12628,7 +12630,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     KINDS = {"workflow": ("workflow_versions", "workflow_id"), "block": ("block_versions", "block_id"),
              "type": ("type_versions", "type_id"), "view": ("view_versions", "view_id"), "screen": ("screen_versions", "screen_id"),
              "skill": ("skill_versions", "skill_id"), "action": ("action_versions", "action_id"),
-             "gate": ("gate_versions", "gate_id")}
+             "gate": ("gate_versions", "gate_id"), "setup": ("setup_versions", "setup_id")}
 
     SEALS = ("approved", "installed", "extended", "unextended", "upgraded", "overridden", "remarked", "renamed")
 
@@ -12821,13 +12823,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _definition_name(self, kind: str, did: str, source: str) -> str:
         """What a definition is called in words: a record type by its label, the rest by their title."""
+        if kind == setup_flow.KIND:
+            return "Setup"
         rt = self.record_type(did) if kind == "type" else None
         if rt is not None:
             return rt.label
         said = remarks.meaning(source)
         return str(said.get("title") or said.get("label") or did) if isinstance(said, dict) else did
 
-    PAGES = {"type": ("types", "type"), "screen": ("screens", "screen"), "view": ("views", "view"), "skill": ("skills", "skill"), "gate": ("gates", "gate")}
+    PAGES = {"type": ("types", "type"), "screen": ("screens", "screen"), "view": ("views", "view"), "skill": ("skills", "skill"), "gate": ("gates", "gate"), "setup": ("setup", "workflow")}
 
     def _tell_of_proposal(self, kind: str, actor: dict, did: str, version: int, note: str, seq: int,
                           source: str) -> None:
@@ -12841,7 +12845,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         table, col = self.KINDS[kind]
         row = self.db[table].find_one({col: did, "version": version})
         # not the author's sponsor, nor whoever wrote a proposal this one is built on (``approval_refusal``)
-        refused = {m["id"] for m in self.members("person") if row and self.approval_refusal(m, row)}
+        to, refused, waits_in = self._told_of(kind, row)
+        if waits_in:   # nothing is approved from there: whoever moves it on is told that it is there
+            self._tell_approvers(actor, seq, set(), f"A change to the {name} {noun} waits in {waits_in}",
+                                 f"{actor.get('name') or actor['id']} sent it there" + (f": {note}" if note else "") + ". It is moved on on its page.",
+                                 href, waits=f"{kind}:{did}@{version}", to=to)
+            return
         self._tell_approvers(actor, seq, {author.get("sponsor") or ""} | refused,
                              f"A change to the {name} {noun} waits for your approval",
                              f"{actor.get('name') or actor['id']} proposed a new version of the {name} {noun}"
@@ -12885,6 +12894,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             with self._definitions_change():
                 version = self._remarked(actor, kind, did, written, (note or "Remarks and layout only")[:200], row, None)
             return {f"{kind}_id": did, "version": version, "remarked": True}
+        self._setup_sends(actor, kind, did, note)
         return self._propose(kind, actor, did, source, note, module, extra, tell=True, based_on=based_on)
 
     @staticmethod
@@ -12958,9 +12968,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return extra
 
     def _approvable(self, kind: str, actor: dict, did: str, version: int, alone: str = "",
-                    together: str | None = None) -> dict:
+                    together: str | None = None, comment: str = "") -> dict:
         """The proposed version, when this person may approve it. ``together``: the id of the set being approved
-        (``approve_together``); a version that is part of one is approved no other way."""
+        (``approve_together``); a version that is part of one is approved no other way. ``comment``: what they say with it, which Setup's
+        workflow may ask for."""
         table, col = self.KINDS[kind]
         row = self.db[table].find_one({col: did, "version": version})
         if not row or row["status"] != "proposed":
@@ -12971,7 +12982,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if actor["kind"] != "person":
             raise Denied(f"{schema.a_an(kind)} change is approved by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", f"approve {kind} changes")
-        return {**row, "_alone": self._approval_alone(actor, row, alone)}   # (``_activate`` reads it; never stored)
+        if why := self.approve_refusal(actor, kind, row, comment or alone):
+            raise Denied(why)
+        return {**row, "_alone": self._approval_alone(actor, row, alone), "_comment": comment.strip()}   # (``_activate`` reads them; never stored)
 
     def _waits(self, kind: str, row: dict) -> str:
         """What the notices of a proposed version say waits (``_tell_approvers``): one proposed together with others has one
@@ -13024,6 +13037,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         alone = row.get("_alone") or {}
         self.track.append(actor, f"{kind}.approved", f"{kind}:{did}",
                           data={"version": version, "source_sha256": digest, **(extra or {}), **alone,
+                                **({"comment": row["_comment"]} if row.get("_comment") else {}),
                                 **({"together": together["id"]} if together else {})},
                           signed={kind: did, "version": version, "source_sha256": digest,
                                   "meaning": self._alone_meaning(meaning) if alone else meaning,
@@ -13037,8 +13051,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             row = self.db[table].find_one({col: did, "version": version})
             if not row or row["status"] != "proposed":
                 raise Invalid("only a proposed version can be withdrawn or declined")
-            if row["author"] != actor["id"] and not self.is_policy_owner(actor):
-                raise Denied("only its author or a policy owner may withdraw a proposal")
+            if why := self.decline_refusal(actor, kind, row, reason):
+                raise Denied(why)
             tid = row.get("together")
             for k, r in self.rows_together(tid) if tid else [(kind, row)]:
                 self.db[self.KINDS[k][0]].update({"_id": r["_id"], "status": "proposed"}, {"$set": {"status": "withdrawn"}})
@@ -13543,8 +13557,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return self._propose_edit("workflow", actor, wf.id, source, note, based_on=based_on, shortcut=shortcut,
                                   extra={**(extra or {}), **({"unread": unread} if unread else {})} or None)
 
-    def approve_workflow(self, actor: dict, wid: str, version: int, meaning: str = "", alone: str = "") -> dict:
-        row = self._approvable("workflow", actor, wid, version, alone)
+    def approve_workflow(self, actor: dict, wid: str, version: int, meaning: str = "", alone: str = "", comment: str = "") -> dict:
+        row = self._approvable("workflow", actor, wid, version, alone, comment=comment)
         try:
             wf = self.check_workflow(row["source"], approving=True, member=actor)
         except wfmod.DefinitionError as exc:
@@ -13628,8 +13642,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("the block has problems", wrong)
         return self._propose_edit("block", actor, b.id, source, note)
 
-    def approve_block(self, actor: dict, bid: str, version: int, meaning: str = "", alone: str = "") -> dict:
-        row = self._approvable("block", actor, bid, version, alone)
+    def approve_block(self, actor: dict, bid: str, version: int, meaning: str = "", alone: str = "", comment: str = "") -> dict:
+        row = self._approvable("block", actor, bid, version, alone, comment=comment)
         try:
             b = blockmod.parse(row["source"], self.pack)
         except wfmod.DefinitionError as exc:
@@ -13709,12 +13723,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         a = self.check_action(source)
         return self._propose_edit("action", actor, a.id, source, note)
 
-    def approve_action(self, actor: dict, aid: str, version: int, meaning: str = "", alone: str = "") -> dict:
+    def approve_action(self, actor: dict, aid: str, version: int, meaning: str = "", alone: str = "", comment: str = "") -> dict:
         """A different policy owner approves, and signs the version, its code, the writes it declares and the flows
         to other readers it was allowed (``actions.class_flows``). What is signed is composed here, never given: a
         ``meaning`` the approver gives is added to it as their own note. Refused when a workflow in force that names the
         action would no longer pass its check with this version (a new required parameter, a wider write)."""
-        row = self._approvable("action", actor, aid, version, alone)
+        row = self._approvable("action", actor, aid, version, alone, comment=comment)
         try:
             a = actionsmod.check_definition(self, row["source"])
         except wfmod.DefinitionError as exc:

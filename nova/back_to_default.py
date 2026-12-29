@@ -9,7 +9,7 @@ which is a record people write, it is Nova's own first one, Standard, that goes 
 """
 from __future__ import annotations
 
-from . import approved, pack as packmod, remarks, specifications
+from . import approved, pack as packmod, remarks, setup_flow, specifications
 
 NOTE = "Back to the default"
 
@@ -33,13 +33,15 @@ class BackToDefaultMixin:
         by = self.db.members.get(first["author"]) if first and first["author"] else None
         if first is None or first.get("module") or by and by["kind"] == "person":
             return None
+        if kind == setup_flow.KIND:
+            return setup_flow.SHIPPED
         if kind == "skill":
             return drawing_agent.skill_source() if did == drawing_agent.SKILL else None
         rt = self.record_type(did) if kind == "type" else None
         if rt is None:
             return None
         if did in specifications.KINDS:
-            return specifications.KINDS[did].source(rt.key, self.setup_type() is not None)
+            return specifications.KINDS[did].source(rt.key, self.setup_type() is not None, self.setup_flow())
         return {groups.GROUP_TYPE: groups.group_type_source, drawings.DRAWING_TYPE: drawings.type_source,
                 people.MEMBER_TYPE: lambda: people.member_type_source(rt.key)}.get(did, lambda: None)()
 
@@ -73,4 +75,4 @@ class BackToDefaultMixin:
         with self.db:   # written and sent, or neither
             self.move_record(actor, ref, approved.DRAFT)
             self.update_record(actor, ref, self._standard(what))
-            return self.move_record(actor, ref, approved.REVIEW, comment=NOTE)
+            return self.move_record(actor, ref, self.setup_flow().first, comment=NOTE)

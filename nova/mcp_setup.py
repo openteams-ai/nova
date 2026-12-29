@@ -1,7 +1,8 @@
 """The ``setup`` MCP server: read, check and propose changes to record types, workflows and views, from a chat.
 
-Only data is in scope: these three kinds are JSON definitions, and none can hold code (they may *name* an action, a
-check or a block that is already approved). Blocks, skills, agent profiles, actions, scripts and settings are refused by
+Only data is in scope: these kinds are JSON definitions, and none can hold code (they may *name* an action, a
+check or a block that is already approved). The fourth is Setup's workflow (``nova/setup_flow.py``), of which there is one, changed by its
+own few operations or as text, and proposed by itself. Blocks, skills, agent profiles, actions, scripts and settings are refused by
 name: they are changed in Nova. Nothing here approves, signs, withdraws, retires or rolls back; a change proposed from
 a chat waits for a second policy owner on its page (``docs/plans`` of issue #82). Definitions that need each other (a new
 record type and the workflow that moves it) are given in one call (``together_with``), checked as if all were in force
@@ -14,18 +15,18 @@ from __future__ import annotations
 
 import difflib
 
-from . import acting, config_ops, mcp, remarks, specifications
+from . import acting, config_ops, mcp, remarks, setup_flow, specifications
 from .catalog import DefinitionError
 from .hub import Denied, HubError, Invalid, NotFound, _and
 
-KINDS = ("type", "workflow", "view")
-KIND_WORDS = {"type": "record type", "workflow": "workflow", "view": "view"}
-REFUSED_KIND = ("the chat reads and proposes record types, workflows and views; blocks, skills, actions, agent "
+KINDS = ("type", "workflow", "view", setup_flow.KIND)
+KIND_WORDS = {"type": "record type", "workflow": "workflow", "view": "view", setup_flow.KIND: "Setup's workflow"}
+REFUSED_KIND = ("the chat reads and proposes record types, workflows and views, and Setup's workflow; blocks, skills, actions, agent "
                 "profiles, scripts and settings are changed in Nova")
 
 
 def _kind(a: dict) -> str:
-    """The kind asked for, if it is one of the three; anything else (a block, a skill, a word of nothing) is refused in
+    """The kind asked for, if it is one of these; anything else (a block, a skill, a word of nothing) is refused in
     words, before anything is read."""
     kind = str(a.get("kind") or "").strip().lower()
     if kind not in KINDS:
@@ -33,7 +34,8 @@ def _kind(a: dict) -> str:
     return kind
 
 
-KIND_PROP = {"type": "string", "description": "one of type, workflow or view"}
+KIND_PROP = {"type": "string", "description": "one of type, workflow, view or setup (Setup's own workflow, whose id is setup: how a definition "
+                                                "goes from a draft into force)"}
 ID_PROP = {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "the definition's id"}
 
 
@@ -42,7 +44,10 @@ CHANGE_PROPS = {"kind": KIND_PROP, "id": ID_PROP,
                         "description": "structural operations, each {op, ...} (see config_ops: add_field, "
                                        "remove_field, set_field, add_choice, remove_choice, add_state, set_state, "
                                        "add_work, add_edge, set_edge, remove_edge, add_move, set_key). "
-                                       "A state in which the work on a record is finished says terminal: true"},
+                                       "A state in which the work on a record is finished says terminal: true. Of Setup's workflow: "
+                                       "add_state {label, after}, rename_state {state, label}, move_state {state, after}, remove_state {state}, "
+                                       "add_move {from, to, label}, remove_move {from, to}, set_move {from, to, label, groups, comment, sign, gates}, "
+                                       "and nothing else"},
                 "text": {"type": "string", "description": "the whole definition as JSON, instead of ops"},
                 "based_on": {"type": "integer", "minimum": 1,
                              "description": "a version still waiting for approval, to build on instead of the one in force"}}
@@ -159,7 +164,7 @@ def _normal(source: str) -> str:
 
 def _called(x: dict) -> str:
     """A definition as the chat's answers name it: ``workflow equipment-loan``."""
-    return f"{KIND_WORDS[x['kind']]} {x['id']}"
+    return KIND_WORDS[x["kind"]] + (f" {x['id']}" if x["kind"] != setup_flow.KIND else "")
 
 
 def _worked_out(hub, a: dict) -> dict:
@@ -186,8 +191,8 @@ def _worked_out(hub, a: dict) -> dict:
         if base is None:
             raise NotFound(f"there is no {KIND_WORDS[kind]} {did!r} in force to change: give its whole text instead")
         try:
-            written = config_ops.apply_ops(kind, base["source"], ops, notes)
-        except config_ops.OpError as exc:
+            written = _setup_ops(base["source"], ops) if kind == setup_flow.KIND else config_ops.apply_ops(kind, base["source"], ops, notes)
+        except (config_ops.OpError, setup_flow.NotDone) as exc:
             problems.append(str(exc))
     else:
         try:
@@ -199,6 +204,18 @@ def _worked_out(hub, a: dict) -> dict:
             problems.append(f"the text is not a JSON definition: {exc}")
     return {"kind": kind, "id": did, "text": written, "problems": problems, "impact": [], "refused_at_approval": [],
             "notes": notes, "based_on": based_on, "ops": ops, "active": active, "under": under}
+
+
+def _setup_ops(source: str, ops: list) -> str:
+    """Setup's workflow with the operations made, in order: its editor's own, and no other."""
+    if not isinstance(ops, list) or not ops or not all(isinstance(op, dict) for op in ops):
+        raise config_ops.OpError("ops is a list of operations, each an object with op and its arguments")
+    for i, op in enumerate(ops, 1):
+        try:
+            source = setup_flow.changed(source, str(op.get("op")), {k: v for k, v in op.items() if k != "op"})
+        except setup_flow.NotDone as exc:
+            raise config_ops.OpError(f"op {i}: {exc}") from None
+    return source
 
 
 def _diff(got: dict) -> str:
@@ -265,8 +282,8 @@ def _prepare_together(hub, member: dict, a: dict) -> list[dict]:
     if len(asked) > MORE + 1:
         raise Invalid(f"one change holds at most {MORE + 1} definitions, the one given and {MORE} in together_with; this "
                       f"has {len(asked)}: keep together those that need each other, and propose the rest apart")
-    for x in asked:  # a kind the chat does not change is refused before any of them is read
-        _kind(x)
+    if setup_flow.KIND in [_kind(x) for x in asked]:  # (a kind the chat does not change is refused before any of them is read)
+        raise Invalid("everything else goes by Setup's workflow, so a change of it is proposed by itself, not together with others")
     out = []
     for x in asked:
         try:
@@ -302,7 +319,7 @@ def _check(hub, member: dict, a: dict) -> dict:
     return out
 
 
-PAGE = {"type": "/define/types/{}#v{}", "view": "/define/views/{}#v{}", "workflow": "/workflows/{}#v{}"}
+PAGE = {setup_flow.KIND: "/define/setup/{}#v{}", "type": "/define/types/{}#v{}", "view": "/define/views/{}#v{}", "workflow": "/workflows/{}#v{}"}
 TOGETHER_PAGE = "/define/together/{}"  # the one page of what was proposed together
 
 
@@ -352,7 +369,7 @@ def _propose(hub, member: dict, a: dict, seq: int | None) -> dict:
     return {"kind": kind, "id": did, "version": version, "status": "proposed", "link": link(kind, did, version),
             "waits_for": "a second policy owner, not the person who proposed it, who approves it on its page",
             **_said(hub, member, got, ("diff", "impact")),
-            "_text": f"proposed version {version} of {KIND_WORDS[kind]} {did}: it waits for a second policy owner "
+            "_text": f"proposed version {version} of {_called({'kind': kind, 'id': did})}: it waits for a second policy owner "
                      f"({link(kind, did, version)})"}
 
 

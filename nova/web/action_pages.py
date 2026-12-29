@@ -394,23 +394,10 @@ class ActionPages:
                              f'{self._action_body(pact)}')
                 diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
                                                       v["source"].splitlines(), "active", f"v{v['version']}", lineterm=""))
-                approve = ""
-                if (newer := hub.stale_by(v)) is not None:
-                    approve = self._stale_note(newer)
-                elif me["kind"] == "person" and hub.is_policy_owner(me) and not hub.approval_refusal(me, v):
-                    approve = (f'<form method="post" action="/actions/{e(aid)}/{v["version"]}/approve" class="inline">'
-                               f'<button>Approve and sign</button></form>')
-                elif (me["kind"] == "person" and hub.is_policy_owner(me)
-                      and hub.may_approve_alone(me, hub.approval_refusal(me, v))):
-                    approve = self._alone_form(me, f"/actions/{e(aid)}/{v['version']}/approve")
-                withdraw = ""
-                if v["author"] == me["id"] or hub.is_policy_owner(me):
-                    withdraw = (f'<form method="post" action="/actions/{e(aid)}/{v["version"]}/withdraw" class="inline">'
-                                f'<label>Why <input name="reason"></label> <button class="secondary">'
-                                f'{"Withdraw" if v["author"] == me["id"] else "Decline"}</button></form>')
+                buttons = self.decision(me, "action", v, f"/actions/{e(aid)}/{v['version']}")
                 extra = (f'<div class="card"><h3>Before you approve</h3>{body}<details{" open" if act else ""}><summary>'
                          f'Changes to the text</summary><pre class="diff">{self._diff(diff)}</pre></details>{self.reach_note(me, [("action", aid)])}'
-                         f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div>{self._join_form(me, "action", v)}</div>')
+                         f'<div class="filters" style="margin-top:10px">{buttons}</div>{self._join_form(me, "action", v)}</div>')
             back = ""
             if owner and v["status"] == "retired":
                 back = (f'<form method="post" action="/actions/{e(aid)}/{v["version"]}/rollback" class="inline">'
@@ -428,7 +415,7 @@ class ActionPages:
 
     def post_action_verb(self, req, aid, ver, verb):
         if verb == "approve":
-            self.hub.approve_action(req["me"], aid, int(ver), alone=self._alone_reason(req, self.form(req)))
+            self.hub.approve_action(req["me"], aid, int(ver), alone=self._alone_reason(req, f := self.form(req)), comment=f.get("comment", ""))
         elif verb == "rollback":
             out = self.hub.roll_back(req["me"], "action", aid, int(ver))
             raise _redirect(f"/actions/{aid}#v{out['version']}")

@@ -21,7 +21,7 @@ install or an upgrade, and writes nothing when nothing changed.
 """
 from __future__ import annotations
 
-from . import remarks, schema
+from . import remarks, schema, setup_flow
 from .groups import HUB
 from .setup_space import SCHEME, SETUP_REF, SETUP_TYPE
 from .store import ASC, DESC
@@ -29,20 +29,26 @@ from .store import ASC, DESC
 BASE = "Definition"                # the core base type of them all
 DRAFT, REVIEW, IN_FORCE, RETIRED = "draft", "review", "in-force", "retired"
 NOT_KEPT = ("view",)
-WORDS = {"type": ("Record type", "Record types"), "action": ("Own action", "Own actions")}   # a kind whose id is not what it is called
+WORDS = {"type": ("Record type", "Record types"), "action": ("Own action", "Own actions"),   # a kind whose id is not what it is called
+         "setup": ("Workflow of Setup", "Workflows of Setup")}
 KEPT = ("status", "name", "about", "version", "proposed", "module")   # what the versions say
 KEPT_IN = schema.OWNER_FIELD       # and where it is kept: in Setup (nova/setup_space.py)
-# where a definition stands. Nothing but its versions moves it (``by`` the workflow: no person's page offers a move), and it stays there
-LIFECYCLE = {
-    "field": "status", "states": [DRAFT, REVIEW, IN_FORCE, RETIRED], "initial": DRAFT, "terminal": [RETIRED],
-    "labels": {DRAFT: "Draft", REVIEW: "In review", IN_FORCE: "In force", RETIRED: "Retired"},
-    "abandoned": {st: st for st in (DRAFT, REVIEW, IN_FORCE, RETIRED)},
-    "transition": [
-        {"from": [DRAFT, IN_FORCE, RETIRED], "to": REVIEW, "label": "Propose a version", "by": "workflow"},
-        {"from": [DRAFT, REVIEW, RETIRED], "to": IN_FORCE, "label": "Put in force", "by": "workflow"},
-        {"from": REVIEW, "to": DRAFT, "label": "Take back", "by": "workflow"},
-        {"from": [REVIEW, IN_FORCE], "to": RETIRED, "label": "Retire", "by": "workflow"},
-    ]}
+
+
+def lifecycle(flow: setup_flow.Flow) -> dict:
+    """Where a definition stands: in the states of Setup's workflow. Nothing but its versions moves it (``by`` the workflow: no person's page
+    offers a move), and it stays there."""
+    states, looks = [s["id"] for s in flow.states], flow.between
+    return {
+        "field": "status", "states": states, "initial": DRAFT, "terminal": [RETIRED],
+        "labels": {s["id"]: s["label"] for s in flow.states},
+        "abandoned": {st: st for st in states},
+        "transition": [
+            *({"from": [x for x in states if x != st], "to": st, "label": "Propose a version" if st == flow.first else f"To {flow.label(st)}", "by": "workflow"} for st in looks),
+            {"from": [DRAFT, *looks, RETIRED], "to": IN_FORCE, "label": "Put in force", "by": "workflow"},
+            {"from": looks if len(looks) > 1 else looks[0], "to": DRAFT, "label": "Take back", "by": "workflow"},
+            {"from": [*looks, IN_FORCE], "to": RETIRED, "label": "Retire", "by": "workflow"},
+        ]}
 
 
 def type_of(kind: str) -> str:
@@ -50,9 +56,9 @@ def type_of(kind: str) -> str:
     return f"{kind.capitalize()}{BASE}"
 
 
-def type_source(kind: str, key: str, in_setup: bool = True) -> str:
+def type_source(kind: str, key: str, in_setup: bool = True, flow: setup_flow.Flow | None = None) -> str:
     """The text of the type a kind's records are of, in the one layout every definition is written in. ``in_setup``: they are kept in the
-    space Setup, unless the organization has none."""
+    space Setup, unless the organization has none; ``flow``: the workflow they go by there, or the one Nova comes with."""
     label, plural = WORDS.get(kind) or (kind.capitalize(), schema.plural_of(kind.capitalize()))
     about = schema.a_an(schema.mid_sentence(label))
     return remarks.dumps({
@@ -63,7 +69,7 @@ def type_source(kind: str, key: str, in_setup: bool = True) -> str:
         "key": key,   # said nowhere a person reads: a definition is named by its name (``key_shown``)
         "summary": f"{about[:1].upper()}{about[1:]} the organization runs by.",
         "order": 920,
-        "lifecycle": LIFECYCLE,
+        "lifecycle": lifecycle(flow or setup_flow.parse(setup_flow.SHIPPED)),
     })
 
 
@@ -78,15 +84,15 @@ def is_definition_type(rt) -> bool:
     return rt is not None and rt.is_a(BASE)
 
 
-def standing(versions: list[dict]) -> dict:
-    """Where a definition stands, as its versions say (each ``version``, ``status`` and ``module``): in review while one waits for
-    approval, though the one in force counts until then; in force; retired; or a draft, when somebody is still writing it, or what was
+def standing(versions: list[dict], stage_of=lambda row: REVIEW) -> dict:
+    """Where a definition stands, as its versions say (each ``version``, ``status``, ``stage`` and ``module``): in review while one waits for
+    approval (``stage_of``: the state of Setup's workflow it waits in), though the one in force counts until then; in force; retired; or a draft, when somebody is still writing it, or what was
     proposed was withdrawn or declined, and nothing ever came into force. ``shown``: the version it is named from, which is one that is
     still being written only when there is no other."""
     rows = sorted(versions, key=lambda r: r["version"])
-    last = {r["status"]: r["version"] for r in rows}
-    active, waits = last.get("active"), last.get("proposed")
-    return {"status": REVIEW if waits else IN_FORCE if active else RETIRED if "retired" in last else DRAFT,
+    last = {r["status"]: r for r in rows}
+    active, waits = (last[s]["version"] if s in last else None for s in ("active", "proposed"))
+    return {"status": stage_of(last["proposed"]) if waits else IN_FORCE if active else RETIRED if "retired" in last else DRAFT,
             "version": active, "proposed": waits, "module": rows[0].get("module") or "",
             "shown": active or ([r for r in rows if r["status"] != "draft"] or rows)[-1]["version"]}
 
@@ -95,7 +101,8 @@ def called(kind: str, did: str, source: str) -> dict:
     """What a definition's text calls itself, and says it is for."""
     said = remarks.meaning(source)
     said = said if isinstance(said, dict) else {}
-    name = said.get("label") or schema.human(did) if kind == "type" else said.get("title") or said.get("label") or did
+    name = said.get("label") or schema.human(did) if kind == "type" else "Setup's workflow" if kind == setup_flow.KIND else \
+        said.get("title") or said.get("label") or did
     return {"name": str(name), "about": str(said.get("summary") or said.get("description") or "").strip()}
 
 
@@ -131,6 +138,7 @@ class DefinitionRecordsMixin:
         moved on."""
         table, col = self.KINDS["type"]
         self._setup_space_ready(actor)
+        self._setup_flow_ready(actor)
         have: dict[str, dict] = {}   # each type's version in force, else any (it had a type of its own by that id, and retired it)
         for r in self.db[table].find({col: {"$in": [type_of(k) for k in self._kinds_kept()]}}):
             if r[col] not in have or r["status"] == "active":
@@ -147,7 +155,7 @@ class DefinitionRecordsMixin:
             self._defs_reset()
 
     def _definition_type_source(self, kind: str, key: str) -> str:
-        return type_source(kind, key, in_setup=self.setup_type() is not None)
+        return type_source(kind, key, self.setup_type() is not None, self.setup_flow())
 
     def _free_definition_keys(self, kinds: list[str]) -> dict[str, str]:
         """A key for the type of each kind: the first of the kind's own that no type, record or organization code here has, nor another of
@@ -205,10 +213,10 @@ class DefinitionRecordsMixin:
         for kind in kinds:
             (table, col), have = self.KINDS[kind], kept[kind]
             versions: dict[str, list[dict]] = {}
-            for r in self.db[table].find({}, fields=[col, "version", "status", "module", "author"]):
+            for r in self.db[table].find({}, fields=[col, "version", "status", "module", "author", "stage"]):
                 if kind != "type" or r[col] not in types and not (home and r[col] == SETUP_TYPE):   # the types of these very records have none
                     versions.setdefault(r[col], []).append(r)
-            stands = {did: standing(rows) for did, rows in versions.items()}
+            stands = {did: standing(rows, self.setup_stage_of) for did, rows in versions.items()}
             texts = {r[col]: r["source"] for r in self.db[table].find(
                 {"_id": {"$in": [f"{did}@{s['shown']}" for did, s in stands.items()]}}, fields=[col, "source"])} if stands else {}
             for did in sorted({*versions, *have}):
@@ -283,7 +291,7 @@ class DefinitionRecordsMixin:
     # ------------------------------------------------------------------ its history
     ACTS = {"drafted": "Draft begun", "draft_dropped": "Draft dropped", "proposed": "Proposed", "approved": "Approved", "installed": "Installed", "upgraded": "Upgraded", "extended": "Added to by a module",
             "unextended": "A module's additions taken out", "overridden": "Replaced by the organization's own", "remarked": "Remarks changed",
-            "renamed": "Renamed", "handed_over": "Handed over to a module", "withdrawn": "Withdrawn or declined", "joined": "Put together with other changes", "retired": "Retired",
+            "renamed": "Renamed", "handed_over": "Handed over to a module", "withdrawn": "Withdrawn or declined", "joined": "Put together with other changes", "moved": "Moved on", "retired": "Retired",
             "retire_proposed": "Asked to retire", "retire_withdrawn": "Stays in force"}
 
     def _history_definition(self, b) -> list[dict]:
@@ -297,5 +305,6 @@ class DefinitionRecordsMixin:
             version = data.get("version")
             out.append(b.row(seq=ev["seq"], group=ev["seq"], at=ev["at"], actor=b.actor(ev["actor"]), version=None, sub=0,
                              kind="signature" if ev.get("signature") else "move", change=self.ACTS.get(act) or schema.human(act),
-                             after=f"version {version}" if version else "", note=str(data.get("note") or data.get("reason") or "")))
+                             after=(f"version {version}" if version else "") + (f", {data['to']}" if act == "moved" else ""),
+                             note=str(data.get("note") or data.get("reason") or data.get("comment") or "")))
         return out

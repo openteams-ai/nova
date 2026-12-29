@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import M
-from nova import defaults, importer, mcp, query, remarks, schema, views_access
+from nova import defaults, importer, mcp, query, remarks, schema, setup_flow, views_access
 from nova.definition_records import BASE, DefinitionRecordsMixin, called, keys, standing, type_of, type_source
 from nova.groups import HUB
 from nova.hub import Denied, Hub, Invalid
@@ -61,9 +61,9 @@ def test_a_type_takes_a_key_of_its_own():
 
 
 def desk(*kinds):
-    """What the rules on the types ask of a hub: the kinds of definition, that there is a Setup, and no version of theirs in force."""
+    """What the rules on the types ask of a hub: the kinds of definition, that there is a Setup, its workflow, and no version of theirs in force."""
     at = DefinitionRecordsMixin()
-    at._kinds_kept, at._active_row, at.setup_type = lambda: list(kinds), lambda *_: None, lambda: True
+    at._kinds_kept, at._active_row, at.setup_type, at.setup_flow = lambda: list(kinds), lambda *_: None, lambda: True, lambda: setup_flow.parse(setup_flow.SHIPPED)
     return at
 
 

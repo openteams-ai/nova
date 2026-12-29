@@ -134,7 +134,7 @@ class MovesMixin:
                 return self._who_words("delete", rt.data_class, f"putting {schema.with_article(label)} aside")
         elif not self.may_move(actor, rt.id):
             return self._who_words("move", rt.data_class, f"moving {schema.with_article(label)}")
-        why = self.only_by_refusal(actor, rt, t, rec) if actor.get("kind") != "automation" else None
+        why = (self.only_by_refusal(actor, rt, t, rec) if actor.get("kind") != "automation" else None) or self.setup_record_refusal(actor, rt, ref, t)
         if why:
             return why
         # a way out of its workflow with the same two ends: its gates are this move's too
@@ -500,6 +500,8 @@ class MovesMixin:
             if why:
                 self.track.append(actor, "access.denied", ref, data={"what": f"move to {to}", "why": why})
                 raise Denied(why)
+            if why := self.setup_comment_refusal(rt, t, comment or (sig or {}).get("comment") or (_sole or {}).get("alone_reason")):
+                raise Invalid(why)
             seq = at = None
             if t.get("sign"):
                 if not sig or (sig.get("meaning") or t["sign"]) != t["sign"]:

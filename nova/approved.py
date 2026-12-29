@@ -14,6 +14,8 @@ The types are Nova's own, made in an organization once it uses them (:func:`keep
 """
 from __future__ import annotations
 
+from . import setup_flow
+
 DRAFT, REVIEW, IN_FORCE, RETIRED = "draft", "review", "in-force", "retired"
 STATUS = "status"
 POWER = "policy_owner"
@@ -21,8 +23,13 @@ HUB = {"id": "hub", "kind": "automation", "name": "Nova"}
 PUT = "put_in_force"   # on the event of Nova's own write (:func:`put`): the digest of what it wrote
 
 
-def lifecycle(meaning: str, needs=()) -> dict:
-    """The lifecycle of a type whose records are approved this way. ``needs``: the fields it is sent for review with."""
+def lifecycle(meaning: str, needs=(), flow=None) -> dict:
+    """The lifecycle of a type whose records are approved this way. ``needs``: the fields it is sent for review with; ``flow``: Setup's
+    workflow (``nova/setup_flow.py``), for what is kept there, whose states and moves these are then."""
+    if flow is not None:
+        states = [s["id"] for s in flow.states]
+        return {"field": STATUS, "states": states, "initial": DRAFT, "in_use": IN_FORCE, "locked": [s for s in states if s != DRAFT],
+                "labels": {s["id"]: s["label"] for s in flow.states}, "transition": setup_flow.lifecycle_moves(flow, meaning, needs)[0]}
     return {
         "field": STATUS, "states": [DRAFT, REVIEW, IN_FORCE, RETIRED], "initial": DRAFT, "in_use": IN_FORCE,
         "locked": [REVIEW, IN_FORCE, RETIRED],
@@ -37,8 +44,10 @@ def lifecycle(meaning: str, needs=()) -> dict:
         ]}
 
 
-def signature(meaning: str) -> list[dict]:
-    return [{"meaning": meaning, "power": POWER, "states": [REVIEW]}]
+def signature(meaning: str, flow=None) -> list[dict]:
+    """What its records are signed with: the approval, which is a power's, and (``flow``) what else Setup's workflow asks a signature for."""
+    return [{"meaning": meaning, "power": POWER, "states": [REVIEW] if flow is None else flow.approves_from},
+            *(setup_flow.lifecycle_moves(flow, meaning)[1] if flow is not None else [])]
 
 
 def opened(scheme: str) -> tuple:

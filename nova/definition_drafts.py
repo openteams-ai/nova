@@ -22,7 +22,7 @@ from .definition_records import type_of
 from .store import DESC
 from .workflows import ID, DefinitionError, no_comments
 
-DRAFTED = ("workflow", "type", "screen", "skill", "gate", "block", "action")   # the kinds drafts are kept of: all but views
+DRAFTED = ("workflow", "type", "screen", "skill", "gate", "block", "action", "setup")   # the kinds drafts are kept of: all but views
 IDS = {"type": schema.TYPE_ID, "screen": schema.SCREEN_ID, "action": actions.ID}   # what an id looks like, where it isn't a workflow's
 
 
@@ -80,6 +80,8 @@ class DefinitionDraftsMixin:
         table, col = self.KINDS[kind]
         with self.db:
             row = self._draft_row(actor, kind, did, version) if version is not None else None
+            if row is None and (why := self.begin_refusal(actor, kind, did)):
+                raise Denied(why)
             if row is None and (mine := self.drafts(kind, did, actor["id"])):
                 raise Invalid(f"you have a draft of it already, version {mine[0]['version']}: carry that one on")
             carries = row.get("based_on") if row else begun_from
@@ -115,6 +117,7 @@ class DefinitionDraftsMixin:
             source = self.with_module_additions(kind, row["source"]) if kind in DEFINITIONS else row["source"]
             d = self._draft_checked(kind, actor, source)
             note = (note or row["note"])[:500]
+            self._setup_sends(actor, kind, did, note, begun=True)
             if not self.db[self.KINDS[kind][0]].update(
                     {"_id": row["_id"], "status": "draft", "source": row["source"]},
                     {"$set": {"status": "proposed", "source": self._written(source), "note": note, "created_at": utcnow(), "drafted_at": row["created_at"]}}):
