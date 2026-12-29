@@ -3973,8 +3973,10 @@ class RecordPages:
             held = lambda g: next((schema.ref_of(v) for v in schema.get(face, g["path"]) if schema.ref_of(v)), None)
             return held(f) is not None and held(f) == held(of)
 
+        specs = [] if req["query"].get("edit") else list(specifications.fields_of(rt).values())   # said under "How it works", with what each says
+
         def row(f):
-            if f in prose or f in unseen or (not req["query"].get("edit") and not schema.shows(rt, f, face)):
+            if f in prose or f in specs or f in unseen or (not req["query"].get("edit") and not schema.shows(rt, f, face)):
                 return ""
             if f["type"] == "attachment" and not req["query"].get("edit") and not self._linked_file(rt, f):
                 return ""  # its file is the content: listed once, there
@@ -4115,6 +4117,7 @@ class RecordPages:
             sections, rail, hidden = self.owner_sections(me, ref, drawn, container=container, listed=listed_here, beneath=beneath) if not is_page else ("", [], 0)
             backs, listed = self.back_sections(me, ref)
             belongs.append(backs)
+            belongs.append(self.specification_section(me, rt, ref, rec))
             belongs.append(self.started_from(me, ref, rt, skip=listed))  # what was made from it (a visit's referrals, orders)
             belongs.append(sections)
             if hidden or under.hidden:

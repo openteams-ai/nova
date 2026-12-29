@@ -60,11 +60,14 @@ What follows from them:
 - **Standard** is the specification of each kind that Nova brings: every type a space may hold, each on its usual workflow and screens. It names no
   types, so those of a module installed later are in it already. The form for a new space starts with it. A space made before there were
   specifications was given it, so it works as it did.
-- **To make one**, open **Record specifications**, **Workflow specifications** or **Screen specifications**, and choose **New**. Types,
+- **To make one**, open **Record specifications**, **Workflow specifications** or **Screen specifications** in Settings, and choose **New**. Types,
   workflows and shared screens (`docs/overlays.md`) are picked from what the organization has. It is checked each time it is saved: a type is one a space may hold and is listed once; a type kept only in
   records of another type (a comment on a boat) is listed with one that holds it; a workflow is in force, about that type, and fits its states; a screen names only
   fields the type has, and one for a new record asks for every field it needs.
-- **It counts once it is approved.** Send it for review; a policy owner who did not write it approves it. A change is a new version: the
+- **The space's page says how it works**: each of its specifications by name, with what it says in the version the space follows. A
+  specification's page lists the spaces that use it; one the reader may not open is counted, not named.
+- **It counts once it is approved.** Send it for review; a policy owner who did not write it approves it, and is shown the spaces it
+  changes and what it changes in them before they sign. A change is a new version: the
   spaces go on with the one in force until the change is approved, and then all of them have it. Only one in force can be chosen for a space.
 - **One that a space uses is not retired or deleted**: give its spaces another one first.
 - **Who chooses a space's specifications** is who may edit the space (the Edit list of `spaces`).

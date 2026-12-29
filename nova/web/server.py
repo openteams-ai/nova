@@ -57,6 +57,7 @@ from .. import schema
 from .. import screens as screensmod
 from .. import shown as shownmod
 from .. import sources
+from .. import specifications
 from .. import visibility
 from .. import web_access
 from ..track import SIGNED_IN_THROUGH
@@ -150,6 +151,7 @@ from .action_pages import ActionPages
 from .draw_pages import DrawPages
 from .drawing_pages import DrawingPages
 from .block_editor import BlockEditor
+from .specification_pages import SpecificationPages
 from .model_picks import model_options
 from .picture_pages import PicturePages
 from .module_pages import ModulePages
@@ -203,7 +205,7 @@ def _json(obj) -> bytes:
 
 # ================================================================================================== the app
 class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, UnderPages, DeletionPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
-          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, PicturePages, FlowDetails,
+          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
@@ -1247,6 +1249,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, U
                  ("/define/types", "Record types", "what the organization keeps records of", "type"),
                  ("/define/structure", "Record structure", "what is part of what, and the links between records",
                   "structure"),
+                 *[(f"/records/{k.type}", self.hub.record_type(k.type).plural, schema.mid_sentence(k.summary).rstrip("."), "sliders")
+                   for k in specifications.used(self.hub) if self.hub.record_type(k.type) and self._may_read(me, k.type)],
                  ("/define/screens", "Screens", "what the forms and pages of several record types show", "screen"),
                  ("/define/views", "Views", "boards and tables of records", "view"),
                  ("/blocks", "Blocks", "reusable steps", "block"),

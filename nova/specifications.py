@@ -51,6 +51,7 @@ class Kind:
     problems: Callable
     standard: Callable
     order: int
+    usual: str = ""   # what one says that lists nothing, in words
 
     def source(self, key: str | None = None) -> str:
         """The text of the type, in the one layout every definition is written in."""
@@ -154,7 +155,7 @@ KINDS: dict[str, Kind] = {k.type: k for k in (
          "help": "a type that is not listed follows its usual workflow",
          "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True},
                     {"name": "workflow", "type": "choice", "label": "Workflow", "choices_from": "kept-workflows", "required": True}]},
-    ), _workflows_problems, lambda hub: {"about": "Every type of record on its usual workflow."}, 921),
+    ), _workflows_problems, lambda hub: {"about": "Every type of record on its usual workflow."}, 921, "Every type on its usual workflow"),
     Kind(SCREENS, ("SSPEC", "SSPC", "SSPX"), "Screen specification", "Which screens each type of record is shown on in a space.", (
         {"name": "screens", "type": "table", "label": "Screens", "max_rows": MAX_ROWS,
          "help": "what is not listed is shown on the type's usual screen",
@@ -162,7 +163,7 @@ KINDS: dict[str, Kind] = {k.type: k for k in (
                     {"name": "action", "type": "choice", "label": "For", "required": True, "choices": list(ACTIONS),
                      "labels": {op: said[:1].upper() + said[1:] for op, said in ACTIONS.items()}},
                     {"name": "screen", "type": "choice", "label": "Screen", "choices_from": "kept-screens", "required": True}]},
-    ), _screens_problems, lambda hub: {"about": "Every type of record on its usual screens."}, 922),
+    ), _screens_problems, lambda hub: {"about": "Every type of record on its usual screens."}, 922, "Every type on its usual screens"),
 )}
 
 
@@ -226,6 +227,50 @@ def spaces_using(hub, ref: str) -> list[str]:
             if rels.get(r["from_ref"].partition("/")[0]) == r["rel"]]
     gone = hub.gone_among(rows) if rows else set()
     return sorted(set(rows) - gone)
+
+
+def reach_in_words(hub, ref: str, seen: int, hidden: int) -> str:
+    """How many spaces use a specification, and what else follows it: those not open to the reader counted, never named."""
+    parts = [*([schema.counted(seen, "space")] if seen else []), *([f"{schema.counted(hidden, 'space')} you may not open"] if hidden else [])]
+    also = " Records in no space follow it too, and a new space starts with it." if ref == default(hub, ref.partition("/")[0]) else ""
+    return (f"It sets up {', and '.join(parts)}." if parts else "No space uses it yet.") + also
+
+
+def in_words(hub, kind: str, rec: dict) -> list[str]:
+    """What a specification says, a line for each of its fields: the words of a choice, and a table's rows. Of any kind."""
+    out = []
+    for f in _own_fields(hub, kind):
+        rows = _said(f, rec)
+        if rows:
+            out.append(rows[0] if f["type"] != "table" else f"{f['label']}: {'; '.join(rows[:MANY])}"
+                       + (f"; and {len(rows) - MANY} more" if len(rows) > MANY else ""))
+    return out or [KINDS[kind].usual]
+
+
+MANY = 12   # the rows a line of words names
+
+
+def changes(hub, kind: str, was: dict, now: dict) -> tuple[list[str], list[str]]:
+    """What ``now`` no longer says of what ``was`` said, and what it says that is new, in words."""
+    old, new = ([x for f in _own_fields(hub, kind) for x in _said(f, rec)] for rec in (was, now))
+    return [x for x in old if x not in new], [x for x in new if x not in old]
+
+
+def _own_fields(hub, kind: str) -> list[dict]:
+    names = [f["name"] for f in KINDS[kind].fields]
+    return [f for f in hub.record_type(kind).fields if f["name"] in names]
+
+
+def _said(f: dict, rec: dict) -> list[str]:
+    """What a field of a specification says, each part in the words its form shows: a table's rows, the first column and then the rest."""
+    word = lambda c, v: str((c.get("labels") or {}).get(v) or v)   # noqa: E731
+    if f["type"] != "table":
+        return [word(f, v)] if (v := rec.get(f["name"])) not in (None, "") else []
+    out = []
+    for r in rec.get(f["name"]) or []:
+        first, *rest = [word(c, r[c["name"]]) for c in f["columns"] if r.get(c["name"]) not in (None, "")] or [""]
+        out.append(f"{first}: {', '.join(rest)}" if rest else first)
+    return out
 
 
 def in_use_words(hub, ref: str) -> str:

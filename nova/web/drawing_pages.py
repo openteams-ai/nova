@@ -5,7 +5,7 @@ from __future__ import annotations
 import difflib
 import html
 
-from .. import drawings, pictures
+from .. import drawings, pictures, specifications
 
 e = html.escape
 MODEL = "<p>A model wrote this code.</p>"
@@ -13,7 +13,10 @@ MODEL = "<p>A model wrote this code.</p>"
 
 class DrawingPages:
     def signs_over(self, me: dict, rt, ref: str, rec: dict) -> str:
-        """The part of a signed move's dialog that says what is signed, where the type has one: a drawing's code. Empty for any other."""
+        """The part of a signed move's dialog that says what is signed, where the type has one: a drawing's code, a specification's
+        spaces and what it changes (``SpecificationPages``). Empty for any other."""
+        if rt.id in specifications.KINDS:
+            return self.specification_over(me, rt, ref, rec)
         if rt.id != drawings.DRAWING_TYPE:
             return ""
         code = str(rec.get("code") or "")

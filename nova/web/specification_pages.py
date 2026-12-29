@@ -1,0 +1,57 @@
+"""What a space's page says of the specifications it is set up by, which spaces a specification's own page lists, and what the approver of
+one is shown before they sign (``nova/specifications.py``). It names no kind: what one says is read from its type's fields. Mixed into the
+site."""
+from __future__ import annotations
+
+import html
+
+from .. import specifications
+
+e = html.escape
+
+
+class SpecificationPages:
+    def specification_section(self, me: dict, rt, ref: str, rec: dict) -> str:
+        """The section that a space's page and a specification's page have for it. Empty for any other record."""
+        if rt.id in specifications.KINDS:
+            return self._spaces_set_up(me, ref)
+        rows = "".join(f'<li data-kind="{e(kind)}"><b>{e(f["label"])}:</b> {self._specification(me, specifications.followed(self.hub, kind, rec))}</li>'
+                       for kind, f in specifications.fields_of(rt).items())
+        return (f'<section class="children specifications" aria-labelledby="specs-h"><h2 id="specs-h">How it works</h2>'
+                f'<ul class="plain">{rows}</ul></section>') if rows else ""
+
+    def _specification(self, me: dict, ref: str) -> str:
+        """One of them on the space's page: its name, and what it says in the version the space follows, for who may open it."""
+        if self._record_closed(me, ref):
+            return self.record_link(ref)   # (only what kind it is)
+        said = specifications.says(self.hub, ref)
+        words = "not in force: nothing new is taken" if said is None else ". ".join(specifications.in_words(self.hub, ref.partition("/")[0], said))
+        return f'{self.record_link(ref)} <span class="muted">{e(words)}</span>'
+
+    def _spaces_set_up(self, me: dict, ref: str) -> str:
+        seen, words = self._spaces_of(me, ref)
+        links = "".join(f"<li>{self.record_link(s)}</li>" for s in seen)
+        return (f'<section class="children spaces-using" aria-labelledby="using-h"><h2 id="using-h">Spaces that use it</h2><p>{e(words)}</p>'
+                + (f'<ul class="plain">{links}</ul>' if links else "") + "</section>")
+
+    def _spaces_of(self, me: dict, ref: str) -> tuple[list[str], str]:
+        """The spaces that use a specification: those the reader may open, and how many there are in words. The others are counted, never
+        named."""
+        rows = specifications.spaces_using(self.hub, ref)
+        seen = [s for s in rows if self._may_read(me, s.partition("/")[0]) and self._seen(me, s)]
+        return seen, specifications.reach_in_words(self.hub, ref, len(seen), len(rows) - len(seen))
+
+    def specification_over(self, me: dict, rt, ref: str, rec: dict) -> str:
+        """What the approver signs for: the spaces it changes, and what it says that the version in force does not."""
+        seen, words = self._spaces_of(me, ref)
+        links = "".join(f"<li>{self.record_link(s)}</li>" for s in seen)
+        now = specifications.says(self.hub, ref)
+        lines = lambda what, rows: "".join(f"<li>{what}{e(r)}</li>" for r in rows)   # noqa: E731
+        if now is None:
+            head, said = "What it says", lines("", specifications.in_words(self.hub, rt.id, rec))
+        else:
+            gone, new = specifications.changes(self.hub, rt.id, now, rec)
+            head, said = "What it changes", lines("No longer: ", gone) + lines("New: ", new)
+        return (f'<div class="signs-over"><h3>Spaces it changes</h3><p>{e(words)}</p>' + (f'<ul class="plain">{links}</ul>' if links else "")
+                + f"<h3>{head}</h3>" + (f'<ul class="plain">{said}</ul>' if said else "<p>Nothing a space follows: its name, or what it is for.</p>")
+                + "</div>")
