@@ -195,7 +195,7 @@ class DeletionMixin:
         if why := self.kept_record_refusal(rt, "deleted"):
             return _sentence(why)
         if not is_view_type(rt) and not self.listed(member, "delete", rec):   # (a view: ``_check_deletable`` says why)
-            return _sentence(self._who_words("delete", rt.data_class,
+            return _sentence(self._who_words("delete", self.lists_or_none(rt.id),
                                              f"deleting {schema.with_article(schema.mid_sentence(rt.label))}"))
         if self.is_gone(rec, rt):
             return "It was deleted already."

@@ -56,11 +56,11 @@ def opened(scheme: str) -> tuple:
     return tuple((f"scheme:{scheme}", rel, "group:everyone#member") for rel in ("viewer", "creator", "editor", "mover"))
 
 
-def keep_types(hub, actor: dict, wanted: list[tuple[str, str, dict]]) -> list[str]:
-    """Types of Nova's own, each its id, its text and its access scheme (``id``, ``name``, ``description``), with who may read and write it,
-    in force: made once, and each text kept in step with Nova's own until the organization changes it. Idempotent. All that is there is
-    read first and once, and then what is missing is written, in one change. Returns the ids of those in force: not one that two policy
-    owners retired, which Nova does not bring back."""
+def keep_types(hub, actor: dict, wanted: list[tuple[str, str, dict]], lists=opened) -> list[str]:
+    """Types of Nova's own, each its id, its text and its access scheme (``id``, ``name``, ``description``), with who may read and write it
+    (``lists``: the entries for a scheme's id), in force: made once, and each text kept in step with Nova's own until the organization
+    changes it. Idempotent. All that is there is read first and once, and then what is missing is written, in one change. Returns the ids
+    of those in force: not one that two policy owners retired, which Nova does not bring back."""
     table, col = hub.KINDS["type"]
     rows: dict[str, dict] = {}   # each type's version in force, else any
     for r in hub.db[table].find({col: {"$in": [tid for tid, *_ in wanted]}}):
@@ -77,7 +77,7 @@ def keep_types(hub, actor: dict, wanted: list[tuple[str, str, dict]]) -> list[st
             for scheme in lacking:
                 hub.db.data_classes.insert({"_id": scheme["id"], **scheme, "module": "", "made_by": None})
             if lacking:
-                hub.authz.write([t for scheme in lacking for t in opened(scheme["id"])])
+                hub.authz.write([t for scheme in lacking for t in lists(scheme["id"])])
             for tid, src in new:
                 hub._install_put(actor, "", None, "type", tid, src, tid, new=True)
             for tid, src in older:
@@ -110,6 +110,16 @@ def put(hub, brought: list[tuple[str, str, dict]]) -> list[str]:
                     "summary": hub.title_for_the_record(rec), PUT: hub._record_digest(rec),
                     **({"key": rec["meta"]["key"]} if (rec.get("meta") or {}).get("key") else {})})
     return [f"{rt.id}/{rid}" for rt, rid, _ in new]
+
+
+def put_again(hub, ref: str, data: dict, why: str) -> None:
+    """What Nova itself keeps in force says something else from now on: a version and an event of its own, as :func:`put` made the first."""
+    tid, _, rid = ref.partition("/")
+    rt = hub.record_type(tid)
+    with hub.db:
+        rec = hub.records.update(tid, rid, {**hub.records.read(tid, rid), **data, STATUS: IN_FORCE})
+        hub._write_version(rt, rec, HUB, None, comment=why)
+        hub.track.append(HUB, "record.updated", ref, data={"changed": sorted(data), PUT: hub._record_digest(rec)})
 
 
 def in_force(hub, ref: str) -> tuple[dict, int] | None:

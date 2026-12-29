@@ -566,8 +566,10 @@ def test_every_members_access_on_the_workshop_is_what_it_was_before_groups(hub):
     assert len(want) >= 10 and any(r["org"] for r in want.values()) and any(r["hidden"] for r in want.values())
     # what there was not before, and every active person may read and nobody writes by hand: the group records, and Setup (#623) with a
     # record of each definition (a specification is kept there too, and anyone may write one: the next test)
-    own = {t for t, rt in hub.setup_types().items() if rt.data_class not in LATER}
+    kept = {k for k, kind in specifications.KINDS.items() if kind.kept}   # (who may do what, #682: nobody opens it yet)
+    own = {t for t, rt in hub.setup_types().items() if rt.data_class not in LATER} - kept
     assert {"Setup", "TypeDefinition", "WorkflowDefinition"} <= own and set(hub.setup_types()) - own == set(specifications.KINDS)
+    assert not any(hub.may_read(m, t) for m in hub.members() for t in kept)
     for m in hub.members():
         for t in ("UserGroup", *own):
             assert hub.may_read(m, t) == (m["status"] == "active" and m["kind"] == "person"), (m["id"], t)

@@ -815,7 +815,7 @@ class Viewer:
             wf = self._wf[key]
         except Exception:  # noqa: BLE001 - a version that is gone or unreadable: what it said is not shown
             return [""]
-        own = self.hub.class_or_none(str(ev.get("subject") or "").split("/")[0])
+        own = self.hub.lists_or_none(str(ev.get("subject") or "").split("/")[0])
         return self.missing({*({own} if own else ()), *(c for cs in self.held(wf).values() for c in cs)})
 
     def held(self, wf: Workflow) -> dict[str, set[str]]:
@@ -1079,7 +1079,7 @@ class Viewer:
                 ev = {**ev, "data": data}
         elif action in ("record.created", "record.updated"):
             rtype = (ev.get("subject") or "").split("/")[0]
-            dc = self.hub.class_or_none(rtype) if rtype else None
+            dc = self.hub.lists_or_none(rtype) if rtype else None
             if dc and not self.may_read_classes({dc}):
                 hidden = [dc]
             elif rtype and data.get("changed"):  # a change to a field they may not read is not theirs to know of
@@ -1091,7 +1091,7 @@ class Viewer:
             # why a call was refused is in words that may name a record: told to whoever made it
             return {**ev, "data": {**{k: data[k] for k in ("how", "server", "tool") if k in data}, "hidden": "why is told to whoever made the call"}}
         elif action == "file.added":  # a file's name is its hash: only those who read what it was added for see it
-            dc = self.hub.class_or_none(data.get("type") or "")
+            dc = self.hub.lists_or_none(data.get("type") or "")
             if ev.get("actor") != self.me.get("id") and (dc is None or not self.may_read_classes({dc})):
                 return {**ev, "subject": "file", "data": {"hidden": f"content needs access to: {dc or 'its records'}"}}
         elif action == "booking.overbooked" and data.get("classes"):  # why it was booked over another: its field's class
@@ -1222,7 +1222,7 @@ class Viewer:
     def _of_a_type_not_read(self, ref: str) -> bool:
         """Whether ``ref`` is a record's, of a type whose records the member may not read (a member's is told by their account)."""
         t = ref.split("/", 1)[0]
-        dc = self.hub.class_or_none(t) if t not in self.hub.member_types() else None
+        dc = self.hub.lists_or_none(t) if t not in self.hub.member_types() else None
         return bool(dc) and not self.may_read_classes({dc})
 
     def events(self, evs: list[dict]) -> list[dict]:

@@ -507,7 +507,7 @@ def record(hub, member, ref: str, fmt: str) -> Export:
     if rt is None or hub.accounts_only(rtype):
         raise NotFound(f"there is no {ref}")
     _check_format(fmt, accepted(hub, rtype, "record"), f"{a_label(rt)}")
-    hub.require_allowed(member, "view", ("scheme", rt.data_class), f"read {hub.records_words(rtype)}")
+    hub.require_allowed(member, "view", ("type", rt.id), f"read {hub.records_words(rtype)}")
     rec = hub.read_record(member, ref)  # without the fields they may not read; refused when out of their reach
     rec = _framed(hub, member, [rec])[0]
     base = f"{rtype}-{rid}"
@@ -555,7 +555,7 @@ def trace(hub, member, ref: str, graph: str, way: str) -> Export:
     rt = hub.record_type_for_reading(rtype)
     if rt is None or hub.accounts_only(rtype):
         raise NotFound(f"there is no {ref}")
-    hub.require_allowed(member, "view", ("scheme", rt.data_class), f"read {hub.records_words(rtype)}")
+    hub.require_allowed(member, "view", ("type", rt.id), f"read {hub.records_words(rtype)}")
     hub.read_record(member, ref)  # refused when it is out of their reach, as opening it is
     group = next((g for g in rt.graph_groups if any(graph in (f["path"], f["name"]) for f in g["fields"])), None)
     if group is None or way not in ("down", "up"):
@@ -622,7 +622,7 @@ def records_list(hub, member, rtype: str, fmt: str, *, text: str | None = None, 
     _check_format(fmt, accepted(hub, rtype, "list"), a_label(rt))
     if every:
         hub.require(member, "policy_owner", "organization:main", f"export every {schema.mid_sentence(rt.label)} record (a bulk export)")
-    hub.require_allowed(member, "view", ("scheme", rt.data_class), f"read {hub.records_words(rtype)}")
+    hub.require_allowed(member, "view", ("type", rt.id), f"read {hub.records_words(rtype)}")
     recs = hub.search_records(member, rtype, limit=None if every else limit, text=None if every else (text or None))
     # (not one put aside: what was deleted is in no list, so in no file of one)
     recs = _framed(hub, member, recs)

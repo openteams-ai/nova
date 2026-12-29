@@ -14,7 +14,7 @@ from specs import RECORDS, WORKFLOWS, approve, draft, follows, offers, space
 from test_check_together import in_force
 from test_module_added_pages import _get
 
-STANDARD = {f"{k}/standard" for k in specifications.KINDS}
+STANDARD = {f"{k}/standard" for k, kind in specifications.KINDS.items() if not kind.kept}   # what a space names
 
 
 @pytest.fixture

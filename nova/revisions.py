@@ -77,7 +77,7 @@ class DropRevisionMixin:
         if member.get("kind") != "person" or member.get("status") != "active" or acting.is_model(member) or acting.cause():
             raise Denied("only a person drops a revision, never an agent: it puts the version in force back")
         if not self.listed(member, "move", rec):
-            raise Denied(self._who_words("move", rt.data_class, f"dropping a revision of {schema.with_article(schema.mid_sentence(rt.label))}"))
+            raise Denied(self._who_words("move", self.lists_or_none(rt.id), f"dropping a revision of {schema.with_article(schema.mid_sentence(rt.label))}"))
         who = self.who_only(member, rt, rt.lifecycle["drop_revision"]["only_by"], rec)
         if who:
             raise Denied(f"only the {who} may drop a revision of it")

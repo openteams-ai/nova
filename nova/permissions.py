@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from . import schema
+from . import permission_lines, schema
 from .authz import SCHEME_RELATIONS
 
 ACTIONS = ("view", "create", "edit", "move", "comment", "delete")
@@ -142,9 +142,25 @@ class PermissionsMixin:
 
     def lists_for(self, rtype: str, where=None) -> str:
         """What holds the lists of who may do what to a record of ``rtype`` kept ``where`` (the record, or the one a new one would be
-        under; None: anywhere), as the lists name it (``nova/authz.py``). The one place that says so: its type's scheme, wherever it
-        is kept."""
-        return f"scheme:{self.class_of(rtype)}"
+        under; None: anywhere), as the lists name it (``nova/authz.py``). The one place that says so: the line of the standard permission
+        specification that names its type (``nova/permission_lines.py``), wherever it is kept; for a type that is not named, nobody's."""
+        rt = self.record_type_for_reading(rtype)
+        return self._lists_of(rt) if rt is not None else f"scheme:{self.class_of(rtype)}"   # (which refuses a type that is not known)
+
+    def _lists_of(self, rt) -> str:
+        named = self._permission_lines()
+        return f"scheme:{rt.data_class}" if named is None else permission_lines.line_for(named, rt)
+
+    def _permission_lines(self) -> dict[str, str] | None:
+        """``permission_lines.named``, worked out once until a definition or a list changes. None: a type goes by the scheme it names, before there
+        is a specification, and while a definition or a list is being changed, whose end puts the specification in step."""
+        return None if self.changing_definitions() else self._worked_out(("permission lines",), lambda: permission_lines.named(self))
+
+    def lists_or_none(self, rtype: str) -> str | None:
+        """The id of the lists that hold for the records of a type (:meth:`lists_for`), for what is asked of lists and not of a record; None for a
+        type this organization does not know."""
+        rt = self.record_type_for_reading(rtype)
+        return self._lists_of(rt).partition(":")[2] if rt is not None else None
 
     def _makeable(self, rtype: str) -> list:
         """The types a new record of ``rtype`` would be: itself, or, for an abstract one, those under it."""

@@ -15,7 +15,7 @@ from __future__ import annotations
 import copy
 import re
 
-from . import remarks
+from . import permission_lines, remarks
 from .authz import SCHEME_RELATIONS
 
 EVERYONE = "everyone"
@@ -218,14 +218,15 @@ class AccessEditMixin:
 
     def keep_groups(self, actor: dict | None = None) -> None:
         """What a hub keeps true about groups and members when it opens, and in the step of every install, upgrade and removal: the
-        lists changed here as they were approved, one record for each group, one for each member and one for each definition, and the
-        types Nova makes itself (``keep_own_types``)."""
+        lists changed here as they were approved, one record for each group and one for each member, the types Nova makes itself
+        (``keep_own_types``), who may do what with all of them (``nova/permission_lines.py``), and one record for each definition."""
         with self._definitions_change():
             self.keep_access_lists()
         with self._definitions_change():   # (apart, where a hub opens: the lists stand when a record cannot be written)
             self.sync_group_records(actor)
         self.keep_own_types(actor)
         self.sync_member_records(actor)
+        permission_lines.keep(self, actor)
         self.sync_definition_records(actor)
 
     # ------------------------------------------------------------------ proposing a change
@@ -613,7 +614,7 @@ class AccessEditMixin:
         labels = self._review_labels()
         types = []
         for t, rt in self._types_for_review():
-            lists = self.scheme_lists(rt.data_class)
+            lists = self.scheme_lists(self.lists_or_none(t))
             can = {a: has(lists[a]) for a in ACTIONS}
             can["view"] = can["view"] or any(can[a] for a in ACTIONS)
             types.append({"id": t, "label": labels[t], "scheme": rt.data_class, "scheme_name": self._class_label(rt.data_class),
@@ -626,7 +627,7 @@ class AccessEditMixin:
                     continue
                 named = self._groups_on(f"exit:{wf.id}/{x['id']}", "taker")
                 via = not named   # an exit with no list of its own is taken by the type's Move list
-                ok = has(named) if named else bool(wf.record) and has(self.scheme_lists(self.class_of(wf.record))["move"])
+                ok = has(named) if named else bool(wf.record) and has(self.scheme_lists(self.lists_or_none(wf.record))["move"])
                 exits.append({**x, "can": ok, "via_work": via})
             flows.append({"id": wf.id, "title": wf.title, "start": has(self._groups_on(f"workflow:{wf.id}", "starter")),
                           "exits": exits})

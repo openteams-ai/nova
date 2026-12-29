@@ -71,10 +71,14 @@ def approvers(hub) -> dict[str, set[str]]:
 
 def specified(hub, approve: dict[str, set[str]], table: dict) -> None:
     """Where there are spaces, every person reads, writes and sends for review what one is set up by, nobody deletes one, and no agent or
-    service has a part in it. Only a policy owner puts one into force: each move there is signed, and the signature is theirs."""
+    service has a part in it. Only a policy owner puts one into force: each move there is signed, and the signature is theirs. The kind that Nova
+    alone writes is in every organization, and nobody has a part in it."""
     spaces = hub.record_type("Space") is not None
     members = {m["id"]: m for m in hub.members()}
-    for kind in specifications.KINDS:
+    for kind, k in specifications.KINDS.items():
+        if k.kept:
+            assert hub.record_type(kind) is not None and not [(who, a) for who, may in table.items() for a in may if a.startswith(f"type:{kind}:")], kind
+            continue
         rt = hub.record_type(kind)
         assert (rt is not None) == spaces, kind
         for who, may in table.items():

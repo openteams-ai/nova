@@ -275,7 +275,7 @@ class RecordPages:
         rt = hub.record_type(rtype)
         if not rt or rt.abstract or hub.accounts_only(rtype):
             raise NotFound(f"there is no record type {rtype}")
-        hub.require_allowed(me, "view", ("scheme", rt.data_class), f"read {hub.records_words(rtype)}")
+        hub.require_allowed(me, "view", ("type", rt.id), f"read {hub.records_words(rtype)}")
         n = len(hub.search_records(me, rtype, limit=SHOWN, text=text))
         qs = f"q={urllib.parse.quote(text)}&" if text else ""
         fmts = exportmod.offered(hub, rtype, "list")

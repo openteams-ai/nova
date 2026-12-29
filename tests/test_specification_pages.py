@@ -80,8 +80,9 @@ def test_who_approves_one_sees_the_spaces_it_changes_and_what_it_changes(yard):
 
 def test_the_settings_lead_to_them_and_the_lines_hold_any_kind(yard):
     page = _get(yard, "rana", "/settings")
-    assert all(f'href="/records/{k}"' in page for k in specifications.KINDS)
-    for kind in specifications.KINDS:   # Nova's own of each kind says something, with no words of its own on the page
+    kinds = [k for k, kind in specifications.KINDS.items() if not kind.kept]
+    assert all(f'href="/records/{k}"' in page for k in kinds) and not any(f'href="/records/{k}"' in page for k in specifications.KINDS if k not in kinds)
+    for kind in kinds:   # Nova's own of each kind says something, with no words of its own on the page
         assert specifications.in_words(yard, kind, specifications.says(yard, f"{kind}/standard"))[0].startswith("Every type")
 
 

@@ -1,0 +1,118 @@
+"""What a permission specification says (#682): for each type of record, which groups may view, create, edit, move, comment on, delete
+and limit its records. It is one of the specifications of ``nova/specifications.py``: a record that is shared by name and counts once it
+is approved.
+
+* **Lines** (the field ``lines``): each names the types it is about and, for each of :data:`ACTS`, the groups on that list, or, in one
+  word, the list it goes by (``"comment": "view"``: whoever may view). Types share a line.
+* **A type that no line names is closed:** nobody may do anything with its records, a policy owner no more than others
+  (:data:`NOBODY`). A kind of a type follows the line of the nearest type above it that is named.
+* **The lists themselves** are entries of the authorizer (``nova/authz.py``), as every list of groups is; a line says under which id
+  (``lists``). They are asked there: ``PermissionsMixin.lists_for`` is where a type's line becomes the lists that hold.
+
+**Standard** is Nova's own first one, for every space and for the records in none. It has a line for each access scheme, with the types that
+name it, so it says what the record types and the access lists say, and Nova keeps it in step (:func:`keep_in_step`, at the end of every
+change to a definition or a list, in its transaction): who may do what is changed as it was, on a type's Access tab, by a proposal that
+a second policy owner approves. Nobody writes one by hand yet (:func:`problems`).
+
+An organization from before it had one goes by its types' schemes until Standard is there. It is made whole or not at all, and only when
+it gives the same lists for every type (:func:`_same`)."""
+from __future__ import annotations
+
+from . import approved
+from .authz import SCHEME_RELATIONS
+
+TYPE = "PermissionSpecification"
+SCHEME = "permission-specifications"   # who may read and write one: nobody, until there is a page for it
+STANDARD = f"{TYPE}/standard"
+ACTS = ("view", "create", "edit", "move", "comment", "delete", "limit")
+NOBODY = "scheme:no lists"   # what holds for a type that is not named: no id of a scheme has a space in it, so nobody is ever on it
+MADE = "What the organization's record types and access lists say: nobody may do more, or less, than before"
+KEPT = "Kept in step with the organization's record types and access lists"
+
+FIELDS = ({"name": "lines", "type": "json", "label": "Who may do what", "help": "a line for the types that share their lists; "
+           "a type that is not named is closed to everybody"},)
+
+
+def problems(hub, rec: dict) -> list[str]:
+    """What is wrong with one that somebody writes: that they do."""
+    return ["Nova keeps it in step with the access lists: who may do what is changed on the Access tab of a record type"]
+
+
+# ------------------------------------------------------------------------------------------------ what holds
+def named(hub) -> dict[str, str] | None:
+    """Each type that Standard names, and the lists its line gives (as the lists name themselves). None: there is no Standard yet, so a type
+    goes by its scheme; none named: what there is of it is not in force."""
+    from . import specifications
+    said = specifications.says(hub, STANDARD)
+    if said is None:
+        return None if hub.records.read(*STANDARD.split("/")) is None else {}
+    return by_type(said["lines"])
+
+
+def by_type(lines: list[dict]) -> dict[str, str]:
+    return {t: f"scheme:{line['lists']}" for line in lines for t in line["types"]}
+
+
+def line_for(named_: dict[str, str], rt) -> str:
+    """The lists that hold for the records of ``rt``: those of the line that names it, or the nearest type above it; else nobody's."""
+    return next((named_[t] for t in (rt.id, *rt.ancestors) if t in named_), NOBODY)
+
+
+# ------------------------------------------------------------------------------------------------ Standard
+def standard(hub) -> list[dict]:
+    """The lines of Standard as the types and the lists are now: one for each scheme, with the types that name it and no kind that would follow
+    the type above it anyway. Spaces have a line of their own: whoever may edit one may limit who is in it."""
+    types, groups = hub.record_types_for_reading(), {rel: {} for rel in SCHEME_RELATIONS.values()}
+    for obj, rel, sub in hub.authz.read():
+        if rel in groups and obj.startswith("scheme:") and sub.startswith("group:"):
+            groups[rel].setdefault(obj[7:], set()).add(sub[6:].partition("#")[0])
+    spaces = set(hub.space_types())
+    where = {t: (rt.data_class, t in spaces) for t, rt in types.items() if rt.data_class}
+    lines: dict[tuple, list[str]] = {}
+    for t, at in where.items():
+        if at != next((where[a] for a in types[t].ancestors if a in where), None):
+            lines.setdefault(at, []).append(t)
+    return [{"types": sorted(ts), "lists": sid, **{a: sorted(groups[r].get(sid, ())) for a, r in SCHEME_RELATIONS.items()},
+             "comment": "view", "limit": "edit" if space else []} for (sid, space), ts in sorted(lines.items())]
+
+
+def _same(hub, lines: list[dict]) -> None:
+    """Nobody may do more, or less, once ``lines`` hold: each type has the very lists it has now, and so the same people on them. Else it is
+    refused, and nothing changes."""
+    named_ = by_type(lines)
+    other = [t for t, rt in hub.record_types_for_reading().items() if line_for(named_, rt) != (f"scheme:{rt.data_class}" if rt.data_class else NOBODY)]
+    if other:
+        raise RuntimeError(f"the permission specification would not say who may do what as it is now, for {', '.join(sorted(other))}: it is not made")
+
+
+def keep(hub, actor: dict | None = None) -> None:
+    """The type of permission specifications and Standard, in every organization, in one transaction. When the hub opens, and after an
+    install or an upgrade. Idempotent."""
+    from . import specifications
+    if not hub.pack:
+        return
+    kind, actor = specifications.KINDS[TYPE], approved.by_nova(actor)
+    with hub._definitions_change():   # which ends by putting Standard in step
+        if hub.setup_type() is None:
+            hub._setup_space_ready(actor)
+        approved.keep_types(hub, actor, [(TYPE, specifications.source_here(hub, kind, specifications.free_key(hub, kind)), {
+            "id": SCHEME, "name": "Permission specifications", "description": "Who may do what with each type of record. Nova keeps them."})],
+            lists=lambda scheme: ())
+
+
+def keep_in_step(hub) -> None:
+    """Standard says what the types and the lists say, at the end of a change to them and in its transaction. Nova writes it: what it says
+    was approved where it was changed."""
+    from . import specifications
+    if not hub.pack or hub.record_type(TYPE) is None:
+        return
+    lines, said = standard(hub), specifications.says(hub, STANDARD)
+    if said is not None and said["lines"] == lines:
+        return
+    if hub.records.read(*STANDARD.split("/")) is None:
+        _same(hub, lines)
+        approved.put(hub, [(TYPE, STANDARD.split("/")[1], {"name": "Standard", "about": MADE, "lines": lines})])
+    else:
+        approved.put_again(hub, STANDARD, {"lines": lines}, KEPT)
+    hub._defs.pop(("permission lines",), None)
+    hub.db.data_classes.update({"_id": SCHEME}, {"$set": {"in_step": hub.records.read(*STANDARD.split("/"))["meta"]["versionId"]}})   # (another process reads it anew)

@@ -2,7 +2,7 @@
 
 A specification says one thing about how a space works, for as many spaces as point at it: which types of record it offers (a
 ``RecordSpecification``), which workflow each type follows in it (a ``WorkflowSpecification``), which shared screens each type is shown
-on (a ``ScreenSpecification``). Each kind is a type of its own and a row of :data:`KINDS`, and a space points at one of each, so a space may share one and differ in another. A kind that is added is a row there
+on (a ``ScreenSpecification``), who may do what with each type (a ``PermissionSpecification``, ``nova/permission_lines.py``). Each kind is a type of its own and a row of :data:`KINDS`, and a space points at one of each, so a space may share one and differ in another. A kind that is added is a row there
 and a field on the space's type: nothing else here names one, and :func:`keep` gives it to the spaces there are.
 
 * **Which one a space uses** is answered in one place: :func:`followed`, for a space, for a record kept anywhere in one
@@ -28,7 +28,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from . import approved, remarks, schema, setup_space
+from . import approved, permission_lines, remarks, schema, setup_space
 from . import screens as screensmod
 
 SCHEME = "specifications"
@@ -38,6 +38,7 @@ STANDARD = "standard"   # the id of Nova's own first one of each kind
 EVERY, LISTED = "every", "listed"
 MAX_ROWS = 200
 RECORDS, WORKFLOWS, SCREENS = "RecordSpecification", "WorkflowSpecification", "ScreenSpecification"
+PERMISSIONS = permission_lines.TYPE
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,8 @@ class Kind:
     order: int
     usual: str = ""   # what one says that lists nothing, in words
     icon: str = "sliders"   # its entry in Settings (``ICONS`` in nova/web/assets.py), no other entry's
+    scheme: str = SCHEME
+    kept: bool = False   # Nova alone writes one, whatever is written of it, and every organization has it (:func:`permission_lines.keep`)
 
     def source(self, key: str | None = None, in_setup: bool = True, flow=None) -> str:
         """The text of the type, in the one layout every definition is written in. ``in_setup``: its records are kept in the space Setup
@@ -62,7 +65,7 @@ class Kind:
         return remarks.dumps({
             "remark": ["What spaces are set up by (``nova/specifications.py``). A space follows the version that was approved, which Nova reads",
                        "from the signature on the track, whatever this text says."],
-            "id": self.type, "label": self.label, "plural": f"{self.label}s", "extends": "Record", "scheme": SCHEME, "title": "{name}",
+            "id": self.type, "label": self.label, "plural": f"{self.label}s", "extends": "Record", "scheme": self.scheme, "title": "{name}",
             **(setup_space.KEPT if in_setup else {}),
             "key": key or self.keys[0], "summary": self.summary, "order": self.order,
             "field": [
@@ -175,6 +178,9 @@ KINDS: dict[str, Kind] = {k.type: k for k in (
                     {"name": "screen", "type": "choice", "label": "Screen", "choices_from": "kept-screens", "required": True}]},
     ), _screens_problems, lambda hub: {"about": "Every type of record on its usual screens."}, 922, "Every type on its usual screens",
          "shown"),
+    Kind(PERMISSIONS, ("PSPEC", "PSPC", "PSPX"), "Permission specification", "Who may do what with each type of record.",
+         permission_lines.FIELDS, permission_lines.problems, lambda hub: {"about": permission_lines.MADE, "lines": permission_lines.standard(hub)},
+         923, "No type: nobody may do anything", "permitted", permission_lines.SCHEME, kept=True),
 )}
 
 
@@ -307,6 +313,8 @@ def problems(hub, rt, rec: dict, before: dict | None = None) -> list[str]:
         if state == approved.RETIRED and before and before.get(approved.STATUS) != state:
             why = in_use_words(hub, f"{rt.id}/{rec['id']}")
             return [why] if why else []
+        if kind.kept:
+            return kind.problems(hub, rec)
         same = before is not None and all(rec.get(f["name"]) == before.get(f["name"]) for f in kind.fields)
         return [] if same and state in (None, approved.DRAFT, approved.RETIRED) else kind.problems(hub, rec)
     out = []
@@ -525,13 +533,11 @@ def keep(hub, actor: dict | None = None) -> tuple[list[Kind], list[str]]:
               "description": "What spaces are set up by. Whoever may write one, only an approved version counts."}
     if kinds and hub.setup_type() is None:   # an organization that begins, or one from before: they are kept in it
         hub._setup_space_ready(actor)
-    in_setup, flow = hub.setup_type() is not None, hub.setup_flow()
     wanted, taken = [], set()   # each key first, then the types together: once one is written, all that is in force is read again
     for k in kinds:
-        have = hub.record_type(k.type)
-        key = have.key if have else next((x for x in k.keys if x not in taken and not hub._key_problems(schema.parse(k.source(x, in_setup, flow)))), None)
+        key = free_key(hub, k, taken)
         taken.add(key)
-        wanted.append((k.type, k.source(key, in_setup, flow), scheme))
+        wanted.append((k.type, source_here(hub, k, key), scheme))
     there = approved.keep_types(hub, actor, wanted)
     approved.put(hub, [(k.type, STANDARD, {"name": "Standard", **k.standard(hub)}) for k in kinds if k.type in there])
     return kinds, spaces
@@ -557,6 +563,17 @@ def follow_flow(hub) -> None:
             n = hub._put_version(approved.HUB, "type", tid, src, "Setup's workflow changed", "", None, "type.upgraded")
             hub.db.type_versions.set(f"{tid}@{n}", {"author": row["author"]})   # the rest is still theirs: ``keep_types`` leaves it to them
     hub._defs_reset()
+
+
+def source_here(hub, k: Kind, key: str) -> str:
+    """The text of a kind's type for this organization, by its workflow for what is kept in Setup."""
+    return k.source(key, hub.setup_type() is not None, hub.setup_flow())
+
+
+def free_key(hub, k: Kind, taken=()) -> str | None:
+    """What the records of a kind are keyed by: as they are, or the first of its keys that no other type here has, nor is about to have (``taken``)."""
+    have = hub.record_type(k.type)
+    return have.key if have else next((x for x in k.keys if x not in taken and not hub._key_problems(schema.parse(source_here(hub, k, x)))), None)
 
 
 def _give(hub, rt) -> None:

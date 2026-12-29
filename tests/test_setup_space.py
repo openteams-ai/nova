@@ -27,8 +27,9 @@ RULE = {"id": "tides", "name": "Tides", KEPT_IN: SETUP_REF}
 def ruled(yard):  # noqa: F811
     """The yard, where Nova keeps one more kind of definition in Setup, which policy owners write themselves."""
     hub, _ = yard
-    hub._install_put(HUB, "", None, "type", "HouseRule", remarks.dumps(RULE_TYPE), "HouseRule")
-    hub._defs_reset()
+    with hub._definitions_change():
+        hub._install_put(HUB, "", None, "type", "HouseRule", remarks.dumps(RULE_TYPE), "HouseRule")
+        hub._defs_reset()
     hub.authz.write([(SETUP_SEEN[0], r, "group:yard-lead#member") for r in ("editor", "creator", "mover", "deleter")])
     return hub
 

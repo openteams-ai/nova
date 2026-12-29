@@ -153,3 +153,13 @@ def test_every_entry_still_matches_code_and_says_why():
     assert all(len(why) > 30 for why in AT_LARGE)
     keys = [key for keys in AT_LARGE.values() for key in keys]
     assert len(keys) == len(set(keys)), "listed twice"
+
+
+def test_nothing_goes_by_the_scheme_a_type_names():
+    """Which lists hold for a type is said by a permission specification (``Hub.lists_for``, ``Hub.lists_or_none``), so the scheme in its
+    text is asked for nothing: ``("scheme", rt.data_class)`` where an action on it is asked about."""
+    found = [f"{p.relative_to(ROOT.parent).as_posix()}:{n.lineno}" for p in [*sorted(ROOT.rglob("*.py")), *sorted((ROOT.parent / "modules").rglob("*.py"))]
+             if p.name != "access_pages.py" for n in ast.walk(ast.parse(p.read_text()))   # (the Access tab, which changes that scheme's lists)
+             if isinstance(n, ast.Tuple) and len(n.elts) == 2 and isinstance(n.elts[0], ast.Constant) and n.elts[0].value == "scheme"
+             and isinstance(n.elts[1], ast.Attribute) and n.elts[1].attr == "data_class"]
+    assert found == [], "ask of the type, (\"type\", rt.id), or Hub.may about the record:\n" + "\n".join(found)

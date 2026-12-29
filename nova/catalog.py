@@ -27,7 +27,7 @@ from . import defaults, expr, finished, person_paths, places, schema
 from . import reach as reachmod
 from . import screens as screensmod
 from . import shown as shownmod
-from . import setup_flow, specifications
+from . import permission_lines, setup_flow, specifications
 from . import type_changes
 from . import views as viewmod
 from . import views_history, views_query, web_access, who_changes
@@ -3062,6 +3062,10 @@ class CatalogMixin:
             trial.kept = around
             self._request_forgets()
 
+    def changing_definitions(self) -> bool:
+        """Whether this thread has definitions of its own: a change to them that is not committed, or a text that is tried."""
+        return _KeptOfDefinitions._apart(self) is not None
+
     @contextlib.contextmanager
     def _definitions_change(self):
         """The transaction of a change to the definitions in force (an approval, a module that comes, changes or goes, a list
@@ -3070,13 +3074,15 @@ class CatalogMixin:
         them: what every other thread has meanwhile is not touched. Once it is committed, what this thread kept of them takes
         the place of what the others had, so nobody reads them again; another thread may be told what was in force until then
         up to that moment. The store's lock is held until that is done: of two changes, what the later one kept stands.
-        Another process is told in the same transaction when the organization runs otherwise after it (``_told_what_runs``)."""
+        Another process is told in the same transaction when the organization runs otherwise after it (``_told_what_runs``). What the
+        standard permission specification says is put in step with it there too (``nova/permission_lines.py``)."""
         with self.db.lock:
             whole, outermost = False, _KeptOfDefinitions._apart(self) is None
             try:
                 with self._definitions_apart() as own, self.db:
                     yield
                     if outermost:
+                        permission_lines.keep_in_step(self)
                         self._told_what_runs()
                     whole = True
             except BaseException:
@@ -3541,6 +3547,8 @@ class CatalogMixin:
             users.append(("everything in Setup goes by it", None))
         if kind == "type" and did == self.view_type():
             users.append(("Nova keeps the organization's views in it", None))
+        if kind == "type" and did == permission_lines.TYPE:
+            users.append(("it says who may do what here", None))
         if kind == "workflow" and not in_flight:
             users += self._follow_notes(did, own=not by_module)
         elif kind == "workflow":   # what follows it already goes on as it is; a space would still start new records on it

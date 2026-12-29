@@ -131,9 +131,9 @@ class MovesMixin:
             # putting a record aside is deleting it: the Delete list's (and, below, the move's own ``only_by``), whether or not
             # who asks is on the Move list
             if not self.listed(actor, "delete", rec):
-                return self._who_words("delete", rt.data_class, f"putting {schema.with_article(label)} aside")
+                return self._who_words("delete", self.lists_or_none(rt.id), f"putting {schema.with_article(label)} aside")
         elif not self.listed(actor, "move", rec):
-            return self._who_words("move", rt.data_class, f"moving {schema.with_article(label)}")
+            return self._who_words("move", self.lists_or_none(rt.id), f"moving {schema.with_article(label)}")
         why = (self.only_by_refusal(actor, rt, t, rec) if actor.get("kind") != "automation" else None) or self.setup_record_refusal(actor, rt, ref, t)
         if why:
             return why
@@ -1238,7 +1238,7 @@ class MovesMixin:
         return self.group_words(rids) + (" group" if len(rids) == 1 else " groups")
 
     def _who_words(self, action: str, sid: str, what: str) -> str:
-        """``what`` (the act, as "moving a record") with who the scheme lets take ``action`` on its records, in words for a
+        """``what`` (the act, as "moving a record") with whom the lists ``sid`` (``lists_or_none``) let take ``action`` on its records, in words for a
         refusal: "moving a record is for the Document author or Document controller groups"; "no group may move records"
         where its list names none."""
         groups = self.scheme_lists(sid).get(action) or []

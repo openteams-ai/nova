@@ -34,7 +34,7 @@ def _who_may(pages, me: dict, rt) -> str:
     """Who may make the first one, by the names of the groups on the type's Create list, and how the reader gets there."""
     hub = pages.hub
     gone = hub.undefined_role_ids()   # a group no definition offers any more gives nothing (``Hub.can``)
-    groups = [g for g in hub.scheme_lists(hub.class_of(rt.id))["create"] if g not in gone]
+    groups = [g for g in hub.scheme_lists(hub.lists_or_none(rt.id))["create"] if g not in gone]
     one = e(schema.a_an(pages._lower(rt.label)))
     settings = (f'<a href="/define/types/{e(rt.id)}/access">Settings</a>' if pages._may_review_access(me) else "Settings")
     if not groups:

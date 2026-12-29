@@ -4820,7 +4820,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not member or not ref or not self.pack or "/" not in ref:
             return base
         rtype, _, rid = ref.partition("/")
-        dc = self.class_or_none(rtype)
+        dc = self.lists_or_none(rtype)
         if dc and not self.allowed(member, "view", ("scheme", dc)):
             return base
         if visibility.kept_by_reach(self, member, ref, reach):  # a record out of their reach is not named to them
@@ -4843,7 +4843,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rt = self.record_type_for_reading(rtype)
         if rt is None:
             return ""
-        dc = self.class_or_none(rtype)
+        dc = self.lists_or_none(rtype)
         if dc and not self.allowed(member, "view", ("scheme", dc)) \
                 or visibility.kept_by_reach(self, member, ref, reach):
             return rt.label
@@ -4981,7 +4981,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if kind in ("type", "scheme"):
             if action not in SCHEME_RELATIONS:
                 raise ValueError(f"{action!r} is not an action on records (view, create, edit, delete, move)")
-            return SCHEME_RELATIONS[action], f"scheme:{self.class_of(target[1]) if kind == 'type' else self.renamed_scheme(target[1])}"
+            return SCHEME_RELATIONS[action], self.lists_for(target[1]) if kind == "type" else f"scheme:{self.renamed_scheme(target[1])}"
         if kind == "workflow" and action == "start":
             return "starter", f"workflow:{target[1]}"
         if kind == "exit" and action == "take":
@@ -5037,7 +5037,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def move_groups(self, rtype: str | None) -> list[str]:
         """The groups on the Move list of a record type's scheme: who takes an exit that lists none of its own."""
-        return list(self._taker_lists()[1].get(self.class_or_none(rtype) or "", [])) if rtype else []
+        return list(self._taker_lists()[1].get(self.lists_or_none(rtype) or "", [])) if rtype else []
 
     def exit_takers(self, wid: str, edge: str, record: str | None = None) -> list[str]:
         """The groups that take an exit: its own list, else the Move list of the record type its workflow is about.
@@ -7486,7 +7486,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if isinstance(rtype, list) and not rtype:
             return []  # a list of no types: nothing to search (never every type)
         if checked and rtype and isinstance(rtype, str):
-            dc = self.class_or_none(rtype)
+            dc = self.lists_or_none(rtype)
             if dc:
                 self.require_allowed(member, "view", ("scheme", dc), f"read {self.records_words(rtype)}")
         if field and rtype and isinstance(rtype, str) and visibility.hides_path(self, member, rtype, field):
@@ -7726,7 +7726,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         def ok(r):
             t = r.get("resourceType") or ""
             if t not in seen:
-                dc = self.class_or_none(t)
+                dc = self.lists_or_none(t)
                 seen[t] = not dc or self.allowed(member, "view", ("scheme", dc))
             return seen[t]
         return [r for r in recs if ok(r)]
@@ -10684,7 +10684,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if why is None and new in (rt.lifecycle.get("gone") or []) and signature is None and run_id is None \
                 and member.get("kind") != "automation" and not self.listed(member, "delete", before):
             # put aside: the Delete list's, whichever way the move is written (its page, the API, a tool)
-            why = self._who_words("delete", rt.data_class, f"putting {schema.with_article(schema.mid_sentence(rt.label))} aside")
+            why = self._who_words("delete", self.lists_or_none(rt.id), f"putting {schema.with_article(schema.mid_sentence(rt.label))} aside")
         if why is None and signature is None and acting.reads_as_model(member) \
                 and not self._by_workflow(member, run_id) \
                 and self.state_move_waited_on(rt, ref, after, new) == "moves":
@@ -12540,7 +12540,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if rt is None:
                 continue
             dc = rt.data_class
-            if self.allowed(member, "view", ("scheme", dc)):
+            if self.allowed(member, "view", ("type", rt.id)):
                 shown = self.face_of(member, rec)
                 gone = visibility.withheld(shown)
                 if gone and gone.get("scope"):

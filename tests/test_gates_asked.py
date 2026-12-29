@@ -468,6 +468,7 @@ WRITES = {
     ("nova/records.py", "LocalRecordStore.update"): "what every write here goes through: its callers are in this list",
     ("nova/records.py", "LocalRecordStore.place"): "where a record is kept, not its state",
     ("nova/hub.py", "Hub._write_listed"): "its place in a list and the section it is in, a reference: never its state",
+    ("nova/approved.py", "put_again"): "what Nova itself keeps in force (the standard permission specification), and leaves in force",
     ("nova/specifications.py", "_give"): "the specifications a space follows, references: never its state",
     ("nova/records.py", "LocalRecordStore.assign"): "who has it, not its state",
     ("nova/records.py", "LocalRecordStore.draft_by"): "a mark beside the record: the agent that writes a draft for whoever has it",
