@@ -28,10 +28,11 @@ NEWER_HERE = NEWER + (
 # named: the owner decided on #270 (2026-12-18) that the analyst agent views spaces (View only: no create, edit or
 # move), so a document kept directly in a space is listed under that space. The test says the action is really there. The owner
 # decided on #126 and #231 (2026-12-25) that a director deletes any record of the three schemes, and views what the SBIR scheme
-# holds to do so: the Delete lists and that View, never Move. DIRECTOR_GIVEN is every type of them.
+# holds to do so: the Delete lists and that View, never Move. DIRECTOR_GIVEN is every type of them. A space's pictures are of the scheme
+# "spaces" (#511), as the space itself is: whoever may delete a space may delete a picture of what it holds.
 DIRECTOR_GIVEN = tuple(f"type:{t}:delete" for t in (
     "Document", "DocumentFolder", "DocumentPackage", "Template", "WatchedPage", "SbirBatch", "SbirPackage", "SbirTemplate",
-    "Space", "Agency", "SbirSolicitation", "SolicitationPage")) + tuple(
+    "Space", "SpacePicture", "Agency", "SbirSolicitation", "SolicitationPage")) + tuple(
     f"type:{t}:view" for t in ("Agency", "SbirSolicitation", "SolicitationPage"))
 MANAGER_TOO = tuple(a for a in DIRECTOR_GIVEN if not a.startswith("type:Agency:"))   # an SBIR manager viewed and deleted the agencies before
 GIVEN_LATER = {"sbir-analyst": ("type:Space:view",), "probe:director": DIRECTOR_GIVEN,
