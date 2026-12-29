@@ -5915,8 +5915,9 @@ class Engine:
     DRAFT_MOST = 20000  # characters of an escalating agent's draft kept for whoever takes over
 
     def release(self, member: dict, item_id: str, note: str = "", *, escalate: bool = False,
-                draft: dict | None = None, cause: int | None = None) -> dict:
-        """Give an item back. ``escalate`` (what an agent does when it cannot do the work well) hands it to people.
+                draft: dict | None = None, failed: bool = False, cause: int | None = None) -> dict:
+        """Give an item back. ``escalate`` (what an agent does when it cannot do the work well) hands it to people; ``failed``
+        says that its model could not (no answer came of it), and not that the agent would not.
         ``draft``: the answer such an agent had so far, kept on the item (``agent_draft``) for whoever takes over
         beside its reason: the work is theirs to finish, not to start again. ``cause``: the track event that gave it
         back (an MCP call); else the event that made the item."""
@@ -5943,7 +5944,7 @@ class Engine:
         # once given to a named person the work is no longer its own
         self.hub.track.append(member, "item.escalated" if escalate else "item.released", f"item:{item_id}",
                               run_id=item["run_id"], cause=cause or item["cause"],
-                              data={"note": note, "step": item["step_id"]})
+                              data={"note": note, "step": item["step_id"], **({"failed": True} if escalate and failed else {})})
         self.hub.db.items.set(item_id, change)
         return self.item(item_id)
 

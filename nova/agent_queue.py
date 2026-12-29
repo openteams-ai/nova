@@ -1,5 +1,5 @@
-"""What each agent has to do (#87): what it is working on, what waits for it in the order its worker takes it, and what it
-passed on to people. Pieces of work on records and questions that name it alike, each in the state its mark gives
+"""What each agent has to do (#87): what it is working on, what waits for it in the order its worker takes it, what it
+could not do and what it passed on to people. Pieces of work on records and questions that name it alike, each in the state its mark gives
 (``Hub.agent_work_state``).
 
 ``Hub.agent_queue`` is one agent's, as one member may see it: work they may not see is counted, never named.
@@ -11,15 +11,17 @@ from datetime import timedelta
 
 from . import clock, visibility
 
-PASSED_FOR = 14   # days it is said that an agent passed a piece of work on
-GROUPS = ("now", "waiting", "passed")
+PASSED_FOR = 14   # days it is said that an agent could not do a piece of work, or passed it on
+OVER = ("failed", "passed")
+GROUPS = ("now", "waiting", *OVER)
 
 
 class AgentQueueMixin:
     def agent_queue(self, viewer: dict, agent: dict | str) -> dict:
-        """The agent's work as ``viewer`` may see it: ``{"now", "waiting", "passed", "hidden"}``. ``now``: what it has taken or is
+        """The agent's work as ``viewer`` may see it: ``{"now", "waiting", "failed", "passed", "hidden"}``. ``now``: what it has taken or is
         answering; ``waiting``: what it may take, in the order it does (urgent, then due soonest, then oldest, as ``Engine.inbox``);
-        ``passed``: open work it gave to people and questions it put aside, in the last ``PASSED_FOR`` days, the latest first; ``hidden``: how many
+        ``failed``: open work it could not do, which people have now, and questions it put aside; ``passed``: open work it gave to people; both
+        of the last ``PASSED_FOR`` days, the latest first; ``hidden``: how many
         of all these the viewer may not see. Each is ``{"item", "run", "ref" (the record it is about, or None), "title" (the step's), "mention"
         (its row, for a question that names the agent), "state", "why", "since", "due_at"}``. A step is seen by whoever may see it on
         its run (``visibility.may_see_item``); a question by whoever may read the record it was asked on, and the field, since
@@ -61,6 +63,7 @@ class AgentQueueMixin:
             if agent not in out or group == "passed" and (since or "") < oldest:
                 return
             state = state or self.agent_work_state(item) or {"state": "", "why": ""}
+            group = "failed" if group == "passed" and state["state"] == "failed" else group
             run = self.engine.run(item["run_id"])
             out[agent][group].append({
                 "item": item, "run": run, "ref": mention["ref"] if mention else run.get("record"), "mention": mention,
@@ -91,5 +94,6 @@ class AgentQueueMixin:
         for work in out.values():
             for group in ("now", "waiting"):
                 work[group].sort(key=lambda x: _queue_key(x["item"]))
-            work["passed"].sort(key=lambda x: x["since"], reverse=True)
+            for group in OVER:
+                work[group].sort(key=lambda x: x["since"], reverse=True)
         return out

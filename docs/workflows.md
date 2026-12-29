@@ -2746,7 +2746,8 @@ that leads what it writes to a person's own decision first (see "An agent that r
 from documents is given no work.
 
 An agent that is unsure, or whose answer fails validation, gives the item back with a reason. The item is then for
-people only.
+people only. When its model gave no answer at all (it is not there, or it stopped), the agent says so as well (`failed` beside
+`escalate` on `POST /api/items/{id}/release`), and the work is marked as failed, not as passed to people.
 
 A person who holds the item then may send it back (**Ask the agent again…** on the record's page or the item's page;
 `POST /api/items/{id}/ask-again` with a `note`; the `ask_agent_again` MCP tool), for instance after fixing what the agent

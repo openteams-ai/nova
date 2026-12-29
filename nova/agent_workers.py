@@ -91,7 +91,7 @@ class WorkersMixin:
     def agent_work_state(self, item: dict) -> dict | None:
         """What an agent has of this piece of work now, as every mark of it says (``web/holder.py``, ``agent_work_mark``):
         ``work_state``, or None for work that is people's. Read from the item, the last time an agent passed it to people at its step
-        (``Engine._agent_escalation``) and how its thinking ended then, whose queue it is in (``Engine.agents_due``) and whether
+        (``Engine._agent_escalation``: with ``failed`` when its model gave no answer) and how its thinking ended then, whose queue it is in (``Engine.agents_due``) and whether
         their workers run. The notice of a mention of an agent is work of that agent's too (``mention_state``)."""
         if item["kind"] == "notice":
             row = self.db.mentions.get((item.get("output") or {}).get("mention") or "")
@@ -102,10 +102,11 @@ class WorkersMixin:
         taken = who if who and (self.db.members.get(who) or {}).get("kind") == "agent" else None
         passed, broke = None, False
         if status in ("open", "claimed") and item.get("persons_only") and (ev := self.engine._agent_escalation(item)):
-            passed = (ev["actor"], str((ev.get("data") or {}).get("note") or ""))
+            gave = ev.get("data") or {}
+            passed = (ev["actor"], str(gave.get("note") or ""))
             last = next(iter(self.db.thoughts.find({"run_id": item["run_id"], "step_id": item["step_id"], "item": item["id"]},
                                                    sort=[("started_at", -1), ("attempt", -1)], limit=1)), None)
-            broke = bool(last) and last.get("end") in ("failed", "looped")
+            broke = gave.get("failed") is True or bool(last) and last.get("end") in ("failed", "looped")
         queue = [m["id"] for m in self.engine.agents_due(item)] if status == "open" and not passed else ()
         return work_state(status, taken=taken, queue=queue, halted=self.worker_halted, passed=passed, broke=broke)
 

@@ -34,6 +34,18 @@ def test_the_page_says_whether_its_worker_runs_then_what_it_is_at_what_waits_and
     assert f"tab=work#work-{first}" in got and "Propose a slot" in said
 
 
+def test_what_it_could_not_do_is_apart_from_what_it_passed_on(asked):  # noqa: F811
+    hub, (first, second, _), _ = asked
+    agent = M(hub, AGENT)
+    for iid, why, failed in ((first, "the model gave no answer", True), (second, "no slot fits what was asked", False)):
+        hub.engine.claim(agent, iid)
+        hub.engine.release(agent, iid, why, escalate=True, failed=failed)
+    said = words(section(hub))
+    at = [said.index(w) for w in ("Failed 1", "the model gave no answer", "Passed to people 1", "no slot fits what was asked")]
+    assert at == sorted(at)
+    assert "1 waiting, 1 failed, 1 passed to people</a>" in ask(hub, "GET", "/team")[2]
+
+
 def test_what_a_reader_may_not_see_is_a_number_and_names_nothing(hub):
     run, ref = _visit(hub, upto="in-progress")
     hub.engine.complete(M(hub, "amara"), item_for(hub, run, "end"), {"transcript": "x" * 50, "visit_type": "minor", "minutes": 10})

@@ -103,6 +103,16 @@ def test_work_an_agent_gave_to_people_says_whether_it_could_not_or_would_not_and
     assert hub.agent_work_state(hub.db.items.get(iid))["state"] == "queued"
 
 
+def test_the_card_of_work_whose_model_gave_no_answer_says_that_the_agent_could_not_do_it(asked):
+    hub, _, iid = asked
+    agent = M(hub, "scheduling-agent")
+    for failed, said in ((False, "passed this to people"), (True, "could not do this")):
+        hub.engine.claim(agent, iid)
+        hub.engine.release(agent, iid, "why", escalate=True, failed=failed)
+        assert f"The {agent['name']} {said}: why" in re.sub(r"<[^>]+>", "", App(hub)._passed_up_html(M(hub, "jo"), hub.db.items.get(iid)))
+        hub.engine.ask_agent_again(M(hub, "jo"), iid, "Try once more")
+
+
 def test_work_that_waits_for_a_person_has_no_mark(hub):
     run, _ = _visit(hub, upto="reading")
     item = hub.db.items.get(item_for(hub, run, "triage"))

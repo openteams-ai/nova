@@ -75,6 +75,12 @@ def test_any_other_error_of_the_model_goes_to_a_person_at_once(scout):
     assert note(scout) == "model failed: the model did not return JSON"
 
 
+@pytest.mark.parametrize("script, state", [((ModelError("connection refused"),), "failed"), (([MUST], [MUST]), "passed")])
+def test_a_model_that_gave_no_answer_failed_and_one_whose_answers_were_refused_passed_it_on(scout, script, state):
+    scout(*script)   # it thought nothing, so there is no thinking that says how it ended
+    assert scout.hub.agent_work_state(scout.hub.db.items.get(scout.item))["state"] == state
+
+
 def test_an_ordinary_refusal_is_answered_twice(scout):
     _, second = scout([MUST], [MUST])
     assert note(scout) == f"answer refused twice: {MUST}" and RAN_OUT not in second

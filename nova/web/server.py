@@ -957,7 +957,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
             return eng.decide(me, iid, b.get("outcome", ""), b.get("comment", ""), seen=b.get("seen") or "-",
                               assign=b.get("assign") or None, record=b.get("record"), version=b.get("record_version") or None)
         if verb == "release":
-            return eng.release(me, iid, b.get("note", ""), escalate=bool(b.get("escalate")),
+            return eng.release(me, iid, b.get("note", ""), escalate=bool(b.get("escalate")), failed=b.get("failed") is True,
                                draft=b.get("draft") if isinstance(b.get("draft"), dict) else None)
         if verb == "ask-again":
             return eng.ask_agent_again(me, iid, b.get("note", ""))
@@ -3643,7 +3643,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                            for k, v in kept["answer"].items())
             draft = (f'<details><summary>Its draft, to finish rather than start again</summary><div class="tablewrap">'
                      f'<table><tbody>{rows}</tbody></table></div></details>')
-        return (f'<div class="card hand-note passed-up" role="note"><p><b>{e(who)} passed this to people'
+        failed = (self.hub.agent_work_state(item) or {}).get("state") == "failed"
+        return (f'<div class="card hand-note passed-up" role="note"><p><b>{e(who)} {"could not do this" if failed else "passed this to people"}'
                 f'{":" if told else "."}</b>{" " + e(told) if told else ""}</p>{draft}'
                 f'<p class="muted">{how}</p></div>')
 

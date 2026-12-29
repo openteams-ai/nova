@@ -43,7 +43,7 @@ def test_what_waits_is_in_the_order_its_worker_takes_it_urgent_then_due_then_age
     assert (row["ref"], row["title"], row["state"]) == (ref, "Propose a slot", "no-worker") and row["since"]
 
 
-def test_what_it_took_is_under_now_and_what_it_gave_to_people_is_under_passed_with_its_words(asked):
+def test_what_it_took_is_under_now_and_what_it_could_not_do_or_gave_to_people_apart_with_its_words(asked):
     hub, (first, second, third), _ = asked
     agent = M(hub, AGENT)
     hub.note_worker(AGENT)
@@ -53,8 +53,12 @@ def test_what_it_took_is_under_now_and_what_it_gave_to_people_is_under_passed_wi
     hub.engine.release(agent, second, "no slot fits what was asked", escalate=True)
     got = queue(hub)
     assert ids(got["now"]) == [first] and got["now"][0]["state"] == "running" and ids(got["waiting"]) == [third]
-    assert [(x["item"]["id"], x["state"], x["why"]) for x in got["passed"]] == [(second, "failed", "no slot fits what was asked")]
-    assert hub.agent_queue_counts()[AGENT] == {"now": 1, "waiting": 1, "passed": 1}
+    assert [(x["item"]["id"], x["state"], x["why"]) for x in got["failed"]] == [(second, "failed", "no slot fits what was asked")]
+    assert got["passed"] == [] and hub.agent_queue_counts()[AGENT] == {"now": 1, "waiting": 1, "failed": 1, "passed": 0}
+    hub.engine.claim(agent, third)
+    hub.engine.release(agent, third, "two slots fit", escalate=True)
+    got = queue(hub)
+    assert (ids(got["failed"]), ids(got["passed"])) == ([second], [third])
 
 
 def test_what_it_passed_on_is_said_for_two_weeks(asked, monkeypatch):
@@ -94,12 +98,12 @@ def test_a_question_that_names_it_is_there_until_it_is_answered(questions):
     hub._live.mentions.reply(M(hub, "scribe-agent"), one["id"], "The front desk does.")
     assert asked("now") == [] and asked("waiting") == [two["id"]]
     hub.db.mentions.set(two["id"], {"declined": True, "declined_at": two["at"]})
-    assert asked("passed") == [two["id"]] and asked("waiting") == []
+    assert asked("failed") == [two["id"]] and asked("waiting") == []
 
 
 def test_work_out_of_a_reader_s_reach_is_counted_and_not_listed(questions, monkeypatch):
     hub, at, _ = questions
-    groups = ("now", "waiting", "passed")
+    groups = ("now", "waiting", "failed", "passed")
     before, mine = queue(hub, "rana", "scribe-agent"), queue(hub, "scribe-agent", "scribe-agent")
     assert mine["hidden"] == 0                                              # the agent sees all of its own; a person the same but for the count
     assert sum(len(before[g]) for g in groups) + before["hidden"] == sum(len(mine[g]) for g in groups)

@@ -24,15 +24,14 @@ class QueuePages:
 
     def queue_html(self, me, agent: dict) -> str:
         """Whether the agent's worker runs, and why not; then what it is working on, what waits for it in the order it is taken,
-        and what it passed to people, with its reason. Work ``me`` may not see is counted at the end. The section keeps
+        what it could not do and what it passed to people, each with its reason. Work ``me`` may not see is counted at the end. The section keeps
         itself current however little is in it, so new work shows as it comes."""
         got, status = self.hub.agent_queue(me, agent), self.hub.worker_status(agent)
         where = f' ({e(status["where"])})' if status["where"] else ""
         worker = (f'<p class="aq-worker">Its worker is running{where}.</p>' if status["running"] else
                   f'<p class="aq-worker">{agent_work_mark("no-worker", words="Its work does not move.")} {e(status["why"])}</p>')
         parts = [self._queue_group("Working on now", got["now"], me, agent), self._queue_group("Waiting", got["waiting"], me, agent)]
-        if got["passed"]:
-            parts.append(self._queue_group("Passed to people", got["passed"], me, agent))
+        parts += [self._queue_group(title, got[g], me, agent) for g, title in (("failed", "Failed"), ("passed", "Passed to people")) if got[g]]
         if n := got["hidden"]:
             parts.append(f'<p class="muted">{n} more you may not see.</p>')
         busy = " data-busy" if got["now"] else ""
@@ -64,5 +63,5 @@ class QueuePages:
     def queue_counts_html(self, mid: str, counts: dict | None) -> str:
         """How much work an agent has, in words, as a link to its queue: what is nothing is left out."""
         counts = counts or {}
-        words = [f"{counts[g]} {w}" for g, w in (("now", "running"), ("waiting", "waiting"), ("passed", "passed to people")) if counts.get(g)]
+        words = [f"{counts[g]} {w}" for g, w in (("now", "running"), ("waiting", "waiting"), ("failed", "failed"), ("passed", "passed to people")) if counts.get(g)]
         return f'<a href="{e(self.member_href(mid))}#queue">{", ".join(words)}</a>' if words else '<span class="muted">Nothing</span>'

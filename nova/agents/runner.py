@@ -496,8 +496,8 @@ class LocalClient:
     def complete(self, item_id, output):
         return self._call(self.hub.engine.complete, self._me(), item_id, output)
 
-    def release(self, item_id, note, escalate, draft=None):
-        return self._call(self.hub.engine.release, self._me(), item_id, note, escalate=escalate, draft=draft)
+    def release(self, item_id, note, escalate, draft=None, failed=False):
+        return self._call(self.hub.engine.release, self._me(), item_id, note, escalate=escalate, draft=draft, failed=failed)
 
     def acknowledge(self, item_id):
         return self._call(self.hub.engine.acknowledge, self._me(), item_id)
@@ -594,9 +594,9 @@ class HttpClient:
     def complete(self, item_id, output):
         return self._req("POST", f"/api/items/{item_id}/complete", {"output": output})
 
-    def release(self, item_id, note, escalate, draft=None):
+    def release(self, item_id, note, escalate, draft=None, failed=False):
         return self._req("POST", f"/api/items/{item_id}/release",
-                         {"note": note, "escalate": escalate, **({"draft": draft} if draft else {})})
+                         {"note": note, "escalate": escalate, **({"draft": draft} if draft else {}), **({"failed": True} if failed else {})})
 
     def acknowledge(self, item_id):
         return self._req("POST", f"/api/items/{item_id}/ack", {})
@@ -631,6 +631,11 @@ class HttpClient:
 
     def drawn(self, item_id, answer):
         return self._req("POST", f"/api/items/{item_id}/drawn", answer)
+
+
+class _Failed(str):
+    """A reason for passing work up that is the model's: no answer came of it. Told apart from an agent that was not sure, which a
+    model that thinks nothing (whose thinking is not kept, so not how it ended) would not be."""
 
 
 class _Thoughts:
@@ -1461,7 +1466,7 @@ class AgentRunner:
         try:  # read once, before the first answer: a second answer is given what the first was
             ctx, pictures = self.gateway.read(me, ctx, pictures, audit=sent)
         except ModelError as exc:
-            return self._escalate(me, iid, f"the picture could not be read: {exc}")
+            return self._escalate(me, iid, _Failed(f"the picture could not be read: {exc}"))
         for k, v in read_files(ctx).items():
             r = v["reading"]
             self.log(f"[{me['id']}] {r['by']} read {v.get('name') or k}: {len(r['words'].split())} words"
@@ -1581,14 +1586,15 @@ class AgentRunner:
         called, so it did not fail: it says that, and that the work goes to people. Any other error is the model's."""
         if isinstance(exc, NotAllowed):
             if not getattr(self.gateway, "allow_external", True):
-                return "hosted models are off for this organization, so the model was not called and the work goes to people"
-            return f"the model was not called: {exc}. The work goes to people"
-        return f"model failed{' ' + doing if doing else ''}: {exc}"
+                return _Failed("hosted models are off for this organization, so the model was not called and the work goes to people")
+            return _Failed(f"the model was not called: {exc}. The work goes to people")
+        return _Failed(f"model failed{' ' + doing if doing else ''}: {exc}")
 
     def _escalate(self, me, iid, why, draft=None):
         """Pass the work up to people with the reason, and the answer the agent had so far (its draft, which
-        whoever takes over finishes rather than starts again)."""
-        self.client.release(iid, why, True, *([draft] if isinstance(draft, dict) and draft else []))
+        whoever takes over finishes rather than starts again). A reason that is a :class:`_Failed` says its model could not."""
+        self.client.release(iid, str(why), True, *([draft] if isinstance(draft, dict) and draft else []),
+                            **({"failed": True} if isinstance(why, _Failed) else {}))
         self.log(f"[{me['id']}] escalated {iid} to people: {why}")
         return "escalated"
 
