@@ -20,19 +20,24 @@ ROOT = Path(__file__).resolve().parent.parent
 # who each piece of work of a shipped workflow was kept from, and whether it was for people only, before they were written with gates
 AS_IT_WAS = {
     "dms-document/approve": (["record.editors", "record.revised_by", "revise"], False), "dms-document/retire": (["record.proposed_by"], False),
-    "dms-package/approve": (["record.editors"], False), "dms-template/approve": (["record.editors"], False),
-    "sbir-submission/control": (["record.editors", "record.sme", "manage"], False),
-    **{f"sbir-batch/{w}": ([], True) for w in ("look", "look-again")},
-    **{f"sbir-submission/{w}": ([], True) for w in ("pick", "await-template", "unsaved", "finish", "submit", "answer")}}
+    "dms-package/approve": (["record.editors"], False), "dms-template/approve": (["record.editors"], False)}
 
 
-def test_the_shipped_workflows_are_written_with_gates_and_keep_the_same_people_off_the_same_work():
+def kept_off(module: str) -> dict:
+    """Who each piece of work of the module's workflows is kept from, and whether it is for people only: these two are all the engine asks
+    of who may take a work, besides its groups."""
     said = {}
-    for p in sorted(ROOT.glob("modules/*/workflows/*.json")):
+    for p in sorted(ROOT.glob(f"modules/{module}/workflows/*.json")):
         text = p.read_text()
         assert '"not_by"' not in text and '"persons_only"' not in text, p.name
         said.update({f"{p.stem}/{s.id}": (s.not_by, s.persons_only) for s in workflows.parse(text).steps if s.not_by or s.persons_only})
-    assert said == AS_IT_WAS   # these two are all the engine asks of who may take a work, besides its groups
+    return said
+
+
+def test_the_shipped_workflows_are_written_with_gates_and_keep_the_same_people_off_the_same_work():
+    """Every module's but those that say theirs in a ``test_<module>_gates.py`` of their own."""
+    modules = [d.name for d in ROOT.glob("modules/*") if not (ROOT / "tests" / f"test_{d.name}_gates.py").exists()]
+    assert "dms" in modules and {k: v for m in modules for k, v in kept_off(m).items()} == AS_IT_WAS
 
 
 def a_flow(**check) -> dict:

@@ -26,10 +26,11 @@ def _head(folder: Path, **said) -> None:
     (folder / "module.json").write_text(remarks.dumps(doc))
 
 
-def modules(root: Path, *, private: bool = True) -> Path:
-    """A modules folder with document control at 92, or at 87 (not ``private``), before a space could be private, and sbir at 10."""
+def modules(root: Path, *, private: bool = True, along: dict | None = None) -> Path:
+    """A modules folder with document control at 92, or at 87 (not ``private``), before a space could be private. ``along``: the modules
+    that worked with its spaces, each with the version it had."""
     now = Path(__file__).resolve().parent.parent / "modules"
-    for mid in ("dms", "sbir"):
+    for mid in ("dms", *(along or {})):
         shutil.copytree(now / mid, root / mid, ignore=shutil.ignore_patterns("__pycache__"))
         _old_names(root / mid)
     said = remarks.raw((now / "spaces" / "types" / "Space.json").read_text())
@@ -41,9 +42,10 @@ def modules(root: Path, *, private: bool = True) -> Path:
         said["field"] = [f for f in said["field"] if f["name"] in ("name", "description")]
     (root / "dms" / "types" / "DocumentSpace.json").write_text(remarks.dumps(said))
     _head(root / "dms", version="92" if private else "87", requires=None, hand_over=None, shortcuts=["DocumentSpace"])
-    extends = root / "sbir" / "extends" / "types"
-    (extends / "Space.json").rename(extends / "DocumentSpace.json")
-    _head(root / "sbir", version="10", requires=["dms>=87"])
+    for mid, version in (along or {}).items():
+        extends = root / mid / "extends" / "types"
+        (extends / "Space.json").rename(extends / "DocumentSpace.json")
+        _head(root / mid, version=version, requires=["dms>=87"])
     return root
 
 

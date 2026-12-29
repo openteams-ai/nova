@@ -3,24 +3,20 @@ spaces where they are, everyone sees and may do what they did, and its work goes
 
 import json
 import re
-from datetime import datetime
 
 import dms_groups
 import pytest
 
 import access_matrix as am
 import old_spaces
-from builders import sbir as ob
 from conftest import M, workshop_overlay
 from dmstree import doc, folder, ref
 from nova import drawings, pictures, remarks, schema, specifications
 from nova import pack as packmod
 from nova.hub import Denied, Hub, member_ref
-from sbir_people import add_people
 from test_dms_private_spaces import fill, sees
 from test_module_added_pages import _get
 from test_pictures import CODE
-from test_sbir import batches, opened, read
 
 KINDS = ("DocumentFolder", "Document", "Template", "DocumentPackage")
 
@@ -235,41 +231,6 @@ def test_pictures_of_the_organization_s_own_go_on_drawing_what_they_drew(tmp_pat
         assert hub.verify()["problems"] == [] and hub.scope_problems() == []
     assert hub.pack_problem is None and hub.module_problems == {}
     assert {who: sorted(x) for who, x in json.loads(called_now(could)).items()} == but_specifications(h, might(h))
-
-
-def test_an_sbir_organization_goes_on_with_its_batch_in_its_private_space(tmp_path, nova):
-    nova.before()
-    h = organization(tmp_path, old_spaces.overlay(ob.ORG, tmp_path / "overlays", requires=("dms", "sbir")), add_people)
-
-    def at_work(h):
-        ob.use_standin(h)
-        h._lib = ob.sbir_code(h)
-        return h
-    batch = opened(at_work(h))
-    h.create_record(M(h, "priya"), "DocumentSpace", {"name": "Forms", "private": True, "people": ["priya"], "holds_templates": True})
-    was, could = seen(h, "DocumentSpace"), json.dumps(might(h))
-    spaces = {s["name"]: s for s in h.records.search("DocumentSpace", limit=None)}
-    (run,) = [r for r in h.engine.runs(record=batch) if r["status"] == "running"]
-    at = {x["id"]: x["step_id"] for x in h.db.items.find({"run_id": run["id"], "status": "open"})}
-    owners = [m["id"] for m in h.members("person") if h.is_policy_owner(m)]
-
-    nova.after()
-    h = Hub(tmp_path / "state")
-    assert h.module_plan("dms")["along"] == ["sbir"] and take_it(h, tmp_path, *owners[:2])["along"] == ["sbir"]
-
-    h = at_work(Hub(tmp_path / "state"))
-    assert h.module_version("sbir") == packmod.load_module("sbir", run_code=False).version and h.verify()["problems"] == []
-    assert seen(h, "Space") == called_now(was) and standard(h)
-    assert {who: sorted(x) for who, x in json.loads(called_now(could)).items()} == but_specifications(h, might(h))
-    bare = lambda s: {k: v for k, v in as_was(s).items() if k not in ("meta", "resourceType")}   # noqa: E731
-    assert {s["name"]: bare(s) for s in h.records.search("Space", limit=None)} == {n: bare(s) for n, s in spaces.items()}
-    assert {x["id"]: x["step_id"] for x in h.db.items.find({"run_id": run["id"], "status": "open"})} == at and at
-    h.engine._now = datetime(2027, 1, 1, 9, 0)
-    h.engine.start(M(h, "priya"), "sbir-batch")   # the next month's is filed in the same space
-    later = next(b for b in batches(h) if b["period"] == "2027-01")
-    home = f"Space/{spaces['SBIR Documents']['id']}"
-    assert h.owner_chain(later)[-1] == home == h.owner_chain(read(h, batch))[-1]
-    assert len(h.records.search("Space", limit=None)) == len(spaces)
 
 
 def harbour(tmp_path, version, own_space: bool):

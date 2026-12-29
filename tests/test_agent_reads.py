@@ -1,7 +1,7 @@
 """A file a module gives agents only in part (``AGENT_READS`` in its pack.py; ``nova/agent_reads.py``, core 1.169): what an agent
 is given of a workbook, that nothing it is told counts or places the rows left out, that what cannot be told apart is not given, and that
-neither the file itself nor an edit of it is an agent's. A person is given all of it. Every name and value is invented; the module that
-has rows left out in earnest is tested in ``test_sbir_facts_search.py``."""
+neither the file itself nor an edit of it is an agent's. A person is given all of it. Every name and value is invented; a module that
+has rows left out in earnest has tests of its own."""
 
 from types import SimpleNamespace
 
