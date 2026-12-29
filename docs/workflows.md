@@ -2177,6 +2177,17 @@ A `block` that is a python or engine block is an automation. A prompt block is a
     what they are told of one that is not there. Code and engines never get a field the type keeps in a scheme of its own,
     because what they answer is read by everyone who reads the record. A prompt's step must name that scheme in its
     `context`. What a block that takes a record answers, says and fails with is shown only to who may read the record.
+- **The types in a Python block's code are checked before anybody approves it** (core contract 1.162, `nova/typecheck.py`).
+  mypy reads the code against the class above, the block's inputs and its outputs. The code is never run for this.
+  - Said, with the line: a text added to a number, a field the class does not name, an input or an output the block does not
+    have, an output left out, a way through `run` that answers nothing, and a value used without asking whether it is empty.
+    An input that is not required and has no default may be empty: write `if input["due"] is not None:` first.
+  - Check says it as the block is written, and a block that has such a problem is not proposed or approved. A version in
+    force keeps running, and its page says what was found.
+  - Style is not said, nor what Python runs without trouble (a dict that holds values of several kinds). `# type: ignore` and
+    `# mypy:` in the code do nothing.
+  - A check has 20 seconds, 1 GB and 64 KiB of code. Where it can't be made (it took longer, or mypy is not installed), Check
+    and the approver's page say so, and the block can still be proposed.
 - **What a step gives must be of the kind the input takes** (core contract 1.134; one table, `nova/kinds.py`, for a
   block's inputs and an action's parameters). It is checked when the workflow is proposed: `"n": "{{record.title}}"` for a
   number is refused, naming the step, the input and what the value is.

@@ -12,7 +12,7 @@ git clone https://github.com/openteams-ai/nova.git
 cd nova
 python3 -m venv .venv
 . .venv/bin/activate
-pip install -e .            # Nova is the standard library, pymongo and pypdf
+pip install -e .            # Nova is the standard library, pymongo, pypdf and mypy
 ```
 
 That puts the `nova` command on your path. `python -m nova.cli` is the same command.

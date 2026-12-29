@@ -1029,8 +1029,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         try:
             source = str(self.body_json(req).get("source", ""))
             wfmod.no_comments(source)
-            blockmod.parse(source, self.hub.pack)
-            return {"ok": True, "problems": []}
+            found = blockmod.types(blockmod.parse(source, self.hub.pack))
+            return {"ok": not found.problems, "problems": found.said, "note": found.unchecked}
         except wfmod.DefinitionError as exc:
             return {"ok": False, "problems": exc.problems}
 
@@ -6244,7 +6244,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         io = (f'<div class="section"><h2>Inputs</h2>{self._fields_table(blk.inputs)}</div>'
               f'<div class="section"><h2>Outputs</h2>{self._fields_table(blk.outputs) if blk.outputs else "<p class=muted>The outputs of the skill " + e(blk.extends or "") + ".</p>"}</div>')
         if blk.runtime == "python":
-            what = f'<h2>Code</h2><pre class="code">{e(blk.code.strip())}</pre><p class="muted">SHA-256 {e(blk.code_sha256)}</p>'
+            what = (f'<h2>Code</h2><pre class="code">{e(blk.code.strip())}</pre><p class="muted">SHA-256 {e(blk.code_sha256)}</p>'
+                    f'{self._found_in(blk)}')
         elif blk.runtime == "prompt":
             what = f'<h2>Prompt given to the agent</h2><pre class="wrap">{e(blk.prompt)}</pre>'
         else:
@@ -6252,6 +6253,17 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
             what = (f'<h2>Engine call</h2><p>Runs <code>{e(blk.target)}</code> on <b>{e(blk.engine)}</b>, which receives '
                     f'the inputs above{taken} and nothing else from the run.</p>')
         return f'{io}<div class="section">{what}</div>'
+
+    @staticmethod
+    def _found_in(blk) -> str:
+        """What the type checker says of a Python block's code, on its page. One in force runs as it is, whatever is said here."""
+        found = blockmod.types(blk)
+        if found.unchecked:
+            return f'<p class="muted">{e(found.unchecked)}</p>'
+        if not found.problems:
+            return '<p class="muted">The types in the code hold.</p>'
+        return ('<div class="warn" role="status"><p>The checker found this in the code. A version in force keeps running; the next one '
+                "can't be approved with it.</p><ul>" + "".join(f"<li>Line {n}: {e(said)}</li>" for n, said in found.problems) + "</ul></div>")
 
     def _fields_table(self, fields) -> str:
         if not fields:

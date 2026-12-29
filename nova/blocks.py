@@ -22,7 +22,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 
-from . import protocols, remarks
+from . import protocols, remarks, typecheck
 from .fields import check_spec, normalize
 from .sandbox import check_code
 from .workflows import DefinitionError, TEMPLATE
@@ -147,6 +147,12 @@ def parse(source: str, catalog=None) -> Block:
     if problems:
         raise DefinitionError(problems)
     return b
+
+
+def types(b: Block) -> typecheck.Found:
+    """What is wrong with the types in a Python block's code (``nova/typecheck.py``: it is read, never run). It holds up a new
+    version, and never one in force."""
+    return typecheck.check(b.code, b.inputs, b.outputs) if b.runtime == "python" else typecheck.Found()
 
 
 def render_prompt(block: Block, inputs: dict, literal: set[str]) -> str:

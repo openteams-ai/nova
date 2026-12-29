@@ -1,5 +1,5 @@
 # The programs Nova's image is built from, pinned by pixi.lock (docs/plans/nova-in-tapas.md, Phases 1D and 3D).
-# Nova's runtime is Python, pymongo and pypdf (pyproject.toml). mongod, SearXNG and rclone ship in the image beside it
+# Nova's runtime is Python, pymongo, pypdf and mypy (pyproject.toml). mongod, SearXNG and rclone ship in the image beside it
 # and are not part of its runtime (AGENTS.md). Change a pin here, then `pixi lock` and commit pixi.lock.
 
 [workspace]
@@ -12,6 +12,7 @@ platforms = ["linux-64"]
 python = "3.12.*"          # pyproject.toml: requires-python >=3.12
 pymongo = ">=4.10,<5"      # pyproject.toml
 pypdf = ">=7.2,<8"         # pyproject.toml
+mypy = "==2.5.0"           # pyproject.toml: the types in a block's code (nova/typecheck.py)
 h5py = ">=3.12,<4"         # pyproject.toml's hdf5 extra: a seed as one HDF5 file (nova/seed_h5.py)
 mongodb = "7.0.*"          # mongod, a one-member replica set in the pod; the version Nova's tests and chart run
 rclone = "*"               # sends backups to a bucket (Phase 4E); the lock pins the version

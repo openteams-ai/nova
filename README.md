@@ -37,7 +37,7 @@ You need Python 3.12 or later, and a MongoDB replica set to keep the data in. On
 ```sh
 git clone https://github.com/openteams-ai/nova.git && cd nova
 python3 -m venv .venv && . .venv/bin/activate
-pip install -e .                                # Nova is the standard library, pymongo and pypdf
+pip install -e .                                # Nova is the standard library, pymongo, pypdf and mypy
 
 docker run -d --name nova-mongo -p 127.0.0.1:27017:27017 mongo:7.0 --replSet rs0 --bind_ip_all
 docker exec nova-mongo mongosh --quiet --eval \

@@ -9,7 +9,8 @@ description = "A governed operations platform for professional organizations, wh
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.12"
-dependencies = ["pymongo>=4.10,<5", "pypdf>=7.2,<8"]
+dependencies = ["pymongo>=4.10,<5", "pypdf>=7.2,<8",
+                "mypy==2.5.0"]   # reads the types in a block's code (nova/typecheck.py, which knows this version's words)
 
 [project.optional-dependencies]
 hdf5 = ["h5py>=3.12"]          # `nova seed save --hdf5` and loading such a file (nova/seed_h5.py); in the image
