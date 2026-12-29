@@ -454,6 +454,13 @@ def test_a_part_of_a_text_put_in_place_of_another(empty):
          put(replacement=""), put(input="$gone"), put(input="$none"), put(find="$none"), put(replacement="$gone"))
 
 
+def test_the_first_few_of_each_group(empty):
+    """In the order they come in; one with no such value has null there."""
+    docs = [{"_id": i, "p": "ab"[i % 2], **({"v": 9 - i} if i % 3 else {})} for i in range(9)]
+    ask = lambda n, of: lambda db: list(db.t.aggregate([{"$sort": {"_id": -1}}, {"$group": {"_id": "$p", "r": {"$firstN": {"input": of, "n": n}}}}, {"$sort": {"_id": 1}}]))   # noqa: E731
+    tell(empty, lambda db: len(db.t.insert_many(docs).inserted_ids), ask(1, "$v"), ask(3, "$v"), ask(50, "$v"), ask(3, {"at": "$_id", "v": "$v"}))
+
+
 def test_what_only_some_documents_have_is_kept_aside_and_put_back(empty):
     """As a view shows a record's revision in force with the place it is in today."""
     docs = [{"_id": 1, "d": {"t": "new", "by": "x", "up": "y"}}, {"_id": 2, "d": {"t": "b", "up": "z"}}, {"_id": 3, "d": {"t": "c", "by": "w"}}, {"_id": 4, "d": {}},

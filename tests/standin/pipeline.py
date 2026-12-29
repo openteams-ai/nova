@@ -425,6 +425,9 @@ def _group(x, rows_of):
         ((what, e),) = acc.items()
         if what == "$count":
             what, e = "$sum", 1
+        if what == "$firstN" and type(e) is dict and set(e) == {"input", "n"} and type(e["n"]) is int and e["n"] > 0:   # (a value that is not there is null)
+            outs.append((k, expression(e["input"]), lambda vs, n=e["n"]: [None if v is MISSING else v for v in vs[:n]]))
+            continue
         if what not in _GATHERS:
             raise NotInStandin(f"the accumulator {what}")
         gather = _GATHERS[what]
