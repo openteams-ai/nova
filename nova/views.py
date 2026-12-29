@@ -1625,11 +1625,12 @@ def kinds_base(hub, rtype: str) -> str:
 
 def walks(hub, ref: str | None, wid: str, tid: str) -> bool:
     """Whether the workflow ``wid`` is the one that the record ``ref``, of the type ``tid`` or one under it, follows: the work on where the
-    record stands, whichever workflow its space gave it, and not other work about it."""
+    record stands, whichever workflow its space gave it, and not other work about it. Never one a pattern package holds: it is not among
+    the records in use."""
     kind, _, rid = (ref or "").partition("/")
     rt = hub.record_type(kind)
     rec = hub.records.read(kind, rid) if rt is not None and hub.is_a(kind, tid) else None
-    return rec is not None and (hub.type_for(rt, rec).workflow or {}).get("id") == wid
+    return rec is not None and (hub.type_for(rt, rec).workflow or {}).get("id") == wid and bool(hub.without_patterns([rec]))
 
 
 def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None) -> tuple[list[dict], str | None]:
