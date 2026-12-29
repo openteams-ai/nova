@@ -2765,7 +2765,7 @@ def dots(row: str) -> list[str]:
 
 
 def lozenges(page: str) -> list[str]:
-    return re.findall(r'<span class="loz[^"]*">([^<]*)</span>', page[page.index("<main"):] if "<main" in page else page)   # not the navigator's
+    return re.findall(r'<span class="loz[^"]*">([^<]*)</span>', page[page.index("<main"):] if "<main" in page else page)   # not the left panel's
 
 
 def status_of_work(web, h, who, ref):
@@ -2908,7 +2908,7 @@ def test_a_released_batch_and_a_released_submission_offer_no_move_their_kind_nev
     released_for_the_agency(firm, prop)
     for ref, who in ((batch, "priya"), (prop, "ethan"), (prop, "priya")):
         assert read(firm, ref)["status"] == "released"
-        page = re.sub(r' data-refuses="[^"]*"', "", call(web, "GET", f"/records/{ref}", token(firm, who))[1])   # (the navigator's drag data)
+        page = re.sub(r' data-refuses="[^"]*"', "", call(web, "GET", f"/records/{ref}", token(firm, who))[1])   # (the left panel's drag data)
         assert "Revise" not in page and "Propose superseding" not in page and "superseding" not in page, (ref, who)
         assert "is not edited. It is kept as it is." in page, (ref, who)
         rt = firm.record_type(ref.split("/")[0])
