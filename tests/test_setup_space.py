@@ -173,7 +173,7 @@ def test_a_kind_nova_keeps_in_it_may_be_changed_by_the_organization(ruled):
 
 def test_nothing_the_organization_automates_runs_on_what_it_holds(ruled):
     hub, una = ruled, M(ruled, "una")
-    assert "HouseRule" in hub.setup_types()
+    assert "HouseRule" in hub.types_ruled_by_setup()
     for t in ("HouseRule", SETUP_TYPE, "TypeDefinition"):
         refused(lambda: hub.check_workflow(flow(record=t)), "record: no workflow is about definitions")   # noqa: B023
         refused(lambda: hub.check_workflow(flow(trigger={"event": f"record.updated:{t}"})), "trigger.event")   # noqa: B023
@@ -240,7 +240,7 @@ def _spec(hub, name="Loans", who="mel") -> str:
 def test_a_specification_is_in_it_without_anyone_saying_so(yard):  # noqa: F811
     hub, _ = yard
     ref = _spec(hub)
-    assert {ref, f"{RECORDS}/{STANDARD}"} <= set(hub.owned_directly(SETUP_REF)) and set(KINDS) <= set(hub.setup_types())
+    assert {ref, f"{RECORDS}/{STANDARD}"} <= set(hub.owned_directly(SETUP_REF)) and set(KINDS) <= set(hub.types_ruled_by_setup())
     assert KEPT_IN not in [f["name"] for f in mcp.editable(hub.record_type(RECORDS))]
     app = App(hub, dev=True)
     text = lambda path: app.handle("GET", path, {"cookie": "nova_as=una", "sec-fetch-site": "same-origin"}, b"")[2].decode()   # noqa: E731

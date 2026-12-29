@@ -304,6 +304,8 @@ CORE_CONTRACT = "1.252"  # 1.1: a decimal field (exact text) and a table field (
 # 1.244: one person, at first the first owner, may hold the organization's key (#753, ``nova/org_key.py``): while they are signed in on a page themselves ``Hub.can``, and what ends there, is yes for them whatever a list of groups says, and never for a chat,
 #        a token, an own action, an automation or an agent. ``Hub.is_listed`` is what the lists alone say: who is told, counted or shown as being on one is asked there. What was done with the key has ``with_key: true`` in its event's data; ``Hub.key_holder()`` is who has it.
 #        An organization that is there already has no holder until ``nova owners key --give <member id>``; a seed carries none.
+# 1.245: whether a record is found in Setup and whether it goes by the rules of what is defined there are two questions (#753): ``Hub.found_in_setup`` and ``Hub.types_found_in_setup``, and
+#        ``Hub.ruled_by_setup`` and ``Hub.types_ruled_by_setup``, in place of ``Hub.in_setup`` and ``Hub.setup_types``, which said both.
 # 1.252: a module may ask for outside servers and a web search (#753): ``[module] internet`` (``mcp``, entries as the overlay's with ``about`` and no ``agents``, and ``search``, what it is for in words). Installing it approves none:
 #        each stands on Settings > Where data goes until the organization approves it by a proposal (or with the first agent that is given it), and approval ends when a version of the module asks for another address. An overlay's ``internet`` stands.
 #        A step may name a server that is only asked for: until it is approved the step has no such tool.

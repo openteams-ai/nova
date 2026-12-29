@@ -71,7 +71,7 @@ class RecordHead:
             return [("/team", "Team", "", False)]
         if ref == SETUP_REF:
             return [(f"/records/{rt.id}", rt.plural, "", False)]
-        if (of := hub.definition_of(ref)) or hub.in_setup(ref):
+        if (of := hub.definition_of(ref)) or hub.found_in_setup(ref):
             home = [(f"/records/{SETUP_REF}", "Setup", "", False)] if hub.setup_type() is not None else []
             key = None if of else hub.key_of(ref)
             return [*home, (f"/records/{rt.id}" if home or not of else self._page_of(of[0], "").rstrip("/"), rt.plural, "", False),

@@ -1399,9 +1399,9 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
         return any(path == p or path.startswith(p + "/") for p in self.ADMIN_PREFIXES)
 
     def _in_setup(self, path: str) -> bool:
-        """Whether a page is of Setup or of what is kept in it: a settings page, for how the organization works is not among its work."""
+        """Whether a page is of Setup or of what is found in it: a settings page, for how the organization works is not among its work."""
         m = re.match(r"/records/([A-Za-z][A-Za-z0-9_]*)(?:/|$)", path)
-        return bool(m) and self.hub.in_setup(f"{m.group(1)}/")
+        return bool(m) and (self.hub.ruled_by_setup(f"{m.group(1)}/") or self.hub.found_in_setup(f"{m.group(1)}/"))
 
     def _mark(self) -> str:
         """The organization's mark, top left: its logo when a policy owner has set one, else its short code."""
@@ -1809,7 +1809,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
         hub, pack = self.hub, self.hub.pack
         if pack is None or pack.requires_by or pack.type_sources or pack.workflow_sources:
             return True
-        novas = [GROUP_TYPE, MEMBER_TYPE, *hub.setup_types(), *hub.definition_types()]
+        novas = [GROUP_TYPE, MEMBER_TYPE, *hub.types_not_automated()]
         return bool(hub.db.records.find({"type": {"$nin": novas}, "data.meta.deleted": None}, fields=["_id"], limit=1) or hub.db.runs.count({}))
 
     def _sidebar(self, req, me) -> str:
@@ -2885,7 +2885,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
         hub = self.hub
         if not self._sets_up(me) or hub.pack is None or hub.pack.requires_by:
             return ""
-        spaces = [t for t in hub.space_types() if t not in hub.setup_types()]
+        spaces = hub.space_types()
         steps = []
         if not self._modules_added():
             steps.append('<li><a href="/modules">Add a module</a>: what the organization works with, such as tasks or documents.</li>')
@@ -2905,7 +2905,7 @@ class App(SetupMake, PolicyPages, AccessPages, PeoplePages, AssigneePages, Repor
         hub = self.hub
         if not self._sets_up(me) or not self._has_own():   # (while it is Setup alone, Setup says what to do next)
             return ""
-        novas = "|".join([GROUP_TYPE, MEMBER_TYPE, *hub.setup_types()])   # setting it up is not using it, nor is what Nova itself made there
+        novas = "|".join([GROUP_TYPE, MEMBER_TYPE, *hub.types_ruled_by_setup()])   # setting it up is not using it, nor is what Nova itself made there
         if (len([m for m in hub.members("person") if m["status"] == "active"]) > 1 or hub.db.runs.count({})
                 or hub.db.events.count({"action": "record.created", "actor": {"$ne": "hub"}, "subject": {"$not": {"$regex": f"^({novas})/"}}})):
             return ""

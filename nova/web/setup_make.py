@@ -34,7 +34,7 @@ class SetupMake:
         hub = self.hub
         if not me or me["kind"] != "person" or hub.setup_type() is None or not self._may_read(me, SETUP_TYPE):
             return []
-        kept, kinds = hub.setup_types(), hub.definition_types()
+        kept, kinds = hub.types_ruled_by_setup(), hub.definition_types()
         by_hand = [t for t in hub.space_types() if t not in kept] + sorted((t for t in kept if t not in kinds), key=lambda t: (kept[t].order, t))
         out = [{"name": self._lower(rt.label), "href": f"/records/{t}/new", "of": t, "summary": rt.summary, "page": False}
                for t in by_hand if self._may_create(me, t) and (rt := hub.record_type(t))]

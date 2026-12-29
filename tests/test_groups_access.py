@@ -567,8 +567,8 @@ def test_every_members_access_on_the_workshop_is_what_it_was_before_groups(hub):
     # what there was not before, and every active person may read and nobody writes by hand: the group records, and Setup (#623) with a
     # record of each definition (a specification is kept there too, and anyone may write one: the next test)
     kept = {k for k, kind in specifications.KINDS.items() if kind.kept}   # (who may do what, #682: a policy owner's, read by whoever manages members too)
-    own = {t for t, rt in hub.setup_types().items() if rt.data_class not in LATER} - kept
-    assert {"Setup", "TypeDefinition", "WorkflowDefinition"} <= own and set(hub.setup_types()) - own == set(specifications.KINDS)
+    own = {t for t, rt in hub.types_ruled_by_setup().items() if rt.data_class not in LATER} - kept
+    assert {"Setup", "TypeDefinition", "WorkflowDefinition"} <= own and set(hub.types_ruled_by_setup()) - own == set(specifications.KINDS)
     for m in hub.members():
         owns = hub.is_policy_owner(m)
         for t in kept:

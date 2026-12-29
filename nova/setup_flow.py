@@ -458,7 +458,7 @@ class SetupFlowMixin:
     def specification_types(self) -> list[str]:
         """The types of what Setup holds whose records people write themselves and that go by its workflow."""
         ours = self.definition_types()
-        return [t for t, rt in self.setup_types().items() if rt.lifecycle and t not in ours]
+        return [t for t, rt in self.types_ruled_by_setup().items() if rt.lifecycle and t not in ours]
 
     def _setup_sends(self, actor: dict, kind: str, did: str, comment: str, begun: bool = False) -> None:
         """Refuse, in words, whoever may not send a change of the definition on from its draft, nor (unless it is ``begun``) begin one."""
@@ -592,7 +592,7 @@ class SetupFlowMixin:
             elif more := [k for k in x if k != "gate"]:
                 out.append(f"gate {x['gate']}: it has no setting {', '.join(more)}")
             else:
-                for rt in (rt for t, rt in self.setup_types().items() if rt.lifecycle):
+                for rt in (rt for t, rt in self.types_ruled_by_setup().items() if rt.lifecycle):
                     if not any(self.is_a(rt.id, t) for t in g.types):
                         out.append(f"gate {x['gate']}: it is for {', '.join(g.types)}, and everything in Setup goes by this workflow")
                         break

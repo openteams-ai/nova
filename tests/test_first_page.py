@@ -76,7 +76,7 @@ def test_board_work_and_records_come_with_the_first_record(start):
     with hub.db:
         hub._create_member({"id": "installer", "kind": "installer"}, {"id": "sam", "kind": "person", "name": "Sam Second", "roles": []})
     assert _part(_open(app, "/", "sam")[2], "aside") == ["Work", "Your work", "Spaces", "Setup"]   # who sets nothing up starts at their work
-    (space,) = [t for t in hub.space_types() if t not in hub.setup_types()]
+    (space,) = [t for t in hub.space_types() if t not in hub.types_ruled_by_setup()]
     hub.records.create(space, {"name": "North field"})
     code, _h, page = _open(app, "/", "olivia-owner")
     assert code == 200 and _part(page, "aside")[:4] == ["Work", "Your work", "Board", "All work"] and "All records" in _part(page, "aside")

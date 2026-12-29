@@ -4,13 +4,19 @@ Nova makes it with the organization, and it is always there: one record (``SETUP
 ``SetupSpace`` base. It holds a record of each definition the organization runs by (``nova/definition_records.py``); every other space only
 points at what it uses.
 
-What holds for everything kept in it (:meth:`SetupSpaceMixin.setup_types`), whatever it is:
+There are two questions, and each has a name of its own:
+
+* **Is it found there?** (:meth:`SetupSpaceMixin.types_found_in_setup`, :meth:`SetupSpaceMixin.found_in_setup`): its page stands in Setup, under the
+  list of its kind. It says nothing of who may do what.
+* **Does it go by Setup's rules?** (:meth:`SetupSpaceMixin.types_ruled_by_setup`, :meth:`SetupSpaceMixin.ruled_by_setup`): only the definitions do.
+
+What holds for everything that goes by Setup's rules, whatever it is:
 
 * Nothing the organization automates has to do with it: no workflow, schedule, own action or import is about one, and a step of a workflow
   in another space that reaches for one is refused. Otherwise an automation could change the rules it runs by. Nova's own steps, which
   nobody edits, are not among these: they write past the checks that ask (``definition_records``).
 * Nobody makes, renames, hides, empties or deletes the space, by hand, by import or in the chat.
-* Only a type Nova put there is kept in it. A kind of definition that is a record itself says ``"owner": ["Setup"]`` in the text Nova installs
+* Only a type Nova put there goes by them. A kind of definition that is a record itself says ``"owner": ["Setup"]`` in the text Nova installs
   it with (:data:`KEPT`), and all of this holds for it with no change here, as for the specifications (``nova/specifications.py``); no type of the
   organization's or a module's own says so.
 
@@ -42,7 +48,7 @@ def setup_type_source(key: str) -> str:
     })
 
 
-# what the text of a type says whose records are kept in Setup: they are there without anyone choosing it (``OwnersMixin.owner_follows_parent``)
+# what the text of a type says whose records go by Setup's rules: they are there without anyone choosing it (``OwnersMixin.owner_follows_parent``)
 KEPT = {"owner": [SETUP_TYPE]}
 KEPT_FIELD = {"name": schema.OWNER_FIELD, "label": "Kept in", "show": False}
 
@@ -52,7 +58,8 @@ def is_setup_type(rt) -> bool:
 
 
 def kept_in(rt, tid: str) -> bool:
-    """Whether a type's records may be kept in one of the type ``tid``."""
+    """Whether a type's own text says that its records may be kept in one of the type ``tid``. Of Setup: whether they go by its rules, for only a
+    definition's says so (``SetupSpaceMixin.types_ruled_by_setup``)."""
     return rt is not None and tid in ((rt.owner or {}).get("target") or [])
 
 
@@ -62,16 +69,35 @@ class SetupSpaceMixin:
         rt = self.record_type(SETUP_TYPE) if getattr(self, "pack", None) else None
         return rt if is_setup_type(rt) else None
 
-    def setup_types(self) -> dict[str, schema.RecordType]:
-        """The type of the space, and those of what is kept in it."""
+    # ---- does it go by Setup's rules?
+    def types_ruled_by_setup(self) -> dict[str, schema.RecordType]:
+        """The type of the space, and those that go by its rules: the definitions'."""
         if self.setup_type() is None:
             return {}
-        return dict(self._worked_out(("setup types",), lambda: {
+        return dict(self._worked_out(("ruled by setup",), lambda: {
             t: rt for t, rt in self.record_types().items() if t == SETUP_TYPE or kept_in(rt, SETUP_TYPE)}))
+
+    def ruled_by_setup(self, ref: str | None) -> bool:
+        """Whether a record is the space, or a definition, which goes by its rules (also in an organization that has no such space)."""
+        return (ref or "").partition("/")[0] in self.types_not_automated()
+
+    def types_not_automated(self) -> set[str]:
+        """The types nothing the organization automates is about."""
+        return {*self.types_ruled_by_setup(), *self.definition_types()}
+
+    # ---- is it found there?
+    def types_found_in_setup(self) -> dict[str, schema.RecordType]:
+        """The types of what is found in the space, beside its own: the definitions'. Whether somebody may read a record of one is asked of that
+        type, as anywhere."""
+        return {t: rt for t, rt in self.types_ruled_by_setup().items() if t != SETUP_TYPE}
+
+    def found_in_setup(self, ref: str | None) -> bool:
+        """Whether a record is one that is found in the space."""
+        return (ref or "").partition("/")[0] in self.types_found_in_setup()
 
     def setup_counts(self, member: dict) -> list[tuple[schema.RecordType, dict[str, int]]]:
         """What Setup holds, for the member: each type they may read, with how many of its records are in each state. One read for all."""
-        types = [rt for t, rt in self.setup_types().items() if t != SETUP_TYPE and rt.lifecycle and not rt.abstract and self.may_read(member, t)]
+        types = [rt for t, rt in self.types_ruled_by_setup().items() if t != SETUP_TYPE and rt.lifecycle and not rt.abstract and self.may_read(member, t)]
         types.sort(key=lambda rt: rt.plural.lower())
         found: dict[str, dict[str, int]] = {rt.id: {} for rt in types}
         for f in {rt.lifecycle["field"] for rt in types}:
@@ -80,15 +106,6 @@ class SetupSpaceMixin:
             for row in self.db.records.aggregate([{"$match": here}, {"$group": {"_id": {"t": "$type", "s": f"$data.{f}"}, "n": {"$sum": 1}}}]):
                 found[row["_id"]["t"]][row["_id"].get("s") or ""] = row["n"]
         return [(rt, found[rt.id]) for rt in types]
-
-    def in_setup(self, ref: str | None) -> bool:
-        """Whether a record is the space, or kept in it."""
-        tid = (ref or "").partition("/")[0]
-        return bool(tid) and (tid in self.setup_types() or tid in self.definition_types())
-
-    def types_not_automated(self) -> set[str]:
-        """The types nothing the organization automates is about."""
-        return {*self.setup_types(), *self.definition_types()}
 
     # ------------------------------------------------------------------ made once, and there from then on
     def _setup_space_ready(self, actor: dict) -> None:
