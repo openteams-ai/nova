@@ -95,7 +95,7 @@ def test_the_keyboard_opens_reads_and_folds_it_as_a_tree(hub, y):
         d.key("ArrowLeft")
         assert not is_open(d, y["Harbour project"])
         kept(d)
-    assert hub.panel_kept(M(hub, "una")) == {"open": [], "shut": [y["Harbour project"]]}
+    assert hub.panel_kept(M(hub, "una")) == {"open": [], "shut": [y["Harbour project"]], "pins": []}
 
 
 def test_what_could_not_be_read_is_said_and_may_be_asked_again(hub, y):

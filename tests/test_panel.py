@@ -192,6 +192,26 @@ def test_a_page_asks_the_database_as_often_however_much_there_is(hub, y, monkeyp
     assert _asked(hub, "una", path, whole) == few
 
 
+def test_a_page_asks_the_database_as_often_however_much_is_pinned(hub, y, monkeypatch):
+    monkeypatch.setattr("nova.restrictions._TTL", 3600.0)
+    una, places = M(hub, "una"), [py.space(hub, f"Dock {n}") for n in range(12)]
+    own, everyone = ([f"{at}#view:{py.view(hub, f'{name} {n}', p)}" for n, (at, p) in enumerate(of)] for name, of in (
+        ("Tides", [(p, p) for p in places[:4]]), ("Yard", [(SETUP_REF, None)] * 5)))
+    tabs = [f"{p}#view:base-space-board-{p.partition('/')[2]}" for p in places[4:8]]
+    for p in places:   # and each limited to somebody, which is asked of each
+        private(hub, p, people=["una"])
+    few, more = [*places[8:10], *own[:2], *tabs[:2], *everyone[:2]], [*places[10:], *own[2:], *tabs[2:], *everyone[2:]]
+    for pin in few:
+        hub.panel_pin(una, pin)
+    _asked(hub, "una", "/")
+    once = _asked(hub, "una", "/")
+    for pin in more:
+        hub.panel_pin(una, pin)
+    assert len(hub.panel(una).pins) == len(few) + len(more) == 17
+    _asked(hub, "una", "/")
+    assert _asked(hub, "una", "/") == once
+
+
 # ------------------------------------------------------------------------------------------------ who sees what
 def test_a_space_somebody_is_kept_out_of_is_not_there_for_them(hub, y):
     before = listed(hub, "bo")
@@ -321,7 +341,7 @@ def test_reading_a_page_keeps_nothing_and_opening_a_line_does(hub, y):
     assert hub.db.panels.get("una") is None
     code, said = ask(hub, "una", "/api/panel", "POST", json.dumps({"open": [y["Harbour project"]], "shut": [y["Office manual"]]}).encode())
     assert code == 200, said
-    assert hub.panel_kept(M(hub, "una")) == {"open": [y["Harbour project"]], "shut": [y["Office manual"]]}
+    assert hub.panel_kept(M(hub, "una")) == {"open": [y["Harbour project"]], "shut": [y["Office manual"]], "pins": []}
     assert ask(hub, "una", "/api/panel", "POST", b'{"open": "all"}')[0] == 422
 
 

@@ -41,8 +41,8 @@ def task(hub, title: str, place: str, who: str = "una") -> str:
     return ref(hub.create_record(M(hub, who), "Task", {"title": title, "owned_by": at(place)}))
 
 
-def view(hub, title: str, space: str, who: str = "una") -> str:
-    """A view of a space, by its id: the tasks there."""
+def view(hub, title: str, space: str | None, who: str = "una") -> str:
+    """A view of a space, or, of None, of the whole organization, by its id: the tasks there."""
     vid = title.lower().replace(" ", "-")
     doc = {"id": vid, "title": title, "widget": [{"kind": "table", "title": title, "type": "Task", "columns": ["title"]}]}
     hub.save_view(M(hub, who), json.dumps(doc), space=space)

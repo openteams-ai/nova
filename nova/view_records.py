@@ -293,12 +293,17 @@ class ViewRecordsMixin:
         aren't on. None where they may not open the space."""
         return self.views_of_spaces(member, [space]).get(space, [])
 
-    def views_of_spaces(self, member: dict, spaces) -> dict[str, list[viewmod.View]]:
+    def views_of_spaces(self, member: dict, spaces, some: dict[str, set[str]] | None = None) -> dict[str, list[viewmod.View]]:
         """:meth:`views_of_space` of several spaces at once, by the space, their views read in one query: what the left panel asks. A space the member may
-        not open is not among them."""
-        spaces = [s for s in dict.fromkeys(spaces) if self._may_open_space(member, s)] if self.view_type() else []
+        not open is not among them. ``some``: further spaces, of each of which only the views with these ids are asked for."""
+        spaces = list(dict.fromkeys(spaces))
+        some = {s: ids for s, ids in (some or {}).items() if s not in spaces}
+        self.db.records.prefetch([*spaces, *some])
+        spaces, whole = [s for s in (*spaces, *some) if self._may_open_space(member, s)] if self.view_type() else [], frozenset(spaces)
         found: dict[str, list[viewmod.View]] = {s: [] for s in spaces}
-        for r in self.db.records.find({"view_in": {"$in": spaces}, "data.meta.deleted": None}, fields=["data", "view_in"]) if spaces else ():
+        asked = {"$or": [{"view_in": {"$in": [s for s in spaces if s in whole]}},
+                         *({"_id": {"$in": sorted(map(self.view_ref, some[s]))}, "view_in": s} for s in spaces if s in some)]}
+        for r in self.db.records.find({**asked, "data.meta.deleted": None}, fields=["data", "view_in"]) if spaces else ():
             if (rec := self._view_in_force(r["data"])) and not viewmod.shows_nothing(self, member, v := self._def_of_row("view", self._view_row_of(rec))):
                 found[r["view_in"]].append(v)
         open_to = {v.id for v in self.views_open_to(member, [v for vs in found.values() for v in vs])}
@@ -306,9 +311,16 @@ class ViewRecordsMixin:
             vs.sort(key=lambda v: (v.tab is None, v.tab or 0, v.title.casefold(), v.id))
             own = {v.id: v for v in vs}
             kept = {*own} - open_to   # (one in the place of the first three is kept too: nothing stands in for it)
-            first = [own.pop(v.id, v) for v in defaults.space_views(self, space)]
+            first = [own.pop(v.id, v) for v in defaults.space_views(self, space) if space not in some or v.id in some[space]]
             found[space] = [v for v in (*first, *own.values()) if v.id not in kept and not viewmod.shows_nothing(self, member, v)]
         return found
+
+    def views_of_everyone(self, member: dict, vids) -> dict[str, viewmod.View]:
+        """Those of the whole organization's views with these ids that the member may open and that show them something, by id: its own, read in one
+        query however many are asked for, and the ones Nova makes of the types."""
+        own, made = self._own_view_rows(), defaults.generate(self)
+        there = [self._def_of_row("view", own[vid]) if vid in own else made.get(vid) for vid in dict.fromkeys(vids)]
+        return {v.id: v for v in self.views_open_to(member, there) if not viewmod.shows_nothing(self, member, v)}
 
     def fields_gone(self, before: dict) -> dict[str, list[dict]]:
         """The fields each type had in ``before`` (record types as they were, by id) and has not now, by type; no type that lost none."""

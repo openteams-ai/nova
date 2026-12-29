@@ -197,8 +197,8 @@ SHAPES = {
     # the lessons a person finished (nova/learn.py), "" when they put the offer of one away: theirs alone, told to nobody and
     # not on the track
     "lessons_done": ('"member|lesson"', "member lesson at"),
-    # what each person has open in the left panel (nova/panel.py), theirs alone
-    "panels": ("the member's id", "open shut"),
+    # what each person has open in the left panel and pinned to its top (nova/panel.py), theirs alone
+    "panels": ("the member's id", "open shut pins"),
     "office_drafts": ("the file's id (signed, opaque)", "ref field origin base working name contentType modified "
                                                         "editors lock joined was refused updated_at in_force past saves save_result conflict words coedit left"),
     # a comment written inside an office file that Nova has sent on (by what edits files here, ``EDITING``): one
