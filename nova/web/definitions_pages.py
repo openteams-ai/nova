@@ -583,7 +583,9 @@ class DefinitionPages(DraftPages, SetupFlowPages):
             out.append(f"<p>{e(rt.summary)}</p>")
         if rt.extends:
             base = self.hub.record_types().get(rt.extends)
-            out.append(f'<p class="muted">It builds on <b>{e(base.label if base else rt.extends)}</b> and has all of its fields.</p>')
+            less = [f["label"] for f in base.fields if rt.field(f["name"]) is None] if base else []   # (a person's record has no owner)
+            out.append(f'<p class="muted">It builds on <b>{e(base.label if base else rt.extends)}</b> and has all of its fields'
+                       f'{" but " + e(" and ".join(less)) if less else ""}.</p>')
         for old, new in rt.instead_of.items():
             title = lambda wid: getattr(self.hub._active_workflow(wid), "title", None) or wid
             if self.hub.runs_instead(rt, old):

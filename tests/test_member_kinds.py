@@ -381,6 +381,11 @@ def test_the_change_of_all_of_them_asks_as_often_however_many_there_are(team, tr
     assert asked() <= few + 5 and team.records.read("Berth", team.db.records.find_one({"type": "Berth", "key": "BTH-9"})["id"])["keeper"] == {"reference": "Person/more-7"}
 
 
+def test_the_page_of_a_kind_says_what_it_has_none_of(team):
+    said = {t: re.search(r"It builds on <b>Member</b>([^<]*)<", page(team, "mel", f"/define/types/{t}")[2]).group(1) for t in KINDS}
+    assert said == {"Person": " and has all of its fields but Owner.", **dict.fromkeys(("Agent", "Service"), " and has all of its fields but Manager.")}
+
+
 def test_the_text_of_each_kind_is_read_by_the_layout_every_definition_has():
     top = schema.parse(people.member_type_source())
     for kind in KIND_TYPES:
