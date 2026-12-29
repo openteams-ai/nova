@@ -148,6 +148,36 @@ def look(hub, member: dict, rt, rec: dict, code: drawings.Code | None = None) ->
     return out
 
 
+def on_a_move(hub, member: dict, recs: list[dict], space: dict) -> list[str]:
+    """What going to ``space`` means for these pictures, in the question before the move (``nova/move_words.py``): what whoever may open one
+    there sees, what it draws from then on, and for whom its code runs. That is the approval's to say, not the place's: it is given for
+    the whole organization, so a move neither takes it away nor asks for it again."""
+    one, there = len(recs) == 1, hub.title(space)
+    asked = [r for r in recs if _asks_here(r)]
+    codes = {ref for r in recs if (ref := schema.ref_of(r.get("drawing"))) and drawings.may_open(hub, member, ref)}
+    waits = [ref for ref in codes if drawings.in_force(hub, member, ref) is None]
+    its = "its" if one else "their"
+    shown = [f"{its} title{'' if one else 's'}", *([f"the words that say what {'it' if one else 'they'} should show"] if any(r.get("about") for r in recs) else []),
+             *([f"the code that draws {'it' if one else 'them'}"] if codes else [])]
+    who = f"Whoever may open the picture “{hub.title(recs[0])}” in {there}" if one else f"{len(recs)} pictures go there. Whoever may open them in {there}"
+    out = [f"{who} sees {' and '.join(x for x in (', '.join(shown[:-1]), shown[-1]) if x)}."]
+    if asked:
+        out.append(f"{'It draws' if one else 'They draw' if len(asked) == len(recs) else 'Some of them draw'} what is kept in {there} from then on.")
+    if codes and len(waits) < len(codes):
+        out.append(f"{'The' if not waits else 'Some of the'} code is approved for the whole organization, so it runs there at once.")
+    if waits:
+        out.append(f"{'The' if len(waits) == len(codes) else 'The other'} code is not approved: until a policy owner approves it, only its writer has the drawing, "
+                   "and others see the data alone.")
+    return out
+
+
+def _asks_here(rec: dict) -> bool:
+    try:
+        return any(q.place == data_request.HERE for q in requests(rec))
+    except RequestError:
+        return False
+
+
 def lacking(asked: list[Request], chart: str, code, columns: dict[str, list]) -> list[str]:
     """What the data does not give the chart or the drawing, in words."""
     if code is not None:

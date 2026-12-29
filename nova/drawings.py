@@ -110,6 +110,10 @@ def _readable(hub, member: dict, ref: str) -> dict | None:
     return None if hub.deleted_mark(rec) else rec
 
 
+def may_open(hub, member: dict, ref: str) -> bool:
+    return _readable(hub, member, ref) is not None
+
+
 def _code(hub, ref: str, row: dict, signed: int | None = None) -> Code | None:
     """``signed``: the event that put it into force, none for a draft."""
     data = row["data"]
