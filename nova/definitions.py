@@ -25,7 +25,7 @@ from . import remarks
 
 SUFFIXES = (".json", ".toml")
 # the directories of a unit that hold definitions, and the unit's own file (pack, module, connector, base)
-DEFINITION_DIRS = ("types", "screens", "workflows", "skills", "blocks", "views", "prompts", "extends/types", "extends/views",
+DEFINITION_DIRS = ("types", "screens", "workflows", "skills", "blocks", "views", "prompts", "gates", "extends/types", "extends/views",
                    "extends/workflows")
 UNIT_STEMS = ("pack", "module", "connector", "base")
 

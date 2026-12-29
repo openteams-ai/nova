@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "gate.json",
+  "type": "object",
+  "properties": {
+    "about": {
+      "enum": [
+        "person",
+        "record"
+      ]
+    },
+    "code": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,47}$"
+    },
+    "message": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "must": {
+      "type": "string"
+    },
+    "settings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          },
+          "help": {},
+          "label": {},
+          "many": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "of": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "attachment",
+                "boolean",
+                "choice",
+                "date",
+                "datetime",
+                "decimal",
+                "json",
+                "list",
+                "markdown",
+                "member",
+                "number",
+                "object",
+                "reference",
+                "string",
+                "table",
+                "text"
+              ]
+            }
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "type": {
+            "enum": [
+              "field",
+              "group",
+              "work",
+              "state",
+              "value",
+              "choice",
+              "yes"
+            ]
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "summary": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "types": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "remark": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "$schema": {
+      "type": "string"
+    }
+  },
+  "title": "A Nova gate: what has to hold before a record takes a way out of a state",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "title",
+    "about",
+    "types",
+    "message"
+  ]
+}
