@@ -119,6 +119,14 @@ def test_what_is_wrong_names_none_until_it_is_told_to_somebody(lent):
     assert specifications.told(hub, problems, None) == list(dict.fromkeys(problems))
 
 
+def test_one_a_module_brings_is_used_while_a_specification_gives_it(lent, monkeypatch):
+    hub, _ = lent
+    monkeypatch.setattr(hub, "module_of", lambda kind, did: "kits")   # as if a module had brought the workflow
+    why = hub.leave_out_refusal([("workflow", POST)], "leave")
+    assert why == f"{POST} is still in use here: a workflow specification names it: change that first"
+    assert [("By post" in specifications.told(hub, [why], M(hub, who))[0]) for who in ("rana", "amara")] == [True, False]
+
+
 def test_two_that_read_the_same_are_two(opened):
     """A check that goes by what was wrong before (``Hub._fit_beside``) does not take one for the other."""
     hub, flows = opened

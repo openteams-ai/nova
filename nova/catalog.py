@@ -3259,6 +3259,8 @@ class CatalogMixin:
             users.append(("Nova keeps a record of it for each member", None))
         if kind == "workflow" and not in_flight:
             users += self._follow_notes(did, own=not by_module)
+        elif kind == "workflow":   # what follows it already goes on as it is; a space would still start new records on it
+            users += self._given_notes(did)
         for w in self.workflows():
             wf = w["workflow"]
             if wf.id == did and kind == "workflow":
@@ -3326,8 +3328,7 @@ class CatalogMixin:
                 where = ", ".join(sorted({self.record_type(t).label for t in self.workflow_scope_types(rt)
                                           if t != "*" and self.record_type(t)}))
                 out.append((f"the {rt.label} record type's scope ({where}) names it", f"/define/types/{rt.id}"))
-        out += [(specifications.reason(specifications.Of(by), " names it: change that first"), f"/records/{by}")
-                for by in dict.fromkeys(g["by"] for g in specifications.workflows_given(self) if g["workflow"] == wid)]
+        out += self._given_notes(wid)
         # a module's own change deals with its types' records, but for those of a type whose workflow a scope record chooses
         n = self.db.records.count({"workflow": wid, **({} if own else {"type": {"$in": [rt.id for rt in self.from_types()]}})})
         if n:
@@ -3337,6 +3338,11 @@ class CatalogMixin:
             out.append((f"{n} run{'s are' if n != 1 else ' is'} open on it: let {'them' if n != 1 else 'it'} finish first",
                         None))
         return out
+
+    def _given_notes(self, wid: str) -> list[tuple[str, str | None]]:
+        """The workflow specifications in force that give some type the workflow ``wid``, as ``_follow_notes`` says them."""
+        return [(specifications.reason(specifications.Of(by), " names it: change that first"), f"/records/{by}")
+                for by in dict.fromkeys(g["by"] for g in specifications.workflows_given(self) if g["workflow"] == wid)]
 
     def _retire_now(self, actor: dict, kind: str, did: str, reason: str = "", proposed_by: str | None = None,
                     in_flight: bool = False, by_module: bool = False, alone: dict | None = None, keep_start: bool = False) -> None:
