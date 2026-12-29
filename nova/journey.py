@@ -99,15 +99,16 @@ class JourneyMixin:
                      "for", "at", "done_at", "seconds", "since", "chose", "signed", "approved_by", "via_move",
                      "error", "thoughts", "retrievals", "going" (``{"state", "by", "since"}``, or None: below),
                      "frames" (an agent's step done with Frames: "name version" each)}
-                  | {"kind": "edit", "at", "by", "changed", "unread", "comment", "placed" (drags in a row: how many)}
+                  | {"kind": "edit", "at", "by", "changed", "unread", "comment", "placed" (drags in a row: how many), "retrievals"}
                   | {"kind": "relocated", "at", "by", "from", "to"} (moved to another place: no version)
                   | {"kind": "assigned", "at", "by", "from", "to"} (someone gave it to another person, by name: no version)
                   | {"kind": "reported", "at", "by", "from", "to"} (who asked for it was corrected: no version)
                   | {"kind": "deleted" or "restored", "at", "by", "why"} (put aside, or back: no version)
                   | {"kind": "signature", "at", "by", "meaning"}
                   | {"kind": "package", "at", "by", "package": {"ref", "name", "label"}, "move": {"label", "to", "to_label",
-                     "note": {"by", "text"}, "signed": {"meaning", "by"}}, "covers"} (a move of the package the record was in, or
-                    a signature over it: ``Hub.package_moves``. ``covers``: the signature names the record)
+                     "note": {"by", "text"}, "signed": {"meaning", "by"}}, "covers", "retrievals"} (a move of the package the record was in, or
+                    a signature over it: ``Hub.package_moves``. ``covers``: the signature names the record. ``retrievals``, here and on an edit:
+                    what the agent looked up whose answer to the package's work wrote this record, and no other the package holds)
                   | {"kind": "handover", "what": "passed" | "asked-again" | "claimed" | "released" | "switched-off" |
                      "reassigned" | "passed-on" | "late", "title", "at", "by", "note", "from", "to", "level"}
                     (who has the work: an agent passed it up to people, a person sent it back to the agent, took it, gave
@@ -680,7 +681,7 @@ class _Journey:
     # ------------------------------------------------------------------ lines
     def place_lines(self, stages: list[dict], bounds: list[dict]) -> None:
         last = stages[-1]
-        wrote = self.others.writers(self.changes)
+        self.wrote = self.others.writers(self.changes)
         for c in self.changes:
             if c["kind"] in ("created", "filed", "move"):
                 continue
@@ -699,7 +700,7 @@ class _Journey:
                 st["_lines"].append((c["seq"], {"kind": "signature", "at": c["at"], "by": self.who(c["actor"]),
                                                 "meaning": c["meaning"]}))
             else:
-                st["_lines"].append((c["seq"], {"kind": "edit", "at": c["at"], "by": self.who(wrote.get(c["seq"]) or c["actor"]),
+                st["_lines"].append((c["seq"], {"kind": "edit", "at": c["at"], "by": self.who(self.wrote.get(c["seq"], (None,))[0] or c["actor"]),
                                                 "changed": c.get("changed") or [], "unread": c["unread"],
                                                 "comment": c.get("comment"),
                                                 **({"placed": 1} if c.get("placed") else {})}))
@@ -732,11 +733,15 @@ class _Journey:
         """What the packages the record was below did meanwhile, in the stage the record was in then: a package's moves take
         what it holds with them, so they are part of its history (``Hub.package_moves``, nothing of a package the viewer may
         not open)."""
+        # what an agent looked up is told where what it wrote here is: on the package's move its answer made, else on the first change
+        looked = self.others.looked_up([act for _, act in self.wrote.values() if act], self.who)
         for m in self.hub.package_moves(self.viewer, self.ref):
             self.stage_at(stages, m["seq"])["_lines"].append((m["seq"], {
                 "kind": "package", "at": m["at"], "by": m["by"], "package": m["package"],
                 "move": {"label": m["label"], "to": m["to"], "to_label": m["to_label"], "note": m["note"], "signed": m["signed"]},
-                "covers": m["covers"]}))
+                "covers": m["covers"], "retrievals": looked.pop(m["seq"], [])}))
+        for seq, line in (x for st in stages for x in st["_lines"] if x[1]["kind"] == "edit"):
+            line["retrievals"] = looked.pop((self.wrote.get(seq, (None, None))[1] or {}).get("seq"), [])
 
     def work_line(self, stages, bounds, last, run, wf, step) -> None:
         sid = step.id

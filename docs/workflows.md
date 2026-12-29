@@ -849,6 +849,9 @@ managers", "Ask an analyst to call the client"):
   1: 5 documents in 3 folders."). In By stage that is on the first stage, in the list under Created. A field that work filled in is
   told as the change of whoever wrote it, the person or the agent whose answer set the step going (a decision writes no one's
   words). A reader who may not open what that work was on, or any record its sentence names, reads only that it was created.
+  Where an agent's answer to the package's work wrote the record, By stage has what the agent looked up for that answer, folded
+  under the package's move it made (under the change itself, when it made none), as a step of the record's own work has it below;
+  what it looked up for another document of the package is on that one only.
   **By stage** (one click away, `?tab=history&hv=stages`) is the record's whole journey, nested (`Hub.record_journey`, `nova/journey.py`). Across
   the top are the stages it has been in, in order: a stop its own workflow keeps is one, but another workflow's
   stop is where that run is, not the record (a record another workflow has filed elsewhere is still where it was),
