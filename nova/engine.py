@@ -1065,15 +1065,14 @@ def prov_members(engine, run, step, member):
 
 
 def prov_groups(engine, run, step, member):
-    """The organization's groups, each by its name (the value is the group's id)."""
-    from .store import ASC
+    """The organization's groups, each by its name (the value is the group's id). A request makes the list once: every record write asks
+    for its type."""
     hub = engine.hub
 
     def read():
         gone = hub.undefined_role_ids()
-        return [{"value": g["id"], "label": g["name"]} for g in hub.db.roles.find({}, sort=[("name", ASC)], fields=["id", "name"])
-                if g["id"] not in gone]
-    return hub._row_once(("groups provided",), read)   # a request reads them once: every record write asks for its type
+        return [{"value": g["id"], "label": g["name"]} for g in hub._group_rows() if g["id"] not in gone]
+    return hub._row_once(("groups provided",), read)
 
 
 def prov_kept_types(engine, run, step, member):

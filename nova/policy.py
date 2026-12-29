@@ -42,8 +42,12 @@ class PolicyMixin:
         """The roles and the data classes made under Settings (``made_by`` names who proposed them). Asked on every read of the
         types (a record write asks for them a hundred times), so a request reads the two tables once (``_row_once``) and a
         write to either one ends the keeping (``_definition_written``)."""
-        flt = {"made_by": {"$ne": None}}
-        return self._row_once(("made",), lambda: (self.db.roles.find(flt, sort="name"), self.db.data_classes.find(flt, sort="name")))
+        return self._row_once(("made",), lambda: ([r for r in self._group_rows() if r.get("made_by") is not None],
+                                                  self.db.data_classes.find({"made_by": {"$ne": None}}, sort="name")))
+
+    def _group_rows(self) -> list[dict]:
+        """Every group as it is kept, by name, read once a request: for those made under Settings and for the list a field offers."""
+        return self._row_once(("groups",), lambda: self.db.roles.find({}, sort="name"))
 
     def policy_changes(self, kind: str | None = None, key: str | None = None, status: str | None = None) -> list[dict]:
         flt: dict = {}

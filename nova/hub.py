@@ -4749,7 +4749,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             running = {p.id for p in self.pack.all_parts()}
             installed = set(self.installed_modules())
             return frozenset(
-                r["id"] for r in self.db.roles.find({}, fields=["id", "module", "made_by"])
+                r["id"] for r in self._group_rows()
                 if r["id"] not in offered and not r.get("made_by") and not (
                     (r.get("module") or "") in installed and (r.get("module") or "") not in running))
         return set(self._worked_out(("undefined roles",), work))
