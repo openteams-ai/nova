@@ -1188,7 +1188,7 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         about = None
         if a.get("about"):  # the record they are about, as the hub keeps it (a ref may name a type above its own)
             about = hub.resolve_ref(a["about"])
-            if not about or hub.reach(member).keeps_from(about):  # one out of their reach is answered as one not there
+            if not about or not views_access.may_open(hub, member, about):  # one they may not open is answered as one not there
                 raise NotFound(f"there is no {a['about']}")
         recs = hub.search_records(member, target, limit=None if a.get("state") else limit,
                                   text=(a.get("text") or None), subject=about, aside=bool(a.get("state")))

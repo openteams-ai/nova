@@ -2228,10 +2228,10 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
     # ------------------------------------------------------------------------------------------ your work
     def _about_state(self, me, item, reach=None):
         """``(record type, state)`` of the record a piece of work is about, when it has a lifecycle and ``me`` may read
-        it (work about a record out of their reach says nothing of it), else None."""
+        it (work about a record they may not open says nothing of it), else None."""
         ref = item.get("record")
         rt = self.hub.record_type(ref.partition("/")[0]) if ref else None
-        if rt is None or not rt.lifecycle or (reach or self.hub.reach(me)).keeps_from(ref):
+        if rt is None or not rt.lifecycle or not self.hub.may(me, "view", ref, reach=reach):
             return None
         rec = self.hub.records.read(*ref.split("/", 1))
         state = schema.first(rec, rt.lifecycle["path"]) if rec else None
@@ -5660,8 +5660,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
     REF_RE = re.compile(r"([A-Z][A-Za-z0-9]*)/([A-Za-z0-9][A-Za-z0-9_.-]*)")
 
     def _ref_html(self, me: dict, v: str, rec: dict | None = None, *, redacted: bool = False) -> str | None:
-        """A value that is a reference to a known record, as a link named the way the record is named: its title
-        when this member may read its type, else its type's label. ``None`` when it is not a reference. ``rec``: the
+        """A value that is a reference to a known record, as a link named the way the record is named, by its title; one of a type this
+        member may not read by its type's label, with no link. ``None`` when it is not a reference. ``rec``: the
         record, when the caller has read it (``redacted``: as this member may see it), so it is not read again."""
         m = self.REF_RE.fullmatch(v)
         if not m:
@@ -5674,14 +5674,15 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
             return None
         if self.reach_of(me).keeps_from(v):  # out of their reach: no link, not even its kind
             return '<span class="muted">a record you may not see</span>'
+        if self._record_closed(me, v):
+            return f'<span class="muted">{e(rt.label)} you may not open</span>'
         text = rt.label
-        if self._may_read(me, rtype):
-            try:
-                shown = rec if redacted and rec else self.hub.face_of(me, rec if rec else self.hub.records.read(rtype, rid))
-            except HubError:
-                shown = None
-            if shown:
-                text = self.hub.title(shown) or text
+        try:
+            shown = rec if redacted and rec else self.hub.face_of(me, rec if rec else self.hub.records.read(rtype, rid))
+        except HubError:
+            shown = None
+        if shown:
+            text = self.hub.title(shown) or text
         return f'<a href="{e(self.record_href(v))}">{e(text)}</a>'
 
     def _output_html(self, out: dict, me: dict, run: dict | None = None) -> str:

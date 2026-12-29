@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent / "nova"
 # What makes a function safe to read raw: it hands nothing to a member without one of these.
 GUARDS = {"redact", "redact_all", "face_of", "kept_from", "keeps_from", "reach", "kept_by_reach", "search_records",
           "read_record", "_seen", "_require_reach", "require_reach", "reachable", "within_reach", "_reach_arg",
-          "reach_filter", "reach_of"}  # _seen: a page's reading of a record for the member (redact)
+          "reach_filter", "reach_of", "_told_of"}  # _seen: a page's reading of a record for the member (redact); _told_of: may it be named
 
 # Modules where every raw read is the module's own business, and why.
 MODULES = {

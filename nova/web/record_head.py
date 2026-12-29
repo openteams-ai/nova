@@ -138,8 +138,8 @@ class RecordHead:
             items.insert(0, f'<span class="rl-fact"><span class="rl-k">Part of</span> <a href="{e(self.record_href(f"{urt.id}/{up["id"]}"))}">'
                             f'{e(unsaid(hub.short_title(up), self.state_words_of(urt, state)))}</a></span>')
             more += [(urt.label, self._status_of(urt, up)), ("Date", e(self._day(schema.record_date(urt, up) or "")) if urt.date else "")]
-            more += [(k, f'<a href="{e(self.record_href(s))}">{e(hub.short_title(self._seen(me, s) or {}) or s)}</a>')
-                     for k, s in self._subjects_of(urt, up)[1:]]
+            more += [(k, f'<a href="{e(self.record_href(s))}">{e(hub.short_title(there) or s)}</a>')
+                     for k, s in self._subjects_of(urt, up)[1:] for there in [self._seen(me, s)] if there]
         rows = "".join(f"<div><dt>{e(k)}</dt><dd>{v}</dd></div>" for k, v in more if v)
         rest = f'<details class="rl-more"><summary>More</summary><dl class="rl-rest">{rows}</dl></details>' if rows else ""
         if not (items or beside or rest):

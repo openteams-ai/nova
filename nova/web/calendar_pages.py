@@ -92,7 +92,7 @@ class CalendarPages:
         out["over"] = "yes" if not kept and b.get("overbooked") is not None and b.get("overbooked") != "" else ""
         if sees:
             rec = self._seen(me, subj) if subj else None
-            full = self.hub.short_title(rec) if rec else (subj or self.hub.record_type(b["type"]).label)
+            full = self.hub.short_title(rec) if rec else self.hub.record_type(b["type"]).label   # (never the address of one they may not open)
             out["name"] = re.split(r" \(| · ", full, maxsplit=1)[0].strip() or full  # its name part: the grid is narrow
             out["full"] = full
             out["reason"] = str(b.get("reason") or "")

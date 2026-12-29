@@ -240,10 +240,10 @@ class WorkPanel:
         return self._holder(it, mark=marks and self.may_see_item(viewer.me, it, run)) + self._urgency(it), (1 if it.get("priority") == "urgent" else 2, it.get("due_at") or "~")
 
     def _family_link(self, ref: str, rec: dict | None = None, me: dict | None = None) -> str:
-        """A link to a parent or sub-record this member was checked for already, named by its title (a stub's, when
-        the record is out of the member's reach: ``me`` is asked when the record is read here)."""
-        if me is not None and self.reach_of(me).keeps_from(ref):
-            return ""  # one out of the member's reach is not named, keyed or linked, whoever asks
+        """A link to a parent or sub-record this member was checked for already, named by its title (``me`` is asked when the
+        record is read here)."""
+        if me is not None and not self._told_of(me, ref):
+            return ""  # one they may not open is not named, keyed or linked, whoever asks
         rec = rec if rec is not None else self.hub.face_of(me, self.hub.records.read(*ref.split("/", 1)))
         name = self.hub.short_title(rec) if rec else ref
         return f'{self.key_tag_of(rec, name)}<a href="{e(self.record_href(ref))}">{e(name)}</a>'

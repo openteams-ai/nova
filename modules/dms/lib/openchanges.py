@@ -214,7 +214,7 @@ def panel(hub, member, ref: str, rec: dict) -> dict | None:
     package, in which of its documents. None when there are none."""
     mine, reach, below = in_files(hub, ref, rec)[0], hub.reach(member), []
     for r in hub.package_contents(ref):
-        if hub.kept_from(member, r, reach=reach):
+        if hub.kept_from(member, r, reach=reach) or not hub.may(member, "view", r, reach=reach):
             continue
         doc = hub.redact_all(member, [hub.records.read(*r.split("/", 1)) or {}])[0]
         if found := in_files(hub, r, doc)[0]:

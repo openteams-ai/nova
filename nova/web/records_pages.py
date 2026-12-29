@@ -588,6 +588,13 @@ class RecordPages:
         it is out of their reach under scopes. (``record_link`` and ``linked_words`` both ask it, so they never differ.)"""
         return me is None or not self.hub.may(me, "view", ref, reach=self.reach_of(me))
 
+    def _told_of(self, me, ref: str) -> bool:
+        """Whether a page that shows something else names the record ``ref`` to this reader: one they may open, and any member, who is
+        named to everybody (but for one out of their reach)."""
+        if ref.partition("/")[0] in self.hub.member_types() or self.hub.record_type_for_reading(ref.partition("/")[0]) is None:
+            return not self.reach_of(me).keeps_from(ref)
+        return not self._record_closed(me, ref)
+
     def linked_words(self, text: str, links) -> str:
         """Words as HTML, with each record key Nova itself named in them (``links``, from the code that wrote the words:
         ``nova/keylinks.py``) a link to that record, for a reader who may open it. Any other key in the words, one that was
@@ -1509,8 +1516,7 @@ class RecordPages:
             return label
         t, _, rid = ref.partition("/")
         me = self.reader()
-        there = self.hub.records.read(t, rid) if self.hub.record_type(t) and (
-            me is None or not self.reach_of(me).keeps_from(ref)) else None
+        there = self.hub.records.read(t, rid) if self.hub.record_type(t) and (me is None or self._told_of(me, ref)) else None
         return f"{label} ({self.hub.title(there)})" if there else label
 
     def _any_record_input(self, f, name: str, refs: list[str], me) -> str:
@@ -2459,9 +2465,9 @@ class RecordPages:
 
     def _seen(self, me, ref: str, read=None) -> dict | None:
         """The record ``ref`` as the member may see it (``Hub.face_of``: its revision in force, where they are not shown its
-        draft), or None: there is none, or it is out of their reach under scopes (a page that names a record it reads says
-        nothing of one that is)."""
-        if me is not None and self.reach_of(me).keeps_from(ref):
+        draft), or None: there is none, or they may not open it (``_told_of``: a page that names a record it reads says
+        nothing of one that they may not)."""
+        if me is not None and not self._told_of(me, ref):
             return None
         rec = self.hub.face_of(me, read(ref) if read else self.hub.records.read(*ref.split("/", 1)))
         return rec if rec and self.hub.reachable([rec]) else None
@@ -4445,7 +4451,7 @@ class RecordPages:
 
         ``page`` names a page of the module's own (``PAGES``): a link to it is drawn for a person who may use it;
         ``tags`` are lozenges (``tone`` as a state's: waiting, active, attention, done, ended); a row's ``ref`` makes
-        its text a link to that record's page; ``link`` (and each of ``links``) is a page outside Nova, opened in a new tab; ``copy`` is a
+        its text a link to that record's page, and it is left out for a reader who may not open the record; ``link`` (and each of ``links``) is a page outside Nova, opened in a new tab; ``copy`` is a
         button that puts its text on the clipboard, with the text shown beside it. A panel whose code fails is left
         out, and the page still opens."""
         out = []
@@ -4471,7 +4477,7 @@ class RecordPages:
                           for l in self.pack_page_links(me, page=str(got["page"]))]
             rows = []
             for r in got.get("rows") or []:
-                if not isinstance(r, dict):
+                if not isinstance(r, dict) or "/" in str(r.get("ref") or "") and not self._told_of(me, str(r["ref"])):
                     continue
                 text = e(str(r.get("text") or ""))
                 if r.get("ref") and "/" in str(r["ref"]):
