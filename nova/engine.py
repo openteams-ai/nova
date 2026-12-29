@@ -4339,7 +4339,8 @@ class Engine:
         persons_only = bool(step.persons_only) or not (step.role or shownmod.is_shown(run)) or self._signed_screen(run, step)
         if run.get("record") and step.role and (self.hub.scoped_types() or self.hub.restrictions.of_subject(
                 self.hub.restrictions.subject_of_ref(run["record"]) or "")):
-            role, persons_only, assignee = self._directive_route(run, step, assignee)
+            role, people, assignee = self._directive_route(run, step, assignee)
+            persons_only = persons_only or people
         # no agent may read the web now: people do it, in the step's people_role (when no person holds it, the work
         # stays where it is, for the agent once access is back on)
         if self.people_now(step) and self.hub.active_holders(step.people_role, persons_only=True):
