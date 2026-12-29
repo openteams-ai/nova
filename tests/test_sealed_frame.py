@@ -188,6 +188,7 @@ def test_a_source_map_the_code_names_is_not_told_to_developer_tools(page):
 
 # ------------------------------------------------------------------------------------------------ what can be read
 
+@pytest.mark.integration   # a browser
 def test_only_javascript_itself_is_left_to_the_code(page):
     chrome, tab, run = page
     code = ("const names = []; for (let at = globalThis; at !== Object.prototype; at = Object.getPrototypeOf(at)) "
@@ -228,6 +229,7 @@ const say = (data, more) => window.dispatchEvent(new MessageEvent("message", {da
 const state = () => JSON.stringify([heard, box.innerHTML]);"""
 
 
+@pytest.mark.integration   # a browser
 def test_the_page_hears_four_things_and_nothing_else(page):
     chrome, tab, run = page
     code = "function draw() {\n  return {tag: 'svg', attrs: {width: 80, height: 40}};\n}"
@@ -262,6 +264,7 @@ def test_the_page_hears_four_things_and_nothing_else(page):
     assert ignored == [27, [], "55px", [["ready"], ["open", 1]]]
 
 
+@pytest.mark.integration   # a browser
 def test_an_error_is_heard_only_with_a_kind_and_a_line_of_the_code(page):
     chrome, tab, run = page
     waits = "async function draw() {\n  await new Promise(() => {});\n}"
@@ -280,6 +283,7 @@ def test_an_error_is_heard_only_with_a_kind_and_a_line_of_the_code(page):
     assert got == [[], [["error", "TypeError", 3]], "The picture could not be drawn: TypeError on line 3."]
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("code, heard", [
     ("function draw({rows}) {\n  const v = rows[0].v;\n  throw new TypeError(v);\n}", ["error", "TypeError", 3]),
     ("async function draw({rows}) {\n  await 1;\n  nothing[rows[0].v];\n}", ["error", "ReferenceError", 3]),
@@ -302,6 +306,7 @@ def test_an_error_says_its_kind_and_its_line_and_never_its_words(page, code, hea
 
 # ------------------------------------------------------------------------------------------------ the picture
 
+@pytest.mark.integration   # a browser
 def test_a_picture_is_made_only_of_the_shapes_on_the_list(page):
     chrome, tab, run = page
     tree = {"tag": "svg", "attrs": {"width": 80, "height": 40, "onload": "x()", "style": "x", "href": "/x", "class": "y"}, "children": [
@@ -346,6 +351,7 @@ def press(chrome, tab, x: float, y: float) -> None:
         chrome.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1}, tab)
 
 
+@pytest.mark.integration   # a browser
 def test_a_shape_with_a_row_opens_it_by_a_press_or_the_keyboard(page):
     chrome, tab, run = page
     rows = [{"v": 1}, {"v": 2}]
@@ -361,6 +367,7 @@ def test_a_shape_with_a_row_opens_it_by_a_press_or_the_keyboard(page):
     assert len([p for p in run("posted") if p["say"] == "open"]) == 2  # the frame said nothing of the third either
 
 
+@pytest.mark.integration   # a browser
 def test_the_frame_is_as_tall_as_its_picture_up_to_a_limit(page):
     _, _, run = page
     code = "function draw({rows}) { return {tag: 'svg', attrs: {width: 400, height: rows[0].v, viewBox: `0 0 400 ${rows[0].v}`}}; }"
@@ -391,6 +398,7 @@ def test_stop_ends_an_endless_loop_and_the_page_stays_usable(code):
         chrome.event("Target.detachedFromTarget", lambda p: p["sessionId"] == worker)  # the loop itself has ended
 
 
+@pytest.mark.integration   # a browser
 def test_the_code_is_ended_once_it_has_given_its_picture(page):
     """Nothing of the code runs behind a finished picture."""
     chrome, tab, run = page
@@ -402,6 +410,7 @@ def test_the_code_is_ended_once_it_has_given_its_picture(page):
     chrome.call("Target.setAutoAttach", {"autoAttach": False, "waitForDebuggerOnStart": False, "flatten": True}, tab)
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("given, counted, notice", [(5000, 5000, ""), (5001, 5000, "Only the first 5,000 of 5,001 rows are drawn.")])
 def test_the_rows_are_capped_and_the_page_says_so(page, given, counted, notice):
     chrome, tab, run = page

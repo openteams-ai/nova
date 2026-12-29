@@ -57,6 +57,7 @@ def test_d3_draws_and_what_it_draws_opens_its_row(page):
     assert run("until(() => heard.length > 1).then(() => heard)") == [["ready"], ["open", 2]]
 
 
+@pytest.mark.integration   # a browser
 def test_plot_draws_its_legend_title_and_links_in_one_picture(page):
     chrome, tab, run = page
     code = """const draw = ({rows, rowOf}) => Plot.plot({title: "=Load", color: {legend: true, domain: ["Ada", "Ben"]}, marks: [
@@ -71,6 +72,7 @@ def test_plot_draws_its_legend_title_and_links_in_one_picture(page):
     assert sum("tabindex" in s for s in shapes(chrome, tab, "g")) == 4   # a link of Plot's opens its row
 
 
+@pytest.mark.integration   # a browser
 @pytest.mark.parametrize("code, heard", [
     ("function draw({rows}) {\n  return d3.range(1).map(() => rows[99].size);\n}", ["error", "TypeError", 2]),
     ("function draw({rows}) {\n  const mark = Plot.dot(rows, {x: 'size'});\n  return Plot.plot({x: {type: 'no such'}, marks: [mark]});\n}", ["error", "Error", 3]),
@@ -81,6 +83,7 @@ def test_an_error_is_said_by_the_line_of_the_code_not_the_librarys(page, code, h
     assert drawn(page[2], code) == [heard]
 
 
+@pytest.mark.integration   # a browser
 def test_the_libraries_leave_the_worker_as_empty_as_it_was(page):
     chrome, tab, run = page
     code = ("const names = []; for (let at = globalThis; at !== Object.prototype; at = Object.getPrototypeOf(at)) names.push(...Object.getOwnPropertyNames(at));\n"
@@ -93,6 +96,7 @@ def test_the_libraries_leave_the_worker_as_empty_as_it_was(page):
     assert document == "=,,,"   # the document they are given is a stand-in: no cookie, address, window or fetch
 
 
+@pytest.mark.integration   # a browser
 def test_the_page_fetches_them_only_for_code_that_names_one_and_says_when_they_do_not_come(page):
     _, _, run = page
     assert viewport.library("const a = d3.max([1]);") == viewport.library("Plot.plot({})") != ""
@@ -102,6 +106,7 @@ def test_the_page_fetches_them_only_for_code_that_names_one_and_says_when_they_d
         == "The picture could not be drawn: what its code is written with did not load."
 
 
+@pytest.mark.integration   # a browser
 def test_the_code_has_each_requests_rows_by_name_and_the_number_of_any_row(page):
     chrome, tab, run = page
     rows = [{"v": "a"}, {"v": "b"}, {"v": "c"}]
