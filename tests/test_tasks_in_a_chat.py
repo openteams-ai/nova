@@ -108,6 +108,8 @@ def test_what_is_late_and_who_has_it(hub):
     got = ok(chat(hub, "core__query_records", asked))
     assert [(r["ref"], r["fields"]) for r in got["records"]] == [
         (late, {"assignee": M(hub, "bo")["name"], "due": day(hub, -4)}), (under, {"assignee": M(hub, "mel")["name"], "due": day(hub, -1)})]
+    (tool,) = [t for t in mcp.all_tools(hub, M(hub, "mel"), ["core", "spaces", "tasks"]) if t["name"] == "core__query_records"]   # and a chat is told so: by the owner it finds one
+    assert 'under "name" (all that a space, a folder or another record holds, however deep' in tool["description"]
     everywhere = {"query": "due < today AND NOT finished"}
     assert {r["ref"] for r in ok(chat(hub, "core__query_records", everywhere))["records"]} == {late, under}
     assert len(ok(chat(hub, "core__query_records", everywhere, "bo"))["records"]) == 3      # Bo's own space is Bo's to see

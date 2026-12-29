@@ -795,9 +795,12 @@ def _core_tools(member: dict) -> list[dict]:
          "annotations": {**READ, "title": "Find by key"}, "_call": ("key", None)},
         {"name": "query_records", "title": "Find records by a query",
          "description": "Find records of any type you may read by a query over their fields, as the advanced search page "
-                        "does: type = Task AND state = \"In review\" AND due <= today + 7d ORDER BY due. Conditions are joined "
+                        "does. What is late in the space Website, at every level: under \"Website\" AND due < today AND NOT finished ORDER BY due. "
+                        "What is in review: type = Task AND state = \"In review\" AND due <= today + 7d. Conditions are joined "
                         "by AND, OR and NOT, with brackets. Operators: = != < <= > >=, in (a, b), not in (a, b), is empty, is "
-                        "not empty, text ~ \"words\", in folder \"name\", under \"name\". type, key, state, updated, text, "
+                        "not empty, text ~ \"words\", under \"name\" (all that a space, a folder or another record holds, however deep: "
+                        "ask what is in a space so, never by the field that owns a record), in folder \"name\" (what it holds itself, "
+                        "nothing further down). type, key, state, updated, text, "
                         "due, finished (yes or no), assignee and reporter are of every type; for any other field name the type first. A dot goes on from a "
                         "person to what is known of them: assignee.manager = me. Values: me, myGroups(), today, today - 7d, "
                         "startOfWeek(), startOfMonth(), endOfMonth(), 2026-01-31, or words in quotes. Gives each record's ref, "
