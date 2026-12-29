@@ -1489,9 +1489,10 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   outside the tree (a space) sits at the top. Both given and different is the type's own check's to refuse (dms's
   `dms.folder-tree`). Such a record is moved, not edited: in the tree beside its records its row is dragged (or sent with *Move to…*) onto
   any row whose type may own it, a space, a folder or another record of its own kind (`"owner": ["DocumentSpace", "Task"]` and a `parent`
-  that targets `Task`). A move sets both, makes no new version, and what is under the record goes with it. The edit form then asks for
-  neither; the create form does. This needs every type `parent` may name to be one that may own it, or a kind of folder: a type of
-  page that leaves `parent` at any page, or whose owner is only the space, is not dragged and keeps both fields on its edit form. The
+  that targets `Task`). A move sets both, makes no new version, and what is under the record goes with it. The create form asks for
+  them once, by the owner field: a list of the places the record may go, each by its path, which leaves out the record itself and
+  what is under it. The edit form then asks for neither. This needs every type `parent` may name to be one that may own it, or a kind of folder: a type of
+  page that leaves `parent` at any page, or whose owner is only the space, is not dragged and keeps both fields on its forms. The
   tree's navigator lists the records outside it that own its pages (document control's spaces), in place of its top pages. A type under another keeps the parent's scheme (unless it names its own), lifecycle and parent field, so a kind of page with a scheme and states
   of its own extends `Page` and says the same owners itself.
 - **The records under one parent are put in order by hand**, whatever their types, with nothing to say in the type. Until somebody

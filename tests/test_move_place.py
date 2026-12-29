@@ -324,8 +324,8 @@ def test_the_edit_form_of_a_note_asks_neither_place_field_and_a_save_changes_nei
     a, b = note(h, "Paint", book), note(h, "Brushes", book)
     code, html = call(server, "GET", f"/records/{b}?edit=1", rana)
     assert code == 200 and 'name="title"' in html and 'name="owned_by"' not in html and 'name="parent"' not in html
-    code, html = call(server, "GET", "/records/Note/new", rana)        # the create form still asks
-    assert code == 200 and 'name="owned_by"' in html and 'name="parent"' in html
+    code, html = call(server, "GET", "/records/Note/new", rana)        # the create form still asks, once
+    assert code == 200 and 'name="owned_by"' in html and 'name="parent"' not in html
     form = {"_version": str(read(h, b)["meta"]["versionId"]), "title": "Renamed", "owned_by": a, "parent": a}
     code, _ = call(server, "POST", f"/records/{b}/edit", rana, form=form)
     assert code == 303 and read(h, b)["title"] == "Renamed" and kept(h, b) == (book, None)
@@ -344,7 +344,7 @@ def test_a_type_no_side_tree_draws_keeps_its_place_on_its_edit_form(dms, server)
     one = ref(h.create_record(rana, "Casefile", {"name": "Shed"}))
     a, b = (ref(h.create_record(rana, "Subjob", {"title": t, "owned_by": link(one)})) for t in ("Paint", "Brushes"))
     code, html = call(server, "GET", f"/records/{b}?edit=1", token(h, "rana"))
-    assert code == 200 and 'name="owned_by"' in html and 'name="parent"' in html
-    form = {"_version": str(read(h, b)["meta"]["versionId"]), "title": "Brushes", "parent": a, "owned_by": one}
+    assert code == 200 and 'name="owned_by"' in html and 'name="parent"' not in html   # its one Location
+    form = {"_version": str(read(h, b)["meta"]["versionId"]), "title": "Brushes", "owned_by": a}
     code, _ = call(server, "POST", f"/records/{b}/edit", token(h, "rana"), form=form)
     assert code == 303 and kept(h, b) == (a, a)
