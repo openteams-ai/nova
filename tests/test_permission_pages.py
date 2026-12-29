@@ -145,7 +145,7 @@ def test_who_writes_them_is_said_as_it_is_and_not_as_a_list_of_groups(places, mo
         assert can(h.access_of_member(M(h, who))) == can(h.access_of_group(group)) == expected, who
     page = _get(h, "rana", f"/settings/access?by=group&id={owners}")
     row = re.search(r'<tr><th scope="row"><a href="/define/types/PermissionSpecification/access">.*?</tr>', page, re.S).group(0)
-    assert "Create" in row
+    assert 'aria-label="may create Permission specification">Yes<' in row
     with pytest.raises(Denied, match="moving a permission specification is for .*, in person"):
         h.move_record(M(h, "sam"), spec, approved.REVIEW)
     monkeypatch.setattr(h, "role_agents_only", lambda gid: True)   # a group of agents: only a person writes one
