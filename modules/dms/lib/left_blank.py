@@ -199,7 +199,8 @@ def lines(hub, pkg: str, member: dict) -> list[str]:
     pf = lib.package_fields   # noqa: F821
     told, every = pf.told_to(hub, member), in_package(hub, pkg)
     blank = [(r, d) for r, d in every if told(r)]
-    others = [f"Some are {WORDS} and not part of what is sent among {pf.UNNAMED}."] if len(blank) < len(every) else []
+    others = [f"Some are {WORDS} and not part of what is sent among {pf.UNNAMED}."] if pf.said_too(
+        hub, member, pkg, {r for r, _ in every} - {r for r, _ in blank}) else []
     if not blank:
         return others
     n, shown = len(blank), hub.redact_all(member, [d for _, d in blank])

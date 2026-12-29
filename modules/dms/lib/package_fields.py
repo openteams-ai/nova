@@ -20,7 +20,7 @@ import re
 import zipfile
 from html import unescape
 
-from nova import clock, keylinks, schema
+from nova import clock, keylinks, schema, visibility
 from nova.store import ASC
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -214,14 +214,29 @@ def counted_documents(hub, pkg: str) -> list[tuple[str, dict]]:
     return [(r, d) for r, d in package_documents(hub, pkg) if not lib.left_blank.is_blank(d)]   # noqa: F821
 
 
-def still_to_fill(hub, pkg: str, required_only: bool = False) -> list[tuple[str, dict, list[dict]]]:
+def shared_documents(hub, pkg: str) -> list[tuple[str, dict]]:
+    """The documents of a package that its own work reads, fills, counts and writes about: all it holds but those that fewer may see
+    than the package itself, by a limit (``Hub.kept_closer``; dms 112). What an agent is given for a package, and what is written on it
+    (a score, a comment, a count), is there for everybody who opens it. A document that is limited is for the people on its
+    limit to fill in; the package is still judged by it (:func:`counted_documents`)."""
+    every = package_documents(hub, pkg)
+    closer = hub.kept_closer([r for r, _ in every], pkg)
+    return [(r, d) for r, d in every if r not in closer]
+
+
+def shared_counted(hub, pkg: str) -> list[tuple[str, dict]]:
+    """Those of :func:`shared_documents` that are not intentionally left blank."""
+    return [(r, d) for r, d in shared_documents(hub, pkg) if not lib.left_blank.is_blank(d)]   # noqa: F821
+
+
+def still_to_fill(hub, pkg: str, required_only: bool = False, shared: bool = False) -> list[tuple[str, dict, list[dict]]]:
     """Each document in the package with a field still to fill, and those fields: ``(ref, record, [field])``; none of a document
     marked as intentionally left blank. With
     ``required_only``, a field its template defines as not required is left out (one with no definition, or no definitions at
-    all, is still counted: it is required, as every field is without one)."""
+    all, is still counted: it is required, as every field is without one). ``shared``: only of :func:`shared_documents`."""
     out = []
     defs = definitions_of(hub, pkg) if required_only else {}
-    for ref, doc in counted_documents(hub, pkg):
+    for ref, doc in (shared_counted if shared else counted_documents)(hub, pkg):
         left = [f for f in document_fields(hub, doc) or [] if f["state"] != "filled"
                 and not (defs and (d := definition_of(defs, f["key"])) and not d["required"])]
         if left:
@@ -248,6 +263,14 @@ def told_to(hub, member: dict | None):
 UNNAMED = "documents it holds that are not named here, as they may not be open to you"
 
 
+def said_too(hub, member: dict | None, pkg: str, refs, alone: bool = False) -> bool:
+    """Whether words made for ``member`` say that there are others (:data:`UNNAMED`) among ``refs``, the documents of ``pkg`` they are not
+    told of: not for those that a limit keeps from them, which are not there for them (``visibility.unsaid``). ``alone``: nothing else is wrong,
+    and the package is refused for these: a refusal gives its reason, in the same words however many they are."""
+    refs = list(refs)
+    return bool(refs) and (alone or bool(set(refs) - visibility.unsaid(hub, member, refs, pkg)))
+
+
 def package_called(hub, pkg: str, told) -> str:
     """What a package is called in the words that say what holds it back: its key, else its title, or "this package" to one
     who may not be told of it (``told``: :func:`told_to`)."""
@@ -263,17 +286,18 @@ def _joined(items: list[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def refusal(hub, pkg: str, left: list, listed: int = LISTED, member: dict | None = None) -> str:
+def refusal(hub, pkg: str, left: list, listed: int = LISTED, member: dict | None = None, alone: bool = True) -> str:
     """Why a package whose every field is required does not go on, as one sentence and a list: how many fields in how many
     documents are not filled in, then each document by its key and title with its unfilled fields by title (and how each is
     unfilled), one document after another. A list past ``listed`` fields ends "and N more", never cut mid-word. In words for
-    ``member``: a document they may not be told of is not named or counted (:func:`told_to`)."""
+    ``member``: a document they may not be told of is not named or counted (:func:`told_to`). ``alone``: as :func:`said_too` has it; ""
+    when that leaves nothing to say."""
     told = told_to(hub, member)
     must = f"Every field of every document in {package_called(hub, pkg, told)} must be filled before it goes on, and "
     then = "Write them in the office editor (Edit), or with Fill in its fields on each document's page, then try again."
     left, every = [row for row in left if told(row[0])], left
     if not left:
-        return f"{must}some are not, in {UNNAMED}. {then}"
+        return f"{must}some are not, in {UNNAMED}. {then}" if said_too(hub, member, pkg, {r for r, _, _ in every}, alone) else ""
     n = sum(len(fields) for _, _, fields in left)
     room, parts = listed, []
     for ref, doc, fields in left:
@@ -283,7 +307,7 @@ def refusal(hub, pkg: str, left: list, listed: int = LISTED, member: dict | None
             parts.append(_joined([f"{f['title']} ({HOW[f['state']]})" for f in shown]) + f" in {_named(hub, ref, doc)}")
     more = n - (listed - max(room, 0))
     docs = "; ".join(parts) + (f"; and {more} more field{'' if more == 1 else 's'}" if more > 0 else "")
-    others = f"Others are not either, in {UNNAMED}. " if len(left) < len(every) else ""
+    others = f"Others are not either, in {UNNAMED}. " if said_too(hub, member, pkg, {r for r, _, _ in every} - {r for r, _, _ in left}) else ""
     return (f"{must}{n} field{'' if n == 1 else 's'} in {len(left)} document{'' if len(left) == 1 else 's'} "
             f"{'is' if n == 1 else 'are'} not filled in: {docs}. {others}{then}")
 
@@ -296,13 +320,24 @@ def check_package_filled(record: dict, hub, record_type=None, member=None) -> li
     if not record.get("id"):
         return []
     rtype = getattr(record_type, "id", None) or record.get("resourceType") or "DocumentPackage"
-    pkg = f"{rtype}/{record['id']}"
-    out = []
-    if record.get("every_field_required") and (left := still_to_fill(hub, pkg, required_only=True)):
-        out.append(schema.Sentence(refusal(hub, pkg, left, member=member)))
-    if record.get("limits") and (problems := limit_problems(hub, {**record, "resourceType": rtype}, member)[0]):
-        out.append(schema.Sentence(limits_refusal(hub, pkg, problems, member)))   # dms 58: a package over its limits
-    return out
+    fields, limits, _ = refused_for(hub, {**record, "resourceType": rtype}, member)
+    return [schema.Sentence(words) for words in (fields, limits) if words]   # dms 58: a package over its limits
+
+
+def refused_for(hub, record: dict, member: dict | None = None) -> tuple[str, str, list[str]]:
+    """``(the fields, the limits, notes)``: why a package does not go on, in words for ``member``: the fields it requires and has not
+    (:func:`refusal`), and what is over one of its limits (:func:`limits_refusal`), each "" when it is not; ``notes`` as :func:`limit_problems`
+    has them. What a limit on seeing keeps from the member is the reason only when there is no other."""
+    pkg = f"{record.get('resourceType') or 'DocumentPackage'}/{record['id']}"
+    left = still_to_fill(hub, pkg, required_only=True) if record.get("every_field_required") else []
+    fields = limits = ""
+    for alone in (False, True):
+        problems, notes = limit_problems(hub, record, member, alone) if record.get("limits") else ([], [])
+        fields = refusal(hub, pkg, left, member=member, alone=alone) if left else ""
+        limits = limits_refusal(hub, pkg, problems, member) if problems else ""
+        if fields or limits or not visibility.unsaid(hub, member, [r for r, _ in counted_documents(hub, pkg)], pkg):
+            break
+    return fields, limits, notes
 
 
 # ------------------------------------------------------------------------------------------------------------- limits
@@ -580,20 +615,26 @@ def _format_problems(hub, pkg_docs: list, fmt: dict) -> list[str]:
     return out
 
 
-def limit_problems(hub, record: dict, member: dict | None = None) -> tuple[list[str], list[str]]:
+def limit_problems(hub, record: dict, member: dict | None = None, alone: bool = False, shared: bool = False) -> tuple[list[str], list[str]]:
     """``(problems, notes)`` of a package against its ``limits``: ``problems`` are what is over a limit, each in words naming
     the document by its key and title and a field by its title (a field or a section with more words than its most, a
     document with more pages than its most, a Word document whose font, size or margins are not the ones asked for);
     ``notes`` are what could not be checked (the pages, when the office editor cannot make the PDF). Both are empty for a
     package with no limits. In words for ``member``: what is wrong in the documents they may not be told of is one line that names
-    none of them (:func:`told_to`)."""
+    none of them (:func:`told_to`), and those a limit keeps from them have a line only when they are the one reason there is (``alone``).
+    ``shared``: only of :func:`shared_documents`, for words that are kept on the package."""
     limits = record.get("limits") if isinstance(record.get("limits"), dict) else None
     if not limits or not record.get("id"):
         return [], []
     rtype = record.get("resourceType") or "DocumentPackage"
-    docs, told = counted_documents(hub, f"{rtype}/{record['id']}"), told_to(hub, member)
+    pkg = f"{rtype}/{record['id']}"
+    docs, told = (shared_counted if shared else counted_documents)(hub, pkg), told_to(hub, member)
     problems, notes = _limits_of(hub, [d for d in docs if told(d[0])], limits)
-    more, unchecked = _limits_of(hub, [d for d in docs if not told(d[0])], limits)
+    apart = [d for d in docs if not told(d[0])]
+    unsaid = visibility.unsaid(hub, member, [r for r, _ in apart], pkg)
+    more, unchecked = _limits_of(hub, [d for d in apart if d[0] not in unsaid], limits)
+    if alone and unsaid and not problems and not more:
+        more = _limits_of(hub, [d for d in apart if d[0] in unsaid], limits)[0]
     return (problems + ([f"Something is over a limit in {UNNAMED}"] if more else []),
             notes + ([f"pages not checked in {UNNAMED}"] if unchecked else []))
 
@@ -1155,12 +1196,12 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
 
 def fill_package(hub, actor: dict, pkg: str, values: dict, mark=False, run_id=None,
                  said: str = "Filled", source: str = "", notes: list | None = None) -> dict:
-    """Fill every draft document in the package from ``values`` (one map for all of them, by tag or ``fill_`` name), each as
+    """Fill every draft document in the package (:func:`shared_documents`) from ``values`` (one map for all of them, by tag or ``fill_`` name), each as
     :func:`fill_document`. ``{documents: [what each said], filled: n, marked: n}``. ``notes`` go to every document as
     ``values`` do (each document that has a note's field gets it); given (``[]`` too), the answer also holds ``noted``
     (the comments added in all) and ``unplaced`` (the notes no document took)."""
     done, noted, placed = [], 0, set()
-    for ref, doc in counted_documents(hub, pkg):
+    for ref, doc in shared_counted(hub, pkg):
         got = fill_document(hub, actor, ref, doc, values, mark=mark, run_id=run_id, said=said, source=source, notes=notes)
         if not got:
             continue
@@ -1195,7 +1236,7 @@ def unfilled_fields(hub, pkg: str, required_only: bool = False) -> list[dict]:
     and title, with each such field's key, title and state. ``required_only``: as :func:`still_to_fill` has it."""
     return [{"document": hub.key_of(ref) or ref, "title": hub.short_title(doc),
              "fields": [{"key": f["key"], "title": f["title"], "state": f["state"]} for f in fields]}
-            for ref, doc, fields in still_to_fill(hub, pkg, required_only) if doc.get("status") == "draft"]
+            for ref, doc, fields in still_to_fill(hub, pkg, required_only, shared=True) if doc.get("status") == "draft"]
 
 
 # ------------------------------------------------------------------------------------------------------------- a chunk at a time
@@ -1208,7 +1249,7 @@ DIGEST_OWN = 2000        # characters of one value of the document being filled,
 
 def _to_fill(hub, pkg: str, defs: list[dict]):
     """Each draft document of a package in order: ``(its reference, the document, its file, the fields left to fill, how many a person answers)``."""
-    for ref, doc in counted_documents(hub, pkg):
+    for ref, doc in shared_counted(hub, pkg):
         if doc.get("status") != "draft":
             continue
         got = _file(hub, doc)
@@ -1297,7 +1338,7 @@ def person_left(hub, pkg: str) -> int:
     if not defs:
         return 0
     n = 0
-    for ref, doc in counted_documents(hub, pkg):
+    for ref, doc in shared_counted(hub, pkg):
         if doc.get("status") == "draft":
             n += sum(1 for f in document_fields(hub, doc) or []
                      if f["state"] != "filled" and (d := definition_of(defs, f["key"])) and d["by"] == "person")
@@ -1316,7 +1357,7 @@ def _held(data: bytes, ext: str) -> dict[str, str]:
 def _held_by_document(hub, pkg: str) -> list[tuple[str, dict, dict[str, str]]]:
     """Each document of a package that holds a filled field, in the package's order: ``(ref, record, {tag: its words on one line})``."""
     out = []
-    for ref, doc in counted_documents(hub, pkg):
+    for ref, doc in shared_counted(hub, pkg):
         got = _file(hub, doc)
         try:
             held = _held(*got) if got else {}

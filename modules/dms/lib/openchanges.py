@@ -25,7 +25,7 @@ import re
 import zipfile
 from collections import Counter
 
-from nova import schema
+from nova import schema, visibility
 
 WORD = ("docx", "docm", "dotx", "dotm")
 ODF = ("odt", "ott")
@@ -180,14 +180,19 @@ def _wrote_here(hub, ref: str, agents: dict) -> bool:
                for v in hub.db.record_versions.find({"type": rtype, "id": rid}, fields=["actor", "authors"]))
 
 
-def settled(record: dict, settings: dict, hub, ref: str):
+def settled(record: dict, settings: dict, hub, ref: str, reader: dict | None = None):
     """``GATES["dms.agent-changes-settled"]``: True when no change an agent made is open in the record's files, or in those of the
-    documents a package holds; else how many are, and what has to be done."""
-    agents, total, held, unread = _agents(hub), 0, 0, False
+    documents a package holds; else how many are, and what has to be done, in words for ``reader``, who moves it. A document that a limit
+    keeps from them holds the package too, and is said, with no number, only when nothing else does (``visibility.unsaid``)."""
+    agents, total, held, unread, apart = _agents(hub), 0, 0, False, False
     below = [(r, hub.records.read(*r.split("/", 1)) or {}) for r in hub.package_contents(ref)]
+    unsaid = visibility.unsaid(hub, reader, [r for r, _ in below], ref)
     for r, rec in [(ref, record), *below]:
         found, not_read = in_files(hub, r, rec, now=True)
         n = sum(found[name] for name in set(agents.values()))
+        if r in unsaid:
+            apart = apart or bool(n) or not_read and _wrote_here(hub, r, agents)
+            continue
         total, held = total + n, held + bool(n)
         unread = unread or not_read and _wrote_here(hub, r, agents)
     where = "its file" if not below else "one of its documents" if held == 1 else f"{held} of its documents"
@@ -198,6 +203,8 @@ def settled(record: dict, settings: dict, hub, ref: str):
     if unread:
         return (f"{'a file in it' if below else 'its file'} cannot be read here, and an agent has written in it: Nova cannot tell whether a "
                 f"change the agent made is still open")
+    if apart:
+        return f"changes an agent made are not all settled in {lib.package_fields.UNNAMED}: a person has to accept or reject them first"   # noqa: F821
     return True
 
 

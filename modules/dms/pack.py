@@ -394,11 +394,13 @@ def act_release_package(engine, run, step, params, actor):
                 done.append(ref)
                 asked += got["asked"]
     blank, name = [r for r, _ in lib.left_blank.in_package(hub, pkg)], hub.key_of(pkg) or pkg   # noqa: F821
-    said = f"Released {len(done)} document{'' if len(done) == 1 else 's'} in {name}" if done or not docs else \
+    closer = hub.kept_closer([r for r, _ in docs], pkg)   # the package's history says nothing of what fewer may see than it (dms 112)
+    told, blanks = [r for r in done if r not in closer], [r for r in blank if r not in closer]
+    said = f"Released {len(told)} document{'' if len(told) == 1 else 's'} in {name}" if told or closer.issuperset(r for r, _ in docs) else \
         f"Every document in {name} was released by itself before"
-    whose = "of them" if not done or set(blank) <= set(done) else "of its documents"
+    whose = "of them" if not told or set(blanks) <= set(told) else "of its documents"
     return {"released": done, "asked": asked, "left_blank": blank,
-            "summary": said + (f", {len(blank)} {whose} intentionally left blank and not part of what is sent." if blank else ".")}
+            "summary": said + (f", {len(blanks)} {whose} intentionally left blank and not part of what is sent." if blanks else ".")}
 
 
 def act_withdraw_package(engine, run, step, params, actor):
@@ -425,10 +427,11 @@ def act_withdraw_package(engine, run, step, params, actor):
         said = {"approved": "approved for release", "released": "released"}.get(status, str(status))
         return {"withdrawn": False, "package": ref,
                 "summary": f"The document package {name} was already {said}: it was left as it is."}
-    stopped = []
+    stopped, told = [], 0
     try:
         with hub.db:   # a refusal leaves the package, and the work on it, as they were
             contents = hub.package_contents(ref)
+            closer = hub.kept_closer(contents, ref)
             for r in (hub.db.runs.find({"record": {"$in": contents}, "status": "running"},
                                        fields=["id", "record", "workflow_id"]) if contents else []):
                 crt = hub.record_type_for_reading(r["record"].split("/", 1)[0])
@@ -436,11 +439,12 @@ def act_withdraw_package(engine, run, step, params, actor):
                     continue   # the package suspends their own walk; it is not work anyone is given
                 engine.stop(actor, r["id"], f"{name} was withdrawn: {why}", None)
                 stopped.append(r["id"])
+                told += r["record"] not in closer   # (nothing is said of what fewer may see than the package: dms 112)
             hub.update_record(actor, ref, {**rec, "status": "withdrawn", "withdrawn_because": why}, run_id=run["id"])
     except Exception as exc:  # noqa: BLE001 - the calling work goes on; what stopped this is said
         said = " ".join(" ".join(getattr(exc, "problems", None) or [str(exc)]).split())
         return {"withdrawn": False, "package": ref, "summary": f"The document package {name} was not withdrawn: {said[:300]}"}
-    more = f", and {len(stopped)} other piece{'' if len(stopped) == 1 else 's'} of work on it stopped" if stopped else ""
+    more = f", and {told} other piece{'' if told == 1 else 's'} of work on it stopped" if told else ""
     return {"withdrawn": True, "package": ref, "stopped": stopped,
             "summary": f"Withdrew the document package {name} ({why}): its open tasks were closed{more}."}
 
@@ -464,11 +468,8 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
     more = [*([] if one else lib.left_blank.lines(hub, ref, member)), *figures_drawn(hub, ref, member)]   # noqa: F821
     pkg = {} if one else (hub.records.read(*ref.split("/", 1)) or {})
     if not one and (pkg.get("limits") or pkg.get("every_field_required")):
-        pf = lib.package_fields   # noqa: F821
-        problems, notes = pf.limit_problems(hub, pkg, member) if pkg.get("limits") else ([], [])
-        left = pf.still_to_fill(hub, ref, required_only=True) if pkg.get("every_field_required") else []
-        return ([f"Approving it is refused. {pf.limits_refusal(hub, ref, problems, member)}"] if problems else []) + notes \
-            + ([f"Approving it is refused. {pf.refusal(hub, ref, left, member=member)}"] if left else []) + more
+        fields, limits, notes = lib.package_fields.refused_for(hub, pkg, member)   # noqa: F821
+        return [f"Approving it is refused. {limits}"] * bool(limits) + notes + [f"Approving it is refused. {fields}"] * bool(fields) + more
     if one and (doc := hub.records.read(*ref.split("/", 1))) and unread(hub, doc):
         return more   # a template's fields are there to be filled in what is made from it
     refs = [ref] if one else [r for r in hub.package_contents(ref) if hub.is_a(r.split("/", 1)[0], "Document")]
@@ -487,7 +488,8 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
         return [f"{name(ref) if told(ref) else 'This document'} still has fields to fill: approving it releases it with the template's guidance still in "
                 f"those fields. Fill them in first (Fill in its fields, on its page), or approve it as it is.", *more]
     every, left, docs = left, [r for r in left if told(r)], {r: d for r, d in docs.items() if told(r)}
-    others = [f"Some still have fields to fill among {lib.package_fields.UNNAMED}."] if len(left) < len(every) else []   # noqa: F821
+    others = [f"Some still have fields to fill among {lib.package_fields.UNNAMED}."] if lib.package_fields.said_too(   # noqa: F821
+        hub, member, ref, set(every) - set(left)) else []
     if not left:
         return [*others, *more]
     pkg = lib.package_fields.package_called(hub, ref, told)   # noqa: F821
@@ -563,18 +565,17 @@ def provide_package_left(engine, run, step, member) -> list[str]:
     pf = lib.package_fields   # noqa: F821
     told = pf.told_to(hub, member)
     called = f"The package {hub.key_of(ref) or ref}" if told(ref) else "This package"
-    over = []
-    if rec.get("limits"):
-        problems, notes = pf.limit_problems(hub, rec, member)
-        over = ([f"{called} is over its limits and is not sent on while it is:", *problems] if problems else []) + notes
     blank = lib.left_blank.lines(hub, ref, member)   # noqa: F821
     every = [row for row in pf.still_to_fill(hub, ref, required_only=True) if row[1].get("status") == "draft"] if rec.get("every_field_required") else []
-    if not every:
-        return over + blank
     docs = [row for row in every if told(row[0])]
-    others = [f"Some are left to fill in {pf.UNNAMED}."] if len(docs) < len(every) else []
+    for alone in (False, True):   # (as ``refused_for`` has it: what a limit keeps from them is said only when nothing else keeps it here)
+        problems, notes = pf.limit_problems(hub, rec, member, alone) if rec.get("limits") else ([], [])
+        others = [f"Some are left to fill in {pf.UNNAMED}."] if pf.said_too(hub, member, ref, {r for r, _, _ in every} - {r for r, _, _ in docs}, alone) else []
+        if problems or docs or others:
+            break
+    over = ([f"{called} is over its limits and is not sent on while it is:", *problems] if problems else []) + notes
     if not docs:
-        return over + [f"{called} has fields left to fill: it is not sent on while any is.", *others, *blank]
+        return over + ([f"{called} has fields left to fill: it is not sent on while any is.", *others] if others else []) + blank
     n = sum(len(fields) for _, _, fields in docs)
     return over + [f"{called} has {n} field{'' if n == 1 else 's'} left to fill in {len(docs)} "
             f"document{'' if len(docs) == 1 else 's'}: it is not sent on while any is. Each document's page has Fill in its fields.",

@@ -29,7 +29,7 @@ import re
 import unicodedata
 from decimal import ROUND_HALF_UP, Decimal
 
-from nova import clock, filetext, schema
+from nova import clock, filetext, schema, visibility
 
 FIELD = "assessment"
 SAID = ("score", "score_about", "score_by_criterion", "score_passages", "score_not_read", "suggestions")   # the fields a package's page says it in (:func:`as_fields`)
@@ -71,9 +71,10 @@ def read_package(hub, pkg: str) -> list[dict]:
     """The documents of a package as a reviewer reads them: ``[{"ref", "key", "title", "sections": [{"heading", "text"}], "fields":
     [{"key", "title", "state"}]}]``. One marked as intentionally left blank has ``blank`` and, in place of what its file holds, why, under the
     heading :data:`BLANK`. The words before a document's first heading are under the heading ``""``. The comments in a file and
-    what the package itself says are not in it. It does not ask who reads: the caller has already answered that."""
+    what the package itself says are not in it, nor is a document that fewer may see than the package: what is written of these is there for
+    everybody who opens it (:func:`package_fields.shared_documents`). It does not ask who reads: the caller has already answered that."""
     pf, out = lib.package_fields, []   # noqa: F821
-    for ref, doc in pf.package_documents(hub, pkg):
+    for ref, doc in pf.shared_documents(hub, pkg):
         got = pf.document_file(hub, doc)
         if not got:
             continue
@@ -294,11 +295,18 @@ def tidy(hub, got: dict) -> dict:
 
 
 def cut_lines(one: dict | None, hub=None, member=None) -> list[str]:
-    """What the reviewer was not shown in a round of a :func:`tidy` assessment, as ``member`` may read it."""
+    """What the reviewer was not shown in a round of a :func:`tidy` assessment, as ``member`` may read it: nothing of a document that a limit
+    keeps from them."""
+    gone = _not_there(hub, member, (c["document"] for c in (one or {}).get("cut") or [] if isinstance(c, dict)))
     return list(dict.fromkeys(c if isinstance(c, str) else f"{hub.key_of(c['document']) or c['document']}: {c['said']}"
                               if hub is not None and member and _may_read(hub, member, c["document"])
                               else "A document you may not open was not read in full."
-                              for c in (one or {}).get("cut") or []))
+                              for c in (one or {}).get("cut") or [] if isinstance(c, str) or c["document"] not in gone))
+
+
+def _not_there(hub, member: dict | None, documents) -> set[str]:
+    """Of ``documents``, those that a limit keeps from ``member``, of which nothing is said, not that there are any either."""
+    return {r for r in set(documents) if visibility.not_there(hub.reach(member), r)} if hub is not None and member else set()
 
 
 def open_round(rec: dict) -> dict | None:
@@ -509,7 +517,8 @@ def summary_lines(got: dict, hub=None, member=None) -> list[str]:
         return []
     out = [f"Score: {_total_words(after)}" + (f"; before that, {_total_words(before)}" if before else "") + f". {ESTIMATE}"] if after else []
     out += went_down(got)
-    left = [s for s in got.get("suggestions") or [] if s["state"] == "open"]
+    gone = _not_there(hub, member, (s["document"] for s in got.get("suggestions") or []))
+    left = [s for s in got.get("suggestions") or [] if s["state"] == "open" and s["document"] not in gone]
     wrong = sum(1 for s in left if s.get("wrong"))
     if left:
         out.append(f"{len(left)} suggestion{'' if len(left) == 1 else 's'} open" + (f", {wrong} of them about a statement that may be wrong" if wrong else "") + ".")
@@ -670,7 +679,7 @@ def panel_scores(hub, member, ref: str, rec: dict) -> dict | None:
         lines = [w for w in (got.get("note"), "It is being scored." if open_round(rec) else "") if w]
         return {"title": "Score", "lines": lines} if lines else None
     then = {c["name"]: c.get("score") for c in (before or {}).get("criteria") or []}
-    rows = []
+    rows, gone = [], _not_there(hub, member, (p["document"] for c in after["criteria"] for p in (c.get("passages") or [])[:1]))
     for c in after["criteria"]:
         now, was = c.get("score"), then.get(c["name"])
         tag = "not scored" if now is None else f"{was} \u2192 {now} of 5" if was is not None else f"{now} of 5"
@@ -681,7 +690,7 @@ def panel_scores(hub, member, ref: str, rec: dict) -> dict | None:
         if now is not None and first is None:
             rests = "No passage it quoted was found in the documents."
         elif first is not None and not _may_read(hub, member, first["document"]):
-            rests = "What it rests on is in a document you may not read."
+            rests = "What it rests on is in a document you may not read." if first["document"] not in gone else ""
         rows.append({"text": f"{c['name']} (weight {c['weight']})", "tags": [{"text": tag, "tone": tone}],
                      "detail": " ".join(x for x in (_short(c.get("why")), rests) if x)})
     return {"title": "Score", "tags": [{"text": f"{_total_words(before)} \u2192 {_total_words(after)}" if before else _total_words(after)}],
@@ -691,20 +700,20 @@ def panel_scores(hub, member, ref: str, rec: dict) -> dict | None:
 
 def panel_suggestions(hub, member, ref: str, rec: dict) -> dict | None:
     """The card of a package's page with its suggestions: the open ones first, in order, each with a link to its document, its place there, what
-    to change and who can; then those that were acted on, with what was done. One on a document the reader may not read is only counted. None
-    where the page says them in a field."""
+    to change and who can; then those that were acted on, with what was done. One on a document the reader may not read is only counted, and one
+    on a document that a limit keeps from them is not there. None where the page says them in a field."""
     if _on_page(hub, rec):
         return None
     got = assessment_of(_whole(hub, rec))
     if any(not s.get("n") for s in got["suggestions"]):   # a review under way: not yet put in order or cut to the ones kept
         got["suggestions"] = [s for s in got["suggestions"] if s.get("n")]
-    rows, hidden, may = [], 0, {}
+    rows, hidden, may, gone = [], 0, {}, _not_there(hub, member, (s["document"] for s in got["suggestions"]))
     for s in sorted(got["suggestions"], key=lambda s: (s["state"] != "open", s["n"])):
         at = s["document"]
         if at not in may:
             may[at] = _may_read(hub, member, at)
         if not may[at]:
-            hidden += 1
+            hidden += at not in gone
             continue
         tags = [{"text": "Done", "tone": "done"}] if s["state"] == "done" else (
             [{"text": "May be wrong", "tone": "attention"}] if s.get("wrong") else []) + [{"text": GAINS[s["gain"]][:1].upper() + GAINS[s["gain"]][1:]}]

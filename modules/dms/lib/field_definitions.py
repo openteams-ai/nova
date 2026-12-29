@@ -360,7 +360,7 @@ def template_fields(hub, tpl: str) -> tuple[dict[str, dict], list[str]]:
     could not be read. A Word field is a content control with a tag, a workbook's a ``fill_`` name, a presentation's a text shape
     with such a name; a tag that is in several documents is one field."""
     out, notes, spelled = {}, [], {}
-    for ref, doc in lib.package_fields.package_documents(hub, tpl):   # noqa: F821
+    for ref, doc in lib.package_fields.shared_documents(hub, tpl):   # noqa: F821 - what is found is written on the template
         att = doc.get("file") if isinstance(doc.get("file"), dict) else None
         ext = lib.templates._ext(att) if att else ""   # noqa: F821
         if ext not in ("docx", "dotx", "xlsx", "xltx", "pptx", "potx") or not att.get("blob"):

@@ -118,10 +118,10 @@ def source_of(found: dict) -> str:
 
 def fill_package(hub, actor: dict, package: str, reader: dict | None = None, run_id=None) -> dict:
     """Fill the fields of a package's draft documents whose definitions name a fact (see the top of this file), once, as the
-    package is made. ``reader``: who the package is made for; the workbook is used only when they may read it. ``{filled: n,
-    from: the source's words, problem: why the workbook could not be used}``: ``filled`` 0 and no ``problem`` when the
-    organization names no workbook, none of that title is released, or no field names a fact. Never raises for a workbook that
-    cannot be read: that is the ``problem``."""
+    package is made. ``reader``: who the package is made for; the workbook is used only when they may read it, and only when no
+    limit keeps it from others who may open the package. ``{filled: n, from: the source's words, problem: why the workbook could
+    not be used}``: ``filled`` 0 and no ``problem`` when the organization names no workbook, none of that title is released, or no
+    field names a fact. Never raises for a workbook that cannot be read: that is the ``problem``."""
     out = {"filled": 0, "from": "", "problem": ""}
     title = title_of(hub)
     pf = lib.package_fields   # noqa: F821 - lib/package_fields.py
@@ -133,6 +133,8 @@ def fill_package(hub, actor: dict, package: str, reader: dict | None = None, run
     if found is None:
         return out
     if reader is not None and not lib.folders.may_read_record(hub, reader, found["ref"], hub.records.read(*found["ref"].split("/", 1))):   # noqa: F821
+        return out
+    if hub.kept_closer([found["ref"]], package):   # everybody who opens the package reads what is filled in it (dms 112)
         return out
     try:
         tables = lib.xlsx_write.read_tables(found["data"])   # noqa: F821 - lib/xlsx_write.py
