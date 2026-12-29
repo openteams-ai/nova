@@ -26,7 +26,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/query.py", "_of_person"), ("nova/query.py", "offered_columns"), ("nova/drawing_agent.py", "offer"),
         ("nova/query_help.py", "readable"), ("nova/query_help.py", "_holders"), ("nova/mcp_names.py", "record"),
         ("nova/sources.py", "own_types"), ("nova/setup_space.py", "setup_counts"), ("nova/listing.py", "links"), ("nova/listing.py", "save"), ("nova/hub.py", "_readable_kin"),
-        ("nova/hub.py", "readable_family"), ("nova/hub.py", "_counted"), ("nova/hub.py", "_readable_only"),
+        ("nova/hub.py", "readable_family"), ("nova/hub.py", "_counted"),
         ("nova/hub.py", "navigator"), ("nova/views_access.py", "seen_by"), ("nova/view_records.py", "spaces_to_edit"),
         ("nova/views_access.py", "kind"), ("nova/views_access.py", "reads"), ("nova/web/records_pages.py", "page_saved_filters"),
         ("nova/web/records_pages.py", "shortcuts"), ("nova/web/records_pages.py", "_place_options"), ("nova/web/records_pages.py", "_made_unseen"),
@@ -38,14 +38,9 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/web/block_editor.py", "_asked_types"), ("nova/web/block_editor.py", "_asked_type")],
     "the scheme of a field, of a message or of what a step was given, which is no record's: the record is asked about beside it": [
         ("nova/visibility.py", "sees"), ("nova/visibility.py", "hidden_fields"), ("nova/visibility.py", "may_field"),
-        ("nova/visibility.py", "reads"),
-        ("nova/web/action_pages.py", "_readable_fields"), ("nova/outbox.py", "_as_seen"), ("nova/outbox.py", "may_read_message"),
-        ("nova/outbox.py", "outbox_claim"), ("nova/web/server.py", "_settings"), ("nova/web/server.py", "_may_open_outbox"),
-        ("nova/web/server.py", "page_outbox"), ("nova/engine.py", "act_notice_send"), ("nova/engine.py", "_agent_fits"),
-        ("nova/engine.py", "_read_at")],
+        ("nova/web/action_pages.py", "_readable_fields"), ("nova/web/server.py", "_settings"), ("nova/web/server.py", "_may_open_outbox")],
     "who keeps the privacy records, and what a directive withholds from someone: asked of the types it names": [
-        ("nova/restrictions.py", "_reviewers"), ("nova/restrictions.py", "_blind_reviewers"),
-        ("nova/restrictions.py", "reaches_withheld")],
+        ("nova/restrictions.py", "_records_them"), ("nova/restrictions.py", "reaches_withheld")],
     "the access report, and what a hand-over of types holds before and after: what someone may do, type by type": [
         ("nova/access_edit.py", "access_of_member"), ("nova/type_handover.py", "_who_may_now")],
     "an offer to make a record of a type, before anyone has said where it is kept: the write asks": [
@@ -56,7 +51,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/web/records_pages.py", "page_records"), ("nova/web/records_pages.py", "page_record_new"),
         ("nova/web/records_pages.py", "may_import"), ("nova/web/server.py", "_register_form"), ("nova/web/server.py", "page_subjects"),
         ("nova/web/empty_tree.py", "_one"), ("nova/web/empty_tree.py", "_who_may"), ("nova/mcp.py", "_tools"),
-        ("nova/portal.py", "asks"), ("nova/web/add_here.py", "post_add_here"), ("nova/hub.py", "kinds_for_change")],
+        ("nova/portal.py", "asks"), ("nova/web/add_here.py", "post_add_here")],
     "which lessons are listed first: those about what someone may make somewhere, and nothing in a lesson is real": [("nova/learn.py", "may")],
     "whether there is any space whose views someone may see, or make: each space is asked about itself (``_may_open_space``)": [
         ("nova/view_records.py", "_spaces_unread"), ("nova/view_records.py", "_may_edit_spaces")],
@@ -68,7 +63,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
     "whether a list or a board shows its handles or its drafts at all: what one row offers is asked of its record": [
         ("nova/web/records_pages.py", "_may_write"), ("nova/web/records_pages.py", "_board_moves"),
         ("nova/web/records_pages.py", "_ranked_list"), ("nova/web/records_pages.py", "view_widget"),
-        ("nova/web/records_pages.py", "_filter_pick"), ("nova/query_help.py", "choices_of"), ("nova/hub.py", "faces"),
+        ("nova/web/records_pages.py", "_filter_pick"), ("nova/query_help.py", "choices_of"),
         ("nova/hub.py", "revising_refs"), ("nova/web/space_list_pages.py", "also_in_row")],
     "the exit of a workflow with no list of its own goes by the Move list of the type the workflow is about": [
         ("nova/hub.py", "may_take_exit")],

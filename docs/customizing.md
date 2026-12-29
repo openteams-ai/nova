@@ -309,7 +309,8 @@ Nova holds you to these while you do it:
 - Taking a group, a skill or risk away applies at once.
 
 **Design the schemes first.** Permissions are per scheme, never per record type, so the schemes decide what
-each agent can ever see. Put an agent only in the groups whose lists let it do its job.
+each agent can ever see. Put an agent only in the groups whose lists let it do its job. In a space, its permission
+specification says who may do what with what is kept there ([spaces.md](spaces.md#how-a-space-works-its-specifications)).
 
 ### Teach an agent something: a skill
 

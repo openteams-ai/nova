@@ -77,7 +77,7 @@ class DropRevisionMixin:
         if member.get("kind") != "person" or member.get("status") != "active" or acting.is_model(member) or acting.cause():
             raise Denied("only a person drops a revision, never an agent: it puts the version in force back")
         if not self.listed(member, "move", rec):
-            raise Denied(self._who_words("move", self.lists_or_none(rt.id), f"dropping a revision of {schema.with_article(schema.mid_sentence(rt.label))}"))
+            raise Denied(self._who_words("move", self.lists_or_none(rt.id, rec), f"dropping a revision of {schema.with_article(schema.mid_sentence(rt.label))}"))
         who = self.who_only(member, rt, rt.lifecycle["drop_revision"]["only_by"], rec)
         if who:
             raise Denied(f"only the {who} may drop a revision of it")
@@ -177,7 +177,7 @@ class DropRevisionMixin:
         withdraws what no longer holds, as after any move."""
         own, why = self.own_workflows(rt), "the revision was dropped"
         for r in self.db.runs.find({"record": ref, "status": "running"}, fields=["id", "workflow_id", "version"]):
-            wf = self.workflow(r["workflow_id"], r["version"])[0]
+            wf = self.workflow_of(r)[0]
             if r["workflow_id"] in own or wf.where and self.engine._where_holds(wf, draft) and not self.engine._where_holds(wf, rec):
                 self.engine.stop(member, r["id"], why, cause)
         self._others_follow_move(rt, ref, member, None, rt.state_of(rec), cause)

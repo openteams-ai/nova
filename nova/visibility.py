@@ -43,6 +43,7 @@ from . import acting
 from . import schema
 from .actions import PREFIX as OWN
 from .people import MEMBER_SCHEME
+from .permissions import EVERYWHERE
 from .person_paths import reaches
 from .workflows import TEMPLATE, Step, Workflow
 
@@ -309,6 +310,7 @@ class KeptMemo:
     def __init__(self, reach):
         self.reach = reach
         self.sees_all = reach.sees_all
+        self.follows = reach.follows
         self._asked: dict[str, bool] = {}
 
     def keeps_from(self, ref) -> bool:
@@ -734,7 +736,7 @@ class Viewer:
         self._wf: dict = {}
         self._runs: dict = {}
         self._owner: bool | None = None
-        self._reads: dict[str, bool] = {}
+        self._reads: dict[tuple, bool] = {}
         self._gone: dict[str, set] = {}
         self._by_event: dict[str, tuple[set, dict]] = {}
         self._withheld: dict[str, bool] = {}
@@ -778,16 +780,22 @@ class Viewer:
             self._owner = bool(self.me) and self.hub.is_policy_owner(self.me)
         return self._owner
 
-    def reads(self, dc: str) -> bool:
-        if dc not in self._reads:
-            self._reads[dc] = bool(self.hub.allowed(self.me, "view", ("scheme", dc)))
-        return self._reads[dc]
+    def reads(self, dc: str, under: str | None = None) -> bool:
+        """Whether the member may read words of a class that were taken from what is kept ``under`` a permission specification (what a run's
+        workflow says, or :meth:`under` for a record). None: it is not known which, so only words that every one in use lets them read."""
+        if (dc, under) not in self._reads:
+            self._reads[dc, under] = bool(self.hub.reads_class(self.me, dc, under=under or EVERYWHERE))
+        return self._reads[dc, under]
 
-    def may_read_classes(self, classes: set[str]) -> bool:
-        return all(self.reads(c) for c in classes)
+    def under(self, ref: str | None) -> str:
+        """The permission specification that holds for the record ``ref``, and for a run about it."""
+        return self.reach().reach.follows(ref if isinstance(ref, str) else "")
 
-    def missing(self, classes: set[str]) -> list[str]:
-        return sorted(c for c in classes if not self.reads(c))
+    def may_read_classes(self, classes: set[str], under: str | None = None) -> bool:
+        return all(self.reads(c, under) for c in classes)
+
+    def missing(self, classes: set[str], under: str | None = None) -> list[str]:
+        return sorted(c for c in classes if not self.reads(c, under))
 
     def _hidden_keys(self, rtype: str) -> set:
         if rtype not in self._gone:
@@ -815,8 +823,10 @@ class Viewer:
             wf = self._wf[key]
         except Exception:  # noqa: BLE001 - a version that is gone or unreadable: what it said is not shown
             return [""]
-        own = self.hub.lists_or_none(str(ev.get("subject") or "").split("/")[0])
-        return self.missing({*({own} if own else ()), *(c for cs in self.held(wf).values() for c in cs)})
+        ref = str(ev.get("subject") or "")
+        own = self.hub.lists_or_none(ref.split("/")[0])
+        return [*([own] if own and self.hub.closed_type(self.me, ref.split("/")[0]) else ()),
+                *self.missing({c for cs in self.held(wf).values() for c in cs}, self.under(ref))]
 
     def held(self, wf: Workflow) -> dict[str, set[str]]:
         """``input_classes`` of the workflow, worked out once for this Viewer."""
@@ -831,7 +841,7 @@ class Viewer:
         wf, given = self.workflow_of_run(run["id"]), (run.get("ctx") or {}).get("input") or {}
         if wf is None:
             return {}, [] if given else None
-        kept = {n: m for n, cs in self.held(wf).items() if n in given and (m := self.missing(cs)) and not self._typed(run, wf, n)}
+        kept = {n: m for n, cs in self.held(wf).items() if n in given and (m := self.missing(cs, wf.under)) and not self._typed(run, wf, n)}
         return {k: v for k, v in given.items() if k not in kept}, sorted({c for m in kept.values() for c in m}) or None
 
     def _typed(self, run: dict, wf: Workflow, name: str) -> bool:
@@ -853,20 +863,23 @@ class Viewer:
                 key = (run["workflow_id"], run["version"])
                 if key not in self._wf:
                     self._wf[key] = self.hub.workflow(*key)[0]
-                self._runs[run_id] = self._wf[key]
+                self._runs[run_id] = self.hub.workflow_at(self._wf[key], run.get("record"), self.reach().reach)
             except Exception:
                 self._runs[run_id] = None
         return self._runs[run_id]
 
     def step_visible(self, wf: Workflow, step_id: str) -> tuple[bool, list[str]]:
+        """Whether the member may see the step, and the classes they lack for it, in a run about a record that is kept where ``wf`` says
+        (``Hub.workflow_of``): read by itself, it says nothing of where, and only what every space lets them see is shown."""
         try:
             step = wf.step(step_id)
         except KeyError:
             return False, ["unknown step"]
         classes = step_classes(wf, step, self.held(wf))
         if self.me and self.me.get("kind") == "agent" and step_id not in self._agent_steps(wf):
-            return False, [*self.missing(classes), self.NOT_ITS_WORK]
-        return self.may_read_classes(classes), self.missing(classes)
+            return False, [*self.missing(classes, wf.under), self.NOT_ITS_WORK]
+        missing = self.missing(classes, wf.under)
+        return not missing, missing
 
     NOT_ITS_WORK = "work that is another's"   # why an agent is not shown a step it does not do
 
@@ -904,7 +917,7 @@ class Viewer:
         whether every step is one it may see."""
         key = ("full", id(wf))
         if key not in self._wf:
-            self._wf[key] = (wf, self.may_read_classes(workflow_classes(wf)) and (
+            self._wf[key] = (wf, self.may_read_classes(workflow_classes(wf), wf.under) and (
                 (self.me or {}).get("kind") != "agent" or all(self.step_visible(wf, s.id)[0] for s in wf.steps)))  # wf kept: its id stays its own
         return self._wf[key][1]
 
@@ -977,8 +990,8 @@ class Viewer:
             return None
         key = ("block", (run or {}).get("id"), sid)   # (its version is read from its text each time: once for this Viewer)
         if step.block and key not in self._own:
-            self._own[key] = self.missing(block_classes(self.hub, run, step) or set())
-        return sorted({*self.missing(given_classes(wf, step, self.held(wf))), *(self._own.get(key) or ())}) or None
+            self._own[key] = self.missing(block_classes(self.hub, run, step) or set(), wf.under)
+        return sorted({*self.missing(given_classes(wf, step, self.held(wf)), wf.under), *(self._own.get(key) or ())}) or None
 
     def own_missing(self, run: dict | None, wf: Workflow | None, sid: str | None, data: dict) -> list[str] | None:
         """The schemes that ``data`` (the state of the step ``sid`` of ``run``, or an event about it) holds words of and the
@@ -996,7 +1009,7 @@ class Viewer:
         key = ((run or {}).get("id"), sid, name, version)
         if key not in self._own:
             classes = own_action_classes(self.hub, run or {}, wf, step, version)
-            self._own[key] = [] if classes is None else self.missing(classes) or None
+            self._own[key] = [] if classes is None else self.missing(classes, wf.under) or None
         own = self._own[key]
         return own if given is None or own == [] else sorted({*(own or ()), *given})
 
@@ -1041,7 +1054,7 @@ class Viewer:
             ok, missing = self.step_visible(wf, sid)
             masked = not ok or (action == "step.skipped" and sid in self.conditional(wf) and not self.full(wf))
             if masked:
-                missing = missing or self.missing(workflow_classes(wf)) or [self.NOT_ITS_WORK]
+                missing = missing or self.missing(workflow_classes(wf), wf.under) or [self.NOT_ITS_WORK]
                 return {**ev, "subject": "step", "data": {"hidden": f"{self.HIDDEN_STEP}: {', '.join(missing)}"}}
         if data and self._names_kept(ev, data):
             # the event, or the run it belongs to, names a record out of the member's reach somewhere in its data (an
@@ -1054,7 +1067,7 @@ class Viewer:
             if not ok:
                 hidden = missing
         elif action == "run.started" and data.get("input"):
-            hidden = self.missing(workflow_classes(wf)) or None if wf else None
+            hidden = self.missing(workflow_classes(wf), wf.under) or None if wf else None
             run = self.run(ev["run_id"]) or {"id": ev["run_id"]}
             shown, kept = self.input_told({**run, "ctx": {**(run.get("ctx") or {}), "input": data["input"]}})
             if hidden is None and kept is not None:
@@ -1063,11 +1076,11 @@ class Viewer:
                 ev = {**ev, "data": data}
         elif action == "event.received" or (action == "event.unhandled" and data.get("refused")):
             # what an event carried, and what a workflow's start form said was wrong with it (which quotes it)
-            classes, held = self._event_classes(data.get("type"))
-            if not self.may_read_classes(classes):
-                hidden = self.missing(classes)
+            classes, held = self._event_classes(data.get("type"))   # (it came from outside, and from no record)
+            if not self.may_read_classes(classes, self.under(None)):
+                hidden = self.missing(classes, self.under(None))
             elif ev.get("actor") != self.me.get("id") and (
-                    kept := {n: m for n, cs in held.items() if (n in data or "refused" in data) and (m := self.missing(cs))}):
+                    kept := {n: m for n, cs in held.items() if (n in data or "refused" in data) and (m := self.missing(cs, self.under(None)))}):
                 data = {**{k: v for k, v in data.items() if k not in kept and k != "refused"}, "hidden":
                         f"content needs access to: {', '.join(sorted({c for m in kept.values() for c in m}))}"}
                 ev = {**ev, "data": data}
@@ -1079,9 +1092,8 @@ class Viewer:
                 ev = {**ev, "data": data}
         elif action in ("record.created", "record.updated"):
             rtype = (ev.get("subject") or "").split("/")[0]
-            dc = self.hub.lists_or_none(rtype) if rtype else None
-            if dc and not self.may_read_classes({dc}):
-                hidden = [dc]
+            if rtype and self.hub.closed_type(self.me, rtype):   # (in this one's space: ``_file_withheld``)
+                hidden = [self.hub.lists_or_none(rtype)]
             elif rtype and data.get("changed"):  # a change to a field they may not read is not theirs to know of
                 gone = self._hidden_keys(rtype)
                 if gone and set(data["changed"]) & gone:
@@ -1092,20 +1104,20 @@ class Viewer:
             return {**ev, "data": {**{k: data[k] for k in ("how", "server", "tool") if k in data}, "hidden": "why is told to whoever made the call"}}
         elif action == "file.added":  # a file's name is its hash: only those who read what it was added for see it
             dc = self.hub.lists_or_none(data.get("type") or "")
-            if ev.get("actor") != self.me.get("id") and (dc is None or not self.may_read_classes({dc})):
+            if ev.get("actor") != self.me.get("id") and (dc is None or self.hub.closed_type(self.me, data["type"])):
                 return {**ev, "subject": "file", "data": {"hidden": f"content needs access to: {dc or 'its records'}"}}
         elif action == "booking.overbooked" and data.get("classes"):  # why it was booked over another: its field's class
-            classes = set(data["classes"])
-            if not self.may_read_classes(classes) and "reason" in data:
-                hidden = self.missing(classes)
+            classes, at = set(data["classes"]), self.under(ev.get("subject"))
+            if not self.may_read_classes(classes, at) and "reason" in data:
+                hidden = self.missing(classes, at)
         elif action == "run.stopped" and data.get("reason") and not self._is_owner():
             from .elsewhere import Elsewhere   # (it reads this module)
             if Elsewhere(self.hub, self.me, str((self.run(ev["run_id"]) or {}).get("record") or ""), self.reach()).set_apart([ev]):
                 ev = {**ev, "data": {k: v for k, v in data.items() if k != "reason"}}   # it tells of another record (its package)
         elif action.startswith("outbox.") and data.get("classes"):  # a connector's reason, a by-hand note
-            classes = set(data["classes"])
-            if not self.may_read_classes(classes) and any(k in data for k in ("note", "reason", "reference")):
-                hidden = self.missing(classes)
+            classes, at = set(data["classes"]), self.under((self.run(ev["run_id"]) or {}).get("record")) if ev.get("run_id") else None
+            if not self.may_read_classes(classes, at) and any(k in data for k in ("note", "reason", "reference")):
+                hidden = self.missing(classes, at)
         if hidden is None:
             if data and self._file_withheld(ev, data):
                 keep = {k: data[k] for k in ("step", "action", "workflow", "version", "how", "status", "signed")
@@ -1222,8 +1234,7 @@ class Viewer:
     def _of_a_type_not_read(self, ref: str) -> bool:
         """Whether ``ref`` is a record's, of a type whose records the member may not read (a member's is told by their account)."""
         t = ref.split("/", 1)[0]
-        dc = self.hub.lists_or_none(t) if t not in self.hub.member_types() else None
-        return bool(dc) and not self.may_read_classes({dc})
+        return t not in self.hub.member_types() and self.hub.closed_type(self.me, t)
 
     def events(self, evs: list[dict]) -> list[dict]:
         """What the member may see of these events. Who opened which file is itself personal health information:

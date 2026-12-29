@@ -190,7 +190,7 @@ def _now_at(hub, member, ref: str) -> dict:
     run = next((r for r in hub.engine.runs(record=ref, status="running") if r["workflow_id"] == FLOW), None)
     if run is None:
         return {}
-    wf, _ = hub.workflow(run["workflow_id"], run["version"])
+    wf, _ = hub.workflow_of(run)
     steps = {s.id: s for s in wf.steps}
     at = [steps[k] for k, v in run["steps"].items() if k in steps and v.get("state") in ("active", "waiting", "queued") and steps[k].at_state]
     state = at[0].at_state if at else run.get("at")

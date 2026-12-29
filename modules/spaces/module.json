@@ -3,16 +3,18 @@
     "Spaces: the level above everything an organization keeps. A space is a project, a department, a manual: what belongs together, and who may",
     "see it. The base organization requires this module, so every organization has spaces; it requires no other. It knows nothing of what a",
     "space holds: a module that requires it says so on its own types (\"owner\": [\"Space\"]).",
+    "5: a space has a fourth specification (#682): who may do what with each type of record there. A new space is not made without it, and its form starts with Standard, which says what the organization's access lists say. A space made before is given Standard when this version is in force, so nobody may do more, or less, than before.",
     "4: a space has a third specification (#577), for its screens: which shared screen each type of record is shown on there, for a new one, a change and its page. A new space is not made without it, and its form starts with Standard, which is every type on its usual screens. A space made before is given Standard when this version is in force, so nothing changes for it.",
     "1: the type Space, which was document control's document space (dms 100 hands it over, with its records and its lists).",
     "2: the type SpacePicture, a picture of what a space holds (#511)."
   ],
   "module": {
-    "requires_core": "1.178",
+    "requires_core": "1.219",
     "id": "spaces",
     "name": "Spaces",
-    "version": "4",
+    "version": "5",
     "changes": [
+      "5: a space says who may do what with each type of record in it (#682), by a permission specification. Its form starts with Standard, which says what the organization's access lists say, and a space made before is given it, so nobody may do more, or less, than before.",
       "3: a space says how it works (#577), by a record specification (which types of record it offers) and a workflow specification (which workflow each follows), records that spaces share and a policy owner approves. A new space is not made without them: its form starts with Standard, which is every type on its usual workflow. A space made before is given Standard when this version is in force, so nothing changes for it.",
       "2: a space holds pictures: charts and drawings of what is kept in it, each worked out for whoever looks.",
       "1: spaces are a module of their own, which every organization has: a space is where work of any kind is kept, not documents alone."

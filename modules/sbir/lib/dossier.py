@@ -286,7 +286,7 @@ def why_not(engine, run) -> str:
         return "the organization keeps no research areas in its SBIR settings."
     if not web_access.server_allows():
         return "this server lets no agent read the web."
-    step = hub.workflow(run["workflow_id"], run["version"])[0].step(STEP)
+    step = hub.workflow_of(run)[0].step(STEP)
     able = engine.agents_that_could(step)
     if not able:
         return "no agent here can do it (it needs an active agent in the SBIR analyst group, with the deep research skill)."

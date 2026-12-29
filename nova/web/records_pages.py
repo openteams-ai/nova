@@ -1346,6 +1346,8 @@ class RecordPages:
             if t in members:
                 m = self.hub.db.members.find_one({"_id": rid}, fields=["name"])
                 return m["name"] if m else r
+            if t in specifications.KINDS and not self._may_read(me, t):
+                return specifications.choice(self.hub, me, r)
             return (self.hub.labelled(self.hub.records.read(t, rid) or {}) or r) \
                 if self._may_read(me, t) and not reach.keeps_from(r) else r
         options = [(r, shown(r)) for r in refs if r not in have] + options
@@ -1950,6 +1952,8 @@ class RecordPages:
             return ""
         if (rec or {}).get("id") and self._is_moved_field(rt, f):
             return ""   # a record already made is moved, not edited: dragging it, "Move to…" or ``Hub.place`` (no new version)
+        if (rec or {}).get("id") and specifications.settled(rt, f, rec):
+            return ""   # nor is who may do what in a space there is
         if rt.owner and f["path"] == rt.owner["path"] and not (rec or {}).get("resourceType"):
             f = {**f, "makes": rt.id}   # a form that has no record yet: the type its place is for, which not every space takes
         if self._is_location(rt, f):
@@ -4671,7 +4675,7 @@ class RecordPages:
         ("Report and close"), never its id; else the outcome made readable."""
         run = self.hub.db.runs.get(s.get("run")) if s.get("run") else None
         try:
-            wf = self.hub.workflow(run["workflow_id"], run["version"])[0] if run else None
+            wf = self.hub.workflow_of(run)[0] if run else None
         except Exception:  # noqa: BLE001 - a workflow since removed: the outcome as it was recorded
             wf = None
         step = next((x for x in (wf.steps if wf else []) if x.id == s.get("step")), None)

@@ -58,6 +58,63 @@ def by_type(lines: list[dict]) -> dict[str, str]:
     return {t: f"scheme:{line['lists']}" for line in lines for t in line["types"]}
 
 
+def others(hub) -> dict[str, dict[str, str]]:
+    """The other specifications there are, by reference, each with the types it names and the lists it gives (none for one that is not in
+    force: whoever goes by it goes by nobody's). Worked out once until a definition or a list changes, which putting one into force is
+    (:func:`keep_in_step`)."""
+    from . import specifications
+
+    def work():   # (every one that ever was: a space whose own is gone goes by nobody's lists, not by Standard's)
+        refs = [f"{TYPE}/{rid}" for rid in hub.db.record_versions.distinct("id", {"type": TYPE})]
+        return {ref: _own(ref, (specifications.says(hub, ref) or {}).get("lines") or []) for ref in sorted(refs) if ref != STANDARD}
+    return hub._worked_out(("permission specifications",), work)
+
+
+def _own(ref: str, lines: list[dict]) -> dict[str, str]:
+    return {t: f"scheme:{lists_id(ref, n)}" for n, line in enumerate(lines) for t in line["types"]}
+
+
+def lists_id(ref: str, n: int) -> str:
+    """The id under which the lists of the ``n``th line of a specification are kept with the authorizer, beside the access schemes'."""
+    return f"{ref}/{n}"
+
+
+def elsewhere(hub) -> dict[str, str]:
+    """The spaces that follow another specification than Standard, each with it. Read once for a request, and not at all while there is no other."""
+    from . import specifications
+    refs = list(others(hub))
+    if not refs:
+        return {}
+    rels = {t: f["rel"] for t in space_types(hub) if (f := specifications.fields_of(hub.record_type_for_reading(t)).get(TYPE))}
+    return {r["from_ref"]: r["to_ref"] for r in hub.db.links.find({"to_ref": {"$in": refs}, "hand": {"$ne": True}}, fields=["from_ref", "to_ref", "rel"])
+            if rels.get(r["from_ref"].partition("/")[0]) == r["rel"]}
+
+
+def space_types(hub) -> frozenset[str]:
+    """The types of space there are, and those there were: a space goes by its own specification also once its type is retired."""
+    from .setup_space import is_setup_type
+    return hub._worked_out(("types of space",), lambda: frozenset({
+        *hub.space_types(), *(t for t, rt in hub.record_types_for_reading().items() if rt.space and not rt.abstract and not is_setup_type(rt))}))
+
+
+def held(hub) -> frozenset[str]:
+    """The types whose records can be in a space, at any depth, and the spaces themselves, by id: what a space's own specification holds for. Any
+    other goes by Standard, wherever it is: a view of a space is seen by who sees the space, and its type's lists are the organization's."""
+    def work():
+        types, found = hub.record_types_for_reading(), set(space_types(hub))
+        while more := {t for t, rt in types.items() if t not in found and rt.owner and any(types[s].is_a(x) for s in found if s in types for x in rt.owner["target"])}:
+            found |= more
+        return frozenset(found)
+    return hub._worked_out(("held in spaces",), work)
+
+
+def named_lists(hub) -> dict[str, tuple[str, dict]]:
+    """The lists of every specification but Standard, by their id: which specification each is of, and its line."""
+    from . import specifications
+    return {lists_id(ref, n): (ref, line) for ref in others(hub)
+            for n, line in enumerate((specifications.says(hub, ref) or {}).get("lines") or [])}
+
+
 def line_for(named_: dict[str, str], rt) -> str:
     """The lists that hold for the records of ``rt``: those of the line that names it, or the nearest type above it; else nobody's."""
     return next((named_[t] for t in (rt.id, *rt.ancestors) if t in named_), NOBODY)
@@ -71,7 +128,7 @@ def standard(hub) -> list[dict]:
     for obj, rel, sub in hub.authz.read():
         if rel in groups and obj.startswith("scheme:") and sub.startswith("group:"):
             groups[rel].setdefault(obj[7:], set()).add(sub[6:].partition("#")[0])
-    spaces = set(hub.space_types())
+    spaces = space_types(hub)
     where = {t: (rt.data_class, t in spaces) for t, rt in types.items() if rt.data_class}
     lines: dict[tuple, list[str]] = {}
     for t, at in where.items():
@@ -122,6 +179,7 @@ def keep_in_step(hub) -> None:
     from . import specifications
     if not hub.pack or hub.record_type(TYPE) is None:
         return
+    _keep_lists(hub)
     lines, said = standard(hub), specifications.says(hub, STANDARD)
     if said is not None and said["lines"] == lines:
         return
@@ -134,3 +192,18 @@ def keep_in_step(hub) -> None:
         approved.put_again(hub, STANDARD, {"lines": lines}, KEPT)
     hub._defs.pop(("permission lines",), None)
     hub.db.data_classes.update({"_id": SCHEME}, {"$set": {"in_step": hub.records.read(*STANDARD.split("/"))["meta"]["versionId"]}})   # (another process reads it anew)
+
+
+def _keep_lists(hub) -> None:
+    """The lists of every other specification are, with the authorizer, what its lines say now: where who is on one is asked. Those of a line
+    that is no longer there are taken away."""
+    hub._defs.pop(("permission specifications",), None)
+    if not others(hub):
+        return
+    want = {(f"scheme:{sid}", rel, f"group:{g}#member") for sid, (_, line) in named_lists(hub).items()
+            for a, rel in SCHEME_RELATIONS.items() for g in line[a]}
+    have = {tuple(t) for t in hub.authz.read() if t[0].startswith(f"scheme:{TYPE}/")}
+    if want != have:
+        hub.authz.delete(sorted(have - want))
+        hub.authz.write(sorted(want - have))
+        hub._defs.pop(("exit takers",), None)   # (the Move lists among them: ``Hub._taker_lists``)

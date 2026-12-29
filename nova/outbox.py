@@ -262,8 +262,11 @@ class OutboxMixin:
     def may_read_message(self, member: dict, row: dict) -> bool:
         """A message's words are read by a member who reads every data class they come from, and from whom no
         directive on the file it is about withholds it."""
-        return (all(self.allowed(member, "view", ("scheme", c)) for c in self.message_classes_of(row))
-                and not self.message_restricted(member, row))
+        return not self.message_missing(member, row) and not self.message_restricted(member, row)
+
+    def message_missing(self, member: dict, row: dict) -> list[str]:
+        """The access classes a message's words come from that the member does not read, in the space of the record it is about."""
+        return sorted(c for c in self.message_classes_of(row) if not self.reads_class(member, c, self.message_about(row)))
 
     def _message(self, oid) -> dict:
         from .hub import NotFound
@@ -332,7 +335,7 @@ class OutboxMixin:
             out["body"] = out["subject"] = None
             if views_access.closed(self, member, [r.get("recipient")]):
                 out["recipient"] = None
-            out["withheld"] = sorted(c for c in out["classes"] if not self.allowed(member, "view", ("scheme", c)))
+            out["withheld"] = self.message_missing(member, r)
             if self.message_restricted(member, r):  # its subject line may quote the file too
                 out["subject"], out["restricted"] = self.message_kept_note(r, member), True
         return out
@@ -346,7 +349,7 @@ class OutboxMixin:
         row = self._message(oid)
         self._require_channel(member, row, f"deliver {row['channel']} messages")
         if not self.may_read_message(member, row):
-            missing = sorted(c for c in self.message_classes_of(row) if not self.allowed(member, "view", ("scheme", c)))
+            missing = self.message_missing(member, row)
             self.track.append(member, "access.denied", f"outbox:{row['id']}",
                               data={"what": "claim a message it may not read", "classes": missing})
             raise Denied(f"{member['name']} may not deliver this message: it holds {', '.join(missing)} information "

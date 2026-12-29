@@ -48,7 +48,7 @@ class PassPages:
     def _pass_ending(self, me, run: dict) -> dict | None:
         """How a pass ended: its last decision (step, outcome, who, when, comment), as this member may see it."""
         try:
-            wf, _ = self.hub.workflow(run["workflow_id"], run["version"])
+            wf, _ = self.hub.workflow_of(run)
         except Exception:  # noqa: BLE001 - a workflow since removed
             return None
         viewer = Viewer(self.hub, me)
@@ -101,7 +101,7 @@ class PassPages:
         bits = []
         if lead:
             try:
-                title = self.hub.workflow(run["workflow_id"], run.get("version"))[0].title
+                title = self.hub.workflow_of(run)[0].title
             except Exception:  # noqa: BLE001 - a workflow since removed: its id
                 title = run.get("workflow_id") or "Walked"
             bits.append(f"<b>{e(title)}, {e(self._ordinal(len(chain)))} time</b>")

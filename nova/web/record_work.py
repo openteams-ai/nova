@@ -78,7 +78,7 @@ class RecordWork:
             body, step = [], None
             if r["status"] == "running" and item and item.get("status") in ("open", "claimed", "held", "waiting"):
                 try:
-                    wf = hub.workflow(r["workflow_id"], r["version"])[0]
+                    wf = hub.workflow_of(r)[0]
                     step = wf.step(item["step_id"]) if item.get("step_id") else None
                 except Exception:  # noqa: BLE001 - a workflow that cannot be read says no step
                     step = None
@@ -115,7 +115,7 @@ class RecordWork:
 
     def _workflow_title(self, run: dict) -> str:
         try:
-            return self.hub.workflow(run["workflow_id"], run["version"])[0].title
+            return self.hub.workflow_of(run)[0].title
         except Exception:  # noqa: BLE001 - a workflow since removed: its id
             return str(run["workflow_id"])
 
@@ -1212,7 +1212,7 @@ class RecordWork:
         stale = opened is not None and opened != parts.get("at") and bool(acts)
         acts = [] if stale else acts
         shape, wf = self._stage_shape(rt)
-        told = wf is None or not getattr(wf, "shape", None) or Viewer(self.hub, me).full(wf)
+        told = wf is None or not getattr(wf, "shape", None) or Viewer(self.hub, me).full(self.hub.workflow_at(wf, ref))
         offered = {to: v for to, v in buttons.items() if v}
         mine = set(offered) | {to for act in acts for to, _ in act["buttons"] if to}
         near = self._near_stages(rt, stages, here, [x["state"] for x in been or []], None if told else mine)

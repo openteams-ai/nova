@@ -142,7 +142,7 @@ def hides_item(hub, member: dict, item: dict, run: dict | None = None) -> bool:
             return True
         if not item.get("step_id"):
             return False
-        wf = hub.workflow(run["workflow_id"], run["version"])[0]
+        wf = hub.workflow_of(run)[0]
         step = wf.step(item["step_id"])
         takers = hub.work_takers(step)
         if any(hub.role_people_only(g) for g in takers) and not hub.takes_work(member, step, item.get("role")):

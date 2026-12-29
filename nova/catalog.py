@@ -1763,6 +1763,8 @@ class CatalogMixin:
             roles = self.role_ids()
             out += [f"members.override: there is no group {r!r}" for r in rt.members.override if r not in roles]
             out += self._members_data_problems(rt)
+        elif permission_lines.TYPE in specifications.fields_of(rt) and not rt.abstract:
+            out.append("a type of space that names a permission specification says who is in a space (members): what is kept in one is found by it")
         f = rt.field(rt.access) if rt.access else None
         for t in (f["target"] if f else []):
             if t in ("*", schema.ROOT) or t in schema.bases():

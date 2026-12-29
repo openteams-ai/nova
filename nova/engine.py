@@ -194,7 +194,7 @@ def message_classes(hub, run, step) -> set[str]:
     organization = (hub.pack.organization if hub.pack else {}) or {}
     base = hub.message_class                                     # the class of a message as such
     sensitive = organization.get("free_text_class") or base           # what free text may hold
-    wf, _ = hub.workflow(run["workflow_id"], run["version"])
+    wf, _ = hub.workflow_of(run)
     steps = {s.id: s for s in wf.steps}
     free_input = any(i.get("type", "string") in ("text", "string") for i in wf.inputs)
 
@@ -511,13 +511,13 @@ def act_notice_send(engine, run, step, params, actor):
     prio = "urgent" if params.get("priority") == "urgent" else "normal"
     link, about = schema.ref_text(params.get("link")), schema.ref_text(params.get("about"))
     record = run.get("record")
-    wf = hub.workflow(run["workflow_id"], run["version"])[0] if step else None
+    wf = hub.workflow_of(run)[0] if step else None
     held = sorted(visibility.given_classes(wf, step, visibility.input_classes(hub, wf))) if wf else []
     kept = f"{step.title}: content needs access to: {', '.join(held)}"[:200] if held else text
     ids = []
 
     def tell(mid: str, opens=None) -> None:
-        reads = all(hub.allowed(hub.member(mid), "view", ("scheme", c)) for c in held)
+        reads = all(hub.reads_given(hub.member(mid), c, step) for c in held)
         ids.append(engine._notice(run, step, text if reads else kept, assignee=mid, priority=prio,
                                   about=about or None if reads else None))
         if opens and reads:
@@ -2093,7 +2093,7 @@ class Engine:
             return []
         out = [{"title": o["title"], "state": "done", "by": o.get("by"), "item": o.get("item"), "error": None} for o in st.get("over") or []]
         if st.get("about"):
-            saves = next((s.id for s in self.hub.workflow(run["workflow_id"], run["version"])[0].steps if s.answers == step.id), None)
+            saves = next((s.id for s in self.hub.workflow_of(run)[0].steps if s.answers == step.id), None)
             saved = (run["steps"].get(saves) or {})
             item = self.hub.db.items.get(st["item"]) if st.get("item") else None
             taken = bool(item and (item.get("claimed_by") or item["status"] == "held"
@@ -2160,7 +2160,7 @@ class Engine:
         run = self.run(run_id)
         if run["status"] != "running":
             return False
-        wf, _ = hub.workflow(run["workflow_id"], run["version"])
+        wf, _ = hub.workflow_of(run)
         live = self._live_ctx(run)
         changed = []
         for s in wf.steps:
@@ -2360,7 +2360,7 @@ class Engine:
         edge = (rc.get("origin") or {}).get("edge")
         if edge:
             try:
-                shape = self.hub.workflow(prow["workflow_id"], prow["version"])[0].shape
+                shape = self.hub.workflow_of(prow)[0].shape
             except Exception:  # noqa: BLE001 - a workflow that cannot be read names no edge
                 shape = {}
             label = next((e.get("label") for e in [shape.get("start"), *(shape.get("edges") or [])]
@@ -2373,7 +2373,7 @@ class Engine:
         inside the status the record has to that status: no status changes, so the run goes round itself (``_go_round``: ``within``)."""
         hub = self.hub
         ref = run.get("record") or ""
-        along = self._ask_edge(run, hub.workflow(run["workflow_id"], run["version"])[0], step)   # refused: it raises, in words
+        along = self._ask_edge(run, hub.workflow_of(run)[0], step)   # refused: it raises, in words
         rt = hub.type_at(hub.record_type(ref.split("/", 1)[0]), ref) if "/" in ref else None  # as the record has it
         if rt is not None and step.on_edge and (not rt.lifecycle or step.state not in rt.states()):
             # written as states and edges, a stop the record's state field has no value for (or a record with no
@@ -2387,7 +2387,7 @@ class Engine:
                 came = schema.first(was, rt.lifecycle["path"]) if was is not None else None
             run["at"], run["came"] = step.state, came
             hub.db.runs.set(run["id"], {"at": step.state, "came": came})
-            wf = hub.workflow(run["workflow_id"], run["version"])[0]
+            wf = hub.workflow_of(run)[0]
             if rt.lifecycle and self._goes_round(wf, step):
                 from .states import status_inside
                 rec = hub.records.read(*ref.split("/", 1))
@@ -2444,7 +2444,7 @@ class Engine:
                                   comment=self._saying.pop(run["id"], None))
             finally:
                 self._doing = before
-        within = now == step.state and run.get("at") is not None and self._goes_round(hub.workflow(run["workflow_id"], run["version"])[0], step)
+        within = now == step.state and run.get("at") is not None and self._goes_round(hub.workflow_of(run)[0], step)
         if step.on_edge and run.get("at") is not None:
             # the record is where the step puts it, a state of its own: the run keeps no stop of its own any more. ``at``
             # says where the run is only while the record's state field does not (a stop only the run keeps), so it is
@@ -2457,7 +2457,7 @@ class Engine:
         """Whether the move this step makes follows work an agent did from outside words (``_outside_marked``): the step
         itself, or, for the step that moves the record along an edge, any step it waits for."""
         hub = self.hub
-        wf = hub.workflow(run["workflow_id"], run["version"])[0]
+        wf = hub.workflow_of(run)[0]
         ids = [step.id, *((step.needs or []) if step.on_edge and step.kind == "automation" else [])]
         for sid in ids:
             by = (run["steps"].get(sid) or {}).get("by")
@@ -2578,7 +2578,7 @@ class Engine:
         rt = self.hub.type_for(rt, rec)
         now = schema.first(rec, rt.lifecycle["path"])
         targets = [step.state] if step.state else []
-        wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+        wf = self.hub.workflow_of(run)[0]
         for e in (wf.shape or {}).get("edges", []):
             if e.get("from") == step.at_state and e.get("id") == values.get("outcome"):
                 targets += [e.get("to"), *(s.state for s in wf.steps if s.on_edge == e["id"])]
@@ -2601,7 +2601,7 @@ class Engine:
         not to write a field a ``set`` names."""
         from types import SimpleNamespace
         try:
-            wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+            wf = self.hub.workflow_of(run)[0]
         except Exception:  # noqa: BLE001 - a workflow that cannot be read tells nothing
             return None
         edge = next((e for e in (wf.shape or {}).get("edges", [])
@@ -2765,7 +2765,7 @@ class Engine:
         run (the approver who signed "call the client", "file this note") that what they decided has not all
         happened: which step waits for a fix, and which steps go on without it."""
         hub = self.hub
-        wf, _ = hub.workflow(run["workflow_id"], run["version"])
+        wf, _ = hub.workflow_of(run)
         fb = next((s for s in wf.steps if s.id == FAILED.format(step=step.id) and s.on_edge), None)
         text = f"{step.title} failed{self._why_failed(run, exc, wf, step)}".rstrip(". ")
         if fb is not None:  # on_fail: the record goes on without it, so it is not waited on and not retried
@@ -2959,7 +2959,7 @@ class Engine:
             st = (run.get("steps") or {}).get(step_id) or {}
             if run["status"] != "running" or st.get("state") != "queued":
                 return None
-            wf, _ = hub.workflow(run["workflow_id"], run["version"])
+            wf, _ = hub.workflow_of(run)
             step = wf.step(step_id)
             actor = self.automation_actor(run)
             try:
@@ -3012,7 +3012,7 @@ class Engine:
         def finish():
             run = self.run(run_id)
             st = (run.get("steps") or {}).get(sid) or {}
-            wf, _ = hub.workflow(run["workflow_id"], run["version"])
+            wf, _ = hub.workflow_of(run)
             step = wf.step(sid)
             actor = self.automation_actor(run)
             block = job["block"]
@@ -3098,7 +3098,7 @@ class Engine:
         st = (run.get("steps") or {}).get(sid) or {}
         if run["status"] != "running" or st.get("state") != "running" or st.get("job") != token:
             return
-        wf, _ = hub.workflow(run["workflow_id"], run["version"])
+        wf, _ = hub.workflow_of(run)
         step = wf.step(sid)
         actor = self.automation_actor(run)
         attempt = int(st.get("attempt") or 1)
@@ -3128,7 +3128,7 @@ class Engine:
             run = self.run(run_id)
             if run["status"] != "running":
                 return
-            wf, _ = hub.workflow(run["workflow_id"], run["version"])
+            wf, _ = hub.workflow_of(run)
             if self._moves_due(run, wf, cause):
                 run = self.run(run_id)
                 if run["status"] != "running":
@@ -3291,7 +3291,7 @@ class Engine:
                 return self._check_wait(run, step, cause)
         except Exception as exc:  # noqa: BLE001
             run = self.run(run["id"])
-            wf, _ = self.hub.workflow(run["workflow_id"], run["version"])
+            wf, _ = self.hub.workflow_of(run)
             run["steps"][step.id] = {"state": "failed", "error": str(exc)}
             self._save(run)
             self._hist_close(run, step.id, outcome="failed")
@@ -3413,7 +3413,7 @@ class Engine:
                                      "deadline_missed_at": None}, sort=[("deadline_at", 1), ("n", 1)]):
             run = _plain(row)
             try:
-                wf, _ = hub.workflow(run["workflow_id"], run["version"])
+                wf, _ = hub.workflow_of(run)
             except Exception:  # noqa: BLE001
                 wf = None
             with hub.db:
@@ -3462,7 +3462,7 @@ class Engine:
         read as ``_as_made`` reads the outputs it makes. What a decision's or a task's dialog says follows it; the run
         itself is not touched. ``ahead``: as the state's other work were done (what the first task of a state with
         several pieces of work asks its holder about, ``assignments_needed``)."""
-        wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+        wf = self.hub.workflow_of(run)[0]
         done = []
         if not step.outcomes:
             st = run["steps"].get(step.id) or {}
@@ -3630,7 +3630,7 @@ class Engine:
         its own person (``assign_to``), is done once per person (``for_each``), that agents of its role may take, or
         that nobody holds the role for is not asked about: it goes where it goes."""
         hub = self.hub
-        wf = hub.workflow(run["workflow_id"], run["version"])[0]
+        wf = hub.workflow_of(run)[0]
         follows = self._follows_to_pick(wf, run, step, outcome)
         live = {**self._live_ctx(run), step.id: {"outcome": outcome}}
         out, seen = [], set()
@@ -3682,13 +3682,14 @@ class Engine:
         named by hand is refused in words (``pick_problems``). None when no one is left: it waits for its role, and
         says so. ``deciding``: ``mover`` ended a decision, not made a move (``default_to``'s "mover" is the one who makes
         a move: a decision judges what others wrote)."""
+        about = about or (run or {}).get("record")
+        (s,) = self.hub.placed([s], about)   # (of a workflow the move is about to start, too)
         if s.kind not in ("task", "gate") or not (s.role or self.hub.everyone_alone_takes(s)) or s.assign_to or s.for_each:
             return None
         holders = self.hub.step_holders(s)
         if not holders or (s.agents_may and any(m["kind"] != "person" for m in holders)):
             return None
         people, barred, unreached = [m for m in holders if m["kind"] == "person"], [], []
-        about = about or (run or {}).get("record")
         if about and self.hub.scoped_types():
             unreached = [{"id": m["id"], "name": m["name"], "word": visibility.scope_word(self.hub, m, about)}
                          for m in people if not self.may_be_given(m, about)]
@@ -3946,7 +3947,7 @@ class Engine:
         if actor.get("kind") == "installer" or self.hub.is_policy_owner(actor):
             return None
         try:
-            wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+            wf = self.hub.workflow_of(run)[0]
         except Exception:  # noqa: BLE001 - a run whose workflow cannot be read: the plain rule
             wf = None
         guarded = set(getattr(wf, "cancel_by", None) or [])
@@ -3973,7 +3974,7 @@ class Engine:
         cancel (``Invalid``), so a cancel never leaves the people it tells untold."""
         from .hub import Invalid
         try:
-            wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+            wf = self.hub.workflow_of(run)[0]
         except Exception:  # noqa: BLE001
             return
         if not getattr(wf, "on_cancel", None):
@@ -4003,7 +4004,7 @@ class Engine:
         hub = self.hub
         ref = run.get("record") or ""
         try:
-            step = hub.workflow(run["workflow_id"], run["version"])[0].step(step_id)
+            step = hub.workflow_of(run)[0].step(step_id)
         except Exception:  # noqa: BLE001 - a workflow that cannot be read asks nothing
             return []
         if not step.state or "/" not in ref:
@@ -4048,13 +4049,13 @@ class Engine:
                 raise Invalid(f"only running work can be retried; this is {run['status']}")
             st = run["steps"].get(step_id)
             if not st or st["state"] != "failed" or st.get("failed_over"):
-                wf, _ = self.hub.workflow(run["workflow_id"], run["version"])
+                wf, _ = self.hub.workflow_of(run)
                 step = next((x for x in wf.steps if x.id == step_id), None)
                 said = f"'{step.title}'" if step and step.title else "this step"  # as people see it, not its id
                 if not st or st["state"] != "failed":
                     raise Invalid(f"{said} has not failed")
                 raise Invalid(f"{said} failed and the record went on without it: it is not run again")
-            tried = next((x for x in self.hub.workflow(run["workflow_id"], run["version"])[0].steps if x.id == step_id), None)
+            tried = next((x for x in self.hub.workflow_of(run)[0].steps if x.id == step_id), None)
             run["steps"][step_id] = {"state": "pending", **({"attempt": st["attempt"]} if st.get("attempt") else {}),
                                      **({"came": True} if tried is not None and tried.at_state else {})}   # the record is there, whichever way it came
             self._save(run)
@@ -4162,6 +4163,7 @@ class Engine:
         rt = hub.record_type(ref.split("/", 1)[0])
         block.read = {f["path"]: schema.first(rec, f["path"]) for n in a.set if rt and (f := rt.field(n))}
         block.scope = self._limited_scope(ref)
+        block.follows = hub.reach(None).follows(ref)
         given = actionsmod.sandbox_input(hub, a, ref, rec, checked, self.now().date().isoformat(), utcnow())
         return block, actionsmod.OwnEngine, given, {"run": run["id"], "step": step.id, "version": block.version,
                                                     "params": checked}
@@ -4175,10 +4177,18 @@ class Engine:
 
     def _own_scope_kept(self, run: dict, block, creates: list[dict]) -> None:
         """What an own action read in a limited scope stays in it: each record it makes falls under the scope its run's
-        record was in when the code was given it. The automation reaches every scope, so nothing else refuses this."""
+        record was in when the code was given it. And what it read where one permission specification holds stays under that one:
+        its approver was shown who reads each type, and a space with another says otherwise. The automation reaches every scope
+        and is on every list, so nothing else refuses this."""
+        hub = self.hub
+        reach = hub.reach(None)
+        for made in creates if block.follows else ():
+            if reach.follows({**made["data"], "resourceType": made["type"]}) != block.follows:
+                raise ValueError(f"the action would make {schema.a_an(hub.record_type(made['type']).label)} where another permission "
+                                 f"specification holds than for the record it works on. Have it make that where the same one holds, or ask a "
+                                 f"policy owner to give both spaces the same permission specification")
         if not block.scope:
             return
-        hub = self.hub
         label = reachmod.plan_of(hub).labels.get(str(run["record"]).split("/", 1)[0]) or "scope"
         for made in creates:
             if reachmod.scope_ref(hub, {**made["data"], "resourceType": made["type"]}) != block.scope:
@@ -4563,7 +4573,7 @@ class Engine:
         if not run.get("item"):
             return
         parent = self.item(run["item"])
-        wf, _ = hub.workflow(run["workflow_id"], run["version"])
+        wf, _ = hub.workflow_of(run)
         free = parent["status"] == "waiting"
         ready = [s for s in wf.steps if run["steps"][s.id]["state"] == "active" and not run["steps"][s.id].get("item")]
         single = [s for s in ready if not s.for_each and not s.subtasks]
@@ -4709,7 +4719,7 @@ class Engine:
         if not in_use:
             return False
         try:
-            wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+            wf = self.hub.workflow_of(run)[0]
         except Exception:  # noqa: BLE001 - a workflow no longer kept: no pass is known to have put it in use
             return False
         landing = [f"step:{s.id}" for s in wf.steps if s.state == in_use]
@@ -4980,7 +4990,7 @@ class Engine:
         about to set going, not given yet: whoever finishes that step has done it). The one rule ``eligibility`` and
         the people a move offers to give work to (``assignable``) both read."""
         hub = self.hub
-        wf = hub.workflow(run["workflow_id"], run["version"])[0]
+        wf = hub.workflow_of(run)[0]
         for prior in step.not_by:
             if prior == "run":
                 if run["started_by"] == member["id"]:
@@ -5073,7 +5083,7 @@ class Engine:
                    else "no group may take it: none of the ways out of its state lists a group")
             return
         run = self.run(item["run_id"])
-        wf, _ = hub.workflow(run["workflow_id"], run["version"])
+        wf, _ = hub.workflow_of(run)
         step = wf.step(item["step_id"])
         if web:  # a draft only: a task, low risk, in a workflow that leads it to a person (fail closed)
             why = web_access.work_barred(hub, member, item, wf, step)
@@ -5104,7 +5114,7 @@ class Engine:
             yield why
         held = visibility.input_classes(hub, wf)
         for dc in dict.fromkeys([*sorted(step.schemes), *sorted(visibility.given_classes(wf, step, held))]):
-            if not hub.allowed(member, "view", ("scheme", dc)):
+            if not hub.reads_given(member, dc, step):
                 yield f"it needs to read {dc} records"
         # an earlier step's whole output carries the data classes that step read (a draft note is restricted); naming
         # one field of it (``edit.diagnosis_codes``) is a deliberate disclosure, written in the approved workflow
@@ -5113,7 +5123,7 @@ class Engine:
         for ref in [c for c in step.context if c in ids] + ([step.review_of] if step.review_of else []):
             if ref in ids and ref != step.id:
                 for dc in sorted(step_classes(wf, wf.step(ref), held)):
-                    if not hub.allowed(member, "view", ("scheme", dc)):
+                    if not hub.reads_given(member, dc, step):
                         yield f"it reads '{wf.step(ref).title}', which holds {dc} data"
         out_of_reach = bool(run["record"]) and kept_by_reach(hub, member, run["record"], reach)
         if out_of_reach:
@@ -5187,7 +5197,7 @@ class Engine:
         person signs or one with no skill for agents offers none. None when no step reads it: the field's own limits
         (its roles) are all there are. A picker that is not a field's (the work a move sets going, asked by
         ``assignable``) never offers an agent."""
-        wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+        wf = self.hub.workflow_of(run)[0]
         reading = [s for s in wf.steps if s.id != step.id and s.assign_to and any(
             p.split(".")[-1] == f["name"] for p in re.findall(r"\{\{\s*([\w.]+)\s*\}\}", s.assign_to))]
         if not reading:
@@ -5224,7 +5234,7 @@ class Engine:
         if self.hub.is_web_agent(m):
             if step.kind != "task" or step.risk != "low" or web_access.waits_for_web(step):
                 return False
-            if run is not None and (web_access.checked(self.hub, wf := self.hub.workflow(run["workflow_id"], run["version"])[0])
+            if run is not None and (web_access.checked(self.hub, wf := self.hub.workflow_of(run)[0])
                                     or agent_screens.asked(wf, step)):
                 return False
         elif web_access.plain_barred(self.hub, m, step):  # outside work is a web agent's alone, among agents
@@ -5232,11 +5242,11 @@ class Engine:
         if RISK_ORDER[step.risk] > RISK_ORDER[m["profile"].get("max_risk", "low")]:
             return False
         sponsor = self.hub.db.members.get(m["sponsor"]) if m.get("sponsor") else None
-        wf = self.hub.workflow(run["workflow_id"], run["version"])[0] if run else None
+        wf = self.hub.workflow_of(run)[0] if run else None
         needs = step.schemes | (
             visibility.given_classes(wf, step, visibility.input_classes(self.hub, wf)) if wf else set())
         return bool(sponsor and sponsor.get("status") == "active" and capability in m["profile"].get("skills", [])
-                    and all(self.hub.allowed(m, "view", ("scheme", c)) for c in needs))  # it may read what the work reads
+                    and all(self.hub.reads_given(m, c, step) for c in needs))  # it may read what the work reads
 
     def agents_due(self, item: dict) -> list[dict]:
         """The agents whose queue this open item is in: each may take it as it stands (``eligibility``, which is what an agent's
@@ -5356,7 +5366,7 @@ class Engine:
         hub = self.hub
         if hub._is_work_role(step, item["role"]) and not hub.takes_exit(member, step, item["role"], outcome):
             raise Denied(f"{member['name']} may not take {self.outcome_label(step, outcome)!r}: it is for the "
-                         f"{hub.role_name(hub.exit_takers(step.workflow, outcome))}")
+                         f"{hub.role_name(hub.exit_takers(step.workflow, outcome, under=step.under))}")
 
     # -------------------------------------------------------------- the gates of a way out (nova/gates.py)
     def _took(self, run: dict, wf, step, edge: dict | None) -> list[dict | None]:
@@ -5459,7 +5469,7 @@ class Engine:
         itself is asked again (``_ask_answer``). A gate on a field the answer still gives is not judged here."""
         if run is None or not step.at_state:
             return {}
-        wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+        wf = self.hub.workflow_of(run)[0]
         outs = [e for e in (wf.shape or {}).get("edges") or [] if e["from"] == step.at_state and e.get("gates")]
         if not outs:
             return {}
@@ -6120,7 +6130,7 @@ class Engine:
             to = (give or {}).get(row["id"])
             if to and to != "queue":  # to the person chosen for it
                 run = self.run(row["run_id"])
-                wf, _ = hub.workflow(run["workflow_id"], run["version"])
+                wf, _ = hub.workflow_of(run)
                 step = wf.step(row["step_id"])
                 hub.db.items.set(row["id"], {"status": "open", "claimed_by": None, "assignee": to, "note": reason,
                                              "updated_at": utcnow()})
@@ -6135,7 +6145,7 @@ class Engine:
                 continue
             if not row.get("role"):  # one person's own work (assign_to, no role): it stays theirs, and is raised
                 run = self.run(row["run_id"])
-                wf, _ = hub.workflow(run["workflow_id"], run["version"])
+                wf, _ = hub.workflow_of(run)
                 hub.db.items.set(row["id"], {"status": "open", "claimed_by": None, "note": reason,
                                              "updated_at": utcnow()})
                 self.alert(run, wf.step(row["step_id"]), f"Waiting on {name}, who cannot do it now: "
@@ -6148,7 +6158,7 @@ class Engine:
                                    cause=row["cause"], data={"note": reason, "from": mid, "step": row["step_id"],
                                                              **({"switched_off": True} if off else {})})
             run = self.run(row["run_id"])
-            wf, _ = hub.workflow(run["workflow_id"], run["version"])
+            wf, _ = hub.workflow_of(run)
             step = wf.step(row["step_id"])
             self.alert(run, step, f"Back in the queue: \u201c{self.what(row)}\u201d ({name}: {reason})",
                        role=row["role"] if self._staffed(row["role"]) else (step.escalate_to if step else None),
@@ -6186,7 +6196,7 @@ class Engine:
 
     def step_of(self, item: dict):
         run = self.run(item["run_id"])
-        wf, _ = self.hub.workflow(run["workflow_id"], run["version"])
+        wf, _ = self.hub.workflow_of(run)
         return run, wf, wf.step(item["step_id"])
 
     def _read_at(self, member: dict, item: dict):
@@ -6194,11 +6204,11 @@ class Engine:
         have items of their own) is read as a step of its own title that asks for nothing. So is a notice about a step that is
         given an input ``member`` may not read, itself or by a step it reads whole: it is told to people who can't take it."""
         run = self.run(item["run_id"])
-        wf, _ = self.hub.workflow(run["workflow_id"], run["version"])
+        wf, _ = self.hub.workflow_of(run)
         step = next((s for s in wf.steps if s.id == item["step_id"]), None)
         if step and item["kind"] == "notice":
             held, reads = visibility.input_classes(self.hub, wf), {step.id, step.review_of, *step.context}
-            if not all(self.hub.allowed(member, "view", ("scheme", c)) for s in wf.steps if s.id in reads
+            if not all(self.hub.reads_given(member, c, wf) for s in wf.steps if s.id in reads
                        for c in visibility.given_classes(wf, s, held)):
                 step = None
         return run, wf, step or wfmod.Step(id="", title=item["title"], kind=item["kind"])
@@ -6301,7 +6311,7 @@ class Engine:
         if rec is None or run["workflow_id"] not in self.hub.own_workflows(rt):
             return None
         rt = self.hub.type_for(rt, rec)
-        wf, cur = self.hub.workflow(run["workflow_id"], run["version"])[0], rt.state_of(rec)
+        wf, cur = self.hub.workflow_of(run)[0], rt.state_of(rec)
         lands = next((x.get("lands") for x in (wf.shape or {}).get("edges") or [] if x["id"] == (outcome or step.on_edge)), None)
         return next(((rt, rec, t) for to in lands or [] if to != cur and (t := rt.transition(cur, to))), None)
 
@@ -6343,7 +6353,7 @@ class Engine:
         work and the way out say, those chosen by a condition as the record is now."""
         if shownmod.is_shown(run):
             return [shownmod.said(run).get("screen") or ""] if step.id == shownmod.STEP else []
-        wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+        wf = self.hub.workflow_of(run)[0]
         if not any(isinstance(said, list) for said in (step.screen, *(e.get("screen") for e in (wf.shape or {}).get("edges") or []))):
             return screensmod.asked_by(wf, step, outcome)
         rtype, _, rid = str(run.get("record") or "").partition("/")
@@ -7183,7 +7193,7 @@ class Engine:
             elif item.get("claimed_by") != member["id"]:
                 return False
             run = self.hub.db.runs.get(item["run_id"])
-            wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+            wf = self.hub.workflow_of(run)[0]
             step = wf.step(item["step_id"])
             if item["status"] == "open" and item.get("assignee") != member["id"] and not self._takes(me, step):
                 return False
@@ -7629,7 +7639,7 @@ class Engine:
         hub = self.hub
         if signed is not None and (member.get("kind") != "person" or acting.is_model(member)):
             raise Denied("only a person signs: agents never sign")
-        way = self._ask_answer(member, item, run, hub.workflow(run["workflow_id"], run["version"])[0], step, values)
+        way = self._ask_answer(member, item, run, hub.workflow_of(run)[0], step, values)
         values = self._outside_marked(member, item, run, step, values)
         typed, why, outcome = None, {}, values.get("outcome") or ""
         if screensmod.ANSWER in values and self._screens_of(run, step, outcome):
@@ -7973,7 +7983,7 @@ class Engine:
         out = []
         for run in self.hub.db.runs.find({"record": ref, "status": "running", "workflow_id": {"$in": ids}},
                                          fields=["id", "workflow_id", "version"]):
-            wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+            wf = self.hub.workflow_of(run)[0]
             if wf.ends_when_not and wf.where and not self._where_holds(wf, rec) and not self._begun(run["id"]):
                 self.stop(actor, run["id"], "withdrawn: the record no longer meets its start condition", cause)
                 out.append(run["id"])
@@ -8206,7 +8216,7 @@ class Engine:
             allowed = min(max(timedelta(minutes=15), due - began), timedelta(days=1))
             run = self.run(item["run_id"])
             try:
-                wf, _ = hub.workflow(run["workflow_id"], run["version"])
+                wf, _ = hub.workflow_of(run)
             except Invalid:
                 continue  # its version no longer reads (``Hub.workflow`` says why): the clock goes on for the rest
             step = wf.step(item["step_id"])

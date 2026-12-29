@@ -61,15 +61,15 @@ def as_was(said):
     return {k: as_was(v) for k, v in said.items() if not space or k != "meta" and v not in STANDARD}
 
 
-NAMED = [k for k, kind in specifications.KINDS.items() if not kind.kept]   # what a space names; who may do what is Nova's to keep, and nobody has it
-STANDARD = [{"reference": f"{k}/{specifications.STANDARD}"} for k in NAMED]
+STANDARD = [{"reference": f"{k}/{specifications.STANDARD}"} for k in specifications.KINDS]
+READ = [k for k, kind in specifications.KINDS.items() if not kind.kept]   # (who may do what is Nova's to keep, and nobody has it)
 
 
 def standard(h) -> bool:
     """Whether every space is set up by the standard specification of each kind."""
     rt = h.record_type("Space")
     return all(specifications.named(rt, s, k) == schema.ref_of(v) for s in h.records.search("Space", limit=None)
-               for k, v in zip(NAMED, STANDARD))
+               for k, v in zip(specifications.KINDS, STANDARD))
 
 
 @contextlib.contextmanager
@@ -108,10 +108,10 @@ def might(h) -> dict:
 def but_specifications(h, may: dict) -> dict:
     """``might`` without the types the upgrade brings, the specifications (#577), of which it is said here who has them: every person reads
     and writes one, for what makes it count is its approval, and no agent and no service does."""
-    of_one = lambda x: x.split(":")[1] in NAMED   # noqa: E731
+    of_one = lambda x: x.split(":")[1] in READ   # noqa: E731
     for who, x in may.items():
         person = who.startswith("probe:") or h.member(who)["kind"] == "person"
-        assert {y for y in x if of_one(y)} == {f"type:{k}:{a}" for k in NAMED for a in ("view", "create", "edit", "move") if person}, who
+        assert {y for y in x if of_one(y)} == {f"type:{k}:{a}" for k in READ for a in ("view", "create", "edit", "move") if person}, who
     return {who: [y for y in x if not of_one(y)] for who, x in may.items()}
 
 

@@ -40,6 +40,7 @@ share one, and two spaces can share one and differ in another:
 | **Record specification** (`RecordSpecification`) | which types of record the space offers, and in which order: every type a space may hold, or only those listed |
 | **Workflow specification** (`WorkflowSpecification`) | which workflow each type of record follows in the space; a type it does not list follows its usual workflow |
 | **Screen specification** (`ScreenSpecification`) | which screen each type of record is shown on in the space, for a new one, a change and its page, and under any other name the type has a screen by (a `sign-off` that a move asks); what it does not list is shown on the type's usual screen |
+| **Permission specification** (`PermissionSpecification`) | which groups may view, create, edit, move, comment on, delete and limit each type of record in the space; a type it does not name is closed to everybody there |
 
 Every space has one of each: the form asks for them, and a space is not saved without them.
 
@@ -63,10 +64,16 @@ What follows from them:
   space chose, for whoever may change them.
 - **A workflow or a screen that a specification gives is not retired**, and neither it nor the type is changed so that the two no longer fit.
 
+- **Who may do what goes by the space** (core contract 1.219). Somebody can read quotes in one space and not in another, and has the same
+  answer wherever they ask: the page, a list, a search, a number, a view, an export, a tool, the chat. A record moved to another space goes by that
+  one's at once, with all it holds, and whoever moves it must be allowed to make it there. A record in no space goes by Standard. An action the
+  organization wrote makes records only where the same permission specification holds as for the record it read.
+
 - **Standard** is the specification of each kind that Nova brings: every type a space may hold, each on its usual workflow and screens. It names no
   types, so those of a module installed later are in it already. The form for a new space starts with it. A space made before there were
   specifications was given it, so it works as it did. The organization may change it like any other; **Back to the default**, on its page, sends
-  what Nova brought for review again.
+  what Nova brought for review again. Not the standard permission specification: that one says what the access lists say
+  ([customizing.md](customizing.md#1-change-a-running-organization-in-the-browser)), and Nova keeps it so: nobody writes in it. It is the only one there is so far.
 - **To make one**, open **Record specifications**, **Workflow specifications** or **Screen specifications** in Settings, and choose **New**. Types,
   workflows and shared screens (`docs/overlays.md`) are picked from what the organization has. It is checked each time it is saved: a type is one a space may hold and is listed once; a type kept only in
   records of another type (a comment on a boat) is listed with one that holds it; a workflow is in force, about that type, and fits its states; a screen names only
@@ -80,7 +87,8 @@ What follows from them:
   changes and what it changes in them before they sign. A change is a new version: the
   spaces go on with the one in force until the change is approved, and then all of them have it. Only one in force can be chosen for a space.
 - **One that a space uses is not retired or deleted**: give its spaces another one first.
-- **Who chooses a space's specifications** is who may edit the space (the Edit list of `spaces`).
+- **Who chooses a space's specifications** is who may edit the space (the Edit list of `spaces`). Its permission specification is chosen by whoever
+  makes the space, among those in force, and nobody changes it by editing the space.
 
 Code that makes a space (an action, an upgrade, a script) gives it the standard ones: `hub.create_record(actor, "Space",
 {**hub.space_defaults("Space"), "name": "Harbour"})`.

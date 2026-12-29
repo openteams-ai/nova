@@ -592,7 +592,7 @@ class _Build:
             title = None
             if row:
                 try:
-                    title = self.hub.workflow(row["workflow_id"], row.get("version"))[0].title
+                    title = self.hub.workflow_of(row)[0].title
                 except Exception:  # noqa: BLE001 - a workflow since removed
                     title = row.get("workflow_id")
             self.titles[run_id] = title

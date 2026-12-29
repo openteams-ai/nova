@@ -41,6 +41,8 @@ from datetime import datetime, timedelta
 from . import acting
 from . import clock
 from . import schema
+from .authz import SCHEME_RELATIONS
+from .permissions import EVERYWHERE
 from .workflows import acts_only_source
 
 BASE = "Restriction"
@@ -355,9 +357,9 @@ class Restrictions:
     def reaches_withheld(self, m: dict, d: dict) -> bool:
         """Whether the member could read some of what the directive withholds, were it not for the directive."""
         hub = self.hub
-        classes = set(d["classes"]) | {hub.class_of(t) for t in d["types"]} | {
-            hub.class_of(r.split("/", 1)[0]) for r in d["records"] if "/" in r}
-        return any(hub.allowed(m, "view", ("scheme", c)) for c in classes - {None, ""})
+        types = set(d["types"]) | {r.split("/", 1)[0] for r in d["records"] if "/" in r}
+        return any(hub.may_read(m, t) for t in types) or any(   # (in any space: whoever might have read it somewhere)
+            hub.can(m, SCHEME_RELATIONS["view"], x) for c in d["classes"] if c for x in hub.class_lists(c, under=EVERYWHERE))
 
     def excluded_by(self, m: dict, ds: list[dict]) -> bool:
         """Whether a directive keeps from the member something they would otherwise read."""
@@ -371,9 +373,8 @@ class Restrictions:
         for the server holder, rather than telling an excluded member."""
         hub = self.hub
         people = [m for m in hub.members("person") if m["status"] == "active" and m["id"] != member["id"]]
-        classes = {hub.class_of(t) for t in self._kinds()} - {None, ""}
         everyone = self.of_subject(ds[0]["subject"]) if ds else []
-        pools = ([m for m in people if any(hub.allowed(m, "edit", ("scheme", c)) for c in classes)],
+        pools = ([m for m in people if self._records_them(m)],
                  [m for m in people if hub.is_policy_owner(m)],
                  [m for m in people if hub.can(m, "member_admin", "organization:main")])
         for pool in pools:
@@ -382,13 +383,16 @@ class Restrictions:
                 return fit
         return []
 
+    def _records_them(self, m: dict) -> bool:
+        """Whether the member is one who records directives: on the Edit list of a type of them."""
+        return any(self.hub.listed(m, "edit", t, by_hand=False) for t in self._kinds())
+
     def _blind_reviewers(self, member: dict) -> list[dict]:
         """Who is still told of an emergency access nobody may fully review: the privacy role, else the policy
         owners, else the member admins, shown who opened which file and when, never why."""
         hub = self.hub
         people = [m for m in hub.members("person") if m["status"] == "active" and m["id"] != member["id"]]
-        classes = {hub.class_of(t) for t in self._kinds()} - {None, ""}
-        for pool in ([m for m in people if any(hub.allowed(m, "edit", ("scheme", c)) for c in classes)],
+        for pool in ([m for m in people if self._records_them(m)],
                      [m for m in people if hub.is_policy_owner(m)],
                      [m for m in people if hub.can(m, "member_admin", "organization:main")]):
             if pool:

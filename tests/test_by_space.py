@@ -1,0 +1,469 @@
+"""Each space has its own permission specification (#682, ``nova/permission_lines.py``): one person, one type of record and two spaces give
+two answers, the same ones wherever they ask. The yard follows Standard, where Rana and Sam read quotes and Jo does not; the shed follows
+one in which Jo has them and nobody else does (all invented)."""
+import json
+
+import pytest
+
+import specs
+from conftest import M
+from dmstree import doc, folder, in_force, link, ref, release_document, revise_document
+from nova import acting, actions, approved, export, mcp, schema, store, views
+from nova import permission_lines as lines
+from nova import specifications
+from nova.access_edit import ACTIONS
+from nova.hub import Denied, HubError, Invalid
+from test_module_added_pages import _get
+from test_kept_in_a_place import QUOTE, WORDS, everything, places, words  # noqa: F401 - places is a fixture
+from test_web import call, server, token  # noqa: F401 - server is a fixture
+
+DESK = ["workshop-front-desk"]   # Jo's group
+NOVA = {"id": "hub", "kind": "automation", "name": "Nova"}
+
+
+def specification(h, name: str, **types) -> str:
+    """A permission specification beside Standard, in force: it says what Standard says, but for the types given."""
+    rest = [{**x, "types": [t for t in x["types"] if t not in types]} for x in specifications.says(h, lines.STANDARD)["lines"]]
+    own = [{"types": [t], "comment": "view", "limit": [], **said} for t, said in types.items() if said]
+    r, = approved.put(h, [(lines.TYPE, name.lower(), {"name": name, "lines": [{k: v for k, v in x.items() if k != "lists"} for x in rest if x["types"]] + own})])
+    with h._definitions_change():   # (as an approval of one ends)
+        pass
+    return r
+
+
+def space(h, name: str, by: str) -> str:
+    """A space that follows ``by``. Nova makes it: nobody is shown one but Standard yet, so nobody names it."""
+    return ref(h.create_record(NOVA, "Space", {**h.space_defaults("Space"), "name": name, "permission_specification": {"reference": by}}))
+
+
+def all_of(groups: list[str]) -> dict:
+    return {a: groups for a in ACTIONS}
+
+
+@pytest.fixture
+def two(places):  # noqa: F811
+    """``(hub, the yard, the shed)``, each a space with a folder in it."""
+    h, at = places
+    by = specification(h, "Shed", Quote=all_of(DESK))
+    shed = space(h, "The shed", by)
+    folder(h, "sam", "Plans of the shed", shed)
+    assert h.may_read(M(h, "jo"), "Quote") and h.may_read(M(h, "sam"), "Quote")   # each somewhere
+    return h, at["space"], shed
+
+
+def joins(h, who: str, groups: list[str]) -> None:
+    h.set_roles(M(h, "rana"), who, [*M(h, who)["roles"], *groups])
+    if h.role_request(who):   # whoever reaches further than they did waits for a second policy owner
+        h.approve_roles(M(h, "amara"), who)
+
+
+def quote(h, who: str, at: str, said: str) -> str:
+    return ref(h.create_record(M(h, who), "Quote", {"title": said, "owned_by": link(at)}))
+
+
+def below(h, at: str) -> str:
+    return next(f"DocumentFolder/{r['id']}" for r in h.records.search("DocumentFolder", limit=None) if (r["owned_by"] or {}).get("reference") == at)
+
+
+# ------------------------------------------------------------------------------------------------ two answers
+def test_one_person_one_type_two_spaces_two_answers(two):
+    h, yard, shed = two
+    there, here = quote(h, "sam", yard, "Zephyr in the yard"), quote(h, "jo", shed, "Zephyr in the shed")
+    assert h.create_record(M(h, "jo"), "Quote", {"title": "Zephyr below", "owned_by": link(below(h, shed))})   # at every level
+    for who, theirs, not_theirs in (("jo", here, there), ("sam", there, here), ("rana", there, here)):
+        me = M(h, who)
+        assert h.may(me, "view", theirs) and not any(h.may(me, a, not_theirs) for a in (*ACTIONS, "comment")), who
+        got = [f"Quote/{r['id']}" for r in h.search_records(me, "Quote")]
+        assert theirs in got and not_theirs not in got and h.count_records(me, "Quote") == len(got) == (2 if who == "jo" else 1), who
+        assert [f"Quote/{r['id']}" for r in h.search_records(me, None, text="Zephyr") if r["resourceType"] == "Quote"] == got, who
+        with pytest.raises(Denied):
+            h.read_record(me, not_theirs)
+    for who, at in (("jo", yard), ("sam", shed), ("sam", below(h, shed))):   # and makes one only where its own list lets them
+        with pytest.raises(Denied):
+            quote(h, who, at, "Another")
+    assert not h.may(M(h, "sam"), "create", "Quote", at=shed) and h.may(M(h, "sam"), "create", "Quote", at=yard)
+    assert h.may(M(h, "jo"), "edit", here) and not h.may(M(h, "sam"), "edit", here)
+    h.update_record(M(h, "jo"), here, {"title": "Zephyr, again"})
+    for write in (lambda: h.update_record(M(h, "sam"), here, {"title": "Mine"}), lambda: h.move_record(M(h, "sam"), here, "sent"),
+                  lambda: h.delete_record(M(h, "sam"), here, "not wanted")):
+        with pytest.raises(Denied):
+            write()
+    h.move_record(M(h, "jo"), here, "sent")
+    assert h.records.read(*here.split("/"))["status"] == "sent"
+
+
+@pytest.mark.parametrize("who, writes, at", [("jo", "sam", 1), ("rana", "jo", 2)])
+def test_a_place_says_nothing_of_what_its_own_lists_keep_from_somebody_who_reads_the_type_elsewhere(two, server, who, writes, at):  # noqa: F811
+    """Everything there is to ask about the place, before the record is there and after."""
+    h, place = two[0], two[at]
+    before = everything(h, server, who, place)
+    kept = quote(h, writes, place, f"{WORDS} space")
+    key, after = h.key_of(kept), everything(h, server, who, place)
+    told = {asked: [x for x in (WORDS, key, kept, kept.split("/")[1]) if x in got and x not in asked and x.split()[0] not in asked]
+            for asked, (_, got) in after.items()}
+    audits = {"/api/events": [kept, kept.split("/")[1]]} if h.is_policy_owner(M(h, who)) else {}   # that something happened, and nothing it says
+    assert {asked: x for asked, x in told.items() if x} == audits
+    plain = lambda asked, got: (got[0], words(got[1])) if asked.startswith(("page", "/records", "/search")) else got  # noqa: E731
+    assert {a: (plain(a, before[a]), plain(a, after[a])) for a in before if plain(a, before[a]) != plain(a, after[a]) and "/events" not in a} == {}
+    page = call(server, "GET", f"/records/{place}", token(h, writes))[1]   # who reads it there is told of it
+    assert f"{WORDS} space" in page and key in page
+
+
+def test_numbers_views_exports_tools_and_a_chat_say_the_same(two):
+    h, yard, shed = two
+    for n in range(3):
+        quote(h, "sam", yard, f"Yard {n}")
+    quote(h, "jo", shed, "Shed 0")
+    for who, n in (("sam", 3), ("rana", 3), ("jo", 1)):
+        me = M(h, who)
+        w, wrong = views.widget({"source": "records", "type": "Quote", "kind": "count"}, 0)
+        c, bad = views.widget({"source": "records", "type": "Quote", "kind": "chart", "group_by": "status"}, 1)
+        t, worse = views.widget({"source": "records", "type": "Quote", "kind": "table"}, 2)
+        assert not wrong and not bad and not worse
+        got = views.compute(h, me, views.View(id="t", title="T", widgets=[w, c, t]))
+        assert (got[0]["total"], sum(got[1]["counts"].values()), len(got[2]["rows"])) == (n, n, n), who
+        assert export.records_list(h, me, "Quote", "csv").count == n
+        for chat in (False, True):
+            with acting.acting_for(h, me, "a-chat") if chat else _plain(me) as asks:
+                said = json.dumps(mcp.call_tool(h, "core", asks, "query_records", {"query": "type = Quote"}))
+                assert sum(f"Yard {i}" in said for i in range(3)) + ("Shed 0" in said) == n, (who, chat)
+
+
+class _plain:
+    def __init__(self, me):
+        self.me = me
+
+    def __enter__(self):
+        return self.me
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_a_policy_owner_who_reads_the_type_nowhere_is_shown_none_of_it(two):
+    h, yard, shed = two
+    kept, amara = quote(h, "jo", shed, "Zephyr in the shed"), M(h, "amara")
+    assert h.is_policy_owner(amara) and h.may_read(amara, "Quote") and not h.may(amara, "view", kept)
+    page = json.dumps(h.verify()) + json.dumps(h.search_records(amara, None, text="Zephyr"))
+    assert "Zephyr" not in page
+
+
+def views_of(h, who: str) -> dict:
+    """What the member is given of the views the two spaces have: which are listed, which they read, which are a space's tabs for them."""
+    me, all_ = M(h, who), {f"View/{r['id']}": schema.ref_of(r["space"]) for r in h.records.search("View", limit=None) if r.get("space")}
+    listed = {f"View/{r['id']}" for r in h.search_records(me, "View", limit=None)} & set(all_)
+    assert {f"View/{r['id']}" for r in h.search_records(me, text="what there", limit=None)} & set(all_) == listed
+    assert {v for v in all_ if h.may(me, "view", v)} == listed, who
+    assert {v for v, at in all_.items() if v.split("/")[1] in [x.id for x in h.views_of_space(me, at)]} == listed, who
+    return {all_[v] for v in listed}
+
+
+def test_the_views_of_a_space_are_for_who_sees_the_space_by_its_own_lists(places):  # noqa: F811
+    h, at = places
+    yard, rana = at["space"], M(h, "rana")
+    line = h.scheme_lists(h.lists_or_none("Space"))
+    attic = space(h, "The attic", specification(h, "Attic", Space={**line, "view": ["workshop-billing"]}))
+    for of in (yard, attic):
+        assert h.create_record(rana, "View", {"name": "What there is", "space": link(of), "widgets": [{"title": "Documents", "kind": "table", "type": "Document", "columns": ["title"]}]})
+    assert views_of(h, "sam") == views_of(h, "rana") == {yard, attic} and views_of(h, "jo") == {yard}
+    who = f"scheme:{h.lists_or_none('Space')}"
+    with h._definitions_change():   # and the other way round: only the attic's own lets everybody see it
+        h.authz.delete([(who, "viewer", "group:everyone#member")])
+    specification(h, "Open", Space={**line, "view": ["everyone"]})
+    loft = space(h, "The loft", f"{lines.TYPE}/open")
+    assert h.create_record(rana, "View", {"name": "What there is", "space": link(loft), "widgets": [{"title": "Documents", "kind": "table", "type": "Document", "columns": ["title"]}]})
+    assert views_of(h, "rana") == {yard, attic, loft} and views_of(h, "jo") == {loft}
+
+
+def test_who_changes_a_view_goes_by_the_space_it_is_of_and_one_of_the_organization_by_standard(places):  # noqa: F811
+    h, at = places
+    rest, jo = h.scheme_lists(h.lists_or_none("Space")), M(h, "jo")
+    shed = space(h, "The shed", specification(h, "Shed", Space={**rest, "edit": DESK}))
+    said = {"name": "What there is", "widgets": [{"title": "Documents", "kind": "table", "type": "Document", "columns": ["title"]}]}
+    for who, there, may in (("jo", shed, True), ("jo", at["space"], False), ("jo", None, False), ("rana", at["space"], True), ("rana", shed, False), ("rana", None, True)):
+        assert (h.view_change_refusal(M(h, who), there, "create") is None) == may, (who, there)
+    kept = ref(h.create_record(jo, "View", {**said, "space": link(shed)}))
+    assert h.lists_for("View", kept) == h.lists_for("View")   # a specification says nothing of views
+    assert h.may(jo, "edit", kept) and h.may(jo, "delete", kept) and not h.may(M(h, "rana"), "edit", kept)
+    for data in (said, {**said, "space": link(at["space"])}):
+        with pytest.raises(Denied):
+            h.create_record(jo, "View", data)
+
+
+def test_the_records_of_a_type_that_is_retired_go_by_their_space_s_own_as_before(two):
+    h, yard, shed = two
+    kept = [quote(h, "sam", yard, "Zephyr in the yard"), quote(h, "jo", shed, "Zephyr in the shed"), quote(h, "jo", below(h, shed), "Zephyr below")]
+    seen = lambda: {(m["id"], r): (bool(h.may(m, "view", r)), r in {f"{x['resourceType']}/{x['id']}" for x in h.search_records(m, text="Zephyr", limit=None)})  # noqa: E731
+                    for m in h.members() for r in kept}
+    before = seen()
+    assert before["jo", kept[0]] == before["sam", kept[2]] == (False, False) and before["jo", kept[2]] == before["sam", kept[0]] == (True, True)
+    h.retire(M(h, "rana"), "type", "Quote", "not used any more")
+    h.approve_retirement(M(h, "amara"), "type", "Quote")
+    assert h.record_type("Quote") is None and seen() == before
+
+
+def test_a_type_of_space_that_names_one_says_who_is_in_a_space(places):  # noqa: F811
+    h, _ = places
+    room = {"id": "Room", "key": "RM", "label": "Room", "plural": "Rooms", "scheme": "documents", "title": "{name}", "space": True,
+            "field": [{"name": "name", "required": True}, {"name": "goes_by", "type": "reference", "target": [lines.TYPE], "required": True}]}
+    with pytest.raises(HubError) as no:
+        in_force(h, room)
+    assert "says who is in a space" in str(getattr(no.value, "problems", no.value))
+
+
+# ------------------------------------------------------------------------------------------------ moving, and in no space
+def test_a_record_follows_the_space_it_is_moved_to_at_once(two):
+    """Whoever moves it may make one there; those who read it are those of the new space's lists, and of nothing older."""
+    h, yard, shed = two
+    kept = quote(h, "sam", yard, "Zephyr moves")
+    move = lambda to: h.update_record(M(h, "sam"), kept, {"owned_by": link(to)})   # noqa: E731
+    with pytest.raises(Denied):   # Sam may not make a quote in the shed
+        move(shed)
+    assert h.direct_owner(h.records.read(*kept.split("/"))) == yard
+    joins(h, "sam", DESK)
+    move(shed)
+    assert h.may(M(h, "jo"), "view", kept) and not h.may(M(h, "rana"), "view", kept) and not h.search_records(M(h, "rana"), "Quote")
+    move(yard)
+    assert not h.may(M(h, "jo"), "view", kept) and h.may(M(h, "rana"), "view", kept) and not h.search_records(M(h, "jo"), "Quote")
+
+
+def test_a_folder_that_moves_takes_what_is_in_it_along(two):
+    h, yard, shed = two
+    inside = below(h, yard)
+    kept = quote(h, "sam", inside, "Zephyr goes along")
+    assert not h.may(M(h, "jo"), "view", kept)
+    joins(h, "sam", DESK)
+    h.place(M(h, "sam"), inside, shed)
+    assert h.may(M(h, "jo"), "view", kept) and not h.may(M(h, "rana"), "view", kept)
+
+
+def test_whoever_may_not_make_what_a_folder_holds_there_does_not_move_it_there(two):
+    h, yard, shed = two
+    inside = below(h, yard)
+    quote(h, "sam", inside, "Zephyr stays")
+    assert h.may(M(h, "sam"), "create", "DocumentFolder", at=shed)
+    with pytest.raises(Denied):
+        h.place(M(h, "sam"), inside, shed)
+    assert h.direct_owner(h.records.read(*inside.split("/"))) == yard
+
+
+def test_a_record_in_no_space_goes_by_standard(two):
+    h, yard, shed = two
+    loose = {**QUOTE, "id": "Tally", "key": "TLY", "label": "Tally", "plural": "Tallies"}
+    in_force(h, {k: v for k, v in loose.items() if k != "owner"} | {"field": [f for f in loose["field"] if f["name"] != "owned_by"]})
+    in_force(h, {**QUOTE, "id": "Chit", "key": "CHT", "label": "Chit", "plural": "Chits", "owner": ["Space", "Tally"]})   # it may be in a space, and this one is not
+    specification(h, "All", Tally=all_of(DESK), Chit=all_of(DESK))
+    made = ""
+    for t in ("Tally", "Chit"):
+        r = made = ref(h.create_record(M(h, "sam"), t, {"title": "In no space", **({"owned_by": link(made)} if made else {})}))
+        assert h.lists_for(t, r) == "scheme:workshop-billing" and h.may(M(h, "rana"), "view", r) and not h.may(M(h, "jo"), "view", r), t
+    space(h, "The attic", f"{lines.TYPE}/all")
+    assert not h.may_read(M(h, "jo"), "Tally") and h.may_read(M(h, "jo"), "Chit")   # what a space follows says nothing of a type that is kept in none
+
+
+def test_the_create_list_of_the_space_is_the_whole_answer_to_who_makes_one_there(two):
+    """Sam may change quotes in the yard. In the loft they may only make them, and in the attic only change them."""
+    h, yard, shed = two
+    billing, sam = ["workshop-billing"], M(h, "sam")
+    loft = space(h, "The loft", specification(h, "Loft", Quote={**all_of(DESK), "create": billing}))
+    attic = space(h, "The attic", specification(h, "Attic", Quote={**all_of(billing), "create": DESK}))
+    made = quote(h, "sam", loft, "Made there")
+    assert h.may(sam, "create", "Quote", at=loft) and h.may(sam, "view", made) and not h.may(sam, "edit", made)
+    with pytest.raises(Denied):
+        h.update_record(sam, made, {"title": "Changed"})
+    assert not h.may(sam, "create", "Quote", at=attic)
+    with pytest.raises(Denied, match="Front desk"):
+        quote(h, "sam", attic, "Not there")
+    h.update_record(sam, quote(h, "jo", attic, "Theirs"), {"title": "Changed there"})
+
+
+# ------------------------------------------------------------------------------------------------ closed
+def test_a_type_that_the_space_s_own_does_not_name_is_closed_there_to_everybody(places):  # noqa: F811
+    h, at = places
+    shed = space(h, "The shed", specification(h, "Shed", Quote={}))
+    assert not [m["id"] for m in h.members() if h.may(m, "create", "Quote", at=shed)]
+    with pytest.raises(Denied):
+        quote(h, "sam", shed, "Another")
+    assert h.may(M(h, "sam"), "create", "Quote", at=at["space"])
+
+
+def test_a_space_whose_own_is_no_longer_in_force_is_closed(two):
+    h, yard, shed = two
+    kept = quote(h, "jo", shed, "Zephyr in the shed")
+    h.db.record_versions.update({"type": lines.TYPE, "id": "shed"}, {"$set": {"data.name": "Not what was approved"}}, many=True)
+    with h._definitions_change():
+        pass
+    assert not [(m["id"], a) for m in h.members() for a in ACTIONS if h.may(m, a, kept)]
+    with pytest.raises(Denied):   # it was the one place Jo had them
+        h.search_records(M(h, "jo"), "Quote")
+    assert h.may(M(h, "sam"), "create", "Quote", at=yard)
+
+
+# ------------------------------------------------------------------------------------------------ which one a space follows
+def test_whoever_makes_a_space_chooses_one_in_force_and_no_edit_changes_it(places, server):  # noqa: F811
+    h, at = places
+    by = specification(h, "Shed", Quote=all_of(DESK))
+    rana, standard = M(h, "rana"), {"reference": lines.STANDARD}
+    says = lambda r: h.records.read(*r.split("/"))["permission_specification"]   # noqa: E731
+    assert says(at["space"]) == standard and h.space_defaults("Space")["permission_specification"] == standard
+    with pytest.raises(Invalid) as no:
+        space(h, "The shed", f"{lines.TYPE}/not-there")
+    assert no.value.problems
+    said = []
+    for other in (by, f"{lines.TYPE}/not-there"):   # one that is there is refused as one that is not
+        with pytest.raises(Invalid) as no:
+            specs.space(h, "The shed", permission_specification=other)
+        said.append([p.replace(other, "it") for p in no.value.problems])
+    assert said[0] == said[1] and "not a record you may read" in said[0][0]
+    shed = space(h, "The shed", by)
+    for at_, other in ((shed, lines.STANDARD), (at["space"], by)):
+        was = says(at_)
+        for who in (rana, M(h, "amara"), NOVA):   # nobody by an edit, a workflow's no more than a person's
+            with pytest.raises((Denied, Invalid)):
+                h.update_record(who, at_, {"permission_specification": {"reference": other}})
+        with pytest.raises((Denied, Invalid)):
+            h.update_record(rana, at_, {"permission_specification": None})
+        assert says(at_) == was
+        h.update_record(rana, at_, {"description": "What we mend"})   # the rest of it is edited as before
+    tk = token(h, "rana")
+    form, new = call(server, "GET", f"/records/{shed}?edit=1", tk)[1], call(server, "GET", "/records/Space/new", tk)[1]
+    assert 'value="The shed"' in form and 'name="permission_specification"' not in form
+    assert f'<option value="{lines.STANDARD}" selected>Standard</option>' in new and by not in new   # (named to who may open it)
+
+
+# ------------------------------------------------------------------------------------------------ work
+def test_a_move_with_no_list_of_its_own_is_for_the_move_list_of_the_space(two):
+    h, yard, shed = two
+    assert h.move_groups("Quote") == ["workshop-billing"] and h.move_groups("Quote", under=specifications.followed(h, lines.TYPE, h.records.read(*shed.split("/")))) == DESK
+    here, there = quote(h, "jo", shed, "Here"), quote(h, "sam", yard, "There")
+    why = lambda who, r: next(o["why"] for o in h.move_options(M(h, who), h.record_type("Quote"), r, h.records.read(*r.split("/"))) if o["t"]["to"] == "sent")   # noqa: E731
+    assert why("jo", here) is why("sam", there) is None and "Front desk" in why("sam", here) and "Front desk" not in why("jo", there)
+    with pytest.raises(Denied):
+        h.move_record(M(h, "jo"), there, "sent")
+    h.move_record(M(h, "sam"), there, "sent")
+    h.move_record(M(h, "jo"), here, "sent")
+
+
+def test_work_whose_way_out_lists_nobody_is_for_the_move_list_of_the_space(two):
+    h, yard, _ = two
+    in_force(h, {"id": "Job", "key": "JB", "label": "Job", "plural": "Jobs", "scheme": "workshop-billing", "title": "{title}", "owner": ["Space"],
+                 "workflow": {"id": "job", "when": "record.stage == 'open'"},
+                 "field": [{"name": "title", "required": True}, {"name": "owned_by", "label": "Kept in"}, {"name": "stage", "type": "choice", "choices": ["open", "done"]}],
+                 "lifecycle": {"field": "stage", "initial": "open", "abandoned": {"open": "done"}}})
+    h.approve_workflow(M(h, "amara"), "job", h.propose_workflow(M(h, "rana"), json.dumps({
+        "id": "job", "title": "Job", "record": "Job", "start": {"to": "open"},
+        "state": [{"id": "open", "label": "Open", "tone": "active", "work": [{"id": "look", "title": "Look at it", "kind": "task", "fields": [{"name": "note", "type": "text"}]}]},
+                  {"id": "done", "label": "Done", "tone": "done", "terminal": True}],
+        "edge": [{"id": "looked", "from": "open", "to": "done"}]}))["version"])
+    dock = space(h, "The dock", specification(h, "Dock", Job=all_of(DESK)))
+    for at, by, other in ((yard, "sam", "jo"), (dock, "jo", "sam")):
+        r = ref(h.create_record(M(h, by), "Job", {"title": "Mend it", "owned_by": link(at)}))
+        run = h.db.runs.find_one({"record": r})
+        item = h.db.items.find_one({"run_id": run["id"], "kind": "task"})
+        holders = [m["id"] for m in h.step_holders(h.workflow_of(run)[0].step("look"))]
+        assert by in holders and other not in holders, (by, holders)
+        with pytest.raises(Denied):
+            h.engine.complete(M(h, other), item["id"], {"note": "Done"})
+        h.engine.complete(M(h, by), item["id"], {"note": "Done"})
+        assert h.records.read(*r.split("/"))["stage"] == "done"
+
+
+def test_a_draft_is_shown_to_who_may_edit_it_where_it_is_kept(two):
+    """A document being revised: whoever edits documents in one space and only reads them in another is shown there what is in force."""
+    h, yard, _ = two
+    rest = h.scheme_lists(h.lists_or_none("Document"))
+    attic = space(h, "The attic", specification(h, "Attic", Document={**rest, "create": ["document-controller"], "edit": ["document-controller"],
+                                                                      "move": ["document-controller"], "delete": []}))
+    a, b = ref(doc(h, "sam", "A plan of the yard", yard)), ref(doc(h, "rana", "A plan of the attic", attic))
+    for r in (a, b):
+        release_document(h, r)
+        revise_document(h, r, "rana", title="What is not agreed yet")
+    sam = M(h, "sam")
+    assert h.may(sam, "edit", a) and not h.may(sam, "edit", b) and h.may(sam, "view", b)
+    assert h.may_write(sam, "Document") and not h.may_everywhere(sam, "edit", "Document") and h.may_everywhere(M(h, "rana"), "edit", "Document")
+    assert (h.read_record(sam, a)["title"], h.read_record(sam, b)["title"]) == ("What is not agreed yet", "A plan of the attic")
+    listed = {f"Document/{r['id']}": r["title"] for r in h.search_records(sam, "Document", limit=None)}
+    assert (listed[a], listed[b]) == ("What is not agreed yet", "A plan of the attic")
+    assert [f"Document/{r['id']}" for r in h.search_records(sam, "Document", text="agreed")] == [a]
+    assert h.revising_refs(sam, "Document") == [a] and h.revising_refs(M(h, "rana"), "Document") == sorted([a, b])
+
+
+def test_what_an_own_action_makes_is_where_the_same_specification_holds(two):
+    """It was approved by somebody who was shown who reads each type: a space with a specification of its own says otherwise."""
+    h, yard, shed = two
+    kept, block = quote(h, "jo", shed, "Zephyr in the shed"), actions.OwnBlock(type("A", (), {"key": "own.copy", "code": "", "code_sha256": ""})(), 1)
+    block.follows = h.reach(None).follows(kept)
+    made = lambda at: h.engine._own_scope_kept({"record": kept}, block, [{"type": "Quote", "data": {"title": "Again", "owned_by": link(at)}}])   # noqa: E731
+    made(shed)
+    made(below(h, shed))
+    with pytest.raises(ValueError, match="another permission specification"):
+        made(yard)
+    block.follows = lines.STANDARD
+    made(yard)
+    with pytest.raises(ValueError, match="another permission specification"):
+        made(shed)
+
+
+# ------------------------------------------------------------------------------------------------ what a list costs
+@pytest.fixture
+def database(monkeypatch):
+    """What the database is asked, each time it is (what is kept in memory is not asked for again)."""
+    said, was, sums = [], store.Collection._read, store.Collection.aggregate
+    monkeypatch.setattr(store.Collection, "_read", lambda self, key, load, gets=False: was(self, key, lambda: (said.append((self.name, key)), load())[1], gets))
+    monkeypatch.setattr(store.Collection, "aggregate", lambda self, *a, **k: (said.append((self.name, "aggregate")), sums(self, *a, **k))[1])
+    return said
+
+
+def test_a_list_asks_the_database_no_more_with_more_specifications_or_more_rows(two, server, database):  # noqa: F811
+    h, yard, shed = two
+    quote(h, "jo", shed, "The first")
+    quote(h, "sam", yard, "The other")
+
+    def asks() -> dict[str, int]:
+        out = {}
+        for who in ("jo", "sam"):
+            me, tk = M(h, who), token(h, who)
+            for what, do in (("list", lambda: h.search_records(me, "Quote", limit=None)), ("count", lambda: h.count_records(me, "Quote")),
+                             ("search", lambda: h.search_records(me, text="first")), ("page", lambda: call(server, "GET", "/records/Quote", tk))):
+                for _ in range(2):   # the second time nothing is asked that is kept from one request to the next
+                    database.clear()
+                    with h.db.reads_once(), h.definitions_read_once():   # as a page is made
+                        do()
+                out[f"{what} of {who}'s"] = len(database)
+        return out
+    few = asks()
+    assert all(few.values())   # (what is counted is what is asked)
+    for n, groups in enumerate((["workshop-manager"], [*DESK, "workshop-manager"], ["workshop-billing"], DESK)):   # each with another answer for someone
+        space(h, f"Shed {n}", specification(h, f"Another {n}", Quote=all_of(groups)))
+    assert asks() == few
+    for n in range(6):
+        quote(h, "jo", shed, f"One more {n}")
+        quote(h, "sam", yard, f"And one more {n}")
+    assert asks() == few
+
+
+def test_a_space_is_made_and_opened_also_while_standard_cannot_be_made(places, monkeypatch):  # noqa: F811
+    """It goes by the access lists until Standard is there, and by Standard from then on."""
+    h, at = places
+    real, now = lines.standard, {(m["id"], a): bool(h.may(m, a, at["space"])) for m in h.members("person") for a in ACTIONS}
+    for coll, which in (("records", {"type": lines.TYPE}), ("record_versions", {"type": lines.TYPE}), ("links", {"from_ref": lines.STANDARD})):
+        assert h.db[coll].delete(which)
+    h._defs_reset()
+    monkeypatch.setattr(lines, "standard", lambda x: [line for line in real(x) if "Quote" not in line["types"]])
+    h.keep_groups()
+    assert h.records.read(*lines.STANDARD.split("/")) is None and "Quote" in h.permissions_not_said()
+    page = _get(h, "rana", "/records/Space/new")
+    assert 'name="name"' in page
+    starts = h.space_defaults("Space")
+    offered = {k: v for k, v in starts.items() if k != "permission_specification"}   # a form offers what there is
+    made = {"by its form": ref(h.create_record(M(h, "rana"), "Space", {**offered, "name": "The loft"})),
+            "by code": ref(h.create_record(NOVA, "Space", {**starts, "name": "The cellar"}))}
+    for how, s in made.items():
+        assert {(m["id"], a): bool(h.may(m, a, s)) for m in h.members("person") for a in ACTIONS} == now, how
+        assert quote(h, "sam", s, "In it")
+    h.update_record(M(h, "rana"), made["by its form"], {"description": "Under the roof"})
+    monkeypatch.undo()
+    h.keep_groups()
+    for how, s in made.items():
+        assert specifications.followed(h, lines.TYPE, h.records.read(*s.split("/"))) == lines.STANDARD, how
+        assert {(m["id"], a): bool(h.may(m, a, s)) for m in h.members("person") for a in ACTIONS} == now, how

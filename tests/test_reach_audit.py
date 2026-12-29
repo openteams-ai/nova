@@ -249,6 +249,7 @@ FUNCTIONS = {
     ("nova/permission_lines.py", "named"): "whether there is a standard permission specification: it says who may do what, so nobody's reach is asked",
     ("nova/permission_lines.py", "not_said"): "whether there is one yet: policy owners are told which types keep it from being made",
     ("nova/permission_lines.py", "keep_in_step"): "whether there is one yet, and its version: Nova keeps it in step with the access lists",
+    ("nova/specifications.py", "to_come"): "whether Nova's own first specification is there yet, which every space may name; nothing comes back",
     ("nova/specifications.py", "read"): "the references of the specifications, as the hub: what those in force give a type decides how it works for "
                                         "everyone. One is named only to who may open it (``told``)",
     ("nova/upgrades.py", "_in_one_step"): "only how many records the types it would change have, told to the policy owner who upgrades, so that "

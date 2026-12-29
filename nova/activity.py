@@ -411,7 +411,7 @@ class ActivityMixin:
         if any((st or {}).get("state") in ("queued", "running") for st in steps.values()):
             return True
         try:
-            wf = self.workflow(run["workflow_id"], run["version"])[0]
+            wf = self.workflow_of(run)[0]
         except Exception:  # noqa: BLE001 - a workflow no longer readable: nothing to say is going on
             return False
         for item in self.db.items.find({"run_id": run["id"], "status": {"$in": ["open", "claimed"]}}):

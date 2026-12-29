@@ -2095,7 +2095,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         out = []
         for tid in self.concrete([self.root_of(old)]):
             rt = self.record_type(tid)
-            if tid == rtype or rt is None or self.root_of(rt) != self.root_of(old) or not self.may_write(member, tid) \
+            if tid == rtype or rt is None or self.root_of(rt) != self.root_of(old) or not self.may(member, "edit", tid, at=before) \
                     or schema.made_only_by_workflow(rt) or not self._same_lifecycle(old, rt):
                 continue
             top = rt.top_keys()
@@ -4823,8 +4823,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not member or not ref or not self.pack or "/" not in ref:
             return base
         rtype, _, rid = ref.partition("/")
-        dc = self.lists_or_none(rtype)
-        if dc and not self.allowed(member, "view", ("scheme", dc)):
+        if self.closed_type(member, rtype):
             return base
         if visibility.kept_by_reach(self, member, ref, reach):  # a record out of their reach is not named to them
             return base
@@ -4846,9 +4845,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rt = self.record_type_for_reading(rtype)
         if rt is None:
             return ""
-        dc = self.lists_or_none(rtype)
-        if dc and not self.allowed(member, "view", ("scheme", dc)) \
-                or visibility.kept_by_reach(self, member, ref, reach):
+        if self.closed_type(member, rtype) or visibility.kept_by_reach(self, member, ref, reach):
             return rt.label
         try:
             rec = self.records.read(rtype, rid)
@@ -4998,15 +4995,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         organization is decided (``may_read``, ``may_write``, ``may_create`` and ``require_writer`` ask it). The lists are
         groups: a record type's scheme lists who views, creates, edits, deletes and moves its records; a workflow's who
         starts it; an exit's who takes it; the organization's who holds each of its powers. An exit with no list of its
-        own is taken by whoever may move the records of its workflow's type (``may_take_exit``)."""
+        own is taken by whoever may move the records of its workflow's type (``may_take_exit``). Of a type, it is whether there is
+        anywhere they may (``Hub.may``, which is asked about a record)."""
         if target[0] == "exit":
             return self.may_take_exit(member, target[1], target[2])
         relation, obj = self._tuple_of(action, target)
-        return self.can(member, relation, obj)
+        return self.can(member, relation, obj) or target[0] == "type" and any(self.can(member, relation, x) for x in self.lists_anywhere(target[1])[1:])
 
     def require_allowed(self, member: dict, action: str, target: tuple, what: str) -> None:
-        relation, obj = self._tuple_of(action, target)
-        self.require(member, relation, obj, what)
+        if not (target[0] == "type" and self.allowed(member, action, target)):
+            relation, obj = self._tuple_of(action, target)
+            self.require(member, relation, obj, what)
 
     def _taker_lists(self) -> tuple[dict, dict]:
         """Every exit's list of groups (``"<workflow>/<edge>"`` to groups) and every scheme's Move list (scheme id to
@@ -5038,18 +5037,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         none of its own."""
         return list(self._taker_lists()[0].get(f"{wid}/{edge}", []))
 
-    def move_groups(self, rtype: str | None) -> list[str]:
-        """The groups on the Move list of a record type's scheme: who takes an exit that lists none of its own."""
-        return list(self._taker_lists()[1].get(self.lists_or_none(rtype) or "", [])) if rtype else []
+    def move_groups(self, rtype: str | None, under: str | None = None) -> list[str]:
+        """The groups on the Move list of a record type: who takes an exit that lists none of its own. ``under``: by which permission
+        specification (that of the space the record is in); None: by Standard."""
+        rt = self.record_type_for_reading(rtype) if rtype else None
+        return list(self._taker_lists()[1].get(self.lists_in(rt, under or permission_lines.STANDARD).partition(":")[2], [])) if rt is not None else []
 
-    def exit_takers(self, wid: str, edge: str, record: str | None = None) -> list[str]:
+    def exit_takers(self, wid: str, edge: str, record: str | None = None, under: str | None = None) -> list[str]:
         """The groups that take an exit: its own list, else the Move list of the record type its workflow is about.
-        ``record`` names that type for a workflow being checked, which need not be the one in force (or in force at all)."""
+        ``record`` names that type for a workflow being checked, which need not be the one in force (or in force at all).
+        ``under``: as ``move_groups`` has it; a step says its own (``Step.under``), which every question here about a step goes by."""
         own = self.exit_groups(wid, edge)
         if own:
             return own
         try:
-            return self.move_groups(record or self.workflow(wid)[0].record)
+            return self.move_groups(record or self.workflow(wid)[0].record, under)
         except NotFound:
             return []
 
@@ -5128,7 +5130,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         own = {e: self.exit_groups(wid, e) for e in exits}
         groups = [g for e in exits for g in own[e]]
         if not all(own.values()):
-            groups += self.exit_takers(wid, next(e for e in exits if not own[e]), record)
+            groups += self.exit_takers(wid, next(e for e in exits if not own[e]), record, getattr(step, "under", None))
         return list(dict.fromkeys(groups))
 
     def work_role(self, step) -> str | None:
@@ -5163,7 +5165,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Whether the member takes one exit out of a step's state: the groups that take it (``exit_takers``)."""
         if not self._is_work_role(step, role):
             return role in (member.get("roles") or [])
-        return self._holds_any(member, self.exit_takers(step.workflow, edge))
+        return self._holds_any(member, self.exit_takers(step.workflow, edge, under=step.under))
 
     def step_holders(self, step, role: str | None = None, *, persons_only: bool = False) -> list[dict]:
         """The active members who take a step's work (``takes_work``): those in the groups that take the exits out of its
@@ -5176,7 +5178,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return list(out.values())
 
     def may_take_exit(self, member: dict, wid: str, edge: str) -> bool:
-        """Whether the member may take the exit ``edge`` of workflow ``wid``: it lists groups, and they are (or one is
+        """Whether the member may take the exit ``edge`` of workflow ``wid`` anywhere: it lists groups, and they are (or one is
         everyone, for a person); else the Move list of the record type its workflow is about."""
         if self.exit_groups(wid, edge):
             return self.can(member, "taker", f"exit:{wid}/{edge}")
@@ -5747,9 +5749,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def restricted_classes(self) -> set[str]:
         """Data classes an agent or service is given access to only with a second policy owner's approval: every
-        class, unless the pack marks it ``restricted = false`` (an organization's opening hours, say)."""
+        class, unless the pack marks it ``restricted = false`` (an organization's opening hours, say), and the lists of every
+        permission specification but Standard, whose lists are the classes'."""
         open_ = {d["id"] for d in (self.pack.all_data_classes() if self.pack else []) if d.get("restricted") is False}
-        return set(self.db.data_classes.distinct("_id")) - open_
+        return (set(self.db.data_classes.distinct("_id")) - open_) | set(permission_lines.named_lists(self))
 
     def data_roles(self) -> set[str]:
         """Roles that read or write a restricted data class. Giving one to an agent or a service is approved by a
@@ -7271,7 +7274,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for tid in kin:
             rt = self.record_type_for_reading(tid)
             lc = rt.lifecycle if rt else None
-            if not lc or not lc.get("in_use") or not lc.get("revising") or tid != self.view_type() and self.may_write(member, tid):
+            if not lc or not lc.get("in_use") or not lc.get("revising") or self.may_everywhere(member, "edit", tid):
                 continue
             rows = self.db.records.find({"type": tid, f"data.{lc['path']}": {"$in": list(lc["revising"])}}, fields=["data"])
             out.update(self._faces_among(member, [r["data"] for r in rows]))
@@ -7298,17 +7301,34 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         reach = self.reach(member)
         if reach.keeps_from(before):
             self._refuse_reach(member, ref, rt.id, reach.scope_of(before), f"change {schema.mid_sentence(rt.label)} records",
-                               f"change this {schema.mid_sentence(rt.label)}: not a member of the {self._scope_label(rt.id)}.")
+                               f"change this {schema.mid_sentence(rt.label)}: not a member of the {self._scope_label(rt.id)}"
+                               f"{', or it does not let them' if reach.differs(rt.id) else ''}.")
 
     def _check_reach_after(self, member: dict, rt: schema.RecordType, ref: str, before: dict, after: dict) -> None:
-        """A record moved to another scope needs reach to both: the one it left (asked before) and the one it enters."""
-        plan = reachmod.plan_of(self)
-        if rt.id not in plan.scoped or rt.members:
+        """A record moved to another scope needs reach to both: the one it left (asked before) and the one it enters. Into a space that
+        follows another permission specification, it needs the Create list there too (``_check_create_there``)."""
+        if rt.id not in reachmod.plan_of(self).scoped:
             return
-        now = self._shut_to(member, rt, {"resourceType": rt.id, **after})
+        now = None if rt.members else self._shut_to(member, rt, {"resourceType": rt.id, **after})
         if now and now not in (self.reach(member).scope_of(before), rt.owner and schema.ref_of(schema.first(before, rt.owner["path"]))):
             self._refuse_reach(member, ref, rt.id, now, f"move {schema.mid_sentence(rt.label)} records",
                                f"move this {schema.mid_sentence(rt.label)} to another {self._scope_label(rt.id)}: not a member of it.")
+        self._check_create_there(member, rt, ref, before, after)
+
+    def _check_create_there(self, member: dict, rt: schema.RecordType, ref: str, before: dict, after: dict) -> None:
+        """A record that comes into a space where other permission lines hold is new to it: whoever moves it is on the Create list there, for
+        it and for the type of everything it holds, at any depth. Between spaces that follow the same specification nothing is asked."""
+        if member.get("kind") == "automation" or not permission_lines.others(self):
+            return
+        reach, there = self.reach(member), {"resourceType": rt.id, **after}
+        if reach.follows({"resourceType": rt.id, **before}) == (now := reach.follows(there)):
+            return
+        scope = self._scope_label(rt.id)
+        self.require_listed(member, "create", rt.id, f"move {self.records_words(rt.id)} into this {scope}", at=there)
+        held = {r.partition("/")[0] for r in self.owned_below(ref)}
+        if not all(self.can(member, SCHEME_RELATIONS["create"], self.lists_in(self.record_type_for_reading(t), now)) for t in held):
+            self._refuse_reach(member, ref, rt.id, reach.scope_of(there), f"move {schema.mid_sentence(rt.label)} records",
+                               f"move this {schema.mid_sentence(rt.label)} into this {scope}: it holds something they may not add there.")
 
     def _shut_to(self, member: dict, rt: schema.RecordType, rec: dict) -> str | None:
         """What keeps ``member`` from keeping ``rec`` where it says: the scope it would fall under, when it is out of their reach, or an
@@ -7361,10 +7381,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._deny_reach(member, ref, rtype, (reach.scope_of(rec) or "").partition("/")[0], what)
 
     def _deny_reach(self, member: dict, ref: str, rtype: str, scope_type: str, what: str) -> None:
+        self.db.surviving(lambda: self.track.append(member, "access.denied", ref, data={"relation": "member", "what": what, "scope": scope_type}))
+        raise Denied(self.out_of_reach_words(member, rtype, what))
+
+    def out_of_reach_words(self, member: dict, rtype: str, what: str) -> str:
+        """Why the member may not do ``what`` to a record out of their reach. Where some spaces let them read the type and others do not, the
+        words are the same for a space they are not in, one that does not let them, and a record that is not there."""
         scope = self._scope_label(rtype)
-        self.track.append(member, "access.denied", ref, data={"relation": "member", "what": what, "scope": scope_type})
-        raise Denied(f"You are not a member of this {scope}, so you may not {what}. Ask someone on the {scope} to "
-                     f"add you.")
+        if self.reach(member).differs(rtype):
+            return f"You are not a member of this {scope}, or it does not let you {what}. Ask someone on the {scope}."
+        return f"You are not a member of this {scope}, so you may not {what}. Ask someone on the {scope} to add you."
 
     def reached_record(self, member: dict, ref: str, what: str) -> dict | None:
         """The raw record a call that is not a read is about (a run started on it, a link made to it), or Denied as
@@ -7488,10 +7514,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         checked = member is not None and not visibility._sees_all(member)
         if isinstance(rtype, list) and not rtype:
             return []  # a list of no types: nothing to search (never every type)
-        if checked and rtype and isinstance(rtype, str):
-            dc = self.lists_or_none(rtype)
-            if dc:
-                self.require_allowed(member, "view", ("scheme", dc), f"read {self.records_words(rtype)}")
+        if checked and rtype and isinstance(rtype, str) and self.lists_or_none(rtype):
+            self.require_listed(member, "view", rtype, f"read {self.records_words(rtype)}")
         if field and rtype and isinstance(rtype, str) and visibility.hides_path(self, member, rtype, field):
             raise Denied(f"{member.get('name', '')} may not search {self.records_words(rtype)} by {field}")
         kin = self._kin_of(member, rtype) if kinds else [rtype]
@@ -7729,8 +7753,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         def ok(r):
             t = r.get("resourceType") or ""
             if t not in seen:
-                dc = self.lists_or_none(t)
-                seen[t] = not dc or self.allowed(member, "view", ("scheme", dc))
+                seen[t] = not self.closed_type(member, t)
             return seen[t]
         return [r for r in recs if ok(r)]
 
@@ -8410,16 +8433,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """The records of the type being revised whose draft this member is shown (``sees_draft``): what a list's
         "being revised" filter finds. ``held``: ``in_force_refs`` of the type, when the caller has it."""
         held = self.in_force_refs(rtype) if held is None else held
-        writes: dict[str, bool] = {}
-        views = self.view_type()   # (who changes a view is asked of each: ``_faces_among``)
-        out = []
-        for ref in sorted(held):
-            t = ref.split("/", 1)[0]
-            if t not in writes:
-                writes[t] = member.get("kind") == "automation" or t != views and self.may_write(member, t)
-            if writes[t] or t == views and self.sees_draft(member, ref) or self.holds_work_on(member, ref):
-                out.append(ref)
-        return out
+        kinds = {ref.split("/", 1)[0] for ref in held}
+        every = {t for t in kinds if member.get("kind") == "automation" or self.may_everywhere(member, "edit", t)}
+        some = [ref for ref in held if (t := ref.split("/", 1)[0]) not in every and self.may_write(member, t)]   # (in one space, and not in another)
+        writes = self.those(member, "edit", list(self.records.read_many(some).values())) if some else ()
+        return [ref for ref in sorted(held) if ref.split("/", 1)[0] in every or ref in writes or self.holds_work_on(member, ref)]
 
     def only_in_force_files(self, member: dict, rtype: str, rid: str) -> str | None:
         """While a record is revised, a member who has no part in the revision (``sees_draft``: they neither write the
@@ -9078,7 +9096,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             t, _, tid = to.partition("/")
             if to in had or t in members or to == SETUP_REF or not self.record_type(t):   # (Setup is always there: Nova put it so)
                 continue
-            ok = self.may_read(member, t)
+            ok = self.may_read(member, t) or t in specifications.KINDS and to == specifications.default(self, t)   # (named to everybody: a form has it chosen)
             if ok:
                 there = self.records.read(t, tid)
                 seen = self.redact(member, there) if there else None
@@ -9163,7 +9181,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if member.get("kind") == "automation" or getattr(self, "_upgrading", False) or run_id is not None:
             return
         for f in rt.fields:
-            if f.get("change_by") and schema.get(before, f["path"]) != schema.get(rec, f["path"]) \
+            if (f.get("change_by") or f["type"] == "reference") and schema.get(before, f["path"]) != schema.get(rec, f["path"]) \
                     and (why := self.change_by_refusal(member, rt, f, before)):
                 raise Denied(why)
 
@@ -9171,6 +9189,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Why ``member`` may not change the field ``f`` of the record as it stands (``rec``) by its ``change_by``, or None:
         the one question a save and a list that offers the field to be changed both ask."""
         by = f.get("change_by")
+        if why := specifications.settled(rt, f, rec):
+            return why
         if not by:
             return None
         named = {str(x).removeprefix("member:") for n in by["fields"] for v in schema.get(rec, rt.field(n)["path"])
@@ -9299,9 +9319,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     problems.append(f"{rt.label}: {rel} points at {to}: there is no such member")
             elif self.record_type(t):
                 there = self.records.read(t, tid)
-                if not there:
+                if not there and not specifications.to_come(self, to):
                     problems.append(f"{rt.label}: {rel} points at {to}, which does not exist")
-                elif to not in had and self.deleted_mark(there) and not getattr(self, "_upgrading", False):
+                elif there and to not in had and self.deleted_mark(there) and not getattr(self, "_upgrading", False):
                     problems.append(f"{rt.label}: {rel} points at {to}, which was deleted")
         up = self.parent_of(rt, rec) if rt.parent and not problems else None
         me, hops = f"{rt.id}/{rec.get('id')}", 0
@@ -9916,7 +9936,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         field = (rt.lifecycle or {}).get("field")
         for run in self.db.runs.find({"workflow_id": owner, "record": ref, "status": "running"}):
             try:
-                wf = self.workflow(run["workflow_id"], run["version"])[0]
+                wf = self.workflow_of(run)[0]
             except NotFound:
                 continue
             for s in wf.steps:
@@ -10323,6 +10343,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if kf and kf.get("form_default") == "me" and schema.first(data, kf["path"]) in (None, "", []):
                 data = schema.put(data, kf["path"], member["id"])  # whichever way it was made: the form, the API, a tool
         data = schema.with_references_held(rt, data)  # its references held as {reference}, whoever wrote them
+        data = specifications.names_what_is_to_come(self, rt, data) if rt.space else data
         data = self.owner_follows_parent(rt, None, data)  # a page under a page is owned by it
         data = self._fill_from_files(rt, None, data, self._file_words(rt, data))
         lc, made = rt.lifecycle, None   # ``made``: the move that leads to the state it is made in, which is asked of whoever makes it
@@ -10345,6 +10366,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if over and self.may_overbook(member, rt):
             data = self._overbooked(rt, data, over)
         self._check_reach_create(member, rt, data)
+        if member.get("kind") != "automation" and not is_view_type(rt) and permission_lines.others(self):   # (first of the type; now of the place, where it can differ)
+            self.require_writer(member, rtype, f"make {self.records_words(rtype)} there", run_id=run_id, action="create", at={"resourceType": rtype, **data})
         self._check_refs_readable(member, rt, {"resourceType": rtype, **data}, None)
         self._check_people_named(member, rt, data, None, run_id)
         self._check_record(rt, {"resourceType": rtype, **data}, member=member)
@@ -10693,7 +10716,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if why is None and new in (rt.lifecycle.get("gone") or []) and signature is None and run_id is None \
                 and member.get("kind") != "automation" and not self.listed(member, "delete", before):
             # put aside: the Delete list's, whichever way the move is written (its page, the API, a tool)
-            why = self._who_words("delete", self.lists_or_none(rt.id), f"putting {schema.with_article(schema.mid_sentence(rt.label))} aside")
+            why = self._who_words("delete", self.lists_or_none(rt.id, before), f"putting {schema.with_article(schema.mid_sentence(rt.label))} aside")
         if why is None and signature is None and acting.reads_as_model(member) \
                 and not self._by_workflow(member, run_id) \
                 and self.state_move_waited_on(rt, ref, after, new) == "moves":
@@ -12617,6 +12640,28 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             # asked for (a page, a run of it), and ``workflows`` leaves it out
             raise Unreadable(f"version {row['version']} of the {wid} workflow does not pass today's rules, so it is "
                              f"not read: approve a version that does", exc.problems) from None
+
+    def workflow_of(self, run: dict, reach=None) -> tuple[wfmod.Workflow, dict]:
+        """The version of its workflow that a run goes by, and its row, as the space of the record it is about has it (``workflow_at``). The one
+        way to read a run's workflow: who takes its work, and who may see what it reads, are asked of it."""
+        wf, row = self.workflow(run["workflow_id"], run["version"])
+        return self.workflow_at(wf, run.get("record"), reach), row
+
+    def workflow_at(self, wf: wfmod.Workflow | None, ref: str | None, reach=None) -> wfmod.Workflow | None:
+        """The workflow for work about the record ``ref`` (None: about none): it and its steps say under which permission specification
+        that is (``under``). As it is, while Standard is the only one."""
+        if wf is None or not permission_lines.others(self):
+            return wf
+        under = (reach or reachmod.Reach(self, None)).follows(ref or "")
+        return wf if wf.under == under else self._worked_out(("workflow under", wf.id, wf.source, under), lambda: dataclasses.replace(
+            wf, under=under, steps=[dataclasses.replace(s, under=under) for s in wf.steps]))
+
+    def placed(self, steps: list, ref: str | None) -> list:
+        """:meth:`workflow_at`, for steps alone."""
+        if not permission_lines.others(self):
+            return steps
+        under = reachmod.Reach(self, None).follows(ref or "")
+        return [dataclasses.replace(s, under=under) for s in steps]
 
     def _with_takers(self, wf: wfmod.Workflow) -> wfmod.Workflow:
         """A workflow read for this hub: each step finds the groups that take its work in the access lists now in force

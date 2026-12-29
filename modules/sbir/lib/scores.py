@@ -68,7 +68,7 @@ def _wide(value) -> int:
 
 def _step(engine, run, *ids):
     """The first of the steps ``ids`` the run's workflow has, or None."""
-    steps = {s.id: s for s in engine.hub.workflow(run["workflow_id"], run["version"])[0].steps}
+    steps = {s.id: s for s in engine.hub.workflow_of(run)[0].steps}
     return next((steps[i] for i in ids if i in steps), None)
 
 

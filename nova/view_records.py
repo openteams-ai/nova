@@ -299,8 +299,7 @@ class ViewRecordsMixin:
 
     # ------------------------------------------------------------------ who sees one, and who changes one
     def _may_open_space(self, member: dict, space: str, edit: bool = False) -> bool:
-        rtype = space.partition("/")[0]
-        if not (self.may_write if edit else self.may_read)(member, rtype) or self.kept_from(member, space):
+        if not self.may(member, "edit" if edit else "view", space) or self.kept_from(member, space):
             return False
         rec = self.records.read(*space.split("/", 1))
         return rec is not None and not (edit and self.is_gone(rec))
@@ -359,7 +358,7 @@ class ViewRecordsMixin:
         if self._may_whole(member, action):
             return None
         rt = self.record_type(self.view_type()) if self.view_type() else None
-        groups = self.scheme_lists(rt.data_class)[action] if rt else []
+        groups = self.scheme_lists(self.lists_or_none(rt.id))[action] if rt else []
         does = self.VIEW_ACTS[action]
         there = ". You may make one in a space you may edit" if action == "create" and self._may_edit_spaces(member) else ""
         if not groups:
@@ -373,8 +372,8 @@ class ViewRecordsMixin:
         """Whether a member may ``action`` views of the whole organization. The list alone decides once it names anybody. It names groups, so
         an organization whose policy owners are named by person begins with it empty: until it names somebody, a policy owner may."""
         tid = self.view_type()
-        if tid and self.authz.read(obj=f"scheme:{self.class_of(tid)}", relation=SCHEME_RELATIONS[action]):
-            return all(s.ok for s in self.type_lists(member, action, tid))
+        if tid and self.authz.read(obj=(lists := self.lists_for(tid)), relation=SCHEME_RELATIONS[action]):   # (those for what is in no space)
+            return all(s.ok for s in self.on_lists(member, action, tid, [lists]))
         return self.is_policy_owner(member)
 
     def may_change_view(self, member: dict, action: str, where=None) -> bool:

@@ -12,7 +12,7 @@ from specs import WORKFLOWS, approve, draft, follows, space
 from test_carried_workflow import POST
 from test_module_added_pages import _get, _post
 
-FIELDS = ("record_specification", "workflow_specification", "screen_specification")
+FIELDS = ("record_specification", "workflow_specification", "screen_specification", "permission_specification")
 
 
 @pytest.fixture

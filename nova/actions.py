@@ -422,6 +422,7 @@ class OwnBlock:
     def __init__(self, action: Action, version: int):
         self.action, self.version, self.params = action, version, {}
         self.scope: str | None = None  # the limited scope its run's record was in when the code was given it
+        self.follows: str | None = None  # the permission specification that held for that record then
         self.id, self.code, self.code_sha256 = action.key, action.code, action.code_sha256
 
 

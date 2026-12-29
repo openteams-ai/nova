@@ -2268,7 +2268,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         if not run or not run.get("at"):
             return None
         try:
-            wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+            wf = self.hub.workflow_of(run)[0]
         except Exception:  # noqa: BLE001 - a workflow that cannot be read says no stop
             return None
         return self.stop_loz(run, wf, rt, st)
@@ -3327,7 +3327,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         """Why a start was refused as a duplicate (``trigger.one_open_per``): the open item by its key, with a link,
         who holds it and the step it is at (to a member who may see it), and whether another may be started."""
         run = exc.run
-        wf = self.hub.workflow(run["workflow_id"], run.get("version"))[0]
+        wf = self.hub.workflow_of(run)[0]
         iid = run.get("item")
         item = self.hub.db.items.get(iid) if iid else None
         if item is None or not self.may_see_item(me, item, run):
@@ -3419,7 +3419,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
     def page_item(self, req, iid, kept: dict | None = None, error: Exception | None = None):
         me, eng = req["me"], self.hub.engine
         item, run = self._item_for(me, iid)
-        wf, _ = self.hub.workflow(run["workflow_id"], run["version"])
+        wf, _ = self.hub.workflow_of(run)
         try:
             step = wf.step(item["step_id"])
         except KeyError:
@@ -3742,7 +3742,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         tail: list[str] = []
         parts = head
         run = self.hub.engine.run(item["run_id"])
-        wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+        wf = self.hub.workflow_of(run)[0]
         asked = {k: v for k, v in ctx["context"].items() if k == "input" or k.startswith("input.")}
         if Viewer(self.hub, me).run_names_kept(run):  # it names a record out of their reach: none of its words is theirs
             asked, ctx = {}, {**ctx, "context": {}}
@@ -3906,7 +3906,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         outcome = kept.get("outcome") or req["query"].get("outcome", "")
         back = self.safe_back(kept.get("_back") or req["query"].get("_back"))
         run = eng.run(item["run_id"])
-        wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+        wf = self.hub.workflow_of(run)[0]
         step = wf.step(item["step_id"])
         if step.kind != "gate" or outcome not in eng.open_outcomes(run, step):
             raise Invalid(f"“{self.human(outcome)}” is not a decision of “{step.title}”")
@@ -3958,7 +3958,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         run = eng.run(item["run_id"])
         if shownmod.is_shown(run):
             return self._page_shown(req, item, run, kept, error, back)
-        wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+        wf = self.hub.workflow_of(run)[0]
         step = wf.step(item["step_id"])
         if item["kind"] != "task":
             raise Invalid(f"“{step.title}” is not a task")
@@ -4546,7 +4546,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         if ref and "/" in ref and self._may_read(me, ref.split("/", 1)[0]):
             raise Redirect(self.run_href(run))
         self._note_run_view(me, run)
-        wf, _ = hub.workflow(run["workflow_id"], run["version"])
+        wf, _ = hub.workflow_of(run)
         viewer = Viewer(hub, me)
         rows, links, unseen = [], {}, 0
         shown_steps = viewer.run_steps(wf, run)
@@ -5228,7 +5228,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                                               v["source"].splitlines(), "active", f"v{v['version']}", lineterm=""))
         words, marks = self._what_changes(v, versions, diff)
         try:
-            pwf, _ = self.hub.workflow(v["workflow_id"], v["version"])
+            pwf, _ = self.hub.workflow_of(v)
             # drawn as the active one is, and as clickable: an approver reads what each automation does first
             pflow = '<h3>The proposed flow</h3>' + (
                 self._workflow_graph(pwf, v["source"], "", uid, v["version"], marks)
@@ -5471,7 +5471,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
         chk = lambda o: " checked" if kept.get("outcome") == o else ""  # noqa: E731
         held = eng.item(hold["output"]["holds"])
         ok, why = eng.eligibility(me, hold)
-        wf, _ = self.hub.workflow(run["workflow_id"], run["version"])
+        wf, _ = self.hub.workflow_of(run)
         vis, missing = Viewer(self.hub, me).step_visible(wf, held["step_id"])
         answer = self._held_answer(me, run, held["output"] or {}) if vis else (
             f'<p class="muted">Content needs access to: {e(", ".join(self._class_name(c) for c in missing))}</p>')
@@ -7669,7 +7669,6 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                      f'refused{why}.</p></div>')
         body = []
         for r in rows:
-            classes = self.hub.message_classes_of(r)
             readable = self.hub.may_read_message(me, r)
             about = self._message_about(r)
             if readable and about:
@@ -7679,7 +7678,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                      if readable else
                      f'<div>Not shown. {kept}</div>' if kept else
                      f'<div class="muted">Not shown: it holds '
-                     f'{e(", ".join(self._class_name(c) for c in classes if not self.hub.allowed(me, "view", ("scheme", c))))} '
+                     f'{e(", ".join(self._class_name(c) for c in self.hub.message_missing(me, r)))} '
                      f'information you do not read.</div>')
             note = (f'<div class="muted">{"Why" if r["status"] in ("failed", "refused") else "Note"}: {e(r["note"])}</div>'
                     if r.get("note") and readable else "")

@@ -498,6 +498,8 @@ class Step:
     # organization's ``access`` lists and a person may change. A step read by a hub is given that hub's way of finding
     # them (``Hub.work_takers``), a step read from files the pack's (``Pack.step_takers``); read alone, it has none.
     _resolve: object = field(default=None, repr=False, compare=False)
+    # the permission specification of the space that the record of the run is in, where the workflow is read for a run (``Hub.placed``)
+    under: str | None = field(default=None, repr=False, compare=False)
     # the scheme the type its workflow is about was given for its own, and the schemes that one was copied from
     # (``Hub.own_scheme``): a step read by a hub that names one of those goes on reading that type's records
     _own: object = field(default=None, repr=False, compare=False)
@@ -565,6 +567,7 @@ class Workflow:
     on_cancel: list = field(default_factory=list)  # [[on_cancel]]: actions run in the transaction that cancels a run
     cancel_by: list = field(default_factory=list)  # cancel_by: roles that take cancelling over once their step is claimed
     shape: dict = field(default_factory=dict)  # written as states and edges: {start, states, edges} (states.py)
+    under: str | None = field(default=None, repr=False, compare=False)   # as its steps' (``Step.under``)
 
     @property
     def makes(self) -> str | None:

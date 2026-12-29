@@ -154,9 +154,7 @@ class Mentions:
         t = ref.partition("/")[0]
         if not reach.sees_all and t in reach.plan.scoped and not reach._all_of(t):
             if self.hub.db.records.get(ref) is None or reach.keeps_from(ref):
-                scope = self.hub._scope_label(t)
-                raise Denied(f"You are not a member of this {scope}, so you may not mention anyone on it. Ask someone "
-                             f"on the {scope} to add you.")
+                raise Denied(self.hub.out_of_reach_words(member, t, "mention anyone on it"))
         q = (q or "").casefold()
         out = []
         for m in self.hub.members():

@@ -67,9 +67,9 @@ def lists_of(hub, monkeypatch, *refs: str) -> None:
     """The records ``refs`` go by the lists of the quotes, which Jo is not on and Sam is, and every other record by its type's."""
     real = type(hub).lists_for
 
-    def lists_for(self, rtype, where=None):
+    def lists_for(self, rtype, where=None, reach=None):
         r = f"{where['resourceType']}/{where.get('id')}" if isinstance(where, dict) else where
-        return "scheme:workshop-billing" if r in refs else real(self, rtype, where)
+        return "scheme:workshop-billing" if r in refs else real(self, rtype, where, reach)
     monkeypatch.setattr(type(hub), "lists_for", lists_for)
 
 

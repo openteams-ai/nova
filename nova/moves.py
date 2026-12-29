@@ -34,7 +34,7 @@ class MovesMixin:
             return None
         for run in self.db.runs.find({"workflow_id": owner, "record": ref, "status": "running"}):
             try:
-                wf = self.workflow(run["workflow_id"], run["version"])[0]
+                wf = self.workflow_of(run)[0]
             except Exception:  # noqa: BLE001 - a run whose workflow cannot be read holds no step
                 continue
             for s in wf.steps:
@@ -131,9 +131,9 @@ class MovesMixin:
             # putting a record aside is deleting it: the Delete list's (and, below, the move's own ``only_by``), whether or not
             # who asks is on the Move list
             if not self.listed(actor, "delete", rec):
-                return self._who_words("delete", self.lists_or_none(rt.id), f"putting {schema.with_article(label)} aside")
+                return self._who_words("delete", self.lists_or_none(rt.id, rec), f"putting {schema.with_article(label)} aside")
         elif not self.listed(actor, "move", rec):
-            return self._who_words("move", self.lists_or_none(rt.id), f"moving {schema.with_article(label)}")
+            return self._who_words("move", self.lists_or_none(rt.id, rec), f"moving {schema.with_article(label)}")
         why = (self.only_by_refusal(actor, rt, t, rec) if actor.get("kind") != "automation" else None) or self.setup_record_refusal(actor, rt, ref, t)
         if why:
             return why
@@ -190,7 +190,7 @@ class MovesMixin:
     def _move_groups(self, step, item: dict, to: str) -> list[str] | str:
         edge = step.on_edge if self.step_makes_move(step, to) else None
         if edge and self._is_work_role(step, item["role"]):
-            return self.exit_takers(step.workflow, edge)
+            return self.exit_takers(step.workflow, edge, under=step.under)
         return self.work_takers(step) if self._is_work_role(step, item["role"]) and self.work_takers(step) else item["role"]
 
     def _checks_now(self, actor: dict, rt, ref: str, rec: dict, t: dict, step=None, *, bare: bool = False) -> str | None:
@@ -691,7 +691,7 @@ class MovesMixin:
                     flows[key] = self.workflow(*key)[0]
                 except Exception:  # noqa: BLE001 - a run whose workflow cannot be read says no stop
                     flows[key] = None
-            wf = flows[key]
+            wf = self.workflow_at(flows[key], ref, reach)
             if wf is None or wf.id not in self.own_workflows(rt):
                 continue
             told.add(ref)

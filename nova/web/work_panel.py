@@ -340,7 +340,7 @@ class WorkPanel:
         been = [s for s in journey["stages"] if s["kind"] == "lifecycle"]
         came = (f' It has been through {len(been)} stages to get here; the way it came is numbered.'
                 if len(been) > 1 else "")
-        wf = hub._own_workflow(rt)
+        wf = hub.workflow_at(hub._own_workflow(rt), ref)
         outline, own = "", False
         if wf is not None and getattr(wf, "shape", None) and Viewer(hub, me).full(wf):
             taken = {m["edge"] for s in journey["stages"] for m in self._moves_of(s) if m.get("edge")}

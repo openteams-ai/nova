@@ -537,10 +537,10 @@ class GatesMixin:
         version that run is on, and the type's own, with no run when none is (a record moved by hand still follows it)."""
         out = []
         for run in self.db.runs.find({"record": ref, "status": "running"}, sort=RUNS_NEWEST):
-            wf = self._active_workflow(run["workflow_id"], run["version"])
+            wf = self.workflow_at(self._active_workflow(run["workflow_id"], run["version"]), ref)
             if wf is not None:
                 out.append((wf, run))
-        own = self._own_workflow(rt)
+        own = self.workflow_at(self._own_workflow(rt), ref)
         return out if own is None or any(wf.id == own.id for wf, _ in out) else [*out, (own, None)]
 
     def move_gates(self, member: dict | None, rt, ref: str, before: dict, after: dict, run_id: str | None = None,

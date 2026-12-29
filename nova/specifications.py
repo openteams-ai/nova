@@ -58,6 +58,7 @@ class Kind:
     icon: str = "sliders"   # its entry in Settings (``ICONS`` in nova/web/assets.py), no other entry's
     scheme: str = SCHEME
     kept: bool = False   # Nova alone writes one, whatever is written of it, and every organization has it (:func:`permission_lines.keep`)
+    asked: bool = True   # whoever edits a space may give it another; else its choice is settled when it is made, and no edit changes it
 
     def source(self, key: str | None = None, in_setup: bool = True, flow=None) -> str:
         """The text of the type, in the one layout every definition is written in. ``in_setup``: its records are kept in the space Setup
@@ -180,7 +181,7 @@ KINDS: dict[str, Kind] = {k.type: k for k in (
          "shown"),
     Kind(PERMISSIONS, ("PSPEC", "PSPC", "PSPX"), "Permission specification", "Who may do what with each type of record.",
          permission_lines.FIELDS, permission_lines.problems, lambda hub: {"about": permission_lines.MADE, "lines": permission_lines.standard(hub)},
-         923, "No type: nobody may do anything", "permitted", permission_lines.SCHEME, kept=True),
+         923, "No type: nobody may do anything", "permitted", permission_lines.SCHEME, kept=True, asked=False),
 )}
 
 
@@ -196,6 +197,20 @@ def named(rt, rec: dict | None, kind: str) -> str | None:
     """The specification of a kind that the space ``rec`` names, or None."""
     f = fields_of(rt).get(kind)
     return schema.ref_of(schema.first(rec, f["path"])) if f else None
+
+
+def settled(rt, f: dict, rec: dict | None) -> str:
+    """Why no edit of the space ``rec`` changes what its field ``f`` says, or "": who may do what there is chosen when it is made, and
+    changing it is for a policy owner, with the approval of another (``Kind.asked``)."""
+    kind = KINDS.get(f["target"][0]) if rt.space and f["type"] == "reference" and len(f["target"]) == 1 else None
+    if kind is None or kind.asked or not rec or not schema.ref_of(schema.first(rec, f["path"])):
+        return ""
+    return f"{f['label']}: who may do what in a space is not changed by editing the space"
+
+
+def choice(hub, member: dict, ref: str) -> str:
+    """A specification of a kind that the member may not open, as a form that has it chosen says it: Nova's own first one by its name."""
+    return "Standard" if ref == default(hub, kind := ref.partition("/")[0]) and KINDS[kind].kept else schema.sentence(called(hub, ref, member))
 
 
 def space_of(hub, rec: dict | None) -> dict | None:
@@ -234,6 +249,20 @@ def standards(rt) -> dict:
     """What a new space of ``rt`` starts with: Nova's own first specification of each kind it names, by field. For a form, which a person
     may change, and for code that makes a space."""
     return {f["name"]: {"reference": f"{k}/{STANDARD}"} for k, f in fields_of(rt).items()}
+
+
+def to_come(hub, ref: str) -> bool:
+    """Whether ``ref`` is Nova's own first specification of a kind that every organization has, and it could not be made yet
+    (``permission_lines.keep_in_step``). A space names it all the same and follows it once it is there, so spaces are made meanwhile."""
+    return ref in {default(hub, k.type) for k in KINDS.values() if k.kept} and hub.records.read(*ref.split("/", 1)) is None
+
+
+def names_what_is_to_come(hub, rt, data: dict) -> dict:
+    """A new space of ``rt``, with the first specification that is :func:`to_come` where it names none of its kind: no form can offer it."""
+    for k, f in fields_of(rt).items():
+        if not schema.ref_of(schema.first(data, f["path"])) and to_come(hub, ref := default(hub, k)):
+            data = schema.put(data, f["path"], {"reference": ref})
+    return data
 
 
 def spaces_using(hub, ref: str) -> list[str]:
@@ -319,8 +348,10 @@ def problems(hub, rt, rec: dict, before: dict | None = None) -> list[str]:
         return [] if same and state in (None, approved.DRAFT, approved.RETIRED) else kind.problems(hub, rec)
     out = []
     for k, f in fields_of(rt).items():
-        ref = schema.ref_of(schema.first(rec, f["path"]))
-        if ref and (before is None or ref != schema.ref_of(schema.first(before, f["path"]))) and approved.in_force(hub, ref) is None:
+        ref, was = (schema.ref_of(schema.first(r, f["path"])) if r is not None else None for r in (rec, before))
+        if ref != was and (why := settled(rt, f, before)):
+            out.append(why)
+        elif ref and ref != was and approved.in_force(hub, ref) is None and not to_come(hub, ref):
             out.append(f"{f['label']}: it is not in force: a space follows one that was approved")
     return out
 
@@ -528,18 +559,19 @@ def keep(hub, actor: dict | None = None) -> tuple[list[Kind], list[str]]:
     if not hub.pack or not KINDS:
         return [], []
     kinds, spaces = used(hub), hub.space_types()
+    ours = [k for k in kinds if not k.kept]   # (every organization has the others already)
     actor = approved.by_nova(actor)
     scheme = {"id": SCHEME, "name": "Specifications",
               "description": "What spaces are set up by. Whoever may write one, only an approved version counts."}
     if kinds and hub.setup_type() is None:   # an organization that begins, or one from before: they are kept in it
         hub._setup_space_ready(actor)
     wanted, taken = [], set()   # each key first, then the types together: once one is written, all that is in force is read again
-    for k in kinds:
+    for k in ours:
         key = free_key(hub, k, taken)
         taken.add(key)
         wanted.append((k.type, source_here(hub, k, key), scheme))
     there = approved.keep_types(hub, actor, wanted)
-    approved.put(hub, [(k.type, STANDARD, {"name": "Standard", **k.standard(hub)}) for k in kinds if k.type in there])
+    approved.put(hub, [(k.type, STANDARD, {"name": "Standard", **k.standard(hub)}) for k in ours if k.type in there])
     return kinds, spaces
 
 
