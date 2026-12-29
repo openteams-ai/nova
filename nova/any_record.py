@@ -323,7 +323,7 @@ def found(hub, member: dict, w: dict, ctx: dict | None, seen, *, limit: int | No
         if w.get("query"):
             typed = query.parse(w["query"])
             q.ast = ("and", q.ast, typed.ast) if q.ast and typed.ast else q.ast or typed.ast
-            q.types, q.text, q.order = [x for x in typed.types if _reads(hub, x[0], seen.kinds)], typed.text, typed.order
+            q.types, q.text, q.order = [x for x in typed.types if _reads(hub, x[0], seen.kinds)], typed.text, q.order or typed.order   # (a calendar's own order)
             if typed.types and not q.types:   # of types they don't read: nothing is found, and nothing is said of it
                 return [], 0, None
         c = query.compile(hub, member, q, by=partial(_Condition, kinds=seen.kinds))
