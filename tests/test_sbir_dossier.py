@@ -522,5 +522,5 @@ def test_the_submission_s_page_shows_the_research_as_checked_by_nobody_and_the_s
     assert "Deep research (internal, not checked by a person)" in review and "About the deep research" in review and UNREAD_NOTE in review
     assert blob not in first and "under About the deep research: no person has checked it" in first       # the page as it opens: the SME's work says so
     finish = team.workflow(WF, run_of(team, ref, WF)["version"])[0].step("finish")
-    assert "About the deep research" in finish.context_note
+    assert "on its tab Agent review, under About the deep research: no person has checked it" in finish.context_note
     assert call(web, "GET", f"/records/{ref}/files/{blob}", token(team, "jacob"))[0] in (403, 404)   # who may not see the submission may not open it

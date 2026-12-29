@@ -14,9 +14,10 @@
     "requires_core": "1.218",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "24",
+    "version": "25",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "changes": [
+      "25: as the lead submits a submission to the agency, the parts its portal asks to be typed in are ticked in the same dialog (#600), for a lead who may edit submissions. They may be left unticked, and a submission whose solicitation names no such part is asked what it was. The confirmation, the answer's date and why it is withdrawn are asked as before. The SME's work says that the deep research is on the tab Agent review. A submission under way finishes on the workflow it began on. Approve the submission's type before its workflow, or the two together. Nobody gains or loses a move or a right, and no stored data changes. Needs core 1.218.",
       "24: a submission's documents are written, approved and released together under its own workflow, as before, where the documents of a document package are each reviewed by themselves since document control 108 (#76). A submission template is a template: its documents are released one by one before it is. No stored data changes. Needs core 1.186 and dms 108.",
       "23: the spaces it makes, for the month's work and for the templates, are made with the standard specifications, as every space needs some now (#577). Nothing changes in a space there is. No stored data changes. Needs core 1.176.",
       "22: no agent finds the past performance rows of the bid workbook that it is not given (part of #269). A row whose verification status is neither Verified nor Verify paper (Gap, Unverified, none), and a capability claim that rests on no other row, are left out of whatever an agent searches or reads in that workbook, with no count, place or row number that tells of them; before, only what the analyst was handed left them out. A workbook that cannot be read as tables is not shown to agents at all, no agent edits the workbook, and none is handed the file itself. A person finds, reads and edits all of it as before. No stored data changes. Needs core 1.169 and dms 104.",

@@ -655,7 +655,7 @@
           ],
           "assign_to": "{{record.sme}}",
           "context": ["fill", "score", "verify", "improve", "rescore"],
-          "context_note": "The analyst agent's answers are in the package's documents, marked as filled by it; a field it could not answer is marked {REQUIRES INPUT} in red, and a comment in the document says why. The deep research they were filled with is on the submission's page, under About the deep research: no person has checked it, so check what the documents took from it. The reviewer agent's score, by the agency's criteria, and what would raise it are on the submission's page too, and each open suggestion is a comment at its place: they are an agent's estimate, for you to use or not.",
+          "context_note": "The analyst agent's answers are in the package's documents, marked as filled by it; a field it could not answer is marked {REQUIRES INPUT} in red, and a comment in the document says why. The deep research they were filled with is on the submission's page, on its tab Agent review, under About the deep research: no person has checked it, so check what the documents took from it. The reviewer agent's score, by the agency's criteria, and what would raise it are on the submission's page too, and each open suggestion is a comment at its place: they are an agent's estimate, for you to use or not.",
           "due": "{{record.close_date}} - 10d",
           "escalate_to": "sbir-manager",
           "warn": "dms-package-left",
@@ -1360,8 +1360,15 @@
     {
       "id": "submitted",
       "label": "Submitted to the agency",
+      "remark": "screen: the parts the portal asks to be typed in, ticked as it is submitted; a submission whose solicitation names none is asked only for the confirmation",
       "from": "released",
       "to": "with-agency",
+      "screen": [
+        {
+          "when": "record.portal_checklist != null and record.portal_checklist != []",
+          "screen": "submit"
+        }
+      ],
       "do": [
         {
           "id": "submitted-said",

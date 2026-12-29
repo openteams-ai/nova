@@ -147,6 +147,11 @@
           ]
         }
       ]
+    },
+    {
+      "remark": "asked as the lead submits it to the agency (the workflow's way out Submitted to the agency)",
+      "id": "submit",
+      "fields": ["portal_checklist"]
     }
   ],
   "field": [
