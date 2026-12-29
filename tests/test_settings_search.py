@@ -227,9 +227,22 @@ def test_a_setting_in_a_fold_is_opened_and_a_row_takes_the_keyboard_for_who_only
         assert run(ON)[1:] == ["setting-connect_clients", True]
     with tab(everything.hub, "/settings#setting-timezone", 1440, 700, who="sam") as (run, go):
         assert run(ON)[1:] == ["setting-timezone", True] and run("document.activeElement.tagName") == "TR"
-    # a control that is out of sight behind a search of the things to choose: the keyboard is in that search
-    with tab(everything.hub, "/settings/frames#setting-frame-house-words", 1440, 700) as (run, go):
-        assert run("[document.activeElement.closest('.pick') !== null, document.activeElement.tagName]") == [True, "INPUT"]
+
+
+def test_what_takes_no_keyboard_itself_opens_with_it_on_what_does(everything, monkeypatch):
+    """A group of boxes: its first one. A list to choose from: the box its script made of it. One that is off: its row. The browser goes
+    to the address itself too, and lets go of the keyboard there: what is waited for is that the field has it for good."""
+    import test_settings_column
+    monkeypatch.setattr(test_settings_column, "App", lambda h, dev: everything)
+    holds = lambda what: ("new Promise((go) => { let n = 0; const look = () => { const f = document.activeElement, ok = !!(" + what +
+                          "); ok || ++n > 1000 ? go(ok) : setTimeout(look, 20); }; look(); })")
+    with tab(everything.hub, "/workflows", 1440, 700) as (run, go):
+        assert go("/settings#setting-shortcuts", holds("f.type === 'checkbox' && f.closest('#setting-shortcuts')"))
+        assert run("(() => { const b = document.activeElement.closest('label').getBoundingClientRect(); return b.top > 80 && b.bottom < innerHeight; })()")
+        assert go("/settings/frames#setting-frame-house-words", holds("f.labels && f.labels[0].textContent === 'Frames given'")) and run(ON)[2]
+        # no hosted model can be reached here: there is none to choose, and the row says why
+        assert go("/settings/data-location#setting-model_spec", holds("f.matches('.field') && f.querySelector('#setting-model_spec:disabled')"))
+        assert run(ON)[2]
 
 
 def test_the_rail_has_a_link_to_the_search_and_its_page_a_box(hub):

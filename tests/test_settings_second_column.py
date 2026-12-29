@@ -13,6 +13,9 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 VIEW = {"id": "open-visits", "title": "Open visits", "widget": [{"kind": "table", "title": "Open", "type": "Customer",
                                                                  "columns": ["name"]}]}
 
+GATE = {"id": "has-a-name", "title": "The customer has a name", "about": "record", "types": ["Customer"],
+        "must": "record.name != ''", "message": "Give the customer a name first."}
+
 
 def column(page: str) -> str:
     got = re.search(r'<nav class="subnav set-nav".*?</nav>', page, re.S)
@@ -80,12 +83,15 @@ def test_what_waits_for_approval_is_marked_and_a_new_one_not_yet_in_force_is_lis
     idle = next(b["block"] for b in hub.blocks() if not hub.block_users(b["block"].id))
     hub.retire(rana, "block", idle.id, "not needed")
     hub.propose("view", rana, json.dumps(VIEW), "new")
+    assert not see("/define/gates")   # (Nova's own have no page, so they are only on the list of them)
+    hub.propose("gate", rana, json.dumps(GATE), "new")
     hub.set_roles(rana, "liam", ["workshop-technician", "workshop-director"])
     col = see("/workflows")
     assert marked(col) == {"Referral to a specialist": "2 waiting", "A second referral": "waiting"}
     assert 'title="2 changes wait for approval"' in col and 'title="A change waits for approval"' in col
     assert lit(see("/workflows/second-referral")) == ["A second referral"]
     assert marked(see("/blocks")) == {idle.title: "waiting"} and marked(see("/define/views")) == {"Open visits": "waiting"}
+    assert marked(see("/define/gates")) == {"The customer has a name": "waiting"}
     assert marked(see("/team")) == {"Liam Fraser": "waiting"}
 
 

@@ -273,8 +273,8 @@ class SettingsPages:
                f'<input type="search" name="q" value="{e(q)}" aria-label="Search the settings" placeholder="A setting, a workflow, a '
                f'person…" autocomplete="off"{"" if q else " autofocus"}><button class="primary">Search</button></form>')
         if not q:
-            body = box + ('<p class="muted">Finds the settings by name, and the workflows, record types, views, blocks, actions, '
-                          'skills, modules, groups and people here.</p>')
+            body = box + ('<p class="muted">Finds the settings by name, and the workflows, record types, screens, views, blocks, '
+                          'actions, gates, skills, modules, groups and people here.</p>')
         elif not found:
             body = box + (f'<div class="empty-state"><p>Nothing in the settings you may open matches &ldquo;{e(q)}&rdquo;.</p>'
                           f'<p><a href="/search?{e(urllib.parse.urlencode({"q": q}))}">Search people, records and work</a></p></div>')
