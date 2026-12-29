@@ -68,7 +68,7 @@ share one, and two spaces can share one and differ in another:
 |---|---|
 | **Record specification** (`RecordSpecification`) | which types of record the space offers, and in which order: every type a space may hold, or only those listed |
 | **Workflow specification** (`WorkflowSpecification`) | which workflow each type of record follows in the space; a type it does not list follows its usual workflow |
-| **Screen specification** (`ScreenSpecification`) | which screen each type of record is shown on in the space, for a new one, a change and its page, and under any other name the type has a screen by (a `sign-off` that a move asks); what it does not list is shown on the type's usual screen |
+| **Screen specification** (`ScreenSpecification`) | which screen each type of record is shown on in the space, for a new one, a change and its page, and under any other name the type has a screen by (a `sign-off` that a move asks); what it does not list is shown on the type's usual screen. And what the left panel lists inside the space ([below](#what-the-left-panel-lists-inside-a-space)) |
 | **Permission specification** (`PermissionSpecification`) | which groups may view, create, edit, move, comment on, delete and limit each type of record in the space; a type it does not name is closed to everybody there |
 
 Every space has one of each: the form asks for them, and a space is not saved without them.
@@ -148,6 +148,28 @@ What follows from them:
 
 Code that makes a space (an action, an upgrade, a script) gives it the standard ones: `hub.create_record(actor, "Space",
 {**hub.space_defaults("Space"), "name": "Harbour"})`.
+
+### What the left panel lists inside a space
+
+A screen specification has a table, **Left panel**: a row for each section, from top to bottom (core contract 1.256).
+
+| Shows | In the panel |
+|---|---|
+| **Its views** | the space's views, but for those with a line of their own |
+| **One view** | the view of that name, on a line of its own; a space with no view of that name has no such line |
+| **One type of record** | one line for the records of that type, which opens their list, or the view of that name in the space |
+| **Every other type of record** | a line for each other type of record the space offers, once there is something of it that the reader may open |
+| **Its outline** | the records that hold others, under one another as they are kept: folders and their documents, a task and those under it, as deep as they go; not those of a type with a line of its own |
+| **A heading** | its words over the rows that come after it, down to the next heading |
+
+- **Standard** has the views, then the outline and a line for each other type of record. A specification whose table is empty has it as Standard
+  has it, so a change of Standard reaches those spaces too.
+- **A change counts once it is approved**, for every space that uses the specification, as any other change of one.
+- **It is checked when it is saved**: a type is one a space may hold, a view is one that some space open to whoever writes it has (every space has List,
+  Board and Calendar), each has one line, and a heading has something under it. What is refused says what to do.
+- **Nobody sees more or less by it.** What a reader may not open is in no section, and nothing says that something was left out.
+- **An organization from before** has Standard's structure from its next start on, with nothing for anybody to do.
+- **Setup** follows no specification: Nova gives its structure (`nova/space_panel.py`).
 
 ## Pictures of what a space holds
 

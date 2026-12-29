@@ -28,7 +28,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from . import approved, permission_lines, remarks, schema, setup_space
+from . import approved, permission_lines, remarks, schema, setup_space, space_panel
 from . import screens as screensmod
 
 SCHEME = "specifications"
@@ -54,10 +54,11 @@ class Kind:
     problems: Callable
     standard: Callable
     order: int
-    usual: str = ""   # what one says that lists nothing, in words
+    usual: str = ""   # what one says whose first field lists nothing, in words
     icon: str = "sliders"   # its entry in Settings (``ICONS`` in nova/web/assets.py), no other entry's
     scheme: str = SCHEME
     kept: bool = False   # every organization has it, and Nova keeps its Standard; the others are a policy owner's (``nova/permission_lines.py``)
+    told: bool = False   # what is wrong with one depends on what its writer may open: ``problems`` takes them too, while it is being written
     asked: bool = True   # whoever edits a space may give it another; else its choice is settled when it is made, and no edit changes it
 
     def source(self, key: str | None = None, in_setup: bool = True, flow=None) -> str:
@@ -135,9 +136,10 @@ def _workflows_problems(hub, rec: dict) -> list[str]:
     return out
 
 
-def _screens_problems(hub, rec: dict) -> list[str]:
+def _screens_problems(hub, rec: dict, writer: dict | None = None) -> list[str]:
     """Each row gives a type a space may hold a shared screen in force that the type can show for that action, or under a name the type
-    has one by, and then whatever asks for that name there gets what it needs (``CatalogMixin.given_screen_problems``)."""
+    has one by, and then whatever asks for that name there gets what it needs (``CatalogMixin.given_screen_problems``). And what the left
+    panel lists in a space can be drawn (``nova/space_panel.py``)."""
     rows = _rows(rec, "screens")
     pairs, kept = [(r["type"], r.get("action")) for r in rows], set(hub.kept_in_spaces())
     out = [f"{label(hub, t)} is listed twice for {ACTIONS.get(op, op)}" for t, op in dict.fromkeys(pairs) if pairs.count((t, op)) > 1]
@@ -152,7 +154,7 @@ def _screens_problems(hub, rec: dict) -> list[str]:
             out.append(f"{label(hub, t)} has no screen named {name!r}" + (f", only {_and(named)}" if named else ""))
         else:
             out += screensmod.misfits(hub.record_type(t), name, sc)
-    return out or hub.given_screen_problems(rows)
+    return (out or hub.given_screen_problems(rows)) + space_panel.problems(hub, rec, writer)
 
 
 ACTIONS = {"create": "a new one", "edit": "a change", "view": "its page"}   # what a screen is shown for (``schema.OPS``)
@@ -171,14 +173,16 @@ KINDS: dict[str, Kind] = {k.type: k for k in (
                     {"name": "workflow", "type": "choice", "label": "Workflow", "choices_from": "kept-workflows", "required": True}]},
     ), _workflows_problems, lambda hub: {"about": "Every type of record on its usual workflow."}, 921, "Every type on its usual workflow",
          "followed"),
-    Kind(SCREENS, ("SSPEC", "SSPC", "SSPX"), "Screen specification", "Which screens each type of record is shown on in a space.", (
+    Kind(SCREENS, ("SSPEC", "SSPC", "SSPX"), "Screen specification",
+         "Which screens each type of record is shown on in a space, and what the left panel lists inside it.", (
         {"name": "screens", "type": "table", "label": "Screens", "max_rows": MAX_ROWS,
          "help": "what is not listed is shown on the type's usual screen",
          "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True},
                     {"name": "action", "type": "choice", "label": "For", "required": True, "choices_from": "kept-screen-names"},
                     {"name": "screen", "type": "choice", "label": "Screen", "choices_from": "kept-screens", "required": True}]},
-    ), _screens_problems, lambda hub: {"about": "Every type of record on its usual screens."}, 922, "Every type on its usual screens",
-         "shown"),
+        space_panel.FIELD,
+    ), _screens_problems, lambda hub: {"about": "Every type of record on its usual screens.", "panel": [dict(r) for r in space_panel.STANDARD]}, 922,
+         "Every type on its usual screens", "shown", told=True),
     Kind(PERMISSIONS, ("PSPEC", "PSPC", "PSPX"), "Permission specification", "Who may do what with each type of record.",
          permission_lines.FIELDS, permission_lines.problems, lambda hub: {"about": permission_lines.MADE, "lines": permission_lines.standard(hub)},
          923, "No type: nobody may do anything", "permitted", permission_lines.SCHEME, kept=True, asked=False),
@@ -307,13 +311,15 @@ def in_words(hub, kind: str, rec: dict) -> list[str]:
     """What a specification says, a line for each of its fields: the words of a choice, and a table's rows. Of any kind."""
     if kind == PERMISSIONS:
         return permission_lines.in_words(hub, rec)
-    out = []
-    for f in _own_fields(hub, kind):
+    out, usual = [], KINDS[kind].usual
+    for n, f in enumerate(_own_fields(hub, kind)):
         rows = _said(f, rec)
-        if rows:
+        if not rows and not n and usual:
+            out.append(usual)
+        elif rows:
             out.append(rows[0] if f["type"] != "table" else f"{f['label']}: {'; '.join(rows[:MANY])}"
                        + (f"; and {len(rows) - MANY} more" if len(rows) > MANY else ""))
-    return out or [KINDS[kind].usual]
+    return out or [usual]
 
 
 MANY = 12   # the rows a line of words names
@@ -368,7 +374,9 @@ def problems(hub, rt, rec: dict, before: dict | None = None, member: dict | None
         if kind.kept and rec.get("id") == STANDARD:
             return kind.problems(hub, rec)
         same = before is not None and all(rec.get(f["name"]) == before.get(f["name"]) for f in kind.fields)
-        return [] if same and state in (None, approved.DRAFT, approved.RETIRED) else kind.problems(hub, rec)
+        if same and state in (None, approved.DRAFT, approved.RETIRED):
+            return []
+        return kind.problems(hub, rec, *([member] if kind.told and state in (None, approved.DRAFT) else []))
     out = []
     for k, f in fields_of(rt).items():
         ref, was = (schema.ref_of(schema.first(r, f["path"])) if r is not None else None for r in (rec, before))
@@ -598,8 +606,21 @@ def keep(hub, actor: dict | None = None) -> tuple[list[Kind], list[str]]:
         taken.add(key)
         wanted.append((k.type, source_here(hub, k, key), scheme))
     there = approved.keep_types(hub, actor, wanted)
-    approved.put(hub, [(k.type, STANDARD, {"name": "Standard", **k.standard(hub)}) for k in ours if k.type in there])
+    made = approved.put(hub, [(k.type, STANDARD, {"name": "Standard", **k.standard(hub)}) for k in ours if k.type in there])
+    if SCREENS in there and f"{SCREENS}/{STANDARD}" not in made:
+        _say_the_panel(hub)
     return kinds, spaces
+
+
+def _say_the_panel(hub) -> None:
+    """Nova's own first screen specification from before there was a structure of the left panel says it, so that it is there to be changed. It
+    is what holds where nothing is said, so nothing changes for a space. Not one that the organization changed, or is changing."""
+    ref, name = f"{SCREENS}/{STANDARD}", space_panel.FIELD["name"]
+    said, now = says(hub, ref), hub.records.read(SCREENS, STANDARD)
+    if said is None or now.get(approved.STATUS) != approved.IN_FORCE or any(lists(SCREENS, said).values()) or hub.record_type(SCREENS).field(name) is None:
+        return
+    approved.put_again(hub, ref, {name: KINDS[SCREENS].standard(hub)[name]}, "Says what the left panel lists in a space, as it did")
+    hub._request_forgets()
 
 
 def give(hub, tid: str) -> None:
