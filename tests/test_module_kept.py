@@ -622,8 +622,8 @@ def test_processes_opening_a_database_with_no_copies_at_once_keep_one_of_each(tm
     said = [out.get(timeout=300) for _ in workers]
     for w in workers:
         w.join(timeout=60)
-    assert said == [({}, "version 1", ["kit", "pump"])] * 3
-    assert len(_events(hub, "module.files_kept")) == len(_events(hub, "module.files_kept", "kit")) == 1
+    assert said == [({}, "version 1", ["kit", "pump", "spaces"])] * 3
+    assert [len(_events(hub, "module.files_kept", mid)) for mid in ("kit", "pump", "spaces")] == [1, 1, 1]
     assert hub.track.verify()["ok"]
 
 
@@ -672,15 +672,16 @@ def test_a_module_written_for_a_newer_core_than_this_one_does_not_run_and_the_hu
     """An older Nova put in place of a newer: the kept copies are of modules it does not know how to read."""
     state, hub = _organization(tmp_path, mods)
     was = {mid: (mods / mid / "module.json").read_text() for mid in ("kit", "pump")}
+    monkeypatch.setattr(contract, "CORE_CONTRACT", "1.9999")   # the newer Nova, later than any there is
     for mid in was:
         doc = json.loads(was[mid])
-        doc["module"].update(version="2", requires_core="1.50")
+        doc["module"].update(version="2", requires_core="1.9999")
         (mods / mid / "module.json").write_text(json.dumps(doc))
         _put_in(hub, mid)
         (mods / mid / "module.json").write_text(was[mid])   # what the older Nova comes with
-    monkeypatch.setattr(contract, "CORE_CONTRACT", "1.49")
+    monkeypatch.setattr(contract, "CORE_CONTRACT", "1.9998")
     again = Hub(state)
-    assert set(again.module_problems) == {"kit", "pump"} and "needs the core's data contract 1.50" in again.module_problems["pump"]
+    assert set(again.module_problems) == {"kit", "pump"} and "needs the core's data contract 1.9999" in again.module_problems["pump"]
     assert again.pack_problem is None and _says(again) is None and again.module_version("kit") == "2"
 
 
@@ -773,7 +774,7 @@ def _loaded(tmp_path, monkeypatch, seed, *extra) -> Hub:
 def test_a_seed_whose_copies_are_nova_s_own_files_runs_them_as_they_were_kept(tmp_path, mods, monkeypatch):
     state, hub = _organization(tmp_path, mods)
     seed = _seed(tmp_path, state)
-    assert len(rows(seed, module_store.COLLECTION)) == 2   # they travel in it
+    assert sorted(r["module"] for r in rows(seed, module_store.COLLECTION)) == ["kit", "pump", "spaces"]   # they travel in it
     before = hub.db[module_store.COLLECTION].find({}, sort="_id")
     hub = _loaded(tmp_path, monkeypatch, seed)
     assert _says(hub) == "version 1" and not hub.module_problems and hub.track.verify()["ok"]
