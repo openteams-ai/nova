@@ -199,6 +199,7 @@ class TapasMixin:
             self.track.append(installer, "member.owner_first", f"member:{mid}",
                               data={"tapas_id": tapas_id or None, "roles": roles, "agents": made,
                                     "by": how or "the person who set the organization up"})
+            self._assignees_ready()   # what was made while nobody was here is theirs
         return self.member(mid)
 
     def _make_agents_of_first_owner(self, installer: dict, owner_id: str) -> list[str]:

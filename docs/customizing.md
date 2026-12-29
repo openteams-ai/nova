@@ -802,7 +802,8 @@ its `email` field is narrowed here: write only what changes):
   carries what you have so far to the next, and nothing is stored until you propose it. The preview is the one its
   approver reads: the states, the create form, and what changes from the version in force marked on the fields. A draft
   with problems lists them there. A text in a shape the form cannot show stays in **Text**, with the reason.
-- The builder also holds what a process needs, without going to **Text**: a lifecycle's locked states and, shown as final,
+- The builder also holds what a process needs, without going to **Text**: the field that names who has a record, when it has
+  one (**Who has it**, docs/overlays.md "Who has a record"); a lifecycle's locked states and, shown as final,
   its end states (a state no move leaves: it is an end by itself, and nothing is written into the type for it); a
   field's decimal places and unit, whether it names a record (`identifier`), what a new record's form starts it with
   (`default`: today for a date, "me" for a member, yes or no for a yes-or-no field, one of its choices for a choice

@@ -310,6 +310,10 @@ class HistoryMixin:
                 out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0,
                                  kind="field", change="Moved", before=c["from_label"], after=c["to_label"]))
                 continue
+            if c["kind"] == "assigned":   # who has it: no version either
+                out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0,
+                                 kind="field", change="Assignee", before=c["from_label"], after=c["to_label"]))
+                continue
             if c["kind"] in ("deleted", "restored"):   # put aside, and put back: no version of its own either
                 out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0, kind="field",
                                  change=c["kind"].capitalize(), before="", after="",

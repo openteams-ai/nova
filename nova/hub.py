@@ -68,6 +68,7 @@ from .agent_workers import WorkersMixin
 from .policy import PolicyMixin
 from .groups import GROUPS_SEEN, GroupsMixin
 from .deletion import DeletionMixin
+from .assignees import AssigneesMixin
 from .access_edit import AccessEditMixin
 from .leaveout import LeaveOutMixin
 from .models import default_model
@@ -340,7 +341,7 @@ class _OutsideCalls:
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin,
           RetypeMixin, HandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin, DeletionMixin,
-          WorkersMixin, GatesMixin):
+          WorkersMixin, GatesMixin, AssigneesMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None):
@@ -1857,7 +1858,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._check_id_free(rt, new_id, actor)
             follows = self._chosen_workflow(rt, {"resourceType": rtype, **body})
             pin = {**({"workflow": follows} if follows else {}),
-                   **({"kept": before["meta"]["kept"]} if (before.get("meta") or {}).get("kept") else {})}  # the mark stays
+                   **({"kept": before["meta"]["kept"]} if (before.get("meta") or {}).get("kept") else {}),  # the mark stays
+                   **({"assignee": self.assignee_of(before)} if self.assignee_of(before) else {})}
             kept_links = (self.db.records.get(ref) or {}).get("links_kept")
             # a record that carries its history is made at the number after the last it carried, so its version and the
             # history rows count the same (an edit started from a version looks that version up in the history)
@@ -2538,6 +2540,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.records.number_fn = self._numbered
         if hasattr(self.records, "scope_fn"):
             self.records.scope_fn = self._scope_columns
+        if hasattr(self.records, "assignee_fn"):
+            self.records.assignee_fn = self.named_assignee
         self._indexed_types: dict[str, str] = {}
         self._keys: dict[str, str] = {}  # record ref -> its key, once read: only a type's own, which never changes
 
@@ -2619,7 +2623,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         way that does not go through ``approve`` (a module installed or upgraded, a pack upgrade, a start after the
         types changed under a stopped hub) must have its rows given theirs first: ``give_scopes``, in the caller's
         transaction. The plan the columns were last written for is kept (``records_scoped``), so this is one setting
-        read when nothing changed."""
+        read when nothing changed. Who has each record is looked at with it (``_assignees_ready``)."""
+        self._assignees_ready()
         if not hasattr(self.records, "give_scopes"):
             return
         stamp = reachmod.plan_stamp(self)
@@ -6251,7 +6256,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if asked_by:
             data["asked_by"] = asked_by
         data.update(alone or {})
-        self.track.append(actor, "member.disabled" if status == "disabled" else "member.enabled", member_ref(mid),
+        said = self.track.append(actor, "member.disabled" if status == "disabled" else "member.enabled", member_ref(mid),
                           data=data,
                           signed=({"member": mid, "meaning": self._alone_meaning(f"I switch {target['name']} off")}
                                   if alone else None))
@@ -6271,6 +6276,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                       f"{actor['name']} chose that it stops"})
                     released += self.engine.release_claims_of(agent["id"], actor, "its sponsor was disabled", off=True)
             released += self.engine.release_claims_of(mid, actor, reason or "disabled", give=plan.get("work"), off=True)
+            self._records_passed_on(mid, actor, said)
         return released
 
     # ------------------------------------------------------------------ two policy owners switch someone off
@@ -9976,7 +9982,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._check_id_free(rt, str(data["id"]), member)
             clashes = self._check_clashes(rt, {"resourceType": rtype, **data}, member, over)
             follows = self._chosen_workflow(rt, {"resourceType": rtype, **data})  # its scope's choice, kept with it
-            rec = self.records.create(rtype, data, **({"workflow": follows} if follows else {}))
+            rec = self.records.create(rtype, data, **({"workflow": follows} if follows else {}),
+                                      **self._with_first(rt, {"resourceType": rtype, **data}, member, cause))
             for blob in named:
                 self.db.note_file(blob, records=f"{rtype}/{rec['id']}")
             self._write_version(rt, rec, member, run_id, authors=[a for a in (authors or []) if self.db.members.get(a)] or None)
@@ -10465,7 +10472,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._check_said_why(rt, moved, after, comment, member, run_id)
             # a store replaces the record: store what was validated
             rec = self.records.update(rtype, rid, after, **({"key": rekey[1]} if rekey else {}),
-                                      **({"workflow": handed[1]} if handed else {}))
+                                      **({"workflow": handed[1]} if handed else {}),
+                                      **({} if self.assignee_of(before) else self._with_first(rt, after, member, cause)))
             # a person's own write is them acting on what a model changed (not a drag to a place, nor a comment in a file)
             if member.get("kind") == "person" and not acting.cause() and not placed and _commented is None:
                 self.records.person_acted(ref)

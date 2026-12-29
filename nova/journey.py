@@ -44,7 +44,7 @@ _STEP_ACTIONS = ["run.started", "run.completed", "run.cancelled", "run.stopped",
                  "item.escalated", "item.asked_again", "gate.decided", "action.ran", "item.answer_refused",
                  "item.taken_over", "item.passed_on", "item.overdue"]
 _OWN_ACTIONS = ["record.created", "record.updated", "record.transitioned", "record.signed", "record.moved",
-                "record.deleted", "record.restored"]
+                "record.deleted", "record.restored", "record.assigned"]
 _GOING = ("queued", "running")
 LIVE_FOR = 600  # seconds an agent's open work, or a message waiting to be sent, keeps the page asking for news
 THINKING_FOR = 300  # seconds thinking that has not ended may go unwritten (the model is writing its answer) before
@@ -90,6 +90,7 @@ class JourneyMixin:
                      "frames" (an agent's step done with Frames: "name version" each)}
                   | {"kind": "edit", "at", "by", "changed", "unread", "comment", "placed" (drags in a row: how many)}
                   | {"kind": "relocated", "at", "by", "from", "to"} (moved to another place: no version)
+                  | {"kind": "assigned", "at", "by", "from", "to"} (someone gave it to another person, by name: no version)
                   | {"kind": "deleted" or "restored", "at", "by", "why"} (put aside, or back: no version)
                   | {"kind": "signature", "at", "by", "meaning"}
                   | {"kind": "handover", "what": "passed" | "asked-again" | "claimed" | "released" | "switched-off" |
@@ -642,8 +643,10 @@ class _Journey:
             if c.get("hide"):
                 st["_lines"].append((c["seq"], {"kind": "fold", "what": "change", "count": 1, "classes": c["hide"],
                                                 "titles": []}))
-            elif c["kind"] == "relocated":
-                st["_lines"].append((c["seq"], {"kind": "relocated", "at": c["at"], "by": self.who(c["actor"]),
+            elif c["kind"] in ("relocated", "assigned"):
+                if c.get("run"):   # a step gave it to them: the step's own line says so
+                    continue
+                st["_lines"].append((c["seq"], {"kind": c["kind"], "at": c["at"], "by": self.who(c["actor"]),
                                                 "from": c["from_label"], "to": c["to_label"]}))
             elif c["kind"] in ("deleted", "restored"):
                 st["_lines"].append((c["seq"], {"kind": c["kind"], "at": c["at"], "by": self.who(c["actor"]), "why": c.get("comment")}))

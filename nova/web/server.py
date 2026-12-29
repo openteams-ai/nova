@@ -109,6 +109,7 @@ from . import viewport
 from .search_pages import SearchPages
 from .policy_pages import PolicyPages
 from .access_pages import AccessPages
+from .assignee_pages import AssigneePages
 from .deletion_pages import DeletionPages
 from . import flow_changes, source_words
 from ..groups import GROUP_TYPE
@@ -171,7 +172,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(PolicyPages, AccessPages, AssigneePages, DeletionPages, CalendarPages, RecordWork, WorkPanel, InPlace, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -325,6 +326,7 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         self.work_routes(R)
         self.in_place_routes(R)
         self.record_routes(R)
+        self.assignee_routes(R)
         self.deletion_routes(R)
         self.dashboard_routes(R)
         self.structure_routes(R)  # before /define/<kinds>/...
@@ -6377,6 +6379,10 @@ class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, Wo
         hub, mid = self.hub, m["id"]
         deps = hub.dependents(mid)
         work = hub.switch_off_work(mid, me) if m["kind"] == "person" else []
+        had = hub.records_with(mid)
+        if had:
+            note = " ".join(x for x in (note, f"{'Each of the ' + str(had) + ' records' if had > 1 else 'The one record'} they have goes to "
+                                              "whoever has the record above it, unless you give it to someone first.") if x)
         reason = (f'<label>Why{"" if deps else " (for the track)"}{REQ}<input name="reason" placeholder="reason" '
                   f'required></label>')
         if not deps and not work:

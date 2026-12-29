@@ -4,7 +4,8 @@
     "navigator, links to the others by title ([[Title]]), and is laid out as a page. Each type keeps its own data class,",
     "lifecycle, key and workflow; a reader sees a kind of page only if they may read its data class.",
     "parent: the types under this base share one tree, each through its own parent field",
-    "layout: a type under it is laid out as a page unless it says \"record\""
+    "layout: a type under it is laid out as a page unless it says \"record\"",
+    "assignee: its keeper is who has it, as every record has someone (nova/assignees.py): one person, never two"
   ],
   "id": "Page",
   "label": "Page",
@@ -14,6 +15,7 @@
   "title": "{title}",
   "parent": "parent",
   "layout": "page",
+  "assignee": "keeper",
   "field": [
     {
       "name": "title",

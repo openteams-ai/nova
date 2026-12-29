@@ -1086,6 +1086,38 @@ state moved to; whoever opens the record sees what they may read of it. Nobody i
 whoever may no longer read the record is told nothing more. Nova sends no email for this: a connector that delivers the
 outbox is how email gets out.
 
+### Who has a record: its assignee
+
+Every record has an assignee: the person who has it now. It is the core's, on every type, a space as much as a task, so no
+type has to add a field for it, and it is never empty:
+
+- Whoever makes a record has it, until someone chooses another person. What an agent or an automation makes goes to whoever has
+  the record above it, and so on up to the space's. With nothing above it, it goes to who the agent works for or whoever set the
+  automation going, and last to the organization's owner. Someone who cannot open the record is passed over.
+- When a step of the record's own workflow gives the work to a person, or a person takes it, the record is theirs. Work that
+  waits for a group, work spread over several people, and work of another workflow about the record change nothing.
+- It is changed with **Change** in the record's details, by whoever may write records of its type and by whoever has it. Only a
+  person who can open the record is offered. Work of its workflow that someone else has goes with it, by the rules for
+  giving that work to someone else, or neither changes.
+- Changing it makes no new version, and signatures stand. History says who changed it.
+- When someone is switched off, each record they had goes to whoever has the one above it. Give it to someone first to choose.
+
+It gives no right: who may read, change or move a record is said by its scheme and its lifecycle as before.
+
+A type whose records name that person already says so in one line, and that field is the assignee, so there are never two:
+
+```json
+{
+  "assignee": "keeper"
+}
+```
+
+It is a member field that names one person, on the type's own access scheme. A type under another inherits the line. The core's
+`Page` says it of its `keeper`, `Subject` of its `responsible`. The field is then what is edited, with the rights and the version
+of any edit, and no step of a workflow writes it. While it is empty, the record is still with someone, as any other is.
+
+On the record it is `meta.assignee`, a member's id; no write of a record sets it, `Hub.assign` does.
+
 ### Changing a record's kind: `change_kind_by`
 
 A person changes a record to another kind of its family (a story to a bug, a document to a policy) from the "..." menu in

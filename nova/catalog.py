@@ -2160,6 +2160,7 @@ class CatalogMixin:
             if kind == "type":
                 self._release_runs(actor, before, None)
                 self._scopes_given(before, did)
+                self._assignees_ready()
         if kind == "type":  # a pack upgrade that waited for this type (records of a merged type become this one)
             self._upgrades_after(actor)
         return {f"{kind}_id": did, "version": version}

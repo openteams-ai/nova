@@ -256,6 +256,13 @@ def _hand_records(hub, mid: str, people: set[str], cause: int) -> dict:
     return out
 
 
+def _hand_assigned(hub, mid: str, people: set[str]) -> int:
+    """The records ``people`` had are the owner's (``nova/assignees.py``): no version, whatever state each is in and signed or
+    not. The one event of the seed's new owner says how many there were."""
+    return hub.db.records.update({"assignee": {"$in": sorted(people)}},
+                                 {"$set": {"assignee": mid, "data.meta.assignee": mid}}, many=True)
+
+
 def _hand_settings(hub, mid: str, people: set[str], cause: int) -> list[str]:
     """The owner takes the place of ``people`` in the settings that name a person. Returns which."""
     now, local, changed = hub.organization, dict(hub.db.get_setting("organization_local", {}) or {}), {}
@@ -350,6 +357,7 @@ def make_owner(hub, tapas_name: str, end_carried) -> str:
     with hub.db:
         carried = end_carried(hub)   # before anyone is switched off, which ends their own: the event counts them all
     records = _hand_records(hub, mid, people, cause)
+    had = _hand_assigned(hub, mid, people)
     settings = _hand_settings(hub, mid, people, cause)
     agents, stopped = _hand_agents(hub, mid, people)
     told = _close_told(hub, people, cause)
@@ -365,7 +373,7 @@ def make_owner(hub, tapas_name: str, end_carried) -> str:
         off = [m["id"] for m in seeds if m["status"] == "active"]
         hub.track.append(INSTALLER, EVENT, f"member:{mid}", cause=cause, data={
             "tapas_id": tapas_name, **said, "switched_off": off, "stayed": sorted(here), "agents": agents,
-            "agents_switched_off": stopped, "records": records, "settings": settings,
+            "agents_switched_off": stopped, "records": records, "assigned": had, "settings": settings,
             "work": {"given": work, "ended": over}, "notices_closed": told, "ended": carried})
     name = hub.member(mid)["name"]
     changed = len(records["changed"]) + len(records["changed_after_signing"])

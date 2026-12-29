@@ -14,6 +14,7 @@
     "also": {
       "type": "object"
     },
+    "assignee": {},
     "base": {},
     "booking": {},
     "change_kind_by": {},

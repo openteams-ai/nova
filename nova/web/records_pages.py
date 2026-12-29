@@ -3388,13 +3388,14 @@ class RecordPages:
         return main + menu
 
     def facts_rows(self, me, rt, rec: dict, ref: str) -> str:
-        """What the Details tab's one table holds besides the record's values, as rows of it: who follows it (by
+        """What the Details tab's one table holds besides the record's values, as rows of it: who has it, who follows it (by
         name; Follow is in the header's "…" menu only), the type it is and when it last changed (its issue number is
         the revision, among its values, for a type that numbers by one). No cards: the header says the rest, and the Signatures tab its signatures."""
         m = rec.get("meta") or {}
         folk = self.hub.following.followers(ref, rec)
         names = ", ".join(f'<a href="/team/{e(x["id"])}">{e(x["name"])}</a>' for x in folk)
         return ("<tr><th colspan=2 scope=colgroup class='group'>About the record</th></tr>"
+                f"{self.assignee_row(me, rt, rec, ref)}"
                 f"<tr><th>Followers</th><td>{names or '<span class=muted>No one follows it yet.</span>'}</td></tr>"
                 f"<tr><th>Type</th><td>{e(rt.label)}</td></tr>"
                 f"<tr><th>Last changed</th><td>{self._at(m.get('lastUpdated', ''))}</td></tr>")
