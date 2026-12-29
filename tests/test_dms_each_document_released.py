@@ -175,7 +175,7 @@ def test_nobody_is_asked_to_read_a_template_s_document_told_of_it_or_asked_to_re
         h.update_record(M(h, "sam"), r, {"status": "retiring", "obsolete_reason": "Replaced"})
         decide(h, r, "supersede", workflow="dms-document", step="retire")
     told = [n["title"] for n in h.db.items.find({"kind": "notice", "assignee": "liam"}) if "do not follow it" in (n.get("title") or "")]
-    assert len(told) == 1 and "Handbook" in told[0]
+    assert len(told) == 1 and told[0].startswith("“Handbook” was superseded on ")        # it has no number, so none is said
 
 
 def test_a_template_s_released_document_is_not_among_the_documents_in_use(dms):

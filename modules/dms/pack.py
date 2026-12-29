@@ -272,7 +272,7 @@ def act_notify(engine, run, step, params, actor):
     doc = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
     if doc is None:
         raise ValueError(f"dms.notify: there is no document {ref}")
-    text = str(params.get("text") or "").strip()
+    text = str(params.get("text") or "").replace(" ()", "").strip()   # "“Handbook” ()": a document need not have a number
     if not text:
         return {"told": [], "summary": "There was nothing to say: nobody was told."}
     want = params.get("to")
