@@ -437,8 +437,9 @@ definition is its parent's as in force, with what it says itself merged in.
   come after its parent's.
 - Narrowed: a field named as one of its parent's says only what it changes. It may make it required, give fewer
   choices (not of the lifecycle's field), a tighter min, max, max_length, min_rows or max_rows, fewer roles, a target
-  that is under the parent's, and its own label and help. Its type, path, list, data class, by, pin, rel, with,
-  live, scale, unit, required_unless and columns stay.
+  that is under the parent's (the type itself, where the parent's takes the parent), and its own label and help. Its type, path,
+  list, data class, by, pin, rel, with, live, scale, unit, required_unless and columns stay. So it is with a field the core base
+  gives and none of its parents writes. A field it narrows stands where its parent has it.
 - Its own when it says one, else its parent's: workflow (the one that walks its records: a kind of record that walks a
   workflow of its own, over the same lifecycle states, names it; the parent's workflow, and a scope's choice of one,
   do not apply to it), summary, title, short_title, order, layout, navigator, alert, its
@@ -680,6 +681,8 @@ class RecordType:
     ancestors: tuple = ()  # the types above it, its parent first, up to the core base type at the root (if any);
     #   never Record, which every type is under (``is_a``)
     base: str | None = None  # the core base type at the root of its chain: what project and compose read it through
+    base_last: tuple = ()  # the names of the core base's fields that the type right under it does not write: they stand after its
+    #   own fields, in the base's order, on every type of the chain
     doc: dict = field(default_factory=dict, repr=False, compare=False)  # its definition merged with its parents'
     chain: tuple = field(default=(), repr=False, compare=False)  # ((id, version, sha), ...): itself and its parents
 
@@ -1502,6 +1505,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems += more
     else:
         parent = None
+    after: tuple = ()
     if not base_ok:
         doc = _with_base_fields(doc)
     order = doc.get("order", 100)
@@ -1555,7 +1559,9 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems.append(f"extends: a core base type extends only {ROOT} or another core base type")
     elif ext is not None and ext in bases():
         base = bases()[ext]
-        fields, base_map, ps = _inherit(base, fields, spec or {})
+        after = parent.base_last if parent is not None else tuple(
+            f["name"] for f in base.fields if f["name"] not in names and f["name"] not in (spec or {}))
+        fields, base_map, ps = _inherit(base, fields, spec or {}, after)
         problems += ps
     elif spec and ext is None:
         problems.append("base: says which fields hold a base type's fields; say which type it extends")
@@ -1874,7 +1880,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                     title=doc.get("title"), short_title=doc.get("short_title"), screens=screens,
                     shared_screens=shared, screen_adds=_screen_adds(parent, own, shared),
                     ancestors=(parent.id, *parent.ancestors) if parent else (base.id, *base.ancestors) if base else (),
-                    base=base.id if base else None, doc=doc)
+                    base=base.id if base else None, base_last=after, doc=doc)
     kin = {tid, *rt.ancestors}  # its own kind: itself and the types above it
     problems += _check_owner(rt, doc, owners, base_map, kin)
     if "key" in doc:
@@ -3597,8 +3603,9 @@ def _with_base_fields(doc: dict) -> dict:
     return {**doc, "field": [{**bf, **x} if bf else x for bf, x in zip(theirs, doc["field"])]}
 
 
-def _inherit(base: RecordType, fields: list[dict], spec: dict) -> tuple[list[dict], dict, list[str]]:
-    """A pack type's fields with the base's merged in, and where each base field is held."""
+def _inherit(base: RecordType, fields: list[dict], spec: dict, after: tuple = ()) -> tuple[list[dict], dict, list[str]]:
+    """A pack type's fields with the base's merged in, and where each base field is held. ``after``: the base's fields that stand
+    after the type's own (``RecordType.base_last``): one that a type under another changes stays where the type above has it."""
     problems, out, bmap = [], list(fields), {}
     by_name = {f["name"]: f for f in fields}
     for k in spec:
@@ -3643,6 +3650,8 @@ def _inherit(base: RecordType, fields: list[dict], spec: dict) -> tuple[list[dic
         if len(names) > 1 and bf["type"] not in ("string", "text"):
             problems.append(f"{where}: only a text base field is made of several fields")
             continue
+        if name in after and names == [name]:
+            out.append(out.pop(out.index(by_name[name])))
         for n in names:
             if not _fits(bf, by_name[n]):
                 problems.append(f"{where}: field {n} is {by_name[n]['type']}; {base.id}'s {name} is {bf['type']}")
@@ -4004,9 +4013,8 @@ def _link_narrowing(parent: RecordType, own: dict, old: dict, x: dict, catalog) 
 
 def _narrowed(parent: RecordType, own: dict, fields: list[dict], doc: dict, catalog) -> list[str]:
     """What a type under ``parent`` says of the fields it names again that would widen or change them: it may only
-    narrow one (``_narrows``), and only a field one of its parents wrote (a base type's field stays the base's)."""
+    narrow one (``_narrows``), whether one of its parents wrote it or the core base gives it."""
     raw = own.get("field") if isinstance(own.get("field"), list) else []
-    written = {x.get("name") for x in parent.doc.get("field") or [] if isinstance(x, dict)}
     lc = doc.get("lifecycle")
     lf = lc.get("field", "status") if isinstance(lc, dict) else None
     out = []
@@ -4017,17 +4025,16 @@ def _narrowed(parent: RecordType, own: dict, fields: list[dict], doc: dict, cata
             continue
         if parent.owner and n == parent.owner["field"]:
             continue  # the core's reference to the owner: a type under it narrows it by narrowing its owner
-        if n not in written:
-            out.append(f"field {n}: it is {parent.base}'s, as {parent.id} has it: a type under it does not change it")
-        elif f is not None:
-            out += _narrows(pf, f, parent.id, lf, catalog)
+        if f is not None:
+            out += _narrows(pf, f, parent, str(own.get("id") or ""), lf, catalog)
     return out
 
 
-def _narrows(pf: dict, f: dict, who: str, lf: str | None, catalog) -> list[str]:
-    """What field ``f`` changes of ``pf``, its parent's field of the same name, beyond narrowing it: required, fewer
-    choices or roles, tighter bounds, a target under the parent's, and its own label and help."""
-    where = f"field {f['name']}"
+def _narrows(pf: dict, f: dict, parent: RecordType, tid: str, lf: str | None, catalog) -> list[str]:
+    """What field ``f`` of the type ``tid`` changes of ``pf``, ``parent``'s field of the same name, beyond narrowing it: required,
+    fewer choices or roles, tighter bounds, a target under the parent's (the type itself, where the parent's takes the parent),
+    and its own label and help."""
+    where, who = f"field {f['name']}", parent.id
     out = [f"{where}: its {'scheme' if k == 'data_class' else k} is {who}'s: a type under it narrows a field, never changes it"
            for k in FIELD_STAYS if pf.get(k) != f.get(k)]
     if pf["required"] and not f["required"]:
@@ -4050,7 +4057,7 @@ def _narrows(pf: dict, f: dict, who: str, lf: str | None, catalog) -> list[str]:
                    f"of them")
     if f["target"] != pf["target"] and catalog is not None:
         wider = [t for t in f["target"]
-                 if not any(t == o or o in ("*", ROOT) or catalog.is_a(t, o) for o in pf["target"])]
+                 if not any(t == o or (parent.is_a(o) if t == tid else catalog.is_a(t, o)) for o in pf["target"])]
         if wider:
             out.append(f"{where}: {who}'s refers to {a_an(' or '.join(pf['target']))}: a type under it refers to the "
                        f"types under that, and {', '.join(wider)} is not one")
