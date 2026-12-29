@@ -156,10 +156,8 @@ code{font:12px/16px var(--font-mono);background:var(--neutral);padding:0 4px;
 border-radius:var(--radius-sm);overflow-wrap:anywhere}
 [hidden]{display:none!important}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-/* a focused thing is never under the sticky top bar (WCAG 2.4.11): the page scrolls it clear of the bar and a little more; the
-   settings' ribbon, a bar of its own under the top bar on a narrow screen, adds its height */
+/* a focused thing is never under the sticky top bar (WCAG 2.4.11): the page scrolls it clear of the bar and a little more */
 html{scroll-padding-top:72px}
-@media (max-width:767px){html:has(.ribbon){scroll-padding-top:128px}}
 /* a placeholder is as legible as the secondary text, in both themes (the browser's own is lighter than 4.5:1 on a dark input) */
 ::placeholder{color:var(--subtlest);opacity:1}
 .visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
@@ -277,39 +275,9 @@ padding:0 8px;min-width:24px;text-align:center}
 details.cancel-work>summary{list-style:none;cursor:pointer}details.cancel-work>summary::-webkit-details-marker{display:none}details.cancel-work[open]>summary{margin-bottom:8px}
 .side .legal{margin:24px 12px 0;font-size:12px;line-height:16px;color:var(--subtlest)}
 main{padding:24px 32px 32px;min-width:0}main:focus{outline:none}
-/* ---- the admin shell: the settings, a screen of their own, with a ribbon of every setup item */
-.admin-top .logo{padding:4px 8px}
-.admin-top .back-to-work{margin-right:4px;white-space:nowrap}
-.admin-shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:calc(100vh - 56px)}
-.ribbon{background:var(--sunken);border-right:1px solid var(--border);padding:16px 8px;position:sticky;top:56px;
-height:calc(100vh - 56px);overflow-y:auto}
-.ribbon .rib-sec{font-size:11px;line-height:16px;font-weight:700;font-variant:small-caps;text-transform:lowercase;
-letter-spacing:.06em;color:var(--subtlest);margin:16px 12px 4px}
-.ribbon a.rib{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:var(--radius-md);color:var(--subtle);font-weight:500;
-box-shadow:inset 3px 0 0 transparent}
-.ribbon a.rib:hover{background:var(--neutral);color:var(--fg);text-decoration:none}
-.ribbon a.rib.on{background:var(--selected-bg);color:var(--selected-fg);box-shadow:inset 3px 0 0 var(--brand)}
-.ribbon a svg,.admin-cards svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;
-stroke-linecap:round;stroke-linejoin:round}
+/* ---- the settings pages: a page in groups */
 .admin-group{margin:0 0 24px}.admin-group h2{font-size:16px;line-height:20px;margin:0 0 2px}
 .admin-group>p{margin:0 0 8px}
-ul.admin-cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:8px}
-ul.admin-cards a{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:8px;row-gap:2px;align-items:center;align-content:start;
-padding:12px;border-radius:var(--radius-md);border:1px solid var(--border);background:var(--surface);color:var(--fg);text-decoration:none;
-box-shadow:var(--shadow-raised);height:100%}
-ul.admin-cards a svg{color:var(--brand)}ul.admin-cards a .muted{grid-column:2;font-size:12px;line-height:16px}
-ul.admin-cards a:hover,ul.admin-cards a:focus-visible{background:var(--raised-hover);border-color:var(--brand)}
-@media (max-width:767px){
-  .admin-shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
-  .ribbon{position:sticky;top:56px;z-index:10;height:auto;display:flex;align-items:center;gap:4px;padding:8px 16px;
-  overflow-x:auto;overflow-y:hidden;border-right:0;border-bottom:1px solid var(--border);scrollbar-width:thin}
-  .ribbon .rib-group{display:flex;gap:4px;padding-left:4px;margin-left:4px;border-left:1px solid var(--border)}
-  .ribbon .rib-sec{display:none}
-  .ribbon a.rib{white-space:nowrap;padding:6px 10px;box-shadow:inset 0 -3px 0 transparent}
-  .ribbon a.rib.on{box-shadow:inset 0 -3px 0 var(--brand)}
-  .admin-top .logo span:not(.mark){max-width:40vw;overflow:hidden;text-overflow:ellipsis}
-}
-@media (max-width:480px){.admin-top .logo span:not(.mark){display:none}.admin-top .me .name{display:none}}
 .skip{position:absolute;left:8px;top:-48px;z-index:50;background:var(--surface);padding:8px 12px;border-radius:var(--radius-md)}
 .skip:focus{top:8px}
 
@@ -1300,6 +1268,7 @@ ICONS = {
     "track": '<path d="M4 6h10M4 12h16M4 18h12"/><path d="M18 3l3 3-3 3"/>',
     "outbox": '<path d="M4 4h16v12H4z"/><path d="M4 4l8 7 8-7"/><path d="M8 20h8"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
+    "back": '<path d="M20 12H5M11 6l-6 6 6 6"/>',
     "records": '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>',
     "module": '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/>'
               '<rect x="3" y="13" width="8" height="8" rx="1"/><path d="M17 13v8M13 17h8"/>',
@@ -1494,12 +1463,14 @@ function filterFields(root) {
   sync();
   });
 }
-// The settings ribbon, a strip on a narrow screen: the lit item scrolled into view (the page itself stays put).
-(function () {
-  const r = document.querySelector(".ribbon"), on = r && r.querySelector("a.on");
-  if (!r || !on || r.scrollWidth <= r.clientWidth) return;
-  r.scrollLeft = on.offsetLeft - (r.clientWidth - on.offsetWidth) / 2;
-})();
+// The sidebar, when it is longer than the window: its lit link is in sight (the page itself stays put).
+function litInSight() {
+  const side = document.getElementById("side"), on = side && side.querySelector("a.nav.on");
+  if (!on || side.scrollHeight <= side.clientHeight) return;
+  const s = side.getBoundingClientRect(), a = on.getBoundingClientRect();
+  if (a.top < s.top || a.bottom > s.bottom) side.scrollTop += a.top - s.top - (s.height - a.height) / 2;
+}
+litInSight();
 // The narrow-screen menu: a real button, so it is reachable and announced.
 document.addEventListener("click", (ev) => {
   const b = ev.target.closest(".menu-toggle");
@@ -1508,6 +1479,7 @@ document.addEventListener("click", (ev) => {
   const open = b.getAttribute("aria-expanded") !== "true";
   b.setAttribute("aria-expanded", String(open));
   if (side) side.classList.toggle("open", open);
+  if (open) litInSight();
 });
 // A button with data-confirm, inside a form or not.
 document.addEventListener("click", (ev) => {
@@ -4357,8 +4329,8 @@ function ranked(modal) {
 }
 
 // The parts of a record's page that keep themselves current while something is going on that no one here is doing:
-// what its latest move set going (#activity, RecordWork._activity_html) and its History (#journey,
-// JourneyPages._journey_html). Each says where it alone is fetched from (data-live). It is fetched again every 4 s
+// what its latest move set going (#activity, RecordWork._activity_html) and its History (#journey, by stage,
+// JourneyPages._journey_html; #changes, the list, HistoryPages._history_changes). Each says where it alone is fetched from (data-live). It is fetched again every 4 s
 // (every 1.5 s while a job is in the queue or under way: data-busy; every 15 s after two minutes; only while the tab
 // is shown) and swapped when its ETag changes, saying what changed in a polite live region; what the reader opened or
 // closed stays so. It stops when the section comes back without data-live, or after ten minutes with nothing new.
@@ -4371,11 +4343,12 @@ function liveSections(root) {
   const say = el("div", { class: "visually-hidden", role: "status", "aria-live": "polite" });
   document.body.appendChild(say);
   const words = (n) => (n.textContent || "").replace(/\s+/g, " ").trim();
-  // a line's words, without an agent's thinking under it: that is followed, not read out
-  const lines = (n) => [...n.querySelectorAll("li")].map((li) => {
-    if (!li.querySelector(".jr-think")) return words(li);
+  // a line's words (a row of the list of changes is one), without an agent's thinking or a long difference under it: that is
+  // followed or opened, not read out
+  const lines = (n) => [...n.querySelectorAll("li, .history-table tbody tr")].filter((x) => !x.closest(".hist-ran")).map((li) => {
+    if (!li.querySelector(".jr-think, .hist-diff")) return words(li);
     const c = li.cloneNode(true);
-    c.querySelectorAll(".jr-think").forEach((x) => x.remove());
+    c.querySelectorAll(".jr-think, .hist-diff").forEach((x) => x.remove());
     return words(c);
   });
   const thought = (n) => [...n.querySelectorAll(".jr-think-text")].map((x) => x.textContent.length).join(",");
@@ -7480,6 +7453,7 @@ table.history-table .hist-diff .diff-text{padding:6px 8px;font-size:13px;line-he
 .hist-stages{margin:4px 0 0}.hist-stages summary{cursor:pointer}
 @media (max-width:640px){.hist-band .hist-svg{display:none}.hist-band .hist-strip{display:flex}}
 @media (max-width:640px){main table.history-table.stacked:not(.kv) td:empty{display:none}}
+table.history-table tbody.hist-now td{background:var(--sunken)}.hist-now .aw-mark{color:var(--brand);font-weight:600}
 table.history-table .hist-note{margin:2px 0 0}table.history-table .hist-ran{margin:2px 0 0;font-size:.9em}
 .filters.when{display:inline-flex;gap:4px;margin-left:8px}.filters.when .btn.selected{background:var(--selected-bg);color:var(--selected-fg)}
 .rw-activity{border-top:1px solid var(--line);padding-top:12px}
@@ -7848,8 +7822,8 @@ COLS_CSS = r"""
   .shell.has-subnav::after{left:var(--side-w,240px);width:var(--nav-w,340px)}
   /* the sidebar (sticky, so a stacking context of its own) is stacked above the navigator and the page's content, which come after
      it: a flyout from a rail link (z-index 30 inside the sidebar) is then not painted over by a board's columns. The resizers
-     (6, after it in the markup) and the pane buttons (7) still paint over its edge; the top bar (20), its menus, the ribbon (10) and
-     dialogs stay above. */
+     (6, after it in the markup) and the pane buttons (7) still paint over its edge; the top bar (20), its menus and dialogs
+     stay above. */
   .side{z-index:6}
   .col-resizer{display:block;position:absolute;top:0;bottom:0;width:9px;z-index:6;cursor:col-resize;touch-action:none;
     outline:0;left:calc(var(--side-w,240px) - 5px)}
@@ -7969,7 +7943,8 @@ CSS = CSS + NARROW_CSS
 COLS_BOOT = r"""(function(){
 var P=(window.NovaPrefix&&window.NovaPrefix.prefix)||"",root=document.documentElement,HAS_NAV=@HASNAV@;
 var D={side:{def:240,min:180,max:480,v:"--side-w"},nav:{def:340,min:160,max:640,v:"--nav-w"}},CONTENT=360,S=28;
-function key(c){return"nova.cols."+(P||"/")+"."+c}
+/* the settings' columns are kept apart from the work's (``data-cols`` on the page's root names whose they are) */
+function key(c){var w=root.dataset.cols;return"nova.cols."+(P||"/")+(w?"."+w:"")+"."+c}
 function get(c){try{var n=parseInt(localStorage.getItem(key(c)),10);return n>0?n:D[c].def}catch(e){return D[c].def}}
 function put(c,n){try{if(n===D[c].def)localStorage.removeItem(key(c));else localStorage.setItem(key(c),String(n))}catch(e){}}
 function wide(){return root.clientWidth||innerWidth}

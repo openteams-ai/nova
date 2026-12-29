@@ -180,7 +180,8 @@ def test_the_tools_of_every_server_are_listed_under_the_servers_name_and_stay_sh
         got = tool_names(app, tok)
         with acting.acting_for(hub, M(hub, "bo"), MODEL) if tok.count(".") == 2 else nullcontext(M(hub, "bo")) as me:
             want = {mcp.all_name(s, t["name"]) for s in ("core", ORG) for t in mcp.tools(hub, s, me)}
-        assert got == want
+        # several changes at once are asked of all the servers together, never of one of them
+        assert got == want - {"organization__change_several"} | {"all__change_several"}
         assert {"core__list_inbox", "core__sources_search", "organization__read_note"} <= got
         assert max(map(len, got)) <= mcp.ALL_NAME_MAX == 58
 
@@ -253,7 +254,7 @@ def test_a_token_naming_one_server_and_a_client_attested_for_one_open_that_one_o
     hub, _ = tapas
     both(hub)
     app = App(hub)
-    assert all(n.startswith("organization__") for n in tool_names(app, token(hub, "bo", [ORG])))
+    assert all(n.startswith("organization__") or n == "all__change_several" for n in tool_names(app, token(hub, "bo", [ORG])))
     enable(hub, ORG, client="another client")  # the organization's server now names another client than this one
     got = tool_names(app, model_of("bo"))
     assert got and all(n.startswith("core__") for n in got)

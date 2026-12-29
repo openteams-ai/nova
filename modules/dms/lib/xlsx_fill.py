@@ -32,6 +32,8 @@ _ATTRS = r"""(?:[^>"']|"[^"]*"|'[^']*')*"""
 _REF = re.compile(r"(?:'((?:[^']|'')+)'|([^'!:\s,()]+))!\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?")
 _BAD_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
 _NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
+_TYPED = re.compile(r"[+-]?(?:(?:0|[1-9][0-9]*)(?:\.[0-9]*)?|\.[0-9]+)")   # a plain number as a person types it, with no leading zero (007 is a code)
+MAX_DIGITS = 15            # digits a spreadsheet keeps of a number: a longer one is text, so that none is lost
 
 
 def _f():
@@ -452,9 +454,19 @@ def _serial(d: datetime.date | datetime.datetime, date1904: bool) -> str | None:
     return (f"{days + frac:.10f}").rstrip("0").rstrip(".")
 
 
+def typed_number(s: str) -> str | None:
+    """The number a text is when it is typed into a cell of the General format, as a cell holds it: digits, a sign and one decimal
+    point. None for any other text, which stays one: a code with a leading zero (``007``), more than :data:`MAX_DIGITS` digits, or
+    anything else in it (``1,200``, ``$40``, ``12%``, ``1e5``)."""
+    s = s.strip()
+    return s.lstrip("+").rstrip(".") if _TYPED.fullmatch(s) and sum(c.isdigit() for c in s) <= MAX_DIGITS else None
+
+
 def convert_value(v, kind: str, text_format: bool, date1904: bool) -> tuple | None:
     """``(how, text)`` to write for a value: ``("text", s)`` or ``("number", s)``; None leaves the cell as it is (a
-    blank value). A ValueError names, as the end of a sentence, what the cell takes."""
+    blank value). ``kind`` "text" with ``text_format`` is a cell of the Text format, where a number is written as the text it is;
+    without it the cell's format is General, where a number given as text (``"40"``) is written as the number it is when typed
+    (:func:`typed_number`), so that a total counts it. A ValueError names, as the end of a sentence, what the cell takes."""
     if v is None or (isinstance(v, str) and not v.strip()):
         return None
     if isinstance(v, bool) or isinstance(v, (list, dict)):
@@ -467,7 +479,8 @@ def convert_value(v, kind: str, text_format: bool, date1904: bool) -> tuple | No
         s = _BAD_CHARS.sub("", str(v).replace("\r\n", "\n").replace("\r", "\n"))
         if len(s) > MAX_VALUE_TEXT:
             raise ValueError(f"text of at most {MAX_VALUE_TEXT} characters")
-        return "text", s
+        number = None if text_format else typed_number(s)
+        return ("text", s) if number is None else ("number", number)
     if kind == "number":
         if isinstance(v, (int, float)):
             if isinstance(v, float) and not math.isfinite(v):
