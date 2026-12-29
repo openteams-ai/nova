@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from . import any_record, expr, schema, visibility
+from . import expr, schema, visibility
 
 NOT_SHOWN = "Not shown"  # what stands for a record the viewer can't open
 
@@ -93,7 +93,8 @@ def seen_by(hub, member: dict, w: dict, ctx: dict | None = None) -> Seen:
     """What ``member`` sees of the widget ``w`` in a view opened as ``ctx`` (``views.context``) says. It reads definitions
     and access only, never a record. A widget of work, of runs or of sign-offs reads no field that is kept apart here: its
     rows are worked out for the viewer where they are read (``views.rows_for``, ``views.signature_rows``)."""
-    if any_record.is_any(w):  # it reads what every record has, none of it kept apart: whose types they may read is all there is to ask
+    from .any_record import is_any   # it stands on the views' queries, which read this module as they load
+    if is_any(w):  # it reads what every record has, none of it kept apart: whose types they may read is all there is to ask
         kinds = tuple(t for t in hub.record_types() if hub.may_read(member, t))
         return Seen(None if kinds else "needs access to a type of record", kinds, w)
     rt = hub.record_type(w["type"]) if w.get("source", "records") == "records" and w.get("type") else None

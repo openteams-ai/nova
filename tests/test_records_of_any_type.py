@@ -1,7 +1,10 @@
 """A widget over records of any type (``"type": "Record"``, nova/any_record.py): a list, a table or a number whose rows are of
 every type the viewer may read, each read by its own type, found by what every record has (part of #510)."""
 import json
+import subprocess
+import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -172,3 +175,9 @@ def test_the_view_editor_offers_any_type_of_record_and_keeps_its_condition_as_pi
     text = {"id": "x", "title": "X", "widget": [{"kind": "table", "type": "Record", "where": "record.type in ['Chore'] and record.updated >= today - 7d"}]}
     rules = viewmod.doc_of(json.dumps(text))["widget"][0]["filter"]["rules"]
     assert rules == [{"path": "type", "op": "in", "value": ["Chore"]}, {"path": "updated", "op": ">=", "today": "-7d"}]
+
+
+@pytest.mark.parametrize("first", ["query", "views_query", "views_access", "any_record"])
+def test_any_of_the_modules_that_read_a_view_may_be_loaded_first(first):
+    got = subprocess.run([sys.executable, "-c", f"import nova.{first}"], cwd=Path(any_record.__file__).parents[1], capture_output=True, text=True)
+    assert got.returncode == 0, got.stderr

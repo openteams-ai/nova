@@ -43,10 +43,10 @@ def _type(doc, **lifecycle):
 
 # ------------------------------------------------------------------------------------------ which status goes where
 @pytest.mark.parametrize("more, columns", [
-    ({}, {"todo": ["reported", None], "doing": ["mending", "checking", "closed", "dropped"], "done": []}),
+    ({}, {"todo": ["reported", None], "doing": ["mending", "checking"], "done": ["closed", "dropped"]}),
     ({"final": ["closed"], "gone": ["dropped"]}, {"todo": ["reported"], "doing": ["mending", "checking"], "done": ["closed", "dropped"]}),
-    ({"in_use": "checking"}, {"todo": ["reported"], "doing": ["mending", "closed", "dropped"], "done": ["checking"]}),
-    ({"progress": {"mending": "todo", "closed": "done"}}, {"todo": ["reported", "mending"], "doing": ["checking", "dropped"], "done": ["closed"]}),
+    ({"in_use": "checking"}, {"todo": ["reported"], "doing": ["mending"], "done": ["checking", "closed", "dropped"]}),
+    ({"progress": {"mending": "todo", "closed": "doing"}}, {"todo": ["reported", "mending"], "doing": ["checking", "closed"], "done": ["dropped"]}),
     ({"progress": {"reported": "doing"}, "final": ["closed"]}, {"todo": [None], "doing": ["reported", "mending"], "done": ["closed"]}),
 ])
 def test_a_status_is_to_do_in_progress_or_done_as_its_type_says_or_by_what_it_is(more, columns):
@@ -55,10 +55,8 @@ def test_a_status_is_to_do_in_progress_or_done_as_its_type_says_or_by_what_it_is
 
 
 def test_a_state_its_type_marks_finished_is_done():
-    rt = _type(CHORE)
-    assert rt.progress("done") == "doing"
-    rt.lifecycle["terminal"] = ["done"]   # (as #602 reads it)
-    assert rt.progress("done") == "done"
+    assert _type(CHORE).progress("done") == "doing"   # a move leaves it, and nothing says the work is over there
+    assert _type(CHORE, terminal=["done"]).progress("done") == "done"
 
 
 @pytest.mark.parametrize("progress, words", [
