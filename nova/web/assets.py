@@ -5113,6 +5113,7 @@ function dropGraphs(root) {
 // in. Each takes a root and leaves alone what it has already done, so running it again binds nothing twice.
 let modal = null, boardsOn = false, rankedOn = false;
 function wire(root) {
+  window.PH.stack(root);
   if (!boardsOn && root.querySelector(".board [data-moves]")) { boardsOn = true; boards(modal); }  // they listen on the document
   if (!rankedOn && root.querySelector("[data-ranked] [data-place]")) { rankedOn = true; ranked(modal); }
   liveSections(root);
@@ -8692,10 +8693,13 @@ NARROW_JS = r"""
       c.addEventListener("change", clear, { once: true });
     });
   }
+  // for a part of the page drawn again (``wire``): its tables are stacked before anything asks where things are. A page
+  // laid out before that is shorter than it is about to be, and the browser takes a reader far down it up to where it ends.
+  window.PH.stack = (root) => root.querySelectorAll("table").forEach((t) => { if (t.closest("main, dialog")) stack(t); });
   let queued = false;
   function run() {
     queued = false;
-    document.querySelectorAll("main table, dialog table").forEach(stack);
+    window.PH.stack(document);
     tie();
   }
   function later() { if (!queued) { queued = true; requestAnimationFrame(run); } }

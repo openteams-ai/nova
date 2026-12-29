@@ -173,6 +173,30 @@ def test_it_is_changed_with_a_finger_at_a_phone_s_width(chores):
             assert _read(hub, ref)[name] == value and sideways(d) <= 0
 
 
+def _stands(d, selector: str) -> tuple[int, int]:
+    """How far down the window it is, and how far down the page the window is."""
+    d.settle()
+    return tuple(d.run(f"[document.querySelector({json.dumps(selector)}).getBoundingClientRect().top, scrollY].map(Math.round)"))
+
+
+def test_far_down_the_lists_on_a_phone_the_page_stays_where_it_is_when_they_are_drawn_again(chores):
+    """On a phone each row of a list is a card, so the page is several times as long as the list's table is before that is done."""
+    hub = chores
+    refs = [_chore(hub, name=f"Look at pulley {n}", due=f"2026-03-{n:02d}", size="small", cost="3") for n in range(1, 13)]
+    with opened(hub, window=(390, 844)) as d:
+        cost = cell(refs[7], "cost")   # the list is by due: the row keeps its place in it
+        d.run(f"document.querySelector({json.dumps(cost)}).scrollIntoView({{block: 'center'}})")
+        was = _stands(d, cost)
+        assert was[1] > 1000
+        d.swipe(d.at(cost))
+        d.until(OPEN)
+        d.run("document.activeElement.value = '7'")
+        d.click(".ip-open form button")
+        d.until(SHUT)
+        d.until(f"document.activeElement === document.querySelector({json.dumps(cost)})")
+        assert _stands(d, cost) == was and str(_read(hub, refs[7])["cost"]) == "7.00"
+
+
 def test_a_value_opened_while_the_lists_are_drawn_again_is_opened_once_they_are(chores):
     hub, ref = chores, _chore(chores)
     with opened(hub) as d:
