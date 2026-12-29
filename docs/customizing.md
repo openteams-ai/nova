@@ -53,7 +53,8 @@ value. The box in the top bar searches the records and the work, as before.
 | Page | Path | What you change there |
 |---|---|---|
 | Organization | `/settings` | the organization's name, contact details and time zone: Settings opens on it. A policy owner changes them; everyone else reads them. It also shows the overlay it runs and why each module is here (the overlay requires it, or another module needs it), and, under "About this organization", what it is built from |
-| Team | `/team` | people, agents and services: their groups, owners, and an agent's model, skills and risk limit |
+| Team | `/team` | people, agents and services: their groups, owners, and an agent's model, skills, risk limit and how much work it has |
+| An agent's page | `/team/<id>` | whether its worker runs and, when it does not, why and who can put that right; then its work queue, kept current: what it is working on, what waits in the order it is taken, and what it passed to people in the last two weeks, with its reason. Work you may not see is only counted |
 | Modules | `/modules` | which modules are installed, each installed one with why it is here |
 | Workflows | `/workflows` | how work moves: draw it in the diagram editor, or edit its JSON |
 | Record types | `/define/types` | what you keep records of: fields, lifecycle states, signature meanings. A type's page opens on a preview of its states and its create form, with what the workflow writes and what a move asks for below it. A proposed version shows the same preview before it is approved: a field that is new, changed or moved says so in its label, removed fields are listed after the form, and the text's changes fold under it |

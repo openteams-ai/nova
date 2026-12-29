@@ -125,6 +125,7 @@ from .gateway_pages import GatewayPages
 from .tapas_pages import NotAdmitted, TapasPages
 from .calendar_pages import CalendarPages
 from .part_pages import PartPages
+from .queue_pages import QueuePages
 from .work_panel import WorkPanel
 from .workflow_editor import condition_words, editor_text, from_lifecycle, is_old_form, places, source_of
 from .mcp_pages import McpPages
@@ -184,7 +185,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, PartPages, InPlace, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, DeletionPages, RevisionPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, RecordHead, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, DrawingPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -338,6 +339,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         self.live_routes(R)
         self.work_routes(R)
         self.part_routes(R)
+        self.queue_routes(R)
         self.in_place_routes(R)
         self.head_routes(R)
         self.record_routes(R)

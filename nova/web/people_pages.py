@@ -53,19 +53,21 @@ class PeoplePages:
         return f'<section class="member-work" id="has"><h2>What {"it" if m["kind"] != "person" else "they"} ha{"s" if m["kind"] != "person" else "ve"}</h2>{body}{note}</section>'
 
     def member_section(self, parts: dict, me: dict, m: dict) -> str:
-        """What a member's page has between the card and the rest of the record's page."""
+        """What a member's page has between the card and the rest of the record's page: for an agent its whole work queue, what
+        waits for it and what it passed on included (``nova/web/queue_pages.py``)."""
         account = parts["account"]
-        return (parts["groups"] + self.member_work(me, m) + parts["owns"]
+        has = self.queue_html(me, m) if m["kind"] == "agent" else self.member_work(me, m)
+        return (parts["groups"] + has + parts["owns"]
                 + (f'<section class="member-account" id="account">{account}</section>' if account else "") + parts["track"])
 
     # ------------------------------------------------------------------------------------------ the Team page
     def member_table(self, me: dict, kind: str, title: str, tell: bool) -> str:
         """The members of one kind, each from their record: the fields a list of them has, their groups, and whether their account
         is switched on. An agent and a service have an owner in place of a job title, a phone and a manager. ``tell``: with who they
-        sign in as."""
+        sign in as. An agent has how much work it has beside it, as its queue counts it."""
         hub, rt = self.hub, self.hub.member_record_type()
         members, names = hub.members(kind), {r["id"]: r["name"] for r in hub.roles()}
-        recs, fields = {}, []
+        recs, fields, work = {}, [], hub.agent_queue_counts() if kind == "agent" else {}
         if kind == "person" and self._shows_member_record(me):
             fields = visibility.shown(hub, me, rt, schema.list_columns(rt))
             recs = {r["id"]: r for r in hub.search_records(me, MEMBER_TYPE, limit=None)}
@@ -85,7 +87,8 @@ class PeoplePages:
                         + ("" if fields else f'<td>{self.who(m["sponsor"]) if m["sponsor"] else ""}</td>')
                         + f'<td class="{"" if m["status"] == "active" else "off"}">'
                           f'{"Switched on" if m["status"] == "active" else "Switched off"}</td>'
+                        + (f'<td>{self.queue_counts_html(m["id"], work.get(m["id"]))}</td>' if kind == "agent" else "") +
                           f'<td class="muted">{" · ".join(x for x in extra if x)}</td></tr>')
         heads = "".join(f"<th>{e(f['label'])}</th>" for f in fields)
         return (f'<h2>{title}</h2><div class="tablewrap"><table><tr><th>Member</th>{heads}<th>Groups</th>'
-                f'{"" if fields else "<th>Owner</th>"}<th>Account</th><th></th></tr>{"".join(rows)}</table></div>')
+                f'{"" if fields else "<th>Owner</th>"}<th>Account</th>{"<th>Work</th>" if kind == "agent" else ""}<th></th></tr>{"".join(rows)}</table></div>')
