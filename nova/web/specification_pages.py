@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import html
 
-from .. import specifications
+from .. import schema, specifications
 
 e = html.escape
 
@@ -37,9 +37,8 @@ class SpecificationPages:
     def _spaces_of(self, me: dict, ref: str) -> tuple[list[str], str]:
         """The spaces that use a specification: those the reader may open, and how many there are in words. The others are counted, never
         named."""
-        rows = specifications.spaces_using(self.hub, ref)
-        seen = [s for s in rows if self._may_read(me, s.partition("/")[0]) and self._seen(me, s)]
-        return seen, specifications.reach_in_words(self.hub, ref, len(seen), len(rows) - len(seen))
+        seen, hidden = self.spaces_told(me, specifications.spaces_using(self.hub, ref))
+        return seen, specifications.reach_in_words(self.hub, ref, len(seen), hidden)
 
     def specification_over(self, me: dict, rt, ref: str, rec: dict) -> str:
         """What the approver signs for: the spaces it changes, and what it says that the version in force does not."""
@@ -52,6 +51,8 @@ class SpecificationPages:
         else:
             gone, new = specifications.changes(self.hub, rt.id, now, rec)
             head, said = "What it changes", lines("No longer: ", gone) + lines("New: ", new)
+        held = self.hub.reach_of([(rt.id, rec["id"])]).records
+        words += f" {schema.counted(held, 'record')} {'follows' if held == 1 else 'follow'} it."
         return (f'<div class="signs-over"><h3>Spaces it changes</h3><p>{e(words)}</p>' + (f'<ul class="plain">{links}</ul>' if links else "")
                 + f"<h3>{head}</h3>" + (f'<ul class="plain">{said}</ul>' if said else "<p>Nothing a space follows: its name, or what it is for.</p>")
                 + "</div>")

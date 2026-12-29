@@ -242,9 +242,13 @@ def spaces_using(hub, ref: str) -> list[str]:
 
 def reach_in_words(hub, ref: str, seen: int, hidden: int) -> str:
     """How many spaces use a specification, and what else follows it: those not open to the reader counted, never named."""
-    parts = [*([schema.counted(seen, "space")] if seen else []), *([f"{schema.counted(hidden, 'space')} you may not open"] if hidden else [])]
     also = " Records in no space follow it too, and a new space starts with it." if ref == default(hub, ref.partition("/")[0]) else ""
-    return (f"It sets up {', and '.join(parts)}." if parts else "No space uses it yet.") + also
+    return (f"It sets up {spaces_in_words(seen, hidden)}." if seen or hidden else "No space uses it yet.") + also
+
+
+def spaces_in_words(seen: int, hidden: int) -> str:
+    """How many spaces: those the reader may open, and those they may not, which are counted and never named."""
+    return ", and ".join([*([schema.counted(seen, "space")] if seen else []), *([f"{schema.counted(hidden, 'space')} you may not open"] if hidden else [])])
 
 
 def in_words(hub, kind: str, rec: dict) -> list[str]:
@@ -409,6 +413,12 @@ def names_given(hub, tid: str) -> dict[str, dict[str, str]]:
         if g["type"] == tid and g["action"] not in schema.OPS:
             out.setdefault(g["by"], {})[g["action"]] = g["screen"]
     return out
+
+
+def named_in(hub, kind: str, did: str) -> list[str]:
+    """The specifications in force that name a definition: a record type, a workflow or a shared screen."""
+    rows = {"type": lambda: _given(hub, RECORDS, "types", ()), "workflow": lambda: workflows_given(hub), "screen": lambda: screens_given(hub)}
+    return list(dict.fromkeys(g["by"] for g in rows[kind]() if g[kind] == did)) if kind in rows else []
 
 
 def lists(kind: str, says: dict | None) -> dict:

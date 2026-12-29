@@ -153,6 +153,7 @@ from .draw_pages import DrawPages
 from .drawing_pages import DrawingPages
 from .block_editor import BlockEditor
 from .specification_pages import SpecificationPages
+from .used_pages import UsedPages
 from .model_picks import model_options
 from .picture_pages import PicturePages
 from .module_pages import ModulePages
@@ -209,7 +210,7 @@ def _json(obj) -> bytes:
 
 # ================================================================================================== the app
 class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
-          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationPages, PicturePages, FlowDetails,
+          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationPages, UsedPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
@@ -5177,6 +5178,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                 chat = self.from_chat_note("workflow", wid, v["version"], v["author"])
                 proposals.append(f'<div class="card"><p><b>Proposed: v{v["version"]}</b></p>{chat}'
                                  f'{self._proposed_flow(v, versions, self._impact_list(impact), f"v{v['version']}")}'
+                                 f'{self.reach_note(me, [("workflow", wid)])}'
                                  f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div></div>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'
                         f'{e(v["status"])}</span></td><td>{self.who(v["author"])}</td><td>{e(v["note"])}</td>'
@@ -6538,7 +6540,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, S
                                 f'{"Withdraw" if v["author"] == me["id"] else "Decline"}</button></form>')
                 extra = (f'<div class="card"><h3>Before you approve</h3>{warn}'
                          f'{self._block_body(pblk, me) if pblk and not blk else ""}<details{" open" if blk else ""}><summary>'
-                         f'Changes to the text</summary><pre class="diff">{self._diff(diff)}</pre></details>'
+                         f'Changes to the text</summary><pre class="diff">{self._diff(diff)}</pre></details>{self.reach_note(me, [("block", bid)])}'
                          f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div>{self._join_form(me, "block", v)}</div>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'
                         f'{e(v["status"])}</span></td><td>{self.who(v["author"])}</td><td>{e(v["note"])}</td>'

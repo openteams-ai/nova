@@ -3447,16 +3447,7 @@ class CatalogMixin:
             users += self._follow_notes(did, own=not by_module)
         elif kind == "workflow":   # what follows it already goes on as it is; a space would still start new records on it
             users += self._given_notes(did)
-        for w in self.workflows():
-            wf = w["workflow"]
-            if wf.id == did and kind == "workflow":
-                continue
-            if ((kind == "block" and any(s.block == did for s in wf.steps)) or
-                    (kind == "action" and any(s.action == f"own.{did}" for s in wf.steps)) or
-                    (kind == "skill" and any(s.skill == did for s in wf.steps)) or
-                    (kind == "gate" and did in gates.named_in(wf)) or
-                    (kind == "type" and wf.record == did)):
-                users.append((wf.title, f"/workflows/{wf.id}"))
+        users += [(wf.title, f"/workflows/{wf.id}") for wf in self.workflows_using(kind, did)]
         if kind == "type":
             table, col = self.KINDS[kind]
             under = sorted(r[col] for r in self.db[table].find({"status": "active"})

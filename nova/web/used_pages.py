@@ -1,0 +1,61 @@
+"""Where a definition is used, on its page and to whoever approves a change of it, and every space with what it is set up by, on Setup's
+(``nova/where_used.py``). A space the reader may not open is counted, never named. Mixed into the site."""
+from __future__ import annotations
+
+import html
+
+from .. import schema, specifications
+
+e = html.escape
+
+
+class UsedPages:
+    def spaces_told(self, me: dict, refs) -> tuple[list[str], int]:
+        """Of these spaces, those the reader may open, and how many others there are."""
+        refs = list(refs)
+        seen = [s for s in refs if self._may_read(me, s.partition("/")[0]) and self._seen(me, s)]
+        return seen, len(refs) - len(seen)
+
+    def used_section(self, me: dict, kind: str, did: str) -> str:
+        """Which definitions name this one and which spaces it counts in; for a policy owner, how many records too. A view is on no record."""
+        hub = self.hub
+        if kind == "view":
+            return ""
+        named = [ref for k, d in hub.used_by(kind, did) if (ref := f"{k}/{d}" if k in specifications.KINDS else hub.definition_ref(k, d))]
+        links = "".join(f"<li>{e(hub.record_type(r.partition('/')[0]).label)}: {self.record_link(r)}</li>" for r in named)
+        return (f'<div class="section" id="used"><h2>Where it is used</h2>{self._reached(me, [(kind, did)])}'
+                + (f'<p>These name it:</p><ul class="plain">{links}</ul>' if links else "") + "</div>")
+
+    def reach_note(self, me: dict, parts: list[tuple[str, str]]) -> str:
+        """For whoever may approve a change of these definitions: what it reaches, before they sign."""
+        if not self._counts_told(me) or all(kind == "view" for kind, _ in parts):
+            return ""
+        return f'<div class="reach"><h3>What it reaches</h3>{self._reached(me, parts)}</div>'
+
+    def _counts_told(self, me: dict) -> bool:
+        """How many records there are is told to policy owners, who approve: some may be of types that others don't read."""
+        return me["kind"] == "person" and self.hub.is_policy_owner(me)
+
+    def _reached(self, me: dict, parts: list[tuple[str, str]]) -> str:
+        reach = self.hub.reach_of(parts)
+        seen, hidden = self.spaces_told(me, reach.spaces)
+        words = specifications.spaces_in_words(len(seen), hidden)
+        if self._counts_told(me):
+            words = " and ".join([*([words] if words else []), schema.counted(reach.records, "record")])
+        links = "".join(f"<li>{self.record_link(s)}</li>" for s in seen)
+        return f'<p>{e(words[:1].upper() + words[1:]) or "No space"}.</p>' + (f'<ul class="plain">{links}</ul>' if links else "")
+
+    def spaces_overview(self, me: dict) -> str:
+        """Every space with the specifications it is set up by."""
+        spaces = self.hub.spaces_set_up()
+        seen, hidden = self.spaces_told(me, spaces)
+        kinds = [k for k in specifications.KINDS.values() if any(k.type in set_up for set_up in spaces.values())]
+        if not kinds:
+            return ""
+        rows = "".join(f'<tr><th scope="row">{self.record_link(s)}</th>'
+                       + "".join(f"<td>{self.record_link(spaces[s][k.type]) if k.type in spaces[s] else ''}</td>" for k in kinds) + "</tr>" for s in seen)
+        table = (f'<div class="tablewrap"><table><thead><tr><th scope="col">Space</th>{"".join(f"<th scope=col>{e(k.label)}</th>" for k in kinds)}'
+                 f'</tr></thead><tbody>{rows}</tbody></table></div>') if rows else ""
+        more = f'<p class="muted">{"And " if seen else ""}{schema.counted(hidden, "space")} you may not open.</p>' if hidden else ""
+        return (f'<section class="children contents setup-spaces" aria-labelledby="set-up-h"><h2 id="set-up-h">Spaces and what they are set up by '
+                f'<span class="count">{len(spaces)}</span></h2>{table}{more}</section>')

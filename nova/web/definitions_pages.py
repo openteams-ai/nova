@@ -185,7 +185,7 @@ class DefinitionPages(DraftPages):
     def _what_it_says(self, req, kind: str, did: str) -> Says:
         own = {"workflow": self._workflow_says, "block": self._block_says, "action": self._action_says}
         says = own[kind](req, did) if kind in own else self._definition_says(req, self.hub.PAGES[kind][0], did)
-        return says._replace(body=says.body + self.default_section(req["me"], kind, did))
+        return says._replace(body=says.body + self.used_section(req["me"], kind, did) + self.default_section(req["me"], kind, did))
 
     def definition_said(self, req, ref: str) -> Says | None:
         """What the definition a record is of says, for the record's page. None for any other record, and for one that is left of a
@@ -222,7 +222,7 @@ class DefinitionPages(DraftPages):
                 f'<span class="count">{sum(sum(n.values()) for _, n in kinds)}</span></h2><div class="tablewrap"><table><thead><tr><th scope="col">Kind</th>'
                 + "".join(f'<th scope="col" class="num">{e(words[s])}</th>' for s in states) + f"</tr></thead><tbody>{rows}</tbody></table></div>"
                 '<p class="muted">A definition changes by a version that somebody proposes and a second policy owner approves. '
-                'Nothing the organization automates runs on one or changes one.</p></section>')
+                'Nothing the organization automates runs on one or changes one.</p></section>' + self.spaces_overview(me))
 
     # ------------------------------------------------------------------------------------------ one definition
     def page_definition(self, req, kinds, did):
@@ -279,7 +279,7 @@ class DefinitionPages(DraftPages):
                 was = hub.record_type(did) if kind == "type" and active else None
                 # below the table, not in it: a form in a table's cell does not fold to a phone's width
                 proposals.append(f'<div class="card"><h3>Before you approve v{v["version"]}</h3>{chat}'
-                                 f'{self._proposed_text(kind, v, active, was, self._impact_notes(impact))}'
+                                 f'{self._proposed_text(kind, v, active, was, self._impact_notes(impact))}{self.reach_note(me, [(kind, did)])}'
                                  f'<div class="filters">{buttons}</div>{self._join_form(me, kind, v)}</div>')
             back = ""
             if owner and v["status"] == "retired":
@@ -400,7 +400,7 @@ class DefinitionPages(DraftPages):
             stop = "<p>None of it can be approved: it does not fit what is in force now, as said below.</p>"
         said = f'<div class="flash warning stale" role="status">{stop}</div>' if stop else ""
         return (f'{chat}{said}<nav aria-label="On this page"><ul>{links}<li><a href="#decide">The decision</a></li></ul></nav>'
-                f'{drawn}{self._decide_together(me, tid, parts[0][2], bool(stop))}')
+                f'{drawn}{self.reach_note(me, [(kind, did) for kind, did, _ in parts])}{self._decide_together(me, tid, parts[0][2], bool(stop))}')
 
     SETS_KEPT = 4
 

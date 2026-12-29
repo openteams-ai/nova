@@ -136,7 +136,8 @@ In code: `hub.add_to_space(member, ref, space, section=…, needed_by=…)`, `hu
 Nova makes one space itself, with the organization: **Setup** (`Setup/setup`, `nova/setup_space.py`). It holds a record of each
 [definition](customizing.md#1-change-a-running-organization-in-the-browser) the organization runs by: its workflows, record types, screens,
 skills, blocks, own actions and gates, and the [specifications](#how-a-space-works-its-specifications) spaces are set up by. The other spaces only use them. It opens from **Settings, Setup**, and its page says how many
-definitions of each kind are drafts, wait for approval, are in force or were retired.
+definitions of each kind are drafts, wait for approval, are in force or were retired. Below that it lists every space with the
+specifications it is set up by. A space the reader may not open is counted there, not named.
 
 - **It is always there.** Nobody makes a second one, renames it, makes it private, empties it or deletes it: not on a page, by import or
   in the chat, and whatever the lists say. If somebody takes it away in the database, `nova verify` says so and the next start puts it back.

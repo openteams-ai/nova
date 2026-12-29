@@ -109,6 +109,11 @@ A definition and its record have one page. What the definition says is its conte
 the approval of the one that waits; the strip above says for whom it waits. Below it are its comments, links and history, as on any record. Its earlier address
 (`/workflows/<id>`, `/define/types/<id>`) shows the same page, so a link to it still works. A view has no record, and its page is as it was.
 
+**Where it is used.** A definition's page lists the definitions that name it (the workflows that use a skill, the types on a screen, the
+specifications that give a workflow) and the spaces it counts in: where a record it holds for is kept, or where a new one would follow it. A space
+the reader may not open is counted, not named. Policy owners are told how many records it holds for too, and whoever approves a change is told both
+before they sign: of several changes approved as one, what they reach together.
+
 **Back to the default.** A definition that came with a module, the overlay or Nova, and says something else now, has **Back to the default** on
 its page, for a policy owner. It proposes the text it came with, as it is installed now, as a new version; a second policy owner approves it
 like any change, and a module's definition is then kept in step with its module again. What other modules added to it stays. A definition the organization

@@ -409,7 +409,7 @@ class ActionPages:
                                 f'<label>Why <input name="reason"></label> <button class="secondary">'
                                 f'{"Withdraw" if v["author"] == me["id"] else "Decline"}</button></form>')
                 extra = (f'<div class="card"><h3>Before you approve</h3>{body}<details{" open" if act else ""}><summary>'
-                         f'Changes to the text</summary><pre class="diff">{self._diff(diff)}</pre></details>'
+                         f'Changes to the text</summary><pre class="diff">{self._diff(diff)}</pre></details>{self.reach_note(me, [("action", aid)])}'
                          f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div>{self._join_form(me, "action", v)}</div>')
             back = ""
             if owner and v["status"] == "retired":

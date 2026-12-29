@@ -179,7 +179,7 @@ def trials(hub, monkeypatch):
 
 def drawn(html):
     """What the page shows of the definitions, the same for every reader."""
-    return html[html.index('<nav aria-label="On this page">'):html.index('id="decide"')]
+    return html[html.index('<nav aria-label="On this page">'):html.index('<section class="card" id="decide"')].partition('<div class="reach">')[0]   # (what it reaches is each reader's own)
 
 
 def test_an_unchanged_change_is_worked_out_once_for_every_reader(hub, server, trials):  # noqa: F811
