@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.256"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.257"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -317,6 +317,7 @@ CORE_CONTRACT = "1.256"  # 1.1: a decimal field (exact text) and a table field (
 # 1.254: a workflow's ``trigger.start_note`` (#753): a guard whose words, each with links into Nova, stand above the start's form. It refuses nothing.
 # 1.256: a screen specification says what the left panel lists inside a space that uses it, and in which order (#754, ``nova/space_panel.py``): its field ``panel``, a table whose rows each say what they show (``shows``: ``views``, ``view``,
 #        ``kind``, ``kinds``, ``outline`` or ``heading``). One that says nothing of it has it as Standard does. Nova's own Standard says it from the next start on, and every space from before has that. Setup's structure is Nova's to give (``space_panel.SETUP``).
+# 1.257: beside the spaces the first column has "Your work" alone (#754): ``shortcuts``, ``subjects`` and a view's ``nav`` put nothing there any more. A person pins a view of the whole organization, and a type that no space holds is under "Not in a space".
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

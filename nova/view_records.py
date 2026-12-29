@@ -4,7 +4,7 @@ under the core's ``SavedView``, so it has a history, comments and older versions
 * **Its id is the view's id:** ``/views/<id>``, bookmarks and the chat tools go on working. Its fields are what a view's file says
   (:func:`data_of`, :func:`text_of`), and whatever reads views reads the file's text made of them (``Hub._def_row("view", id)``).
 * **It belongs to a space, or to none.** One of a space is seen by whoever may open the space, and changed by whoever may edit it. One
-  of none is the whole organization's: the sidebar's, and the tabs of every record of a type (``of``).
+  of none is the whole organization's: in Setup's list of them, in the left panel of whoever pins it, and the tabs of every record of a type (``of``).
 * **Who may see one is said in :meth:`ViewRecordsMixin.view_refusal`, who may change one in ``view_change_refusal``,** and nowhere else.
   A view gives nobody access: its widgets show each reader the records they may read.
 * **For some groups only** is a limit on who may see it, as any record may have one (``nova/limits.py``), kept beside the record and set on its page.
@@ -400,14 +400,6 @@ class ViewRecordsMixin:
         views, reach = [v for v in views if v is not None], self._reach_now(member)
         reach.ahead([dict(zip(("resourceType", "id"), v.ref.split("/", 1))) for v in views if v.ref])
         return [v for v in views if self.view_refusal(member, v, reach) is None]
-
-    def views_for_groups_of(self, member: dict, views) -> set[str]:
-        """The ids of those of these views, each open to the member, that are limited to some groups they are in one of."""
-        if not self._reach_now(member).limited_somewhere():
-            return set()
-        mine, refs = set(self.roles_of(member["id"])), {v.ref: v.id for v in views if v.ref}
-        return {refs[r["_id"]] for r in self.db.records.find({"_id": {"$in": sorted(refs)}, "limits.see.at": {"$exists": True}}, fields=["limits"])
-                if mine & set(r["limits"][SEE]["groups"])}
 
     def view_refusal(self, member: dict | None, v: viewmod.View, reach=None) -> str | None:
         """Why a member may not open a view, in words; None when they may. The one place that says who sees a view. One of a space: whoever

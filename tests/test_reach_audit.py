@@ -171,8 +171,6 @@ FUNCTIONS = {
                                            "rule (not_by); read as the core's own check, no record content shown",
     ("nova/web/record_work.py", "_ended_stop"): "the lozenge of a record's own ended work, for a page the route opened "
                                                 "through read_record; what it reads is only worked out from, never shown",
-    ("nova/web/server.py", "_space_path"): "finds the owner chain of a record to light the sidebar entry of its space: "
-                                           "the path shown is a member's own, no content",
     ("nova/web/server.py", "into"): "Home's folding walks the owner chain of a record the member leads or follows, "
                                     "to find a record they lead that it is part of: only owner refs are compared with "
                                     "refs already on their Home, and nothing of an owner is shown",

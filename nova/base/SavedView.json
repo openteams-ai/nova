@@ -1,7 +1,7 @@
 {
   "remark": [
     "Core base type: a view, a page of widgets (``nova/views.py``) that a record holds (``nova/view_records.py``). Nova keeps one type under",
-    "it in every organization, and the sidebar, a record's tabs and ``/views/<id>`` read its records.",
+    "it in every organization, and the left panel, a record's tabs and ``/views/<id>`` read its records.",
     "space: the space it belongs to: whoever may open that sees it, and whoever may edit that changes it. None: the whole organization's.",
     "Whom it is for, where that is not everyone, is no field of it: it is the record's limit on who may see it (``nova/limits.py``).",
     "widgets: the widgets, as the list a view's file has; every save checks them (``views.parse``).",
@@ -46,8 +46,9 @@
     },
     {
       "name": "sidebar",
-      "label": "In the sidebar",
+      "label": "Among the organization's views",
       "type": "boolean",
+      "show": false,
       "search": false
     },
     {

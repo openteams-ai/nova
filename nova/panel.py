@@ -13,9 +13,10 @@ structure prescribes (``nova/space_panel.py``). It reads; ``nova/web/panel.py`` 
 from __future__ import annotations
 
 import re
+import urllib.parse
 from dataclasses import dataclass, field
 
-from . import schema, space_panel, specifications
+from . import listing, schema, space_panel, specifications
 from .drawings import DRAWING_TYPE
 from .natural import natural_key
 from .people import is_member_type
@@ -35,9 +36,14 @@ def _kept_at(names) -> dict:
     return {"$or": [{f"{KEPT}.reference": {"$in": sorted(names)}}, {KEPT: {"$in": sorted(names), "$type": "string"}}]}
 
 
+def asked(query: str) -> tuple:
+    """What an address asks of a list, whatever the order it says it in."""
+    return tuple(sorted((k, v) for k, v in urllib.parse.parse_qsl(query) if k in ("in", "sort", "q") or listing.is_filter_key(k)))
+
+
 @dataclass
 class Node:
-    """A line of the panel. ``what``: space, record, kind, view, page or elsewhere. ``id``: what it is told apart by, and folded by: a record's
+    """A line of the panel. ``what``: space, record, kind, view, filter, page or elsewhere. ``id``: what it is told apart by, and folded by: a record's
     reference, a type's line as ``<space>#<Type>``. ``holds``: it opens. ``parts``: what is under it, by heading, or None while that is not
     read. ``more``: there is more under it than is listed."""
     what: str
@@ -46,6 +52,7 @@ class Node:
     type: str = ""
     view: object = None
     page: str = ""
+    saved: dict | None = None
     holds: bool = False
     parts: list[tuple[str, list[Node]]] | None = None
     more: bool = False
@@ -54,12 +61,13 @@ class Node:
 @dataclass(frozen=True)
 class Here:
     """The page the panel is beside. ``ref``: its record. ``type``: the type whose list it is, in the space ``space`` where it is of one. ``view``: the view
-    it shows, by its id. ``page``: one of Nova's own, by its key."""
+    it shows, by its id. ``page``: one of Nova's own, by its key. ``asked``: what a list's address asks, as the address of a saved filter does."""
     ref: str = ""
     type: str = ""
     space: str = ""
     view: str = ""
     page: str = ""
+    asked: tuple = ()
 
 
 @dataclass
@@ -197,7 +205,8 @@ class PanelMixin:
             if not up and here.type in (*self.kept_in_any_space(), *self.space_types()):
                 return []   # all there are, wherever they are kept: that is no one line of the panel
             up = up or ELSEWHERE
-            return [f"{up}#{t}" for t in self._panel_names(here.type)] + [up]
+            saved = [f"{up}#filter:{s['id']}" for s in listing.links(self, member, here.type) if s["in"] == here.space and asked(s["query"]) == here.asked] if here.space else []
+            return [*saved, *(f"{up}#{t}" for t in self._panel_names(here.type)), up]
         ref, rec = self.resolve_record(here.ref)
         if rec is None or not self._panel_reads(member, [rec]):
             return []
@@ -264,6 +273,7 @@ class PanelMixin:
         held = self._panel_held(member, dict.fromkeys(places), types, trail)
         recs = self._panel_records(member, held)
         views = self.views_of_spaces(member, [n.id for n in spaces])
+        saved = listing.links(self, member) if spaces else []
         shown: list[Node] = []
 
         def under(ref: str, of) -> tuple[list[Node], bool]:
@@ -324,6 +334,8 @@ class PanelMixin:
                     return [kind(n.id, t, of[t]) for t in specifications.in_order(self, n.rec, sorted(there, key=lambda t: natural_key(self.record_type(t).plural)))]
                 return []
             n.parts = self._panel_parts(structure, rows_of)
+            if own := [Node("filter", f"{n.id}#filter:{s['id']}", saved=s) for s in saved if s["in"] == n.id]:   # the person's own, after what everybody has
+                n.parts.append(("Your saved filters", own))
         self._panel_holds(member, shown, types)
 
     @staticmethod

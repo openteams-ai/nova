@@ -54,7 +54,7 @@ HELP = {
                'each tab has a <code>label</code> and its <code>fields</code>, by name, in the order they are shown. A field is on '
                'one tab.</li><li>It names no record type: a record type that uses it says so in its <code>"screens"</code>, and has '
                'every field the screen shows. A change here shows on all of them.</li>'),
-    "view": ('<li><code>id</code>, <code>title</code>, <code>summary</code>, <code>nav</code> (in the sidebar) and '
+    "view": ('<li><code>id</code>, <code>title</code>, <code>summary</code>, <code>nav</code> (false: “Start work” does not go by what it lists) and '
              '<code>roles</code> (the groups that may see it, and the policy owners: from then on its limit, which is on its page under '
              '“Who may see this…”; leave it out and who may see it stays as it is).</li><li><code>"widget"</code>, a list: <code>kind</code> (count, '
              'table, list, board, chart, line, tree, timeline, calendar, links), <code>source</code> (records, items, runs, signatures), '

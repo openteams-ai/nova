@@ -8985,13 +8985,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 out.append((0, r))
         return out
 
-    def navigator(self, member: dict, rtype: str, ref: str | None = None) -> dict | None:
-        """A tree's second navigation column, for the member: its tops (spaces), and the tree of the top the open
-        record is in. Records in their type's hidden states are left out, but the open one and those above it
-        never. Opened from any type in the tree, it is the tree of the first type in it that has a navigator. Where the tops are
-        spaces it is all that they hold, of every kind the member may read, whichever module keeps it there. A record the member may
-        not open is as none: nothing of where it is kept."""
-        ref = None if ref and self.reach(member).keeps_from(ref) else ref
+    def _tree_host(self, member: dict, rtype: str, ref: str | None) -> tuple[schema.RecordType, str] | None:
+        """The type that says how the tree of ``rtype``'s records is shown, and its id: the first type in the tree that has a navigator. None: there
+        is no such tree, or the member may not read it. ``ref``: the record that is open, where one is."""
         rt = self.record_type(rtype)
         if rt and not rt.navigator and not rt.parent:  # a space, or a record kept in one that is in no tree of its own: the tree of what spaces hold
             homes = [rt.id] if rt.space or not rt.owner else self.concrete(rt.owner["target"]) if ref else []   # (its own list stays a list)
@@ -9010,6 +9006,27 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not rt or not rt.navigator or (schema.tree_base(rt) and not rt.navigator["says_tops"]) \
                 or not self.may_read(member, rtype):
             return None
+        return rt, rtype
+
+    def in_the_panel(self, member: dict, rtype: str, ref: str | None = None) -> tuple[str, ...]:
+        """The kinds of what a space holds that the member may read, for a type whose records are in the tree of a space, which the left panel
+        shows (``nova/panel.py``): what the page of one need not list again. Empty for a type that is in no space's tree."""
+        host = self._tree_host(member, rtype, None if ref and self.reach(member).keeps_from(ref) else ref)
+        spaces = self._navigator_spaces(*host) if host else []
+        return tuple(t for t in dict.fromkeys([*self.tree_types(host[1]), *(k for s in spaces for k in self.outline_kinds(s))])
+                     if self.may_read(member, t)) if spaces else ()
+
+    def navigator(self, member: dict, rtype: str, ref: str | None = None) -> dict | None:
+        """The second column beside a page of a tree that no space holds, for the member: its tops, and the tree of the top the open
+        record is in. Records in their type's hidden states are left out, but the open one and those above it
+        never. Opened from any type in the tree, it is the tree of the first type in it that has a navigator. None for a tree of
+        what spaces hold: that is in the left panel (``nova/panel.py``). A record the member may not open is as none: nothing of
+        where it is kept."""
+        ref = None if ref and self.reach(member).keeps_from(ref) else ref
+        host = self._tree_host(member, rtype, ref)
+        if host is None or self._navigator_spaces(*host):
+            return None
+        rt, rtype = host
         refof = lambda r: f"{r['resourceType']}/{r['id']}"
         above = self.ancestors(member, ref) if ref else []
         keep = {refof(a) for a in above}
@@ -9028,9 +9045,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 | set(trt.lifecycle.get("gone") or ())   # a state it puts a record aside in is left out too
             return schema.first(r, trt.lifecycle["path"]) not in hide
         family = set(self.tree_types(rtype))
-        spaces = self._navigator_spaces(rt, rtype)
-        if spaces:  # the tree's pages are owned by records outside it (document control's spaces): they are its tops
-            return self._space_navigator(member, rt, rtype, ref, shown, above, spaces, keep)
         rows = self.tree(member, rtype, where=shown)
         tops = [r for d, r in rows if d == 0]
         top = next((refof(a) for a in above), ref) if ref else None
@@ -9076,29 +9090,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return []
         tree = set(self.tree_types(rtype))
         return [t for t in self.concrete(rt.owner["target"]) if t not in tree]
-
-    def _space_navigator(self, member: dict, rt, rtype: str, ref: str | None, shown, above: list[dict],
-                         space_types: list[str], keep: set) -> dict:
-        """The navigator of a tree whose pages are owned by spaces: the spaces the member may read and, in ``branches``, all that each
-        holds that they may read, of whatever kind (``held_in``), as rows of a tree. ``kinds``: the kinds it draws. ``top`` is the open
-        space, the one ``ref`` is in, and ``tree`` its branch. ``shown``: whether a record is in it, by its state."""
-        refof = lambda r: f"{r['resourceType']}/{r['id']}"
-        nodes = self.held_in(member, space_types, where=shown)
-        known = {n["ref"] for n in nodes}
-        top = None
-        if ref:   # the space itself, or the one above it: over the records it sits under, else the one that owns the uppermost of them
-            ups = [refof(a) for a in above] or [ref]
-            top = next((o for o in (ref, *ups, *self.owner_chain(self.records.read(*ups[0].split("/", 1)))) if o in known), None)
-
-        def rows(kids: list[dict], depth: int = 0):
-            for k in kids:
-                yield depth, k["rec"]
-                yield from rows(k["kids"], depth + 1)
-        branches = {n["ref"]: list(rows(n["kids"])) for n in nodes if n["kids"]}
-        return {"label": rt.navigator["tops"], "type": rtype, "tops": [n["rec"] for n in nodes], "top": top, "tree": branches.get(top, []),
-                "kinds": [t for t in dict.fromkeys([*self.tree_types(rtype), *(k for s in space_types for k in self.outline_kinds(s))])
-                          if self.may_read(member, t)],
-                "branches": branches, "open": keep, "spaces": True}
 
     def _member_ids(self) -> set[str]:
         return set(self.db.members.distinct("_id"))

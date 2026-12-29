@@ -1,5 +1,5 @@
 """Views and dashboards: screens an organization or a module defines as data, under change control (a definition of kind
-"view"). A view is a JSON file (``views/<id>.json``): ``id``, ``title``, ``summary``, ``nav`` (show it in the sidebar),
+"view"). A view is a JSON file (``views/<id>.json``): ``id``, ``title``, ``summary``, ``nav`` (one of the organization's, not of one record),
 ``roles`` (the groups that may see it: with the policy owners they are the limit its record gets, ``nova/view_records.py``; left out: everyone, or for one
 that is there already whoever may now; records still need read access) and ``widget``, a list of widgets::
 
@@ -173,7 +173,7 @@ band). A record with one of the two dates is drawn as a point; one with neither 
 under the chart. ``limit`` is the most bars drawn (the rest are counted, not drawn).
 
 A view may be of one record (``of``), over a period: it opens as a tab on that record's page, or at
-``/views/<id>?of=Client/7f3a&from=2026-01-01&through=2026-03-31``, and is in no sidebar::
+``/views/<id>?of=Client/7f3a&from=2026-01-01&through=2026-03-31``, and is in no list of views::
 
     {
       "id": "client-books",
@@ -1028,7 +1028,7 @@ def parse(source: str, catalog=None) -> View:
                         "record's page")
         lead = False
     if of and doc.get("nav") is True:
-        problems.append("nav: a view of one record opens on that record's page, not in the sidebar (leave nav out)")
+        problems.append("nav: a view of one record opens on that record's page (leave nav out)")
     problems += _scope_problems(widgets, of, period)
     default_for = doc.get("default_for", [])
     default_for = [default_for] if isinstance(default_for, str) else default_for
@@ -2196,7 +2196,7 @@ def _picture(hub, member: dict, w: dict, space: str | None) -> dict:
 
 
 def shows_nothing(hub, member: dict, view: View) -> bool:
-    """Whether a view is pictures alone, none of which ``member`` may open: it is not offered to them, as a tab or in the sidebar."""
+    """Whether a view is pictures alone, none of which ``member`` may open: it is not offered to them, as a tab or in the left panel."""
     from . import pictures
     return bool(view.widgets) and all(w["kind"] == "picture" for w in view.widgets) and not any(
         pictures.is_there(hub, member, w["picture"], w["version"], view.space) for w in view.widgets)

@@ -41,7 +41,6 @@ from .. import hooks
 from .. import actions as actionsmod
 from .. import blocks as blockmod
 from .. import expr
-from .. import listing
 from .. import store as storemod
 from .. import views_query as vq
 from .. import export as exportmod
@@ -169,7 +168,6 @@ from .record_details import RecordDetails
 from .record_held import RecordHeld
 from .panel import PanelPages
 from .setup_make import SetupMake
-from .sidebar_types import SidebarTypes
 from .state_menu import StateMenu
 from .record_work import RecordWork
 from .records_pages import REQ, Download, RecordPages, a_an, file_response, keep_dates, lines_html, multipart
@@ -1320,7 +1318,7 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
             own = f' data-name="{e(said)}"'
         shell = "shell has-subnav" if subnav else "shell"
         grips = ('<div class="col-resizer" data-col="side" role="separator" aria-orientation="vertical" '
-                 'aria-label="Resize the sidebar" aria-valuenow="240" aria-valuemin="56" aria-valuemax="480" tabindex="0"></div>'
+                 'aria-label="Resize the sidebar" aria-valuenow="280" aria-valuemin="56" aria-valuemax="480" tabindex="0"></div>'
                  + ('<div class="col-resizer" data-col="nav" role="separator" aria-orientation="vertical" '
                     f'aria-label="Resize the {e(said)}" aria-valuenow="340" aria-valuemin="160" aria-valuemax="640" tabindex="0"></div>'
                     if subnav else ""))
@@ -1479,7 +1477,7 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
 
     def page_organization(self, req, error: str = "", done: bool | str = False, kept: dict | None = None):
         """Where the settings open (``/settings``; ``/settings/organization`` is the same page): the organization's name and
-        contact details, who hears when work is stuck, and the shortcuts on the work sidebar. A policy owner has them in a
+        contact details, who hears when work is stuck, and its shortcuts. A policy owner has them in a
         form, with the logo and the export; everyone else reads them. Who the organization is (its law, where data stays)
         and what it is built from are shown, fixed."""
         p = {**self.hub.organization, **(kept or {})}
@@ -1695,11 +1693,8 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
                    if not self.tapas else "")
                 + '</div></div>')
 
-    def _nav_path(self, req, me) -> str:
-        return self._space_path(me, self._whole_path(req, me))
-
     def _whole_path(self, req, me) -> str:
-        """The page the sidebar lights a link for: a part's page (an allergy, a visit's note) is lit as its owner's,
+        """The page the left panel marks a line for: a part's page (an allergy, a visit's note) is marked as its owner's,
         up to the first owner that is not itself a part."""
         path = req["path"]
         for _ in range(4):  # a part of a part of a part, at most
@@ -1718,60 +1713,6 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
                 break
             path = self.record_href(owner)
         return path
-
-    def _space_path(self, me, path: str) -> str:
-        """A record that lives in a space's tree (a folder, a document) is lit as its space's type when that
-        type has its entry in the sidebar ("Spaces"), not as "All records": its page is one of that tree's."""
-        m = re.fullmatch(r"/records/([A-Za-z][A-Za-z0-9_]*)/([A-Za-z0-9_.-]+)(?:/.*)?", path)
-        hub = self.hub
-        if not m or m.group(2) == "new" or m.group(1) in hub.space_types() or hub.record_type(m.group(1)) is None:
-            return path
-        rec = hub.records.read(m.group(1), m.group(2))
-        spaces = hub.space_types()
-        entry = next((t for ref in hub.owner_chain(rec) for t in [ref.split("/", 1)[0]] if t in spaces), None) if rec else None
-        return f"/records/{entry}" if entry and entry in self.shortcuts(me) else path
-
-    def _sidebar_views(self, me) -> list:
-        """The views the sidebar lists. A generated view (the base organization's ``base-<...>``) is left out where
-        something else already gives it: the outline of a family of pages (an ``every_kind`` tree: a record page's
-        navigator column is that tree); a list of a type that has its entry, a subject's own or a shortcut of the
-        organization, a module or a connector (a type under one is covered by it, as the subject's page lists its
-        whole family); a list of a tree, or of pictures, that hangs under a type with its entry (documents under their
-        space: that record's page and its navigator browse it); the list of the drawings (one is reached from the
-        picture it draws) and of each kind of specification (Settings lists them); a list whose types a written view the
-        person sees already shows (the type or a kind of it, in any widget); a list of a type the organization's written views show only to roles the person
-        does not hold (the organization already says who lists it; a person who holds one of those roles has the
-        written view, which covers the list as above); a list of records of a type the person's access never reads.
-        Both cuts are decided by configuration (roles, access to the type), never by whether the view has rows today.
-        Left out of the sidebar, a generated view still opens by its address and by its id, and is a tab
-        on a record's page where it applies."""
-        if not me:
-            return []
-        views = self.hub.views_for(me)
-        types_ = SidebarTypes(self, me, views)
-
-        def covered(v) -> bool:
-            if not (v.generated and not v.of):
-                return False
-            if any(w.get("kind") == "tree" and w.get("every_kind") for w in v.widgets):
-                return True
-            types = {w.get("type") for w in v.widgets if w.get("kind") == "table"}
-            return bool(types) and all(t and (types_.elsewhere(t) or types_.given(t)) for t in types)
-
-        def roled_away(v) -> bool:
-            """The generated list of one type that a written view limited to other roles lists: left out for a person
-            who holds none of them. Another written view of the type for their roles would have covered it already."""
-            types = {w.get("type") for w in v.widgets if w.get("kind") == "table"}
-            return v.generated and not v.of and len(types) == 1 and next(iter(types)) in types_.for_others
-
-        def unreadable(v) -> bool:
-            """Every widget lists records of one type the person's access never reads (its data class): the view
-            could only ever say "needs access", so the sidebar leaves it out. Decided by access to the type, not by
-            whether the view has rows today. A view with any other widget (links, work, another type) stays."""
-            return bool(v.widgets) and all(
-                w.get("source", "records") == "records" and isinstance(w.get("type"), str) and w.get("kind") != "links"
-                and not types_.reads(w["type"]) for w in v.widgets)
-        return [v for v in views if not covered(v) and not roled_away(v) and not unreadable(v)]
 
     def _legal_html(self) -> str:
         """The law line and the data-residency notice the sidebar and (in its rail) the page's foot carry, as HTML."""
@@ -1826,66 +1767,19 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
     def _sidebar(self, req, me) -> str:
         if me and self._is_admin(req, me):
             return self._settings_sidebar(req, me)
-        path = f"/records/{SETUP_REF}" if self.of_setup(me, req["path"]) else self._nav_path(req, me)
-        inbox = self.hub.engine.inbox(me, titles=False) if me else []   # counted and weighed here, never named
-        mine = [i for i in inbox if i["kind"] != "notice"]
-        given = self.given_work(me, inbox) if me else []
-        urgent = len(self._urgent(me, inbox, named=False, whose="mine")) + sum(g["late"] for g in given) if me else 0
-        sps = [f'/{sd["path"]}' for sd in self.subjects]
-        begun, setup = self._has_own(), f"/records/{SETUP_REF}"
-        across = self.work_tabs(me)
-        home = next(iter(across))
-        if any(path == h or path.startswith(h + "/") for h in ACROSS):
-            path = home   # a tab of Your work
-        hrefs = [home, setup, "/board", "/runs", *sps, "/schedule", "/records"] + [f"/records/{t}" for t in self.shortcuts(me)] \
-            + [f"/views/{v.id}" for v in self._sidebar_views(me)]
-        hits = [h for h in hrefs if path == h or (h != "/" and path.startswith(h + "/"))]
-        best = max(hits, key=len) if hits else None  # only the closest link is lit: a shortcut, not All records too
-
-        def nav(h, label, icon, count=None, red=0):
-            n = f'<span class="count">{count}</span>' if count else ""
-            if red:  # urgent work first, in red, said in words to a screen reader
-                n = (f'<span class="count urgent" title="{red} urgent">{red}<span class="vh"> urgent</span>'
-                     f'</span>') + n.replace('class="count"', 'class="count also"')
-            return self._side_link(h, label, icon, h == best, n)
-
-        parts = ['<div class="sec">Work</div>', nav(home, "Your work", "inbox", len(mine) + len(given), urgent)]
-        parts += [nav(h, across[h], icon) for h, icon in (("/board", "board"), ("/runs", "list")) if h in across]
-        org = [nav(f'/{sd["path"]}', sd["plural"], sd["icon"]) for sd in self.subjects]
-        if "/schedule" in across:
-            org.append(nav("/schedule", across["/schedule"], "calendar"))
-        if org:  # a heading only when it has links under it
-            parts += ['<div class="sec">Organization</div>', *org]
-        shorts = [t for t in self.shortcuts(me) if t not in self.hub.space_types()] if begun or self._modules_added() else []
-        if me:
-            parts.append(self.panel_html(req, me))
-        if shorts:  # the record types the pack and its modules work in most, under a heading of their own
-            parts += ['<div class="sec">Records</div>', *(nav(f"/records/{t}", self.hub.record_type(t).plural, "records") for t in shorts)]
-        if begun:
-            parts.append(nav("/records", "All records", "records"))
-        views = self._sidebar_views(me) if shorts or begun else []
-        if views:
-            # a view named as a list above ("Requirements" twice) says it is a view, so the two links are told apart
-            listed = {sd["plural"].casefold() for sd in self.subjects} | {
-                self.hub.record_type(t).plural.casefold() for t in shorts}
-
-            def view_link(v):
-                return nav(f"/views/{v.id}", f"{v.title} (view)" if v.title.casefold() in listed else v.title, "view")
-            # views limited to a group the person is in come first, under their own heading; the rest follow as Views
-            theirs = self.hub.views_for_groups_of(me, views)
-            mine_by_role = [v for v in views if v.id in theirs]
-            rest = [v for v in views if v not in mine_by_role]
-            if mine_by_role:
-                parts.append('<div class="sec">For your groups</div>')
-                parts += [view_link(v) for v in mine_by_role]
-            if rest:
-                parts.append('<div class="sec">Views</div>')
-                parts += [view_link(v) for v in rest]
-        here = re.match(r"/records/([A-Za-z][A-Za-z0-9_]*)(?:/|$)", req["path"])  # the list a filter was saved on, and no other
-        kept = listing.links(self.hub, me, here.group(1)) if me and here else []
-        if kept:  # lists they filtered and sorted and kept: each opens as it was saved
-            parts.append('<div class="sec">Saved filters</div>')
-            parts += [self._side_link(k["href"], k["name"], "filter") for k in kept]
+        if not me:
+            return self._side_column("Main", [])
+        inbox = self.hub.engine.inbox(me, titles=False)   # counted and weighed here, never named
+        given = self.given_work(me, inbox)
+        n = sum(i["kind"] != "notice" for i in inbox) + len(given)
+        red = len(self._urgent(me, inbox, named=False, whose="mine")) + sum(g["late"] for g in given)
+        count = f'<span class="count">{n}</span>' if n else ""
+        if red:  # urgent work first, in red, said in words to a screen reader
+            count = (f'<span class="count urgent" title="{red} urgent">{red}<span class="vh"> urgent</span></span>'
+                     + count.replace('class="count"', 'class="count also"'))
+        home, path = next(iter(self.work_tabs(me))), self.flat_path(req["path"])
+        on = path == home or any(path == h or path.startswith(h + "/") for h in ACROSS)   # one of its tabs
+        parts = [self._side_link(home, "Your work", "inbox", on, count), self.panel_html(req, me)]
         return self._monograms(self._side_column("Main", parts))   # (set up and audit are the settings' own sidebar)
 
     @staticmethod
@@ -3093,8 +2987,7 @@ class App(SetupMake, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages
                         f'<button class="secondary">Show</button></form>')
         row = self.work_row(req["me"], "/board")
         return self.layout(req, "Board", filters + self._board_legend() + self.board_html(req), above=row,
-                           crumbs=[] if row else [("/", "Organization"), ("", "Board")],
-                           actions='<a class="btn secondary" href="/runs">All work</a>')
+                           crumbs=[] if row else [("/", "Organization"), ("", "Board")])
 
     BOARD_COLS = [("todo", "To do", ""), ("prog", "In progress", "prog"), ("wait", "Waiting", "wait"),
                   ("done", "Done recently", "done")]

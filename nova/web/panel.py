@@ -16,7 +16,7 @@ from .. import defaults, ranks, schema, specifications
 from ..definition_records import type_of
 from ..groups import GROUP_TYPE
 from ..hub import Invalid, NotFound
-from ..panel import ELSEWHERE, Here, Node
+from ..panel import ELSEWHERE, Here, Node, asked
 from ..people import MEMBER_TYPE
 from ..places import moves_by_place, not_a_place
 from ..setup_space import SETUP_REF, SETUP_TYPE
@@ -134,6 +134,8 @@ class PanelTree(Tree):
             return page["label"], page["icon"], ""
         if n.what == "elsewhere":
             return "Not in a space", "records", "Records that no space holds"
+        if n.what == "filter":
+            return n.saved["name"], "filter", f"{n.saved['name']}: {self.hub.record_type(n.saved['type']).plural}, as you filtered them"
         if n.what == "view":
             layout = defaults.layout_of(n.view.id)
             return n.view.title, layout[0] if layout and layout[0] in ICONS else "view", ""
@@ -149,6 +151,8 @@ class PanelTree(Tree):
             return self.pages.record_href(n.id)
         if n.what == "page":
             return self.links[n.page]["href"]
+        if n.what == "filter":
+            return n.saved["href"]
         if n.what == "elsewhere":
             return "/records"
         if n.view is not None:
@@ -203,7 +207,7 @@ class PanelPages:
             place = str(q.get("in") or q.get(schema.OWNER_FIELD) or q.get("parent") or "")
             if rid is not None and schema.REF_TEXT.fullmatch(place):   # a new one, where it is made
                 return Here(ref=place)
-            return Here(type=tid, space=place if schema.REF_TEXT.fullmatch(place) else "")
+            return Here(type=tid, space=place if schema.REF_TEXT.fullmatch(place) else "", asked=asked(urllib.parse.urlencode(q)))
         tab = str(q.get("tab") or "")
         return Here(ref=f"{tid}/{rid}", view=tab.removeprefix("view-") if tab.startswith("view-") else "")
 
@@ -220,7 +224,8 @@ class PanelPages:
         make = [(f"New {self._lower(hub.record_type(t).label)}", f"/records/{t}/new") for t in types if self._may_create(me, t)]
         plus = "".join(f'<a class="ot-headplus" href="{e(href)}" data-modal title="{e(words)}" aria-label="{e(words)}">{PLUS}</a>' for words, href in make[:1])
         every = [(t, hub.record_type(t).plural) for t in types]
-        head = f'<a href="/records/{e(every[0][0])}">{e(every[0][1])}</a>' if every else "Spaces"
+        lit = " aria-current=page" if every and self.flat_path(req.get("path") or "/") == f"/records/{every[0][0]}" else ""
+        head = f'<a href="/records/{e(every[0][0])}"{lit}>{e(every[0][1])}</a>' if every else "Spaces"
         rest = "".join(f'<li class="ot-more"><a class="ot-name" href="/records/{e(t)}">All {e(self._lower(name))}</a></li>' for t, name in (every if got.more else every[1:]))
         lines = [tree.line(n) for n in got.spaces]
         fold = ('<button type="button" class="ot-headplus" data-ot="collapse" title="Fold everything" aria-label="Fold everything">'

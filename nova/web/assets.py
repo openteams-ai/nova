@@ -232,7 +232,7 @@ box-shadow:inset 2px 0 0 var(--brand)}
 
 /* ---- shell and sidebar */
 /* a second navigation column: a tree type's spaces, then the open space's pages */
-.shell.has-subnav{grid-template-columns:240px 340px minmax(0,1fr)}
+.shell.has-subnav{grid-template-columns:280px 340px minmax(0,1fr)}
 .subnav{border-right:1px solid var(--border);padding:16px 8px;position:sticky;top:56px;height:calc(100vh - 56px);
 overflow-y:auto;background:var(--header)}
 .subnav .sec{font-size:12px;line-height:16px;font-weight:600;color:var(--subtlest);margin:12px 8px 4px;list-style:none}
@@ -240,7 +240,7 @@ overflow-y:auto;background:var(--header)}
 .subnav a:not(.ot-name){display:block;padding:4px 8px;border-radius:var(--radius-md);color:var(--subtle);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .subnav a:not(.ot-name):hover{background:var(--neutral);color:var(--fg);text-decoration:none}
 .subnav a:not(.ot-name)[aria-current=page]{background:var(--selected,var(--neutral));color:var(--selected-fg,var(--brand));font-weight:600}
-.shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:calc(100vh - 56px)}
+.shell{display:grid;grid-template-columns:280px minmax(0,1fr);min-height:calc(100vh - 56px)}
 .side{background:var(--header);border-right:1px solid var(--border);padding:16px 8px;position:sticky;top:56px;
 height:calc(100vh - 56px);overflow-y:auto}
 .side .organization{display:flex;gap:8px;align-items:center;padding:4px 12px 16px}
@@ -7163,8 +7163,6 @@ function dashEditor(root) {
       field("Id", idBox, boot.locked_id ? "A view keeps its id." : "Lower case letters, digits and dashes; it is the view's address."),
       field("Summary", input(doc.summary, (v) => set(doc, "summary", v), { id: "dz-summary" }), "A line under the title."),
       ...(root.dataset.space ? [] : [  // a space's view is a tab of its page, for whoever may open the space
-        el("label", { class: "radio dz-check" }, el("input", { type: "checkbox", id: "dz-nav", checked: doc.nav !== false,
-          onchange: (ev) => set(doc, "nav", ev.target.checked ? undefined : false) }), "Show it in the sidebar"),
         ...(boot.asks_groups ? [chips("Who may see it (none chosen: everyone)", cat.roles.map((r) => [r.id, r.name]), doc.roles,  // later on its page, as its limit
           (v) => set(doc, "roles", v)), el("p", { class: "muted small" }, "The policy owners may see it too.")] : [])]),
       el("p", { class: "muted small" }, "Whoever opens it sees only the records and work they may see."));
@@ -8348,6 +8346,7 @@ CSS = CSS + AUTH_CSS
 # form beside the drawing: ``layout``'s ``room``).
 BREAKPOINTS = (480, 640, 900, 1100)
 RAIL_MAX = 1300
+RAIL_ALONE = 1023   # with no second column beside it, the panel of the spaces has its words from a small laptop on
 TREE_MIN = 1366
 ROOM_MIN = 1700
 
@@ -8358,20 +8357,20 @@ COLS_CSS = r"""
 /* ---- resizable columns (wider than the menu-toggle width only) */
 .col-resizer{display:none}
 @media (min-width:901px){
-  .shell{position:relative;grid-template-columns:var(--side-w,240px) minmax(0,1fr)}
-  .shell.has-subnav{grid-template-columns:var(--side-w,240px) var(--nav-w,340px) minmax(0,1fr)}
+  .shell{position:relative;grid-template-columns:var(--side-w,280px) minmax(0,1fr)}
+  .shell.has-subnav{grid-template-columns:var(--side-w,280px) var(--nav-w,340px) minmax(0,1fr)}
   /* the columns' backgrounds and edges run the whole height of the page, not only the height of the window */
   .shell::before,.shell.has-subnav::after{content:"";position:absolute;top:0;bottom:0;pointer-events:none;border-right:1px solid var(--border)}
-  .shell::before{left:0;width:var(--side-w,240px);background:var(--header)}
-  .shell.has-subnav::after{left:var(--side-w,240px);width:var(--nav-w,340px)}
+  .shell::before{left:0;width:var(--side-w,280px);background:var(--header)}
+  .shell.has-subnav::after{left:var(--side-w,280px);width:var(--nav-w,340px)}
   /* the sidebar (sticky, so a stacking context of its own) is stacked above the navigator and the page's content, which come after
      it: a flyout from a rail link (z-index 30 inside the sidebar) is then not painted over by a board's columns. The resizers
      (6, after it in the markup) and the pane buttons (7) still paint over its edge; the top bar (20), its menus and dialogs
      stay above. */
   .side{z-index:6}
   .col-resizer{display:block;position:absolute;top:0;bottom:0;width:9px;z-index:6;cursor:col-resize;touch-action:none;
-    outline:0;left:calc(var(--side-w,240px) - 5px)}
-  .col-resizer[data-col=nav]{left:calc(var(--side-w,240px) + var(--nav-w,340px) - 5px)}
+    outline:0;left:calc(var(--side-w,280px) - 5px)}
+  .col-resizer[data-col=nav]{left:calc(var(--side-w,280px) + var(--nav-w,340px) - 5px)}
   .col-resizer::after{content:"";position:absolute;top:0;bottom:0;left:4px;width:1px;background:transparent;
     transition:background .12s,left .12s,width .12s}
   .col-resizer:hover::after{left:3px;width:3px;background:var(--border-bold,var(--border))}
@@ -8382,8 +8381,8 @@ COLS_CSS = r"""
      a thin strip (--strip-w, the same number as ``S`` in COLS_BOOT) that holds the button to bring it back; the sidebar is not
      hidden but narrowed to the rail of icons (``side-icons``, see NARROW_CSS), and the same button widens it again */
   .pane-tab{display:block;position:absolute;top:0;bottom:0;width:24px;z-index:7;pointer-events:none;
-    left:calc(var(--side-w,240px) - 12px)}
-  .pane-tab[data-col=nav]{left:calc(var(--side-w,240px) + var(--nav-w,340px) - 12px)}
+    left:calc(var(--side-w,280px) - 12px)}
+  .pane-tab[data-col=nav]{left:calc(var(--side-w,280px) + var(--nav-w,340px) - 12px)}
   .pane-toggle{pointer-events:auto;position:sticky;top:68px;display:grid;place-items:center;width:24px;height:24px;padding:0;
     border-radius:50%;border:1px solid var(--border-bold,var(--border));background:var(--raised,var(--bg));color:var(--subtle);
     cursor:pointer;box-shadow:var(--shadow-raised);opacity:.75;transition:opacity .12s,background .12s,color .12s}
@@ -8396,7 +8395,7 @@ COLS_CSS = r"""
   html.nav-hidden .subnav{overflow:hidden;padding:0}
   html.nav-hidden .subnav>*{display:none}
   html.nav-hidden .col-resizer[data-col=nav]{display:none}
-  html.nav-hidden .pane-tab[data-col=nav]{left:calc(var(--side-w,240px) + 2px)}
+  html.nav-hidden .pane-tab[data-col=nav]{left:calc(var(--side-w,280px) + 2px)}
   /* the sidebar's button sits on its border: the navigator's, on the strip beside it, goes lower, not on top of it */
   html.nav-hidden .pane-tab[data-col=nav] .pane-toggle{top:104px}
 }
@@ -8487,19 +8486,19 @@ CSS = CSS + NARROW_CSS
 COLS_BOOT = r"""(function(){
 var P=(window.NovaPrefix&&window.NovaPrefix.prefix)||"",root=document.documentElement,HAS_NAV=@HASNAV@;
 /* (a list of names, the settings' second column, needs less room than a tree) */
-var D={side:{def:240,min:180,max:480,v:"--side-w"},nav:{def:root.dataset.cols?260:340,min:160,max:640,v:"--nav-w"}},CONTENT=360,S=28;
+var D={side:{def:280,min:180,max:480,v:"--side-w"},nav:{def:root.dataset.cols?260:340,min:160,max:640,v:"--nav-w"}},CONTENT=360,S=28;
 /* the settings' columns are kept apart from the work's (``data-cols`` on the page's root names whose they are) */
 function key(c){var w=root.dataset.cols;return"nova.cols."+(P||"/")+(w?"."+w:"")+"."+c}
 function get(c){try{var n=parseInt(localStorage.getItem(key(c)),10);return n>0?n:D[c].def}catch(e){return D[c].def}}
 function put(c,n){try{if(n===D[c].def)localStorage.removeItem(key(c));else localStorage.setItem(key(c),String(n))}catch(e){}}
 function wide(){return root.clientWidth||innerWidth}
 /* the navigator starts folded below @TREE@ px (the content gets the room); a person's own choice, kept, wins */
-function dflt(c){var w=wide();return c==="side"?w>@NARROW@&&w<=@RAIL@:c==="nav"&&(w<@TREE@||"room"in root.dataset&&w<@ROOM@)}
+function dflt(c){var w=wide();return c==="side"?w>@NARROW@&&w<=(HAS_NAV?@RAIL@:@ALONE@):c==="nav"&&(w<@TREE@||"room"in root.dataset&&w<@ROOM@)}
 function saved(c){try{var v=localStorage.getItem(key(c)+".hidden");if(v==="1")return true;if(v==="0")return false}catch(e){}return null}
 function got(c){var v=saved(c);return v===null?dflt(c):v}
 /* the sidebar's own look follows its own state: collapsed it is a rail of icons, R wide; wider it is full (words). A person's
-   choice, kept (the ".hidden" key: "1" the rail, "0" full), wins; by default, from 901 px to @RAIL@ px it is the rail (the
-   content gets the room) and wider windows have it full. The window is asked again each time (a resize moves the default). */
+   choice, kept (the ".hidden" key: "1" the rail, "0" full), wins; by default, from 901 px to @ALONE@ px it is the rail (the
+   content gets the room), to @RAIL@ px beside a second column, and wider windows have it full. The window is asked again each time (a resize moves the default). */
 var R=56;
 function cl(c,n,max){return Math.max(D[c].min,Math.min(max==null?D[c].max:Math.min(D[c].max,max),Math.round(n)))}
 function room(){return(root.clientWidth||innerWidth)-CONTENT}
@@ -8530,7 +8529,7 @@ function maxOf(c){return c==="side"?Math.min(D.side.max,Math.max(D.side.min,room
   Math.min(D.nav.max,Math.max(D.nav.min,room()-eff("side")))}
 window.NovaCols={D:D,R:R,want:want,now:now,hid:hid,eff:eff,hide:hide,fit:fit,put:put,maxOf:maxOf,dflt:dflt,hasNav:HAS_NAV};
 fit();
-})();""".replace("@TREE@", str(TREE_MIN)).replace("@ROOM@", str(ROOM_MIN)).replace("@RAIL@", str(RAIL_MAX)).replace("@NARROW@", str(BREAKPOINTS[2]))
+})();""".replace("@TREE@", str(TREE_MIN)).replace("@ROOM@", str(ROOM_MIN)).replace("@RAIL@", str(RAIL_MAX)).replace("@ALONE@", str(RAIL_ALONE)).replace("@NARROW@", str(BREAKPOINTS[2]))
 
 COLS_JS = r"""
 // The column handles: drag, arrow keys (Shift: bigger steps), double-click or Enter to go back to the default. The sidebar's

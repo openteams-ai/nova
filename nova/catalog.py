@@ -2652,7 +2652,7 @@ class CatalogMixin:
         return own + [i for i in defaults.generate(self) if i not in own]
 
     def views_for(self, member: dict) -> list[viewmod.View]:
-        """The views a member sees in the sidebar (records inside them are still filtered by what they may read)."""
+        """The views of the whole organization that a member may open (records inside them are still filtered by what they may read)."""
         nav = [v for vid in self._def_ids("view") if (v := self.view(vid)) and v.nav]
         out = [v for v in self.views_open_to(member, nav) if not viewmod.shows_nothing(self, member, v)]
         return out + [v for v in defaults.nav_views(self) if v.id not in {x.id for x in out}]

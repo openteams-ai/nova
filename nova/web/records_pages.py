@@ -2353,19 +2353,16 @@ class RecordPages:
     def _tree_page(self, req, rt, navdata: dict) -> str:
         """A tree type's page (``/records/<Type>``): the layout of a record of the tree, so opening one only fills the content
         pane. The navigator is the record page's (``navigator``, the tree of every top, folded), the content pane holds a
-        quiet line, the way to the table (``?as=list``) and, for whoever may make one, "New <type>": unless the navigator's
-        own "+ New" makes it (a new space). With nothing in the tree the pane says so, and how the first comes (``empty_tree``)."""
-        me, hub = req["me"], self.hub
+        quiet line, the way to the table (``?as=list``) and, for whoever may make one, "New <type>". With nothing in the tree the pane says so, and how the first comes (``empty_tree``)."""
+        me = req["me"]
         rtype = rt.id
-        nrt = hub.record_type(navdata["type"])
-        covered = set(hub._navigator_spaces(nrt, navdata["type"])) if navdata.get("spaces") else set()
         make = (f'<a class="btn primary" href="/records/{e(rtype)}/new" data-modal>New {e(self._lower(rt.label))}</a>'
-                if rtype not in covered and self._may_create(me, rtype) and not self.is_subject_type(rtype) and not rt.part_of
+                if self._may_create(me, rtype) and not self.is_subject_type(rtype) and not rt.part_of
                 else "")
         said = (f'<p class="muted tree-pick">Pick something in the tree.</p>'
-                f'<p class="muted tree-pick-folded">Open Navigator to pick a space or folder.</p>')
-        if not navdata["tops"]:   # nothing in it for this reader: what goes in first is a space, where the tree has spaces
-            make, said = "", empty_tree(self, me, [t for t in hub._navigator_spaces(nrt, nrt.id) if self._may_read(me, t)] or [rtype])
+                f'<p class="muted tree-pick-folded">Open Navigator to pick one.</p>')
+        if not navdata["tops"]:   # nothing in it for this reader
+            make, said = "", empty_tree(self, me, [rtype])
         body = (f'<div class="tree-empty">{said}'
                 f'<p class="filters"><a class="muted" href="/records/{e(rtype)}?as=list">As a list</a>{make}</p></div>')
         return self.layout(req, rt.plural, body,   # the landing is titled (a record's page carries its own title instead)
@@ -2448,9 +2445,13 @@ class RecordPages:
         if lst.active:
             out.append(
                 f'<form method="post" action="/me/filters" class="filters"><input type="hidden" name="type" value="{e(rtype)}">'
-                f'<input type="hidden" name="query" value="{e(listing.encode(lst.query()))}">'
+                f'<input type="hidden" name="query" value="{e(listing.encode({**({"in": query["in"]} if query.get("in") else {}), **lst.query()}))}">'
                 f'<label>Save this list as <input name="name" maxlength="{listing.MAX_NAME}" required '
                 f'aria-label="Name of the saved filter"></label><button class="secondary">Save filter</button></form>')
+        # those saved on this list of all there are; one saved in a space is under that space in the left panel
+        mine = "".join(f'<a class="chip" href="{e(s["href"])}">{e(s["name"])}</a>' for s in listing.links(hub, me, rtype) if s["in"].partition("/")[0] not in hub.space_types())
+        if mine:
+            out.append(f'<nav class="filters" aria-label="Your saved filters of this list"><span class="lbl">Saved</span>{mine}</nav>')
         if listing.saved(hub, me["id"]):
             out.append('<p class="muted"><a href="/me/filters">Your saved filters</a></p>')
         return "".join(out)
@@ -2501,8 +2502,8 @@ class RecordPages:
                 f'<button class="secondary">Rename</button></form>'
                 f'<form method="post" action="/me/filters/{e(s["id"])}/delete" class="inline">'
                 f'<button class="secondary">Delete</button></form></li>')
-        body = (f'{ok}{err}<p>Up to {listing.MAX_SAVED} lists you filtered and sorted, kept for you only and shown in the '
-                f'sidebar on the list each was saved on. You have {len(rows)}. To keep one, filter a list and save it from there.</p>'
+        body = (f'{ok}{err}<p>Up to {listing.MAX_SAVED} lists you filtered and sorted, kept for you only: one of a '
+                f'space is under that space in the left panel, any other on the list it was saved on. You have {len(rows)}. To keep one, filter a list and save it from there.</p>'
                 + (f'<ul class="plain">{"".join(items)}</ul>' if items else '<p class="muted">None saved yet.</p>'))
         return self.layout(req, "Saved filters", body, crumbs=[("/records", "Records"), (None, "Saved filters")])
 
@@ -2794,7 +2795,7 @@ class RecordPages:
 
     def _start_types(self, me):
         """What the member may add by hand from Start, one ``(id, type, whether it is a shortcut)`` at a time: the organization's
-        shortcuts first, then every other type in the organization's order that the person finds in the sidebar
+        shortcuts first, then every other type in the organization's order that the person has a list of
         (``SidebarTypes``: not a drawing, which is made for its picture). Not a type only a workflow makes (``made_by``), a part, a
         subject, an abstract type or a member type: ``Hub.may_create``."""
         hub, short = self.hub, self.shortcuts(me)
@@ -2843,7 +2844,7 @@ class RecordPages:
 
     def shortcuts(self, me) -> list[str]:
         """The record types the organization works in most, as the pack and the modules installed name them
-        (``shortcuts`` in pack.json or module.json): the Organization section's links. Only those the member may read."""
+        (``shortcuts`` in pack.json or module.json): what Start offers first. Only those the member may read."""
         out = []
         for t in self._shortcut_entries():
             rt = None if t.startswith("start:") else self.hub.record_type(t)  # read once: it may change between reads
@@ -4117,9 +4118,9 @@ class RecordPages:
         barred = hub.edit_by_refusal(me, rt, ref, hub.records.read(rtype, rid) or rec) if may_write else None
         may_write = may_write and not barred
         gone_whole = bool((visibility.withheld(rec) or {}).get("whole"))
-        navdata = None if retired else hub.navigator(me, rtype, ref)   # the column beside it (drawn below), read once
-        # a record the column draws in a tree of spaces: its children are under it there, each row with a "+" to add
-        drawn = tuple(navdata["kinds"]) if navdata and navdata.get("spaces") else ()
+        # a record in the tree of a space: its children are under it in the left panel, each row with a "+" to add
+        drawn = () if retired else hub.in_the_panel(me, rtype, ref)
+        navdata = None if retired or drawn else hub.navigator(me, rtype, ref)   # the column beside any other tree (drawn below), read once
         of_views = {f"view-{v.id}": v for v in hub.record_views(me, rtype)
                     # the tab a type's default makes for what it owns repeats the tree for the types the column draws
                     if not (drawn and v.generated and v.widgets and all(w.get("type") in drawn for w in v.widgets))
@@ -4351,10 +4352,10 @@ class RecordPages:
         heading = unsaid(title, [*states, *said])  # the strip says the state, the line under the title these facts
         frame = lambda title, actions="": self.record_frame(me, rt, rec, ref, title=title, line=line, actions=actions,  # noqa: E731
                                                             warnings=self.warnings_html(me, rt, rec, ref))
-        nav = self.navigator(me, rtype, ref, data=navdata)
-        if not nav and owner and not editing:  # a part is read inside its owner: the owner's sections beside it
+        nav = "" if drawn else self.navigator(me, rtype, ref, data=navdata)
+        if not nav and not drawn and owner and not editing:  # a part is read inside its owner: the owner's sections beside it
             nav = self.part_rail(me, owner, rtype, rail, rt.label)
-        if not nav and not editing and len(rail) >= 3:  # a few sections need no column
+        if not nav and not drawn and not editing and len(rail) >= 3:  # a few sections need no column
             nav = self.owner_rail(title, rail, label=rt.label)
 
         if editing and not is_page:  # the form, where the page stood
@@ -4652,46 +4653,28 @@ class RecordPages:
         return self.hub.open_to_add(rt, rec, **lock)
 
     def navigator(self, me, rtype: str, ref: str | None = None, data: dict | None = None) -> str:
-        """A tree type's second navigation column: the whole tree, every space the reader may read (or every top page) as
-        a node of it, drawn by the one class the outline of spaces draws with (``outline.Tree``), so the two are the same
-        tree: the current record marked, its way open (and it, if it holds some), the others folded, a "+" on each row
-        that takes something, Expand all and Collapse all, and one "+ New" menu for a new space. It reads without the
-        script (``<details>``)."""
+        """The second column beside a page of a tree that no space holds (what spaces hold is in the left panel): every top page as a
+        node, drawn by the one class every tree is drawn with (``outline.Tree``): the current record marked, its way open (and it, if it
+        holds some), the others folded, a "+" on each row that takes something, Expand all and Collapse all, and "+ New" for what goes in
+        the open record. It reads without the script (``<details>``)."""
         nav = data or self.hub.navigator(me, rtype, ref)
         if not nav:
             return ""
-        hub, label = self.hub, nav["label"]
-        rtype = nav["type"]
-        link = lambda r: f"{r['resourceType']}/{r['id']}"
-        spaces = hub._navigator_spaces(hub.record_type(rtype), rtype) if nav.get("spaces") else []
-        if spaces:   # the spaces are the tops, each with what it holds (the rows of the tree, grouped by their space)
-            nodes = [{"ref": link(r), "rec": r, "kids": nodes_of_rows(self, nav["branches"].get(link(r), [])), "n": 0}
-                     for r in nav["tops"]]
-            kinds = list(dict.fromkeys(t for s in spaces for t in hub.outline_kinds(s)))
-            adds = adder(self, me, kinds)
-        else:      # the top pages are the tops
-            nodes = nodes_of_rows(self, nav["rows"])
-            adds = adder(self, me, hub.tree_types(rtype), by_owner=False)
+        hub, label, rtype = self.hub, nav["label"], nav["type"]
+        nodes = nodes_of_rows(self, nav["rows"])
+        adds = adder(self, me, hub.tree_types(rtype), by_owner=False)
         counted(nodes)
-        # a new space (a record that owns the pages): the one thing the "+" on a row does not make
-        makes = [t for t in spaces if self._may_create(me, t)]
-        elsewhere = [f'<li><a href="/records/{e(t)}/new" data-modal aria-label="New {e(self._lower(hub.record_type(t).label))}">'
-                     f'New {"space" if len(makes) == 1 else e(self._lower(hub.record_type(t).label))}</a></li>' for t in makes]
-        # the record that is open, if it takes something: what its own "+" offers, first, under its name
-        here = self._node_of(nodes, ref) if ref else None
+        here = self._node_of(nodes, ref) if ref else None   # the record that is open, if it takes something: what its own "+" offers
         inside = adds(here) if here else []
-        if inside:
-            elsewhere = [f'<li class="nav-head">In {e(hub.title(here["rec"]))}</li>'] \
-                + [f'<li><a href="{e(href)}" data-modal>{e(words)}</a></li>' for words, href in inside] \
-                + (['<li class="nav-head">Elsewhere</li>'] if elsewhere else []) + elsewhere
-        menu = (f'<details class="menu-pop nav-new"><summary class="btn subtle" aria-label="{"Add" if inside else "Add a space"}">+ New</summary>'
-                f'<ul class="nav-menu">{"".join(elsewhere)}</ul></details>') if elsewhere else ""
+        menu = (f'<details class="menu-pop nav-new"><summary class="btn subtle" aria-label="Add">+ New</summary><ul class="nav-menu">'
+                f'<li class="nav-head">In {e(hub.title(here["rec"]))}</li>' + "".join(f'<li><a href="{e(href)}" data-modal>{e(words)}</a></li>' for words, href in inside)
+                + '</ul></details>') if inside else ""
         some = any(n["kids"] for n in nodes)
         bar = f'<div class="ot-bar">{CONTROLS if some else ""}{menu}</div>' if some or menu else ""
         tree = Tree(self, nodes, current=ref, adds=adds, opened=(nav["top"],) if nav["top"] else (), me=me)
         tops = "".join(tree.draw(n) for n in nodes) or '<li class="ot-empty">None yet</li>'
         return (f'<nav class="subnav" aria-label="{e(label)} and pages"><div class="treenav">'
-                f'<div class="otree ot-nav ot-still" data-tree="{e(spaces[0] if spaces else "nav:" + rtype)}"{tree.attrs()}>{bar}'
+                f'<div class="otree ot-nav ot-still" data-tree="{e("nav:" + rtype)}"{tree.attrs()}>{bar}'
                 f'<ul class="ot-list ot-top" aria-label="{e(label)}">{tops}</ul></div></div></nav>')
 
     @staticmethod

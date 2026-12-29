@@ -50,7 +50,7 @@ ORGANIZATION = (
             "Office files"),
     Setting("search_seconds", "Longest one search may take, in seconds", "a query that needs longer stops, and says so",
             "Advanced search"),
-    Setting("shortcuts", "Shortcuts", "On the work sidebar and the top bar, for everyone who may use them. Modules add their own.",
+    Setting("shortcuts", "Shortcuts", "What “Start work” offers first, and the workflows with a button on the top bar, for everyone who may use them. Modules add their own.",
             also=("Records", "Start work")),
     Setting("logo", "Logo file", "Shown in the mark top left of every page, in place of the short code. A PNG, JPEG, WebP or SVG "
             "picture of at most 512 KB.", "Logo"),

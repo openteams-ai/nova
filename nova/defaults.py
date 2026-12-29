@@ -18,7 +18,7 @@ named ``owner``; the reference field that points at the owner is the one the own
 (``via``). A type with no ``[[screen]]`` gets a screen built from its fields (``screen``) once it has many of them.
 
 The hook is small: ``Catalog.view`` asks ``view`` for an id it has no definition of, ``views_for`` and ``record_views``
-add ``nav_views`` and ``owner_views``, and the forms ask ``screen``. Defaults reach the sidebar, the tabs of a record's
+add ``nav_views`` and ``owner_views``, and the forms ask ``screen``. Defaults reach the list of views, the tabs of a record's
 page and the forms only where ``enabled`` says the organization stands on the base organization; asked for by id they
 always work.
 """
@@ -171,7 +171,7 @@ def generate(catalog, stored: list[viewmod.View] | None = None) -> dict[str, vie
     for tid, rt in rts.items():
         if rt.abstract:
             continue
-        # (the first two are listed with the team and the definitions with the setup, not in the sidebar; views on the Views page)
+        # (the first two are listed with the team and the definitions with the setup, not among these; views on the Views page)
         if tid not in mine and not rt.is_a("Group") and not rt.is_a(schema.MEMBER_BASE) and not rt.is_a(schema.VIEW_BASE) \
                 and not is_definition_type(rt) and not is_setup_type(rt):
             add(_list(catalog, rt))
@@ -233,7 +233,7 @@ def space_views(catalog, space: str) -> list[viewmod.View]:
 
 
 def nav_views(catalog) -> list[viewmod.View]:
-    """The defaults the sidebar shows (a list of each type, the outline of each tree), when the organization stands on the
+    """The defaults of the whole organization (a list of each type, the outline of each tree), when the organization stands on the
     base organization."""
     return [v for v in generate(catalog).values() if v.nav and not v.of] if enabled(catalog) else []
 

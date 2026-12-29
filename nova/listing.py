@@ -27,8 +27,8 @@ through :class:`Columns` as this does, and the list's page opens its filters as 
 A member keeps at most ``MAX_SAVED`` saved filters (``members.prefs.filters``): a name, a record type they may read,
 and the address's filters and sort. Nothing else of the list is kept, and the track says which filter, never its
 values. A saved filter belongs to the list it was saved on, that type's own list and no other (one saved on Bugs is
-not offered on Stories, nor on the list of the type above them): the sidebar offers a member's saved filters of the
-type whose pages they are on, and their page (``/me/filters``) keeps them all.
+not offered on Stories, nor on the list of the type above them): that list offers them. One saved on the list of what a
+space holds is under that space in the left panel (``nova/panel.py``), and their page (``/me/filters``) keeps them all.
 """
 
 from __future__ import annotations
@@ -535,9 +535,9 @@ def saved(hub, mid: str) -> list[dict]:
 
 
 def links(hub, member, rtype: str | None = None) -> list[dict]:
-    """The member's saved filters over types they may still read, each with its address (the sidebar). ``rtype``: only
-    those saved on that type's list: a saved filter belongs to the list it was saved on, and no other (not one of the
-    types under it, nor the type above)."""
+    """The member's saved filters over types they may still read, each with its address and, where it was saved on the list of what one place
+    holds, that place (``in``). ``rtype``: only those saved on that type's list: a saved filter belongs to the list it was saved on, and no
+    other (not one of the types under it, nor the type above)."""
     out = []
     for s in saved(hub, member["id"]):
         if rtype is not None and s["type"] != rtype:
@@ -548,7 +548,7 @@ def links(hub, member, rtype: str | None = None) -> list[dict]:
         except Exception:  # noqa: BLE001 - not readable: not offered
             ok = False
         if ok:
-            out.append({**s, "href": f"/records/{s['type']}" + (f"?{s['query']}" if s["query"] else "")})
+            out.append({**s, "in": dict(urllib.parse.parse_qsl(s["query"])).get("in", ""), "href": f"/records/{s['type']}" + (f"?{s['query']}" if s["query"] else "")})
     return out
 
 
@@ -592,7 +592,13 @@ def save(hub, actor: dict, name: str, rtype: str, query: dict) -> dict:
     lst = parse(hub, actor, rt, {k: v for k, v in query.items() if is_filter_key(k)}, strict=True)
     if not lst.active:
         raise Invalid("There is nothing to save: filter or sort the list first.")
-    row = {"id": newid.new("flt-"), "name": name, "type": rt.id, "query": encode(lst.query())}
+    place = {}
+    if at := str(query.get("in") or ""):   # the list of what one place holds
+        ref = hub.resolve_record(at)[0]
+        if ref is None or not hub.places_under(actor, [ref]):
+            raise Invalid("There is no such place to keep a filter of: save it from the list of a space you may open.")
+        place = {"in": ref}
+    row = {"id": newid.new("flt-"), "name": name, "type": rt.id, "query": encode({**place, **lst.query()})}
     _write(hub, actor, rows + [row], "member.filter_saved", row)
     return row
 

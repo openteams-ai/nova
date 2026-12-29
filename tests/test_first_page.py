@@ -72,7 +72,7 @@ def test_setup_says_what_to_do_next_until_it_is_done(start):
     assert steps() == []
 
 
-def test_board_work_and_records_come_with_the_first_record(start):
+def test_a_space_is_there_with_its_first_record(start):
     hub, app = start(*NAMED)
     with hub.db:
         hub._create_member({"id": "installer", "kind": "installer"}, {"id": "sam", "kind": "person", "name": "Sam Second", "roles": []})
@@ -81,14 +81,13 @@ def test_board_work_and_records_come_with_the_first_record(start):
     (space,) = [t for t in hub.space_types() if t not in hub.types_ruled_by_setup()]
     hub.records.create(space, {"name": "North field"})
     code, _h, page = _open(app, "/", "olivia-owner")
-    assert code == 200 and entries(page)[:3] == ["Your work", "Board", "All work"] and "All records" in entries(page)
-    assert spaces_in(page)[:2] == ["Setup", "North field"]
+    assert code == 200 and (entries(page), spaces_in(page)) == (["Your work"], ["Setup", "North field"])
 
 
 def test_an_organization_from_an_overlay_keeps_its_sidebar_with_setup_added(start):
     _hub, app = start("--overlay", station.NAME)
     code, _h, page = _open(app, "/", "olivia-owner")
-    assert code == 200 and entries(page)[:3] == ["Your work", "Board", "All work"] and "All records" in entries(page)
+    assert code == 200 and entries(page) == ["Your work"]
     assert spaces_in(page)[0] == "Setup" and spaces_in(page).count("Setup") == 1   # before the other spaces
     assert 'class="card get-set-up"' not in _open(app, f"/records/{SETUP_REF}", "olivia-owner")[2]
 
