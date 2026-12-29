@@ -1369,7 +1369,8 @@ You can then say what should be different, or save it.
   change a picture, also that picture's title, requests and code. It is never given a record, a total or a count, nor told which place the
   picture is for. So it can draw for a place it may not open.
 - **What it may answer.** A title, up to 5 requests, and one of Nova's charts or code. Nova checks it as you: a field you may not read is a
-  field that does not exist. An answer that would not work goes back once with the reason, which names no record. After that you are told.
+  field that does not exist. An answer that would not work, or a change that changes nothing, goes back once with the reason, which names
+  no record. After that you are told, and your words are still in the box.
 - **Code that fails** when your browser draws it goes back once by itself, with the kind of error and its line. The error's message is not
   sent: it could hold a value.
 - **What is kept.** Nothing until you save. The picture is then yours. Its code is a drawing of its own that says a model wrote it, and it

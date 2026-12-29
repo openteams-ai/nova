@@ -295,6 +295,8 @@ def take(hub, agent: dict, item_id: str, said: dict) -> dict:
         try:
             with hub.reading_as(who):
                 answer = checked(hub, who, said, ask.get("before"))
+            if unchanged(answer, ask.get("before")) and (ask.get("failed") or answer["title"] == ask["before"]["title"]):
+                raise RequestError([SAME])
         except RequestError as exc:
             raise Invalid("the picture could not be drawn", exc.plain) from None
     with hub.db:
@@ -303,6 +305,15 @@ def take(hub, agent: dict, item_id: str, said: dict) -> dict:
         hub.db.items.set(item_id, {"status": "done", "claimed_by": agent["id"], "updated_at": utcnow()})
         hub.db.runs.set(run["id"], {"ctx": {**run["ctx"], "picture": {**ask, "answer": answer, "why": why}}, "updated_at": utcnow()})
     return {"taken": answer is not None}
+
+
+SAME = "the picture is as it was, and something of it was to be different"
+
+
+def unchanged(answer: dict, before: dict | None) -> bool:
+    """Whether an answer to a change asks for the same data and draws it the same, whatever it is called."""
+    of = lambda p: ([{k: v for k, v in r.items() if v and (k, v) != ("place", HERE)} for r in p["data"]], p.get("chart") or "", p.get("code") or "")   # noqa: E731
+    return bool(before) and of(answer) == of(before)
 
 
 def checked(hub, who: dict, said: dict, before: dict | None = None, *, places: bool = False, redrawn: bool = True) -> dict:

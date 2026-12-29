@@ -119,6 +119,8 @@ class DrawPages:
                 f'<div class="filters"><button class="primary" name="do" value="save">{"Save the change" if changes else "Save"}</button></div></form>')
         if code is not None:
             save += '<p class="muted small">Others see only its data until a policy owner approves the code.</p>'
+        if drawing_agent.unchanged(ask["answer"], ask.get("before")):
+            shown = '<p>Only its title is different.</p>' + shown
         return shown + again + save, self.picture_scripts() + (f"<script>{FAILED_JS}</script>" if again else ""), runs
 
     def post_draw(self, req, rtype, rid):

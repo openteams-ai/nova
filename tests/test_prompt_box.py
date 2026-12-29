@@ -144,6 +144,21 @@ def test_of_a_chart_and_code_the_chart_is_kept_where_it_can_show_the_data(box):
     assert got["chart"] == "" and got["code"] == DRAWN["code"]
 
 
+def test_a_change_that_changes_nothing_goes_back_and_is_said(box):
+    done = box.ask()
+    box.works(BARS)
+    there = lambda run: box.request("liam", "GET", f"/records/{box.open}/draw?asked={run['id']}")[2]   # noqa: E731
+    change = box.ask("Those in hand", after=done["id"])
+    box.works(BARS, {**BARS, "data": [{**BARS["data"][0], "query": 'type = Job AND status = "In hand"'}]})
+    assert "the picture is as it was" in box.sent[-1] and "In hand" in box.got(change)["answer"]["data"][0]["query"]
+    named = box.ask("Call it Work", after=done["id"])
+    box.works({**BARS, "title": "Work"})
+    assert "Only its title is different." in there(named) and "Only its title" not in there(change) + there(done)
+    twice = box.ask("Those in hand", after=done["id"])
+    box.works(BARS, BARS)
+    assert box.got(twice)["answer"] is None and "the picture is as it was" in there(twice)
+
+
 def test_a_refusal_names_no_record_to_the_agent(box):
     """A name that several records have is said with their names to a person, who may read them."""
     box.ask(who="amara")
@@ -248,15 +263,15 @@ def test_changing_a_draft_of_ones_own_writes_that_draft_and_leaves_one_that_othe
     box.works(DRAWN)
     plan = box.save(run)
     drawing = box.hub.read_record(M(box.hub, "liam"), plan)["drawing"]
-    redder = {**DRAWN, "code": DRAWN["code"].replace("height: 30", "height: 40")}
+    taller = lambda n: DRAWN["code"].replace("height: 30", f"height: {n}")   # noqa: E731
 
-    def changed():
+    def changed(n):
         run = box.ask("Taller", ref=plan)
-        box.works(redder)
+        box.works({**DRAWN, "code": taller(n)})
         return box.hub.read_record(M(box.hub, "liam"), box.save(run))["drawing"]
-    assert changed() == drawing and box.hub.read_record(M(box.hub, "liam"), drawing["reference"])["code"] == redder["code"]
+    assert changed(40) == drawing and box.hub.read_record(M(box.hub, "liam"), drawing["reference"])["code"] == taller(40)
     box.plan(drawing=drawing)
-    assert changed() != drawing
+    assert changed(50) != drawing
 
 
 # ------------------------------------------------------------------------------------------------ the page
@@ -287,8 +302,8 @@ def test_code_that_fails_goes_back_once_with_the_kind_of_error_and_its_line(box)
     status, headers, _ = box.request("liam", "POST", there, do="failed", after=run["id"], kind="TypeError: Roof", line="2")
     second = headers["Location"].partition("asked=")[2]
     assert status == 303 and box.got(second)["failed"] == {"kind": "Error", "line": 2} and box.got(second)["words"] == ["Boxes"]
-    box.works(DRAWN)
-    assert "stopped with Error on line 2, which is:\n" + DRAWN["code"].split("\n")[1] in box.sent[1]
+    box.works(DRAWN, {**DRAWN, "code": DRAWN["code"].replace("height: 30", "height: 40")})   # the same code would stop again
+    assert "the picture is as it was" in box.sent[2] and "stopped with Error on line 2, which is:\n" + DRAWN["code"].split("\n")[1] in box.sent[1]
     assert 'id="draw-failed"' not in box.request("liam", "GET", headers["Location"])[2]
     assert box.request("liam", "POST", there, do="failed", after=second, kind="TypeError", line="2")[0] == 422
 
