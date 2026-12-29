@@ -20,14 +20,14 @@ class _Undone(Exception):
 def _tried(hub, act) -> str:
     """What came of ``act()``, which is then undone: ``yes``; ``no``, it is not theirs to do; or ``not now``, it is refused for
     another reason, whoever asks (its state, a field that is missing)."""
-    from nova.hub import Denied, HubError
+    from nova.hub import Denied, HubError, NotFound
     try:
         with hub.db:
             act()
             raise _Undone
     except _Undone:
         return "yes"
-    except Denied:
+    except (Denied, NotFound):   # (one they may not open can answer as none does)
         return "no"
     except HubError:
         return "not now"
