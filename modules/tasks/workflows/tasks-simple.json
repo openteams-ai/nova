@@ -20,7 +20,8 @@
           "id": "waits",
           "title": "Start it",
           "kind": "task",
-          "assign_to": "{{record.meta.assignee}}"
+          "assign_to": "{{record.meta.assignee}}",
+          "from_their_chat": true
         }
       ]
     },
@@ -33,7 +34,8 @@
           "id": "do",
           "title": "Do it",
           "kind": "task",
-          "assign_to": "{{record.meta.assignee}}"
+          "assign_to": "{{record.meta.assignee}}",
+          "from_their_chat": true
         }
       ]
     },

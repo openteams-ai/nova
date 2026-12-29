@@ -1,0 +1,19 @@
+{
+  "id": "tasks-late",
+  "title": "What's late",
+  "summary": "What is past its date and not finished, and who has it",
+  "argument": [
+    {
+      "name": "space",
+      "summary": "one space; left out, everything you may open"
+    }
+  ],
+  "prompt": [
+    "What's late, and who has it? Look in Nova.",
+    "Only in {space}: put `under \"{space}\"` in the query.",
+    "",
+    "This query finds it, whatever the type, with the columns assignee and due: `due < today AND NOT finished ORDER BY due`.",
+    "Give each its key, its title, who has it and how many days it is late, the most overdue first. If nothing is late, say so in one sentence.",
+    "Change nothing. If I then ask for a new date, or for somebody else to have it, make all of those changes as one."
+  ]
+}

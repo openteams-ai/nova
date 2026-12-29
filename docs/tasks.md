@@ -49,3 +49,19 @@ were made with.
 The morning after a task was due (06:30) and is not finished, whoever has it is told in their work, once (`tasks-overdue`). They are told
 again only when the date is changed and passes too. The notice has the task's number and the date, and nothing of what the task says.
 Nobody else is told, but for a task that nobody can be told of: then it is whoever the organization names for late work.
+
+## In a chat
+
+A chat connected to Nova works on tasks in plain words; the tools are generated from the types ([MCP](../README.md)), and nothing has
+to be learned first. "Set up a website space with these ten tasks", "Give WEB-12 to Sarah, due Friday, and start it", "Put the header
+task under the design task" and "What's late in Website, and who has it?" are each one or a few calls.
+
+- Several changes are confirmed once and saved together, or none of them is.
+- Where a name fits two people or two tasks, the chat is told both, and nothing is changed until one is chosen.
+- A chat does what the person it acts for may do, and is refused what their page refuses, in the same words.
+- Starting and finishing a task is for the chat of whoever has it: both workflows say so (`"from_their_chat": true`). Take that off in
+  your version of the workflow, and it is done on the task's page only, at once.
+- **It approves nothing.** It sends a task for review and gives the link; a person approves on the page.
+
+Four prompts start one, in a client that offers prompts: **Plan a project** (from a goal, or from a document that says it: the tasks are
+proposed as a list first), **What's on my plate**, **What's late** and **Weekly update**.

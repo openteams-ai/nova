@@ -1,0 +1,12 @@
+{
+  "id": "tasks-plate",
+  "title": "What's on my plate",
+  "summary": "Your open work, what comes first at the top",
+  "prompt": [
+    "What's on my plate? Look in Nova.",
+    "",
+    "My tasks and other records are those this query finds, with the column due: `assignee = me AND state is not empty AND NOT finished ORDER BY due`. My inbox has what else waits for me.",
+    "Tell me first what is late, then what is due in the next seven days, then the rest in a line. Give each its key, its title and its date, and say which one you would start with and why.",
+    "Change nothing."
+  ]
+}

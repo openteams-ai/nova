@@ -1,0 +1,29 @@
+{
+  "id": "tasks-plan",
+  "title": "Plan a project",
+  "summary": "Turn a goal, or a document that says it, into a space with its tasks",
+  "argument": [
+    {
+      "name": "goal",
+      "summary": "what it should lead to, or the name of a document that says so",
+      "required": true
+    },
+    {
+      "name": "space",
+      "summary": "the space to plan it in, if there is one already"
+    },
+    {
+      "name": "until",
+      "summary": "when it has to be done"
+    }
+  ],
+  "prompt": [
+    "Plan this project with me in Nova: {goal}",
+    "Plan it in the space {space}.",
+    "It has to be done by {until}.",
+    "",
+    "If I named a document or another record, find it and read it first, and plan from what it says.",
+    "Propose the tasks as a list before you make anything: a short title for each, what is part of what, who might do it and by when. Say what you don't know instead of guessing it. If there is no space for it yet, propose one, with a short name.",
+    "Once I agree, make the space, its sections and the tasks as one change, so that I confirm once. Then give me the link to the space."
+  ]
+}

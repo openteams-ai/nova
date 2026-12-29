@@ -1,0 +1,21 @@
+{
+  "id": "tasks-weekly",
+  "title": "Weekly update",
+  "summary": "What was finished in a space, what comes next and what is stuck",
+  "argument": [
+    {
+      "name": "space",
+      "summary": "the space it is about",
+      "required": true
+    }
+  ],
+  "prompt": [
+    "Write this week's update for {space} from what is in Nova.",
+    "",
+    "What was finished: `under \"{space}\" AND finished AND updated >= today - 7d`. One in the state Won't do was dropped, not finished: say so.",
+    "What is late: `under \"{space}\" AND due < today AND NOT finished ORDER BY due`, with the columns assignee and due.",
+    "What comes next: `under \"{space}\" AND due >= today AND due <= today + 7d AND NOT finished ORDER BY due`, with the same columns.",
+    "Read the comments on what is late before you say why it is.",
+    "Write it for people who don't use Nova: at most ten lines, three short lists, and what we need from them. Say only what the records say. Give me the text; post it nowhere."
+  ]
+}
