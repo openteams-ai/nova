@@ -378,7 +378,7 @@ def test_with_no_manager_or_one_who_left_it_stays_where_it_is_and_the_step_says_
     else:
         off(hub, "bo")
     ref, run = made(hub)
-    assert hub.assignee_of(stored(hub, ref)) == "mel" and run["status"] != "done"
+    assert hub.assignee_of(stored(hub, ref)) == "mel" and run["status"] != "completed"   # (only one that says or_stay goes on)
     said = [json.dumps(ev["data"]) for ev in hub.db.events.find({"run_id": run["_id"]})]
     assert any(why in x for x in said), said
 

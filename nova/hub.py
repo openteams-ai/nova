@@ -28,8 +28,10 @@ from pathlib import Path
 from . import acting
 from . import actions as actionsmod
 from . import agent_reads
+from . import approved
 from . import blocks as blockmod
 from . import clock
+from . import codes
 from . import filetext
 from . import frames
 from . import handover
@@ -2709,8 +2711,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return code if isinstance(code, str) and code else None
 
     def _scoped_key(self, rt: schema.RecordType, rec: dict) -> None:
-        """A record of a type keyed from a record is refused when the one it points at holds no code to key it by."""
-        if rt.key_from and not self.scope_code(rt, rec):
+        """A record of a type keyed from a record is refused when the one it points at holds no code to key it by, and has none
+        made for it (``_give_code``)."""
+        if rt.key_from and not self.scope_code(rt, rec) and not self._give_code(rt, rec):
             f = rt.field(rt.key_from["field"])
             raise Invalid(f"{f['label']} has no code yet, so {schema.a_an(schema.mid_sentence(rt.label))} cannot be keyed by it: give it one "
                           f"first", [f"{f['label']}: it has no code to key {schema.a_an(schema.mid_sentence(rt.label))} by"])
@@ -3096,6 +3099,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for c in p.connectors:
                 self._install_extensions(installer, c, croots[c.id])
             self._defs_reset()
+            self._check_codes([*ordered, *p.connectors, p])
             self._modules_changed()
         self._modules_noted()
         self.keep_groups()   # one record for each group the organization and its modules define
@@ -3280,6 +3284,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._defs_reset()
             self._install_extensions(actor, new, root)
             self._defs_reset()
+            self._check_codes([new])
             self._scopes_ready()
             reach = self.reach_sweep(actor, f"the {cid} connector was installed")
             self.connector_problems.pop(cid, None)
@@ -3493,6 +3498,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._install_definitions(actor, m, m.id, root)
         self._install_extensions(actor, m, root)
         self._defs_reset()
+        self._check_codes([m])
         self._scopes_ready()
         self._modules_changed()
         return self.reach_sweep(actor, f"the {m.id} module was installed")
@@ -4284,6 +4290,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._install_put(installer, module, root, "type", tid, self._with_key_here(p.id, tid, src) if joins else src, tid)
         self._defs_reset()
         self._installing = True  # a type's scope lists workflows that go in after it: checked once they are in
+        self._codes_to_come = True   # and the code its keys start with may be a field that a module adds: ``_check_codes``
         try:
             for p, _ in parts:
                 for tid in p.type_sources:
@@ -4292,7 +4299,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     except wfmod.DefinitionError as exc:
                         raise Invalid(f"the record type {tid} in {p.id} has problems", exc.problems) from None
         finally:
-            self._installing = False
+            self._installing = self._codes_to_come = False
+
+    def _check_codes(self, parts) -> None:
+        """The types of each part that are keyed from another record's code, checked once what the modules add to each other's types is
+        in: the code may be a field one of them adds."""
+        for p in parts:
+            for tid in p.type_sources:
+                rt = self._def_get("type", tid)
+                if rt is not None and rt.key_from and (problems := self._key_from_problems(rt)):
+                    raise Invalid(f"the record type {tid} in {p.id} has problems", problems)
 
     def _install_definitions(self, installer: dict, p: packmod.Pack, module: str, root: int, *,
                              types: bool = True) -> None:
@@ -5065,8 +5081,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def everyone_alone_takes(self, step) -> bool:
         """Whether ``everyone`` is all that takes a step's work: no group holds it, and every person may take it (the
         record's own access, the step's ``not_by`` and an assignment still apply). Not work the step itself gives to one
-        person (``assign_to``, ``for_each``): that is theirs alone, whoever takes its exits."""
-        return (not step.assign_to and not step.for_each and not self.work_role(step) and EVERYONE in self.work_takers(step))
+        person (``assign_to``, ``for_each``): that is theirs alone, whoever takes its exits (but for the work of whoever has the
+        record, which is another's as soon as the record is)."""
+        return ((not step.assign_to or wfmod.goes_with_the_record(step)) and not step.for_each and not self.work_role(step) and EVERYONE in self.work_takers(step))
 
     def _is_work_role(self, step, role: str | None) -> bool:
         """Whether ``role`` is what the work was given to (None, or one of the groups that take it), not a group that took
@@ -9486,6 +9503,39 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if old:
             self.db.counters.delete({"_id": f"key:{old}", "n": 0})
 
+    def _with_code(self, rt: schema.RecordType, rec: dict, before: dict | None = None) -> dict:
+        """``rec`` as it is written, with a code of its own where its type makes one of the record's name and it was given none
+        (``made_from``, ``nova/codes.py``): the one it had ``before``, when that was taken away."""
+        f = rt.code_field
+        if not f or not f.get("made_from") or schema.first(rec, f["path"]) or not isinstance(self.records, LocalRecordStore):
+            return rec
+        if had := schema.first(before, f["path"]) if before else None:
+            return schema.put(rec, f["path"], had)
+        keys = {o.key for o in self.record_types().values()}
+        ref = f"{rt.id}/{rec['id']}" if rec.get("id") else None
+
+        def taken(code: str) -> bool:
+            has = self.db.counters.get(f"key:{code}") or {}
+            return code in keys or code == self.organization_code() or bool(has.get("n")) or self.code_holder(code, skip=ref) is not None
+        return schema.put(rec, f["path"], codes.made_from(schema.first(rec, rt.field(f["made_from"])["path"]), rt.label, taken))
+
+    def _give_code(self, rt: schema.RecordType, rec: dict) -> bool:
+        """The record above ``rec`` that its key would start with was made before its type had a code: it is given one now, from its
+        name, by Nova and in this write's transaction, so nobody who only adds something there has to be able to change it. False
+        where no such record is there, or its type makes no code."""
+        found = self.owner_scope(rec, rt.key_from.get("code"), rt) if rt.key_from.get("owner") else None
+        if found is None or not (found[2].code_field or {}).get("made_from"):
+            return False
+        ref, before, srt = found
+        after = self._with_code(srt, before)
+        if after is before:
+            return False
+        self._check_key_code(srt, after, before)
+        now = self.records.update(*ref.split("/", 1), after)
+        self._write_version(srt, now, approved.HUB, None, comment="Given a code, which the records kept here are numbered by")
+        self.track.append(approved.HUB, "record.updated", ref, data={"changed": [srt.code_field["path"].split(".")[0]]})
+        return True
+
     def _claim_code(self, rt: schema.RecordType, f: dict, code: str, ref: str | None, *, refuse: bool,
                     member: dict | None = None) -> None:
         """Take the code for the record ``ref``: the counter ``key:<code>`` is inserted naming its holder, in one
@@ -10244,10 +10294,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             data = self._take_number(rt, None, data)
             data = self._ranked_last(rt, data)
             data = self._pinned(rt, None, data)
+            if rt.owner and not rt.part_of and (deep := self.too_deep(rt, {"resourceType": rtype, **data})):
+                raise Invalid(deep)
             self._check_reversal(rt, None, {"resourceType": rtype, **data})
             self._check_package_lock(rt, None, data, member, run_id)
             self._check_period(rt, None, {"resourceType": rtype, **data})
             self._check_unique(rt, {"resourceType": rtype, **data}, None, member)
+            data = self._with_code(rt, data)
             if rt.code_field and not data.get("id") and schema.first(data, rt.code_field["path"]):
                 data = {**data, "id": new_id()}  # the claim on its code names the record that will hold it
             self._check_key_code(rt, {"resourceType": rtype, **data}, None, member)
@@ -10660,6 +10713,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             after = schema.exact(rt, after)
             after = schema.with_references_held(rt, after)
             after = {k: v for k, v in self.owner_follows_parent(rt, before, after).items() if v is not None}
+            after = self._section_left_behind(rt, before, after)
             if not self._by_workflow(member, run_id) and rt.owner and \
                     schema.first(before, rt.owner["path"]) != schema.first(after, rt.owner["path"]):
                 self._check_kept_in_space(rt, before, after)   # a person or an agent moves it within its space only
@@ -10782,6 +10836,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._check_owner_kept(rt, ref, before, after)
             self._check_period(rt, before, after)
             self._check_unique(rt, after, before, member)
+            after = self._with_code(rt, after, before)
             self._check_key_code(rt, after, before, member)
             rekey = self._rekeyed(rt, before, after)
             if rt.is_a("Booking") and held != now_held:  # only a change of time, members or state can make a clash
@@ -10985,6 +11040,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if rt.parent != rt.owner["field"]:   # it leaves what it sat under, whatever that was, and sits under the place if that is in its tree
                 after = schema.put(after, rt.field(rt.parent)["path"], None)
             after = {k: v for k, v in self.owner_follows_parent(rt, None, after).items() if v is not None}
+            after = self._section_left_behind(rt, before, after)
             links = lambda r: (schema.ref_of(schema.first(r, rt.owner["path"])), self.parent_of(rt, r))  # noqa: E731
             if links(after) == links(before):
                 return self.redact(member, before)
@@ -11010,6 +11066,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.track.append(member, "record.moved", ref, data={
                 "from": was, "to": target, "field": rt.owner["field"], **({"rank": rank["at"]} if rank else {})})
         return self.redact(member, rec)
+
+    @staticmethod
+    def _section_left_behind(rt, before: dict, after: dict) -> dict:
+        """``after``, in no section where the record goes to another place and the section it was in is one of the place it leaves: a
+        ``section`` field with ``same`` (the owner's sections are the owner's own). One named in the same write is kept, and checked."""
+        def ref(r: dict, f: dict):
+            v = schema.first(r, f["path"])
+            return schema.ref_of(v) if isinstance(v, dict) else v
+        for f in rt.fields:
+            if not (f.get("section") and f.get("same")) or not ref(after, f) or ref(after, f) != ref(before, f):
+                continue
+            of = rt.field(f["same"])
+            if of and ref(after, of) != ref(before, of):
+                after = {k: v for k, v in schema.put(after, f["path"], None).items() if v is not None}
+        return after
 
     @staticmethod
     def _only_listed(rt, before: dict, after: dict) -> bool:

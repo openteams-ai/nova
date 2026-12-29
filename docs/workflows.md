@@ -1374,6 +1374,9 @@ with a button per edge (unsigned).
   who may be picked; else as `people_role` says. `"{{record.reporter.manager}}"` names the manager of whoever asked for the
   record ([The people a record names](#the-people-a-record-names)). When it names nobody, the work waits for the groups; where no group
   may take it, the organization's escalation group is told, with the reason ("the reporter has no manager").
+- `"assign_to": "{{record.meta.assignee}}"` gives the work to whoever has the record ([its assignee](overlays.md)). It is theirs
+  as long as the record is: giving the record to someone else gives them the work, by whoever may say who has the record, with no
+  need of the escalation group (core 1.159).
 - `"default_to": ["mover", "{{record.keeper}}"]` (core 1.39): on a task or decision given to groups (no `assign_to`), who it goes to
   when no move picked a person (a record just made, a revision a periodic review opened: no dialog), and whom the move's
   dialog offers first. A list, tried in order: `"mover"` is whoever makes a move of the record (only in a move's dialog: a decision's dialog has none, since a decision judges what others wrote and does not do the work), any other entry a placeholder
@@ -1877,9 +1880,15 @@ person's own comment is deleted only by the person who wrote it (the text stays 
 
 - `to` is a person who can open the record. An agent is refused. `ref` names another record than the run's own.
 - When there is nobody to give it to, the step fails and says why ("the reporter has no manager"), and the record stays with
-  whoever has it.
+  whoever has it. With `"or_stay": true` (core 1.159) it doesn't fail when they can't have it: the record stays with whoever has
+  it, the workflow goes on, and the step's answer says `why`. So does its History: "Stayed with Bo Zwicker: Una Falk is switched off".
 - A record whose own work is in someone else's hands is not taken from them, and a member's own record is given to nobody.
 - It makes no new version, and History names the workflow. For a type whose assignee is one of its fields, it is an edit of that field.
+
+A step that gives its work to a person gives them the record too ([who has it](overlays.md)), so after a review the reviewer has it.
+To give it back on the way out, on approving it and on sending it back alike, name whoever did the work:
+`{"action": "record.assign", "params": {"to": "{{do.by}}", "or_stay": true}}`. They may have left since, and that stops nobody's
+review.
 
 #### record.advance: finishing another record's own work
 

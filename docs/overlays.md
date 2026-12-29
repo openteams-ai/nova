@@ -1157,6 +1157,26 @@ one client are `WEB-1` and `WEB-2`; a record converted within the family keeps i
 client. A type with no `from` is keyed exactly as above. A store of another kind
 keys nothing from a record.
 
+A code nobody has to think of says which field it is made from, and need not be required (core 1.159):
+
+```json
+{
+  "name": "code",
+  "label": "Code",
+  "key_code": true,
+  "made_from": "name"
+}
+```
+
+Left empty, the record is given one as it is written: the start of a name of one word (Website: `WEB`), the first letters of
+the words of a longer one (Customer portal: `CP`), with a number behind it where that is taken (`WEB2`). Whoever may edit the
+record changes it as any other code, until a record is keyed by it. Clearing it leaves the one it has. A record made before
+its type had the field gets its code when the first record is keyed by it, in the same write, by Nova: whoever adds that
+record need not be able to edit the one above it.
+
+The code may be a field that your module adds to another module's type (`extends/types/<Type>.json`): the records your module keeps
+there are then keyed by it. That there is one is checked once everything the modules add is in.
+
 A type whose records need a number of their own, in a series with no gaps (a document number), says so:
 
 ```json
@@ -1670,6 +1690,8 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   A family may make its owners its tree (`"parent": "owned_by"` on the type that every kind of the family extends): a job, its tasks and
   their subtasks are then one tree, the types of the family walk it together, and a widget's `"via": "owned_by"` reads every record below
   the one it is of. The owner's scope (`access`, `members`) reaches every record it owns, listed or hidden, to any depth.
+  That is 16 levels at most (`owners.MAX_OWNER_DEPTH`): a record that would be deeper, or whose move would put something under it
+  deeper, is refused in words, so none is ever without the key and the scope of what holds it.
 - **An owned record in a tree is owned by what it sits under.** A type with an `owner` that may be a record of its own tree
   (`"owner": ["Space", "DocumentFolder"]` and a `parent` that targets folders) has its owner and its parent as one record when it
   sits under a folder: naming the folder as the parent makes it the owner (and the owner, the parent); a record moved to an owner
@@ -2796,6 +2818,8 @@ place, and the field is set in the same write.
 The field it is split by may say `"section": true`: a `reference` to one record that a person gives, and no `pin`. Then the section
 is where the record is too, and changing it, by a drag or by any other write of nothing else, makes no version and is on the track
 as a drag is. Without it the field is part of what the record says, and a drop into another section makes one version.
+Where the sections are those of the place the record is kept in (`"same": "owned_by"`), a record moved to another place
+leaves its section behind and is in none there, instead of being refused; a section named in the same write is kept and checked.
 
 A list can offer only some of those records as sections: `"sections": {"field": "crate", "where": "record.owner == of and
 record.status != 'closed'"}`. The `where` is read as a widget's `where` is, over each record the field may point at

@@ -216,6 +216,9 @@ answer that becomes a record, an engine calling the API.
                                   #   starting with a letter; no two records share one, and it is never a type's key or
                                   #   the organization's code. Writing it claims it at once. It changes only while no record
                                   #   is keyed by it
+    # made_from = "name"          # with key_code, which then need not be required: left empty, the code is made from that field
+                                  #   (Website: WEB, Customer portal: CP, WEB2 where it is taken), and a record from before the
+                                  #   field was there gets one when the first record is keyed by it (``nova/codes.py``)
     # scheme = "restricted"         # a field of its own scheme: only who may view that scheme sees it (on every
                                   #   page, list, export and history), only who may edit it sets it. The type's scheme
                                   #   still says who sees the record exists, lists it and creates it.
@@ -944,7 +947,7 @@ KEYS = {
               "tones", "max_length", "min",
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
               "roles", "required_unless", "scale", "unit", "column", "min_rows", "max_rows", "from_file", "graph",
-              "identifier", "agents", "people", "empty", "note", "key_code", "rank", "section", "same", "default", "change_by",
+              "identifier", "agents", "people", "empty", "note", "key_code", "made_from", "rank", "section", "same", "default", "change_by",
               "back", "row_key", "row_link", "office", "attach", "accept", "language", "self_change"},
     "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "terminal", "gone", "abandoned", "in_use",
                   "labels", "tones", "progress", "edit_by", "comment_by", "obsolete", "drop_revision"},
@@ -1082,7 +1085,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
     if table is not None:
         problems += [f"{where}: {k} is said of the table, not of a column" for k in
                      ("path", "list", "scheme", "pin", "column", "min_rows", "max_rows", "live", "fact",
-                      "match", "advanced", "required_unless", "with", "from_file", "identifier", "key_code", "rank", "section", "same",
+                      "match", "advanced", "required_unless", "with", "from_file", "identifier", "key_code", "made_from", "rank", "section", "same",
                       "default", "change_by", "back", "office", "attach", "accept", "self_change")
                      if k in raw]
     scale = raw.get("scale")
@@ -1238,9 +1241,12 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
         problems.append(f"{where}: identifier is for a string field of one value: what people name a record by "
                         f"(a document's number, SOP-014)")
     if raw.get("key_code") is True and (typ != "string" or raw.get("list") or "*" in str(raw.get("path") or "")
-                                        or raw.get("required") is not True):
+                                        or raw.get("required") is not True and not raw.get("made_from")):
         problems.append(f"{where}: key_code is for a required string field of one value: the code that starts the "
-                        f"keys of the records a type keys from this one (WEB for WEB-12)")
+                        f"keys of the records a type keys from this one (WEB for WEB-12); one that says made_from need not be required")
+    if raw.get("made_from") is not None and (raw.get("key_code") is not True or not isinstance(raw["made_from"], str)):
+        problems.append(f"{where}: made_from is for a key_code field, and names the field a code is made from when none is given, "
+                        f"e.g. \"made_from\": \"name\"")
     if raw.get("rank") is True and (typ != "string" or raw.get("list") or "*" in str(raw.get("path") or "")):
         problems.append(f"{where}: rank is for a string field of one value: the record's place in a manual order, "
                         f"which dragging writes")
@@ -1346,7 +1352,8 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
          "attach": raw.get("attach") is not False,
          "accept": (sorted({x.lower().lstrip(".") for x in raw["accept"]})
                     if typ == "attachment" and isinstance(raw.get("accept"), list) else []),
-         "key_code": raw.get("key_code") is True, "row_key": raw.get("row_key") is True and table is not None, "row_link": raw.get("row_link") is True and table is not None,
+         "key_code": raw.get("key_code") is True, "made_from": raw.get("made_from") or None, "row_key": raw.get("row_key") is True and table is not None,
+         "row_link": raw.get("row_link") is True and table is not None,
          "agents": raw.get("agents") is True, "people": raw.get("people") is True, "rank": raw.get("rank") is True, "section": raw.get("section") is True,
          "same": raw["same"].strip() if isinstance(raw.get("same"), str) and raw["same"].strip() else None,
          "empty": str(raw.get("empty") or "").strip() or None, "note": raw.get("note") is True,
@@ -2007,6 +2014,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
     if not rt.key and not rt.key_from:
         rt.key = default_key(label)
     codes = [f["name"] for f in fields if f.get("key_code")]
+    problems += [f"field {f['name']}: made_from: {f['made_from']!r} is not a field of one line of text of this type" for f in fields
+                 if f.get("made_from") and not any(x["name"] == f["made_from"] and x["type"] == "string" and not x.get("list") for x in fields)]
     if len(codes) > 1:
         problems.append(f"field {codes[1]}: key_code: {codes[0]} is the code already; a type has one")
     if base is not None:
@@ -3845,7 +3854,7 @@ ADDED_KEYS = ("field", "check", "signature", "link", "unique", "screen")  # the 
 # A field it narrows keeps these as its parent's field has them.
 FIELD_STAYS = ("type", "path", "list", "data_class",   # (a field's ``scheme``: held in the field as ``data_class``)
                "by", "pin", "note", "rel", "with", "live", "scale", "unit",
-               "required_unless", "columns", "from_file", "graph", "identifier", "people", "key_code", "rank", "section", "same", "change_by",
+               "required_unless", "columns", "from_file", "graph", "identifier", "people", "key_code", "made_from", "rank", "section", "same", "change_by",
                "office", "self_change")
 
 

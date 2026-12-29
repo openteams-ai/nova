@@ -1512,6 +1512,8 @@ class CatalogMixin:
         field that holds the code, marked ``key_code``. Records it keyed before stay keyed as they were: a type is
         not switched from a key of its own (or the reverse) once its records carry one."""
         kf, out = rt.key_from, []
+        if getattr(self, "_codes_to_come", False):   # what the modules add to each other's types goes in after the types: ``_check_codes``
+            return out
         if kf.get("owner"):
             return self._owner_key_problems(rt)
         target = rt if kf["target"] == rt.id else self.record_type(kf["target"])

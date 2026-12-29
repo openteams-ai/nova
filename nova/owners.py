@@ -43,7 +43,12 @@ class Package:
 
 
 MAX_PLACES = 20000    # the most places a walk down from one goes through (``places_under``)
-MAX_OWNER_DEPTH = 16  # a chain is never so long; a longer one is a loop the data made (an owner moved under itself)
+MAX_OWNER_DEPTH = 16  # the longest chain of owners there is: one that would be longer is refused as it is written (``too_deep``)
+
+
+def deep_words(rt) -> str:
+    what = schema.a_an(schema.mid_sentence(rt.label))
+    return f"{what[0].upper()}{what[1:]}, with what is under it, is kept at most {MAX_OWNER_DEPTH} levels deep: keep it higher up."
 
 
 class OwnersMixin:
@@ -303,6 +308,24 @@ class OwnersMixin:
             if not layer:
                 break
         return out
+
+    def levels_below(self, ref: str) -> int:
+        """How many levels of records are under ``ref``: 0 when it holds none."""
+        seen, layer = {ref}, [ref]
+        for n in range(MAX_OWNER_DEPTH):
+            layer = [r for r in self.owned_by_any(layer) if r not in seen]
+            if not layer:
+                return n
+            seen.update(layer)
+        return MAX_OWNER_DEPTH
+
+    def too_deep(self, rt, rec: dict, ref: str | None = None) -> str:
+        """Why ``rec`` is not kept where it says, in words, or "": its chain of owners, with what is under the record already made
+        (``ref``), would be longer than a chain is read to (:data:`MAX_OWNER_DEPTH`). What is past that would be in no space:
+        without its key, in none of its lists, and private to nobody."""
+        chain = self.owner_chain(rec, rt)
+        cut = len(chain) == MAX_OWNER_DEPTH and self._owner_record(self.records.read(*chain[-1].split("/", 1)))[0] is not None
+        return deep_words(rt) if cut or ref and len(chain) + self.levels_below(ref) > MAX_OWNER_DEPTH else ""
 
     # ------------------------------------------------------------------ a package: a folder that governs what is below it
     def package_types(self) -> dict:
@@ -651,11 +674,13 @@ class OwnersMixin:
         now = self.resolve_ref(schema.ref_of(schema.first(after, rt.owner["path"])))
         if now is None or now == schema.ref_of(schema.first(before, rt.owner["path"])):
             return
+        from .hub import Invalid
         if now == ref or ref in self.owner_chain(self.records.read(*now.split("/", 1))):
-            from .hub import Invalid
             word = schema.mid_sentence(rt.label)
             raise Invalid(f"{schema.a_an(word)} is not owned by itself or by what it owns: pick another {rt.field(rt.owner['field'])['label'].lower()}",
                           [f"{rt.field(rt.owner['field'])['label']}: it sits under this {word}"])
+        if deep := self.too_deep(rt, after, ref):
+            raise Invalid(deep)
 
     def _note_owner_changed(self, member: dict, rt, ref: str, before: dict, rec: dict, cause: int | None,
                             run_id: str | None) -> int | None:

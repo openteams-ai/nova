@@ -11,7 +11,7 @@ path follow from those, with no read for each place or each ancestor. A place no
 from __future__ import annotations
 
 from . import schema, specifications
-from .owners import MAX_OWNER_DEPTH, Package
+from .owners import MAX_OWNER_DEPTH, Package, deep_words
 
 
 class Places:
@@ -29,6 +29,7 @@ class Places:
         self._holds_package: dict[str, bool] = {}
         self._not_offered: dict[tuple, str] = {}
         self._held_words: dict[str, str] = {}   # why a package takes nothing, said once for all it holds: its ref -> the words
+        self._levels: dict[str, int] = {}            # how many levels of records are under one that would be moved
 
     # ------------------------------------------------------------------ reading
     def load(self, kinds) -> "Places":
@@ -191,6 +192,8 @@ class Places:
         for src in (s for s in (source, mine) if s):
             if ref == src or src in self.chain(ref):
                 return f"{name()} is {hub.key_of(src) or src} itself, or inside it."
+        if rt is not None and rt.owner and self._too_deep(ref, mine):
+            return deep_words(rt)
         pkg = self.package_at(ref, itself=True)
         if pkg is not None and pkg.hold in ("locked", "frozen", "let_go"):   # let go (released): it governs nothing now, and takes nothing new
             if pkg.ref not in self._held_words:
@@ -208,6 +211,16 @@ class Places:
             return (f"{hub.key_of(mine) or mine} holds a template or document package, so it is not kept "
                     f"{self._into(self.any_package_at(ref))}: a package never holds another.")
         return ""
+
+    def _too_deep(self, ref: str, mine: str | None) -> bool:
+        """Whether a record kept at ``ref`` would be further from its space than a chain of owners is read (``OwnersMixin.too_deep``):
+        a new one, or ``mine`` with all that is under it."""
+        up = 1 + len(self.chain(ref))
+        if not mine or up > MAX_OWNER_DEPTH:
+            return up > MAX_OWNER_DEPTH
+        if mine not in self._levels:
+            self._levels[mine] = self.hub.levels_below(mine)
+        return up + self._levels[mine] > MAX_OWNER_DEPTH
 
     def space(self, ref: str) -> str | None:
         """The space a place is in: the nearest at or above it, or None."""

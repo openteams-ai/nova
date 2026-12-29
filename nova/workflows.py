@@ -1166,6 +1166,12 @@ def _fill(m, ctx: dict):
     return v
 
 
+def goes_with_the_record(step) -> bool:
+    """Whether a step's work is given to whoever has the record (``"assign_to": "{{record.meta.assignee}}"``), so it is theirs who has
+    it at any time: who may say who has the record says whose work it is (``Engine.may_reassign``)."""
+    return re.sub(r"\s+", "", str(getattr(step, "assign_to", None) or "")) in ("{{record.meta.assignee}}", "{{run.record.meta.assignee}}")
+
+
 def acts_only_source(wid: str, title: str, summary: str, step: str, step_title: str) -> str:
     """The source of one of the hub's own workflows: the home of its notices (an event no workflow took, an emergency
     access, a member's account, a change waiting for approval, a mention). Nobody wrote it and nothing starts it: it

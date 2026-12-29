@@ -323,14 +323,22 @@ def act_record_update(engine, run, step, params, actor):
 
 
 def act_record_assign(engine, run, step, params, actor):
-    """Give a record to a person, as someone who may assign it does. Nobody to give it to fails the step, and says who is missing."""
+    """Give a record to a person, as someone who may assign it does. Nobody to give it to fails the step, and says who is missing; with
+    ``or_stay`` it stays with who has it then, and the track and the answer say ``why``."""
     ref = schema.record_named(params.get("ref") if "ref" in step.params else run["record"], "record.assign")
     to = params.get("to")
     to = str((to.get("reference") if isinstance(to, dict) else to) or "").split("/")[-1].removeprefix("member:")
-    if not to:
-        why = engine.nobody_named(run, step.params.get("to"))
-        raise ValueError(f"record.assign: there is nobody to give it to{': ' + why if why else ''}")
-    given = engine.hub.assign_by_workflow(actor, ref, to, run_id=run["id"], cause=(engine._via or (None, None))[1])
+    from .hub import Invalid
+    try:
+        if not to:
+            why = engine.nobody_named(run, step.params.get("to"))
+            raise ValueError(f"record.assign: there is nobody to give it to{': ' + why if why else ''}")
+        given = engine.hub.assign_by_workflow(actor, ref, to, run_id=run["id"], cause=(engine._via or (None, None))[1])
+    except (Invalid, ValueError) as exc:
+        if params.get("or_stay") is not True:
+            raise
+        why = engine.hub.stays_with(actor, ref, str(exc), run_id=run["id"], cause=(engine._via or (None, None))[1])
+        return {"reference": ref, "to": to, "unchanged": True, "why": why}
     return {"reference": ref, "to": to, **({} if given else {"unchanged": True})}
 
 
@@ -826,6 +834,8 @@ CORE_ACTION_PARAMS = {
     "record.assign": [
         _p("to", "Give it to", "member", True, "the person who has the record from now on, e.g. {{record.reporter.manager}}"),
         _p("ref", "Record", "ref", help="Type/id; this run's record when not given"),
+        _p("or_stay", "Leave it when they can't have it", "boolean",
+           help="on: when it can't be given to them (they left, or can't open it) it stays with who has it, and the workflow goes on"),
     ],
     "record.create": [
         _p("type", "Record type", required=True),
@@ -5761,10 +5771,16 @@ class Engine:
         no one holds, is given to a named person the same way."""
         if item["kind"] in ("notice", "hold") or item["status"] not in ("open", "claimed"):
             return False
+        run, _, step = self.step_of(item)
+        if wfmod.goes_with_the_record(step) and (item.get("role") or self.hub.everyone_alone_takes(step)):
+            ref = str(run.get("record") or "")   # the work of whoever has the record: who may say who has that says whose it is
+            rec = self.hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+            if rec and member.get("kind") == "person" and member.get("status") == "active" and \
+                    self.hub.assign_refusal(member, self.hub.type_for(self.hub.record_type(rec["resourceType"]), rec), rec) is None:
+                return True
         if not item.get("role"):  # one person's own work (assign_to, no role): it is not moved to anyone else
             return False
         held = self.holder(item)
-        run, _, step = self.step_of(item)
         if getattr(step, "reassign_by", None):  # the step names who reassigns it: those roles alone, and whoever has it
             if member.get("kind") != "person" or member.get("status") != "active":
                 return False

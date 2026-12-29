@@ -988,13 +988,16 @@ class MovesMixin:
     def _assignments(self, ref: str, cut) -> list[dict]:
         """Each change of who has the record (``Hub.assign``, ``record.assigned``), as ``_relocations`` tells a move to another
         place: ``{"kind": "assigned", "from_label", "to_label"}``, the people by name. ``run``: the run whose step gave it. And each
-        correction of who asked for it (``Hub.set_reporter``), of the kind ``reported``."""
-        events = self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": {"$in": ["record.assigned", "record.reported"]}},
+        correction of who asked for it (``Hub.set_reporter``), of the kind ``reported``. And each time a workflow meant to give it to
+        someone who can't have it (``Hub.stays_with``), of the kind ``stayed``: the line's words (``text``), and ``why``."""
+        events = self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": {"$in": ["record.assigned", "record.reported", "record.stayed"]}},
                                      sort=[("seq", ASC)])
         name = lambda m: (self.db.members.get(m) or {}).get("name") or m if m else ""  # noqa: E731
+        said = lambda e: {"text": f"Stayed with {name(e['data'].get('with')) or 'nobody'}", "why": e["data"].get("why") or ""}  # noqa: E731
         return [{"seq": e["seq"], "at": e["at"], "actor": e["actor"], "kind": e["action"].split(".")[1], "version": None, "run": e.get("run_id"),
                  "from": e["data"].get("from"), "to": e["data"].get("to"), "from_label": name(e["data"].get("from")),
-                 "to_label": name(e["data"].get("to")), "unread": False, "hide": None, "comment": None}
+                 "to_label": name(e["data"].get("to")), "unread": False, "hide": None, "comment": None,
+                 **(said(e) if e["action"] == "record.stayed" else {})}
                 for e in events if not (cut and cut[1] is not None and e["seq"] >= cut[1])]
 
     def record_timeline(self, viewer: dict, ref: str, *, activity: list[dict] | None = None) -> list[dict]:
@@ -1035,6 +1038,8 @@ class MovesMixin:
                 text = f"Given to {c['to_label']}"
             elif kind == "reported":
                 text = f"Reporter changed to {c['to_label']}"
+            elif kind == "stayed":
+                text = f"{c['text']}: {c['why']}"
             elif kind in ("deleted", "restored"):
                 text = kind.capitalize()
             elif kind == "edit" and c.get("placed"):

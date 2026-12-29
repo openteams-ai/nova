@@ -325,6 +325,10 @@ class HistoryMixin:
                 out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0,
                                  kind="field", change="Assignee" if c["kind"] == "assigned" else "Reporter", before=c["from_label"], after=c["to_label"]))
                 continue
+            if c["kind"] == "stayed":   # a workflow meant to give it to someone who can't have it
+                out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0,
+                                 kind="field", change=c["text"], before="", after="", note=c["why"]))
+                continue
             if c.get("placed") and c["version"] is None:   # put in order under its parent: no version either
                 said = lambda f, ref_: "\n".join(value_lines(  # noqa: E731
                     self, viewer, schema.put({}, f["path"], {"reference": ref_} if ref_ else None), f, rt, strict=True, reads=b.reads))

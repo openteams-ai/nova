@@ -30,6 +30,8 @@ from .people import MEMBER_TYPE, is_member_type
 from .owners import MAX_OWNER_DEPTH
 from .store import ASC
 
+NOT_THEM = "It cannot be given to them: "
+
 
 class AssigneesMixin:
     """Who has each record. ``Hub`` is built on it."""
@@ -173,7 +175,7 @@ class AssigneesMixin:
                 raise (Invalid if self.deleted_mark(before) else Denied)(f"You cannot say who has this: {why}")
             why = self.may_be_given(ref, to)
             if why:
-                raise Invalid(f"It cannot be given to them: {why}.")
+                raise Invalid(f"{NOT_THEM}{why}.")
             if rt.assignee and self.named_assignee(before, rt) != to:
                 return self.update_record(member, ref, schema.put(before, rt.assignee, to))
             if not rt.assignee:   # (there, who has the record and who does a step of it are not the same question)
@@ -198,18 +200,28 @@ class AssigneesMixin:
                 "a person has their own record, and the owner of an agent or a service has its" if is_member_type(rt) else \
                 self.may_be_given(ref, to)
             if why:
-                raise Invalid(f"It cannot be given to them: {why}.")
+                raise Invalid(f"{NOT_THEM}{why}.")
             if (self.named_assignee(before, rt) or self.assignee_of(before)) == to:
                 return False
             row = self._own_work(rt, ref)
             has = self.engine.holder(self.engine.item(row["_id"])) if row and not rt.assignee else None
             if has and has != to:
-                raise Invalid(f"It cannot be given to them: {self.member(has)['name']} has the work on it now, and it goes with the record.")
+                raise Invalid(f"{NOT_THEM}{self.member(has)['name']} has the work on it now, and it goes with the record.")
             if rt.assignee:
                 self.update_record(actor, ref, schema.put(before, rt.assignee, to), run_id=run_id)
             else:
                 self._give(actor, ref, before, to, cause=cause, run_id=run_id)
         return True
+
+    def stays_with(self, actor: dict, ref: str, why: str, *, run_id: str | None = None, cause: int | None = None) -> str:
+        """A workflow meant to give the record to someone who can't have it, and goes on (``record.assign`` with ``or_stay``): the track
+        says that it stayed, with whom and why, and so does History. Returns why, in words that stand alone."""
+        why = why.removeprefix("record.assign: ").removeprefix(NOT_THEM).rstrip(".")
+        rtype, _, rid = ref.partition("/")
+        rec, rt = self.records.read(rtype, rid) or {}, self.record_type_for_reading(rtype)
+        has = rt is not None and self.named_assignee(rec, rt) or self.assignee_of(rec)
+        self.track.append(actor, "record.stayed", ref, cause=cause, run_id=run_id, data={"with": has, "why": why})
+        return why
 
     def _own_work(self, rt, ref: str) -> dict | None:
         """The piece of work the record's own workflow has under way on it, that goes from one step's people to the next's."""
