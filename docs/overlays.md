@@ -1450,6 +1450,12 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   page that leaves `parent` at any page, or whose owner is only the space, is not dragged and keeps both fields on its edit form. The
   tree's navigator lists the records outside it that own its pages (document control's spaces), in place of its top pages. A type under another keeps the parent's scheme (unless it names its own), lifecycle and parent field, so a kind of page with a scheme and states
   of its own extends `Page` and says the same owners itself.
+- **The records under one parent are put in order by hand**, whatever their types, with nothing to say in the type. Until somebody
+  does, they are read by title; from then on in the order they were given, and a new one comes last. The order is part of where a
+  record is kept, not of what it says: changing it makes no version and leaves the signatures as they are, the track says who changed it,
+  and whoever may move a record may do it. `POST /records/<Type>/<id>/place` with `to` (the parent) and `after` and `before` (the
+  records it goes between, `Type/id`, either is enough) asks for it, and so do the `move_to_place` tool's `after` and `before`. A
+  field with `"rank": true` is another order, that of the type's own lists (see Manual order), and the two do not touch each other.
 - **Links are permitted by the type.** A type lists the link kinds it permits and the types each may point at:
   `"links": {"blocks": ["Job", "Task"]}` (or `"blocks": {"to": [...], "many": false, "back": "Blocked by"}`),
   or a `link` list of objects with `rel`, `to`, `many`, `label`, `help`, `back`, `same_owner`, `refuse_states`; both are one list.
@@ -2532,7 +2538,8 @@ rank field, for neighbours that are no longer in that order, and when the versio
 A list of a type with kinds under it (a backlog of `Job`: repairs, refits) holds records of those kinds, and each row
 is placed by its own type (`/records/Repair/<id>/place`); a record named by the type above its own (`/records/Job/<id>/place`)
 is placed as the record of that id, as its page opens it. A record is placed beside any record whose type keeps its place
-in the same field, and a new record comes last among all of them.
+in the same field, and a new record comes last among all of them. This is the order of a type's lists; the order of the
+records under one parent, which the tree shows, needs no field and is kept apart from it.
 
 `"sections": "<field>"` (with `"order": "rank"`, on a list) splits the list by a reference field: a section for each
 record the field may point at that the reader may read (one in a final state only while it has rows), then a last

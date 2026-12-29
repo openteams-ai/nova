@@ -904,19 +904,24 @@ class MovesMixin:
     def _relocations(self, viewer: dict, ref: str, cut) -> list[dict]:
         """Each move of the record to another place (``Hub.place``, ``record.moved``) as ``{"seq", "at", "actor", "kind":
         "relocated", "from", "to", "from_label", "to_label"}``: the places named by where they are, as the viewer may read
-        them. A move makes no version, so it has none."""
-        events = self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": "record.moved"}, sort=[("seq", ASC)])
+        them; and each time it was put in order where it is (``record.placed``), an ``edit`` that is ``placed``, as a drag in a list
+        is. Neither makes a version, so they have none."""
+        events = self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": {"$in": ["record.moved", "record.placed"]}},
+                                     sort=[("seq", ASC)])
         if cut and cut[1] is not None:
             events = [e for e in events if e["seq"] < cut[1]]
+        ordered = [{"seq": e["seq"], "at": e["at"], "actor": e["actor"], "kind": "edit", "placed": True, "version": None, "changed": [],
+                    "unread": False, "hide": None, "comment": None} for e in events if e["action"] == "record.placed"]
+        events = [e for e in events if e["action"] == "record.moved"]
         if not events:
-            return []
+            return ordered
         idx = self.places(viewer)
         word = lambda r: idx.label(r) if r and idx.get(r) is not None and idx.reaches(r) else "a place you may not read"  # noqa: E731
-        return [{"seq": e["seq"], "at": e["at"], "actor": e["actor"], "kind": "relocated", "version": None,
+        return [*ordered, *({"seq": e["seq"], "at": e["at"], "actor": e["actor"], "kind": "relocated", "version": None,
                  "from": (e.get("data") or {}).get("from"), "to": (e.get("data") or {}).get("to"),
                  "from_label": word((e.get("data") or {}).get("from")), "to_label": word((e.get("data") or {}).get("to")),
                  "unread": False, "hide": None, "comment": None}
-                for e in events]
+                for e in events)]
 
     def _assignments(self, ref: str, cut) -> list[dict]:
         """Each change of who has the record (``Hub.assign``, ``record.assigned``), as ``_relocations`` tells a move to another

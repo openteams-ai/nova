@@ -19,7 +19,6 @@ from .. import module_package
 from .. import export as exportmod
 from .. import defaults, keep, keylinks, listing, pictures, schema, visibility
 from .. import query as querymod, query_help
-from ..natural import natural_key
 from .. import naming
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, NotFound
@@ -4364,12 +4363,12 @@ class RecordPages:
         return "".join(out)
 
     def contents_html(self, me, ref: str, read=None) -> str:
-        """What a space, a folder, a template or a package holds, as a table: its folders first, then its documents,
-        each by name, kind and state, only what the reader may see. The tree beside the page draws the same; this is the
-        page's own content, there whether or not a tree is drawn."""
+        """What a space, a folder, a template or a package holds, as a table: its folders first, then its documents (or in the
+        order somebody has given them, ``Hub.in_order``), each by name, kind and state, only what the reader may see. The tree
+        beside the page draws the same; this is the page's own content, there whether or not a tree is drawn."""
         hub = self.hub
         held = [r for r in (self._seen(me, x, read) for x in hub.owned_directly(ref)) if r and not hub.is_gone(r)]   # what was put aside is not in it
-        held.sort(key=lambda r: (not hub.is_a(r["resourceType"], "Folder"), natural_key(hub.title(r)), r.get("id") or ""))
+        held = hub.in_order(held, lambda r: (*hub.folders_first(r), r.get("id") or ""))
         shown = held[:200]
         gone = not held and hub.is_gone(hub.records.read(*ref.split("/", 1)))   # put aside itself: nothing is added to it
         stops = self.stop_lozenges(me, shown)
@@ -4893,8 +4892,8 @@ class RecordPages:
         if not hub.record_type(rtype):
             raise Invalid(f"there is no record type {rtype}")
         f = self.form(req)
-        if "to" in f:   # not a place in an order: a move to another place (``Hub.place``)
-            return self._post_move_to_place(me, ref, str(f.get("to") or ""))
+        if "to" in f:   # not a place in a list's order: where the record is kept, and its place among those there (``Hub.place``)
+            return self._post_move_to_place(me, ref, str(f.get("to") or ""), after=f.get("after") or None, before=f.get("before") or None)
         back = self.safe_back(f.get("_back"))
         try:
             hub.place_record(me, ref, after=f.get("after") or None, before=f.get("before") or None,
@@ -4912,24 +4911,25 @@ class RecordPages:
             raise Rendered(code, self.page_record({**req, "query": {}, "_work": {"error": exc}}, rtype, rid)) from None
         raise self._redirect(back or self.record_href(ref))
 
-    def _post_move_to_place(self, me, ref: str, to: str):
-        """A record moved to another place (``Hub.place``): no new version, and nothing of what it says changes. Answers in JSON:
-        the place it is in now (its path, as the member reads it), or why it was refused, in words."""
+    def _post_move_to_place(self, me, ref: str, to: str, *, after: str | None = None, before: str | None = None):
+        """A record moved to another place, or put in order where it is, between ``after`` and ``before`` (``Hub.place``): no new
+        version, and nothing of what it says changes. Answers in JSON: the place it is in now (its path, as the member reads it),
+        or why it was refused, in words."""
         from nova.places import kept_at
         from .server import Rendered, _json
         hub = self.hub
         head = {"Content-Type": "application/json"}
         rt0 = hub.record_type(ref.split("/", 1)[0])
         try:
-            before = hub.read_record(me, ref, raw=True)   # (one the member may not read is refused as opening it is)
-            was = kept_at(rt0, before) if rt0 else None   # as the move notes it, so Undo goes back there
-            rec = hub.place(me, ref, to)
+            held = hub.read_record(me, ref, raw=True)   # (one the member may not read is refused as opening it is)
+            was = kept_at(rt0, held) if rt0 else None   # as the move notes it, so Undo goes back there
+            rec = hub.place(me, ref, to, after=after, before=before)
         except (Denied, Invalid, NotFound) as exc:
             code = 409 if isinstance(exc, Conflict) else 403 if isinstance(exc, Denied) else 404 if isinstance(exc, NotFound) else 422
             raise Rendered(code, _json({"ok": False, "error": str(exc), "problems": list(getattr(exc, "problems", None) or [])}).decode(),
                            headers=head) from None
         rt = hub.record_type(rec["resourceType"])
-        now = schema.ref_of(schema.first(rec, rt.owner["path"]))
+        now = kept_at(rt, rec)
         idx = hub.places(me)
         raise Rendered(200, _json({"ok": True, "ref": ref, "from": was, "to": now,
                                    "path": idx.label(now) if now and idx.get(now) is not None else now,

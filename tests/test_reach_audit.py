@@ -37,6 +37,9 @@ MODULES = {
                       "(checked when a type is proposed)",
     "nova/moves.py": "a move is the engine's, checked against the mover (update_record: reach as the writer), and "
                      "its assignments are offered through Engine.assignable (only people in reach)",
+    "nova/order.py": "the order under a parent: it reads ranks and where records are kept, to write a rank. Hub.place has asked who "
+                     "may first, a neighbour named is asked of kept_from, what is returned goes through redact, and in_order only "
+                     "sorts what its caller has read for the member",
     "nova/following.py": "who follows a record: existence and the fields that name followers; a follower out of "
                          "reach is dropped by Mentions.may_see before anyone is told",
     "nova/outbox.py": "a message's address and consent are read for the message's own record; what is shown of a "

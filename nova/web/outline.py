@@ -369,7 +369,7 @@ def counted(nodes: list[dict]) -> list[dict]:
 
 def nodes_of_rows(pages, rows: list[tuple[int, dict]]) -> list[dict]:
     """Nested nodes out of the rows of ``Hub.tree`` (depth, record), the order it gives, a folder before the pages in
-    it, as the outline has them."""
+    it, as the outline has them, unless somebody has put what is in it in order (``Hub.in_order``)."""
     top: list[dict] = []
     stack: list[tuple[int, dict]] = []
     for depth, rec in rows:
@@ -378,14 +378,13 @@ def nodes_of_rows(pages, rows: list[tuple[int, dict]]) -> list[dict]:
             stack.pop()
         (stack[-1][1]["kids"] if stack else top).append(node)
         stack.append((depth, node))
-    folder = lambda n: not pages.hub.is_a(n["rec"]["resourceType"], "Folder")
+    hub = pages.hub
 
-    def settle(nodes: list[dict]) -> None:
-        nodes.sort(key=folder)   # stable: folders first, each group in the order the tree gave
+    def settle(nodes: list[dict]) -> list[dict]:
         for n in nodes:
-            settle(n["kids"])
-    settle(top)
-    return top
+            n["kids"] = settle(n["kids"])
+        return hub.in_order(nodes, lambda r: not hub.is_a(r["resourceType"], "Folder"), rec=lambda n: n["rec"])   # each kind as the tree gave it
+    return settle(top)
 
 
 def outline_html(pages, me, nodes: list[dict], space_type: str, *, current: str | None = None) -> str:

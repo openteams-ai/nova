@@ -208,8 +208,8 @@ def note(h, title: str, owner, **more) -> str:
     return ref(h.create_record(M(h, "rana"), "Note", {"title": title, "owned_by": link(owner), **more}))
 
 
-def answered(server, h, r: str, to: str, who: str = "rana") -> tuple[int, dict]:
-    code, body = call(server, "POST", f"/records/{r}/place", token(h, who), form={"to": to})
+def answered(server, h, r: str, to: str, who: str = "rana", **beside) -> tuple[int, dict]:
+    code, body = call(server, "POST", f"/records/{r}/place", token(h, who), form={"to": to, **beside})
     return code, json.loads(body) if isinstance(body, str) else body
 
 

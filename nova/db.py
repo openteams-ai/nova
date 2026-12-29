@@ -240,6 +240,8 @@ INDEXES = {
                 "assignee",                # what a person has: Your work, and what is passed on when they leave (nova/assignees.py)
                 "words",
                 ("search_parts.c", "search_parts.w"),
+                {"fields": ["data.meta.rank.in", "data.meta.rank.at"],   # the order under a parent (nova/ranks.py)
+                 "partial": {"data.meta.rank.in": {"$exists": True}}},
                 {"fields": ["key"], "unique": True, "partial": {"key": {"$type": "string"}}},
                 {"fields": ["number", "number_of"], "unique": True, "partial": {"number_of": {"$type": "string"}}}],
     "office_drafts": [("ref", "field", "base"), ("ref", "working")],

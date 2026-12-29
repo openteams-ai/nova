@@ -124,6 +124,7 @@ class RecordStore(Protocol):
         ...
 
 
+_AS_IT_IS = object()   # an argument not given, where None says something
 _SCOPE_COLUMNS = ("scope", "scope_members", "scope_roles", "scope_closed")
 
 
@@ -168,7 +169,7 @@ class LocalRecordStore:
             n += 1
         return n
 
-    def create(self, rtype, data, *, key=None, workflow=None, assignee=None, kept=None, version=1):
+    def create(self, rtype, data, *, key=None, workflow=None, assignee=None, kept=None, version=1, rank=None):
         """A new record. It is given its key here (ENG-12: its type's key and the next number in that type, never
         reused), in the transaction of the write that makes it: a write undone gives its number back. ``key``: the
         key it keeps instead (a record moved to another type of its family, which shares its key and counter).
@@ -176,7 +177,8 @@ class LocalRecordStore:
         ``assignee``: who has it (``nova/assignees.py``), unless the field its type names for that says who.
         ``kept``: the mark of a record converted from one made of a kept answer (``mark_kept``), carried over; data
         never sets it. ``version``: the number it is made at, when its history goes on from earlier versions (a record
-        whose kind was changed: ``Hub.convert_record``)."""
+        whose kind was changed: ``Hub.convert_record``). ``rank``: its place in the order under its parent (``meta.rank``,
+        ``nova/ranks.py``), None where nobody put them in order."""
         rec = {**data, "resourceType": rtype, "id": data.get("id") or new_id()}
         kept = self._model_mark() or kept
         rec["meta"] = {"versionId": str(version), "lastUpdated": utcnow(), **({"kept": kept} if kept else {})}
@@ -185,6 +187,8 @@ class LocalRecordStore:
         assignee = self.assignee_fn(rec) or assignee
         if assignee:
             rec["meta"]["assignee"] = assignee
+        if rank:
+            rec["meta"]["rank"] = rank
         code, kn = self.key_fn(rtype, rec), None
         if key:
             kn = int(key.rsplit("-", 1)[1])
@@ -347,12 +351,13 @@ class LocalRecordStore:
                     out.update({r: row["data"] for r, n in asked.items() if n == row["_id"]})
         return out
 
-    def update(self, rtype, rid, data, *, key=None, workflow=None, assignee=None, kept=None):
+    def update(self, rtype, rid, data, *, key=None, workflow=None, assignee=None, kept=None, rank=_AS_IT_IS):
         """Replace a record. It keeps its key, unless ``key`` gives it another (a record moved to the scope that
         keys it otherwise), which is then its key from this version on. ``workflow``: the workflow the record
         follows from now on (``Hub._hand_over``); else it keeps its own. It stays with whoever has it, unless the write
         names someone else in the field its type names for that; ``assignee``: who has one that is with nobody yet. It
-        keeps its ``meta.kept`` mark (``mark_kept``) too, whoever writes it; ``kept``: the mark of a record converted into this one, which then has it."""
+        keeps its ``meta.kept`` mark (``mark_kept``) too, whoever writes it; ``kept``: the mark of a record converted into this one, which then has it. ``rank``: its place
+        in the order under the parent this write moves it to, or None there; else it keeps the one it has."""
         with self.db:
             row = self.db.records.get(f"{rtype}/{rid}")
             if not row:
@@ -364,11 +369,14 @@ class LocalRecordStore:
             has = named if named and named != self.assignee_fn(row["data"]) else row.get("assignee") or named or assignee
             marked = self._model_mark() or kept or ((row.get("data") or {}).get("meta") or {}).get("kept")
             deleted = ((row.get("data") or {}).get("meta") or {}).get("deleted")   # only an upgrade writes a deleted record
+            if rank is _AS_IT_IS:
+                rank = ((row.get("data") or {}).get("meta") or {}).get("rank")
             rec = {**new, "id": rid, "meta": {"versionId": str(version), "lastUpdated": utcnow(),
                                                                       **({"key": key_kept} if key_kept else {}),
                                                                       **({"workflow": follows} if follows else {}),
                                                                       **({"assignee": has} if has else {}),
                                                                       **({"kept": marked} if marked else {}),
+                                                                      **({"rank": rank} if rank else {}),
                                                                       **({"deleted": deleted} if deleted else {})}}
             self.db.records.set(row["_id"], {"data": rec, "subject": self.subject_fn(rec), "version": version,
                                              **({"key": key, "kn": int(key.rsplit("-", 1)[1])} if key else {}),
@@ -378,18 +386,25 @@ class LocalRecordStore:
                                              "updated_at": stamped(), **self._indexed(rec)})
             return rec
 
-    def place(self, rtype, rid, data):
+    def place(self, rtype, rid, data, *, rank=None):
         """Replace where a record is kept, and nothing of what it says: ``data`` is the record as it is now, with its place links
         changed. It keeps its version, its ``meta`` and the time it was last changed, and makes no version: where a record is
-        kept is not part of its content. What is read from the record (its subject, scope and search words) is read again."""
+        kept is not part of its content. What is read from the record (its subject, scope and search words) is read again.
+        ``rank``: its place in the order there (``meta.rank``); None: it has none, whatever it had where it was."""
         with self.db:
             row = self.db.records.get(f"{rtype}/{rid}")
             if not row:
                 raise KeyError(f"{rtype}/{rid}")
-            rec = {**data, "resourceType": rtype, "id": rid, "meta": (row.get("data") or {}).get("meta") or {}}
+            meta = {k: v for k, v in ((row.get("data") or {}).get("meta") or {}).items() if k != "rank"}
+            rec = {**data, "resourceType": rtype, "id": rid, "meta": {**meta, **({"rank": rank} if rank else {})}}
             self.db.records.set(row["_id"], {"data": rec, "subject": self.subject_fn(rec), **self.scope_fn(rec),
                                              **self._indexed(rec)})
             return rec
+
+    def rank(self, given: dict[str, dict]) -> None:
+        """Give records their places in the order under their parent: ``{"Type/id": {"in", "at"}}`` (``meta.rank``). Only the core
+        calls this. No new version, and the time they were last changed stays: nothing they say changes."""
+        self.db.records.set_each({ref: {"data.meta.rank": rank} for ref, rank in given.items()})
 
     def _filter(self, rtype, subject, text, field, since, until, visible, plain, match, reach, joins,
                 by_hand=None, aside=False) -> tuple[dict, dict | None]:
