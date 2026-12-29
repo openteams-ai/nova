@@ -45,6 +45,7 @@ from . import hooks
 from . import reach as reachmod
 from . import schema
 from . import screens as screensmod
+from . import shown as shownmod
 from . import visibility
 from . import sources as srcs
 from . import scratch as pad
@@ -756,6 +757,11 @@ def act_record_advance(engine, run, step, params, actor):
             "why": f"{words}: it is {schema.mid_sentence(rt.state_label(now))}, not yet {schema.mid_sentence(rt.state_label(to))}"}
 
 
+def act_screen_show(engine, run, step, params, actor):
+    """screen.show: someone is asked to fill in a screen of the record (``nova/shown.py``)."""
+    return shownmod.show(engine, run, step, params, actor)
+
+
 CORE_ACTIONS = {
     "message.send": act_message_send,
     "record.advance": act_record_advance,
@@ -764,6 +770,7 @@ CORE_ACTIONS = {
     "record.comment": act_record_comment,
     "record.update": act_record_update,
     "notice.send": act_notice_send,
+    "screen.show": act_screen_show,
     "agent_edit": act_agent_edit,
     "workflow.start": act_workflow_start,
     "context.set": act_context_set,
@@ -829,6 +836,12 @@ CORE_ACTION_PARAMS = {
         _p("about", "About", "ref", help="the record whose completion closes the notice"),
         _p("priority", "Priority", "choice", choices=["normal", "urgent"]),
     ],
+    "screen.show": [
+        _p("screen", "Screen", required=True, help="the name the record has the screen under"),
+        _p("to", "Who fills it in", "member", help="when whoever set it off isn't there: a person, else whoever has the record"),
+        _p("ref", "Record", "ref", help="Type/id; this run's record when not given"),
+        _p("say", "What it is for", "text", help="said above the screen"),
+    ],
     "agent_edit": [
         _p("agent", "Agent", "member", True, "the agent that edits the file"),
         _p("instructions", "Instructions", "text", True, "what it is asked to change in the file"),
@@ -864,6 +877,7 @@ CORE_ACTION_WORDS = {
     "record.comment": "Comment on the record",
     "record.update": "Update a record",
     "notice.send": "Send a notice",
+    "screen.show": "Show a screen",
     "agent_edit": "Have an agent edit the record's file",
     "workflow.start": "Start a workflow",
     "context.set": "Keep a value for later steps",
@@ -1245,6 +1259,29 @@ class Engine:
         self._saying: dict = {}
         self._local = threading.local()  # per thread: whether blocks run here and now (``jobs_inline``)
         self.job_delay = 0.0  # seconds a worker waits before each job (``serve --dev --job-delay``: to watch one run)
+
+    # ------------------------------------------------------------------ who is there while an act is carried out
+    @contextlib.contextmanager
+    def someone_there(self, member: dict | None):
+        """While what a person did on a page of theirs is carried out, here and now: a screen an automation shows because of it may
+        open for them at once (``nova/shown.py``). Gives the pieces of work so shown; the first of them is the one that opens."""
+        before, now = getattr(self._local, "there", None), {"id": (member or {}).get("id"), "opens": []}
+        self._local.there = now
+        try:
+            yield now["opens"]
+        finally:
+            self._local.there = before
+
+    def there(self) -> str | None:
+        """The id of the person who is there (``someone_there``), if any."""
+        return (getattr(self._local, "there", None) or {}).get("id")
+
+    def opens_for_them(self, item_id: str) -> None:
+        self._local.there["opens"].append(item_id)
+
+    def set_off_by(self, run: dict, step) -> str | None:
+        """The id of the person whose act this automation follows, if a person's."""
+        return (_edit_mover(self, run, step) or {}).get("id")
 
     def zone(self):
         """The organization's time zone (``[organization] timezone``, as its policy owners last set it). Raises
@@ -4386,6 +4423,10 @@ class Engine:
         who = route.get("assignee")
         if not who or step.kind not in ("task", "gate"):
             return
+        if shownmod.is_shown(run):   # a screen an automation asked for: which one it is, and nothing when it opens for them now
+            if not shownmod.said(run).get("opens"):
+                self.told_of_work(run, step, who, f"\u201c{run['title']}\u201d is yours to do.", cause=cause if isinstance(cause, int) else None)
+            return
         hub = self.hub
         ev = self._answer_event(cause)  # the answer that handed the work on: its person is who gave it
         by = (ev or {}).get("actor")
@@ -4791,12 +4832,15 @@ class Engine:
     def _item_row(row: dict) -> dict:
         """An item as ``item`` gives it, from its row (already read, with a list of them)."""
         row = _plain(row)
+        row.pop(shownmod.KEPT, None)   # what its person typed so far is theirs alone (``shown.kept``)
         row.setdefault("output", None)
         return row
 
     def _open_items(self) -> list[dict]:
         """Every open or claimed item, in queue order."""
         rows = self.hub.db.items.find({"status": {"$in": ["open", "claimed"]}})
+        for r in rows:
+            r.pop(shownmod.KEPT, None)
         rows.sort(key=_queue_key)
         return rows
 
@@ -6135,7 +6179,7 @@ class Engine:
         ref = str(run.get("record") or "")
         if "/" not in ref or (run["steps"].get(step.id) or {}).get("moved") is True:
             return None
-        names = screensmod.asked_by(self.hub.workflow(run["workflow_id"], run["version"])[0], step, outcome)
+        names = self._screens_of(run, step, outcome)
         rt = self.hub.record_type(ref.split("/", 1)[0]) if names else None
         rec = self.hub.records.read(*ref.split("/", 1)) if rt is not None else None
         if rec is None:
@@ -6143,11 +6187,26 @@ class Engine:
         rt = self.hub.type_for(rt, rec)
         t = screensmod.row_asked(rt, schema.move_row([], "", by="anyone", label="", screens=names),
                                  {n: self.hub.screen_for(rt, n, rec) for n in names})
-        if not t["asks"]:
+        asks, tabs = t["asks"], t["tabs"]
+        if shownmod.is_shown(run):   # no move is made by it, so nothing that only a move gives is asked
+            asks = [n for n in asks if rt.field(n).get("by") != "move"]
+            tabs = [{**tab, "fields": [n for n in tab["fields"] if n in asks]} for tab in tabs]
+        if not asks:
             return None
         made = self.way_move(run, step, outcome)
         needs = made[2].get("requires") or () if made else ()
-        return rt, rec, {n: {**(f := rt.field(n)), "required": f["required"] is True or n in needs} for n in t["asks"]}, t["tabs"]
+        return rt, rec, {n: {**(f := rt.field(n)), "required": f["required"] is True or n in needs} for n in asks}, tabs
+
+    def _screens_of(self, run: dict, step, outcome: str = "") -> list[str]:
+        """The names of the record's screens asked as the step ends this way: what an automation showed (``nova/shown.py``), else what the
+        work and the way out say, those chosen by a condition as the record is now."""
+        if shownmod.is_shown(run):
+            return [shownmod.said(run).get("screen") or ""] if step.id == shownmod.STEP else []
+        wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+        if not any(isinstance(said, list) for said in (step.screen, *(e.get("screen") for e in (wf.shape or {}).get("edges") or []))):
+            return screensmod.asked_by(wf, step, outcome)
+        rtype, _, rid = str(run.get("record") or "").partition("/")
+        return screensmod.asked_by(wf, step, outcome, self.hub.screen_conditions(rtype, {"id": rid}))
 
     def screen_view(self, member: dict, run: dict, step, outcome: str = "") -> dict | None:
         """The record's screens as whoever ends the step this way sees them: ``tabs``, each a label and the fields ``member`` may fill
@@ -6160,8 +6219,11 @@ class Engine:
         seen = self.hub.redact(member, rec) or {}
         if not self.hub.may_read(member, rt.id) or (visibility.withheld(seen) or {}).get("whole"):
             return None
+        if shownmod.is_shown(run) and shownmod.run_refusal(self.hub, member, run):   # it is an edit of theirs: nothing while they may make none
+            return None
         tabs = [{"label": tab["label"], "fields": [
-            {**f, "value": schema.first(seen, f["path"])} for n in tab["fields"] if self._may_fill(member, rt, f := asked[n], rec)]} for tab in tabs]
+            {**f, "value": schema.first(seen, f["path"])} for n in tab["fields"]
+            if self._may_fill(member, rt, f := asked[n], rec)]} for tab in tabs]
         return {"tabs": tabs} if any(tab["fields"] for tab in tabs) else None
 
     def _may_fill(self, member: dict, rt, f: dict, rec: dict) -> bool:
@@ -6173,6 +6235,8 @@ class Engine:
         ``member`` sees it and is what its field takes, and every field the screen requires holds something afterwards. Refused, it
         raises in words that name the fields. None when no screen is asked."""
         from .hub import Invalid
+        if shownmod.is_shown(run) and (why := shownmod.run_refusal(self.hub, member, run)):
+            raise Invalid(f"this can't be filled in now: {why}")
         got = self.screen_asked(run, step, outcome)
         if got is None:
             if typed not in (None, {}):
@@ -6210,7 +6274,8 @@ class Engine:
         after = {k: v for k, v in schema.exact(rt, self._with_typed(rt, rec, typed)).items() if k != "meta"}
         changed = {k: after.get(k) for k in {rt.field(n)["path"].split(".", 1)[0] for n in typed} if after.get(k) != rec.get(k)}
         if changed:
-            self.hub.update_record(member, run["record"], changed, cause=cause, expected_version=version, _screen=(tuple(typed), run["id"]))
+            as_theirs = None if shownmod.is_shown(run) else (tuple(typed), run["id"])   # (a shown screen's is a plain edit)
+            self.hub.update_record(member, run["record"], changed, cause=cause, expected_version=version, _screen=as_theirs)
 
     def asks_first(self, member: dict, run: dict, step, outcome: str = "") -> bool:
         """Whether whoever ends ``step`` by ``outcome`` (else along its one way on) is asked for anything first: a
@@ -7413,13 +7478,13 @@ class Engine:
         way = self._ask_answer(member, item, run, hub.workflow(run["workflow_id"], run["version"])[0], step, values)
         values = self._outside_marked(member, item, run, step, values)
         typed, outcome = None, values.get("outcome") or ""
-        if screensmod.asked_by(hub.workflow(run["workflow_id"], run["version"])[0], step, outcome) and screensmod.ANSWER in values:
+        if screensmod.ANSWER in values and self._screens_of(run, step, outcome):
             typed = self._typed_on_screen(member, run, step, outcome, values[screensmod.ANSWER])   # (held since: the record may differ)
             values = {k: v for k, v in values.items() if k != screensmod.ANSWER}
         # the run's own item waits for its next step; a child is done
         walks = item["id"] == run.get("item")
         hub.db.items.set(item["id"], {"status": "waiting" if walks else "done", "claimed_by": member["id"],
-                                      "output": values, "updated_at": utcnow()})
+                                      "output": values, "updated_at": utcnow(), **({shownmod.KEPT: None} if shownmod.is_shown(run) else {})})
         entry = self._hist_update(item["id"], step.id, done_at=utcnow(), by=member["id"],
                                   outcome=values.get("outcome") or "done")
         if entry and item.get("parent_id"):  # a child closes back into the run's item: its history has the step
@@ -7637,8 +7702,10 @@ class Engine:
         kin = (rt.id, *rt.ancestors)
         state = rec.get((rt.lifecycle or {}).get("field") or "")
         if change == "transitioned" and rt.is_terminal(state):   # nothing is left to do about it: the work on it is finished
-            self.close_notices_about([f"{t}/{rec['id']}" for t in kin], actor, cause,
-                                     f"the {schema.mid_sentence(rt.label)} it is about is {schema.mid_sentence(rt.state_label(state))}")
+            why = f"the {schema.mid_sentence(rt.label)} it is about is {schema.mid_sentence(rt.state_label(state))}"
+            self.close_notices_about([f"{t}/{rec['id']}" for t in kin], actor, cause, why)
+            if state in (rt.lifecycle.get("locked") or ()) or state in (rt.lifecycle.get("gone") or ()):   # and nothing can be filled in
+                shownmod.finished(self, [f"{t}/{rec['id']}" for t in kin], actor, cause, why)
         if change in ("updated", "transitioned"):
             self.withdraw_unmet(rec, ref, actor, cause)
         events = {f"record.{change}:{t}" for t in kin}

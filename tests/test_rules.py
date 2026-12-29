@@ -3862,7 +3862,7 @@ def test_each_of_novas_own_workflows_has_a_page_that_every_notice_may_link_and_n
     from nova.web.server import App, Redirect
     app, rana = App(hub, dev=False), M(hub, "rana")
     assert set(hub.home_workflows()) == {"event-not-taken", "emergency-access", "account-notice", "approval-notice", "mention",
-                                         "follow-notice", "given-notice"}
+                                         "follow-notice", "given-notice", "show-screen"}
     with pytest.raises(Redirect) as to:   # a mention is a step of a comment's workflow: tests/test_live_web.py
         app.page_workflow({"me": rana, "query": {}, "path": "/workflows/mention"}, "mention")
     assert to.value.to == "/workflows/comment"

@@ -87,12 +87,13 @@ def _type() -> dict:
 def _workflow() -> dict:
     k = states.KEYS
     save = _table(k["save"], {"params": {"type": "object"}}, closed=True)
-    work = _table(k["work"], {"instructions": TEXT, "screen": {"type": "string"}, "fields": {"type": "array"}, "subtasks": {"type": "string"}, "save": save}, closed=True)
+    asked = {"anyOf": [{"type": "string"}, _list(_table({"when", "screen"}, {"when": {"type": "string"}, "screen": {"type": "string"}}, closed=True))]}
+    work = _table(k["work"], {"instructions": TEXT, "screen": asked, "fields": {"type": "array"}, "subtasks": {"type": "string"}, "save": save}, closed=True)
     auto = _table(k["automation"], {"params": {"type": "object"}}, closed=True)
     state = _table({"id", "label", "tone", "help", "work", "in_order", "terminal", "remark"}, {"work": _list(work), "id": {"type": "string"}, "in_order": {"type": "boolean"}, "terminal": {"type": "boolean"}},
                    closed=False)
     edge = _table(states.EDGE_KEYS | {"outcome", "remark"}, {"do": _list(auto), "gates": _list({"type": "object"}), "main": {"type": "boolean"},
-                                                               "screen": {"type": "string"}}, closed=False)
+                                                               "screen": asked}, closed=False)
     root = {"trigger": _table(k["trigger"], closed=True),
             "start": _table(k["start"], {"do": _list(auto)}, closed=True), "state": _list(state), "edge": _list(edge),
             "summary": TEXT, "id": {"type": "string"}, "title": {"type": "string"}, "input": {"type": "array"}}

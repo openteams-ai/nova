@@ -1752,6 +1752,30 @@ class RecordPages:
         rt = self.hub.type_for(self.hub.record_type(run["record"].split("/", 1)[0]), rec)
         return self._changed_values(rt, self._sent_on_screen(form), rec, [f["name"] for t in view["tabs"] for f in t["fields"]])
 
+    def _to_keep(self, me: dict, item: dict, form: dict) -> dict:
+        """What a shown screen's form holds that the record it was drawn from does not, entry for entry as it was sent, whether or not it
+        would be taken: a field left alone is not kept, so opened again it shows what the record holds then."""
+        view = self.hub.engine.screen_view(me, run := self.hub.engine.run(item["run_id"]), self.hub.engine.step_of(item)[2])
+        if view is None:
+            return {}
+        rec, sent = self.hub.read_record(me, run["record"], stored=True), self._sent_on_screen(form)
+        rt = self.hub.type_for(self.hub.record_type(run["record"].split("/", 1)[0]), rec)
+        drawn = str(form.get("_record_version") or "")
+        if drawn.isdigit() and drawn != str((rec.get("meta") or {}).get("versionId", "")):
+            row = self.hub.db.record_versions.get(f'{run["record"]}@{int(drawn)}')
+            rec = self.hub.redact(me, row["data"]) if row else rec
+        out = {}
+        for f in (f for tab in view["tabs"] for f in tab["fields"]):
+            key = f["path"].removesuffix(".*")
+            entries = {k: v for k, v in sent.items() if k == key or k.startswith(key + ".")}
+            try:
+                same = not self._changed_values(rt, sent, rec, [f["name"]])
+            except Invalid:   # not a value its field takes, yet: theirs to finish
+                same = False
+            if entries and not same:
+                out.update({self.ON_SCREEN + k: v for k, v in entries.items()})
+        return out
+
     def _changed_values(self, rt, form: dict, rec: dict, asked: list[str]) -> dict:
         """The fields of ``asked`` a form changed, by name."""
         changes = self._from_form(rt, form, partial=True, before=rec, only=asked)

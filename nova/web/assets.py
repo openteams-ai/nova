@@ -2520,7 +2520,7 @@ function editor(root, boot) {
   }
   const ACTION_NAMES = { "record.update": "Changes the record", "record.create": "Makes a record", "record.child": "Makes a record under it",
     "record.comment": "Writes a comment", "record.advance": "Moves a record on", "message.send": "Sends a message",
-    "notice.send": "Tells people", "workflow.start": "Starts a workflow", "context.set": "Keeps values", "booking.book": "Books a slot" };
+    "notice.send": "Tells people", "screen.show": "Shows a screen", "workflow.start": "Starts a workflow", "context.set": "Keeps values", "booking.book": "Books a slot" };
   const actionName = (id) => ACTION_NAMES[id] || human(String(id).split(".").pop());  // words, never the action's id
   const doKind = (a) => a.block ? ((cat.blocks || {})[a.block] || {}).title || "a block" : a.action ? actionName(a.action) : "automation";
   const inWords = (a) => wrapText("↳ enters here when " + said(a.when), SW - 22 - (mk("do", a) ? TAG_W : 0), S_FONT, 2);
@@ -2847,6 +2847,18 @@ function editor(root, boot) {
     if (known) Object.assign(attrs, { list: known.id, onfocus: () => known.replaceChildren(...o.offers().map(([v, t]) => el("option", { value: v }, t))) });
     const ctl = o.area ? el("textarea", Object.assign({ rows: o.rows || 3 }, attrs)) : el("input", Object.assign({ type: o.number ? "number" : "text" }, attrs));
     return el("label", { "data-k": k }, label, ctl, known, o.help ? el("small", {}, o.help) : null, o.says ? saysLine(obj, k) : null);
+  }
+  function screenAsked(o, help) {  // the record's screen a way out or a piece of work asks: a name, or a list of which the first whose condition holds is asked
+    const c = o.screen, now = (v) => { o.screen = v; changed(true); };
+    const button = (words, f, more) => el("button", Object.assign({ type: "button", class: "secondary", onclick: f }, more || {}), words);
+    if (!Array.isArray(c)) return el("div", {}, text("Screen of the record", o, "screen", { placeholder: "e.g. sign-off", help }),
+      el("p", {}, button("Choose it by a condition", () => now([{ when: "", screen: o.screen || "" }, { screen: o.screen || "" }]))));
+    return el("fieldset", { "data-k": "screen" }, el("legend", {}, "Screen of the record"),
+      el("small", {}, "The first whose condition holds of the record is asked; the last may go without one, as the otherwise."),
+      c.map((x, i) => el("div", {},
+        text("When", x, "when", { placeholder: "e.g. record.amount > 10000", says: true }), text("Screen", x, "screen", { placeholder: "e.g. sign-off" }),
+        button("Remove", () => now(c.length > 2 ? c.filter((y) => y !== x) : (c[1 - i] || {}).screen || undefined), { "aria-label": "Remove choice " + (i + 1) }))),
+      el("p", {}, button("+ Condition", () => { c.splice(Math.max(0, c.length - 1), 0, { when: "", screen: "" }); changed(true); })));
   }
   function saysLine(obj, k) {  // a condition, in words, under the box it is typed in
     const get = () => (obj[k] ? "Reads as: " + said(obj[k]) : "");
@@ -3365,8 +3377,7 @@ function editor(root, boot) {
         help: auto ? "the record leaves this way when it holds; the last way out may go without, as the otherwise"
           : "a condition on earlier work; without one it is always offered" }),
       text("Help", e, "help", { area: true, rows: 2, help: "shown beside the button" }),
-      auto ? null : text("Screen of the record", e, "screen", { placeholder: "e.g. sign-off",
-        help: "the name of a screen its record has: whoever takes this way fills it in" }),
+      auto ? null : screenAsked(e, "the name of a screen its record has: whoever takes this way fills it in"),
       el("p", {}, el("button", { type: "button", class: "secondary", onclick: () => addDo(e) }, "+ Automation on the way")),
       removeButton("Remove way out"));
   }
@@ -3426,8 +3437,7 @@ function editor(root, boot) {
       text("Only when", s, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
         help: type === "do" ? "it runs on this way only when this holds" : "a condition on earlier work or what the starter gave; otherwise this work is skipped" }));
     if (kind === "task" || kind === "gate") put(assigneeFields(s, kind, roles), dueFields(s, roles));
-    if (kind === "task" && type === "work") put(text("Screen of the record", s, "screen", { placeholder: "e.g. sign-off",
-      help: "the name of a screen its record has: whoever ends the work fills it in, whichever way it ends" }));
+    if (kind === "task" && type === "work") put(screenAsked(s, "the name of a screen its record has: whoever ends the work fills it in, whichever way it ends"));
     const blk = s.block && (cat.blocks || {})[s.block];
     if (kind !== "gate" && kind !== "wait" && blocksFor(kind).length) {
       put(el("label", {}, "Use a block",
@@ -3892,7 +3902,16 @@ function formModal() {
     if (stayed) { stayed = false; location.reload(); return true; }
     return false;
   }
-  function mayLeave() { return !dirty || confirm(DISCARD); }
+  function keep() {  // a screen that was asked for (data-keep) keeps what was typed as it closes: nothing to confirm, nothing lost
+    const f = dlg && dlg.querySelector("form[data-keep]");
+    if (!f) return false;
+    f.dispatchEvent(new Event("modal-submit"));
+    fetch(f.dataset.keep, { method: "POST", body: new URLSearchParams(new FormData(f)), credentials: "same-origin", keepalive: true, headers: { "X-Modal": "1" } })
+      .catch(() => {});
+    dirty = false;
+    return true;
+  }
+  function mayLeave() { return !dirty || keep() || confirm(DISCARD); }
   function tryClose() { if (mayLeave()) close(); }
   function frame(title) {
     putAwayIfClosed();
@@ -3938,6 +3957,7 @@ function formModal() {
     slotPickers(body);
     grids(body);
     body.querySelectorAll("[data-modal-close]").forEach((a) => a.addEventListener("click", (ev) => { ev.preventDefault(); close(); }));
+    body.querySelectorAll("[data-modal-keep]").forEach((b) => b.addEventListener("click", (ev) => { ev.preventDefault(); tryClose(); }));
     if (back) body.querySelectorAll("form[method=post]").forEach((f) => {  // opened from a board: back to it after
       if (!f.querySelector("input[name=_back]")) f.appendChild(el("input", { type: "hidden", name: "_back", value: back }));
     });
@@ -4014,7 +4034,12 @@ function formModal() {
     if (dlg && dlg.contains(a) && !mayLeave()) return;  // Back, from a form with something typed
     open(a.getAttribute("href"), a.textContent.trim());
   });
-  return { open, show, extract };
+  // what an automation showed whoever is looking (data-open-now, a line the server put at the top of the page) opens by itself
+  function openNow(root) {
+    const a = root.querySelector("main a[data-open-now]");
+    if (a && window.HTMLDialogElement && !(dlg && dlg.open)) open(a.getAttribute("href"), a.textContent.trim(), NovaPfx.here());
+  }
+  return { open, show, extract, openNow };
 }
 
 // A board whose cards move between columns. Each movable card says where it may go (data-moves: a column, and
@@ -4062,6 +4087,7 @@ function boards(modal) {
       now.scrollLeft = at;  // a wide board stays where it was scrolled to
     });
     typed();
+    modal.openNow(doc);
     return true;
   }
   const restOf = (col) => col.querySelector(":scope > .col-rest");  // "25 of 102 shown.", under a cut column's last card
@@ -4275,6 +4301,7 @@ function ranked(modal) {
     const typed = window.PH.keepTyped();
     mine.forEach((b, i) => b.replaceWith(document.adoptNode(fresh[i])));
     typed();
+    modal.openNow(doc);
     return true;
   }
   async function place(card, w, viaKeys) {
@@ -5001,6 +5028,7 @@ document.addEventListener("DOMContentLoaded", () => {
   modal = formModal();
   quickMoves(modal);
   recordMenu();
+  modal.openNow(document);
   wire(document);
   redrawOnSave();
   docFocus();

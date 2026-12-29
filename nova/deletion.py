@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import re
 
-from . import acting, hooks, reach as reachmod, schema, visibility
+from . import acting, hooks, reach as reachmod, schema, shown as shownmod, visibility
 from .db import utcnow
 from .people import is_member_type
 from .store import ASC, DESC
@@ -240,7 +240,9 @@ class DeletionMixin:
         held = self.holds_words(ref)
         if held:
             raise Invalid(held)
-        for run in self.db.runs.find({"record": ref, "status": "running"}, fields=["id", "title"]):
+        for run in self.db.runs.find({"record": ref, "status": "running"}, fields=["id", "title", "workflow_id", "version"]):
+            if shownmod.is_shown(run):   # a screen to fill in holds nothing up: it is not asked any more (``delete_record``)
+                continue
             item = self.db.items.find_one({"run_id": run["id"], "kind": {"$ne": "notice"},
                                            "status": {"$in": ["open", "claimed", "held", "waiting"]}})
             seen = item and visibility.may_see_item(self, member, {**item, "id": item.get("id") or item["_id"]},
@@ -293,6 +295,7 @@ class DeletionMixin:
             self.given.close(ref, member, ev, "the record was deleted")
             self._power_follows(member, rt, ref, (rt.state_of(rec), None), rec, ev)
             self.following.changed(member, ref, rec, cause=ev)
+            shownmod.finished(self.engine, [ref], member, ev, f"the {schema.mid_sentence(rt.label)} was deleted")
         self._restrictions_changed(rt)
         return self.redact(member, self.records.read(rtype, rid))
 

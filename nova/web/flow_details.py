@@ -318,8 +318,12 @@ class FlowDetails:
         return {"kind": "edge", "title": e["label"], "sub": e["id"], "chips": chips, "sections": sections,
                 "auto": auto, "n": len(e.get("do") or [])}
 
-    def _screen_said(self, ctx, name: str) -> str:
-        """A screen of the record, by its name there: its title and the fields it shows, as the workflow's own type has it."""
+    def _screen_said(self, ctx, name: str | list) -> str:
+        """A screen of the record, by its name there: its title and the fields it shows, as the workflow's own type has it. Of one chosen by
+        a condition, each with when it is."""
+        if isinstance(name, list):
+            said = [(f"{self._cond(ctx, c['when'], None)}: " if c.get("when") else "otherwise: ") + self._screen_said(ctx, c["screen"]) for c in name]
+            return "; ".join(x[:1].upper() + x[1:] for x in said)
         rt = self.hub.record_type(ctx.wf.record) if ctx.wf.record else None
         sc = self.hub.screen_for(rt, name) if rt is not None else None
         if sc is None:
@@ -513,6 +517,11 @@ class FlowDetails:
             who = _list([ctx.recipient(t) for t in to]) if isinstance(to, list) else ctx.recipient(to)
             text = str(p.get("text") or "")
             return f"Tells {who} in the app" + (f": “{ctx.say(text)}”" if text else "") + f"{each}{keep}."
+        if act == "screen.show":
+            to, screen = p.get("to"), self._screen_said(ctx, str(p.get("screen") or ""))
+            return (f"Shows {screen[:1].lower()}{screen[1:]}" + (f", of {ctx.ref_words(p['ref'])}" if p.get("ref") else "")
+                    + ", to whoever set it off if they are there, else " + (f"to {ctx.recipient(to)}" if to else "to whoever has the record")
+                    + f"{each}{keep}.")
         if act == "context.set":
             return f"Keeps {_list([self.human(k) for k in p])} for the steps after it."
         if act == "booking.book":

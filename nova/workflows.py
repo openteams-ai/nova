@@ -486,7 +486,7 @@ class Step:
     warn: str | None = None
     # the screen of its record that whoever ends the work fills in, whichever way it ends (its name on the record: ``Hub.screen_for``);
     # a way out may give one of its own (``screen`` on the edge)
-    screen: str | None = None
+    screen: str | list | None = None   # (or a list of {"when", "screen"}: ``states.screen_name``)
     # who takes the step's work is not written on it: it is the groups that take the exits out of its state, which the
     # organization's ``access`` lists and a person may change. A step read by a hub is given that hub's way of finding
     # them (``Hub.work_takers``), a step read from files the pack's (``Pack.step_takers``); read alone, it has none.

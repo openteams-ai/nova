@@ -39,6 +39,7 @@ from . import schema
 from . import pictures
 from . import ranks
 from .natural import natural_key
+from . import shown as shownmod
 from . import visibility
 from . import reach as reachmod
 from . import connectors
@@ -11658,7 +11659,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               f"package's own workflow while it is {schema.mid_sentence(pkg.rt.state_label(pkg.state))}, not by hand")
         if before is not None and now and now.governs and (was is None or was.ref != now.ref):
             ref = f"{rt.id}/{before['id']}"
-            run = self.db.runs.find_one({"record": ref, "status": "running"}, fields=["id", "title"])
+            run = next((r for r in self.db.runs.find({"record": ref, "status": "running"}, fields=["id", "title", "workflow_id", "version"])
+                        if not shownmod.is_shown(r)), None)
             if run:
                 raise Invalid(f"{self.title(before)} is still in the work “{run['title']}” (run {run['id']}): it joins "
                               f"{self._package_name(now)} when that is done")
@@ -11700,9 +11702,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             contents = self.package_contents(ref)
             waits = []
             for run in (self.db.runs.find({"record": {"$in": contents}, "status": "running"},
-                                          fields=["id", "title", "record", "workflow_id"]) if contents else []):
+                                          fields=["id", "title", "record", "workflow_id", "version"]) if contents else []):
                 crt = self.record_type_for_reading(run["record"].split("/", 1)[0])
-                if crt is not None and run["workflow_id"] in self.own_workflows(crt):
+                if shownmod.is_shown(run) or crt is not None and run["workflow_id"] in self.own_workflows(crt):
                     continue
                 waits.append(f"{self.title(self.records.read(*run['record'].split('/', 1))) or run['record']} is still in the "
                              f"work “{run['title']}” (run {run['id']})")
@@ -12194,8 +12196,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     @staticmethod
     def home_workflows() -> dict[str, str]:
         """The hub's own workflows, id to source: the homes of its notices (an event no workflow took, an emergency access,
-        a member's account, a change waiting for approval, a mention, a record someone follows). Written by the hub
-        (``workflows.acts_only_source``) and read at version 0: never stored among the versions, proposed or edited."""
+        a member's account, a change waiting for approval, a mention, a record someone follows), and of a screen an automation
+        shows (``nova/shown.py``). Written by the hub (``workflows.acts_only_source``) and read at version 0: never stored among the versions, proposed or edited."""
         from .credentials import ACCOUNT_SOURCE, ACCOUNT_WORKFLOW
         from .engine import UNHANDLED_SOURCE, UNHANDLED_WORKFLOW
         from .following import FOLLOW_SOURCE, FOLLOW_WORKFLOW
@@ -12204,7 +12206,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         from .restrictions import OVERRIDE_SOURCE, OVERRIDE_WORKFLOW
         return {UNHANDLED_WORKFLOW: UNHANDLED_SOURCE, OVERRIDE_WORKFLOW: OVERRIDE_SOURCE, ACCOUNT_WORKFLOW: ACCOUNT_SOURCE,
                 APPROVAL_WORKFLOW: APPROVAL_SOURCE, MENTION_WORKFLOW: MENTION_SOURCE, FOLLOW_WORKFLOW: FOLLOW_SOURCE,
-                GIVEN_WORKFLOW: GIVEN_SOURCE}
+                GIVEN_WORKFLOW: GIVEN_SOURCE, shownmod.SCREEN_WORKFLOW: shownmod.SCREEN_SOURCE}
 
     def _own_id_problems(self, wid: str) -> list[str]:
         """Why a workflow may not be proposed under ``wid``: Nova's own workflow of that id has a page, and it would become
@@ -12218,7 +12220,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if version == 0:
             homes = self.home_workflows()
             if wid in homes:
-                return wfmod.parse(homes[wid]), {
+                return shownmod.workflow() if wid == shownmod.SCREEN_WORKFLOW else wfmod.parse(homes[wid]), {
                     "workflow_id": wid, "version": 0, "status": "active", "source": homes[wid], "author": "hub",
                     "note": "", "module": "", "approved_by": None, "approved_at": None}
         if version is None:

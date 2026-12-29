@@ -101,6 +101,8 @@ from __future__ import annotations
 import json
 import re
 
+from . import expr
+
 ARRIVE = "{edge}--to"           # the step that moves the record along an edge (an id no author writes: ``--``)
 ROUTE = "{state}--route"        # the step that decides, once, which edge an automated state's record leaves by
 FAILED = "{step}--failed"       # the step that moves the record where an automation's on_fail says, if it fails
@@ -226,6 +228,7 @@ KEYS = {
                    "after", "to", "on_fail", "unread", "run_anyway", "refuses"},
     "save": {"id", "title", "action", "params", "on_fail", "unread"},
 }
+SCREEN_NAME = re.compile(r"[a-z][a-z0-9-]*")
 
 
 EDGE_KEYS = {"id", "label", "from", "to", "when", "gates", "do", "help", "main", "screen"}
@@ -681,15 +684,36 @@ def _saved(w: dict, where: str, outs: list, in_turn: bool, known, problems: list
     return a
 
 
-def screen_name(said: dict, where: str, problems: list[str]) -> str | None:
-    """The ``screen`` a way out or a piece of work gives, by its name on the record. Which screen that is, and whether every type the
-    workflow can be on has one, is the hub's to say (``CatalogMixin.flow_screen_problems``)."""
-    if said.get("screen") in (None, ""):
+def screen_name(said: dict, where: str, problems: list[str]) -> str | list[dict] | None:
+    """The ``screen`` a way out or a piece of work gives, by its name on the record: one name, or a list of ``{"when", "screen"}`` of
+    which the first whose condition holds is asked, the last may go without one, as the otherwise. Which screen that is, and whether
+    every type the workflow can be on has one, is the hub's to say (``CatalogMixin.flow_screen_problems``)."""
+    got = said.get("screen")
+    if got in (None, ""):
         return None
-    if isinstance(said["screen"], str) and re.fullmatch(r"[a-z][a-z0-9-]*", said["screen"]):
-        return said["screen"]
-    problems.append(f"{where}: screen is the name its record has a screen under (lower case letters, digits and -)")
-    return None
+    if isinstance(got, str) and SCREEN_NAME.fullmatch(got):
+        return got
+    if not isinstance(got, list):
+        problems.append(f"{where}: screen is the name its record has a screen under (lower case letters, digits and -), or a list of "
+                        f"{{\"when\", \"screen\"}}, of which the first that holds is asked")
+        return None
+    out = []
+    for i, c in enumerate(got):
+        at = f"{where}: screen {i + 1}"
+        if not isinstance(c, dict) or set(c) - {"when", "screen"} or not isinstance(c.get("screen"), str) or not SCREEN_NAME.fullmatch(c["screen"]):
+            problems.append(f"{at}: a choice takes screen (the name its record has it under) and when (the condition it is asked on)")
+            continue
+        if not c.get("when") and i < len(got) - 1:
+            problems.append(f"{at}: only the last may go without a when, as the otherwise: those after it would never be asked")
+        elif c.get("when"):
+            try:
+                expr.check(c["when"])
+                if other := sorted({p for p in expr.paths(c["when"]) if not p.startswith("record.") and p != "run.today"}):
+                    problems.append(f"{at}: when reads the record as it is before the move (record.<field>) and run.today, not {', '.join(other)}")
+            except (expr.ExprError, TypeError) as exc:
+                problems.append(f"{at}: when: {exc}")
+        out.append({k: c[k] for k in ("when", "screen") if c.get(k)})
+    return out or None
 
 
 def _no_one_fills(edge: dict, works: list[dict], outs: list[dict], automated: bool) -> str | None:
@@ -787,7 +811,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         edges.append({"id": eid, "label": str(e.get("label") or eid.replace("-", " ").capitalize()),
                       "from": frm, "to": to, "when": e.get("when") or None, "help": str(e.get("help") or ""),
                       **({"main": True} if main is True else {}),
-                      **({"screen": e["screen"]} if screen_name(e, where, problems) else {}),
+                      **({"screen": asked} if (asked := screen_name(e, where, problems)) else {}),
                       "do": _automations(e, where, problems), **({"gates": asks} if asks and not wrong else {})})
         placed(problems, since, "edge", edge_at[i])
     if start.get("to") is not None and start["to"] not in known:

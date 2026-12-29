@@ -19,6 +19,7 @@ import json
 import re
 import textwrap
 import threading
+import time
 import urllib.parse
 from collections import Counter
 from datetime import date, datetime, timedelta
@@ -26,6 +27,7 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
+from .. import acting
 from .. import clock
 from ..agent_workers import APART
 from .. import config_ops
@@ -48,6 +50,7 @@ from .. import module_package
 from .. import pack as packmod
 from .. import reach as reachmod
 from .. import schema
+from .. import shown as shownmod
 from .. import visibility
 from .. import web_access
 from ..track import SIGNED_IN_THROUGH
@@ -202,6 +205,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         # processes to read, and in memory here to compare against (a hub with no state folder has no self-check)
         self.selfcheck_token = tapas.make_selfcheck_token(hub.state_dir) if self.tapas and hub.state_dir else ""
         self._local = threading.local()  # per request (one thread each): who is reading
+        self._opens: dict[str, tuple[str, float]] = {}  # who a screen is to open for: the work it is, and when it was shown (``_opens_now``)
         self._sets, self._sets_lock = {}, threading.Lock()  # changes to several definitions, worked out (``_worked_out``)
         # who and what the work is about, from the pack: clients and matters in a firm;
         # customers and products in a factory. Each has its pages under its own path; the first is the main one. An
@@ -288,7 +292,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         R("GET", r"/items/(?P<iid>[\w-]+)/decide", self.page_decide)
         R("GET", r"/items/(?P<iid>[\w-]+)/answer", self.page_answer)
         R("GET", r"/items/(?P<iid>[\w-]+)/ask-again", self.page_ask_again)
-        R("POST", r"/items/(?P<iid>[\w-]+)/(?P<verb>claim|complete|decide|release|ask-again|ack|take-over)", self.post_item)
+        R("POST", r"/items/(?P<iid>[\w-]+)/(?P<verb>claim|complete|decide|release|ask-again|ack|take-over|keep)", self.post_item)
         R("POST", r"/notices/ack", self.post_notices_ack)
         if self.subjects:  # an empty alternation would match "/": a subject's pages are routed only where there are some
             sp = "(?P<sp>" + "|".join(re.escape(sd["path"]) for sd in self.subjects) + ")"
@@ -509,7 +513,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                             "relation": "web_agent", "what": f"{method} {path}"})
                         raise Denied(web_access.barred_words(req["me"], "write over the API",
                                                              self.hub.answer_only_why(req["me"])))
-                result = fn(req, **match.groupdict())
+                with self._there(req, method, is_api):
+                    result = fn(req, **match.groupdict())
                 if isinstance(result, Download):  # a file, as it is
                     return 200, result[0], result[1]
                 if is_api:
@@ -563,6 +568,36 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         return code, {"Content-Type": "text/html; charset=utf-8"}, self.problem_page(
             req, "We could not find that page" if code == 404 else "That did not work", said,
             "Search for what you were after, or go back to your work.", search=code == 404).encode()
+
+    @contextlib.contextmanager
+    def _there(self, req, method: str, is_api: bool):
+        """While what someone did on a page is carried out: a screen an automation shows because of it opens on the page they are
+        sent to (``_opens_now``). A call of the API, or a model acting for someone, is nobody looking at a page."""
+        me = req.get("me")
+        if is_api or method != "POST" or not me or me.get("kind") != "person" or acting.is_model(me):
+            yield
+            return
+        with self.hub.engine.someone_there(me) as opens:
+            try:
+                yield
+            finally:
+                if opens:   # one act opens one: the others wait in Your work
+                    self._opens[me["id"]] = (opens[0], time.monotonic())
+
+    OPENS_FOR = 60   # seconds a screen shown because of what someone did waits for the page they are sent to
+
+    def _opens_now(self, me: dict) -> str:
+        """The screen an automation has just shown because of what ``me`` did, as a line at the top of the page that opens it: the
+        page's script opens it at once (``data-open-now``). "" when there is none, once it was opened, and after a minute."""
+        iid, at = self._opens.get(me["id"]) or (None, 0)
+        if iid is None:
+            return ""
+        item = self.hub.db.items.get(iid) if time.monotonic() - at <= self.OPENS_FOR else None
+        if not item or item["status"] not in ("open", "claimed") or item.get("assignee") != me["id"]:
+            self._opens.pop(me["id"], None)
+            return ""
+        return (f'<p class="flash open-now" role="status"><a href="/items/{e(iid)}/answer" data-modal data-open-now>{e(item["title"])}</a>'
+                f' <span class="muted">It is in Your work until you have.</span></p>')
 
     SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 
@@ -1184,7 +1219,7 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         foot = f'<p class="legal main-legal">{legal}</p>' if legal else ""
         boot = "<script>" + COLS_BOOT.replace("@HASNAV@", "true" if subnav else "false") + "</script>"
         return (f'{head}{top}{boot}<div class="{shell}">{side}{subnav}{grips}{tabs}'
-                f'<main id="main" tabindex="-1"{" class=bleed" if bleed else " class=record" if frame else ""}>{page}{foot}</main></div></body></html>')
+                f'<main id="main" tabindex="-1"{" class=bleed" if bleed else " class=record" if frame else ""}>{self._opens_now(me)}{page}{foot}</main></div></body></html>')
 
     def _settings(self, me) -> list[tuple[str, list[tuple[str, str, str, str]]]]:
         """The organization's settings, grouped: how it works (set up) and what it did (audit), each link with what it holds
@@ -3846,6 +3881,8 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
         outcome = kept.get("outcome") or req["query"].get("outcome", "")
         back = self.safe_back(kept.get("_back") or req["query"].get("_back"))
         run = eng.run(item["run_id"])
+        if shownmod.is_shown(run):
+            return self._page_shown(req, item, run, kept, error, back)
         wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
         step = wf.step(item["step_id"])
         if item["kind"] != "task":
@@ -5741,6 +5778,36 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                 f'required></textarea></label>{self._sign_prompt(me)}'
                 f'<button class="danger">{e(label)}</button></form>')
 
+    def _page_shown(self, req, item: dict, run: dict, kept: dict, error, back: str | None):
+        """A screen an automation showed (``nova/shown.py``), as the dialog of whoever is to fill it in: what it is for, the record, the
+        screen with what they had typed when they closed it, and Save. Closed, it keeps what is typed: the page's script sends it as
+        it closes (``data-keep``), and without the script "Keep for later" does."""
+        me, eng, iid = req["me"], self.hub.engine, item["id"]
+        if (self._opens.get(me["id"]) or ("",))[0] == iid:   # it opens once by itself
+            del self._opens[me["id"]]
+        ok, why = eng.eligibility(me, item)
+        if not ok:
+            raise Denied(self.holder_refusal(me, item, why))
+        if item.get("status") not in ("open", "claimed"):
+            raise Invalid("this step has already been done")
+        if why := shownmod.run_refusal(self.hub, me, run):
+            raise Invalid(f"This can't be filled in now: {why}.")
+        step = eng.step_of(item)[2]
+        screen = self._work_screen(me, run, step, "", kept or shownmod.kept(self.hub, me, iid), error)
+        err = (f'<div class="flash error" role="alert">{self.refusal_html(error, "That did not go through: ")}'
+               '<p>Nothing was saved. What you typed is kept below.</p></div>') if error is not None else ""
+        say = str(shownmod.said(run).get("say") or "")
+        cancel = back or self.record_href(run["record"])
+        body = (f'<div data-modal-body>{err}<p><a href="{e(self.record_href(run["record"]))}">{e(self.hub.run_title(me, run))}</a></p>'
+                + (f'<p class="step-say">{e(say)}</p>' if say else "") +
+                f'<form method="post" action="/items/{e(iid)}/complete" class="card stack" data-keep="/items/{e(iid)}/keep">'
+                + (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "") +
+                f'<input type="hidden" name="_dialog" value="1">{screen}'
+                f'<div class="filters"><button class="primary">Save</button>'
+                f'<button class="secondary" formaction="/items/{e(iid)}/keep" formnovalidate data-modal-keep>Keep for later</button></div>'
+                f'<p class="muted small">Until you save it, it stays in Your work, with what you typed.</p></form></div>')
+        return self.layout(req, item["title"], body, crumbs=[(cancel, self.hub.run_title(me, run)), (None, item["title"])])
+
     def _already_done(self, req, iid: str, back: str | None) -> Rendered | None:
         """The page for a move on work that was finished already (a second click, two people or two tabs at once):
         what it was, who finished it and when, and the way back to its record. None while the work is still open."""
@@ -5796,6 +5863,9 @@ class App(PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, D
                 raise Rendered(403 if isinstance(exc, Denied) else 422,
                                self.page_hand_on(req, iid, verb, kept={"note": f.get("note", ""), "_back": back}, error=exc)) from None
             raise Redirect(back or f"/items/{taken['id']}")
+        if verb == "keep":   # a screen that was asked for, closed: what was typed stays with it, for them alone
+            shownmod.keep(self.hub, me, iid, self._to_keep(me, item, f))
+            raise Redirect(back or "/")
         if verb == "ack":
             eng.acknowledge(me, iid)
             raise Redirect("/")

@@ -67,7 +67,7 @@ def hub(tmp_path_factory, monkeypatch):
 def to_checking(hub, rtype="Job", **data):
     ref = a_job(hub, **data)
     if rtype != "Job":
-        same = {k: stored(hub, ref)[k] for k in ("holder", "what", "stage")}
+        same = {k: stored(hub, ref)[k] for k in ("holder", "what", "stage")} | data
         ref = f"{rtype}/{hub.create_record(M(hub, 'mel'), rtype, same)['id']}"
     do(hub, "bo", ref)
     assert stored(hub, ref)["stage"] == "checking"

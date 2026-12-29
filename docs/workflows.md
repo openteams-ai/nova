@@ -1661,6 +1661,46 @@ workflow's notice may disclose a field to whoever it tells, as `message.send` do
 `text` is the notice's title (200 characters at most). `link` is the record the notice opens, and `about` a record:
 the notice closes once the work on it is finished (it reaches a state marked `terminal`). It writes none of the record's fields.
 
+#### screen.show: ask someone to fill in a screen
+
+`screen.show` asks for one of the record's screens after something happened (docs/overlays.md, "Screens"): what was learned, once a job is finished.
+
+```json
+{
+  "edge": [
+    {
+      "id": "finish",
+      "do": [
+        {
+          "id": "ask-lessons",
+          "action": "screen.show",
+          "when": "record.hours > 8",
+          "params": {
+            "screen": "lessons",
+            "to": "{{record.keeper}}",
+            "say": "For the next one."
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+- **It opens at once for the person whose act set it off,** once the record has moved, when they did it on a page of Nova's. When one act sets
+  off several, the first opens and the others wait in Your work.
+- **With nobody there** (a schedule, an agent, a call of the API, someone else's act), it is one piece of work of one named person, in
+  Your work, and opens from there. That is `to` (a member's id or a field that names one), else who has the record, else whoever set it
+  off, else someone of the organization's escalation group: the first of them who may fill it in. With none, whoever looks after late work gets a
+  notice that says so.
+- **It holds nothing up.** The record goes on, and can be deleted or join a package while it is open. When the record must wait for the answer, use a state's work with
+  a `screen` instead. Closing it loses nothing: it stays in their work, with what they typed, until it is saved, or until the
+  record is finished and closed to editing.
+- **It is an edit of theirs.** Whoever fills it in needs the right to edit the record, and what they type is their own change of it. A field only a move gives (`"by": "move"`) isn't on it, and
+  a record that is locked where it stands isn't changed. A way out that leads to a locked state is refused with one: ask the screen on the way out itself.
+- `ref` names another record than the run's. For the run's own, a screen that one of its record types lacks is refused when the workflow is
+  approved.
+
 #### agent_edit: an agent edits the record's file
 
 `agent_edit` gives an agent the edit of the run's record's Word document when the edge is taken, as tracked changes in
@@ -2420,6 +2460,15 @@ in, in the same dialog, and what they type goes into the record itself:
 - **By name.** Each record type the workflow can be on opens its own screen of that name, so one workflow asks a tool loan and a tool
   repair different things. A type that has no screen of that name is refused when the workflow is approved, with the type said, and
   so is a later change of a type or a screen that would leave one out.
+- **Chosen by a condition.** In place of one name, `screen` may be a list, of which the first whose `when` holds is asked; the last may
+  go without a `when`, as the otherwise. Over 10,000 this way out asks more:
+
+  ```json
+  "screen": [{"when": "record.amount > 10000", "screen": "large-purchase"}, {"screen": "purchase"}]
+  ```
+
+  A `when` reads the record as it is before the move (`record.<field>`) and `run.today`. What the move needs must be on each screen
+  it may choose.
 - **What it writes** is the person's own change of the record, in the same step as the move: refused, nothing is written and the work
   stays open. It may be written in a state in which the record is otherwise closed to editing, and to a field that only a move gives
   (`"by": "move"`), for the fields of that screen and no others. Before the way out's conditions, gates and automations read the

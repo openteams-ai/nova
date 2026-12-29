@@ -23,6 +23,7 @@ whatever reads a move's ``asks`` (its dialog, the API, a tool, the checks) needs
 
 from __future__ import annotations
 
+import itertools
 import re
 from dataclasses import replace
 
@@ -132,21 +133,38 @@ def left_out(rt, t: dict, shown) -> list[str]:
     return [n for n in fill if n not in shown and not rt.field(n)["required"] and schema.written_by(rt, rt.field(n)) != "workflow"]
 
 
-def named_by(t: dict) -> list[str]:
+def chosen(said, holds=None) -> list[str]:
+    """The names one ``screen`` says: its name, or, of a list of ``{"when", "screen"}``, the first whose condition holds (``holds``: a
+    condition to whether it does), none when none does. Without ``holds``, every one it may be."""
+    if not isinstance(said, list):
+        return [said] if said else []
+    if holds is None:
+        return list(dict.fromkeys(c["screen"] for c in said))
+    return next(([c["screen"]] for c in said if not c.get("when") or holds(c["when"])), [])
+
+
+def named_by(t: dict, holds=None) -> list[str]:
     """The names of the screens a move asks: its way out's (``on_ways``: the work's, then the way's), then its own."""
-    return list(dict.fromkeys([*(t.get("screens") or ()), *([t["screen"]] if t.get("screen") else [])]))
+    return list(dict.fromkeys(n for said in [*(t.get("screens") or ()), t.get("screen")] for n in chosen(said, holds)))
 
 
-def asked_by(wf, step, outcome: str = "") -> list[str]:
+def asked_by(wf, step, outcome: str = "", holds=None) -> list[str]:
     """The names of the record's screens that whoever ends ``step`` this way fills in: the work's own, then the way out's (the edge
     ``outcome`` names, or the one way out of its state)."""
     outs = [e for e in (wf.shape or {}).get("edges") or [] if step.at_state and e["from"] == step.at_state]
     way = next((e for e in outs if e["id"] == outcome), None) if step.outcomes else outs[0] if len(outs) == 1 else None
-    return list(dict.fromkeys(n for n in (step.screen, (way or {}).get("screen")) if n))
+    return list(dict.fromkeys(n for said in (step.screen, (way or {}).get("screen")) for n in chosen(said, holds)))
 
 
-def flow_names(wf) -> list[tuple[str, dict, list[str]]]:
-    """Where a workflow asks for screens: ``(where, in words, the way out, the names asked on it)``, for each way out that asks any."""
+def in_turn(asks: list) -> list[list[str]]:
+    """Each list of names that may be asked together where ``asks`` are said (``flow_names``): one of every ``screen``'s choices, and
+    none of one whose last choice has a condition too."""
+    ways = [[[c["screen"]] for c in said] + ([[]] if said[-1].get("when") else []) if isinstance(said, list) else [[said]] for said in asks]
+    return [list(dict.fromkeys(n for names in way for n in names)) for way in itertools.product(*ways)]
+
+
+def flow_names(wf) -> list[tuple[str, dict, list]]:
+    """Where a workflow asks for screens: ``(where, in words, the way out, what each says)``, for each way out that asks any."""
     works: dict[str, list] = {}
     for s in wf.steps:
         if s.at_state and s.screen:
@@ -154,9 +172,9 @@ def flow_names(wf) -> list[tuple[str, dict, list[str]]]:
     out = []
     for e in (wf.shape or {}).get("edges") or []:
         here = works.get(e["from"], [])
-        names = [s.screen for s in here] + ([e["screen"]] if e.get("screen") else [])
-        if names:
-            out.append((" and ".join([f"step {s.id}" for s in here] + ([f"edge {e['id']}"] if e.get("screen") else [])), e, list(dict.fromkeys(names))))
+        asks = [s.screen for s in here] + ([e["screen"]] if e.get("screen") else [])
+        if asks:
+            out.append((" and ".join([f"step {s.id}" for s in here] + ([f"edge {e['id']}"] if e.get("screen") else [])), e, asks))
     return out
 
 
@@ -178,13 +196,14 @@ def on_ways(moves: list[dict], wf) -> list[dict]:
     return moves
 
 
-def row_asked(rt, t: dict, screens: dict) -> dict:
+def row_asked(rt, t: dict, screens: dict, holds=None) -> dict:
     """The move ``t`` of the type ``rt`` asking what its screens show: ``asks`` begins with their fields, those a person gives on a
     form, ``tabs`` says where each is, and ``fill`` keeps only what no screen asks. ``screens``: name to screen (or None, when the
-    record has none of that name: then it asks nothing). ``said`` is the row as it was, so one made before for another record's screens
+    record has none of that name: then it asks nothing). ``holds``: whether a condition holds of the record, for a screen chosen by
+    one (without it, every screen it may be). ``said`` is the row as it was, so one made before for another record's screens
     is made anew."""
     t = {**t, **t["said"]} if t.get("said") else t
-    found = [sc for n in named_by(t) if (sc := screens.get(n)) is not None]
+    found = [sc for n in named_by(t, holds) if (sc := screens.get(n)) is not None]
     if not found:
         return t
     may = {f["name"] for f in schema.form_fields(rt, moves=True)} | set(t["asks"])

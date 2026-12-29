@@ -25,6 +25,7 @@ from . import definitions, drawings, gates, hooks, ids, remarks
 from . import defaults, expr, places, schema
 from . import reach as reachmod
 from . import screens as screensmod
+from . import shown as shownmod
 from . import type_changes
 from . import views as viewmod
 from . import views_history, views_query, web_access
@@ -638,7 +639,8 @@ class CatalogMixin:
         cached by workflow). A record that has a run of its workflow under way has the moves of the version that run
         started on, not the one in force now (``_on_run_version``): it finishes as it began. A record that follows the
         workflow its type names, or no record, gives ``rt`` itself."""
-        return self._on_run_version(self._as_followed(rt, rec), rec)
+        rt = self._on_run_version(self._as_followed(rt, rec), rec)
+        return self._asking(rt, rec) if rec and self._asks_by_condition(rt) else rt
 
     def _as_followed(self, rt, rec: dict | None):
         """``rt`` with the workflow ``rec`` follows in place of the one it names; ``rt`` where that is the same."""
@@ -800,20 +802,40 @@ class CatalogMixin:
 
     def _asking(self, rt, rec: dict | None = None):
         """The type with each of its moves asking what the screens it names show (``screens.row_asked``), as those screens are now: a
-        shared one that changes is asked as changed from then on. ``rec``: the record whose screens they are, when there is one."""
+        shared one that changes is asked as changed from then on. ``rec``: the record whose screens they are, when there is one: of
+        screens chosen by a condition, the one that holds for it as it is kept (without it, all it may be)."""
         rows = (rt.lifecycle or {}).get("transition") or ()
         names = list(dict.fromkeys(n for t in rows for n in screensmod.named_by(t)))
         if not names:
             return rt
+        holds = self.screen_conditions(rt.id, rec) if rec and self._asks_by_condition(rt) else None
         got = {n: self.screen_for(rt, n, rec) for n in names}
+        key = ("type asking", id(rt), tuple((n, sc.id, self._sha(sc.source)) if (sc := got[n]) else (n,) for n in names),
+               tuple(tuple(screensmod.named_by(t, holds)) for t in rows) if holds else None)
 
         def work():  # the type it was made from is kept beside it: its id is never another's
             made = copy.copy(rt)
             made.bare_lifecycle = rt.bare_lifecycle or rt.lifecycle
-            made.lifecycle = {**rt.lifecycle, "transition": [screensmod.row_asked(rt, t, got) for t in rows]}
+            made.lifecycle = {**rt.lifecycle, "transition": [screensmod.row_asked(rt, t, got, holds) for t in rows]}
             return rt, made
-        return self._worked_out(("type asking", id(rt), tuple((n, sc.id, self._sha(sc.source)) if (sc := got[n]) else (n,)
-                                                              for n in names)), work)[1]
+        return self._worked_out(key, work)[1]
+
+    @staticmethod
+    def _asks_by_condition(rt) -> bool:
+        return any(isinstance(said, list) for t in (rt.lifecycle or {}).get("transition") or () for said in t.get("screens") or ())
+
+    def screen_conditions(self, rtype: str, rec: dict):
+        """Whether a condition a screen is chosen by holds, as a function of it: asked of the record as it is kept, whatever its reader
+        may see of it, so the page and the check choose the same. One that cannot be worked out does not hold."""
+        kept = self.records.read(rtype, str(rec.get("id") or "")) if rec.get("id") else None
+        ctx = self.engine.where_context({"resourceType": rtype, **(kept or rec)})
+
+        def holds(cond: str) -> bool:
+            try:
+                return expr.holds(cond, ctx)
+            except expr.ExprError:
+                return False
+        return holds
 
     def _with_workflow_moves(self, rt, row: dict | None, wf=None):
         """A type whose workflow is written as states and edges (``nova/states.py``) moves as that workflow
@@ -2003,38 +2025,47 @@ class CatalogMixin:
     def flow_screen_problems(self, wf) -> list[str]:
         """Why the screens a workflow asks on its ways out and of its work (``screen``) cannot be: for every type it can be on, the
         record has a screen of that name, which shows something a person gives and whatever the type says the move needs; a field is
-        asked once, on the screen or by the work itself; and no move from any state goes round it."""
-        out: list[str] = []
+        asked once, on the screen or by the work itself; and no move from any state goes round it. Nor may those its automations
+        show (``shown.step_problems``)."""
+        out = shownmod.step_problems(self, wf)
         asked = screensmod.flow_names(wf)
         if not asked:
             return out
         if not wf.record:
-            return ["screen: the workflow is about no record, so there is no screen of one to fill in"]
+            return [*out, "screen: the workflow is about no record, so there is no screen of one to fill in"]
         for rt in self.types_walked(wf):
             base = copy.copy(rt)
             base.lifecycle = rt.bare_lifecycle or rt.lifecycle
             base.workflow = {**(rt.workflow or {"when": None}), "id": wf.id}
             on = self._with_workflow_moves(base, None, wf) if base.lifecycle else base
-            for where, e, names in asked:
+            for where, e, asks in asked:
+                names = list(dict.fromkeys(n for said in asks for n in screensmod.chosen(said)))
                 got = {n: self.screen_for(rt, n) for n in names}
+                out += [f"{where}: screen: when reads {p}, and {rt.label} has no such field" for said in asks if isinstance(said, list)
+                        for c in said if c.get("when") for p in expr.paths(c["when"])
+                        if p.startswith("record.") and p.split(".")[1] not in {"id", "meta", *(f["path"].split(".")[0] for f in rt.fields)}]
                 out += [f"{where}: screen: {rt.label} has no screen {n!r}" + (f" (it has {', '.join(rt.screen_names)})" if rt.screen_names else "")
                         for n, sc in got.items() if sc is None]
                 if not all(got.values()):
                     continue
-                shown = screensmod.row_asked(rt, schema.move_row([], "", by="workflow", label="", screens=names), got)["asks"]
-                if not shown:
+                every = screensmod.row_asked(rt, schema.move_row([], "", by="workflow", label="", screens=names), got)["asks"]
+                if not every:
                     out.append(f"{where}: screen: nothing on it is a person's to fill in on {rt.label}")
                 for t in (on.lifecycle or {}).get("transition", []):
                     if t.get("edge") == e["id"] or t.get("screens") and e["from"] in t["from"] and t["to"] == e["to"]:
-                        if gone := screensmod.left_out(rt, t, shown):
-                            out.append(f"{where}: screen: {rt.label} needs {', '.join(gone)} to move to {t['to']!r}: the screen shows "
-                                       f"{'it' if len(gone) == 1 else 'them'}, or the type's own move asks {'it' if len(gone) == 1 else 'them'}")
+                        for turn in screensmod.in_turn(asks):   # (each screen a condition may choose asks what the move needs)
+                            on_it = every if turn == names else screensmod.row_asked(
+                                rt, schema.move_row([], "", by="workflow", label="", screens=turn), got)["asks"]
+                            if gone := screensmod.left_out(rt, t, on_it):
+                                which = f"the {' and '.join(turn)} screen" if len(names) > len(turn) and turn else "the screen"
+                                out.append(f"{where}: screen: {rt.label} needs {', '.join(gone)} to move to {t['to']!r}: {which} shows "
+                                           f"{'it' if len(gone) == 1 else 'them'}, or the type's own move asks {'it' if len(gone) == 1 else 'them'}")
                     elif "*" in t["from"] and t["to"] == e["to"] and t["by"] != "workflow":
                         out.append(f"{where}: screen: {rt.label}'s own move to {t['to']!r} is made from any state, and would not ask it: "
                                    f"say in the type which states that move leaves")
                 steps = [s for s in wf.steps if s.at_state == e["from"]]
                 out += [f"step {s.id}: field {f['name']}: the screen asks it of the {schema.mid_sentence(rt.label)} itself: take it out of one of them"
-                        for s in steps for f in s.fields if f["name"] in shown or f["name"] == screensmod.ANSWER]
+                        for s in steps for f in s.fields if f["name"] in every or f["name"] == screensmod.ANSWER]
         return list(dict.fromkeys(out))
 
     # ------------------------------------------------------------------ views
@@ -2629,7 +2660,7 @@ class CatalogMixin:
             wf = w["workflow"]
             if wf.id in apart:
                 continue
-            asks = kind in ("type", "screen") and bool(screensmod.flow_names(wf))
+            asks = kind in ("type", "screen") and bool(screensmod.flow_names(wf) or any(s.action == "screen.show" for s in wf.steps))
             uses = ((kind == "screen" and asks) or (kind == "type" and asks and kin & {rt.id for rt in self.types_walked(wf)}) or
                     (kind == "skill" and any(s.skill == did for s in wf.steps)) or
                     (kind == "type" and wf.record in kin) or

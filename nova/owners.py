@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 
-from . import schema
+from . import schema, shown as shownmod
 from .natural import natural_key
 from .store import ASC
 
@@ -453,7 +453,9 @@ class OwnersMixin:
 
     def package_holder(self, pkg: Package) -> str | None:
         """Who holds a package, by name: the assignee of the open work of a run about it, else its keeper."""
-        for run in self.db.runs.find({"record": pkg.ref, "status": "running"}, fields=["id"]):
+        for run in self.db.runs.find({"record": pkg.ref, "status": "running"}, fields=["id", "workflow_id", "version"]):
+            if shownmod.is_shown(run):   # whoever is to fill in a screen of it doesn't hold it
+                continue
             for item in self.db.items.find({"run_id": run["id"], "kind": {"$ne": "notice"},
                                             "status": {"$in": ["open", "claimed"]}}):
                 who = item.get("claimed_by") if item.get("status") == "claimed" else item.get("assignee")
