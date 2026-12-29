@@ -10,6 +10,7 @@ import html
 
 from .. import frames as framesmod
 from ..hub import Invalid, NotFound
+from .model_picks import check_hosted, hosted_choices, hosted_field
 
 e = html.escape
 
@@ -252,6 +253,7 @@ class PolicyPages:
                                            ("data_residency", "Where the data stays")))
         # models off the premises
         agents = [m for m in hub.members("agent") if m["status"] == "active"]
+        choices = hosted_choices(hub) if owner and agents else []
         listed, unlisted = [], []
         stopped = sorted(hub.hosted_stopped())
         for m in agents:
@@ -267,6 +269,7 @@ class PolicyPages:
                 hidden = f'<input type="hidden" name="agent" value="{e(m["id"])}"><input type="hidden" name="spec" value="{e(spec)}">'
                 acts = ""
                 if owner:
+                    models, some = hosted_field(choices, f"spec-{len(listed)}", exclude=spec)
                     acts = (f'<form method="post" action="/settings/data-location/models" class="inline">{hidden}'
                             f'<input type="hidden" name="files" value="{"" if what.get("files") else "1"}">'
                             f'<button>{"Stop giving it files" if what.get("files") else "Let it be given files"}</button></form> '
@@ -279,10 +282,11 @@ class PolicyPages:
                               f'<form method="post" action="/settings/data-location/models" class="stack">'
                               f'<input type="hidden" name="agent" value="{e(m["id"])}">'
                               f'<input type="hidden" name="replaces" value="{e(spec)}">'
-                              f'<label>Model<input name="spec" required placeholder="anthropic/claude-opus-5-5"></label>'
+                              f'{models}'
                               f'<label class="radio multi"><input type="checkbox" class="opt-input" name="files" value="1"> '
                               f'It may also be given files</label>{NOTE}'
-                              f'<div class="filters"><button class="primary">Propose the replacement</button></div></form></details>')
+                              f'<div class="filters"><button class="primary"{"" if some else " disabled"}>Propose the replacement'
+                              f'</button></div></form></details>')
                 listed.append(f'<tr><th scope="row">{e(m["name"])}</th><td>{e(spec)}</td><td>{e(what.get("provider", ""))}, '
                               f'{e(what.get("region", ""))}</td><td>{e(files)}</td><td>{e(src)}</td><td>{acts}</td></tr>')
         names = {m["id"]: m["name"] for m in agents}
@@ -301,15 +305,16 @@ class PolicyPages:
                           f'{e(was.get("region", ""))}</td><td>not used</td><td>stopped here; the overlay lists it</td>'
                           f'<td>{back}</td></tr>')
         agent_opts = "".join(f'<option value="{e(m["id"])}">{e(m["name"])}</option>' for m in agents)
+        models, some = hosted_field(choices, "spec-new", current=kept.get("spec", ""))
         add_model = (f'<form method="post" action="/settings/data-location/models" class="card settings stack" '
                      f'style="max-width:760px"><h3>Let an agent use a model off the premises</h3>'
                      f'<p class="muted">What the agent is given goes to the company that runs the model. {e(self._server_words())}</p>'
                      f'<label>Agent<select name="agent" required>{agent_opts}</select></label>'
-                     f'<label>Model<input name="spec" required placeholder="anthropic/claude-opus-5-5" '
-                     f'value="{e(kept.get("spec", ""))}"></label>'
+                     f'{models}'
                      f'<label class="radio multi"><input type="checkbox" class="opt-input" name="files" value="1"> It may also be '
                      f'given files: their words, pictures and bytes go there too</label>{NOTE}'
-                     f'<div class="filters"><button class="primary">Propose it</button></div></form>' if owner and agents else "")
+                     f'<div class="filters"><button class="primary"{"" if some else " disabled"}>Propose it</button></div></form>'
+                     if owner and agents else "")
         # internet
         net = getattr(hub.pack, "internet", None) or {}
         allowed = hub.internet_allowed()
@@ -379,9 +384,13 @@ class PolicyPages:
                 if not sent:
                     raise Invalid("those are the settings as they are: there is nothing to propose")
             elif what == "models":
-                hub.propose_hosted(me, str(f.get("agent", "")), str(f.get("spec", "")), files=bool(f.get("files")),
-                                   remove=bool(f.get("remove")), stop=bool(f.get("stop")),
-                                   replaces=str(f.get("replaces", "")), note=note)
+                agent, spec, replaces = str(f.get("agent", "")), kept["spec"].strip(), str(f.get("replaces", ""))
+                stop, remove = bool(f.get("stop")), bool(f.get("remove"))
+                # a row's buttons name the model of that row, listed or stopped here; any other is one the drop-down offers
+                of_row = stop or remove or spec in hub.hosted_models(agent) or f"{agent}|{spec}" in hub.hosted_stopped()
+                if replaces or not of_row:
+                    check_hosted(hub, spec)
+                hub.propose_hosted(me, agent, spec, files=bool(f.get("files")), remove=remove, stop=stop, replaces=replaces, note=note)
             elif what == "internet-agent":
                 tools = f.get("tool") or []
                 hub.propose_internet_agent(me, str(f.get("agent", "")), tools=[tools] if isinstance(tools, str) else list(tools),

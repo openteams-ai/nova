@@ -27,6 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 from .. import clock
+from ..agent_workers import APART
 from .. import config_ops
 from .. import markup
 from .. import mcp
@@ -58,7 +59,6 @@ from ..integrations import gateway, tapas
 from ..authz import SCHEME_RELATIONS
 from ..owners import MAX_OWNER_DEPTH
 from ..hub import Denied, Duplicate, HubError, Invalid, NotFound, ProviderMissing, _and, member_ref
-from ..models import default_model
 from ..store import RUNS_NEWEST, Transient
 
 CHANGES_SHOWN = 6  # of a proposed workflow's changes, before the rest fold
@@ -105,6 +105,7 @@ from .definitions_pages import HELP_REMARK, DefinitionPages
 from .flow_details import FlowDetails
 from .structure_pages import StructurePages
 from .type_preview import TypePreview
+from . import viewport
 from .search_pages import SearchPages
 from .policy_pages import PolicyPages
 from .access_pages import AccessPages
@@ -122,6 +123,7 @@ from .passes import PassPages
 from .in_place import InPlace
 from .live_pages import LivePages
 from .action_pages import ActionPages
+from .model_picks import model_options
 from .module_pages import ModulePages
 from .record_work import RecordWork
 from .records_pages import REQ, Download, RecordPages, a_an, file_response, keep_dates, lines_html, multipart
@@ -195,6 +197,7 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
         R = self.route
         # ---- API
         R("GET", r"/api/me", self.api_me)
+        R("POST", r"/api/me/alive", self.api_me_alive)
         R("GET", r"/api/inbox", self.api_inbox)
         R("GET", r"/api/queue", self.api_queue)
         R("GET", r"/api/items/(?P<iid>[\w-]+)/context", self.api_context)
@@ -298,7 +301,7 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
         R("POST", r"/blocks/(?P<bid>[\w-]+)/(?P<ver>\d+)/(?P<verb>approve|withdraw)", self.post_block_verb)
         R("GET", r"/start/(?P<wid>[a-z][a-z0-9-]*)", self.page_start_one)
         R("GET", r"/team/new", self.page_team_new)
-        R("GET", r"/settings", self.page_admin)
+        R("GET", r"/settings", self.page_organization)   # the settings open on the organization
         R("GET", r"/settings/organization", self.page_organization)
         R("GET", r"/settings/practice", self.page_practice_moved)  # the older address of the organization's settings
         R("POST", r"/settings/organization", self.post_organization)
@@ -427,12 +430,15 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
             SIGNED_IN_THROUGH.set(None)
 
     STATIC = {"/static/app.css": ("text/css; charset=utf-8", CSS), "/static/app.js": ("text/javascript; charset=utf-8", JS),
-              "/static/nova.svg": ("image/svg+xml", ICON_SVG)}
+              "/static/nova.svg": ("image/svg+xml", ICON_SVG),
+              viewport.SCRIPT_PATH: ("text/javascript; charset=utf-8", viewport.page_script())}
 
     def _dispatch(self, method, path, query, is_api, req, headers):
         if method == "GET" and path in self.STATIC:
             ctype, text = self.STATIC[path]
             return 200, {"Content-Type": ctype, "Cache-Control": "no-cache"}, text.encode()
+        if method == "GET" and path == viewport.FRAME_PATH:  # the sealed frame's document: no data, and a policy of its own
+            return 200, *viewport.frame()
         if method == "GET" and path.startswith("/static/vendor/"):  # the vendored scripts (nova/web/vendor), by digest
             script = vendor_scripts().get(path.rpartition("/")[2])
             if script is not None:
@@ -758,6 +764,15 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
         return {**me, "organization": self.hub.organization.get("name"), "pack": self.hub.pack.id if self.hub.pack else None,
                 "hosted_models": self.hub.hosted_models(me["id"]),
                 **({"web_agent": True} if self.hub.is_web_agent(me) else {})}
+
+    def api_me_alive(self, req):
+        """The heartbeat of an agent's own worker away from this server (``nova agents run --url``): for the member whose token
+        it is, and for no other, whatever the body names."""
+        me = req["me"]
+        if me["kind"] != "agent":
+            raise Denied("only an agent has a worker to speak for")
+        self.hub.note_worker(me["id"], APART, self.body_json(req).get("interval"))
+        return {"ok": True}
 
     def api_inbox(self, req):
         return {"items": self.hub.engine.inbox(req["me"], include_ineligible=req["query"].get("all") == "1")}
@@ -1091,7 +1106,8 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
         prefs = self.hub.preferences(me["id"]) if me else {}
         theme = f' data-theme="{e(prefs["theme"])}"' if prefs.get("theme") in ("light", "dark") else ""
         mode = f' data-editor="{e(prefs["editor"])}"' if prefs.get("editor") else ""
-        head = (f'<!doctype html><html lang="en"{theme}{mode}><head><meta charset="utf-8">'
+        place = ' data-cols="settings"' if me and self._is_admin(req, me) else ""   # the settings' columns keep widths of their own
+        head = (f'<!doctype html><html lang="en"{theme}{mode}{place}><head><meta charset="utf-8">'
                 f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(title)} · {e(name)}</title>'
                 f'<link rel="icon" type="image/svg+xml" href="/static/nova.svg">'
                 f'<link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script>'
@@ -1109,8 +1125,6 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
                     f'<header class="auth-brand"><img class="auth-mark" src="/static/nova.svg" alt="" width="40" height="40">'
                     f'<span class="auth-org">{e(name)}</span></header>'
                     f'<h1>{keep_dates(title)}</h1>{body}</div></main></body></html>')
-        if self._is_admin(req, me):
-            return head + self._admin_shell(req, me, mark, name, page)
         side = self._sidebar(req, me)
         top = (f'<a class="skip" href="#main">Skip to content</a><header class="top">'
                f'<button type="button" class="menu-toggle" aria-label="Menu" aria-expanded="false" aria-controls="side">'
@@ -1150,11 +1164,11 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
                 f'<main id="main" tabindex="-1"{" class=bleed" if bleed else ""}>{page}{foot}</main></div></body></html>')
 
     def _settings(self, me) -> list[tuple[str, list[tuple[str, str, str, str]]]]:
-        """The organization's settings, grouped: how it works (set up) and what it did (audit), each link with an icon. The
-        admin ribbon and the settings landing list them; the work sidebar keeps to the work."""
+        """The organization's settings, grouped: how it works (set up) and what it did (audit), each link with what it holds
+        and an icon. The sidebar of a settings page lists them; the work sidebar keeps to the work."""
         owner = bool(me and self.hub.is_policy_owner(me))
-        setup = ([("/settings/organization", "Organization", "its name, code, contact details and time zone", "organization")]
-                 if owner else []) + [("/team", "Team", "who works here, the groups they are in and their owners", "team"),
+        setup = [("/settings", "Organization", "its name, code, contact details and time zone", "organization"),
+                 ("/team", "Team", "who works here, the groups they are in and their owners", "team"),
                  ("/modules", "Modules", "what the organization has installed", "module"),
                  ("/workflows", "Workflows", "how work moves, step by step", "flow"),
                  ("/define/types", "Record types", "what the organization keeps records of", "type"),
@@ -1163,6 +1177,7 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
                  ("/define/views", "Views", "boards and tables of records", "view"),
                  ("/blocks", "Blocks", "reusable steps", "block"),
                  ("/actions", "Actions", "code that does one thing to a record", "code"),
+                 ("/define/gates", "Gates", "what has to hold before a record moves on", "gate"),
                  ("/define/skills", "Skills", "what agents know how to do", "skill"),
                  ("/settings/data-location", "Where data goes", "the law, models off the premises and internet access",
                   "globe"),
@@ -1185,16 +1200,13 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
         if me and (owner or self.hub.allowed(me, "view", ("scheme", self.hub.message_class))):
             audit.append(("/outbox", "Outbox", "messages waiting to go and those sent", "outbox"))
         # who does not own policy changes none of the rest at once (a policy owner installs and approves): they are
-        # listed apart, marked view only, so each page does not have to say so; the team stays readable to all
-        view = [] if owner else [x for x in setup if x[0] != "/team"]
-        setup = setup if owner else [x for x in setup if x[0] == "/team"]
+        # listed apart, marked view only, so each page does not have to say so; the team stays readable to all, and the
+        # organization, which the settings open on, is first for everyone (its page says who changes it)
+        view = [] if owner else [x for x in setup if x[0] not in ("/settings", "/team")]
+        setup = setup if owner else [x for x in setup if x[0] in ("/settings", "/team")]
         return [g for g in (("Set up", setup), ("View only", view), ("Audit", audit)) if g[1]]
 
-    SETTINGS_GROUPS = {"Set up": "How the organization works: its people, what it keeps and how work moves.",
-                       "View only": "How the organization is set up. A policy owner installs and approves changes to "
-                                    "these; you may read them, and propose a change where a page offers one.",
-                       "Audit": "What the organization did, and who may see what."}
-    # pages that open in the admin shell (the settings), not in the work layout
+    # the settings pages: the sidebar lists the settings there, in place of the work
     ADMIN_PREFIXES = ("/settings", "/team", "/modules", "/workflows", "/define", "/blocks", "/actions", "/track", "/access",
                       "/outbox")
 
@@ -1213,33 +1225,8 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
                     f'width="24" height="24"></span>')
         return f'<span class="mark">{e(self._code())}</span>'
 
-    def _admin_shell(self, req, me, mark: str, name: str, page: str) -> str:
-        """The settings, as a screen of their own: a slim bar with the way back to the work, and a ribbon, left, of
-        every setup item (the closest one lit)."""
-        path = (req.get("path") or "/").rstrip("/") or "/"
-        groups = self._settings(me)
-        hrefs = ["/settings"] + [h for _, links in groups for h, *_ in links]
-        # (Overview is lit on its own page only: a page the person may not open, or none that exists, lights nothing)
-        hits = [h for h in hrefs if path == h or (h != "/settings" and path.startswith(h + "/"))]
-        best = max(hits, key=len) if hits else None
-
-        def link(h, label, icon):
-            on = h == best
-            return (f'<a class="rib{" on" if on else ""}" href="{e(h)}"{" aria-current=page" if on else ""}>'
-                    f'<svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[icon]}</svg><span>{e(label)}</span></a>')
-
-        ribbon = ('<nav class="ribbon" id="ribbon" aria-label="Settings">' + link("/settings", "Overview", "settings")
-                  + "".join(f'<div class="rib-group" role="group" aria-labelledby="rib-{i}"><div class="rib-sec" '
-                            f'id="rib-{i}">{e(g)}</div>' + "".join(link(h, w, ic) for h, w, _, ic in links) + "</div>"
-                            for i, (g, links) in enumerate(groups)) + "</nav>")
-        top = (f'<a class="skip" href="#main">Skip to content</a><header class="top admin-top">'
-               f'<a class="logo" href="/settings">{mark}<span>{e(name)} settings</span></a><span class="spacer"></span>'
-               f'<a class="btn subtle back-to-work" href="/"><span aria-hidden="true">&larr;</span> Back to work</a>'
-               + self._me_menu(me) + "</header>")
-        return (f'{top}<div class="admin-shell">{ribbon}<main id="main" tabindex="-1">{page}</main></div></body></html>')
-
     def _organization_menu(self, me, mark: str) -> str:
-        """Top left: the organization, and the way to its settings (a screen of their own) and home."""
+        """Top left: the organization, and the way to its settings and home."""
         p = self.hub.organization
         item = lambda href, words: f'<a role="menuitem" href="{e(href)}">{e(words)}</a>'
         return (f'<div class="avatar-menu organization-menu"><button type="button" aria-haspopup="menu" aria-expanded="false" '
@@ -1250,27 +1237,6 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
                 f'hidden><div class="menu-head"><b>{e(p.get("name", "Nova"))}</b>'
                 f'<span>{e(p.get("kind", "").replace("-", " "))}</span></div>' + item("/settings", "Organization settings")
                 + item("/", "Home") + '</div></div>')
-
-    def page_admin(self, req):
-        """The settings landing: each group in a line, and its items as cards."""
-        me, p = req["me"], self.hub.organization
-        body = []
-        for g, links in self._settings(me):
-            body.append(f'<section class="admin-group"><h2>{e(g)}</h2><p class="muted">{e(self.SETTINGS_GROUPS.get(g, ""))}'
-                        f'</p><ul class="admin-cards">' + "".join(
-                            f'<li><a href="{e(h)}"><svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[ic]}</svg>'
-                            f'<b>{e(w)}</b><span class="muted">{e(d)}</span></a></li>' for h, w, d, ic in links)
-                        + "</ul></section>")
-        facts = [("Name", p.get("name")), ("Kind", (p.get("kind") or "").replace("-", " ")), *self._pack_facts(),
-                 ("Privacy law", p.get("privacy_law")), *self._residency_facts(p)]
-        rows = "".join(f"<tr><th>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in facts if v)
-        if rows:
-            edit = (' <a href="/settings/organization">Change the organization\'s settings</a>'
-                    if self.hub.is_policy_owner(me) else "")
-            body.append('<section class="admin-group"><h2>Organization</h2><p class="muted">Who the organization is comes from '
-                        f'its overlay.{edit}</p><table class="kv">{rows}</table></section>')
-        body.append(self._about_card())
-        return self.layout(req, "Settings", "".join(body))
 
     def _about_card(self) -> str:
         """What the organization is built from, read-only: the base, each module with its version and the overlay with its.
@@ -1316,12 +1282,48 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
         raise Redirect("/settings/organization")
 
     def page_organization(self, req, error: str = "", done: bool | str = False, kept: dict | None = None):
-        """The organization's own settings, for its policy owners: its name and contact details, who hears when work is
-        stuck, and the shortcuts on the work sidebar. Who the organization is (its law, where data stays) is shown, fixed."""
-        me = req["me"]
-        if not self.hub.is_policy_owner(me):
-            raise Denied("only a policy owner changes the organization's settings")
+        """Where the settings open (``/settings``; ``/settings/organization`` is the same page): the organization's name and
+        contact details, who hears when work is stuck, and the shortcuts on the work sidebar. A policy owner has them in a
+        form, with the logo and the export; everyone else reads them. Who the organization is (its law, where data stays)
+        and what it is built from are shown, fixed."""
         p = {**self.hub.organization, **(kept or {})}
+        fixed = [("Kind", (p.get("kind") or "").replace("-", " ")), *self._pack_facts(),
+                 ("Jurisdiction", p.get("jurisdiction")), ("Privacy law", p.get("privacy_law")),
+                 *self._residency_facts(p)]
+        rows = "".join(f"<tr><th>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in fixed if v)
+        mods = "".join(f'<tr><th scope="row">{e(name)} <span class="muted">({e(mid)})</span></th><td>{e(why)}</td></tr>'
+                       for mid, (name, why) in self.module_reasons().items())
+        body = ((self._organization_form(p, kept, error, done) if self.hub.is_policy_owner(req["me"])
+                 else self._organization_facts(p)) +
+                f'<section class="admin-group"><h2>Who the organization is</h2><p class="muted">From its overlay: these change '
+                f'only when a policy owner reviews an upgrade of it and another puts it into force.</p>'
+                f'<table class="kv">{rows}</table>'
+                + (f'<h3>Its modules, and why each is here</h3><table class="kv" id="organization-modules">{mods}</table>'
+                   if mods else "") + '</section>' + self._about_card())
+        return self.layout(req, "Organization", body, crumbs=[(None, "Settings"), (None, "Organization")])
+
+    def _organization_facts(self, p: dict) -> str:
+        """What the form holds, as it is read by whoever may not change it."""
+        hub = self.hub
+        names = {r["id"]: r["name"] for r in hub.roles()}
+        ticked = hub.blank_kinds()
+        blanks = [f"{lbl} (.{k})" for k, (lbl, _) in hooks.blank_kinds(hub.pack).items() if k in ticked]
+        starts = {"start:" + w.id: f"Start {w.title or w.id}" for w in (x["workflow"] for x in hub.workflows())}
+        types = {t.id: t.plural for t in hub.record_types().values()}
+        shorts = [{**types, **starts}.get(x) for x in p.get("shortcuts") or []]
+        facts = [*((label, self._code() if k == "code" else p.get(k)) for k, label, *_ in self.ORGANIZATION_FIELDS),
+                 ("Hears when work is stuck", names.get(p.get("escalation_role"))),
+                 *([("Ask before joining", "yes" if p.get("ask_to_join") else "no")] if self.signed_in_by else []),
+                 ("Exports are made as", hub.OFFICE_FORMATS[hub.office_format()]), ("Blank files offered", ", ".join(blanks)),
+                 ("Longest one search may take", f"{hub.search_ms() // 1000} seconds"),
+                 ("Shortcuts", ", ".join(x for x in shorts if x))]
+        rows = "".join(f'<tr><th scope="row">{e(k)}</th><td>{e(v)}</td></tr>' for k, v in facts if v)
+        return ('<section class="admin-group"><h2>The organization</h2><p class="muted">A policy owner changes these, and what is '
+                'listed under View only: you may read them, and propose a change where a page offers one.</p>'
+                f'<table class="kv" id="organization-facts">{rows}</table></section>')
+
+    def _organization_form(self, p: dict, kept: dict | None, error: str, done: bool | str) -> str:
+        """The organization's settings in a form, and beside it the logo and the export: for its policy owners."""
         err = f'<div class="error" role="alert" tabindex="-1">{e(error)}</div>' if error else ""
         ok = (f'<div class="ok" role="status">{e(done) if isinstance(done, str) else "The organization&#x27;s settings are saved."}'
               f'</div>' if done else "")
@@ -1376,14 +1378,7 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
             + ('<form method="post" action="/settings/organization/logo" class="filters">'
                '<input type="hidden" name="remove" value="1"><button>Remove the logo</button></form>' if logo else "")
             + '</section>')
-        fixed = [("Kind", (p.get("kind") or "").replace("-", " ")), *self._pack_facts(),
-                 ("Jurisdiction", p.get("jurisdiction")), ("Privacy law", p.get("privacy_law")),
-                 *self._residency_facts(p)]
-        rows = "".join(f"<tr><th>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in fixed if v)
-        reasons = self.module_reasons()
-        mods = "".join(f'<tr><th scope="row">{e(name)} <span class="muted">({e(mid)})</span></th><td>{e(why)}</td></tr>'
-                       for mid, (name, why) in reasons.items())
-        body = (f'{ok}{err}<form method="post" action="/settings/organization" class="card settings stack" style="max-width:760px">'
+        return (f'{ok}{err}<form method="post" action="/settings/organization" class="card settings stack" style="max-width:760px">'
                 f'<h2>The organization</h2>{"".join(inputs)}<datalist id="tz-list">{tzs}</datalist>'
                 f'<h2>When work is stuck</h2><div class="field"><label>Who hears<select name="escalation_role" '
                 f'aria-describedby="h-esc">{roles}</select></label><small class="help" id="h-esc">the group told when a '
@@ -1404,13 +1399,7 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
                                   if starts else "")
                 + '<input type="hidden" name="_shortcuts" value="1"><div class="filters"><button class="primary">'
                 f'Save the organization\'s settings</button><a class="btn" href="/settings">Cancel</a></div></form>'
-                + logo_card + self.EXPORT_CARD +
-                f'<section class="admin-group"><h2>Who the organization is</h2><p class="muted">From its overlay: these change '
-                f'only when a policy owner reviews an upgrade of it and another puts it into force.</p>'
-                f'<table class="kv">{rows}</table>'
-                + (f'<h3>Its modules, and why each is here</h3><table class="kv" id="organization-modules">{mods}</table>'
-                   if mods else "") + '</section>')
-        return self.layout(req, "Organization", body, crumbs=[("/settings", "Settings"), (None, "Organization")])
+                + logo_card + self.EXPORT_CARD)
 
     def _joining_field(self, asks) -> str:
         """Whether someone new waits for an admin: asked only where a gateway signs people in (elsewhere an admin adds
@@ -1466,6 +1455,7 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
     def post_organization_logo(self, req):
         """Set or remove the organization's logo. Upload: multipart/form-data with the file in the field ``logo``.
         Remove: a plain form with ``remove=1``."""
+        self.hub.require(req["me"], "policy_owner", "organization:main", "change the organization's logo")
         sent = (req.get("headers") or {}).get("content-type", "").lower().startswith("multipart/form-data")
         try:
             if sent:
@@ -1612,7 +1602,39 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
             return f'{legal}{e(notice)} <a href="/settings">See Settings.</a>'
         return e(legal)
 
+    @staticmethod
+    def _side_link(href: str, label: str, icon: str, on: bool = False, count: str = "", tip: str = "") -> str:
+        """One link of the sidebar, ``count`` (HTML) at its end, ``tip`` in its tooltip. Between the zero bytes: the rail's mark
+        for a link whose icon another link shares, which ``_monograms`` settles once they are all drawn."""
+        cur = (' aria-current="page"' if on else "") + (f' title="{e(tip)}"' if tip else "")
+        return (f'<a class="nav{" on" if on else ""}" href="{e(href)}"{cur}><svg viewBox="0 0 24 24" aria-hidden="true">'
+                f'{ICONS[icon]}</svg><span class="nav-t">{e(label)}</span>'
+                f'\x00{icon}\x00{e(label)}\x00{count}</a>')
+
+    def _settings_sidebar(self, req, me) -> str:
+        """The sidebar of a settings page: the way back to the work, then every setting the person may open under its group's
+        heading, the closest one lit."""
+        path = (req.get("path") or "/").rstrip("/") or "/"
+        path = "/settings" if path == "/settings/organization" else path   # one page, two addresses
+        groups = self._settings(me)
+        # (Organization is lit on its own page only: a page the person may not open, or none that exists, lights nothing)
+        hits = [h for _, links in groups for h, *_ in links if path == h or (h != "/settings" and path.startswith(h + "/"))]
+        best = max(hits, key=len) if hits else None
+        parts = [self._side_link("/", "Back to work", "back")]   # a search of the settings goes under it (#588)
+        for i, (g, links) in enumerate(groups):
+            parts.append(f'<div role="group" aria-labelledby="set-{i}"><div class="sec" id="set-{i}">{e(g)}</div>'
+                         + "".join(self._side_link(h, w, ic, h == best, tip=d) for h, w, d, ic in links) + "</div>")
+        return self._monograms(self._side_column("Settings", parts))
+
+    def _side_column(self, name: str, parts: list[str]) -> str:
+        """The first column of every page: its links (``name`` is said to a screen reader), then the law line."""
+        legal = self._legal_html()
+        return (f'<aside class="side" id="side"><nav aria-label="{e(name)}">{"".join(parts)}</nav>'
+                + (f'<p class="legal">{legal}</p>' if legal else "") + "</aside>")
+
     def _sidebar(self, req, me) -> str:
+        if me and self._is_admin(req, me):
+            return self._settings_sidebar(req, me)
         path = self._nav_path(req, me)
         inbox = self.hub.engine.inbox(me, titles=False) if me else []   # counted and weighed here, never named
         mine = [i for i in inbox if i["kind"] != "notice"]
@@ -1623,21 +1645,14 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
         hits = [h for h in hrefs if path == h or (h != "/" and path.startswith(h + "/"))]
         best = max(hits, key=len) if hits else None  # only the closest link is lit: a shortcut, not All records too
 
-        def mono(icon, label):  # the rail's mark for a link whose icon another link shares (settled below)
-            return f"\x00{icon}\x00{e(label)}\x00"
-
         def nav(h, label, icon, count=None, red=0):
-            on = h == best
             n = f'<span class="count">{count}</span>' if count else ""
             if red:  # urgent work first, in red, said in words to a screen reader
                 n = (f'<span class="count urgent" title="{red} urgent">{red}<span class="vh"> urgent</span>'
                      f'</span>') + n.replace('class="count"', 'class="count also"')
-            cur = ' aria-current="page"' if on else ""
-            return (f'<a class="nav{" on" if on else ""}" href="{h}"{cur}><svg viewBox="0 0 24 24" '
-                    f'aria-hidden="true">{ICONS[icon]}</svg><span class="nav-t">{e(label)}</span>{mono(icon, label)}{n}</a>')
+            return self._side_link(h, label, icon, h == best, n)
 
-        parts = ['<aside class="side" id="side">',
-                 '<nav aria-label="Main">', '<div class="sec">Work</div>', nav("/", "Your work", "inbox", len(mine), urgent), nav("/board", "Board", "board"), nav("/runs", "All work", "list")]
+        parts = ['<div class="sec">Work</div>', nav("/", "Your work", "inbox", len(mine), urgent), nav("/board", "Board", "board"), nav("/runs", "All work", "list")]
         org = [nav(f'/{sd["path"]}', sd["plural"], sd["icon"]) for sd in self.subjects]
         if me and self.hub.of_base("Booking"):  # everyone opens the calendar; what they may not read shows as Busy
             org.append(nav("/schedule", "Schedule", "calendar"))
@@ -1670,12 +1685,8 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
         kept = listing.links(self.hub, me, here.group(1)) if me and here else []
         if kept:  # lists they filtered and sorted and kept: each opens as it was saved
             parts.append('<div class="sec">Saved filters</div>')
-            parts += [f'<a class="nav" href="{e(k["href"])}"><svg viewBox="0 0 24 24" aria-hidden="true">'
-                      f'{ICONS["filter"]}</svg><span class="nav-t">{e(k["name"])}</span>{mono("filter", k["name"])}</a>' for k in kept]
-        legal = self._legal_html()
-        parts += ['</nav>',  # set up and audit live in the organization menu, top left (and /settings)
-                  f'<p class="legal">{legal}</p></aside>' if legal else '</aside>']
-        return self._monograms("".join(parts))
+            parts += [self._side_link(k["href"], k["name"], "filter") for k in kept]
+        return self._monograms(self._side_column("Main", parts))   # (set up and audit are the settings' own sidebar)
 
     @staticmethod
     def _monograms(markup: str) -> str:
@@ -4035,7 +4046,7 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
         if kind == "block" and rest:
             return e(self.hub.definition_title("block", rest) or "a block")
         words = {"step": "a step", "item": "a work item", "member": "a member", "role": "a group", "block": "a block",
-                 "type": "a record type", "view": "a view", "skill": "a skill", "module": "a module"}
+                 "type": "a record type", "view": "a view", "skill": "a skill", "gate": "a gate", "module": "a module"}
         if kind in words and rest:
             m = self.hub.db.members.get(rest) if kind == "member" else None
             return e(m["name"]) if m else words[kind]
@@ -4784,6 +4795,8 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
         me, hub = req["me"], self.hub
         versions = hub.versions(wid)
         if not versions:
+            if wid in hub.home_workflows():
+                return self._page_own_workflow(req, wid)
             raise NotFound(f"there is no workflow {wid!r}")
         try:
             wf, active = hub.workflow(wid)
@@ -4852,6 +4865,14 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
                            actions=f'<a class="btn" href="/workflows/{e(wid)}/edit">Edit workflow</a>'
                                    + (self.bpmn_download_link(wid) if wf else ""),
                            scripts=("nodegraph.js",) if any("data-wf-view" in m for m in main) else ())
+
+    def _page_own_workflow(self, req, wid):
+        """The page of one of Nova's own workflows (``Hub.home_workflows``), which every notice links: what it is for. It has
+        no versions, and nobody proposes, edits, starts or retires it."""
+        wf = self.hub.workflow(wid, 0)[0]
+        body = (f'<p>{e(wf.summary)}</p><p class="muted">This is one of Nova\'s own workflows. It carries notices to the people '
+                'they are for; nobody proposes or edits it.</p>')
+        return self.layout(req, wf.title, body, crumbs=[("/workflows", "Workflows")])
 
     @staticmethod
     def _impact_list(impact: list[str]) -> str:
@@ -6538,77 +6559,18 @@ class App(PolicyPages, AccessPages, DeletionPages, RevisionPages, CalendarPages,
         return ('<div class="account-history"><p class="muted">Their account:</p><ul class="plain">'
                 + "".join(f"<li>{x}</li>" for x in lines) + "</ul></div>")
 
-    GROUPS = {"ollama": "On this server", "litellm": "On this server (through LiteLLM)", "standin": "No model"}
     SERVERS = {"ollama": "Ollama", "litellm": "LiteLLM"}  # how a server that did not answer is named
-    NOT_LISTED = "Not yet allowed for this agent: the organization must list it among its hosted models"
 
     def _model_picks(self, mid: str, prof: dict) -> str:
         """The profile form's three model dropdowns, of the models the hub can reach now (``ModelGateway.offered``):
-        any for its words, one that takes pictures for a photo or scan. The agent's own stays offered when it is not
-        among them (its server down, the model removed), so changing something else does not change its model.
-        A hosted provider's models are a group of their own, outside the organization, shown even when none can be picked,
-        with one line saying why. One the organization has not listed for this agent may be picked when the server holds
-        the provider's key (a second policy owner's approval of the change lists it); otherwise it is shown, not
-        pickable, and says what is missing."""
-        got = self.hub.models.offered()
-        default = default_model()
+        any for its words, one that takes pictures for a photo or scan. What each offers is :mod:`nova.web.model_picks`."""
+        hub, got = self.hub, self.hub.models.offered()
         down = ", ".join(self.SERVERS.get(b, b) for b in got["unreached"])
-        hostable = getattr(self.hub.models, "hostable", lambda spec: None)
-
-        def label(r, marks):
-            where = r.get("hosted")
-            name = r["spec"].partition("/")[2] or "Stand-ins: the pack's fixed answers"
-            if where:
-                name = f"{r.get('label') or name} · {name}" if r.get("label") not in (None, name) else name
-            return (name + (" · sees pictures" if marks and r["sees"] else "")
-                    + (" · Nova's default" if r["spec"] == default else ""))
-
-        def options(rows, current, none, marks, hosted=""):
-            out = f'<option value=""{" selected" if not current else ""}>{none}</option>' if none else ""
-            if current and current not in {r["spec"] for r in rows}:
-                out += f'<option value="{e(current)}" selected>{e(current)} (not reachable now)</option>'
-            groups: dict[str, list[str]] = {}
-            for r in rows:
-                if r.get("hosted"):
-                    continue
-                groups.setdefault(self.GROUPS.get(r["spec"].partition("/")[0], r["spec"].partition("/")[0]), []).append(
-                    f'<option value="{e(r["spec"])}"{" selected" if r["spec"] == current else ""}>'
-                    f'{e(label(r, marks))}</option>')
-            standin = groups.pop(self.GROUPS["standin"], [])
-            for b, rs in groups.items():
-                out += f'<optgroup label="{e(b)}">{"".join(rs)}</optgroup>'
-            out += hosted
-            return out + (f'<optgroup label="{self.GROUPS["standin"]}">{"".join(standin)}</optgroup>' if standin else "")
-
-        def hosted_options(current: str) -> str:
-            out = ""
-            for h in got["hosted"]:
-                rows = [r for r in got["models"] if r["spec"].startswith(h["backend"] + "/")]
-                body = f'<option disabled>{e(h["why"])}</option>' if h["why"] else ""
-                for r in rows:
-                    where, spec = r["hosted"], r["spec"]
-                    sel = " selected" if spec == current else ""
-                    if mid in where["agents"]:
-                        body += f'<option value="{e(spec)}"{sel}>{e(label(r, False))}</option>'
-                    elif hostable(spec):
-                        asks = (f"This sends the agent's work to {where['provider']}, outside the organization. "
-                                f"A second policy owner must approve it.")
-                        body += (f'<option value="{e(spec)}"{sel} data-asks="{e(asks)}">{e(label(r, False))} · a '
-                                 f'second policy owner must approve it</option>')
-                    else:
-                        body += f'<option disabled>{e(label(r, False))}: {e(self.NOT_LISTED)}</option>'
-                if not rows and not h["why"]:
-                    body = f'<option disabled>{e(h["provider"])} lists no models for this key</option>'
-                out += f'<optgroup label="{e(h["provider"])} (hosted, outside the organization)">{body}</optgroup>'
-            return out
-
         model = prof.get("model", "")
-        words = options(got["models"], model, "" if model else "None named: answers by stand-in", True,
-                        hosted_options(model))
-        seeing = options([r for r in got["models"] if r["sees"] is not False], prof.get("vision_model", ""),
-                         "None: it is told there is a picture it cannot see", False)
-        reading = options([r for r in got["models"] if r["sees"] is not False], prof.get("reading_model", ""),
-                          "None: a picture is not read first", False)
+        words = model_options(hub, got, model, agent=mid, none="" if model else "None named: answers by stand-in")
+        seeing = model_options(hub, got, prof.get("vision_model", ""), sees=True,
+                               none="None: it is told there is a picture it cannot see")
+        reading = model_options(hub, got, prof.get("reading_model", ""), sees=True, none="None: a picture is not read first")
         note = (f" {e(down)} did not answer, so {'their' if ',' in down else 'its'} models are not listed."
                 if down else "")
         return (f'<div class="field"><label>Model<select name="model" aria-describedby="m-{e(mid)} ask-{e(mid)}" '

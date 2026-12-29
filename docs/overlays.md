@@ -29,6 +29,8 @@ workflows/*.json   its own workflows, or a module's replaced by id (the organiza
 skills/*.json      what its agents know how to do, or a module's skill replaced by id
 blocks/*.json      its own blocks, or a module's replaced by id
 views/*.json       its own screens and dashboards, or a module's or the base's replaced by id
+prompts/*.json     its own ready-made prompts, or a module's replaced by id (docs/customizing.md, section 5)
+gates/*.json       its own gates: what has to hold before a record takes a way out of a state (workflows.md)
 scripts/*.py       its own code: actions, guards and checks, stored-data upgrades (below)
 ```
 
@@ -107,8 +109,8 @@ approve; an agent read the text and was steered by it). To explain a definition,
 ```
 
 File names are the id and `.json`: `pack.json` (an overlay), `module.json`, `connector.json`, `base/base.json`,
-`types/<Id>.json`, `workflows/<id>.json`, `skills/<id>.json`, `blocks/<id>.json`, `views/<id>.json` and
-`extends/{types,views,workflows}/<id>.json`. The core's base types are `nova/base/*.json`.
+`types/<Id>.json`, `workflows/<id>.json`, `skills/<id>.json`, `blocks/<id>.json`, `views/<id>.json`, `prompts/<id>.json`, `gates/<id>.json` and
+`extends/{types,views,workflows}/<id>.json`. The core's base types are `nova/base/*.json`, its own gates `nova/base/gates/*.json`.
 
 **What TOML's tables become.** The data is exactly what the TOML said; only the notation changes.
 
@@ -182,7 +184,7 @@ and `x.toml`, the load is refused with a message. `[practice]` written in an old
 both formats.
 
 **The JSON Schemas.** `nova schema export [--out docs/schema]` writes a JSON Schema of each kind of definition (type,
-workflow, view, skill, block, action (one written in Nova), pack for an overlay, module, connector, base) into `docs/schema/*.json`, with `remark`
+workflow, view, skill, block, prompt, gate, action (one written in Nova), pack for an overlay, module, connector, base) into `docs/schema/*.json`, with `remark`
 allowed everywhere. Point an editor at one from the top of a definition: `"$schema": "../../docs/schema/type.json"`, with the
 path relative to the file.
 
@@ -711,9 +713,9 @@ under way. A list, one table for each module:
 ```
 
 - `names` says how ids begin now: `acme-matter-review` becomes `matters-review` when the module has it under that name.
-  Every workflow, skill, block and view it renames is handed over without being listed. A record type keeps its id, so
+  Every workflow, skill, block, view and gate it renames is handed over without being listed. A record type keeps its id, so
   records, keys, signatures and links are not touched.
-- `types`, `workflows`, `skills`, `blocks` and `views` name what is handed over **without** a new name. `schemes` are the access
+- `types`, `workflows`, `skills`, `blocks`, `views` and `gates` name what is handed over **without** a new name. `schemes` are the access
   schemes the module defines now; the organization's lists on them stay.
 - A module the organization already runs can be named too: that gives back a definition the overlay had replaced (the second
   table above), and the module's own text is in force again.
@@ -838,7 +840,8 @@ same model listed twice for one agent is a problem in the pack.
 Or, for Claude only, a second policy owner approves the agent's profile with that model (see
 [customizing.md](customizing.md)), or a listing proposed under **Settings → Where data goes**: the approval is the
 organization's decision, and it lists the model for that agent beside the overlay's, as Anthropic in region `us` (the
-API does not say where it runs). The track records it
+API does not say where it runs). Under Settings the model is chosen from those the server's keys reach now, never typed; with
+none to choose the form says why (hosted models are off, there is no key, the provider did not answer). The track records it
 (`agent.hosted_listed`: the agent, the model, who asked and who approved; never a key). An overlay's own listing needs no
 such approval and is never lost.
 
@@ -2160,7 +2163,7 @@ record in one of those states is out of use: its page says so ("Superseded on <t
 download of its file is marked OBSOLETE (a PDF of up to 2000 pages is stamped on every page; any other download, a longer PDF
 included, has OBSOLETE in its name; the Collabora view, print and export carry an OBSOLETE watermark).
 
-`drop_revision = {from, only_by, clear, label}` (core 1.116) lets people drop a revision opened by mistake. It is for a type with an `in_use`
+`drop_revision = {from, only_by, clear, label}` (core 1.123) lets people drop a revision opened by mistake. It is for a type with an `in_use`
 state: while a record is in one of the states `from` (states a revision is written in) and was in use before, its page has *Drop this
 revision…* (`label`), which asks why. The last version in use is then the record again, exactly (without what a workflow that opened the
 revision wrote before it moved the record), so a signature given over it covers it and a
@@ -2812,6 +2815,7 @@ below and none other). Everything is optional. These module-level names are pick
 | `UNREAD = {"action id": {"params": ["text"], "words": "..."}}` | the actions an automation may use with `"unread": true`: they send an agent's words as they are, to the one place the record names, with no person reading them first. `params` are the only parameters the action takes there, `words` what it does, in a sentence. Listed to the owners who approve a workflow that uses one, to those who review a module that has one before they sign, and at install and upgrade. Written as a literal table in pack.py (see below). A module's code only: an overlay's scripts bring none |
 | `WRITES = {"id": fn(record) -> {field: value}}` | what a move writes besides the fields it asks for, as code (`"writes": "<id>"` on a transition of the `lifecycle`): given the record as it would be once moved, it returns the fields to write in the move's own write. It takes `hub`, `ref`, `today` and `record_type` when it names them; not loaded, it refuses the move |
 | `CHECKS = {"id": fn(record) -> [problems]}` | a move's check that is code (a `check` of a transition with `"code": "<id>"`): given the record as it would be once moved (its fields, by name), it says in words what does not hold. One that takes `hub` is given the `Hub`, to read the organization's settings and what it has on file (it reads, never writes); `today`, the organization's date; `record_type`, the record's type. One not loaded refuses the move |
+| `GATES = {"id": fn(record, settings) -> True \| words}` | what a gate that is code asks (a `gates/<id>.json` with `"code": "<id>"`, [workflows.md](workflows.md#gates-what-has-to-hold-before-a-record-takes-a-way-out)): given the record (its fields, by name) and what the edge says of the gate's settings, it returns `True` when it holds, else the words of the refusal, or nothing for the gate's own `message`. It takes `hub`, `ref`, `today`, `record_type` and, for a gate about a person, `member` when it names them; it reads, never writes. One not loaded refuses the move |
 | `STANDINS = {"skill-id": fn(ctx) -> {answer, escalate, reason}}` | deterministic answers, so tests need no model (`ModelGateway(hub, scripted=True)`). `"block:<id>"` answers a prompt block, `"research:<skill id>"` scripts what a step that names `internet` searches and reads before it answers (`fn(ctx) -> {text, calls}`), `"mention"` an agent's reply where it is mentioned (`fn(ctx) -> {body}`; `ctx` is what it was given there: `mention`, `record`, `thread`), and `"chat"` the next move of the research loop (`fn(ctx) -> {text, calls: [{name, args}]}`; `ctx` has the `messages`, the `tools` by name and the `system` prompt) |
 | `UPGRADES = {"id": fn(hub, actor) -> dict \| None}` | what a new version does to what an older one left, each once, in batches (`Hub.run_pack_upgrades`). It runs as Nova (the `hub` actor), and may also propose a change to an agent's profile (`hub.propose_agent_profile`): a policy owner approves it as any other, so an upgrade never puts more in an agent's hands by itself |
 

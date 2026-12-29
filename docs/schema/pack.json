@@ -169,6 +169,12 @@
               "type": "string"
             }
           },
+          "gates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "names": {
             "type": "object",
             "additionalProperties": {

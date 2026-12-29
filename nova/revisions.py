@@ -5,7 +5,7 @@ should not have been opened, the draft is dropped: the version in use is the rec
 approval given over it holds and the next revision is numbered as if this one had never been. Nothing is deleted: the draft's
 versions, its work and its comments stay in the record's history, with who dropped it and why.
 
-A type allows it in its lifecycle (``drop_revision``, contract 1.116): the states a revision is dropped from, who may
+A type allows it in its lifecycle (``drop_revision``, contract 1.123): the states a revision is dropped from, who may
 (``only_by``, as a move's), and the notes that are emptied with it (``clear``: what had asked for the revision). It is a person's act,
 never an agent's: it puts a version into force. What the draft had started ends with it: its workflow's run and any other work
 about the record whose workflow is not for a record in use (``trigger.where``), and the links made by hand since are as they were

@@ -38,11 +38,13 @@ Two things hold at every level:
 ## 1. Change a running organization in the browser
 
 Everything an organization manager changes day to day is under **Settings**, and the pages below need no file and no
-restart. What still needs a file, or the command line, is listed after the table.
+restart. What still needs a file, or the command line, is listed after the table. Settings opens from the organization's name,
+top left. Its pages are laid out as the rest of Nova is: the sidebar lists the settings you may open in place of the work, folds
+and is made wider on its own, and *Back to work* is at its top.
 
 | Page | Path | What you change there |
 |---|---|---|
-| Organization | `/settings/organization` | the organization's name, contact details and time zone. It also shows the overlay it runs and why each module is here: the overlay requires it, or another module needs it |
+| Organization | `/settings` | the organization's name, contact details and time zone: Settings opens on it. A policy owner changes them; everyone else reads them. It also shows the overlay it runs and why each module is here (the overlay requires it, or another module needs it), and, under "About this organization", what it is built from |
 | Team | `/team` | people, agents and services: their groups, owners, and an agent's model, skills and risk limit |
 | Modules | `/modules` | which modules are installed, each installed one with why it is here |
 | Workflows | `/workflows` | how work moves: draw it in the diagram editor, or edit its JSON |
@@ -50,6 +52,7 @@ restart. What still needs a file, or the command line, is listed after the table
 | Record structure | `/define/structure` | what is part of what, and the links between records. A type with several owners is drawn once, under the first, and names the others; dragging it onto one more adds that one, and its panel is where one is taken away |
 | Views | `/define/views` | boards, tables and dashboards |
 | Blocks | `/blocks` | reusable steps: Python, an agent prompt, or a call to an outside engine |
+| Gates | `/define/gates` | what has to hold before a record takes a way out of a state ([Writing workflows](workflows.md#gates-what-has-to-hold-before-a-record-takes-a-way-out)) |
 | Skills | `/define/skills` | what agents know how to do: instructions, and the shape of the answer |
 | Groups | `/records` (type Group) | each group of people (and agents): its members, its history and its comments. A group is a record; people join it from the people page |
 | Access | `/settings/access` | who may do what, by person and by group, read only. Change a scheme's lists on its record type's **Access** tab, and a workflow's Start and exit lists on the workflow's |
@@ -67,7 +70,7 @@ on a restricted scheme's lists, waits for a second policy owner. A group is the 
 approved change to a list is the organization's own version, which a later upgrade of the overlay never overwrites (when the upgrade
 says something different of the same list, its new text is proposed beside the organization's, and a policy owner other than the
 one who upgraded approves or declines it; a list nobody changed here takes the new text at once). The
-Settings overview ends with an "About this organization" card: the base, each module and the overlay with their versions. They
+Organization page ends with "About this organization": the base, each module and the overlay with their versions. They
 change when upgraded, not on a page. A group marked **people only** (in the overlay's group, or on
 its record) is refused to an agent or a service, and an agent that was in it before leaves it. That a model off the premises can be
 used at all is the server's own switch, which whoever looks after the server turns on: the pages say so in words.
@@ -233,18 +236,21 @@ nova member approve-profile filing-agent 2 --as daniel
 On the agent's page under **Team**, the model is picked from the models Nova can reach now, in groups:
 
 - **On this server**: Ollama's installed models, and LiteLLM's when its proxy is configured.
-- **Anthropic (hosted, outside the organization)**: every model Anthropic's own models list names for the server's key
-  (`ANTHROPIC_API_KEY`), each by its name and id. It is there even when none can be picked, with one grey line saying
-  why: hosted models are not allowed on this server (the server's `NOVA_ALLOW_EXTERNAL_MODELS`, which pages call switching them on), there is no key on this server, or
-  Anthropic did not answer. Nova asks Anthropic at most once a minute.
+- **Anthropic (hosted, outside the organization)**: the models the organization allows, of those Anthropic's own models list
+  names for the server's key (`ANTHROPIC_API_KEY`), each by its name and id. It is there even when none can be picked, with
+  one grey line saying why: hosted models are not allowed on this server (the server's `NOVA_ALLOW_EXTERNAL_MODELS`, which pages
+  call switching them on), there is no key on this server, Anthropic did not answer, or the organization allows none of
+  them yet. Nova asks Anthropic at most once a minute.
 - **No model**: `standin`, the fixed answers a module or overlay ships (`STANDINS`).
 
-A hosted model the organization has not listed for this agent yet can be picked, and the form says so: *This sends the
-agent's work to Anthropic, outside the organization. A second policy owner must approve it.* Choosing it proposes the change,
-as any change of model is proposed. When a second policy owner approves it, the model is listed for that agent (as
+The organization allows a model in its overlay's `models.hosted`, or under **Settings → Where data goes**, where a policy
+owner proposes it for an agent and a second one approves it. A hosted model it allows for another agent but not yet for this
+one can be picked here, and the form says so: *This sends the agent's work to Anthropic, outside the organization. A second
+policy owner must approve it.* Choosing it proposes the change, as any change of model is proposed. When a second policy owner approves it, the model is listed for that agent (as
 Anthropic, region `us`) and the agent may use it, and the track says who asked and who approved. A model the overlay lists
 for the agent needs no listing of its own. Another model off the premises (an Ollama cloud model, a LiteLLM route to
-a provider) is offered only where the overlay lists it: Nova does not know those providers' keys.
+a provider) is offered only where the overlay lists it: Nova does not know those providers' keys. The agent's own model
+stays selected when it cannot be reached or is no longer allowed, so changing something else does not change the model.
 
 Nova holds you to these while you do it:
 
@@ -283,6 +289,16 @@ the skill with `"skill": "client-brief"`, and any member in the groups that may 
 For checks a schema cannot express, a module's `pack.py` (or an overlay's script) adds a **guard** for the skill: a Python function that
 returns the problems with an answer, whoever gave it. A guard can, for example, refuse an invoice whose amount does
 not match the price list.
+
+### A comment is open or resolved
+
+A comment starts open. Whoever wrote it, or may change the record, resolves it, and reopens it; a person's reply to a resolved
+comment reopens it too. The comment keeps each move: who made it, when, and whether a reply did. A comment that is already
+resolved is not resolved again, nor an open one reopened: Nova says so. The track has `comment.resolved` and `comment.reopened`.
+An agent that reads the internet does neither, not even to its own comment, and its answer in a resolved thread leaves it
+resolved. These two states and two moves are Nova's own and the same in every organization (`COMMENT_SHAPE` in `nova/live.py`):
+a comment is no record, so it has no workflow to propose or edit. Comments inside a Word file are the file's own and are not part
+of this.
 
 ### Deleting a comment
 
@@ -1038,6 +1054,7 @@ modules/visitors/
   workflows/*.json   workflows
   skills/*.json      skills
   blocks/*.json      blocks
+  prompts/*.json     ready-made prompts for a person's chat (below)
   pack.py            optional Python: actions, guards, stand-in answers
 ```
 
@@ -1121,6 +1138,30 @@ the module's text ([Overlays and modules](overlays.md)). A module can rename one
 A module can also read settings an organization gives it, under its own id in the organization's `organization` table
 (`organization.visitors`). Its code reads them from
 `hub.organization`; an organization that sets none gets what the module does by itself.
+
+### Ready-made prompts
+
+A prompt is a sentence a person can start a chat with instead of writing it. A chat that is connected over MCP and shows
+prompts lists them; in any other chat the person writes the sentence. A module ships them in `prompts/`, one file each:
+
+```json
+{
+  "id": "visitors-today",
+  "title": "Who is coming today",
+  "summary": "Today's visitors, and whom they come to see",
+  "argument": [{"name": "host", "summary": "only the visitors of this person"}],
+  "prompt": [
+    "List the visitors expected today, with the time and whom they come to see.",
+    "Only those who come to see {host}."
+  ]
+}
+```
+
+- `{host}` is where the argument goes. An argument with `"required": true` must be given; a line whose arguments were all
+  left out is left out too.
+- The id starts with the module's id. An overlay's prompt of the same id replaces the module's.
+- A prompt gives no access and runs nothing. The chat then calls the same tools, by the same rules, as for any sentence.
+- It is reviewed and put into force with the module's other files.
 
 ### Ship a module on its own
 
@@ -1211,6 +1252,7 @@ its Python lives:
 | `PROVIDERS` | computed context for a piece of work |
 | `GUARDS` | hard rules on an answer, from a person or an agent |
 | `CHECKS` | hard rules on a move a condition cannot say, such as one that reads the organization's settings |
+| `GATES` | gates on a workflow's way out that a condition cannot say |
 | `STANDINS` | fixed answers, so tests need no model |
 | `summarize`, `facts`, `register` | labels, headline facts and registration |
 
@@ -1230,7 +1272,7 @@ needs something the core cannot do, add it to the core as something any organiza
 | Try an engine block on one machine | `scripts/dev-engine.py`, a small webhook engine that answers with a local Ollama model |
 | Deliver messages (email, fax, a pager) | a connector: a `service` member granted a channel, working the outbox through `/api/outbox` |
 | Let an agent or a tool use Nova | MCP: every module and the organization's own definitions are MCP servers at `/mcp/<server>`, generated from the definitions in force |
-| Run an agent as its own process | `nova agents run --agent <id> --url <nova-url> --token-file <file>`, with a token its sponsor issued |
+| Run an agent as its own process | `nova agents run --agent <id> --url <nova-url> --token-file <file>`, with a token its sponsor issued. A runner of your own says that it is running with `POST /api/me/alive {"interval": <seconds between its looks>}`, at each look and at least every half minute while it works: Nova counts it as running for three of its intervals, and never less than 90 seconds |
 | Let the public book online | the booking portal: `portal` in the overlay, and [The booking portal](portal.md) |
 | Bring records in from a file (a spreadsheet, another system's export) | **Import** on a type's list, `nova import`, or `POST /api/records/<Type>/$import`, with a mapping ([Importing records](#importing-records)) |
 | Let people send you documents | `portal.uploads.<id>`: each file a record of a type whose workflow takes it in ([Sending documents](portal.md#sending-documents-portaluploadsid)) |

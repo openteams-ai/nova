@@ -122,22 +122,28 @@ class PolicyMixin:
         meaning = meaning or f"I approve this change to the {KINDS[kind]}: {words['title']}"
         if extra:
             meaning = self._alone_meaning(meaning)
-        with self.db:
-            getattr(self, f"_apply_{kind}")(actor, row)
-            self.db.policy_changes.update({"kind": kind, "key": key, "status": "active"}, {"$set": {"status": "retired"}},
-                                          many=True)
-            n = self.db.policy_changes.update({"_id": row["_id"], "status": "proposed"},
-                                              {"$set": {"status": "active", "approved_by": actor["id"],
-                                                        "approved_at": utcnow()}})
-            if n != 1:
-                raise Invalid("that change is no longer proposed")
-            self._settle_approval(f"policy:{kind}:{key}")
-            self.track.append(actor, "policy.approved", f"policy:{kind}:{key}",
-                              data={"kind": kind, "key": key, "version": row["version"], "asked_by": row["author"],
-                                    "payload_sha256": digest, **extra},
-                              signed={"kind": kind, "key": key, "version": row["version"], "meaning": meaning,
-                                      "payload_sha256": digest})
-            self._defs_reset()
+        held = self.pack and (self.pack.access, self.pack.internet)
+        try:
+            with self._definitions_change():
+                getattr(self, f"_apply_{kind}")(actor, row)
+                self.db.policy_changes.update({"kind": kind, "key": key, "status": "active"}, {"$set": {"status": "retired"}},
+                                              many=True)
+                n = self.db.policy_changes.update({"_id": row["_id"], "status": "proposed"},
+                                                  {"$set": {"status": "active", "approved_by": actor["id"],
+                                                            "approved_at": utcnow()}})
+                if n != 1:
+                    raise Invalid("that change is no longer proposed")
+                self._settle_approval(f"policy:{kind}:{key}")
+                self.track.append(actor, "policy.approved", f"policy:{kind}:{key}",
+                                  data={"kind": kind, "key": key, "version": row["version"], "asked_by": row["author"],
+                                        "payload_sha256": digest, **extra},
+                                  signed={"kind": kind, "key": key, "version": row["version"], "meaning": meaning,
+                                          "payload_sha256": digest})
+                self._defs_reset()
+        except BaseException:
+            if held:  # undone: the running organization reads neither the lists nor the addresses that were refused
+                self.pack.access, self.pack.internet = held
+            raise
         return self.db.policy_changes.get(row["_id"])
 
     def withdraw_policy(self, actor: dict, kind: str, key: str, version: int, reason: str = "") -> None:

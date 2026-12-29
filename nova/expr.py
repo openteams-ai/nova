@@ -19,8 +19,9 @@ Numbers add, subtract, multiply and divide (``+ - * /``, and ``-x``), exactly: 0
 whole number with a whole number stays whole (except by ``/``); anything else is an exact decimal (``decimals.py``).
 What is not a number, a missing value, or a division by zero gives null. Numbers compare by value: 0.10 == 0.1.
 
-``me`` is the member looking at a view, as their id (``record.assignee == me``): a view's condition only; a check or a
-workflow's condition that says it is refused (``check``).
+``me`` is the member looking at a view, as their id (``record.assignee == me``), or, in a gate about a person, the one who
+makes the move, with the ids of their groups in ``me.groups`` (``nova/gates.py``): only there. A check or a workflow's
+condition that says it is refused (``check``).
 
 A path through a list (``*``) is read by a total: ``sum(P)``, ``min(P)``, ``max(P)``, ``count(P)``. Each may take a
 second argument over each item, named ``it``: ``sum(record.lines.*, it.qty * it.price)``, ``count(P, it.done ==
@@ -381,7 +382,7 @@ def check(src: str, *, reader: bool = False) -> None:
     """Whether ``src`` is a condition. ``reader``: one a view reads for the member looking at it, which may say
     ``me``; anywhere else (a check, a workflow's condition) ``me`` is refused, in words."""
     Parser(src).parse()
-    if not reader and "me" in paths(src):
+    if not reader and {"me", "me.groups"} & set(paths(src)):
         raise ExprError(NO_READER)
 
 

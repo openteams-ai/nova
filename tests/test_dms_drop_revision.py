@@ -1,4 +1,4 @@
-"""A revision opened by mistake is dropped (#411; core 1.116, a lifecycle's ``drop_revision``; dms 93): the released revision is the document
+"""A revision opened by mistake is dropped (#411; core 1.123, a lifecycle's ``drop_revision``; dms 94): the released revision is the document
 again, file, dates and approval as they were, the draft stays on record, the next revision has the number this one had, and what the
 draft had started ends. Discard draft is offered only on a document that was never released. Everything is invented."""
 import json
