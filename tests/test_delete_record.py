@@ -548,6 +548,20 @@ def test_links_made_by_hand_are_kept_with_a_deleted_record_and_come_back_with_it
     assert h.hand_links(liam, a) == {"beside": [b]}
 
 
+def test_a_deleted_record_that_becomes_one_of_another_type_keeps_the_links_made_by_hand(h):
+    """An upgrade that merges two types turns every record of one into one of the other, also those that are deleted."""
+    rack = SHELF.replace('id = "Shelf"', 'id = "Rack"').replace("SHF", "RCK").replace('label = "Shelf"', 'label = "Rack"').replace('[navigator]\ntops = "Shelves"\n', "").replace("Shelves", "Racks")
+    h.approve(M(h, "amara"), "type", "Rack", h.propose("type", M(h, "rana"), rack)["version"])
+    a, b = shelf(h, "A"), shelf(h, "B")
+    h.link(M(h, "liam"), a, "beside", b)
+    delete(h, a)
+    h.convert_record({"id": "hub", "kind": "automation", "name": "Nova"}, a, "Rack", {"title": "A"})
+    now = f"Rack/{a.partition('/')[2]}"
+    assert h.deleted_mark(stored(h, now)) and h.hand_links(M(h, "liam"), now) == {}
+    h.restore_record(M(h, "amara"), now)
+    assert h.hand_links(M(h, "liam"), now) == {"beside": [b]}
+
+
 def test_what_a_restored_record_needs_must_still_be_there_and_free(h):
     amara, s = M(h, "amara"), shelf(h, "Top shelf")
     r = crate(h, "Blue crate", s, code="C-1")

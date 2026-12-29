@@ -1960,6 +1960,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             kept = key if kin and key and code and key.rsplit("-", 1)[0] == code else None
             if rt.key_from and not into and not kept:  # keyed anew, by the record it now points at
                 self._scoped_key(rt, body)
+            old_row = self.db.records.get(ref) or {}
             self.db.records.delete({"_id": ref})  # first: what the new record keeps (its id, key, number) is free
             if not into:
                 self._check_id_free(rt, new_id, actor)
@@ -1971,7 +1972,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rank = (before.get("meta") or {}).get("rank")   # and so does its place, where it is still under the same record
             if rank and not into and ranks.under(before, kept_at(rt, body)):
                 pin["rank"] = rank
-            kept_links = (self.db.records.get(ref) or {}).get("links_kept")
+            kept_links = old_row.get("links_kept")
             # a record that carries its history is made at the number after the last it carried, so its version and the
             # history rows count the same (an edit started from a version looks that version up in the history)
             start = 1
@@ -1985,7 +1986,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.records.set_deleted(rtype, new_id, self.deleted_mark(before))
                 rec = self.records.read(rtype, new_id)
                 if kept_links:
-                    self.db.records.set(new_ref, {"links_kept": kept_links})
+                    self.db.records.set(new_ref, {"links_kept": [{k: new_ref if x == ref else x for k, x in link.items()} for link in kept_links]})
             self._write_version(rt, rec, actor, None)
 
             def swap(v):
