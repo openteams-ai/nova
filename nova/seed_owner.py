@@ -258,8 +258,9 @@ def _hand_records(hub, mid: str, people: set[str], cause: int) -> dict:
 
 
 def _hand_assigned(hub, mid: str, people: set[str]) -> int:
-    """The records ``people`` had are the owner's (``nova/assignees.py``): no version, whatever state each is in and signed or
-    not. The one event of the seed's new owner says how many there were."""
+    """The records ``people`` had, or asked for (``nova/reporters.py``), are the owner's (``nova/assignees.py``): no version, whatever
+    state each is in and signed or not. The one event of the seed's new owner says how many they had."""
+    hub.db.records.update({"reporter": {"$in": sorted(people)}}, {"$set": {"reporter": mid, "data.meta.reporter": mid}}, many=True)
     return hub.db.records.update({"assignee": {"$in": sorted(people)}},
                                  {"$set": {"assignee": mid, "data.meta.assignee": mid}}, many=True)
 

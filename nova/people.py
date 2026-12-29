@@ -132,6 +132,12 @@ class PeopleMixin:
         if row:
             self._write_member_record(rt, row, self.records.read(MEMBER_TYPE, mid), cause)
 
+    def member_assignee(self, rec: dict, here=None) -> str | None:
+        """Who has a member's record: the person it is about, or an agent's or a service's owner; None when they are switched off.
+        ``here``: whether someone works here, when the caller has read it."""
+        to = rec.get("id") if rec.get("kind") == "person" else str(rec.get("sponsor") or "").removeprefix("member:")
+        return to if (here or self._here)(to) else None
+
     def _write_member_record(self, rt, row: dict, have: dict | None, cause: int | None) -> str:
         """Nova's own write of a member's record: ``made``, ``changed`` or "" (it says what the account does already). It is a
         version, an event and what an automation may listen for, as any record's; nothing of the organization's own is checked,
@@ -139,8 +145,10 @@ class PeopleMixin:
         said = of_account(row)
         with self.db:
             if have is None:
-                rec = self.records.create(MEMBER_TYPE, {"id": row["id"], **{k: v for k, v in said.items() if v},
-                                                        **({"title": row["title"]} if row.get("title") else {})})
+                new = {"id": row["id"], **{k: v for k, v in said.items() if v}, **({"title": row["title"]} if row.get("title") else {})}
+                has = self._first_assignee(rt, {"resourceType": MEMBER_TYPE, **new}, HUB, cause)
+                asked = next((m for m in (self.set_going_by(cause), has) if self._person(m)), None)
+                rec = self.records.create(MEMBER_TYPE, new, **({"assignee": has} if has else {}), **({"reporter": asked} if asked else {}))
                 data = {"summary": self.title_for_the_record(rec)}
             else:
                 changed = sorted(k for k, v in said.items() if (have.get(k) or "") != v)
@@ -155,6 +163,8 @@ class PeopleMixin:
             self.engine.on_record(what, rt, rec, have, HUB, ev)
             if have is not None:
                 self.following.changed(HUB, ref, rec, cause=ev)
+                if (to := self.member_assignee(rec)) and to != self.assignee_of(rec):   # back again, or another owner
+                    self._give(HUB, ref, rec, to, cause=ev)
         return "made" if have is None else "changed"
 
     def sync_member_records(self, actor: dict | None = None) -> dict:
@@ -179,6 +189,14 @@ class PeopleMixin:
                 for row, held in zip(self.db.members.get_many(ids), kept):
                     if what := self._write_member_record(rt, row, held["data"] if held else None, None):
                         done[what].append(row["id"])
+        # one from before that someone else was given: theirs, with nothing on the track, for it never was another's to have
+        on = {r["id"] for r in rows if r["kind"] == "person" and r["status"] == "active"}
+        astray = [(r["id"], to) for r in rows if r["id"] in have and (to := self.member_assignee(r, on.__contains__))
+                  and to != self.assignee_of(have[r["id"]])]
+        for i in range(0, len(astray), CHUNK):
+            with self.db:
+                for mid, to in astray[i:i + CHUNK]:
+                    self.records.assign(MEMBER_TYPE, mid, to)
         return done
 
     # ------------------------------------------------------------------ who changes one

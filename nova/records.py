@@ -168,12 +168,13 @@ class LocalRecordStore:
             n += 1
         return n
 
-    def create(self, rtype, data, *, key=None, workflow=None, assignee=None, kept=None, version=1):
+    def create(self, rtype, data, *, key=None, workflow=None, assignee=None, reporter=None, kept=None, version=1):
         """A new record. It is given its key here (ENG-12: its type's key and the next number in that type, never
         reused), in the transaction of the write that makes it: a write undone gives its number back. ``key``: the
         key it keeps instead (a record moved to another type of its family, which shares its key and counter).
         ``workflow``: the workflow it follows from now on (``Hub.type_for``), whatever its type names later.
-        ``assignee``: who has it (``nova/assignees.py``), unless the field its type names for that says who.
+        ``assignee``: who has it (``nova/assignees.py``), unless the field its type names for that says who. ``reporter``: who
+        asked for it (``nova/reporters.py``).
         ``kept``: the mark of a record converted from one made of a kept answer (``mark_kept``), carried over; data
         never sets it. ``version``: the number it is made at, when its history goes on from earlier versions (a record
         whose kind was changed: ``Hub.convert_record``)."""
@@ -185,6 +186,8 @@ class LocalRecordStore:
         assignee = self.assignee_fn(rec) or assignee
         if assignee:
             rec["meta"]["assignee"] = assignee
+        if reporter:
+            rec["meta"]["reporter"] = reporter
         code, kn = self.key_fn(rtype, rec), None
         if key:
             kn = int(key.rsplit("-", 1)[1])
@@ -194,7 +197,7 @@ class LocalRecordStore:
             rec["meta"]["key"] = f"{code}-{kn}"
         self.db.records.insert({"_id": f"{rtype}/{rec['id']}", "type": rtype, "id": rec["id"],
                                 "key": rec["meta"].get("key"), "kn": kn, **({"workflow": workflow} if workflow else {}),
-                                **({"assignee": assignee} if assignee else {}),
+                                **({"assignee": assignee} if assignee else {}), **({"reporter": reporter} if reporter else {}),
                                 **self._numbered(rtype, rec), **self.scope_fn(rec), **self._by_model(),
                                 "subject": self.subject_fn(rec), "data": rec, "version": version,
                                 "updated_at": stamped(), **self._indexed(rec)})
@@ -237,6 +240,10 @@ class LocalRecordStore:
     def assign(self, rtype: str, rid: str, member: str) -> None:
         """Who has a record from now on, with no new version: the record says nothing different (``nova/assignees.py``)."""
         self.db.records.update({"_id": f"{rtype}/{rid}"}, {"$set": {"assignee": member, "data.meta.assignee": member}})
+
+    def report(self, rtype: str, rid: str, member: str) -> None:
+        """Who asked for a record, with no new version (``nova/reporters.py``)."""
+        self.db.records.update({"_id": f"{rtype}/{rid}"}, {"$set": {"reporter": member, "data.meta.reporter": member}})
 
     def mark_kept(self, rtype: str, rid: str, mark: dict) -> bool:
         """Mark a record as made of an agent's kept words (``meta.kept``: ``{by, at, outside}``, ``nova/keep.py``). Only
@@ -347,11 +354,12 @@ class LocalRecordStore:
                     out.update({r: row["data"] for r, n in asked.items() if n == row["_id"]})
         return out
 
-    def update(self, rtype, rid, data, *, key=None, workflow=None, assignee=None, kept=None):
+    def update(self, rtype, rid, data, *, key=None, workflow=None, assignee=None, reporter=None, kept=None):
         """Replace a record. It keeps its key, unless ``key`` gives it another (a record moved to the scope that
         keys it otherwise), which is then its key from this version on. ``workflow``: the workflow the record
         follows from now on (``Hub._hand_over``); else it keeps its own. It stays with whoever has it, unless the write
-        names someone else in the field its type names for that; ``assignee``: who has one that is with nobody yet. It
+        names someone else in the field its type names for that; ``assignee``: who has one that is with nobody yet. Who
+        asked for it stays, too (``reporter``: of one that says nobody). It
         keeps its ``meta.kept`` mark (``mark_kept``) too, whoever writes it; ``kept``: the mark of a record converted into this one, which then has it."""
         with self.db:
             row = self.db.records.get(f"{rtype}/{rid}")
@@ -362,18 +370,20 @@ class LocalRecordStore:
             follows = workflow or row.get("workflow")
             named = self.assignee_fn(new := {**data, "resourceType": rtype})
             has = named if named and named != self.assignee_fn(row["data"]) else row.get("assignee") or named or assignee
+            asked = row.get("reporter") or reporter
             marked = self._model_mark() or kept or ((row.get("data") or {}).get("meta") or {}).get("kept")
             deleted = ((row.get("data") or {}).get("meta") or {}).get("deleted")   # only an upgrade writes a deleted record
             rec = {**new, "id": rid, "meta": {"versionId": str(version), "lastUpdated": utcnow(),
                                                                       **({"key": key_kept} if key_kept else {}),
                                                                       **({"workflow": follows} if follows else {}),
                                                                       **({"assignee": has} if has else {}),
+                                                                      **({"reporter": asked} if asked else {}),
                                                                       **({"kept": marked} if marked else {}),
                                                                       **({"deleted": deleted} if deleted else {})}}
             self.db.records.set(row["_id"], {"data": rec, "subject": self.subject_fn(rec), "version": version,
                                              **({"key": key, "kn": int(key.rsplit("-", 1)[1])} if key else {}),
                                              **({"workflow": follows} if follows else {}),
-                                             **({"assignee": has} if has else {}),
+                                             **({"assignee": has} if has else {}), **({"reporter": asked} if asked else {}),
                                              **self._numbered(rtype, rec), **self.scope_fn(rec), **self._by_model(),
                                              "updated_at": stamped(), **self._indexed(rec)})
             return rec
