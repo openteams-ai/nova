@@ -355,6 +355,58 @@ class OwnersMixin:
                     if ref:
                         level.append(ref)
 
+    def owner_over_time(self, ref: str) -> list[tuple[str | None, dict, dict | None]]:
+        """Which record owned the record ``ref``, over time, oldest first: ``(owner, since, until)``, each bound ``{"seq", "at"}``
+        on the track (``since``: 0 and None for a record nothing says was made; ``until``: None while it still does). Read
+        from the changes themselves, as a record moved to another place (``place``) has no version that says so."""
+        found, rec = self.resolve_record(ref)
+        rt = self.record_type_for_reading((found or "").split("/", 1)[0]) if found else None
+        if rt is None or not rt.owner:
+            return []
+        since, out, gave = {"seq": 0, "at": None}, [], False
+        for e in self.db.events.find({"subject": {"$in": self.refs_of(found)},
+                                      "action": {"$in": ["record.created", "record.owner_changed", "record.moved"]}},
+                                     sort=[("seq", ASC)], fields=["seq", "at", "action", "data.from", "data.to"]):
+            here, data = {"seq": e["seq"], "at": e["at"]}, e.get("data") or {}
+            if e["action"] == "record.created":
+                if not since["seq"]:   # (a record made again under its id is the same one: its first making counts)
+                    since = here
+                continue
+            out.append((owner if gave else data.get("from"), since, here))
+            owner, since, gave = data.get("to"), here, True
+        return [*out, (self.direct_owner(rec, rt), since, None)]
+
+    def package_spans(self, ref: str) -> list[dict]:
+        """Each package the record ``ref`` was below, from when to when, oldest first: ``{"package": its ref, "since", "until"}``,
+        the bounds as ``owner_over_time`` gives them (an event of the track is inside when ``since.seq <= seq < until.seq``;
+        ``until`` None: it is still there). Its own moves count and those of every folder above it, so a folder moved out of a
+        package took what it holds with it then. Only packages that govern its type, as ``package_of`` says of today's."""
+        rtype = ref.split("/", 1)[0]
+        rt = self.record_type_for_reading(rtype) if self.package_types() else None
+        if rt is None or not rt.owner or rt.id not in self._package_content_types():
+            return []
+        out: list[dict] = []
+
+        def up(one: str, lo: dict, hi: dict | None, depth: int) -> None:
+            for owner, since, until in self.owner_over_time(one):
+                a = since if since["seq"] > lo["seq"] else lo
+                b = until if hi is None or (until is not None and until["seq"] < hi["seq"]) else hi
+                if owner is None or b is not None and b["seq"] <= a["seq"]:
+                    continue
+                owner = self.resolve_record(owner)[0]
+                prt = self.package_types().get((owner or "").split("/", 1)[0])
+                if prt is None:
+                    if owner and depth < MAX_OWNER_DEPTH:
+                        up(owner, a, b, depth + 1)
+                elif any(rt.is_a(c) for c in prt.package["contents"]):
+                    last = out[-1] if out else None
+                    if last and last["package"] == owner and last["until"] and last["until"]["seq"] == a["seq"]:
+                        last["until"] = b   # it moved from one folder of the package to another
+                    else:
+                        out.append({"package": owner, "since": a, "until": b})
+        up(ref, {"seq": 0, "at": None}, None, 1)
+        return out
+
     def package_contents(self, ref: str) -> list[str]:
         """The records a package governs: those of its ``contents`` types below it, at any depth, nearest first, leaving out
         those put aside (``is_gone``)."""
